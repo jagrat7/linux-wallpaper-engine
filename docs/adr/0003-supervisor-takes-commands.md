@@ -1,0 +1,133 @@
+# 3. The supervisor takes commands and picks the renderer
+
+Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199.
+
+## Context
+
+Today the supervisor has nine members and owns every process. The wallpaper service drives it step by step: stop, regroup the screens that shared a backend, start, pause again. With the renderer now owning the backend (ADR 0002), we needed to decide what is left for the supervisor and how callers talk to it.
+
+## Decision
+
+The supervisor has one action that takes a command, one read, and `shutdown`. It picks the renderer for each item.
+
+```ts
+// src/main/services/supervisor/supervisor.types.ts
+
+export interface Placement {
+  screens: string[]
+  item: ScreenItem
+  /** Left out keeps the screen's paused mark, as reapply and restore need. */
+  paused?: boolean
+}
+
+export interface ScreenState {
+  item: ScreenItem
+  paused: boolean
+  /** False when the screen has no session: read back from disk, or kept after a missing backend. */
+  live: boolean
+}
+
+/** A list, or a function that builds the list inside the queue from the screens as they are then. */
+export type Placements =
+  | Placement[]
+  | ((current: ReadonlyMap<string, ScreenState>) => Promise<Placement[]>)
+
+export type SupervisorCommand =
+  /**
+   * Put items on screens, replacing what is there.
+   * The rest of a stopped session restarts together, as one start, with its own item.
+   * A new session on a screen marked paused is paused again.
+   * A screen whose start fails is forgotten, except on `missing-backend`, where it stays saved and not live.
+   * With `replace`, every screen that was not placed is cleared and forgotten. Restore and reapply use it.
+   */
+  | { kind: 'show'; placements: Placements; replace?: boolean }
+  /**
+   * Clear screens. All screens when `screens` is left out.
+   * A screen that is not live is cleared through its renderer's `clear`.
+   * The rest of a stopped session restarts as in `show`.
+   */
+  | { kind: 'stop'; screens?: string[] }
+  /** A screen that is not live goes in `failed`. */
+  | { kind: 'pause'; screens?: string[] }
+  | { kind: 'resume'; screens?: string[] }
+
+export interface SupervisorResults {
+  show: {
+    shown: string[]
+    failed: { screens: string[]; reason: StartFailureReason; message?: string }[]
+    /** Screens that started but could not be paused again. */
+    pauseFailed: string[]
+  }
+  stop: { stopped: string[] }
+  pause: { changed: string[]; failed: string[] }
+  resume: { changed: string[]; failed: string[] }
+}
+```
+
+```ts
+// src/main/services/supervisor/supervisor.interface.ts
+
+/** Tracks every session, remembers what each screen shows, and picks the renderer for each item. Knows no backend. */
+export interface ISupervisorService {
+  /**
+   * Commands run one at a time, in order. Rejects once the app is quitting.
+   * A start refused because the app is quitting never forgets a screen.
+   * When a backend dies by itself, its screens are forgotten and `wallpaper.stopped` is announced.
+   */
+  dispatch<K extends SupervisorCommand['kind']>(
+    command: Extract<SupervisorCommand, { kind: K }>,
+  ): Promise<SupervisorResults[K]>
+
+  /** What each screen shows right now. Answers at once. */
+  screens(): ReadonlyMap<string, ScreenState>
+
+  /** Synchronous. Refuses new work, tells every renderer to stop, and keeps the saved screens for next launch. */
+  shutdown(): void
+}
+```
+
+```ts
+// src/main/services/supervisor/supervisor.utils.ts
+
+/** Which renderer shows this item. Only the supervisor decides. */
+export const pickRenderer = (item: ScreenItem): IRenderer | undefined =>
+  RENDERERS.find((renderer) => renderer.kinds.includes(item.kind))
+```
+
+Rules:
+
+- The saved data keeps today's shape. The supervisor converts each item when it saves.
+- If no renderer can show an item, `show` reports its screens in `failed`.
+
+## Why
+
+- **Small.** Three members replace nine. It follows the AGENTS.md rule of one action with kinds and one snapshot read.
+- **The caller stops driving.** Regrouping, pausing again and forgetting failed screens used to be steps in the wallpaper service. They are now inside `show` and `stop`.
+- **One queue.** A reapply reads the screens and starts backends as one queued job, through the function form of `placements`.
+- **The supervisor picks the renderer.** The choice will depend on the desktop and on what is installed, for example awww does not work on GNOME. That is about screens and the machine, not one backend.
+- **Stop, pause and resume are not copies of the session's.** The supervisor's take screens, restart what shared a session, keep the paused marks and save. The session's act on one backend.
+
+## What we gave up
+
+- **`show` is heavy.** A caller must know its five rules.
+- **A hidden link to the app's events.** The supervisor announces `wallpaper.stopped` itself. The types do not show it.
+- **A function inside a command.** `placements` can be a function, so a command is not plain data.
+
+## Rejected
+
+- **Named methods, as T3 Code's session manager has.** One method per case, against AGENTS.md.
+- **`set(patch)` with the wanted state.** Could not report why a screen failed.
+- **`reconcile`, today's `prune`.** `show` with `replace` clears screens that are not shown again, and a failed start is forgotten at once.
+- **`subscribe`.** Its one listener only passed the news on.
+- **`debug` on each screen's state.** The debug log belongs to the renderers.
+- **Forgetting a screen when the backend is missing.** A launch before the backend is on the path would erase every saved wallpaper.
+- **A second queue in the wallpaper service.** Two queues for one job.
+- **The renderer picker in the renderers folder.** Only the supervisor calls it.
+
+## Still open
+
+- `show` may need splitting if its rules keep growing.
+
+## Build order
+
+- JAG-199: all of it, with the Wallpaper Engine renderer as the only renderer.
