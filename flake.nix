@@ -22,6 +22,7 @@
 
         src = pkgs.nix-gitignore.gitignoreSourcePure [
           ./.gitignore
+          ".repos/"
         ] ./.;
 
         # Specific Electron version (should match the project's package.json)

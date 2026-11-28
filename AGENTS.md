@@ -7,3 +7,5 @@
   - One read that returns a snapshot (`getActive()`) instead of a getter per field (`getActiveScreens`, `getPausedScreens`, ...)
   - Pure helpers that need no service state go in utils, not on the service
 - `/design` (dev only, `#/design` in `bun dev`) shows the design system: tokens from `src/renderer/styles/global.css` and a demo of every UI component. A new file in `src/renderer/components/ui/` needs a `src/renderer/design/demos/<name>.demo.tsx`, written from the component's own variants; the page lists any component without one. Rerun `bun scripts/design-preset.ts` after changing `components.json`
+- Effect 4 is newer than most models' training data. Read `.repos/effect/LLMS.md` and the guides in `.repos/effect/ai-docs/src/` before writing Effect code, and check APIs against `.repos/effect/packages/effect/src/` (SQL clients in `.repos/effect/packages/sql/`) instead of guessing
+- `.repos/` holds read-only library source at the version `package.json` pins. Never edit or import from it. After bumping `effect`, run `bun run sync:repos`; it re-vendors and commits `.repos/` on its own

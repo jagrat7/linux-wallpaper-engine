@@ -35,7 +35,7 @@ export default defineConfig({
   resolve: { alias: alias('./src/renderer') },
   test: {
     globals: true,
-    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**'],
+    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**'],
   },
   fmt: {
     semi: false,
@@ -61,6 +61,7 @@ export default defineConfig({
       '.claude/**',
       '.codex/**',
       '.devin/**',
+      '.repos/**',
       '.github/ISSUE_TEMPLATE/**',
       'docs/**',
       '.impeccable.md',
@@ -104,6 +105,7 @@ export default defineConfig({
       '.claude/**',
       '.codex/**',
       '.devin/**',
+      '.repos/**',
       '**/*.gen.ts',
       '**/*.d.ts',
     ],
