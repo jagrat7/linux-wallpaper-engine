@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
 import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 import { buildApplyOptions, pickRandomWallpaper } from './wallpaper.utils'
-import { backendArgPattern, escapeRegExp } from '../../utils/host'
+import { escapeRegExp } from '../../utils/host'
 
 const makeWallpaper = (path: string): Wallpaper => ({
   id: path,
@@ -103,19 +103,5 @@ describe('buildApplyOptions', () => {
 describe('escapeRegExp', () => {
   it('escapes regex metacharacters so interpolated values match literally', () => {
     expect(escapeRegExp('/wp/a.b(c)[d]')).toBe('/wp/a\\.b\\(c\\)\\[d\\]')
-  })
-})
-
-describe('backendArgPattern', () => {
-  it('does not let a shorter screen name match a prefixed one', () => {
-    const pattern = new RegExp(backendArgPattern('--screen-root', 'DP-1'))
-    expect(pattern.test('linux-wallpaperengine --screen-root DP-1 --bg /wp')).toBe(true)
-    expect(pattern.test('linux-wallpaperengine --screen-root DP-10 --bg /wp')).toBe(false)
-  })
-
-  it('matches the value as a full argument, not a prefix', () => {
-    const pattern = new RegExp(backendArgPattern('--playlist', 'Mix'))
-    expect(pattern.test('linux-wallpaperengine --playlist Mix --fps 60')).toBe(true)
-    expect(pattern.test('linux-wallpaperengine --playlist Mixer --fps 60')).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import * as fs from 'node:fs/promises'
-export type { DebugInfo } from './wallpaper.types'
+export type { DebugInfo, MutationResult } from './wallpaper.types'
 import * as fsSync from 'node:fs'
 import * as path from 'node:path'
 import { glob } from 'glob'

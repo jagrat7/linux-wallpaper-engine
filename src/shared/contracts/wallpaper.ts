@@ -84,6 +84,16 @@ export interface ApplyWallpaperOptions {
   windowed?: WindowGeometry | 'emit-flag'
 }
 
+/** What a wallpaper file is. Decides which renderer shows it. */
+export type WallpaperKind = 'wallpaper-engine' | 'image' | 'video'
+
+/** What one screen shows. Says what it is, never which renderer. */
+export type ScreenItem = {
+  kind: 'wallpaper-engine'
+  options: ApplyWallpaperOptions
+  playlist?: string
+}
+
 // Per-wallpaper setting overrides (all optional, falls back to global settings)
 export interface WallpaperOverrides {
   volume?: number

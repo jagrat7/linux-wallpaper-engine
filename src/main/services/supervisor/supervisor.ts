@@ -13,14 +13,12 @@ import type {
   StopOptions,
   StopResult,
 } from './supervisor.types'
+import { listBackendProcesses, screenPattern, signalBackend } from '../renderers/renderer'
 import {
   leaveGroup,
-  listBackendProcesses,
   processesOf,
   recordsFromSaved,
-  screenPattern,
   screensDrivenBy,
-  signalBackend,
   toSavedScreens,
 } from './supervisor.utils'
 
