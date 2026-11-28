@@ -106,7 +106,7 @@ Rules a caller can rely on:
 
 - **Any backend fits.** A process, a daemon or a one-shot command all look like a session from outside.
 - **The supervisor knows no backend.** Backend output, the command line and the compatibility check on a running backend all stay inside the renderer.
-- **The wallpaper kind is the link.** Wallhaven, git collections and local folders all give images, so they share one renderer.
+- **The wallpaper kind is the link.** Wallhaven, git repositories and local folders all give images, so they share one renderer.
 - **Failures are typed.** The UI reads `reason`. It no longer compares error text to find a missing backend.
 - **No missed exits.** The listener is handed to `start`, so a backend that dies at once is still reported.
 - **One debug log.** Every renderer writes to the same log, so Clear works as today and two renderers cannot hide each other's output.

@@ -4,7 +4,7 @@ import type { MutationResult } from '../wallpaper/wallpaper'
 
 /**
  * Where the wallpapers in the library come from, such as Steam Workshop folders,
- * git collections or local folders. Reads the disk only; browsing and downloading
+ * git repositories or local folders. Reads the disk only; browsing and downloading
  * belong to a remote. See docs/adr/0001-one-provider-interface.md.
  *
  * A provider has no `subscribe`. When its library changes on disk, it drops its
