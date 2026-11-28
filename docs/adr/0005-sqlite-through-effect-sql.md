@@ -1,0 +1,107 @@
+# 5. App data lives in one SQLite file, reached through Effect SQL
+
+Status: accepted, 2026-11-28. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
+
+## Context
+
+The app's own data is spread over three JSON files and Steam's config:
+
+| File | Holds | Keyed by |
+| -- | -- | -- |
+| `wallpaper-overrides.json` | User overrides and compatibility results, in one record | Folder path |
+| `active-wallpapers.json` | Each screen's wallpaper, playlist, paused mark and group; applied history | Screen; folder path |
+| `settings.json` | App settings | — |
+| Steam's `config.json` | Playlists | Name; items by folder path |
+
+Every write rewrites a whole file, nothing is atomic across files, and every key assumes a Steam folder. Providers (ADR 0001), mixed playlists (JAG-74) and colour filters (JAG-196) need one store with stable ids.
+
+We are also moving the main process to Effect.
+
+## Decision
+
+All app data except settings lives in one SQLite file, `library.db` in the app's user data folder. It is opened with Effect SQL (`@effect/sql-sqlite-node`), which runs on Node's built-in `node:sqlite`.
+
+[`services/database/`](../../src/main/services/database/database.ts) owns the file and nothing else:
+
+```ts
+/** Effect code: provides SqlClient once the file is open and migrated. */
+export const layer: (options: DatabaseOptions) => Layer<SqliteClient | SqlClient, ...>
+
+/** Code not yet in Effect. */
+export function openDatabase(options: DatabaseOptions): Promise<Database>
+
+export interface Database {
+  run<A, E>(program: Effect<A, E, SqlClient>): Promise<A>
+  close(): Promise<void>
+}
+```
+
+Opening the file:
+
+1. turns on foreign keys and caps the write-ahead log at 128 MB,
+2. copies the file to `library.db.before-<id>.bak` when migrations are pending,
+3. runs the pending migrations, each once, in id order,
+4. rejects with how to recover when the file is damaged.
+
+Each service owns its tables and writes its own SQL. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches tRPC or the UI. The service interfaces keep their verbs.
+
+Saved data is keyed by `<provider>:<id>`, such as `steam:3785631484`. For Steam the id is the Workshop folder name, so the old path keys convert without a library scan.
+
+The first migration, [`0001_initial_schema`](../../src/main/services/database/database.migrations.ts), creates every table the current features need:
+
+| Table | Holds | Replaces |
+| -- | -- | -- |
+| `wallpapers` | One row per wallpaper, unique on `(provider, provider_item_id)`. Metadata from the last scan, `on_disk`, and when it was last applied | The scan kept in memory, and `appliedHistory` |
+| `wallpaper_overrides` | The user's overrides for one wallpaper, as JSON | User fields in `wallpaper-overrides.json` |
+| `compatibility` | Status, whether a scan or the user set it, errors, when tested | Scan fields in `wallpaper-overrides.json` |
+| `playlists`, `playlist_items` | Settings, and the items in order by wallpaper id | Playlists in Steam's `config.json` |
+| `screen_state` | Each screen's wallpaper, its playlist if any, options and paused mark | `active-wallpapers.json` |
+
+- **A wallpaper is never deleted when its files go.** `on_disk` turns 0 and its overrides, history and playlist entries stay, so they come back on reinstall. A row imported before any scan holds only its id and kind until the next scan fills it in.
+- **Overrides are one JSON column,** so a new flag in `ENGINE_OVERRIDE_FIELDS` needs no migration.
+- **Compatibility is its own table,** so saving user overrides no longer has to carry scan results forward.
+- **A screen always names its wallpaper.** A playlist screen names the playlist too; deleting the playlist leaves the screen on its wallpaper.
+- **Screen groups are not saved.** Under ADR 0003 the renderer owns which screens share a backend.
+- **Kinds and statuses are not checked in SQL.** SQLite cannot change a check without rebuilding the table, so the service checks them when it turns rows into shared types.
+
+Nothing reads or writes the tables yet. Each later step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted.
+
+Settings stay in `electron-store`. They are one small record with defaults, read at startup. The lists of local folders and git repositories stay there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
+
+## Why
+
+- **No native module.** `node:sqlite` ships inside Electron. Packaging keeps `npmRebuild: false`, and the AUR and Nix builds do not change.
+- **Fits the move to Effect.** Transactions follow the program (`sql.withTransaction`), errors are typed, and tests give the layer `:memory:` instead of mocking a store.
+- **T3 Code runs the same stack**: `node:sqlite` under Effect SQL.
+- **One seam.** The database module knows no tables, so adding one never changes it.
+- **Safe upgrades.** A bad migration costs a restore from the copy, not the user's data.
+
+## What we gave up
+
+- **Queries are not checked when compiling.** SQL is written by hand; only the rows are checked, when turned into shared types.
+- **An experimental warning.** Electron 39's Node 22 prints "SQLite is an experimental feature" once at startup.
+- **Effect is a dependency** before the rest of the main process uses it.
+- **Queries block the main process while they run.** `node:sqlite` is synchronous. Fine for a few thousand rows. T3 Code's client can move it to a worker thread if that stops being true.
+
+## Rejected
+
+- **Drizzle.** Its stable release has no `node:sqlite` driver, so it needs `better-sqlite3`, a native module rebuilt for each Electron. `node:sqlite` support is only in the 1.0 release candidate, its Effect support covers Postgres only, and `@effect/sql-drizzle` works with Effect 3 only.
+- **`better-sqlite3` directly.** The same native rebuild, for nothing `node:sqlite` lacks.
+- **A repository per table, or a database service with a method per query.** A shallow layer every table would have to grow. Services already are the seam.
+- **Keeping JSON and adding stable ids.** Still no atomic writes across files, and no queries for the filters JAG-196 needs.
+- **Moving settings too.** Nothing queries them, and `electron-store` already handles defaults.
+
+## Build order
+
+1. The database module and `0001_initial_schema` (this ADR). The app opens `library.db` at launch and closes it on quit; nothing reads or writes it yet.
+2. The library: scans land in `wallpapers`, and applied history moves in.
+3. Overrides and compatibility, for the wallpaper and compatibility services.
+4. Screen state, with the new supervisor (ADR 0003).
+5. Playlists, out of Steam's config.
+
+## Open
+
+- **Playlists while the backend plays them.** `linux-wallpaperengine --playlist` reads Steam's config. Leaning towards the database as the source, with the runner writing the one playlist into Steam's config before launch, until JAG-74 removes `--playlist`.
+- **Library reads.** Leaning towards `catalog()` answering from the database at launch, with the scan reconciling in the background.
+- **Settings.** Leaning towards two files, as T3 Code does: one for what the main process reads, one for UI-only preferences. Each would save only what the user changed, as opencode does, so a new default reaches existing users.
+- **Tables nothing reads yet**, such as assets, colour stats, favourite and hidden flags, and installed providers. Each comes as a migration with the issue that reads it, not up front as JAG-77 lists.
