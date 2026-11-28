@@ -1,4 +1,4 @@
-import type { ThemeOption } from '../../../shared/constants/theme'
+import type { ThemeOption } from '../../../shared/contracts/theme'
 
 export type SystemThemePalette = Partial<{
   background: string

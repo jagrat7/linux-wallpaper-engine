@@ -3,9 +3,9 @@ import { FolderOpen, type LucideIcon } from 'lucide-react'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/empty-state'
-import type { Wallpaper } from '../../../shared/constants/wallpaper'
-import type { CompatibilityStatus } from '../../../shared/constants/compatibility'
-import { WALLPAPER_GRID_SKELETON_COUNT } from '../../../shared/constants/grid'
+import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { CompatibilityStatus } from '../../../shared/contracts/compatibility'
+import { WALLPAPER_GRID_SKELETON_COUNT } from '../../../shared/contracts/grid'
 import { useGlass } from '@/hooks/use-glass'
 import { WallpaperGridCardItem } from './wallpaper-grid-card-item'
 

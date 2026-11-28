@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/constants/app'
+import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/contracts/app'
 import { storeService } from './store'
 
 export type { AppSettings }

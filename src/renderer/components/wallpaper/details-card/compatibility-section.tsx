@@ -11,7 +11,7 @@ import { findOptionValue } from '@/lib/utils'
 import {
   COMPATIBILITY_OPTIONS,
   type CompatibilityStatus,
-} from '../../../../shared/constants/compatibility'
+} from '../../../../shared/contracts/compatibility'
 
 export function CompatibilitySection({ wallpaperPath }: { wallpaperPath: string }) {
   const utils = trpc.useUtils()

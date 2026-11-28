@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
-import { DEFAULT_SETTINGS } from '../../shared/constants/app'
-import { THEME_OPTIONS, type ThemeOption } from '../../shared/constants/theme'
+import { DEFAULT_SETTINGS } from '../../shared/contracts/app'
+import { THEME_OPTIONS, type ThemeOption } from '../../shared/contracts/theme'
 import { trpc } from '../lib/trpc'
 import { findOptionValue } from '@/lib/utils'
 

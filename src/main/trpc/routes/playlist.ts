@@ -8,8 +8,8 @@ import {
   PLAYLIST_TIME_UNIT_VALUES,
   PLAYLIST_ORDER_VALUES,
   PLAYLIST_MODE_VALUES,
-} from '../../../shared/constants/playlist'
-import { engineOverridesSchema } from '../../../shared/constants/wallpaper'
+} from '../../../shared/contracts/playlist'
+import { engineOverridesSchema } from '../../../shared/contracts/wallpaper'
 
 const playlistSettingsSchema = z.object({
   delay: z.number().min(1),

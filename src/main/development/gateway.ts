@@ -3,7 +3,7 @@ import { WebSocketServer } from 'ws'
 import { applyWSSHandler } from '@trpc/server/adapters/ws'
 import { appRouter } from '../trpc/router.ts'
 import { createTrpcContext } from '../trpc/context.ts'
-import { DEV_API_PATH, DEV_MEDIA_PATH, devBackendPort } from '../../shared/constants/development.ts'
+import { DEV_API_PATH, DEV_MEDIA_PATH, devBackendPort } from '../../shared/contracts/development.ts'
 import { serveMedia } from './media.ts'
 
 // Dev only: lets the renderer dev server opened in a browser tab use this backend.

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import {
   COMPATIBILITY_CONFIG,
   type CompatibilityStatus,
-} from '../../../shared/constants/compatibility'
+} from '../../../shared/contracts/compatibility'
 
 const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
   perfect: CheckCircle2,

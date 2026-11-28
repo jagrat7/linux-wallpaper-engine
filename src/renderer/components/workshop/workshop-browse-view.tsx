@@ -6,8 +6,8 @@ import { WorkshopPagination } from '@/components/workshop/workshop-pagination'
 import { trpc } from '@/lib/trpc'
 import { toWallpaper } from '@/lib/utils'
 import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
-import type { Wallpaper } from '../../../shared/constants/wallpaper'
-import type { WorkshopSortBy } from '../../../shared/constants/workshop'
+import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { WorkshopSortBy } from '../../../shared/contracts/workshop'
 
 interface WorkshopBrowseViewProps {
   searchQuery: string

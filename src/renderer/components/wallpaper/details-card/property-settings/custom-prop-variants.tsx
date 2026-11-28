@@ -4,7 +4,7 @@ import { SelectControl } from '@/components/settings/controls/select-control'
 import { SliderControl } from '@/components/settings/controls/slider-control'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { cleanLabel, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
-import type { WallpaperProperty } from '../../../../../shared/constants/wallpaper'
+import type { WallpaperProperty } from '../../../../../shared/contracts/wallpaper'
 
 interface PropertyControlProps {
   property: WallpaperProperty

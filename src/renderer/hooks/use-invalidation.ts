@@ -1,5 +1,5 @@
 import { trpc, queryClient } from '@/lib/trpc'
-import { isPlaybackInvalidationKey } from '../../shared/constants/wallpaper'
+import { isPlaybackInvalidationKey } from '../../shared/contracts/wallpaper'
 
 export function useInvalidation() {
   const utils = trpc.useUtils()

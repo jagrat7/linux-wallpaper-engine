@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '../../../shared/constants/app'
-import type { Wallpaper } from '../../../shared/constants/wallpaper'
+import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
+import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 import { buildApplyOptions, pickRandomWallpaper } from './wallpaper.utils'
 import { backendArgPattern, escapeRegExp } from '../../utils/host'
 

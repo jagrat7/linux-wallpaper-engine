@@ -14,7 +14,7 @@ import { BackendNotInstalledDialog } from '../backend-not-installed-dialog'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   WALLPAPER_APPLY_FAILED_MESSAGE,
-} from '../../../../shared/constants/wallpaper'
+} from '../../../../shared/contracts/wallpaper'
 
 export { WallpaperDetailsShell } from './wallpaper-details-shell'
 export { WallpaperMetadata } from './wallpaper-metadata'

@@ -12,11 +12,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import {
   PLAYLIST_ORDER_OPTIONS,
   PLAYLIST_TIME_UNIT_OPTIONS,
-} from '../../../shared/constants/playlist'
+} from '../../../shared/contracts/playlist'
 import {
   ENGINE_OVERRIDE_FIELDS,
   type WallpaperOverrides,
-} from '../../../shared/constants/wallpaper'
+} from '../../../shared/contracts/wallpaper'
 import { GlobalProperties } from '../wallpaper/details-card/property-settings/global-properties'
 import { engineFieldDefault } from '../wallpaper/details-card/property-settings/global-prop-variants'
 import { trpc } from '@/lib/trpc'

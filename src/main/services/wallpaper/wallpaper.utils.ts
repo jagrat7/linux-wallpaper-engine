@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import { CACHE_TTL, type AppSettings } from '../../../shared/constants/app'
+import { CACHE_TTL, type AppSettings } from '../../../shared/contracts/app'
 import {
   AGE_RATING_VALUES,
   AGE_RATINGS,
@@ -8,7 +8,7 @@ import {
   type ApplyWallpaperOptions,
   type Wallpaper,
   type WallpaperType,
-} from '../../../shared/constants/wallpaper'
+} from '../../../shared/contracts/wallpaper'
 import { hostExecFileAsync } from '../../utils/host'
 
 type ImageType = 'jpeg' | 'png' | 'bmp'

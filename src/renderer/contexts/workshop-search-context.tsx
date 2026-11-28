@@ -10,8 +10,8 @@ import {
   workshopSearchQueryAtom,
   workshopSortByAtom,
 } from '@/contexts/atoms/workshop-atoms'
-import type { AgeRating, WallpaperFilterType } from '../../shared/constants/wallpaper'
-import type { WorkshopSortBy } from '../../shared/constants/workshop'
+import type { AgeRating, WallpaperFilterType } from '../../shared/contracts/wallpaper'
+import type { WorkshopSortBy } from '../../shared/contracts/workshop'
 
 export type { AgeRating, WallpaperFilterType, WorkshopSortBy }
 

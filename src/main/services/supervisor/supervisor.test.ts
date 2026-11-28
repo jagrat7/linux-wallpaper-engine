@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import type { ApplyWallpaperOptions } from '../../../shared/constants/wallpaper'
+import type { ApplyWallpaperOptions } from '../../../shared/contracts/wallpaper'
 import { backendArgPattern } from '../../utils/host'
 import { BACKEND_PROCESS_PATTERN, screenPattern } from './supervisor.utils'
 

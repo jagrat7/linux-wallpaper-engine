@@ -1,6 +1,6 @@
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { UpdateDownloadStatus } from '../../shared/constants/app'
+import type { UpdateDownloadStatus } from '../../shared/contracts/app'
 import { invalidationService } from './invalidation'
 
 /**

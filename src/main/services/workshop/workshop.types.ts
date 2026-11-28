@@ -1,5 +1,5 @@
-import type { AgeRating, Wallpaper, WallpaperType } from '../../../shared/constants/wallpaper'
-import type { WorkshopSortBy } from '../../../shared/constants/workshop'
+import type { AgeRating, Wallpaper, WallpaperType } from '../../../shared/contracts/wallpaper'
+import type { WorkshopSortBy } from '../../../shared/contracts/workshop'
 
 export interface WorkshopDownloadProgress {
   current: number

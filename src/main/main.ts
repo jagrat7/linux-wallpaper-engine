@@ -20,8 +20,8 @@ import { invalidationService } from './services/invalidation.ts'
 import { wallpaperService } from './services/wallpaper/wallpaper.ts'
 import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
-import { DEV_TARGETS, type DevTarget } from '../shared/constants/development.ts'
-import { APP_PAGE_ROUTES, type AppPage } from '../shared/constants/app.ts'
+import { DEV_TARGETS, type DevTarget } from '../shared/contracts/development.ts'
+import { APP_PAGE_ROUTES, type AppPage } from '../shared/contracts/app.ts'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
 
 // Global ref to tray to avoid GC

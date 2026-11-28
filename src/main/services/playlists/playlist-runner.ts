@@ -5,7 +5,7 @@ import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   applyOverridesToSettings,
   type ApplyWallpaperOptions,
-} from '../../../shared/constants/wallpaper'
+} from '../../../shared/contracts/wallpaper'
 
 // Starts the backend and records it against `screens`. Injected by the wallpaper
 // service, which owns every backend, to avoid a circular import with it

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '../../../shared/constants/app'
-import type { Playlist } from '../../../shared/constants/playlist'
+import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
+import type { Playlist } from '../../../shared/contracts/playlist'
 
 const { mockPlaylistService, mockSettingsService, mockHost } = vi.hoisted(() => ({
   mockPlaylistService: {

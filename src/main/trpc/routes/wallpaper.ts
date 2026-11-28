@@ -3,7 +3,7 @@ import { trpc } from '../trpc'
 import { wallpaperService, type DebugInfo } from '../../services/wallpaper/wallpaper'
 import { listProperties } from '../../utils/wallpaper-properties'
 import { hostCommandExists } from '../../utils/host'
-import { engineOverridesSchema } from '../../../shared/constants/wallpaper'
+import { engineOverridesSchema } from '../../../shared/contracts/wallpaper'
 import { compatibilityService } from '../../services/compatibility'
 export const wallpaperRouter = trpc.router({
   // Check if linux-wallpaperengine is installed

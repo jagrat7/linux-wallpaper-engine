@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type Key, type ReactNode } from 'rea
 import { AnimatePresence } from 'framer-motion'
 import { cn, columnsForWidth } from '@/lib/utils'
 import { trpc } from '@/lib/trpc'
-import { DEFAULT_WALLPAPER_GRID_DENSITY, WALLPAPER_GRID_GAP } from '../../../shared/constants/grid'
+import { DEFAULT_WALLPAPER_GRID_DENSITY, WALLPAPER_GRID_GAP } from '../../../shared/contracts/grid'
 
 const WALLPAPER_DETAILS_MIN_WIDTH = 320 // matches the original Installed w-80 panel
 

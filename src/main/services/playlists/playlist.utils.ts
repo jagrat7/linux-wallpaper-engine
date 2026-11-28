@@ -1,8 +1,8 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomInt } from 'node:crypto'
-import { CACHE_TTL, STEAM_ROOT_PATHS } from '../../../shared/constants/app'
-import type { PlaylistOrder, SteamConfig } from '../../../shared/constants/playlist'
+import { CACHE_TTL, STEAM_ROOT_PATHS } from '../../../shared/contracts/app'
+import type { PlaylistOrder, SteamConfig } from '../../../shared/contracts/playlist'
 
 let steamLibraryPathsCache: { value: string[]; timestamp: number; key: string } | null = null
 

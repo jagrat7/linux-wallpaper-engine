@@ -1,5 +1,5 @@
 import { WorkshopWallpaperDetails } from '@/components/workshop/workshop-wallpaper-details'
-import type { Wallpaper } from '../../../shared/constants/wallpaper'
+import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 
 interface WorkshopDetailsPanelProps {
   wallpaper: Wallpaper

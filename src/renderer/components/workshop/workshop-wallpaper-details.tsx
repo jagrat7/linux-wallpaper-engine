@@ -7,7 +7,7 @@ import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   WALLPAPER_APPLY_FAILED_MESSAGE,
   type Wallpaper,
-} from '../../../shared/constants/wallpaper'
+} from '../../../shared/contracts/wallpaper'
 import { ErrorMessage } from '@/components/error-message'
 import { useAtomValue, useSetAtom } from 'jotai'
 import {

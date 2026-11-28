@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { hostCommandExists } from '../utils/host'
 import { supervisorService } from './supervisor/supervisor'
-import type { WallpaperOverrides } from '../../shared/constants/wallpaper'
+import type { WallpaperOverrides } from '../../shared/contracts/wallpaper'
 import {
   type CompatibilityStatus,
   type ScanProgress,
@@ -10,7 +10,7 @@ import {
   MINOR_PATTERNS,
   COMPAT_IGNORE_PATTERNS,
   COMPATIBILITY_CONFIG,
-} from '../../shared/constants/compatibility'
+} from '../../shared/contracts/compatibility'
 import { storeService } from './store'
 import { invalidationService } from './invalidation'
 

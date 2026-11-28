@@ -8,12 +8,12 @@ import {
   DEFAULT_PLAYLIST_SETTINGS,
   type Playlist,
   type PlaylistTimeUnit,
-} from '../../shared/constants/playlist'
+} from '../../shared/contracts/playlist'
 import {
   engineOverridesSchema,
   type Wallpaper,
   type WallpaperOverrides,
-} from '../../shared/constants/wallpaper'
+} from '../../shared/contracts/wallpaper'
 import { delayToMinutes, minutesToDelay } from '@/lib/utils'
 import { trpc } from '@/lib/trpc'
 

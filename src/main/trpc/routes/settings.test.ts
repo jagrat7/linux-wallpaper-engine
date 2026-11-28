@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vite-plus/test'
-import { DEFAULT_SETTINGS, type AppSettings } from '../../../shared/constants/app'
+import { DEFAULT_SETTINGS, type AppSettings } from '../../../shared/contracts/app'
 
 // --- Mocks ---------------------------------------------------------------
 

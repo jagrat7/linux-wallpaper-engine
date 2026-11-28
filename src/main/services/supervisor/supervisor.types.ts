@@ -1,5 +1,5 @@
 import type { ChildProcess, StdioOptions } from 'node:child_process'
-import type { ApplyWallpaperOptions } from '../../../shared/constants/wallpaper'
+import type { ApplyWallpaperOptions } from '../../../shared/contracts/wallpaper'
 import type { ActiveWallpapersSchema } from '../store'
 
 // ── Options ────────────────────────────────────────────────────────────────

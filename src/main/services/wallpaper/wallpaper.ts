@@ -9,14 +9,14 @@ import { settingsService, type AppSettings } from '../settings'
 import { storeService } from '../store'
 import { hostExecFileAsync, hostCommandExists } from '../../utils/host'
 import { supervisorService, type RemainingScreen } from '../supervisor/supervisor'
-import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/constants/app'
+import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/contracts/app'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   pickScanManagedFields,
   type ApplyWallpaperOptions,
   type Wallpaper,
   type WallpaperOverrides,
-} from '../../../shared/constants/wallpaper'
+} from '../../../shared/contracts/wallpaper'
 import { invalidationService } from '../invalidation'
 import { compatibilityService } from '../compatibility'
 import { playlistService } from '../playlists/playlist'

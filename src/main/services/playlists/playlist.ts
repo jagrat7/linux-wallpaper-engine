@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises'
-import type { Playlist } from '../../../shared/constants/playlist'
+import type { Playlist } from '../../../shared/contracts/playlist'
 import { startPlaylistProcess, type LaunchBackendFn } from './playlist-runner'
 import {
   findSteamConfigPath,
