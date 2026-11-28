@@ -1,6 +1,6 @@
 import { ChildProcess } from 'node:child_process'
 import { describe, expect, it } from 'vite-plus/test'
-import type { ScreenRecords } from './supervisor.types'
+import type { ScreenRecordsOld } from './supervisor-old.types'
 import {
   leaveGroup,
   processesOf,
@@ -12,7 +12,7 @@ import {
 // An unspawned handle: only its identity matters here
 const makeProc = () => new ChildProcess()
 
-const sharedRecords = (proc: ChildProcess): ScreenRecords => {
+const sharedRecords = (proc: ChildProcess): ScreenRecordsOld => {
   const group = ['eDP-1', 'HDMI-1']
   return new Map([
     ['eDP-1', { options: { backgroundId: '/wp/1' }, group, paused: false, proc }],
