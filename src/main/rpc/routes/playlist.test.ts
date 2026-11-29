@@ -1,3 +1,5 @@
+import { Effect, Fiber } from 'effect'
+import { RpcTest } from 'effect/rpc'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import type { Playlist, Rotation } from '@wallpaperx/contracts/playlist'
@@ -282,6 +284,30 @@ describe('playlist handlers', () => {
       expect(mockWallpaperService.stop).not.toHaveBeenCalled()
       // The status bar and the page refresh at once
       expect(mockEmit).toHaveBeenCalledWith('wallpaper.applied')
+    })
+
+    it('still has its rotations reload it when the caller goes away mid-save', async () => {
+      const saved = Promise.withResolvers<{ success: boolean }>()
+      mockPlaylistService.deletePlaylist.mockReturnValue(saved.promise)
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const client = yield* RpcTest.makeClient(PlaylistRpcs)
+          const deleting = yield* Effect.forkChild(client['playlist.delete']({ id: 'mix-id' }))
+          yield* Effect.promise(() =>
+            vi.waitFor(() => expect(mockPlaylistService.deletePlaylist).toHaveBeenCalled()),
+          )
+          // As when a window reload closes its RPC port
+          const interrupting = yield* Effect.forkChild(Fiber.interrupt(deleting))
+          yield* Effect.sleep(20)
+          saved.resolve({ success: true })
+          yield* Fiber.join(interrupting)
+        }).pipe(Effect.scoped, Effect.provide(PlaylistHandlers)),
+      )
+
+      await vi.waitFor(() =>
+        expect(mockRotation.commands).toEqual([{ kind: 'reload', playlistId: 'mix-id' }]),
+      )
     })
   })
 

@@ -10,8 +10,9 @@ import type { RotationCommand, RotationResult } from './rotation.types'
 export interface IRotationService {
   /**
    * Commands run one at a time. Each saves its row before it shows anything,
-   * and a user's command always wins over a scheduled switch. Never fails: a
-   * screen that could not be changed is in `failed`.
+   * and a user's command always wins over a scheduled switch. A command runs to
+   * the end even when its caller is interrupted. Never fails: a screen that
+   * could not be changed is in `failed`.
    */
   dispatch(command: RotationCommand): Effect.Effect<RotationResult>
 

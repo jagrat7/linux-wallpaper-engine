@@ -965,6 +965,31 @@ describe('next and previous', () => {
       }),
     ))
 
+  it('finish a switch whose caller went away, and switch again on schedule', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
+        const release = Promise.withResolvers<void>()
+        gates.set(id('b'), release.promise)
+
+        // The caller is interrupted while b starts, as when a window reload closes its RPC port
+        const step = yield* Effect.forkChild(app.dispatch({ kind: 'next' }))
+        yield* eventually('b is starting', () => renderer.start.mock.calls.length === 2)
+        yield* Fiber.interrupt(step)
+        release.resolve()
+
+        yield* eventually(
+          'the next switch is armed',
+          () => app.rotation.rotations().get('DP-1')?.phase === 'waiting',
+        )
+        expect(showing(app, 'DP-1')).toBe('steam:b')
+        yield* TestClock.adjust(MINUTE)
+        yield* eventually('c shows on schedule', () => showing(app, 'DP-1') === 'steam:c')
+      }),
+    ))
+
   it('refuse a screen with no rotation', () =>
     run(
       Effect.gen(function* () {

@@ -1,4 +1,4 @@
-import { Cause, Clock, Data, Effect, Exit, FiberMap, Scope, Semaphore } from 'effect'
+import { Cause, Clock, Data, Effect, Exit, Fiber, FiberMap, Scope, Semaphore } from 'effect'
 import type * as SqlClient from 'effect/sql/SqlClient'
 import type { AppSettings } from '../../../shared/contracts/app'
 import type { Playlist, PlaylistRef, Rotation } from '../../../shared/contracts/playlist'
@@ -152,6 +152,7 @@ export const makeRotationService = (
     })
 
   return Effect.gen(function* () {
+    const scope = yield* Effect.scope
     const fibers = yield* FiberMap.make<string>()
     const lock = yield* Semaphore.make(1)
     // Rotations that run, as their rows hold them
@@ -880,7 +881,7 @@ export const makeRotationService = (
       throw new Error('Unsupported rotation command', { cause: command satisfies never })
     }
 
-    const dispatch = (command: RotationCommand): Effect.Effect<RotationResult> =>
+    const perform = (command: RotationCommand): Effect.Effect<RotationResult> =>
       lock.withPermits(1)(
         handle(command).pipe(
           Effect.catchCause((cause) =>
@@ -899,6 +900,14 @@ export const makeRotationService = (
             }),
           ),
         ),
+      )
+
+    // On a fiber of this service's scope, so a caller that goes away, as a window
+    // reloading mid-request does, cannot stop a switch between saving and arming it
+    const dispatch = (command: RotationCommand): Effect.Effect<RotationResult> =>
+      perform(command).pipe(
+        Effect.forkIn(scope, { startImmediately: true }),
+        Effect.flatMap(Fiber.join),
       )
 
     const rotations = (): ReadonlyMap<string, Rotation> =>
