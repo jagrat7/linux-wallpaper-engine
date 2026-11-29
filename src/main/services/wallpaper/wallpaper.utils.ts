@@ -1,49 +1,12 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import { CACHE_TTL, type AppSettings } from '../../../shared/contracts/app'
-import {
-  AGE_RATING_VALUES,
-  AGE_RATINGS,
-  type AgeRating,
-  type ApplyWallpaperOptions,
-  type Wallpaper,
-  type WallpaperType,
-} from '../../../shared/contracts/wallpaper'
-import { hostExecFileAsync } from '../../utils/host'
+import type { AppSettings } from '../../../shared/contracts/app'
+import type { ApplyWallpaperOptions, Wallpaper } from '../../../shared/contracts/wallpaper'
 import { WINDOW_SCREEN } from '../renderers/renderer'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 import type { MutationResult } from './wallpaper.types'
 
-type ImageType = 'jpeg' | 'png' | 'bmp'
-export type TimedCache<T> = {
-  value: T
-  timestamp: number
-  key?: string
-}
-
-const IMAGE_HEADERS_IDENTIFIERS = {
-  jpeg: 0xffd8,
-  png: 0x89504e47,
-  bmp: 0x424d,
-}
-const MAX_BYTES = 8192
 const WINDOW_SIZE_PATTERN = /^(\d+)x(\d+)$/
-
-export async function resolveTimedCache<T>(
-  cache: TimedCache<T> | null,
-  load: () => Promise<T>,
-  key?: string,
-): Promise<TimedCache<T>> {
-  if (cache && (!key || cache.key === key) && Date.now() - cache.timestamp <= CACHE_TTL) {
-    return cache
-  }
-
-  return {
-    value: await load(),
-    timestamp: Date.now(),
-    key,
-  }
-}
 
 export const parseWindowGeometry = (
   size: string | null | undefined,
@@ -171,6 +134,10 @@ export const reapplyOutcome = (result: SupervisorResults['show']): MutationResul
   return errors.length > 0 ? { success: false, error: errors.join('; ') } : { success: true }
 }
 
+/** `wallpapers` sorted by title, ignoring case. */
+export const sortByTitle = (wallpapers: Wallpaper[]): Wallpaper[] =>
+  wallpapers.toSorted((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
+
 export const pickRandomWallpaper = (
   wallpapers: Wallpaper[],
   activeIds: ReadonlySet<string>,
@@ -178,82 +145,6 @@ export const pickRandomWallpaper = (
   const unused = wallpapers.filter((wallpaper) => !activeIds.has(wallpaper.path))
   const pool = unused.length > 0 ? unused : wallpapers
   return pool[Math.floor(Math.random() * pool.length)]
-}
-
-export async function parseImageHeader(imagePath: string) {
-  try {
-    const file = await fs.open(imagePath, 'r')
-    const buffer = Buffer.alloc(8192) // 8kb
-    const { bytesRead } = await file.read(buffer, 0, MAX_BYTES, 0)
-    await file.close()
-
-    const res = { height: 0, width: 0 }
-
-    if (matchHeader(buffer, 'png')) {
-      // https://en.wikipedia.org/wiki/PNG#Examples
-      const widthOffset = 16
-      const heightOffset = widthOffset + 4
-      res.width = buffer.readUInt32BE(widthOffset)
-      res.height = buffer.readUInt32BE(heightOffset)
-    } else if (matchHeader(buffer, 'bmp')) {
-      // BMP uses little endian
-      const widthOffset = 18
-      const heightOffset = widthOffset + 4
-      res.width = buffer.readUInt32LE(widthOffset)
-      res.height = buffer.readUInt32LE(heightOffset)
-    } else if (matchHeader(buffer, 'jpeg')) {
-      // https://stackoverflow.com/questions/14414884
-      let offset = 2
-      while (offset < bytesRead - 8) {
-        if (buffer[offset] !== 0xff) {
-          offset++
-          continue
-        }
-        const marker = buffer[offset + 1]
-
-        if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-          const heightOffset = offset + 5
-          const widthOffset = heightOffset + 2
-          res.height = buffer.readUInt16BE(heightOffset)
-          res.width = buffer.readUInt16BE(widthOffset)
-          break
-        }
-        offset += 2 + buffer.readUInt16BE(offset + 2) // 2 + length segment, +2 so we skip the marker
-      }
-    }
-
-    return res
-  } catch {
-    return { height: 0, width: 0 }
-  }
-}
-
-function matchHeader(buffer: Buffer, imageType: ImageType) {
-  const header = imageType === 'png' ? buffer.readUInt32BE(0) : buffer.readUInt16BE(0)
-  return header === IMAGE_HEADERS_IDENTIFIERS[imageType]
-}
-
-export function expandPath(p: string): string {
-  if (p.startsWith('~')) {
-    return path.join(process.env.HOME ?? '', p.slice(1))
-  }
-  return p
-}
-
-export function parseWallpaperType(rawType?: string): WallpaperType {
-  if (!rawType) return 'scene'
-  const typeMap: Record<string, WallpaperType> = {
-    scene: 'scene',
-    video: 'video',
-    web: 'web',
-    application: 'application',
-  }
-  return typeMap[rawType.toLowerCase()] ?? 'scene'
-}
-
-// project.json contentrating holds the Steam rating tag (Everyone / Questionable / Mature)
-export function parseContentRating(contentRating?: string): AgeRating | undefined {
-  return AGE_RATING_VALUES.find((rating) => AGE_RATINGS[rating].workshopTag === contentRating)
 }
 
 const PREVIEW_CANDIDATES = ['preview.jpg', 'preview.png', 'preview.gif']
@@ -283,68 +174,4 @@ export async function readProjectSummary(
     }
   }
   return { thumbnail: '' }
-}
-
-export async function detectResolution(
-  wallpaperPath: string,
-): Promise<{ width: number; height: number }> {
-  try {
-    const files = await fs.readdir(wallpaperPath)
-
-    // Look for video files first
-    const videoFile = files.find((f) => {
-      const file = f.toLowerCase()
-      return (
-        file.endsWith('.mp4') ||
-        file.endsWith('.webm') ||
-        file.endsWith('.avi') ||
-        file.endsWith('.mkv')
-      )
-    })
-
-    if (videoFile) {
-      const videoPath = path.join(wallpaperPath, videoFile)
-      const { stdout } = await hostExecFileAsync('ffprobe', [
-        '-v',
-        'error',
-        '-select_streams',
-        'v:0',
-        '-show_entries',
-        'stream=width,height',
-        '-of',
-        'csv=p=0',
-        videoPath,
-      ])
-      const [w, h] = stdout.trim().split(',')
-      if (w && h) {
-        return { width: parseInt(w, 10), height: parseInt(h, 10) }
-      }
-    } else {
-      // Look for image files (excluding preview thumbnails)
-      const imageFile = files.find((f) => {
-        const file = f.toLowerCase()
-        return (
-          (file.endsWith('.png') ||
-            file.endsWith('.jpg') ||
-            file.endsWith('.jpeg') ||
-            file.endsWith('.bmp')) &&
-          !file.includes('preview')
-        )
-      })
-
-      if (imageFile) {
-        const imagePath = path.join(wallpaperPath, imageFile)
-        const { stdout } = await hostExecFileAsync('file', [imagePath])
-        const match = stdout.match(/(\d+)\s*x\s*(\d+)/)
-        if (match) {
-          return { width: parseInt(match[1], 10), height: parseInt(match[2], 10) }
-        }
-        return parseImageHeader(imagePath)
-      }
-    }
-  } catch {
-    // Keep 0x0 if detection fails
-  }
-
-  return { width: 0, height: 0 }
 }

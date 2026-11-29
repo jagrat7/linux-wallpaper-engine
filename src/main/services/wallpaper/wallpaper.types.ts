@@ -33,8 +33,8 @@ export type OverrideMutation =
 export type ServiceAction =
   | { kind: 'getLogs'; screen: string }
   | { kind: 'clearLogs'; screen: string }
+  /** Every provider scans its library again */
   | { kind: 'invalidateCache' }
-  | { kind: 'cleanup' }
 
 // ── Apply target ───────────────────────────────────────────────────────────
 

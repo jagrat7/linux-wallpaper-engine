@@ -1,20 +1,15 @@
-import * as fs from 'node:fs/promises'
 export type {
   ActiveWallpaperEntry,
   ApplyResult,
   DebugInfo,
   MutationResult,
 } from './wallpaper.types'
-import * as fsSync from 'node:fs'
-import * as path from 'node:path'
-import { glob } from 'glob'
 import { displayService } from '../display'
 import { settingsService } from '../settings'
 import { storeService } from '../store'
-import { hostExecFileAsync } from '../../utils/host'
 import { supervisorService } from '../supervisor/supervisor'
 import { debugLog, WINDOW_SCREEN } from '../renderers/renderer'
-import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/contracts/app'
+import { PROVIDERS } from '../providers/provider'
 import {
   pickScanManagedFields,
   type ApplyWallpaperOptions,
@@ -25,18 +20,13 @@ import {
 import { invalidationService } from '../invalidation'
 import { playlistService } from '../playlists/playlist'
 import {
-  expandPath,
-  parseWallpaperType,
-  parseContentRating,
-  detectResolution,
   readProjectSummary,
-  resolveTimedCache,
   buildApplyOptions,
   pickRandomWallpaper,
   reapplyPlacements,
   applyOutcome,
   reapplyOutcome,
-  type TimedCache,
+  sortByTitle,
 } from './wallpaper.utils'
 import type { IWallpaperService } from './wallpaper.interface'
 import type {
@@ -58,11 +48,9 @@ import type {
 class WallpaperService implements IWallpaperService {
   private static instance: WallpaperService | null = null
 
-  private wallpaperCacheEntry: TimedCache<Wallpaper[]> | null = null
-  // The library scan in progress, shared by every caller until it settles
-  private wallpaperScan: Promise<Wallpaper[]> | null = null
+  // The last library read, so getActive can name what screens show without waiting on a scan
+  private lastLibrary: Wallpaper[] = []
   private overridesStore = storeService.wallpaperOverrides
-  private fsWatchers: fsSync.FSWatcher[] = []
   private reapplyTimer: ReturnType<typeof setTimeout> | null = null
   private supervisor = supervisorService
   private activeStore = storeService.activeWallpapers
@@ -81,11 +69,11 @@ class WallpaperService implements IWallpaperService {
   // ── Reads ──────────────────────────────────────────────────────────────
 
   async catalog(): Promise<{ wallpapers: Wallpaper[]; appliedHistory: Record<string, number> }> {
-    return { wallpapers: await this.getWallpapers(), appliedHistory: this.getAppliedHistory() }
+    return { wallpapers: await this.library(), appliedHistory: this.getAppliedHistory() }
   }
 
   async getActive(): Promise<ActiveWallpaperEntry[]> {
-    return this.getActiveWithTitles(this.wallpaperCacheEntry?.value ?? [])
+    return this.getActiveWithTitles(this.lastLibrary)
   }
 
   // ── Mutations ──────────────────────────────────────────────────────────
@@ -178,7 +166,7 @@ class WallpaperService implements IWallpaperService {
 
   /** Apply an installed wallpaper, preferring one that is not already showing. */
   private async applyRandom(screen?: string): Promise<ApplyResult> {
-    const wallpapers = await this.getWallpapers()
+    const wallpapers = await this.library()
     if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
     const activeIds = new Set(
@@ -348,155 +336,24 @@ class WallpaperService implements IWallpaperService {
         return
 
       case 'invalidateCache':
-        this.invalidateCatalog()
-        return
-
-      case 'cleanup':
-        this.stopWatchers()
+        await Promise.all(PROVIDERS.map((provider) => provider.query({ fresh: true })))
         return
     }
   }
 
   // ── Private: catalog ───────────────────────────────────────────────────
 
-  // Callers that arrive during a scan share it. Every UI query at launch
-  // otherwise started its own full scan, and they slowed each other down.
-  private getWallpapers(): Promise<Wallpaper[]> {
-    if (this.wallpaperScan) return this.wallpaperScan
-    const scan = resolveTimedCache(this.wallpaperCacheEntry, () => this.scanWallpapers())
-      .then((entry) => {
-        // A scan invalidated while it ran still answers its callers, but isn't cached
-        if (this.wallpaperScan === scan) this.wallpaperCacheEntry = entry
-        return entry.value
-      })
-      .finally(() => {
-        if (this.wallpaperScan === scan) this.wallpaperScan = null
-      })
-    this.wallpaperScan = scan
-    return scan
-  }
-
-  private invalidateCatalog(): void {
-    this.wallpaperCacheEntry = null
-    this.wallpaperScan = null
-  }
-
-  private async scanWallpapers(): Promise<Wallpaper[]> {
-    const workshopDirs: Set<string> = new Set()
-    const wallpapers: Wallpaper[] = []
-    const seen: Set<string> = new Set()
-
-    const steamLibraryPaths = await playlistService.resolveSteamLibraryPaths()
-
-    for (const expanded of steamLibraryPaths) {
-      const workshopPath = path.join(
-        expanded,
-        'steamapps/workshop/content',
-        String(WALLPAPER_ENGINE_APP_ID),
-      )
-      try {
-        await fs.access(workshopPath)
-        workshopDirs.add(workshopPath)
-      } catch {
-        /* path doesn't exist */
-      }
-
-      const presetsPath = path.join(expanded, 'steamapps/common/wallpaper_engine/assets/presets')
-      try {
-        await fs.access(presetsPath)
-        workshopDirs.add(presetsPath)
-      } catch {
-        /* path doesn't exist */
-      }
-    }
-
-    const snapPaths = await glob(expandPath('~/snap/steam/*/.local/share/Steam'))
-    for (const snapPath of snapPaths) {
-      const workshopPath = path.join(
-        snapPath,
-        'steamapps/workshop/content',
-        String(WALLPAPER_ENGINE_APP_ID),
-      )
-      try {
-        await fs.access(workshopPath)
-        workshopDirs.add(workshopPath)
-      } catch {
-        /* skip */
-      }
-    }
-
-    for (const workshopDir of workshopDirs) {
-      try {
-        const items = await fs.readdir(workshopDir)
-
-        for (const itemId of items) {
-          if (seen.has(itemId)) continue
-
-          const wallpaperPath = path.join(workshopDir, itemId)
-          const projectFile = path.join(wallpaperPath, 'project.json')
-
-          try {
-            const projectData = await fs.readFile(projectFile, 'utf-8')
-            const project = JSON.parse(projectData)
-
-            let fileSize = 0
-            try {
-              const { stdout } = await hostExecFileAsync('du', ['-sb', wallpaperPath])
-              fileSize = parseInt(stdout.split('\t')[0], 10) || 0
-            } catch {
-              /* ignore */
-            }
-
-            let dateAdded = 0
-            try {
-              const stat = await fs.stat(wallpaperPath)
-              dateAdded = stat.mtimeMs
-            } catch {
-              /* ignore */
-            }
-
-            const type = parseWallpaperType(project.type)
-
-            let thumbnail = ''
-            if (project.preview) {
-              thumbnail = path.join(wallpaperPath, project.preview)
-            }
-
-            const resolution = await detectResolution(wallpaperPath)
-
-            wallpapers.push({
-              id: itemId,
-              provider: 'steam',
-              kind: 'wallpaper-engine',
-              workshopId: itemId,
-              ageRating: parseContentRating(project.contentrating),
-              title: project.title ?? 'Untitled',
-              author: project.author ?? (project.workshopurl ? 'Workshop' : 'Unknown'),
-              type,
-              thumbnail,
-              previewUrl: project.preview ? path.join(wallpaperPath, project.preview) : undefined,
-              resolution,
-              fileSize,
-              dateAdded,
-              tags: project.tags ?? [],
-              installed: true,
-              path: wallpaperPath,
-            })
-
-            seen.add(itemId)
-          } catch {
-            /* skip wallpapers without valid project.json */
-          }
-        }
-      } catch {
-        /* skip unreadable directories */
-      }
-    }
-
-    wallpapers.sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
-    this.startWatchers([...workshopDirs])
-
-    return wallpapers
+  // What every provider remembers, by title. A provider whose scan fails is
+  // left out rather than hiding the rest of the library
+  private async library(): Promise<Wallpaper[]> {
+    const results = await Promise.allSettled(PROVIDERS.map((provider) => provider.query()))
+    const wallpapers = results.flatMap((result, index) => {
+      if (result.status === 'fulfilled') return result.value
+      console.error(`Reading the ${PROVIDERS[index].descriptor.id} library failed:`, result.reason)
+      return []
+    })
+    this.lastLibrary = sortByTitle(wallpapers)
+    return this.lastLibrary
   }
 
   // ── Private: active wallpaper enrichment ───────────────────────────────
@@ -530,35 +387,6 @@ class WallpaperService implements IWallpaperService {
         console.error('Reapplying wallpapers failed:', error),
       )
     }, 500)
-  }
-
-  // ── Private: file watchers ─────────────────────────────────────────────
-
-  private startWatchers(dirs: string[]): void {
-    this.stopWatchers()
-    let debounce: ReturnType<typeof setTimeout>
-    for (const dir of dirs) {
-      try {
-        const watcher = fsSync.watch(dir, { recursive: false }, () => {
-          clearTimeout(debounce)
-          debounce = setTimeout(() => {
-            this.invalidateCatalog()
-            invalidationService.emit('wallpaper.getWallpapers')
-          }, 500)
-        })
-        watcher.on('error', () => watcher.close())
-        this.fsWatchers.push(watcher)
-      } catch {
-        /* directory may have disappeared */
-      }
-    }
-  }
-
-  private stopWatchers(): void {
-    for (const watcher of this.fsWatchers) {
-      watcher.close()
-    }
-    this.fsWatchers = []
   }
 }
 
