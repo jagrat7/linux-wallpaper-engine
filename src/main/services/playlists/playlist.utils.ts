@@ -1,13 +1,31 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomInt } from 'node:crypto'
+import { glob } from 'glob'
 import { CACHE_TTL, STEAM_ROOT_PATHS } from '../../../shared/contracts/app'
 import type { PlaylistOrder, SteamConfig, SteamPlaylist } from '../../../shared/contracts/playlist'
 
 let steamLibraryPathsCache: { value: string[]; timestamp: number; key: string } | null = null
 
-export async function resolveSteamLibraryPaths(basePaths = STEAM_ROOT_PATHS): Promise<string[]> {
-  const key = basePaths.join('\0')
+// Steam installed as a Snap keeps its root in the Snap's home
+const SNAP_STEAM_ROOTS = '.local/share/Steam'
+
+const expandHome = (basePath: string) =>
+  basePath.startsWith('~') ? path.join(process.env.HOME ?? '', basePath.slice(1)) : basePath
+
+/** Steam's usual roots, and the roots of Snap installs. */
+async function steamRoots(): Promise<string[]> {
+  const snapRoots = await glob(path.join(process.env.HOME ?? '', 'snap/steam/*', SNAP_STEAM_ROOTS))
+  return [...STEAM_ROOT_PATHS.map(expandHome), ...snapRoots.toSorted()]
+}
+
+/**
+ * Every Steam library under `basePaths`, or by default under Steam's usual roots
+ * and Snap installs: each root, and the libraries its `libraryfolders.vdf` lists.
+ */
+export async function resolveSteamLibraryPaths(basePaths?: readonly string[]): Promise<string[]> {
+  const roots = basePaths ? basePaths.map(expandHome) : await steamRoots()
+  const key = roots.join('\0')
   if (
     steamLibraryPathsCache?.key === key &&
     Date.now() - steamLibraryPathsCache.timestamp <= CACHE_TTL
@@ -17,10 +35,7 @@ export async function resolveSteamLibraryPaths(basePaths = STEAM_ROOT_PATHS): Pr
 
   const libraries = new Set<string>()
 
-  for (const basePath of basePaths) {
-    const expanded = basePath.startsWith('~')
-      ? path.join(process.env.HOME ?? '', basePath.slice(1))
-      : basePath
+  for (const expanded of roots) {
     libraries.add(expanded)
 
     const libraryFoldersPath = path.join(expanded, 'steamapps/libraryfolders.vdf')
