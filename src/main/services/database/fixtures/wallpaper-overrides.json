@@ -1,0 +1,41 @@
+{
+  "overrides": {
+    "/home/user/.local/share/Steam/steamapps/workshop/content/431960/3785631484": {
+      "volume": 40,
+      "disableParallax": true
+    },
+    "/home/user/.local/share/Steam/steamapps/workshop/content/431960/2876034520": {
+      "compatibility": "minor",
+      "autoErrors": ["Missing texture materials/clouds.png", "Missing shader effects/blur"],
+      "lastTested": 1764100000000
+    },
+    "/mnt/games/SteamLibrary/steamapps/workshop/content/431960/1309433451": {
+      "scaling": "fit",
+      "audioProcessing": false,
+      "customProperties": { "schemecolor": "0.1 0.2 0.3", "showclock": "false" },
+      "compatibility": "broken",
+      "lastTested": 1764200000000
+    },
+    "/home/user/.local/share/Steam/steamapps/common/wallpaper_engine/assets/presets/octagonal": {
+      "compatibility": "perfect",
+      "autoErrors": [],
+      "lastTested": 1763000000000
+    },
+    "/mnt/games/SteamLibrary/steamapps/workshop/content/431960/3785631484": {
+      "compatibility": "major",
+      "lastTested": 1764300000000
+    },
+    "/home/user/.local/share/Steam/steamapps/workshop/content/431960/1111111111": {
+      "disableMouse": true,
+      "compatibility": "unknown",
+      "lastTested": 1764400000000.6
+    },
+    "/home/user/.local/share/Steam/steamapps/workshop/content/431960/2222222222": {},
+    "/home/user/Pictures/wallpapers/sunset": {
+      "volume": 10
+    },
+    "/home/user/.local/share/Steam/steamapps/workshop/content/431960/999": {
+      "volume": "loud"
+    }
+  }
+}

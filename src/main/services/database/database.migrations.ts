@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { Array as Arr, Effect, Predicate, Schema } from 'effect'
+import { Array as Arr, Clock, Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { steamWallpaperKey } from '../../../shared/utils/wallpaper-key'
 import type { Migrations } from './database'
@@ -30,6 +30,9 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
     const sql = yield* SqlClient.SqlClient
     yield* sql`ALTER TABLE wallpapers ADD COLUMN workshop_id TEXT`
   }),
+  '0004_import_wallpaper_overrides': importWallpaperOverrides(
+    path.join(oldFilesFolder, 'wallpaper-overrides.json'),
+  ),
 })
 
 const initialSchema = Effect.gen(function* () {
@@ -154,6 +157,126 @@ const importAppliedHistory = (file: string) =>
     yield* Effect.logInfo(`Imported applied history for ${rows.length} wallpapers from ${file}`)
     if (skipped > 0) {
       yield* Effect.logWarning(`Skipped ${skipped} applied history entries in ${file}`)
+    }
+  })
+
+// The user's fields in one entry of `wallpaper-overrides.json`, as this release
+// knows them. Spelled out rather than read from the shared contracts, so the
+// import stays as it was released
+const USER_OVERRIDE_FIELDS = [
+  'volume',
+  'audioProcessing',
+  'scaling',
+  'disableMouse',
+  'disableParallax',
+  'disableParticles',
+  'customProperties',
+] as const
+
+// One entry of `wallpaper-overrides.json` as the app wrote it, user fields and scan fields together
+const SavedOverrides = Schema.Struct({
+  volume: Schema.optionalKey(Schema.Number),
+  audioProcessing: Schema.optionalKey(Schema.Boolean),
+  scaling: Schema.optionalKey(Schema.Literals(['default', 'fill', 'fit', 'stretch'])),
+  disableMouse: Schema.optionalKey(Schema.Boolean),
+  disableParallax: Schema.optionalKey(Schema.Boolean),
+  disableParticles: Schema.optionalKey(Schema.Boolean),
+  customProperties: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  compatibility: Schema.optionalKey(
+    Schema.Literals(['perfect', 'minor', 'major', 'broken', 'unknown']),
+  ),
+  autoErrors: Schema.optionalKey(Schema.Array(Schema.String)),
+  lastTested: Schema.optionalKey(Schema.Number),
+})
+const decodeSavedOverrides = Schema.decodeUnknownOption(SavedOverrides)
+
+const WallpaperOverridesFile = Schema.Struct({
+  overrides: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+})
+
+/**
+ * `wallpaper-overrides.json`, keyed by folder path, held the user's overrides and
+ * the compatibility result of each wallpaper in one record. The user's fields
+ * become a `wallpaper_overrides` row, and `compatibility`, `autoErrors` and
+ * `lastTested` a `compatibility` row: from a scan when `autoErrors` is there,
+ * otherwise the user's mark. A wallpaper not in the table yet gets a row with
+ * only its id and kind, not on disk, which the next scan fills in. When two
+ * paths name one id, the later entry's overrides and the later test win.
+ */
+const importWallpaperOverrides = (file: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const saved = yield* readOldFile(file, WallpaperOverridesFile)
+    const now = yield* Clock.currentTimeMillis
+    const overrides = new Map<string, string>()
+    const compatibility = new Map<
+      string,
+      { status: string; source: 'scan' | 'manual'; errors: string; tested_at: number }
+    >()
+    let skipped = 0
+
+    for (const [savedPath, value] of Object.entries(saved?.overrides ?? {})) {
+      const key = steamWallpaperKey(savedPath)
+      const entry = decodeSavedOverrides(value)
+      if (key === null || Option.isNone(entry)) {
+        yield* Effect.logWarning(
+          `Not importing the overrides of ${savedPath}: not a Steam wallpaper folder with overrides as the app saves them`,
+        )
+        skipped++
+        continue
+      }
+
+      const user = Object.fromEntries(
+        USER_OVERRIDE_FIELDS.flatMap((field) =>
+          entry.value[field] === undefined ? [] : [[field, entry.value[field]]],
+        ),
+      )
+      if (Object.keys(user).length > 0) overrides.set(key, JSON.stringify(user))
+
+      const { compatibility: status, autoErrors, lastTested } = entry.value
+      if (status === undefined) continue
+      // An entry the app saved before it recorded when has no time; 0 says so
+      const testedAt = Math.round(lastTested ?? 0)
+      const before = compatibility.get(key)
+      if (before && before.tested_at > testedAt) continue
+      compatibility.set(key, {
+        status,
+        source: autoErrors === undefined ? 'manual' : 'scan',
+        errors: JSON.stringify(autoErrors ?? []),
+        tested_at: testedAt,
+      })
+    }
+
+    const wallpapers = [...new Set([...overrides.keys(), ...compatibility.keys()])].map((key) => ({
+      id: key,
+      provider: 'steam',
+      provider_item_id: key.slice('steam:'.length),
+      kind: 'wallpaper-engine',
+    }))
+    for (const batch of Arr.chunksOf(wallpapers, INSERT_BATCH)) {
+      yield* sql`INSERT INTO wallpapers ${sql.insert(batch)} ON CONFLICT DO NOTHING`
+    }
+    const overrideRows = [...overrides].map(([key, json]) => ({
+      wallpaper_id: key,
+      overrides: json,
+      updated_at: now,
+    }))
+    for (const batch of Arr.chunksOf(overrideRows, INSERT_BATCH)) {
+      yield* sql`INSERT INTO wallpaper_overrides ${sql.insert(batch)} ON CONFLICT DO NOTHING`
+    }
+    const compatibilityRows = [...compatibility].map(([key, row]) => ({
+      wallpaper_id: key,
+      ...row,
+    }))
+    for (const batch of Arr.chunksOf(compatibilityRows, INSERT_BATCH)) {
+      yield* sql`INSERT INTO compatibility ${sql.insert(batch)} ON CONFLICT DO NOTHING`
+    }
+
+    yield* Effect.logInfo(
+      `Imported overrides for ${overrideRows.length} and compatibility for ${compatibilityRows.length} wallpapers from ${file}`,
+    )
+    if (skipped > 0) {
+      yield* Effect.logWarning(`Skipped ${skipped} wallpaper override entries in ${file}`)
     }
   })
 
