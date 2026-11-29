@@ -45,12 +45,16 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
  * migrations. They run in this order.
  *
  * Steam's `config.json` is in a Steam library, so main passes the libraries it
- * knows as `steamLibraries`. With none, the playlist import finds nothing. The
+ * knows as `steamLibraries`. With none, the playlist import finds nothing. With
+ * null, as when finding them failed, it is left out and stays owed. The
  * saved screens come from `active-wallpapers.json` in `oldFilesFolder`, after the
  * playlists, so a screen's playlist name can become its id.
  */
-export const appImports = (steamLibraries: readonly string[], oldFilesFolder: string): Imports => ({
-  steam_playlists: importPlaylists(steamLibraries),
+export const appImports = (
+  steamLibraries: readonly string[] | null,
+  oldFilesFolder: string,
+): Imports => ({
+  ...(steamLibraries !== null && { steam_playlists: importPlaylists(steamLibraries) }),
   saved_screens: importScreens(path.join(oldFilesFolder, 'active-wallpapers.json')),
 })
 

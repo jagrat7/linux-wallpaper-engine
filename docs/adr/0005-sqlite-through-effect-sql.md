@@ -41,7 +41,7 @@ export const databaseService: Database & { open(options: DatabaseOptions): Promi
 
 `DatabaseOptions.migrations` defaults to `appMigrations(<the database file's folder>)`, so the imports find the app's old JSON files beside `library.db`. Tests pass `appMigrations(<a temporary folder>)` with `:memory:`.
 
-`DatabaseOptions.imports` holds the imports that are not migrations: of files another program owns, and of the app's own files whose rows need theirs; see "Files the app does not own" below. Main passes `appImports(<Steam libraries>, <user data folder>)`, the libraries from the same root discovery as the Steam provider. With no libraries the playlist import finds nothing. It defaults to none. Main opens the database even when finding the libraries fails, since the supervisor's first command waits for it.
+`DatabaseOptions.imports` holds the imports that are not migrations: of files another program owns, and of the app's own files whose rows need theirs; see "Files the app does not own" below. Main passes `appImports(<Steam libraries>, <user data folder>)`, the libraries from the same root discovery as the Steam provider. With no libraries the playlist import finds nothing. It defaults to none. Main opens the database even when finding the libraries fails, since the supervisor's first command waits for it; it passes `null` for the libraries then, which leaves `steam_playlists` out, so it stays owed until a launch finds them. An import that ran with no libraries would count as done.
 
 Opening the file:
 

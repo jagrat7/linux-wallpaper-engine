@@ -762,6 +762,17 @@ describe('import steam_playlists', () => {
     )
   })
 
+  it('stays owed when the Steam libraries could not be found, and imports once they are', async () => {
+    const unknown = await open(appImports(null, dir))
+    expect(await playlistRows(unknown)).toEqual([])
+    expect(await playlistsImportRecord(unknown)).toEqual([])
+    await close(unknown)
+
+    const found = await open()
+    expect(await playlistItems(found)).toEqual(importedItems)
+    expect(await playlistsImportRecord(found)).toEqual([{ name: 'steam_playlists' }])
+  })
+
   it('records nothing when the config is not shaped as Steam writes it', async () => {
     fs.writeFileSync(steamConfig, '{"steamuser": {"general": {"playlists": {}}}}')
 

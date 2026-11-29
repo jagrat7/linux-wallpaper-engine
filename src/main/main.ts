@@ -121,14 +121,15 @@ void app.whenReady().then(() => {
   setAutostart(settings.getSetting('launchOnLogin'))
 
   // Services wait for it, the supervisor's first command too, so it is opened
-  // even when the Steam libraries cannot be found. The old JSON files beside
-  // it, and the playlists in Steam's config, are imported once
+  // even when the Steam libraries cannot be found; the playlist import then
+  // stays owed. The old JSON files beside it, and the playlists in Steam's
+  // config, are imported once
   const userData = app.getPath('userData')
   playlistService
     .resolveSteamLibraryPaths()
     .catch((error: unknown) => {
-      console.error('Finding the Steam libraries failed:', error)
-      return []
+      console.error('Finding the Steam libraries failed; playlists are imported later:', error)
+      return null
     })
     .then((steamLibraries) =>
       databaseService.open({
