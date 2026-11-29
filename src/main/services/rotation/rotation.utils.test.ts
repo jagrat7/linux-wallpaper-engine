@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
+import type { ScreenItem } from '../../../shared/contracts/wallpaper'
 import {
   DEFAULT_PLAYLIST_SETTINGS,
   PLAYLIST_TIME_UNIT_VALUES,
@@ -15,6 +16,7 @@ import {
   reorder,
   retryDelayMs,
   rotationItem,
+  showsSame,
   skip,
   step,
   stepPosition,
@@ -210,5 +212,26 @@ describe('rotationItem', () => {
     expect(
       rotationItem('DP-1', 'steam:a', '/wp/a', playlist, settings).options.windowed,
     ).toBeUndefined()
+  })
+})
+
+describe('showsSame', () => {
+  const shown: ScreenItem = {
+    kind: 'wallpaper-engine',
+    wallpaperId: 'steam:a',
+    playlistId: 'mix',
+    options: { backgroundId: '/wp/a', screen: 'DP-1', volume: 80 },
+  }
+
+  it('matches the same wallpaper and options, whatever screen the supervisor recorded', () => {
+    expect(showsSame(shown, { ...shown, options: { backgroundId: '/wp/a', volume: 80 } })).toBe(
+      true,
+    )
+  })
+
+  it('tells apart a change of options, wallpaper or playlist', () => {
+    expect(showsSame(shown, { ...shown, options: { ...shown.options, volume: 20 } })).toBe(false)
+    expect(showsSame(shown, { ...shown, wallpaperId: 'steam:b' })).toBe(false)
+    expect(showsSame(shown, { ...shown, playlistId: 'other' })).toBe(false)
   })
 })

@@ -179,6 +179,23 @@ export const rotationItem = (
   }
 }
 
+/**
+ * Whether `shown`, as the supervisor records a screen, already plays `next`:
+ * the same wallpaper and playlist with the same options. The supervisor adds
+ * the screen to the options it records, so that one is not compared.
+ */
+export const showsSame = (shown: ScreenItem, next: ScreenItem): boolean => {
+  if (shown.wallpaperId !== next.wallpaperId || shown.playlistId !== next.playlistId) return false
+  const { screen: _shownScreen, ...shownOptions } = shown.options
+  const { screen: _nextScreen, ...nextOptions } = next.options
+  const before = new Map<string, unknown>(Object.entries(shownOptions))
+  const after = new Map<string, unknown>(Object.entries(nextOptions))
+  const keys = new Set([...before.keys(), ...after.keys()])
+  return [...keys].every(
+    (key) => JSON.stringify(before.get(key)) === JSON.stringify(after.get(key)),
+  )
+}
+
 /** Rotation `state` as the app shows it. */
 export const toRotation = (state: RotationState): Rotation => ({
   screen: state.screen,

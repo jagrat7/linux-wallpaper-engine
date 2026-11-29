@@ -37,6 +37,7 @@ import {
   retryDelayMs,
   skip,
   rotationItem,
+  showsSame,
   step,
   toRotation,
 } from './rotation.utils'
@@ -133,15 +134,10 @@ export const makeRotationService = (
       }),
     ).pipe(Effect.orElseSucceed(() => null))
 
-  /** Whether `screen` already shows `item` live and playing, so switching to it needs no restart. */
+  /** Whether `screen` already shows `item` live and playing, options too, so switching to it needs no restart. */
   const alreadyShowing = (screen: string, item: ScreenItem) => {
     const shown = deps.supervisor.screens().get(screen)
-    return (
-      shown?.live === true &&
-      !shown.paused &&
-      shown.item.wallpaperId === item.wallpaperId &&
-      shown.item.playlistId === item.playlistId
-    )
+    return shown?.live === true && !shown.paused && showsSame(shown.item, item)
   }
 
   const playlistOf = (state: Pick<RotationState, 'playlistId'>): Effect.Effect<Playlist | null> =>

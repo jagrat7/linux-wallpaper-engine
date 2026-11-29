@@ -491,6 +491,24 @@ describe('switching', () => {
       }),
     ))
 
+  it('restarts the wallpaper already showing when the playlist’s overrides changed', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* playlist(app, 'one', ['a'])
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'one' })
+
+        yield* exec(app, `UPDATE playlists SET overrides = '{"volume":20}' WHERE id = 'one'`)
+        yield* app.dispatch({ kind: 'reload', playlistId: 'one' })
+        yield* TestClock.adjust(MINUTE)
+        yield* eventually('restarted', () => renderer.start.mock.calls.length === 2)
+
+        expect(renderer.start.mock.calls[1][0].item.options.volume).toBe(20)
+        expect(liveBackends('DP-1')).toHaveLength(1)
+      }),
+    ))
+
   it('restarts a sibling screen that shared a backend on what it showed, and saves that', () =>
     run(
       Effect.gen(function* () {
