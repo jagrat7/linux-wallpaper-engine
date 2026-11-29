@@ -2,7 +2,8 @@ import { useState, useMemo, useRef, useEffect } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Plus, Shuffle, Loader2, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, queryClient, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import type { Playlist } from '../../../shared/contracts/playlist'
@@ -49,17 +50,17 @@ function PlaylistsPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const { data: settings } = trpc.settings.get.useQuery()
-  const { data: playlists = [], isLoading, refetch } = trpc.playlist.list.useQuery()
-  const { data: wallpaperData } = trpc.wallpaper.getWallpapers.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const { data: playlists = [], isLoading, refetch } = useQuery(rpcQuery('playlist.list'))
+  const { data: wallpaperData } = useQuery(rpcQuery('wallpaper.getWallpapers'))
   const wallpapers = wallpaperData?.wallpapers ?? []
-  const { data: activePlaylist } = trpc.playlist.active.useQuery(undefined, {
+  const { data: activePlaylist } = useQuery({
+    ...rpcQuery('playlist.active'),
     refetchInterval: 5000,
   })
-  const deleteMutation = trpc.playlist.delete.useMutation()
-  const applyMutation = trpc.playlist.start.useMutation()
-  const stopMutation = trpc.playlist.stop.useMutation()
-  const utils = trpc.useUtils()
+  const deleteMutation = useMutation(rpcMutation('playlist.delete'))
+  const applyMutation = useMutation(rpcMutation('playlist.start'))
+  const stopMutation = useMutation(rpcMutation('playlist.stop'))
 
   const handleApply = async (playlistName: string, screen?: string) => {
     setApplyingPlaylist(playlistName)
@@ -73,10 +74,10 @@ function PlaylistsPage() {
         return
       }
 
-      await Promise.all([utils.playlist.active.invalidate(), utils.playlist.list.invalidate()])
+      await Promise.all([invalidate('playlist.active'), invalidate('playlist.list')])
 
       if (settings?.debugMode && result.success) {
-        const displays = utils.display.list.getData()
+        const displays = queryClient.getQueryData(rpcQuery('display.list').queryKey)
         const primary = displays?.find((d) => d.primary) ?? displays?.[0]
         setDebugScreen(screen ?? primary?.name ?? 'default')
       }
@@ -93,8 +94,8 @@ function PlaylistsPage() {
     } else {
       await stopMutation.mutateAsync({ playlistName })
     }
-    await utils.playlist.active.invalidate()
-    await utils.wallpaper.getActiveWallpaper.invalidate()
+    await invalidate('playlist.active')
+    await invalidate('wallpaper.getActiveWallpaper')
   }
 
   const handleDelete = async (name: string) => {

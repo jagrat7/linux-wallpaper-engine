@@ -46,7 +46,8 @@ export function portAsWebSocket(port: PortLike): Socket.WebSocketLike {
       listeners.get(type)?.delete(listener)
     },
     send(data) {
-      if (readyState === 1) port.postMessage(typeof data === 'string' ? data : new TextDecoder().decode(data))
+      if (readyState === 1)
+        port.postMessage(typeof data === 'string' ? data : new TextDecoder().decode(data))
     },
     close() {
       port.close()

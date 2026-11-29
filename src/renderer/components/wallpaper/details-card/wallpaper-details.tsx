@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { type Wallpaper } from '../wallpaper-card'
 import { WallpaperSettings } from './wallpaper-settings'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, queryClient, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ApplyButton } from '../apply-button'
 import { DebugLogDialog } from '../debug-log-dialog'
 import { WallpaperDetailsShell } from './wallpaper-details-shell'
@@ -35,15 +36,15 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
   const workshopId = wallpaper.workshopId ?? wallpaper.id
   const canUnsubscribe = !!wallpaper.workshopId
   const addUnsubscribedWorkshopId = useSetAtom(addUnsubscribedWorkshopIdAtom)
-  const applyMutation = trpc.wallpaper.setWallpaper.useMutation()
-  const stopMutation = trpc.wallpaper.stopWalpaper.useMutation()
-  const unsubscribeMutation = trpc.workshop.unsubscribe.useMutation()
-  const utils = trpc.useUtils()
+  const applyMutation = useMutation(rpcMutation('wallpaper.setWallpaper'))
+  const stopMutation = useMutation(rpcMutation('wallpaper.stopWalpaper'))
+  const unsubscribeMutation = useMutation(rpcMutation('workshop.unsubscribe'))
 
   const backgroundId = wallpaper.path ?? wallpaper.id
-  const { data: settings } = trpc.settings.get.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
 
-  const { data: activeWallpapers = [] } = trpc.wallpaper.getActiveWallpaper.useQuery(undefined, {
+  const { data: activeWallpapers = [] } = useQuery({
+    ...rpcQuery('wallpaper.getActiveWallpaper'),
     refetchInterval: 5000,
   })
 
@@ -72,11 +73,11 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
         setErrorMessage(WALLPAPER_APPLY_FAILED_MESSAGE)
       }
 
-      await utils.wallpaper.getActiveWallpaper.invalidate()
-      await utils.playlist.active.invalidate()
+      await invalidate('wallpaper.getActiveWallpaper')
+      await invalidate('playlist.active')
 
       if (settings?.debugMode && result.success) {
-        const displays = utils.display.list.getData()
+        const displays = queryClient.getQueryData(rpcQuery('display.list').queryKey)
         const primary = displays?.find((d) => d.primary) ?? displays?.[0]
         setDebugScreen(screen ?? primary?.name ?? 'default')
       }
@@ -88,8 +89,8 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
 
   const handleStop = async (screen?: string | string[]) => {
     await stopMutation.mutateAsync({ screen })
-    await utils.wallpaper.getActiveWallpaper.invalidate()
-    await utils.playlist.active.invalidate()
+    await invalidate('wallpaper.getActiveWallpaper')
+    await invalidate('playlist.active')
   }
 
   const handleUnsubscribe = async () => {

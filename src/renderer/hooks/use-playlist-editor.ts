@@ -15,7 +15,8 @@ import {
   type WallpaperOverrides,
 } from '../../shared/contracts/wallpaper'
 import { delayToMinutes, minutesToDelay } from '@/lib/utils'
-import { trpc } from '@/lib/trpc'
+import { useMutation } from '@tanstack/react-query'
+import { invalidate, rpcMutation } from '@/lib/rpc'
 
 const playlistFormSchema = Schema.Struct({
   name: Schema.String.check(
@@ -31,7 +32,7 @@ const playlistFormSchema = Schema.Struct({
 const fullSchema = Schema.toStandardSchemaV1(
   Schema.Struct({
     ...playlistFormSchema.fields,
-    wallpapers: Schema.Array(Schema.String).check(
+    wallpapers: Schema.mutable(Schema.Array(Schema.String)).check(
       Schema.isMinLength(1, { message: 'Select at least 1 wallpaper' }),
     ),
   }),
@@ -62,9 +63,8 @@ function buildDefaults(playlist?: Playlist | null) {
 
 export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   const navigate = useNavigate()
-  const utils = trpc.useUtils()
-  const createMutation = trpc.playlist.create.useMutation()
-  const updateMutation = trpc.playlist.update.useMutation()
+  const createMutation = useMutation(rpcMutation('playlist.create'))
+  const updateMutation = useMutation(rpcMutation('playlist.update'))
 
   const isEditing = !!editPlaylist
   const [serverError, setServerError] = useState<string | null>(null)
@@ -90,7 +90,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
           : await createMutation.mutateAsync(playlist)
 
       if (result.success) {
-        await Promise.all([utils.playlist.list.invalidate(), utils.playlist.get.invalidate()])
+        await Promise.all([invalidate('playlist.list'), invalidate('playlist.get')])
         void navigate({ to: '/playlists' })
       } else {
         setServerError(result.error ?? 'Failed to save playlist')

@@ -1,7 +1,8 @@
 import { createFileRoute, useSearch } from '@tanstack/react-router'
 import { Loader2 } from 'lucide-react'
 import { PlaylistEditorGrid } from '@/components/playlist/playlist-editor-grid'
-import { trpc } from '@/lib/trpc'
+import { useQuery } from '@tanstack/react-query'
+import { rpcQuery } from '@/lib/rpc'
 
 interface PlaylistEditorSearch {
   name?: string
@@ -19,10 +20,10 @@ export const Route = createFileRoute('/playlists/editor')({
 function PlaylistEditorPage() {
   const { name } = useSearch({ from: '/playlists/editor' })
 
-  const { data: playlist, isLoading } = trpc.playlist.get.useQuery(
-    { name: name ?? '' },
-    { enabled: !!name },
-  )
+  const { data: playlist, isLoading } = useQuery({
+    ...rpcQuery('playlist.get', { name: name ?? '' }),
+    enabled: !!name,
+  })
 
   if (name && isLoading) {
     return (

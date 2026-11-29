@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { useAtom, useSetAtom } from 'jotai'
 import { useDebounce } from '@uidotdev/usehooks'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
   availableResolutionsAtom,
   availableTagsAtom,
@@ -56,7 +57,7 @@ interface WallpaperFilterContextType {
 }
 
 export function WallpaperSearchProvider({ children }: { children: ReactNode }) {
-  const { data: settings } = trpc.settings.get.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
 
   const setFilterType = useSetAtom(filterTypeAtom)
   const setFilterAgeRating = useSetAtom(filterAgeRatingAtom)
@@ -105,7 +106,7 @@ export function useWallpaperSearchQuery() {
 export function useWallpaperSort() {
   const [sortBy, setSortByValue] = useAtom(sortByAtom)
   const [sortOrder, setSortOrderValue] = useAtom(sortOrderAtom)
-  const updateSettings = trpc.settings.update.useMutation()
+  const updateSettings = useMutation(rpcMutation('settings.update'))
 
   const setSortBy = useCallback(
     (sort: SortBy) => {
@@ -142,7 +143,7 @@ export function useWallpaperFilter() {
   const [filterResolution, setFilterResolutionValue] = useAtom(filterResolutionAtom)
   const [availableResolutions, setAvailableResolutions] = useAtom(availableResolutionsAtom)
   const [filterCompatibility, setFilterCompatibilityValue] = useAtom(filterCompatibilityAtom)
-  const updateSettings = trpc.settings.update.useMutation()
+  const updateSettings = useMutation(rpcMutation('settings.update'))
 
   const setFilterType = useCallback(
     (types: WallpaperFilterType[]) => {

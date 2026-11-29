@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,24 +42,24 @@ export function CompatibilityScanRow() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
 
-  const utils = trpc.useUtils()
-
-  const scanMutation = trpc.wallpaper.scanAll.useMutation({
+  const scanMutation = useMutation({
+    ...rpcMutation('wallpaper.scanAll'),
     onMutate: () => setIsScanning(true),
     onSettled: () => {
       setIsScanning(false)
-      void utils.wallpaper.getScanReport.invalidate()
+      void invalidate('wallpaper.getScanReport')
     },
   })
 
-  const abortMutation = trpc.wallpaper.abortScan.useMutation()
+  const abortMutation = useMutation(rpcMutation('wallpaper.abortScan'))
 
-  const { data: progress } = trpc.wallpaper.getScanProgress.useQuery(undefined, {
+  const { data: progress } = useQuery({
+    ...rpcQuery('wallpaper.getScanProgress'),
     enabled: isScanning,
     refetchInterval: isScanning ? 1000 : false,
   })
 
-  const { data: report } = trpc.wallpaper.getScanReport.useQuery()
+  const { data: report } = useQuery(rpcQuery('wallpaper.getScanReport'))
 
   const handleStartScan = () => {
     setDialogOpen(false)

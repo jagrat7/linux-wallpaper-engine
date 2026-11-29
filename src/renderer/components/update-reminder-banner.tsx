@@ -1,28 +1,31 @@
 import type { ReactNode } from 'react'
 import { ArrowUpCircle } from 'lucide-react'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ReminderBanner, reminderBannerLinkClass } from '@/components/reminder-banner'
 
 const linkClass = `font-medium underline underline-offset-2 transition-colors ${reminderBannerLinkClass.info}`
 
 export function UpdateReminderBanner() {
-  const { data: settings } = trpc.settings.get.useQuery()
-  const { data: update } = trpc.app.checkUpdate.useQuery(undefined, {
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const { data: update } = useQuery({
+    ...rpcQuery('app.checkUpdate'),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
   })
   // Only the AppImage downloads its own update; main pushes progress via `app.updateStatus`
-  const { data: download } = trpc.app.updateStatus.useQuery(undefined, {
+  const { data: download } = useQuery({
+    ...rpcQuery('app.updateStatus'),
     enabled: Boolean(update?.canAutoUpdate),
   })
-  const utils = trpc.useUtils()
-  const updateSettings = trpc.settings.update.useMutation({
-    onSuccess: () => utils.settings.get.invalidate(),
+  const updateSettings = useMutation({
+    ...rpcMutation('settings.update'),
+    onSuccess: () => invalidate('settings.get'),
   })
-  const openExternal = trpc.window.openExternal.useMutation()
-  const downloadUpdate = trpc.app.downloadUpdate.useMutation()
-  const installUpdate = trpc.app.installUpdate.useMutation()
+  const openExternal = useMutation(rpcMutation('window.openExternal'))
+  const downloadUpdate = useMutation(rpcMutation('app.downloadUpdate'))
+  const installUpdate = useMutation(rpcMutation('app.installUpdate'))
 
   if (!settings || !update?.hasUpdate || !update.latestVersion) return null
   // Closing the banner hides it for this version, whatever the download is doing

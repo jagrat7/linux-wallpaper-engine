@@ -19,7 +19,8 @@ import {
 } from '../../../shared/contracts/wallpaper'
 import { GlobalProperties } from '../wallpaper/details-card/property-settings/global-properties'
 import { engineFieldDefault } from '../wallpaper/details-card/property-settings/global-prop-variants'
-import { trpc } from '@/lib/trpc'
+import { useQuery } from '@tanstack/react-query'
+import { rpcQuery } from '@/lib/rpc'
 import { cn, findOptionValue } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import type { PlaylistEditorReturn } from '@/hooks/use-playlist-editor'
@@ -42,7 +43,7 @@ export function PlaylistSettingsBar({
   onClearServerError,
 }: PlaylistSettingsBarProps) {
   // Global settings supply the fallback values shown for unset overrides
-  const { data: settings } = trpc.settings.get.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
   const glass = useGlass()
 
   return (

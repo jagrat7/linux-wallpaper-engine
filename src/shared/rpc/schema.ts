@@ -16,4 +16,6 @@ export class WorkshopUnavailable extends Schema.TaggedError<WorkshopUnavailable>
 ) {}
 
 /** The `screen` input of stop, pause and resume: one screen, several, or all when left out. */
-export const ScreenTarget = Schema.optional(Schema.Union([Schema.String, Schema.mutable(Schema.Array(Schema.String))]))
+export const ScreenTarget = Schema.optional(
+  Schema.Union([Schema.String, Schema.mutable(Schema.Array(Schema.String))]),
+)

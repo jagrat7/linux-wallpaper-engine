@@ -6,7 +6,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { findOptionValue } from '@/lib/utils'
 import {
   COMPATIBILITY_OPTIONS,
@@ -14,16 +15,16 @@ import {
 } from '../../../../shared/contracts/compatibility'
 
 export function CompatibilitySection({ wallpaperPath }: { wallpaperPath: string }) {
-  const utils = trpc.useUtils()
-  const { data: overrides } = trpc.wallpaper.getOverrides.useQuery(
-    { path: wallpaperPath },
-    { enabled: !!wallpaperPath },
-  )
+  const { data: overrides } = useQuery({
+    ...rpcQuery('wallpaper.getOverrides', { path: wallpaperPath }),
+    enabled: !!wallpaperPath,
+  })
 
-  const setCompatibility = trpc.wallpaper.setCompatibility.useMutation({
+  const setCompatibility = useMutation({
+    ...rpcMutation('wallpaper.setCompatibility'),
     onSuccess: () => {
-      void utils.wallpaper.getOverrides.invalidate({ path: wallpaperPath })
-      void utils.wallpaper.getCompatibilityMap.invalidate()
+      void invalidate('wallpaper.getOverrides', { path: wallpaperPath })
+      void invalidate('wallpaper.getCompatibilityMap')
     },
   })
 

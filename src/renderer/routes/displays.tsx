@@ -4,7 +4,8 @@ import { Monitor, Plus, Loader2, AlertCircle, Info } from 'lucide-react'
 import { WallpaperThumbnail } from '@/components/wallpaper/wallpaper-thumbnail'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
-import { trpc } from '@/lib/trpc'
+import { useQuery } from '@tanstack/react-query'
+import { rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import { useMemo } from 'react'
@@ -26,9 +27,10 @@ function DisplaysPage() {
   const glass = useGlass()
 
   // Fetch displays from backend
-  const { data: displays, isLoading, error } = trpc.display.list.useQuery()
-  const { data: session } = trpc.display.session.useQuery()
-  const { data: activeWallpapers = [] } = trpc.wallpaper.getActiveWallpaper.useQuery(undefined, {
+  const { data: displays, isLoading, error } = useQuery(rpcQuery('display.list'))
+  const { data: session } = useQuery(rpcQuery('display.session'))
+  const { data: activeWallpapers = [] } = useQuery({
+    ...rpcQuery('wallpaper.getActiveWallpaper'),
     refetchInterval: 5000,
   })
 

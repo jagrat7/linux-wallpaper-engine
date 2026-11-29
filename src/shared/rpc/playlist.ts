@@ -39,7 +39,10 @@ export const PlaylistRpcs = RpcGroup.make(
   Rpc.make('playlist.delete', { payload: PlaylistName, success: contract<SuccessResult>() }),
   // Stop the playlist on one screen, every screen running one playlist, or all of them
   Rpc.make('playlist.stop', {
-    payload: { screen: Schema.optional(Schema.String), playlistName: Schema.optional(Schema.String) },
+    payload: {
+      screen: Schema.optional(Schema.String),
+      playlistName: Schema.optional(Schema.String),
+    },
     success: contract<ApplyResult>(),
   }),
   // Start a playlist on one screen, or on every screen when left out

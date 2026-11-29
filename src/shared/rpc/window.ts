@@ -7,9 +7,7 @@ export const WindowRpcs = RpcGroup.make(
   Rpc.make('window.maximize', { success: Success }),
   Rpc.make('window.openExternal', {
     payload: {
-      url: Schema.String.check(
-        Schema.makeFilter((url) => URL.canParse(url) || 'Expected a URL'),
-      ),
+      url: Schema.String.check(Schema.makeFilter((url) => URL.canParse(url) || 'Expected a URL')),
     },
     success: Success,
   }),

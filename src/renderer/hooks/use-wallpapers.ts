@@ -1,5 +1,6 @@
 import { mediaUrl } from '@/lib/platform'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { rpcMutation, rpcQuery } from '@/lib/rpc'
 import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '../../shared/contracts/wallpaper'
 import type { CompatibilityStatus } from '../../shared/contracts/compatibility'
@@ -121,11 +122,13 @@ export function filterAndSortWallpapers(
  * Fetches installed wallpapers and related metadata.
  */
 export function useWallpapers() {
-  const { data, isLoading, isFetching, error, refetch } = trpc.wallpaper.getWallpapers.useQuery()
+  const { data, isLoading, isFetching, error, refetch } = useQuery(
+    rpcQuery('wallpaper.getWallpapers'),
+  )
 
-  const invalidateCache = trpc.wallpaper.invalidateCache.useMutation()
-  const { data: compatibilityMap } = trpc.wallpaper.getCompatibilityMap.useQuery()
-  const { data: appSettings } = trpc.settings.get.useQuery()
+  const invalidateCache = useMutation(rpcMutation('wallpaper.invalidateCache'))
+  const { data: compatibilityMap } = useQuery(rpcQuery('wallpaper.getCompatibilityMap'))
+  const { data: appSettings } = useQuery(rpcQuery('settings.get'))
   const rawWallpapers = data?.wallpapers
   const appliedHistory = data?.appliedHistory
 
@@ -157,7 +160,7 @@ export function useWallpapers() {
   }
 
   return {
-    /** Raw data from tRPC (before transformation), useful for extracting tags/resolutions */
+    /** Raw data from the backend (before transformation), useful for extracting tags/resolutions */
     rawWallpapers,
     /** Transformed wallpapers with platform-compatible media URLs */
     wallpapers,

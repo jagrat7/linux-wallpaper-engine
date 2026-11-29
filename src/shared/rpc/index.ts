@@ -28,7 +28,7 @@ export const AppRpcs = HealthRpcs.merge(
 export type AppRpc = RpcGroup.Rpcs<typeof AppRpcs>
 
 /** The input a procedure takes, as callers build it. */
-export type RpcInput<Rpcs extends Rpc.Any, Tag extends Rpcs['_tag']> = Rpc.PayloadConstructor<
+export type RpcInput<Rpcs extends Rpc.Any, Tag extends Rpcs['_tag']> = Rpc.Payload<
   Rpc.ExtractTag<Rpcs, Tag>
 >
 

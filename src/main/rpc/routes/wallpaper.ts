@@ -30,14 +30,14 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
       Effect.as(success),
     ),
   'wallpaper.getOverrides': ({ path }) =>
-    Effect.promise(() => wallpaperService.overrides({ op: 'get', wallpaperPath: path })),
+    Effect.promise(() => wallpaperService.overrides({ op: 'get', wallpaperPath: path })).pipe(
+      Effect.map((overrides) => overrides || undefined),
+    ),
   'wallpaper.listProperties': ({ path }) => Effect.promise(() => listProperties(path)),
   'wallpaper.setWallpaper': (options) =>
     Effect.promise(() => wallpaperService.apply({ kind: 'wallpaper', options })),
-  'wallpaper.stopWalpaper': ({ screen }) =>
-    Effect.promise(() => wallpaperService.stop(screen)),
-  'wallpaper.pause': ({ screen }) =>
-    Effect.promise(() => wallpaperService.setPaused(true, screen)),
+  'wallpaper.stopWalpaper': ({ screen }) => Effect.promise(() => wallpaperService.stop(screen)),
+  'wallpaper.pause': ({ screen }) => Effect.promise(() => wallpaperService.setPaused(true, screen)),
   'wallpaper.resume': ({ screen }) =>
     Effect.promise(() => wallpaperService.setPaused(false, screen)),
   'wallpaper.random': ({ screen }) =>

@@ -1,6 +1,6 @@
 import { DEV_MEDIA_PATH } from '../../shared/contracts/development'
 
-export const isElectronRenderer = () => Boolean(Reflect.get(globalThis, 'electronTRPC'))
+export const isElectronRenderer = () => Boolean(Reflect.get(globalThis, 'electronRpc'))
 
 export function mediaUrl(value: string | undefined | null): string {
   if (!value) return ''

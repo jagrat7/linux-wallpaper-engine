@@ -9,7 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { rpcMutation, rpcQuery } from '@/lib/rpc'
 
 interface DebugLogDialogProps {
   open: boolean
@@ -20,15 +21,13 @@ interface DebugLogDialogProps {
 export function DebugLogDialog({ open, onClose, screen }: DebugLogDialogProps) {
   const logEndRef = useRef<HTMLDivElement>(null)
 
-  const { data } = trpc.wallpaper.getDebugLogs.useQuery(
-    { screen },
-    {
-      enabled: open && !!screen,
-      refetchInterval: open ? 500 : false,
-    },
-  )
+  const { data } = useQuery({
+    ...rpcQuery('wallpaper.getDebugLogs', { screen }),
+    enabled: open && !!screen,
+    refetchInterval: open ? 500 : false,
+  })
 
-  const clearMutation = trpc.wallpaper.clearDebugLogs.useMutation()
+  const clearMutation = useMutation(rpcMutation('wallpaper.clearDebugLogs'))
 
   const logs = data?.logs ?? []
   const command = data?.command ?? ''

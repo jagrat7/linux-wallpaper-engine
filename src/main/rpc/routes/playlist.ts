@@ -17,7 +17,10 @@ async function activePlaylists(): Promise<{ name: string; screen: string }[]> {
 }
 
 // Stop the playlist on the matching screens; the rest of each playlist keeps running
-async function stopPlaylists(input: { screen?: string; playlistName?: string }): Promise<ApplyResult> {
+async function stopPlaylists(input: {
+  screen?: string
+  playlistName?: string
+}): Promise<ApplyResult> {
   const active = await activePlaylists()
   const targetScreens = active
     .filter(
