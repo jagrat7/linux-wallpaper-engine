@@ -68,6 +68,30 @@ Nothing reads or writes the tables yet. Each later step adds a migration that im
 
 Settings stay in `electron-store`. They are one small record with defaults, read at startup. The lists of local folders and git repositories stay there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
 
+## Moving existing users
+
+Each part moves in the release that switches its service over, as a migration that runs once on the first launch of that release. Nothing moves in this ADR's first step.
+
+| Today | Keyed by | Moves to | Step |
+| -- | -- | -- | -- |
+| `appliedHistory` in `active-wallpapers.json` | Folder path | `wallpapers.last_applied_at` | 2 |
+| User fields in `wallpaper-overrides.json` | Folder path | `wallpaper_overrides` | 3 |
+| `compatibility`, `autoErrors`, `lastTested` in the same file | Folder path | `compatibility`: `source` is `scan` when `autoErrors` is there, otherwise `manual` | 3 |
+| `activeWallpapers`, `activePlaylists`, `pausedScreens` in `active-wallpapers.json` | Screen | `screen_state`. `screenGroups` and `activePlaylist` are dropped | 4 |
+| Playlists in Steam's `config.json` | Name; items by folder path | `playlists` with a new id, and `playlist_items` in the same order | 5 |
+
+Rules for every import:
+
+- **Ids come from the path, not a scan.** `…/workshop/content/431960/3785631484` becomes `steam:3785631484`. Any wallpaper an import mentions gets a row with only its id and kind, marked not on disk, and the next scan fills in the rest.
+- **Nothing is dropped.** A wallpaper that is no longer installed keeps its overrides, history and playlist entries, so the user can reinstall it or remove it from the playlist themselves. A key that is not a Workshop folder path is logged and skipped, and the log says how many.
+- **All or nothing.** Effect's migrator runs pending migrations in one transaction, so a failed import writes nothing, records nothing, and runs again on the next launch. The file is also copied to `library.db.before-<id>.bak` first.
+- **Safe to run twice.** Imports insert with `ON CONFLICT DO NOTHING`, so a rerun never duplicates a row.
+- **The old files stay as they were.** The imports read them and never change or delete them, Steam's `config.json` included. A later release can delete the app's own JSON once nothing reads it.
+- **Downgrading loses only new changes.** An older version still reads the untouched JSON, so it sees the data as it was at the upgrade.
+- **`lastWallpaperId` and `lastWallpaperScreen` in settings are not imported.** Nothing reads them, and `screen_state` replaces them.
+
+Each import is tested against a copy of real JSON files: the right rows land, a second run changes nothing, and a broken file leaves the database as it was.
+
 ## Why
 
 - **No native module.** `node:sqlite` ships inside Electron. Packaging keeps `npmRebuild: false`, and the AUR and Nix builds do not change.
