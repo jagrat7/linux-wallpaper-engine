@@ -1,6 +1,6 @@
 # 5. App data lives in one SQLite file, reached through Effect SQL
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library, by step 3, overrides and compatibility, and by step 4, playlists, which also swapped steps 4 and 5. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
+Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library, by step 3, overrides and compatibility, by step 4, playlists, which also swapped steps 4 and 5, and by step 5, screen state. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
 
 ## Context
 
@@ -41,7 +41,7 @@ export const databaseService: Database & { open(options: DatabaseOptions): Promi
 
 `DatabaseOptions.migrations` defaults to `appMigrations(<the database file's folder>)`, so the imports find the app's old JSON files beside `library.db`. Tests pass `appMigrations(<a temporary folder>)` with `:memory:`.
 
-`DatabaseOptions.imports` holds the imports of files another program owns, which are not migrations; see "Files the app does not own" below. Main passes `appImports(<Steam libraries>)`, from the same root discovery as the Steam provider. With no libraries the playlist import finds nothing. It defaults to none.
+`DatabaseOptions.imports` holds the imports that are not migrations: of files another program owns, and of the app's own files whose rows need theirs; see "Files the app does not own" below. Main passes `appImports(<Steam libraries>, <user data folder>)`, the libraries from the same root discovery as the Steam provider. With no libraries the playlist import finds nothing. It defaults to none. Main opens the database even when finding the libraries fails, since the supervisor's first command waits for it.
 
 Opening the file:
 
@@ -74,7 +74,7 @@ The first migration, [`0001_initial_schema`](../../src/main/services/database/da
 - **Screen groups are not saved.** Under ADR 0003 the renderer owns which screens share a backend.
 - **Kinds and statuses are not checked in SQL.** SQLite cannot change a check without rebuilding the table, so the service checks them when it turns rows into shared types.
 
-Each step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted. After step 2 the wallpaper service reads and writes `wallpapers`. After step 3 it also owns `wallpaper_overrides`, and the compatibility service owns `compatibility`. After step 4 the playlist service owns `playlists` and `playlist_items`. `screen_state` waits for step 5.
+Each step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted. After step 2 the wallpaper service reads and writes `wallpapers`. After step 3 it also owns `wallpaper_overrides`, and the compatibility service owns `compatibility`. After step 4 the playlist service owns `playlists` and `playlist_items`. After step 5 the supervisor owns `screen_state`, and nothing reads or writes `active-wallpapers.json`.
 
 Settings stay in `electron-store`. They are one small record with defaults, read at startup. The lists of local folders and git repositories stay there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
 
@@ -88,7 +88,7 @@ Each part moves in the release that switches its service over, as a migration th
 | User fields in `wallpaper-overrides.json` | Folder path | `wallpaper_overrides`, by migration `0004_import_wallpaper_overrides`, as one JSON object of the fields that are set. Two paths to the same id keep the later entry, even when it has no overrides | 3 |
 | `compatibility`, `autoErrors`, `lastTested` in the same file | Folder path | `compatibility`, by the same migration: `source` is `scan` when `autoErrors` is there, otherwise `manual`. An entry with no `lastTested` gets `tested_at` 0. Two paths to the same id keep the later test | 3 |
 | Playlists in Steam's `config.json` | Name; items by folder path | `playlists` with a new id, and `playlist_items` in the same order, by the import `steam_playlists`, which is not a migration (see "Files the app does not own"). Settings and times are kept, and a setting left out gets this release's default. An item may also be a file inside a wallpaper folder, or a Windows path from Wallpaper Engine under Proton; both key by the folder. Of two playlists with one name the first is kept, and a playlist already in the table by name keeps its items | 4 |
-| `activeWallpapers`, `activePlaylists`, `pausedScreens` in `active-wallpapers.json` | Screen | `screen_state`, each saved playlist name turned into the id of the playlist with that name. `screenGroups` and `activePlaylist` are dropped | 5 |
+| `activeWallpapers`, `activePlaylists`, `pausedScreens` in `active-wallpapers.json` | Screen | `screen_state`, by the import `saved_screens`, which runs after `steam_playlists` (see "Files the app does not own"). Each saved playlist name becomes the id of the playlist with that name; a name no playlist has leaves the screen on its wallpaper. A screen names its wallpaper by the id its folder gives, and a playlist screen saved with no folder names its playlist's first item. A screen with neither, or options not shaped as the app saves them, is skipped and counted. `activePlaylist`, the one playlist older versions saved, is read as the current release reads it. `screenGroups` is dropped | 5 |
 
 Rules for every import:
 
@@ -110,7 +110,8 @@ Steam's `config.json` belongs to Wallpaper Engine, and the app never refused to 
 - **One that fails leaves the database open.** The file cannot be read, or is not shaped as Steam writes it: the import is logged, writes nothing, and runs again on the next launch, until the file reads. A missing file imports nothing and counts as done.
 - **The other rules hold:** ids from the path, nothing dropped, `ON CONFLICT DO NOTHING`, and the file never changed.
 - **No copy is taken first.** An import only adds rows, so the copy before migrating is enough.
-- **An import that needs another's rows comes after it and checks it is done.** Imports run in the order `appImports` lists them. A screen-state import that turns playlist names into ids would fail, and so run again later, while `steam_playlists` is not in `completed_imports`.
+- **An import that needs another's rows comes after it.** Imports run in the order `appImports` lists them, so `saved_screens`, which reads the app's own `active-wallpapers.json` but turns playlist names into ids, comes after `steam_playlists`. It is an import rather than a migration because the migrations all run before any import, so a migration would never find the playlists on the upgrade that brings both.
+- **`saved_screens` does not wait for `steam_playlists`.** When the playlist import is still owed, because Steam's config does not read, a playlist screen keeps only its wallpaper, as a screen does when its playlist is deleted, and the import is done. Waiting instead would leave every screen, playlist or not, unrestored for as long as Steam's config stays broken, where before a broken config broke only playlists. And once the config read again, it would bring back screens from the old file over what the user had applied since. A broken config could not start a playlist before either, so the screen loses nothing it could have played.
 
 ## Why
 
@@ -165,7 +166,7 @@ The wallpaper service reads and writes `wallpaper_overrides`, and the compatibil
 - **Overrides hold only the user's fields.** `WallpaperOverrides` loses `compatibility`, `autoErrors` and `lastTested`. Saving overrides replaces the row and saving none deletes it; neither touches `compatibility`. A row with a field of the wrong type reads as no overrides, so the backend never gets it.
 - **Compatibility is a `CompatibilityResult`** in `src/shared/contracts/compatibility.ts`: status, source, errors and when tested. `getCompatibilityMap` is keyed by wallpaper id, and the details panel reads a wallpaper's status from it instead of from its overrides.
 - **A scan never replaces the user's mark.** A scan replaces an earlier scan only with a worse status, so a backend that fails after a clean start counts as failing. A running backend is not watched when its wallpaper already has a result.
-- **The backend finds a wallpaper's data from its folder.** Screens still name a folder until step 5, screen state. The Wallpaper Engine renderer asks the wallpaper service for the overrides of the id the Steam folder gives; it loads that service when it starts a backend, because the wallpaper service imports the supervisor, which imports the renderer. The compatibility service finds the id from the row saved at that path, or from the Steam folder. Only Steam has Wallpaper Engine projects today; step 5 gives screens the id itself.
+- **The backend finds a wallpaper's data by the id its screen names** (since step 5; until then, from its folder). The Wallpaper Engine renderer asks the wallpaper service for the overrides of the screen item's `wallpaperId`; it loads that service when it starts a backend, because the wallpaper service imports the supervisor, which imports the renderer. The compatibility service watches the backend under that id, so it no longer looks a path up in `wallpapers`.
 - **The wallpaper service gives a wallpaper its row before its backend starts.** The compatibility service does not write `wallpapers`, so it can record a verdict only for a wallpaper with a row. Applying a Steam folder no scan has saved, such as a Workshop download, first gives it a row with only its id and kind, so even a failed first start is recorded.
 - **A wallpaper with a result is let go.** The running backend's output is kept only while the compatibility service checks whether the wallpaper has a result; when it has one, the service stops listening.
 - **When the database cannot be opened,** the backend starts without overrides, the compatibility map is empty and the scan probes everything, and saving overrides or a mark fails, which the UI rolls back. Each failure is logged.
@@ -179,8 +180,19 @@ The playlist service reads and writes `playlists` and `playlist_items`. A `Playl
 - **The database is the source, and the runner writes the one playlist into Steam's config before launch.** `linux-wallpaperengine --playlist <name>` reads Steam's `config.json`, so just before it starts, the runner writes the playlist's installed folders, in saved order, and its six playback settings under the playlist's name. It replaces the items and settings of an entry with that name, keeps any other field Wallpaper Engine saved there, adds the entry when there is none, and leaves every other playlist alone. It copies the file to `config.json.backup` first, as the app always did, and writes nothing when the entry already matches. Overrides go on the command line, not in the file. The runner goes with `--playlist` in JAG-74.
 - **A playlist starts on scanned folders.** The import gives each item a row with no folder, so on the first launch after it, restoring a playing playlist waits for the library to be scanned and saved before it picks the folder to start on. Otherwise every item looks uninstalled, the start fails, and the screen is forgotten.
 - **A random playlist is shuffled in the database.** Inside the queued `show`, starting a random playlist saves its items in a new random order, then the screen is led by the first installed one, and the runner writes that order for the backend. This keeps the workaround for the backend always opening on the first item (#81), as it was in Steam's config.
-- **Screens remember a playlist by name until step 5.** `activePlaylists` in `active-wallpapers.json` is saved as before, so a screen's playlist is looked up by name, and `active` turns the names into ids. Renaming a playing playlist starts it again under the new name on the screens playing it, paused if it was, so they remember the new name. A screen playing a deleted playlist keeps playing and is stopped as a plain wallpaper.
+- **Screens name a playlist by id** (since step 5; until then by name, in `activePlaylists`). Renaming a playing playlist changes nothing on its screens: the backend keeps playing, and the next start writes it into Steam's config under the new name. A new playlist that takes a deleted one's name is not counted as playing on the deleted one's screens. A screen playing a deleted playlist keeps playing and is stopped as a plain wallpaper; when it is started again, by reapply or at the next launch, it shows the wallpaper it started on.
 - **When the database cannot be opened,** the app finds no playlists and saving one fails, which the editor shows. Each failure is logged.
+
+## Screen state (step 5)
+
+The supervisor reads and writes `screen_state`, in [`supervisor.sql.ts`](../../src/main/services/supervisor/supervisor.sql.ts). A `ScreenItem` names its wallpaper by `wallpaperId` and its playlist, if any, by `playlistId`; a playlist screen's wallpaper is the one the playlist started on. ADR 0003 has the supervisor's side: when it reads and saves, and what it does when it cannot.
+
+- **A row holds the screen's wallpaper id, its playlist id, the options it was started with as JSON, and its paused mark.** The options keep the folder, but a screen is started from the folder the library saved last for its wallpaper, so a moved library still restores; the saved one stands in when no scan has saved one.
+- **The supervisor writes only `screen_state`.** A screen's wallpaper must have a row in `wallpapers`, which applying gives a Steam folder no scan has saved, as in step 3. A screen whose wallpaper has none is shown but not saved, and logged. A playlist that is gone is saved as none, as `ON DELETE SET NULL` does when it is deleted.
+- **Applying a folder no provider names is refused,** since the screen could not name it. Every folder the app applies today is a Steam wallpaper folder.
+- **Screens are saved whole.** Each save replaces the table in one transaction; it holds a row per screen.
+- **`active-wallpapers.json` is no longer opened.** electron-store no longer adds its defaults to the file, so it stays as the upgrade found it.
+- **When the database cannot be opened,** wallpapers still show, but screens are not remembered across launches, and nothing is saved for the rest of the run. Each failure is logged.
 
 ## Open
 - **Settings.** Leaning towards two files, as T3 Code does: one for what the main process reads, one for UI-only preferences. Each would save only what the user changed, as opencode does, so a new default reaches existing users.
