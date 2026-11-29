@@ -273,6 +273,27 @@ describe('show', () => {
     expect(supervisor.screens().get('eDP-1')).toMatchObject({ paused: false, live: true })
   })
 
+  it('clears a saved screen by what it saved and by what is placed, as a crash can leave either running', async () => {
+    const supervisor = await loadSupervisor({
+      default: { wallpaperId: 'steam:1', options: { backgroundId: '/wp/1' } },
+    })
+
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['default'], item: wallpaper('2') }],
+    })
+
+    expect(renderer.clear).toHaveBeenNthCalledWith(1, {
+      screens: ['default'],
+      item: wallpaper('1'),
+    })
+    expect(renderer.clear).toHaveBeenNthCalledWith(2, {
+      screens: ['default'],
+      item: wallpaper('2'),
+    })
+    expect(renderer.clear).toHaveBeenCalledTimes(2)
+  })
+
   it('forgets a screen whose start fails', async () => {
     const supervisor = await loadSupervisor()
     await supervisor.dispatch({

@@ -10,7 +10,7 @@ import type {
   SupervisorCommand,
   SupervisorResults,
 } from './supervisor.types'
-import { distinctPlacements, itemOn, pickRenderer } from './supervisor.utils'
+import { distinctItems, distinctPlacements, itemOn, pickRenderer } from './supervisor.utils'
 import { saveScreens, savedScreens } from './supervisor.sql'
 
 const QUITTING = 'The app is quitting'
@@ -112,7 +112,7 @@ class SupervisorService implements ISupervisorService {
     const placed = new Set(list.flatMap((placement) => placement.screens))
     const cleared = replace ? [...this.entries.keys()].filter((screen) => !placed.has(screen)) : []
 
-    // A placed screen nothing was on is cleared with its new item, for a backend a crash left there
+    // A placed screen with no session is cleared by its new item too, for a backend a crash left there
     const fallback = new Map(
       list.flatMap((placement) => placement.screens.map((screen) => [screen, placement.item])),
     )
@@ -182,7 +182,8 @@ class SupervisorService implements ISupervisorService {
 
   /**
    * Free `screens`: stop the sessions that draw on them and clear, through
-   * their renderer, the ones no session draws. Returns the starts that bring
+   * their renderer, the ones no session draws, by the item each saved and the
+   * item `fallback` places there. Returns the starts that bring
    * back the rest of each stopped session, one per session, with its own item.
    * The screens keep their entries, no longer live.
    */
@@ -205,8 +206,14 @@ class SupervisorService implements ISupervisorService {
     }
 
     for (const screen of idle) {
-      const item = this.entries.get(screen)?.item ?? fallback.get(screen)
-      if (item) await pickRenderer(item)?.clear({ screens: [screen], item })
+      // What the screen saved, and what is being placed: a crash after a start
+      // but before its save leaves the second running, which the window finds only by it
+      const items = [this.entries.get(screen)?.item, fallback.get(screen)].filter(
+        (item): item is ScreenItem => item !== undefined,
+      )
+      for (const item of distinctItems(items)) {
+        await pickRenderer(item)?.clear({ screens: [screen], item })
+      }
     }
     return rest
   }

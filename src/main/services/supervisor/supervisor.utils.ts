@@ -22,6 +22,17 @@ export const distinctPlacements = (placements: readonly Placement[]): Placement[
   return result
 }
 
+/** `items` with those that show the same wallpaper from the same folder left out after the first. */
+export const distinctItems = (items: readonly ScreenItem[]): ScreenItem[] => {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const key = `${item.wallpaperId}\0${item.options.backgroundId}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 // ── Picking a renderer ─────────────────────────────────────────────────────
 
 /** Which renderer shows this item. Only the supervisor decides. */

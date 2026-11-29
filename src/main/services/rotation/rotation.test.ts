@@ -692,6 +692,29 @@ describe('after a crash', () => {
       }),
     ))
 
+  it('a kill during a switch in the window leaves one window, though the screen saved the old one', () =>
+    run(
+      Effect.gen(function* () {
+        settings.windowMode = true
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['default'], playlistId: 'mix' })
+        // b's window opens, then the app dies before the screen is saved as b
+        gates.set(id('b'), new Promise(() => undefined))
+        yield* TestClock.adjust(MINUTE)
+        yield* eventually('b is starting', () => renderer.start.mock.calls.length === 2)
+        expect(yield* savedScreen(app, 'default')).toMatchObject({ wallpaper_id: 'steam:a' })
+        yield* app.kill
+        gates.clear()
+
+        const again = yield* boot()
+        yield* again.restore()
+
+        expect(showing(again, 'default')).toBe('steam:b')
+        expect(liveBackends('default')).toHaveLength(1)
+      }),
+    ))
+
   it('a playlist changed mid-switch wins: the switch in flight is never finished', () =>
     run(
       Effect.gen(function* () {

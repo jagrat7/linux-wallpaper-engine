@@ -61,7 +61,7 @@ Every session is one wallpaper on some screens. A playlist's item is a `ScreenIt
   | `waiting`, deadline passed | Switch once to the next item. Missed switches are not replayed |
   | `paused` | Show the current item paused |
 
-- **Kill leftovers before showing.** Launch places every screen in one `show` with `replace`. The supervisor clears a placed screen that has no session through its renderer's `clear` before starting it, so a backend a crash left there is killed once.
+- **Kill leftovers before showing.** Launch places every screen in one `show` with `replace`. The supervisor clears a placed screen that has no session through its renderer's `clear` before starting it, by the item the screen saved and by the item placed there, so a backend a crash left there is killed once. Both are needed in window mode, where a backend is found only by the wallpaper it shows: a crash mid-switch leaves the new item's window running while `screen_state` still names the old one (ADR 0003 amended).
 - **History is bounded by construction.** One row per screen, overwritten. Previous steps back through `sequence`, the saved play order of the cycle, so it works when shuffled.
 - **The rotation service owns `playlist_rotations` and writes no other table.** It reads `wallpapers` to find an item's folder. Queries, the row schema and its mapping are in `rotation.sql.ts`; pure helpers (`planRecovery`, `step`, `reorder`, `playOrder`, `delayMs`, `retryDelayMs`, `rotationItem`) in `rotation.utils.ts`.
 

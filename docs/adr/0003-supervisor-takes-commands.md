@@ -107,7 +107,7 @@ Rules:
 - When the saved screens cannot be read, as when the database cannot be opened, screens still show, and nothing is saved for the rest of the run, so a save cannot replace what the next launch would restore.
 - If no renderer can show an item, `show` reports its screens in `failed`.
 - A screen named in two placements goes to the later one.
-- A placed screen nothing was on is cleared with its new item before it starts, for a backend a crash left there. Today's `stop` did the same by command line.
+- A placed screen with no session is cleared before it starts, for a backend a crash left there, by the item it saved and by its new item (since ADR 0006). A crash after a start but before its save leaves the new item running, and the window-mode screen finds a backend only by the wallpaper it shows. Today's `stop` did the same by command line.
 - Screens that share a session pause as one. A new session is paused again if any of its screens is marked paused.
 - Nothing is saved once the app is quitting.
 
