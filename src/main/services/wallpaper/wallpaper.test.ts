@@ -613,6 +613,25 @@ describe('wallpaperService.apply playlist', () => {
   })
 })
 
+describe('wallpaperService.apply restore, on the first launch with the database', () => {
+  it('scans the library before leading a saved playlist, as its imported items have no folders yet', async () => {
+    // The playlist import gave the item a bare row, not on disk; no read has scanned yet
+    await databaseService.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* sql`INSERT INTO wallpapers (id, provider, provider_item_id, kind) VALUES ('steam:2', 'steam', '2', 'wallpaper-engine')`
+      }),
+    )
+    mockSupervisor.current = new Map([['eDP-1', state('/old/library/2', false, 'Mix')]])
+    mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:2']))
+
+    await wallpaperService.apply({ kind: 'restore' })
+
+    expect(placed[0].item.options.backgroundId).toBe('/library/2')
+    expect((await libraryRows()).find((row) => row.id === 'steam:2')?.on_disk).toBe(1)
+  })
+})
+
 describe('wallpaperService.apply reapply', () => {
   it('shows every screen again, replacing the rest, from the screens inside the queue', async () => {
     mockSupervisor.dispatch.mockImplementationOnce(async (command) => {

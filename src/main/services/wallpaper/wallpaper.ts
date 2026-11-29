@@ -250,16 +250,24 @@ class WallpaperService implements IWallpaperService {
 
   /**
    * `item` led by the folder of its playlist's first installed wallpaper as it
-   * is now, which is where the playlist runner starts. A plain wallpaper, or a
-   * playlist that is gone or has nothing installed, keeps its item; the start
-   * then fails and forgets the screen.
+   * is now, which is where the playlist runner starts. When none has a folder,
+   * as on the first launch after the playlist import, which saved its items
+   * before any scan, it waits for the library to be scanned and saved first.
+   * A plain wallpaper, or a playlist that is gone or has nothing installed,
+   * keeps its item; the start then fails and forgets the screen.
    */
   private async withCurrentLead(item: ScreenItem): Promise<ScreenItem> {
     if (!item.playlist) return item
     const playlist = await playlistService.getPlaylist({ name: item.playlist })
     if (!playlist) return item
     try {
-      const lead = await databaseService.run(firstOnDisk(playlist.items))
+      let lead = await databaseService.run(firstOnDisk(playlist.items))
+      if (!lead) {
+        await this.reconcile().catch((error: unknown) =>
+          console.error('Saving the library scan failed:', error),
+        )
+        lead = await databaseService.run(firstOnDisk(playlist.items))
+      }
       return lead ? { ...item, options: { ...item.options, backgroundId: lead.path } } : item
     } catch (error) {
       console.error(`Finding where playlist ${playlist.name} starts failed:`, error)
