@@ -167,6 +167,8 @@ class DatabaseService implements Database {
     this.opened = new Promise((resolve) => {
       this.settleFirstOpen = resolve
     })
+    // Queries sent before the first open see it fail; with none, it is not unhandled
+    this.opened.catch(() => {})
   }
 
   static getInstance(): DatabaseService {

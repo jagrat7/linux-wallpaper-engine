@@ -531,7 +531,7 @@ describe('import steam_playlists', () => {
   const opened: Database[] = []
 
   const open = async (
-    imports = appImports([path.join(dir, 'none'), steamLibrary]),
+    imports = appImports([path.join(dir, 'none'), steamLibrary], dir),
     migrations = appMigrations(dir),
   ) => {
     const db = await openDatabase({ filename, migrations, imports })
@@ -709,7 +709,7 @@ describe('import steam_playlists', () => {
   })
 
   it('imports nothing without a Steam config, or when it has no playlists', async () => {
-    const none = await open(appImports([]))
+    const none = await open(appImports([], dir))
     expect(await playlistRows(none)).toEqual([])
     expect(await playlistsImportRecord(none)).toEqual([{ name: 'steam_playlists' }])
     await close(none)
@@ -785,5 +785,217 @@ describe('import steam_playlists', () => {
     const rows = await playlistItems(db)
     expect(rows).toHaveLength(1200)
     expect(rows.at(-1)).toEqual({ name: 'Everything', position: 1199, wallpaper_id: 'steam:1200' })
+  })
+})
+
+describe('import saved_screens', () => {
+  const screensFixture = path.join(__dirname, 'fixtures', 'active-wallpapers.json')
+  const steamFixture = path.join(__dirname, 'fixtures', 'steam-config.json')
+  const now = 1764600000000
+  let dir: string
+  let filename: string
+  let oldFile: string
+  let steamConfig: string
+  const opened: Database[] = []
+
+  const open = async (migrations = appMigrations(dir)) => {
+    const db = await openDatabase({
+      filename,
+      migrations,
+      imports: appImports([path.join(dir, 'steam')], dir),
+    })
+    opened.push(db)
+    return db
+  }
+  const close = (db: Database) => {
+    opened.splice(opened.indexOf(db), 1)
+    return db.close()
+  }
+  const screenRows = (db: Database) =>
+    db.run(
+      exec<{
+        screen: string
+        wallpaper_id: string
+        playlist: string | null
+        options: string
+        paused: number
+        updated_at: number
+      }>(
+        `SELECT s.screen, s.wallpaper_id, p.name AS playlist, s.options, s.paused, s.updated_at
+         FROM screen_state s LEFT JOIN playlists p ON p.id = s.playlist_id ORDER BY s.screen`,
+      ),
+    )
+  const importsDone = (db: Database) =>
+    db.run(exec<{ name: string }>('SELECT name FROM completed_imports ORDER BY name'))
+  const saved = JSON.parse(fs.readFileSync(screensFixture, 'utf-8')) as {
+    activeWallpapers: Record<string, unknown>
+  }
+  const row = (
+    screen: string,
+    wallpaperId: string,
+    playlist: string | null = null,
+    paused = 0,
+  ) => ({
+    screen,
+    wallpaper_id: wallpaperId,
+    playlist,
+    options: JSON.stringify(saved.activeWallpapers[screen]),
+    paused,
+    updated_at: now,
+  })
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-import-'))
+    filename = path.join(dir, 'library.db')
+    oldFile = path.join(dir, 'active-wallpapers.json')
+    fs.copyFileSync(screensFixture, oldFile)
+    steamConfig = path.join(dir, 'steam/steamapps/common/wallpaper_engine/config.json')
+    fs.mkdirSync(path.dirname(steamConfig), { recursive: true })
+    fs.copyFileSync(steamFixture, steamConfig)
+  })
+
+  afterEach(async () => {
+    await Promise.all(opened.splice(0).map((db) => db.close()))
+    fs.rmSync(dir, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  it('saves each screen by wallpaper id, its playlist by id, its options and its paused mark', async () => {
+    const db = await open()
+
+    expect(await screenRows(db)).toEqual([
+      row('DP-1', 'steam:3785631484'),
+      // Playlist Gone is not in Steam's config: the screen keeps its wallpaper
+      row('DP-2', 'steam:5555555555'),
+      row('HDMI-A-1', 'steam:2876034520', null, 1),
+      // Saved with no folder: it names its playlist's first item
+      row('default', 'steam:2876034520', 'Random Mix'),
+      row('eDP-1', 'steam:octagonal', 'Evenings', 1),
+    ])
+    expect(await importsDone(db)).toEqual([{ name: 'saved_screens' }, { name: 'steam_playlists' }])
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('WARN'),
+      `Skipped 2 screens in ${oldFile}`,
+      expect.anything(),
+    )
+  })
+
+  it('gives a wallpaper the library has no row for one with only its id and kind', async () => {
+    const db = await open()
+
+    expect(await wallpaperRows(db)).toContainEqual({
+      id: 'steam:5555555555',
+      provider: 'steam',
+      provider_item_id: '5555555555',
+      kind: 'wallpaper-engine',
+      on_disk: 0,
+      title: null,
+      last_applied_at: null,
+    })
+  })
+
+  it('keeps playlist screens on their wallpaper while the playlist import is still owed', async () => {
+    fs.writeFileSync(steamConfig, '{"steamuser": {')
+
+    const db = await open()
+
+    expect(await screenRows(db)).toEqual([
+      row('DP-1', 'steam:3785631484'),
+      row('DP-2', 'steam:5555555555'),
+      row('HDMI-A-1', 'steam:2876034520', null, 1),
+      // The window named no folder and its playlist is not there, so there is nothing to name
+      row('eDP-1', 'steam:octagonal', null, 1),
+    ])
+    expect(await importsDone(db)).toEqual([{ name: 'saved_screens' }])
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('WARN'),
+      `Skipped 3 screens in ${oldFile}`,
+      expect.anything(),
+    )
+  })
+
+  it('reads a playlist older versions saved under activePlaylist', async () => {
+    fs.writeFileSync(
+      oldFile,
+      JSON.stringify({
+        activeWallpapers: { 'eDP-1': { backgroundId: '' } },
+        activePlaylist: { name: 'Evenings', screen: 'eDP-1' },
+      }),
+    )
+
+    const db = await open()
+
+    expect(
+      (await screenRows(db)).map(({ screen, wallpaper_id, playlist }) => [
+        screen,
+        wallpaper_id,
+        playlist,
+      ]),
+    ).toEqual([['eDP-1', 'steam:3785631484', 'Evenings']])
+  })
+
+  it('leaves the old file as it was', async () => {
+    const before = fs.statSync(oldFile)
+
+    await open()
+
+    expect(fs.readFileSync(oldFile)).toEqual(fs.readFileSync(screensFixture))
+    expect(fs.statSync(oldFile).mtimeMs).toBe(before.mtimeMs)
+  })
+
+  it('changes nothing when it runs again', async () => {
+    const first = await open()
+    await first.run(exec(`UPDATE screen_state SET paused = 1 WHERE screen = 'DP-1'`))
+    await first.run(exec(`DELETE FROM screen_state WHERE screen = 'DP-2'`))
+    await first.run(exec(`DELETE FROM completed_imports WHERE name = 'saved_screens'`))
+    const before = await screenRows(first)
+    await close(first)
+
+    const second = await open()
+
+    // DP-2 was gone, so it is imported again; the rest stay as they were
+    expect(await screenRows(second)).toEqual([
+      before[0],
+      row('DP-2', 'steam:5555555555'),
+      ...before.slice(1),
+    ])
+  })
+
+  it('imports nothing when there is no old file', async () => {
+    fs.rmSync(oldFile)
+
+    const db = await open(schemaOnly(dir))
+
+    expect(await screenRows(db)).toEqual([])
+    expect(await importsDone(db)).toEqual([{ name: 'saved_screens' }, { name: 'steam_playlists' }])
+  })
+
+  it('leaves the database as it was when the old file is broken, and runs on the next launch', async () => {
+    fs.writeFileSync(oldFile, '{"activeWallpapers": [')
+    // Without migration 0002, which reads the same file and would keep the database closed
+    const broken = await open(schemaOnly(dir))
+    const wallpapers = await wallpaperRows(broken)
+
+    expect(await screenRows(broken)).toEqual([])
+    expect(await importsDone(broken)).toEqual([{ name: 'steam_playlists' }])
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('ERROR'),
+      'Import saved_screens failed; it runs again on the next launch',
+      expect.anything(),
+      expect.anything(),
+    )
+    await close(broken)
+
+    fs.writeFileSync(oldFile, '{"activeWallpapers": []}')
+    const misshapen = await open(schemaOnly(dir))
+    expect(await screenRows(misshapen)).toEqual([])
+    expect(await wallpaperRows(misshapen)).toEqual(wallpapers)
+    await close(misshapen)
+
+    fs.copyFileSync(screensFixture, oldFile)
+    const fixed = await open(schemaOnly(dir))
+    expect(await screenRows(fixed)).toHaveLength(5)
   })
 })
