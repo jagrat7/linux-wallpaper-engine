@@ -54,7 +54,7 @@ vi.mock('../../compatibility', () => ({ compatibilityService: { monitorProcess }
 // The real playlist service and runner, reading a playlist that always exists,
 // whose one installed wallpaper the database names
 vi.mock('../../database/database', () => ({
-  databaseService: { run: async () => [`/${MARKER}/playlist-first`] },
+  databaseService: { run: async () => [{ id: 'steam:first', path: `/${MARKER}/playlist-first` }] },
 }))
 vi.mock('../../playlists/playlist', async () => {
   const actual = await vi.importActual<typeof import('../../playlists/playlist')>(
@@ -199,6 +199,18 @@ describe('wallpaperEngineRenderer.start', () => {
       `linux-wallpaperengine --screen-root FAKE-1 --screen-root FAKE-2 --bg /${MARKER}/a --fps 30 600`,
     )
     expect(onExit).not.toHaveBeenCalled()
+    renderer.shutdown()
+  })
+
+  it('watches a playlist backend as the wallpaper the runner starts it on', async () => {
+    const { renderer } = await loadRenderer()
+    // The screen still names the lead it had before the playlist was edited
+    const item: ScreenItem = { ...wallpaper('stale'), playlistId: `${MARKER}-mix` }
+
+    const result = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
+
+    expect(result.ok).toBe(true)
+    expect(monitorProcess).toHaveBeenCalledWith(expect.anything(), 'steam:first')
     renderer.shutdown()
   })
 

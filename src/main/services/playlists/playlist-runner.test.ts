@@ -114,6 +114,7 @@ describe('startPlaylistProcess', () => {
       ['HDMI-1'],
       ['--screen-root', 'HDMI-1', '--playlist', 'Evenings', '--assets-dir', '/assets'],
       expect.objectContaining({ backgroundId: '/library/2', screen: 'HDMI-1' }),
+      'steam:2',
     )
     expect(mockSettingsService.settingsToArgs).toHaveBeenCalledWith(
       expect.objectContaining({ volume: 20 }),
@@ -163,6 +164,7 @@ describe('startPlaylistProcess', () => {
       expect.anything(),
       expect.anything(),
       expect.objectContaining({ backgroundId: folders[0] }),
+      saved[0],
     )
   })
 

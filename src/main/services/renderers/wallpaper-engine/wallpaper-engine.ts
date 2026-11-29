@@ -222,22 +222,27 @@ class WallpaperEngineRenderer implements IRenderer {
    * comes from the playlist runner, as for the app's own playlist starts. The
    * runner draws in one window when window mode is on, so then only screen
    * `'default'` can be asked for; other screens fail rather than name screens it
-   * never draws. The compatibility check watches it as the wallpaper it starts on.
+   * never draws. The compatibility check watches it as the wallpaper the runner
+   * starts it on, which an edit of the playlist can have changed since `item` was saved.
    */
   private async launchPlaylist(
     screens: string[],
-    { playlistId = '', wallpaperId }: ScreenItem,
+    { playlistId = '' }: ScreenItem,
     onExit: (screens: readonly string[]) => void,
   ): Promise<{ ok: true; launch: Launch } | { ok: false; result: StartResult }> {
     let launch: Launch | undefined
-    const result = await playlistService.startProcess(playlistId, screens, async (keys, args) => {
-      if (keys.join('\n') !== screens.join('\n')) {
-        throw new Error(
-          `Window mode is on, so a playlist can only start on screen '${WINDOW_SCREEN}'`,
-        )
-      }
-      launch = this.spawn(screens, args, wallpaperId, onExit)
-    })
+    const result = await playlistService.startProcess(
+      playlistId,
+      screens,
+      async (keys, args, _options, lead) => {
+        if (keys.join('\n') !== screens.join('\n')) {
+          throw new Error(
+            `Window mode is on, so a playlist can only start on screen '${WINDOW_SCREEN}'`,
+          )
+        }
+        launch = this.spawn(screens, args, lead, onExit)
+      },
+    )
     if (result.success && launch) return { ok: true, launch }
     if (launch) this.processes.kill(launch.proc)
     const reason =

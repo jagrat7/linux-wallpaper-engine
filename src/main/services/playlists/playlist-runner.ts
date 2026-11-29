@@ -2,6 +2,7 @@ import type { playlistService } from './playlist'
 import { settingsService } from '../settings'
 import { databaseService } from '../database/database'
 import { hostCommandExists } from '../../utils/host'
+import type { WallpaperKey } from '../../../shared/contracts/provider'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   applyOverridesToSettings,
@@ -10,12 +11,13 @@ import {
 import { ensureSteamConfigPath, writeSteamPlaylist } from './playlist.utils'
 import { playableFolders } from './playlist.sql'
 
-// Starts the backend and records it against `screens`. Injected by the wallpaper
-// service, which owns every backend, to avoid a circular import with it
+// Starts the backend and records it against `screens`, as playing from wallpaper
+// `lead`. Injected by the renderer, which owns every backend, to avoid a circular import
 export type LaunchBackendFn = (
   screens: string[],
   args: string[],
   options: ApplyWallpaperOptions,
+  lead: WallpaperKey,
 ) => Promise<unknown>
 
 type PlaylistProcessService = Pick<
@@ -50,8 +52,9 @@ export async function startPlaylistProcess(
   }
 
   try {
-    const folders = await databaseService.run(playableFolders(playlist.id))
-    if (folders.length === 0) {
+    const playable = await databaseService.run(playableFolders(playlist.id))
+    const folders = playable.map((wallpaper) => wallpaper.path)
+    if (playable.length === 0) {
       return { success: false, error: 'None of the playlist’s wallpapers are installed' }
     }
 
@@ -80,10 +83,15 @@ export async function startPlaylistProcess(
       args.push('--assets-dir', assetsDir)
     }
 
-    await launch(screenKeys, args, {
-      backgroundId: folders[0],
-      screen: settings.windowMode ? undefined : screens.length === 1 ? screens[0] : undefined,
-    })
+    await launch(
+      screenKeys,
+      args,
+      {
+        backgroundId: playable[0].path,
+        screen: settings.windowMode ? undefined : screens.length === 1 ? screens[0] : undefined,
+      },
+      playable[0].id,
+    )
 
     return { success: true }
   } catch (error) {
