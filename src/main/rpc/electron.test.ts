@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import { EventEmitter } from 'node:events'
 import type { MessagePort } from 'node:worker_threads'
 import type { BrowserWindow } from 'electron'
+import { QueryObserver } from '@tanstack/react-query'
 import { Effect, Fiber, Layer } from 'effect'
 import { RpcSerialization, RpcServer } from 'effect/rpc'
 import type { Socket } from 'effect/socket'
@@ -126,6 +127,8 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  await renderer.disposeRpcClient()
+  renderer.queryClient.clear()
   await Effect.runPromise(Fiber.interrupt(server))
   vi.unstubAllGlobals()
 })
@@ -136,17 +139,25 @@ describe('the window RPC handshake', () => {
     expect(fake.mainPorts).toHaveLength(1)
   })
 
-  it('reconnects and refetches queries after the port closes, without keeping old ports', async () => {
-    await renderer.queryClient.fetchQuery(renderer.rpcQuery('health'))
-    const refetch = vi.spyOn(renderer.queryClient, 'invalidateQueries')
+  it('reconnects and refetches active queries after the port closes, without keeping old ports', async () => {
+    const query = renderer.rpcQuery('health')
+    const observer = new QueryObserver(renderer.queryClient, query)
+    const unsubscribe = observer.subscribe(() => {})
+    const updates = () => renderer.queryClient.getQueryState(query.queryKey)?.dataUpdateCount ?? 0
+    await waitFor(() => observer.getCurrentResult().isSuccess)
 
-    for (let reconnect = 1; reconnect <= 3; reconnect++) {
-      fake.mainPorts.at(-1)?.close()
-      await waitFor(() => fake.mainPorts.length === reconnect + 1)
-      await expect(renderer.rpcCall('health')).resolves.toEqual({ status: 'ok' })
+    try {
+      for (let reconnect = 1; reconnect <= 3; reconnect++) {
+        const before = updates()
+        fake.mainPorts.at(-1)?.close()
+        await waitFor(() => fake.mainPorts.length === reconnect + 1)
+        // Only a refetch of the observed query bumps its update count; nothing calls it directly
+        await waitFor(() => updates() > before)
+      }
+    } finally {
+      unsubscribe()
     }
 
-    await waitFor(() => refetch.mock.calls.length === 3)
     // The window's own teardown hook and the current port's
     expect(destroyedHooks(fake.contents)).toBe(2)
     expect(connectListeners()).toBe(1)

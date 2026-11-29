@@ -109,9 +109,12 @@ const runtime = ManagedRuntime.make(
   ),
 )
 
-if (import.meta.hot) import.meta.hot.dispose(() => runtime.dispose())
+/** Closes the connection and stops every call and stream still running on it. */
+export const disposeRpcClient = () => runtime.dispose()
+
+if (import.meta.hot) import.meta.hot.dispose(disposeRpcClient)
 if (!isElectronRenderer()) {
-  window.addEventListener('pagehide', () => void runtime.dispose(), { once: true })
+  window.addEventListener('pagehide', () => void disposeRpcClient(), { once: true })
 }
 
 // The flat client's result depends on the tag, which TypeScript cannot narrow
