@@ -3,9 +3,9 @@ import { Schema } from 'effect'
 import { SCALING_OPTIONS } from '../contracts/display'
 import {
   COMPATIBILITY_STATUSES,
-  type CompatibilityResult,
   type CompatibilityStatus,
   type ScanProgress,
+  type ScanReportEntry,
 } from '../contracts/compatibility'
 import { WallpaperKey } from '../contracts/provider'
 import {
@@ -26,8 +26,6 @@ const Success = Schema.Struct({ success: Schema.Boolean })
 const WallpaperPath = { path: Schema.String }
 const WallpaperId = { id: WallpaperKey }
 const Screen = { screen: Schema.String }
-
-type ScanReportEntry = CompatibilityResult & { title: string }
 
 export const WallpaperRpcs = RpcGroup.make(
   // Whether linux-wallpaperengine is on PATH

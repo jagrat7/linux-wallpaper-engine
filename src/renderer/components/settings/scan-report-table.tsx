@@ -10,8 +10,8 @@ import { AlertTriangle, XCircle, CheckCircle2, HelpCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   COMPATIBILITY_CONFIG,
-  type CompatibilityResult,
   type CompatibilityStatus,
+  type ScanReportEntry,
 } from '../../../shared/contracts/compatibility'
 
 const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
@@ -21,8 +21,6 @@ const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
   broken: XCircle,
   unknown: HelpCircle,
 }
-
-type ScanReportEntry = CompatibilityResult & { title: string }
 
 export function ScanReportTable({ entries }: { entries: ScanReportEntry[] }) {
   return (

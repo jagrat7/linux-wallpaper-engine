@@ -19,6 +19,9 @@ export interface CompatibilityResult {
   testedAt: number
 }
 
+/** A compatibility result with its wallpaper's title, as the scan report lists it. */
+export type ScanReportEntry = CompatibilityResult & { title: string }
+
 export const COMPATIBILITY_CONFIG = {
   perfect: {
     label: 'Perfect',

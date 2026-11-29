@@ -6,9 +6,10 @@ import { hostCommandExists } from '../../utils/host'
 import { compatibilityService } from '../../services/compatibility'
 import { parseWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
 import { wallpaperEngineRenderer } from '../../services/renderers/renderer'
+import type { ScanReportEntry } from '../../../shared/contracts/compatibility'
 const success = { success: true }
 
-async function scanReport() {
+async function scanReport(): Promise<ScanReportEntry[]> {
   const [report, { wallpapers }] = await Promise.all([
     compatibilityService.getScanReport(),
     wallpaperService.catalog(),
