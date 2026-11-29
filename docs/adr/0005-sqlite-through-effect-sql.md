@@ -82,7 +82,7 @@ Each part moves in the release that switches its service over, as a migration th
 | Today | Keyed by | Moves to | Step |
 | -- | -- | -- | -- |
 | `appliedHistory` in `active-wallpapers.json` | Folder path | `wallpapers.last_applied_at`, by migration `0002_import_applied_history`. Two paths to the same id keep the later time | 2 |
-| User fields in `wallpaper-overrides.json` | Folder path | `wallpaper_overrides`, by migration `0004_import_wallpaper_overrides`, as one JSON object of the fields that are set. Two paths to the same id keep the later entry | 3 |
+| User fields in `wallpaper-overrides.json` | Folder path | `wallpaper_overrides`, by migration `0004_import_wallpaper_overrides`, as one JSON object of the fields that are set. Two paths to the same id keep the later entry, even when it has no overrides | 3 |
 | `compatibility`, `autoErrors`, `lastTested` in the same file | Folder path | `compatibility`, by the same migration: `source` is `scan` when `autoErrors` is there, otherwise `manual`. An entry with no `lastTested` gets `tested_at` 0. Two paths to the same id keep the later test | 3 |
 | `activeWallpapers`, `activePlaylists`, `pausedScreens` in `active-wallpapers.json` | Screen | `screen_state`. `screenGroups` and `activePlaylist` are dropped | 4 |
 | Playlists in Steam's `config.json` | Name; items by folder path | `playlists` with a new id, and `playlist_items` in the same order | 5 |
@@ -151,7 +151,8 @@ The wallpaper service reads and writes `wallpaper_overrides`, and the compatibil
 - **Compatibility is a `CompatibilityResult`** in `src/shared/contracts/compatibility.ts`: status, source, errors and when tested. `getCompatibilityMap` is keyed by wallpaper id, and the details panel reads a wallpaper's status from it instead of from its overrides.
 - **A scan never replaces the user's mark.** A scan replaces an earlier scan only with a worse status, so a backend that fails after a clean start counts as failing. A running backend is not watched when its wallpaper already has a result.
 - **The backend finds a wallpaper's data from its folder.** Screens still name a folder until step 4. The Wallpaper Engine renderer asks the wallpaper service for the overrides of the id the Steam folder gives; it loads that service when it starts a backend, because the wallpaper service imports the supervisor, which imports the renderer. The compatibility service finds the id from the row saved at that path, or from the Steam folder. Only Steam has Wallpaper Engine projects today; step 4 gives screens the id itself.
-- **Compatibility waits for a row.** The compatibility service does not write `wallpapers`, so a run of a Steam folder no scan or apply has saved yet records nothing. The apply gives the folder a row as soon as it starts, and the backend's next output or its exit records it.
+- **The wallpaper service gives a wallpaper its row before its backend starts.** The compatibility service does not write `wallpapers`, so it can record a verdict only for a wallpaper with a row. Applying a Steam folder no scan has saved, such as a Workshop download, first gives it a row with only its id and kind, so even a failed first start is recorded.
+- **A wallpaper with a result is let go.** The running backend's output is kept only while the compatibility service checks whether the wallpaper has a result; when it has one, the service stops listening.
 - **When the database cannot be opened,** the backend starts without overrides, the compatibility map is empty and the scan probes everything, and saving overrides or a mark fails, which the UI rolls back. Each failure is logged.
 
 ## Open
