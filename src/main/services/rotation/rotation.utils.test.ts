@@ -156,6 +156,12 @@ describe('reorder', () => {
 describe('planRecovery', () => {
   it('plans each saved phase from the row alone', () => {
     expect(planRecovery({ phase: 'applying', dueAt: null }, 100)).toEqual({ kind: 'reapply' })
+    // A retry after a failed show, still to come, and one that came while the app was down
+    expect(planRecovery({ phase: 'applying', dueAt: 150 }, 100)).toEqual({
+      kind: 'retry-later',
+      remainingMs: 50,
+    })
+    expect(planRecovery({ phase: 'applying', dueAt: 90 }, 100)).toEqual({ kind: 'reapply' })
     expect(planRecovery({ phase: 'paused', dueAt: null }, 100)).toEqual({ kind: 'restore-paused' })
     expect(planRecovery({ phase: 'waiting', dueAt: 160 }, 100)).toEqual({
       kind: 'restore-and-wait',

@@ -57,6 +57,7 @@ Every session is one wallpaper on some screens. A playlist's item is a `ScreenIt
   | Saved phase | At launch |
   | -- | -- |
   | `applying` | Show the saved item again, then wait a full interval |
+  | `applying` with `due_at` still to come | A retry after a failed show: show nothing until it is due, then show the saved item |
   | `waiting`, deadline not reached | Show the current item, wait for the rest of the time |
   | `waiting`, deadline passed | Switch once to the next item. Missed switches are not replayed |
   | `paused` | Show the current item paused |
@@ -77,7 +78,7 @@ CREATE TABLE playlist_rotations (
   sequence TEXT NOT NULL,         -- JSON wallpaper ids in play order for this cycle
   position INTEGER NOT NULL,      -- index in sequence shown, or being applied
   phase TEXT NOT NULL,            -- 'applying' | 'waiting' | 'paused', checked in the service
-  due_at INTEGER,                 -- epoch ms, while waiting
+  due_at INTEGER,                 -- epoch ms: the next switch while waiting, the next try after a failed show
   remaining_ms INTEGER,           -- while paused
   failures INTEGER NOT NULL DEFAULT 0, -- items in a row that could not be shown
   updated_at INTEGER NOT NULL
@@ -167,7 +168,7 @@ The ADR left these open. Each follows its leaning unless noted.
 - **Which table wins after a crash between the two writes.** For a screen with a `playlist_rotations` row, the row wins: the launch shows its item, whatever `screen_state` saved, and the supervisor then saves what it shows. A screen that `screen_state` saves with a playlist and no rotation row starts rotating on the wallpaper it shows, at that item's place. That is the upgrade from `--playlist`, whose screens arrive that way. It is also a crash after a manual apply ended the rotation but before it showed the wallpaper; the screen then comes back on its playlist, which is what it still showed.
 - **Editing a running playlist** rebuilds `sequence` and keeps the item showing, at its new place, with its deadline, and a new revision. A shorter interval shortens the wait; a longer one applies from the next switch. When the item showing was removed, the rotation switches at once to the item that took its place. A playlist edited to nothing, or deleted, ends its rotations; their screens keep the wallpaper they show. Overrides apply from the next switch.
 - **Shuffle.** A random playlist's `sequence` is shuffled when it starts. It is shuffled again when the cycle wraps forward, with the item just shown first and the position on the second, so the next item is never a repeat and previous steps back across the boundary.
-- **Missing files and bounded retries.** An item whose wallpaper has no folder on disk, after one library rescan, is skipped at once and counts in `failures`. A start that fails (the backend dies at once) counts too, saves the next item and retries after 2 s, doubling to a minute. A failure streak walks the cycle as it is, without shuffling it again at its end, and in the direction the user asked (previous skips backwards), so a full cycle of failures tries each place once before it ends the rotation. A shown item resets the count. **Change from the plan:** the spacing comes from the saved `failures`, not from `Schedule`, so a restart keeps the backoff. A missing backend undoes a `start`; at launch or on a switch it keeps the row for a later launch and stops rotating this run.
+- **Missing files and bounded retries.** An item whose wallpaper has no folder on disk, after one library rescan, is skipped at once and counts in `failures`. A start that fails (the backend dies at once) counts too, and saves the next item as `applying` with the time of its try in `due_at`, 2 s later, doubling to a minute, so a restart waits for it too. A failure streak walks the cycle as it is, without shuffling it again at its end, and in the direction the user asked (previous skips backwards), so a full cycle of failures tries each place once before it ends the rotation. A shown item resets the count. **Change from the plan:** the spacing comes from the saved `failures` and `due_at`, not from `Schedule`, so a restart keeps the backoff. A missing backend undoes a `start`; at launch or on a switch it keeps the row for a later launch and stops rotating this run.
 - **`delay` units.** `playlists.delay` is in minutes whatever `time_unit` says: the editor converts the unit it shows into minutes, and Steam's config stores minutes. `delayMs` converts once, with a floor of one second, and is tested for every unit.
 - **Suspend.** On Electron's `powerMonitor` `resume`, `wake` restarts each waiting rotation's fiber from its saved wall-clock deadline: one switch at once if it passed during the suspend, none replayed.
 - **Pause while applying** is accepted rather than refused: the item is shown paused, with a full interval left. `next` and `previous` on a paused screen keep it paused on the new item.

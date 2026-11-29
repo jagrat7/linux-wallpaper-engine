@@ -273,6 +273,8 @@ const playlist = (
 
 const id = (key: string) => `steam:${key}` as WallpaperKey
 const showing = (app: App, screen: string) => app.shows(screen)?.item.wallpaperId
+const startsOf = (key: string) =>
+  renderer.start.mock.calls.filter(([request]) => request.item.wallpaperId === id(key))
 const liveBackends = (screen: string) =>
   backends.filter((backend) => backend.alive && backend.screens.includes(screen))
 
@@ -1090,6 +1092,37 @@ describe('missing files and retries', () => {
 
         expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 0, failures: 0 })
         expect(app.rotation.rotations().get('DP-1')?.wallpaperId).toBe('steam:a')
+      }),
+    ))
+
+  it('keeps waiting out a retry after a restart, rather than trying at once', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
+        failures.set(id('b'), { ok: false, reason: 'exited-early' })
+        yield* TestClock.adjust(MINUTE)
+        yield* eventually('b failed', async () => {
+          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
+          return row?.failures === 1
+        })
+        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
+          position: 2,
+          phase: 'applying',
+          due_at: MINUTE + 2_000,
+        })
+        yield* app.kill
+        yield* TestClock.adjust(500)
+
+        const again = yield* boot()
+        yield* again.restore()
+        expect(startsOf('c')).toHaveLength(0)
+        yield* TestClock.adjust(1_499)
+        yield* settle
+        expect(startsOf('c')).toHaveLength(0)
+        yield* TestClock.adjust(1)
+        yield* eventually('c shows on time', () => showing(again, 'DP-1') === 'steam:c')
       }),
     ))
 

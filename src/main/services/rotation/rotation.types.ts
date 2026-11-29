@@ -67,6 +67,7 @@ export interface RotationState {
   /** The item shown, or being applied, in `sequence`. */
   position: number
   phase: RotationPhase
+  /** While waiting, the next switch; while applying after a failed show, the next try. */
   dueAt: number | null
   remainingMs: number | null
   /** Items in a row that could not be shown. */
@@ -77,6 +78,8 @@ export interface RotationState {
 export type Recovery =
   /** The switch was saved but maybe not shown: show it again. */
   | { kind: 'reapply' }
+  /** A show failed and the next try is not due yet: wait for it, then show the saved item. */
+  | { kind: 'retry-later'; remainingMs: number }
   /** The item was showing and its time is not up: show it again and wait for the rest. */
   | { kind: 'restore-and-wait'; remainingMs: number }
   /** The deadline passed while the app was down: switch once. Missed switches are not replayed. */

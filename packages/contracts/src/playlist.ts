@@ -80,7 +80,7 @@ export interface Rotation {
   /** The item shown, or being shown while applying. */
   wallpaperId: WallpaperKey
   phase: RotationPhase
-  /** When the next switch is due, in epoch ms. Null while applying or paused. */
+  /** When the next switch is due, in epoch ms; while applying after a failed show, the next try. Null while paused. */
   dueAt: number | null
   /** Time left when paused. */
   remainingMs: number | null

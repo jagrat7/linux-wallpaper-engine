@@ -325,6 +325,8 @@ export const makeRotationService = (
           yield* end(state.screen)
           return undefined
         }
+        // The next try is saved with its time, so a restart waits for it too
+        const now = yield* Clock.currentTimeMillis
         const next = yield* commit(
           state.screen,
           () => ({
@@ -332,7 +334,7 @@ export const makeRotationService = (
             ...skip(state, by),
             failures,
             phase: state.phase === 'paused' ? 'paused' : 'applying',
-            dueAt: null,
+            dueAt: state.phase === 'paused' ? null : now + retryDelayMs(failures),
           }),
           state.revision,
         )
@@ -381,7 +383,9 @@ export const makeRotationService = (
               break
             }
             case 'retry': {
-              yield* Effect.sleep(retryDelayMs(current.state.failures))
+              const now = yield* Clock.currentTimeMillis
+              const due = current.state.dueAt ?? now + retryDelayMs(current.state.failures)
+              yield* Effect.sleep(Math.max(0, due - now))
               next = { kind: 'apply', state: current.state, by: current.by }
               break
             }
@@ -780,6 +784,7 @@ export const makeRotationService = (
         const context = yield* Effect.context()
         const runInside = Effect.runPromiseWith(context)
         let placed: Resolved[] = []
+        let retrying: RotationState[] = []
 
         const placements = (current: ReadonlyMap<string, ScreenState>) =>
           runInside(
@@ -787,7 +792,14 @@ export const makeRotationService = (
               if (first) yield* recover(current)
               else yield* refresh
               placed = []
+              retrying = []
+              const now = yield* Clock.currentTimeMillis
               for (const state of Array.from(running.values())) {
+                // A screen waiting out a retry shows nothing until it is due
+                if (planRecovery(state, now).kind === 'retry-later') {
+                  retrying.push(state)
+                  continue
+                }
                 const resolved = yield* resolve(state).pipe(
                   Effect.catch((error) =>
                     Effect.as(
@@ -821,6 +833,7 @@ export const makeRotationService = (
         )
         into.shown = shown ?? { shown: [], failed: [], pauseFailed: [] }
 
+        for (const state of retrying) yield* run(state.screen, { kind: 'retry', state, by: 1 })
         for (const resolved of placed) {
           const { screen } = resolved.state
           const outcome = outcomeOf(shown, screen)

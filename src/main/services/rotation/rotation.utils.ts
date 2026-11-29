@@ -134,8 +134,11 @@ export const planRecovery = (
   now: number,
 ): Recovery => {
   switch (state.phase) {
-    case 'applying':
-      return { kind: 'reapply' }
+    case 'applying': {
+      // A retry after a failed show keeps its time across a restart
+      const remainingMs = (state.dueAt ?? now) - now
+      return remainingMs > 0 ? { kind: 'retry-later', remainingMs } : { kind: 'reapply' }
+    }
     case 'paused':
       return { kind: 'restore-paused' }
     case 'waiting': {
