@@ -98,7 +98,7 @@ Rules a caller can rely on:
 
 - A renderer says what it can show in `kinds`. It never chooses itself; the supervisor picks (see ADR 0003).
 - A renderer only receives items of the kinds it lists.
-- `start` does not kill leftovers. The supervisor calls `clear` first, with the screen's old item.
+- `start` does not kill leftovers. The supervisor calls `clear` first, with the screen's old item, or the new one when the screen showed nothing.
 - `clear` is only for screens no session of that renderer draws. The Wallpaper Engine renderer finds a backend by its command line, so it would kill a live one on the same screen too.
 - `stop()` resolves once the backend has exited, so a new session can take its screens at once. A process that SIGKILL has not ended within two seconds, such as one stuck in the kernel, is waited on no longer, so one stuck backend cannot hold up every command behind it. `clear` waits a moment after killing anything.
 - Screen `'default'` is the one window that window mode draws in. The Wallpaper Engine renderer gives it no `--screen-root`.
