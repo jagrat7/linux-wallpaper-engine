@@ -3,8 +3,8 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
-import { openDatabase, type Database, type Migrations } from './database'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { openDatabase, type Database, type Imports, type Migrations } from './database'
 import { backupPath } from './database.utils'
 
 const createItems: Migrations = {
@@ -134,5 +134,55 @@ describe('openDatabase', () => {
     await db.close()
 
     await expect(db.run(itemIds)).rejects.toThrow()
+  })
+})
+
+describe('openDatabase imports', () => {
+  let dir: string
+  let filename: string
+  const opened: Database[] = []
+
+  const open = async (imports: Imports) => {
+    const db = await openDatabase({ filename, migrations: createItems, imports })
+    opened.push(db)
+    return db
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-database-'))
+    filename = path.join(dir, 'library.db')
+  })
+
+  afterEach(async () => {
+    await Promise.all(opened.splice(0).map((db) => db.close()))
+    fs.rmSync(dir, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  it('runs an import once, and not again once it is done', async () => {
+    const first = await open({ items: insertItem('a') })
+    expect(await first.run(itemIds)).toEqual(['a'])
+    await first.close()
+    opened.splice(0)
+
+    const second = await open({ items: insertItem('a') })
+
+    expect(await second.run(itemIds)).toEqual(['a'])
+  })
+
+  it('opens when an import fails, keeps none of its writes, and runs it on the next open', async () => {
+    const failing = Effect.andThen(insertItem('a'), Effect.fail(new Error('file unreadable')))
+    const throwing = Effect.andThen(insertItem('b'), Effect.die(new Error('bug')))
+
+    const first = await open({ failing, throwing, fine: insertItem('c') })
+
+    expect(await first.run(itemIds)).toEqual(['c'])
+    await first.close()
+    opened.splice(0)
+
+    const second = await open({ failing: insertItem('a'), throwing, fine: insertItem('z') })
+
+    expect(await second.run(itemIds)).toEqual(['a', 'c'])
   })
 })

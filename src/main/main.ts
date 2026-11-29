@@ -19,7 +19,7 @@ import { invalidationService } from './services/invalidation.ts'
 import { wallpaperService } from './services/wallpaper/wallpaper.ts'
 import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
-import { appMigrations, databaseService } from './services/database/database.ts'
+import { appImports, databaseService } from './services/database/database.ts'
 import { playlistService } from './services/playlists/playlist.ts'
 import { DEV_TARGETS, type DevTarget } from '../shared/contracts/development.ts'
 import { APP_PAGE_ROUTES, type AppPage } from '../shared/contracts/app.ts'
@@ -122,13 +122,12 @@ void app.whenReady().then(() => {
 
   // Services wait for it. The old JSON files beside it, and the playlists in
   // Steam's config, are imported once
-  const userData = app.getPath('userData')
   playlistService
     .resolveSteamLibraryPaths()
     .then((steamLibraries) =>
       databaseService.open({
-        filename: path.join(userData, 'library.db'),
-        migrations: appMigrations(userData, steamLibraries),
+        filename: path.join(app.getPath('userData'), 'library.db'),
+        imports: appImports(steamLibraries),
       }),
     )
     .catch((error: unknown) => console.error('Opening the database failed:', error))

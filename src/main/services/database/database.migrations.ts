@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import { Array as Arr, Clock, Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { steamWallpaperKey } from '../../../shared/utils/wallpaper-key'
-import type { Migrations } from './database'
+import type { Imports, Migrations } from './database'
 
 // Rows per INSERT, well under SQLite's limit on bound values in one statement
 const INSERT_BATCH = 500
@@ -21,14 +21,8 @@ const INSERT_BATCH = 500
  * `ON CONFLICT DO NOTHING`, and a file that cannot be read fails the migration,
  * which writes nothing and runs again on the next launch. The file is never changed.
  *
- * Steam's `config.json` is not in `oldFilesFolder` but in a Steam library: main
- * passes the libraries it knows as `steamLibraries`. With none, the playlist
- * import finds nothing to import.
  */
-export const appMigrations = (
-  oldFilesFolder: string,
-  steamLibraries: readonly string[] = [],
-): Migrations => ({
+export const appMigrations = (oldFilesFolder: string): Migrations => ({
   '0001_initial_schema': initialSchema,
   '0002_import_applied_history': importAppliedHistory(
     path.join(oldFilesFolder, 'active-wallpapers.json'),
@@ -41,7 +35,18 @@ export const appMigrations = (
   '0004_import_wallpaper_overrides': importWallpaperOverrides(
     path.join(oldFilesFolder, 'wallpaper-overrides.json'),
   ),
-  '0005_import_playlists': importPlaylists(steamLibraries),
+})
+
+/**
+ * The app's imports of files another program owns (see `Imports`). Each follows
+ * the same rules as an import above, except that a file that cannot be read
+ * leaves the import to the next launch instead of failing the migrations.
+ *
+ * Steam's `config.json` is in a Steam library, so main passes the libraries it
+ * knows as `steamLibraries`. With none, the playlist import finds nothing.
+ */
+export const appImports = (steamLibraries: readonly string[]): Imports => ({
+  steam_playlists: importPlaylists(steamLibraries),
 })
 
 const initialSchema = Effect.gen(function* () {
@@ -367,7 +372,9 @@ type ImportedPlaylist = {
  * it keeps its place until the user reinstalls it or removes it. An item that
  * names no Steam wallpaper, or a playlist not shaped as a playlist, is skipped
  * and counted; of two playlists with one name, the first is kept. A playlist
- * already in the table by name is left as it is, items included.
+ * already in the table by name is left as it is, items included. A config
+ * that is not JSON, or not shaped as one, fails the import, which leaves it to
+ * the next launch.
  */
 const importPlaylists = (steamLibraries: readonly string[]) =>
   Effect.gen(function* () {

@@ -1,13 +1,13 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { Effect, Layer, ManagedRuntime } from 'effect'
+import { Clock, Effect, Layer, ManagedRuntime } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import * as Migrator from 'effect/sql/Migrator'
 import * as SqliteClient from '@effect/sql-sqlite-node/SqliteClient'
 import * as SqliteMigrator from '@effect/sql-sqlite-node/SqliteMigrator'
 import { appMigrations } from './database.migrations'
 
-export { appMigrations } from './database.migrations'
+export { appImports, appMigrations } from './database.migrations'
 import { backupPath, isDamagedDatabase, latestMigrationId } from './database.utils'
 
 /**
@@ -16,11 +16,21 @@ import { backupPath, isDamagedDatabase, latestMigrationId } from './database.uti
  */
 export type Migrations = Record<string, Effect.Effect<void, unknown, SqlClient.SqlClient>>
 
+/**
+ * Imports of files another program owns, by name, such as the playlists in
+ * Steam's `config.json`. After the migrations, each one not yet done runs, in
+ * the order given, in a transaction of its own and is recorded as done with it. One that fails is
+ * logged and runs again on the next launch; it never keeps the database closed.
+ */
+export type Imports = Record<string, Effect.Effect<void, unknown, SqlClient.SqlClient>>
+
 export interface DatabaseOptions {
   /** The database file, or `:memory:` in tests. */
   filename: string
   /** Defaults to the app's migrations, importing the old JSON files from the database file's folder. */
   migrations?: Migrations
+  /** Imports of other programs' files; none by default. */
+  imports?: Imports
 }
 
 /**
@@ -42,6 +52,8 @@ export interface Database {
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024
 const MIGRATIONS_TABLE = 'effect_sql_migrations'
+// The imports that are done, by name; the database's own record, like the migrations table
+const IMPORTS_TABLE = 'completed_imports'
 
 const appliedMigrationId = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -64,13 +76,41 @@ const backUpBeforeMigrating = (filename: string, latest: number) =>
     yield* (yield* SqliteClient.SqliteClient).backup(destination)
   })
 
+/** Runs each of `imports` not yet done, recording it as done in the same transaction. Never fails. */
+const runOwedImports = (imports: Imports) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`CREATE TABLE IF NOT EXISTS ${sql(IMPORTS_TABLE)} (
+      name TEXT PRIMARY KEY,
+      completed_at INTEGER NOT NULL
+    ) STRICT`
+    const done = new Set(
+      (yield* sql<{ name: string }>`SELECT name FROM ${sql(IMPORTS_TABLE)}`).map((row) => row.name),
+    )
+    for (const [name, run] of Object.entries(imports)) {
+      if (done.has(name)) continue
+      const record = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        yield* sql`INSERT INTO ${sql(IMPORTS_TABLE)} ${sql.insert({ name, completed_at: now })}`
+      })
+      yield* sql.withTransaction(Effect.andThen(run, record)).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError(`Import ${name} failed; it runs again on the next launch`, cause),
+        ),
+        Effect.annotateLogs({ import: name }),
+      )
+    }
+  })
+
 /**
  * The database as an Effect layer: opens the file, turns on foreign keys, backs
- * the file up when migrations are pending, then runs them. Provides `SqlClient`.
+ * the file up when migrations are pending, runs them, then runs the imports
+ * not yet done. Provides `SqlClient`.
  */
 export const layer = ({
   filename,
   migrations = appMigrations(path.dirname(filename)),
+  imports = {},
 }: DatabaseOptions) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -82,6 +122,7 @@ export const layer = ({
         loader: Migrator.fromRecord(migrations),
         table: MIGRATIONS_TABLE,
       })
+      yield* runOwedImports(imports)
     }),
   ).pipe(Layer.provideMerge(SqliteClient.layer({ filename })))
 

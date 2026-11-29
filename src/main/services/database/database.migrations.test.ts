@@ -5,7 +5,7 @@ import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { openDatabase, type Database, type Migrations } from './database'
-import { appMigrations } from './database.migrations'
+import { appImports, appMigrations } from './database.migrations'
 
 const exec = <A extends object = Record<string, any>>(statement: string) =>
   Effect.gen(function* () {
@@ -41,6 +41,7 @@ describe('MIGRATIONS', () => {
 
     expect(tables.map((row) => row.name)).toEqual([
       'compatibility',
+      'completed_imports',
       'playlist_items',
       'playlists',
       'screen_state',
@@ -518,9 +519,9 @@ const playlistItems = (db: Database) =>
     ),
   )
 const playlistsImportRecord = (db: Database) =>
-  db.run(exec(`SELECT name FROM effect_sql_migrations WHERE migration_id = 5`))
+  db.run(exec(`SELECT name FROM completed_imports WHERE name = 'steam_playlists'`))
 
-describe('0005_import_playlists', () => {
+describe('import steam_playlists', () => {
   const fixture = path.join(__dirname, 'fixtures', 'steam-config.json')
   const now = 1764600000000
   let dir: string
@@ -529,8 +530,11 @@ describe('0005_import_playlists', () => {
   let steamConfig: string
   const opened: Database[] = []
 
-  const open = async (migrations = appMigrations(dir, [path.join(dir, 'none'), steamLibrary])) => {
-    const db = await openDatabase({ filename, migrations })
+  const open = async (
+    imports = appImports([path.join(dir, 'none'), steamLibrary]),
+    migrations = appMigrations(dir),
+  ) => {
+    const db = await openDatabase({ filename, migrations, imports })
     opened.push(db)
     return db
   }
@@ -656,7 +660,7 @@ describe('0005_import_playlists', () => {
   })
 
   it('keeps the row of a wallpaper the library already saved', async () => {
-    const before = await open(migrationsBefore(dir, '0005'))
+    const before = await open({})
     await before.run(
       exec(
         `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
@@ -691,7 +695,7 @@ describe('0005_import_playlists', () => {
         `DELETE FROM playlist_items WHERE position = 3 AND playlist_id = (SELECT id FROM playlists WHERE name = 'Evenings')`,
       ),
     )
-    await first.run(exec('DELETE FROM effect_sql_migrations WHERE migration_id = 5'))
+    await first.run(exec(`DELETE FROM completed_imports WHERE name = 'steam_playlists'`))
     const ids = await first.run(exec('SELECT id, name FROM playlists ORDER BY name'))
     await close(first)
 
@@ -705,9 +709,9 @@ describe('0005_import_playlists', () => {
   })
 
   it('imports nothing without a Steam config, or when it has no playlists', async () => {
-    const none = await open(appMigrations(dir))
+    const none = await open(appImports([]))
     expect(await playlistRows(none)).toEqual([])
-    expect(await playlistsImportRecord(none)).toEqual([{ name: 'import_playlists' }])
+    expect(await playlistsImportRecord(none)).toEqual([{ name: 'steam_playlists' }])
     await close(none)
     fs.rmSync(filename)
 
@@ -722,29 +726,50 @@ describe('0005_import_playlists', () => {
     expect(await playlistRows(empty)).toEqual([])
   })
 
-  it('leaves the database as it was when the Steam config is broken, and runs on the next launch', async () => {
-    const before = await open(migrationsBefore(dir, '0005'))
+  it('opens the database without it when the Steam config is broken, and imports once it reads again', async () => {
+    const before = await open({})
     await before.run(insertWallpaper('steam:1'))
     await close(before)
     fs.writeFileSync(steamConfig, '{"steamuser": {')
 
-    await expect(open()).rejects.toThrow()
+    const broken = await open()
 
-    const after = await open(migrationsBefore(dir, '0005'))
-    expect((await wallpaperRows(after)).map((row) => row.id)).toEqual(['steam:1'])
-    expect(await playlistRows(after)).toEqual([])
-    expect(await playlistsImportRecord(after)).toEqual([])
-    await close(after)
+    expect((await wallpaperRows(broken)).map((row) => row.id)).toEqual(['steam:1'])
+    expect(await playlistRows(broken)).toEqual([])
+    expect(await playlistsImportRecord(broken)).toEqual([])
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('ERROR'),
+      'Import steam_playlists failed; it runs again on the next launch',
+      expect.anything(),
+      expect.anything(),
+    )
+    await close(broken)
 
     fs.copyFileSync(fixture, steamConfig)
     const fixed = await open()
     expect(await playlistItems(fixed)).toEqual(importedItems)
+    expect(await playlistsImportRecord(fixed)).toEqual([{ name: 'steam_playlists' }])
+    await close(fixed)
+
+    // Done once: a later launch, even with other playlists in the file, imports nothing
+    fs.writeFileSync(
+      steamConfig,
+      JSON.stringify({ steamuser: { general: { playlists: [{ name: 'Later', items: [] }] } } }),
+    )
+    const later = await open()
+    expect((await playlistRows(later)).map((row) => row.name)).toEqual(
+      importedPlaylists.map((row) => row.name),
+    )
   })
 
-  it('fails on a config whose playlists are not a list', async () => {
+  it('records nothing when the config is not shaped as Steam writes it', async () => {
     fs.writeFileSync(steamConfig, '{"steamuser": {"general": {"playlists": {}}}}')
 
-    await expect(open()).rejects.toThrow()
+    const db = await open()
+
+    expect(await playlistRows(db)).toEqual([])
+    expect(await wallpaperRows(db)).toEqual([])
+    expect(await playlistsImportRecord(db)).toEqual([])
   })
 
   it('imports a playlist larger than one statement can hold', async () => {

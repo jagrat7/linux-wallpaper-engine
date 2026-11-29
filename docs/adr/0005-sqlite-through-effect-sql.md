@@ -39,18 +39,21 @@ export interface Database {
 export const databaseService: Database & { open(options: DatabaseOptions): Promise<void> }
 ```
 
-`DatabaseOptions.migrations` defaults to `appMigrations(<the database file's folder>)`, so the imports find the app's old JSON files beside `library.db`. Steam's `config.json` is not there but in a Steam library, so main passes the libraries it knows as well: `appMigrations(<folder>, <Steam libraries>)`. With no libraries the playlist import finds nothing. Tests pass `appMigrations(<a temporary folder>)` with `:memory:`.
+`DatabaseOptions.migrations` defaults to `appMigrations(<the database file's folder>)`, so the imports find the app's old JSON files beside `library.db`. Tests pass `appMigrations(<a temporary folder>)` with `:memory:`.
+
+`DatabaseOptions.imports` holds the imports of files another program owns, which are not migrations; see "Files the app does not own" below. Main passes `appImports(<Steam libraries>)`, from the same root discovery as the Steam provider. With no libraries the playlist import finds nothing. It defaults to none.
 
 Opening the file:
 
 1. turns on foreign keys and caps the write-ahead log at 128 MB,
 2. copies the file to `library.db.before-<id>.bak` when migrations are pending,
 3. runs the pending migrations, each once, in id order,
-4. rejects with how to recover when the file is damaged.
+4. runs each import not yet done, each in a transaction of its own, recording it in `completed_imports` as it commits; one that fails is logged and left to the next launch,
+5. rejects with how to recover when the file is damaged.
 
 Each service owns its tables and writes its own SQL. Another service may read a table it does not own, such as finding a wallpaper's id from its folder in `wallpapers`, but writes only its own. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches an RPC procedure (ADR 0007) or the UI. The service interfaces keep their verbs.
 
-A service keeps its SQL in one file beside it, such as [`wallpaper.sql.ts`](../../src/main/services/wallpaper/wallpaper.sql.ts): its queries as Effect programs, the row schema that checks kinds and types, and the mapping to and from the shared type. The service runs them with `databaseService.run`. Imports are not there: each is a migration in `database.migrations.ts`, which never changes once released, so a later change to a service's queries cannot change an old import.
+A service keeps its SQL in one file beside it, such as [`wallpaper.sql.ts`](../../src/main/services/wallpaper/wallpaper.sql.ts): its queries as Effect programs, the row schema that checks kinds and types, and the mapping to and from the shared type. The service runs them with `databaseService.run`. Imports are not there: each is a migration, or an import of another program's file, in `database.migrations.ts`, which never changes once released, so a later change to a service's queries cannot change an old import.
 
 Saved data is keyed by `<provider>:<id>`, such as `steam:3785631484`. For Steam the id is the Workshop folder name, so the old path keys convert without a library scan.
 
@@ -84,27 +87,37 @@ Each part moves in the release that switches its service over, as a migration th
 | `appliedHistory` in `active-wallpapers.json` | Folder path | `wallpapers.last_applied_at`, by migration `0002_import_applied_history`. Two paths to the same id keep the later time | 2 |
 | User fields in `wallpaper-overrides.json` | Folder path | `wallpaper_overrides`, by migration `0004_import_wallpaper_overrides`, as one JSON object of the fields that are set. Two paths to the same id keep the later entry, even when it has no overrides | 3 |
 | `compatibility`, `autoErrors`, `lastTested` in the same file | Folder path | `compatibility`, by the same migration: `source` is `scan` when `autoErrors` is there, otherwise `manual`. An entry with no `lastTested` gets `tested_at` 0. Two paths to the same id keep the later test | 3 |
-| Playlists in Steam's `config.json` | Name; items by folder path | `playlists` with a new id, and `playlist_items` in the same order, by migration `0005_import_playlists`. Settings and times are kept, and a setting left out gets this release's default. An item may also be a file inside a wallpaper folder, or a Windows path from Wallpaper Engine under Proton; both key by the folder. Of two playlists with one name the first is kept, and a playlist already in the table by name keeps its items | 4 |
+| Playlists in Steam's `config.json` | Name; items by folder path | `playlists` with a new id, and `playlist_items` in the same order, by the import `steam_playlists`, which is not a migration (see "Files the app does not own"). Settings and times are kept, and a setting left out gets this release's default. An item may also be a file inside a wallpaper folder, or a Windows path from Wallpaper Engine under Proton; both key by the folder. Of two playlists with one name the first is kept, and a playlist already in the table by name keeps its items | 4 |
 | `activeWallpapers`, `activePlaylists`, `pausedScreens` in `active-wallpapers.json` | Screen | `screen_state`, each saved playlist name turned into the id of the playlist with that name. `screenGroups` and `activePlaylist` are dropped | 5 |
 
 Rules for every import:
 
 - **Ids come from the path, not a scan.** `…/workshop/content/431960/3785631484` becomes `steam:3785631484`, and a Wallpaper Engine preset, `…/wallpaper_engine/assets/presets/octagonal`, becomes `steam:octagonal`, as the Steam provider names both. `steamWallpaperKey` in `src/shared/utils/wallpaper-key.ts` reads the path. Any wallpaper an import mentions gets a row with only its id, kind and the imported data, marked not on disk, and the next scan fills in the rest.
 - **Nothing is dropped.** A wallpaper that is no longer installed keeps its overrides, history and playlist entries, so the user can reinstall it or remove it from the playlist themselves. A key that is not a Steam wallpaper folder path, or an entry whose value is not what the file should hold, is logged and skipped, and the log says how many.
-- **All or nothing.** Effect's migrator runs pending migrations in one transaction, so a failed import writes nothing, records nothing, and runs again on the next launch. The file is also copied to `library.db.before-<id>.bak` first. A missing old file imports nothing; one that is not JSON, or not shaped as the app wrote it, fails the import. electron-store already refuses to start on such a file, so this adds no new way to break a launch. Steam's `config.json` is the exception: the app never refused to start on it, so a broken one now keeps the database closed, and the app runs without it as below, until the file is fixed. Wallpaper Engine cannot read such a file either.
+- **All or nothing.** Effect's migrator runs pending migrations in one transaction, so a failed import writes nothing, records nothing, and runs again on the next launch. The file is also copied to `library.db.before-<id>.bak` first. A missing old file imports nothing; one that is not JSON, or not shaped as the app wrote it, fails the import. electron-store already refuses to start on such a file, so this adds no new way to break a launch. Steam's `config.json` is not the app's, so it does not follow this rule; see below.
 - **Safe to run twice.** Imports insert with `ON CONFLICT DO NOTHING`, so a rerun never duplicates a row.
 - **The old files stay as they were.** The imports read them and never change or delete them, Steam's `config.json` included. A later release can delete the app's own JSON once nothing reads it.
-- **Downgrading loses only new changes.** An older version still reads the untouched JSON, so it sees the data as it was at the upgrade.
+- **Downgrading loses only new changes.** An older version still reads the untouched JSON, so it sees the data as it was at the upgrade. Playlists are the exception, because starting a playlist writes it into Steam's config (see "Playlists (step 4)"): an older version sees each playlist as it was at the upgrade, except one started since then, which it sees with its items and settings as they were at its last start. Playlists created and started since then are there too, and ones deleted since then are still there.
 - **`lastWallpaperId` and `lastWallpaperScreen` in settings are not imported.** Nothing reads them, and `screen_state` replaces them.
 
 Each import is tested against a copy of real JSON files: the right rows land, a second run changes nothing, and a broken file leaves the database as it was.
+
+### Files the app does not own
+
+Steam's `config.json` belongs to Wallpaper Engine, and the app never refused to start on it: a broken one only broke playlists. As a migration, a broken one would fail the migrator's one transaction and keep the whole database closed, taking the library, overrides and compatibility down with it. So its import is not a migration but an import, run after the migrations:
+
+- **Each runs once, in its own transaction.** Its writes and its row in `completed_imports` commit together, so it is done exactly once, and a second run is never attempted.
+- **One that fails leaves the database open.** The file cannot be read, or is not shaped as Steam writes it: the import is logged, writes nothing, and runs again on the next launch, until the file reads. A missing file imports nothing and counts as done.
+- **The other rules hold:** ids from the path, nothing dropped, `ON CONFLICT DO NOTHING`, and the file never changed.
+- **No copy is taken first.** An import only adds rows, so the copy before migrating is enough.
+- **An import that needs another's rows comes after it and checks it is done.** Imports run in the order `appImports` lists them. A screen-state import that turns playlist names into ids would fail, and so run again later, while `steam_playlists` is not in `completed_imports`.
 
 ## Why
 
 - **No native module.** `node:sqlite` ships inside Electron. Packaging keeps `npmRebuild: false`, and the AUR and Nix builds do not change.
 - **Fits the move to Effect.** Transactions follow the program (`sql.withTransaction`), errors are typed, and tests give the layer `:memory:` instead of mocking a store.
 - **T3 Code runs the same stack**: `node:sqlite` under Effect SQL.
-- **One seam.** The database module knows no tables, so adding one never changes it.
+- **One seam.** The database module knows no tables but its own records, the migrations and the imports that are done, so adding one never changes it.
 - **Safe upgrades.** A bad migration costs a restore from the copy, not the user's data.
 
 ## What we gave up
