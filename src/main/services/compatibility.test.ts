@@ -44,6 +44,9 @@ const watch = (wallpaperPath: string) => {
   return {
     write: (text: string) => stderr.write(text),
     exit: () => backend.emit('exit', 1, null),
+    // How many of the compatibility check's listeners the backend still has
+    listeners: () =>
+      stderr.listenerCount('data') + backend.listenerCount('exit') + backend.listenerCount('error'),
   }
 }
 
@@ -108,6 +111,27 @@ describe('compatibilityService, a running backend', () => {
 
     await vi.waitFor(async () =>
       expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:77': 'broken' }),
+    )
+  })
+
+  it('stops watching a wallpaper that already has a result, so its output is not kept', async () => {
+    await saveWallpaper('1')
+    await compatibilityService.setCompatibility('steam:1', 'perfect')
+
+    const backend = watch(`${WORKSHOP}/1`)
+    backend.write('Missing texture foo.png\n')
+
+    await vi.waitFor(() => expect(backend.listeners()).toBe(0))
+  })
+
+  it('records what a backend wrote while the check was still running', async () => {
+    await saveWallpaper('1')
+
+    const backend = watch(`${WORKSHOP}/1`)
+    backend.exit()
+
+    await vi.waitFor(async () =>
+      expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:1': 'broken' }),
     )
   })
 

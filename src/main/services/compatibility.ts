@@ -81,40 +81,58 @@ class CompatibilityService {
 
   /**
    * Watches a backend showing the wallpaper at `wallpaperPath` and records what
-   * its output says, unless the wallpaper already has a result. Never throws: a
-   * database error is logged.
+   * its output says, unless the wallpaper already has a result. Output is kept
+   * while that is being checked; a wallpaper with a result is let go then, so
+   * its output is not kept. Never throws: a database error is logged.
    */
   monitorProcess(proc: ChildProcess, wallpaperPath: string): void {
-    const untested = databaseService.run(isUntestedAt(wallpaperPath)).catch((error: unknown) => {
-      console.error(`Checking the compatibility of ${wallpaperPath} failed:`, error)
-      return false
-    })
-
     let stderrData = ''
+    // Undefined while the database is asked whether to record this wallpaper
+    let recording: boolean | undefined
+    // Whether the backend died while that was asked
+    let diedEarly = false
 
     const classify = (exitedEarly: boolean) => {
+      if (recording === undefined) {
+        diedEarly ||= exitedEarly
+        return
+      }
       const { status, errors } = this.parseStderrToStatus(stderrData, exitedEarly)
-      void untested.then((record) =>
-        record ? this.record(wallpaperPath, status, errors) : undefined,
-      )
+      void this.record(wallpaperPath, status, errors)
     }
-
-    if (proc.stderr) {
-      proc.stderr.on('data', (chunk: Buffer) => {
-        stderrData += chunk.toString()
-        classify(false)
-      })
+    const onData = (chunk: Buffer) => {
+      stderrData += chunk.toString()
+      classify(false)
     }
-
-    proc.on('exit', (_code, signal) => {
-      if (signal) return
-      classify(true)
-    })
-
-    proc.on('error', (error) => {
+    const onExit = (_code: number | null, signal: NodeJS.Signals | null) => {
+      if (!signal) classify(true)
+    }
+    const onError = (error: Error) => {
       stderrData += error.message
       classify(true)
-    })
+    }
+
+    proc.stderr?.on('data', onData)
+    proc.on('exit', onExit)
+    proc.on('error', onError)
+
+    void databaseService
+      .run(isUntestedAt(wallpaperPath))
+      .catch((error: unknown) => {
+        console.error(`Checking the compatibility of ${wallpaperPath} failed:`, error)
+        return false
+      })
+      .then((untested) => {
+        recording = untested
+        if (!untested) {
+          stderrData = ''
+          proc.stderr?.off('data', onData)
+          proc.off('exit', onExit)
+          proc.off('error', onError)
+          return
+        }
+        if (stderrData !== '' || diedEarly) classify(diedEarly)
+      })
   }
 
   // Saves a scan's result and announces it when it changed. A failure is logged
