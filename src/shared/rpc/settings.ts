@@ -15,21 +15,21 @@ const values = <V extends string>(options: readonly { value: V }[]) =>
   Schema.Literals(options.map((o) => o.value))
 
 const optional = Schema.optional
+// A key left out keeps the setting and null clears it; undefined is neither, so it is refused
+const clearable = <S extends Schema.Top>(value: S) => Schema.optionalKey(Schema.NullOr(value))
 const list = <S extends Schema.Top>(item: S) => Schema.mutable(Schema.Array(item))
 const FilterTypes = list(values(FILTER_TYPE_OPTIONS))
 const AgeRatings = list(values(AGE_RATING_OPTIONS))
 const Strings = list(Schema.String)
 
-export const WindowGeometrySetting = Schema.NullOr(
-  Schema.Trim.check(
-    Schema.isPattern(/^[1-9]\d*x[1-9]\d*$/, {
-      message: 'Use widthxheight, for example 800x600',
-    }),
-  ),
+const WindowGeometry = Schema.Trim.check(
+  Schema.isPattern(/^[1-9]\d*x[1-9]\d*$/, {
+    message: 'Use widthxheight, for example 800x600',
+  }),
 )
 
 /** The settings a caller may change; anything else is dropped. */
-const SettingsUpdate = Schema.Struct({
+export const SettingsUpdate = Schema.Struct({
   // Performance
   fps: optional(Schema.Number),
   pauseOnFullscreen: optional(Schema.Boolean),
@@ -47,7 +47,7 @@ const SettingsUpdate = Schema.Struct({
   disableParticles: optional(Schema.Boolean),
 
   // Paths
-  assetsDir: optional(Schema.NullOr(Schema.String)),
+  assetsDir: clearable(Schema.String),
 
   // App
   theme: optional(values(THEME_OPTIONS)),
@@ -56,19 +56,19 @@ const SettingsUpdate = Schema.Struct({
   minimizeOnStartup: optional(Schema.Boolean),
   minimizeOnClose: optional(Schema.Boolean),
   restoreLastWallpaper: optional(Schema.Boolean),
-  lastWallpaperId: optional(Schema.NullOr(Schema.String)),
-  lastWallpaperScreen: optional(Schema.NullOr(Schema.String)),
+  lastWallpaperId: clearable(Schema.String),
+  lastWallpaperScreen: clearable(Schema.String),
   showCompatibilityDot: optional(Schema.Boolean),
   showStatusBar: optional(Schema.Boolean),
   dynamicBackground: optional(Schema.Boolean),
   wallpaperGridDensity: optional(values(WALLPAPER_GRID_DENSITY_OPTIONS)),
   dismissedScanReminder: optional(Schema.Boolean),
-  dismissedUpdateVersion: optional(Schema.NullOr(Schema.String)),
+  dismissedUpdateVersion: clearable(Schema.String),
 
   // Debug
   debugMode: optional(Schema.Boolean),
   windowMode: optional(Schema.Boolean),
-  windowGeometry: optional(WindowGeometrySetting),
+  windowGeometry: clearable(WindowGeometry),
 
   // Persisted filter & sort preferences
   filterType: optional(FilterTypes),
