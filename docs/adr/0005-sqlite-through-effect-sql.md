@@ -43,7 +43,7 @@ Opening the file:
 3. runs the pending migrations, each once, in id order,
 4. rejects with how to recover when the file is damaged.
 
-Each service owns its tables and writes its own SQL. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches tRPC or the UI. The service interfaces keep their verbs.
+Each service owns its tables and writes its own SQL. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches an RPC procedure (ADR 0007) or the UI. The service interfaces keep their verbs.
 
 Saved data is keyed by `<provider>:<id>`, such as `steam:3785631484`. For Steam the id is the Workshop folder name, so the old path keys convert without a library scan.
 
@@ -80,7 +80,7 @@ Settings stay in `electron-store`. They are one small record with defaults, read
 
 - **Queries are not checked when compiling.** SQL is written by hand; only the rows are checked, when turned into shared types.
 - **An experimental warning.** Electron 39's Node 22 prints "SQLite is an experimental feature" once at startup.
-- **Effect is a dependency** before the rest of the main process uses it.
+- **Effect SQL is a dependency** before any service uses it. Only the RPC layer (ADR 0007) runs on Effect so far.
 - **Queries block the main process while they run.** `node:sqlite` is synchronous. Fine for a few thousand rows. T3 Code's client can move it to a worker thread if that stops being true.
 
 ## Rejected
