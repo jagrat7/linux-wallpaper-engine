@@ -30,6 +30,7 @@ import type { WallpaperGridDensity } from '@wallpaperx/contracts/grid'
 import type { AppSettings } from '@wallpaperx/contracts/app'
 import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
+import { LicensesDialog } from '@/components/settings/licenses-dialog'
 import { LoadingButton } from '@/components/loading-button'
 import { PageHeader } from '@/components/page-header'
 import { updateCheckQuery } from '@/components/update-reminder-banner'
@@ -448,8 +449,8 @@ function SettingsPage() {
         </SettingsSection>
 
         {/* About Section */}
-        <SettingsSection icon={Info} title="About" description="Version and updates">
-          <SettingRow label="Version" className="border-b-0">
+        <SettingsSection icon={Info} title="About" description="Version and licenses">
+          <SettingRow label="Version">
             {update ? (
               <span className="text-muted-foreground text-sm tabular-nums">
                 v{update.currentVersion}
@@ -460,6 +461,9 @@ function SettingsPage() {
             ) : (
               <Loader2 className="text-muted-foreground size-4 animate-spin" />
             )}
+          </SettingRow>
+          <SettingRow label="Open source licenses" className="border-b-0">
+            <LicensesDialog />
           </SettingRow>
         </SettingsSection>
       </div>

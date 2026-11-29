@@ -159,6 +159,17 @@ export interface UpdateDownloadStatus {
   version: string | null
 }
 
+/** A package the app ships, with the license it is distributed under */
+export interface OpenSourceLicense {
+  name: string
+  version: string
+  /** SPDX expression from the package's package.json, e.g. `MIT` */
+  license: string
+  /** The package's LICENSE file, when it ships one */
+  text: string | null
+  url: string | null
+}
+
 export const CACHE_TTL = 5 * 60 * 1000 // 5 minutes
 
 export const STEAM_ROOT_PATHS = [

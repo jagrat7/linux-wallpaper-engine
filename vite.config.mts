@@ -4,6 +4,7 @@ import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import { devBackendPort } from '@wallpaperx/contracts/development'
+import { licensesPlugin } from './scripts/licenses.ts'
 
 const alias = (directory: string) => ({
   '@': path.resolve(import.meta.dirname, directory),
@@ -25,6 +26,7 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
+    licensesPlugin(import.meta.dirname),
   ],
   build: { outDir: '.vite/renderer/main_window' },
   server: {
