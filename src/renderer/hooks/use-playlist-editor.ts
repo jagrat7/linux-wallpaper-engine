@@ -50,7 +50,7 @@ function buildDefaults(playlist?: Playlist | null) {
       delay: parsed.value,
       timeUnit: parsed.unit,
       order: playlist.settings.order,
-      overrides: playlist.settings.overrides ?? {},
+      overrides: (playlist.settings.overrides ?? {}) as WallpaperOverrides,
       wallpapers: playlist.items,
     }
   }

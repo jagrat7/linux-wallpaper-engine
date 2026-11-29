@@ -1,31 +1,8 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import {
-  PLAYLIST_MODE_VALUES,
-  PLAYLIST_ORDER_VALUES,
-  PLAYLIST_TIME_UNIT_VALUES,
-  type Playlist,
-} from '../contracts/playlist'
-import { WallpaperKey } from '../contracts/provider'
-import { EngineOverrides } from '../contracts/wallpaper'
+import { PlaylistDraft, type Playlist } from '../contracts/playlist'
 import type { ApplyResult } from '../../main/services/wallpaper/wallpaper'
 import { contract, type SuccessResult } from './schema'
-
-const PlaylistSettings = Schema.Struct({
-  delay: Schema.Number.check(Schema.isGreaterThan(0)),
-  timeunit: Schema.Literals(PLAYLIST_TIME_UNIT_VALUES),
-  mode: Schema.Literals(PLAYLIST_MODE_VALUES),
-  order: Schema.Literals(PLAYLIST_ORDER_VALUES),
-  updateonpause: Schema.Boolean,
-  videosequence: Schema.Boolean,
-  overrides: Schema.optional(EngineOverrides),
-})
-
-const PlaylistDraft = Schema.Struct({
-  name: Schema.NonEmptyString,
-  items: Schema.mutable(Schema.Array(WallpaperKey)),
-  settings: PlaylistSettings,
-})
 
 const PlaylistId = { id: Schema.String }
 
