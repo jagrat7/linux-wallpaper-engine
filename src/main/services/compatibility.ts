@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { hostCommandExists } from '../utils/host'
-import { supervisorService } from './supervisor/supervisor'
+import type { ProbeResult } from './renderers/renderer'
 import type { WallpaperOverrides } from '../../shared/contracts/wallpaper'
 import {
   type CompatibilityStatus,
@@ -181,8 +181,14 @@ class CompatibilityService {
     this.scanProgress.aborted = true
   }
 
+  /**
+   * Probe every wallpaper without a compatibility mark, three at a time, and
+   * record what each probe saw. `probe` is the Wallpaper Engine renderer's,
+   * handed in by the caller because that renderer imports this service.
+   */
   async scanAll(
     wallpapers: { title: string; path: string }[],
+    probe: (wallpaperPath: string) => Promise<ProbeResult | undefined>,
   ): Promise<{ total: number; scanned: number }> {
     if (this.scanProgress.running) {
       return { total: this.scanProgress.total, scanned: this.scanProgress.scanned }
@@ -211,36 +217,13 @@ class CompatibilityService {
       if (this.scanProgress.aborted) return
 
       this.scanProgress.current = wallpaper.title
+      const result = await probe(wallpaper.path)
+      // The app is quitting, so the probe was killed rather than failed
+      if (!result) return
 
-      const done = Promise.withResolvers<void>()
-      let stderrData = ''
-      let resolved = false
-      let proc: ChildProcess | undefined
-
-      const finish = (exitedEarly: boolean) => {
-        if (resolved) return
-        resolved = true
-
-        const { status, errors } = this.parseStderrToStatus(stderrData, exitedEarly)
-        this.updateAutoCompatibility(wallpaper.path, status, errors)
-        this.scanProgress.scanned++
-
-        if (proc) supervisorService.kill(proc)
-        done.resolve()
-      }
-
-      proc = await supervisorService.start(['--window', '0x0x1x1', '--silent', wallpaper.path], {
-        stdio: ['ignore', 'ignore', 'pipe'],
-        // Not called for the kill when the app quits, so a quit mid-scan marks nothing broken
-        onExit: () => finish(true),
-      })
-      proc.stderr?.on('data', (chunk: Buffer) => {
-        stderrData += chunk.toString()
-      })
-      proc.on('error', () => finish(true))
-      setTimeout(() => finish(false), 5000)
-
-      return done.promise
+      const { status, errors } = this.parseStderrToStatus(result.stderr, result.exitedEarly)
+      this.updateAutoCompatibility(wallpaper.path, status, errors)
+      this.scanProgress.scanned++
     }
 
     const runBatch = async () => {

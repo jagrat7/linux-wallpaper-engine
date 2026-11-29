@@ -29,12 +29,12 @@ import {
 } from './supervisor.utils'
 
 /**
- * Sole owner of the linux-wallpaperengine processes this app instance starts,
- * and of what each screen shows.
+ * Owner of the linux-wallpaperengine processes that draw screens, and of what
+ * each screen shows.
  *
- * Every backend (wallpapers, playlists and compatibility scans) is started,
- * paused and stopped here, so quitting can take all of them down and the saved
- * state always matches the processes. A backend started for screens is
+ * Every wallpaper and playlist backend is started, paused and stopped here, so
+ * the saved state always matches the processes. Compatibility scans run
+ * through the Wallpaper Engine renderer; quitting stops both. A backend started for screens is
  * recorded against them and saved, so the next launch can restore them.
  * Callers put kill → spawn work through `run`, one task at a time, so two
  * callers never interleave on the same screen.

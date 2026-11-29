@@ -39,6 +39,10 @@ vi.mock('../../services/compatibility', () => ({
   },
 }))
 
+vi.mock('../../services/renderers/renderer', () => ({
+  wallpaperEngineRenderer: { probe: vi.fn() },
+}))
+
 // Import router after mocks
 import { WallpaperHandlers } from './wallpaper'
 import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
@@ -259,7 +263,7 @@ describe('wallpaper handlers', () => {
   })
 
   describe('scanAll', () => {
-    it('should fetch wallpapers then delegate to compatibility scan', async () => {
+    it('should fetch wallpapers then delegate to compatibility scan with the renderer probe', async () => {
       const wallpapers = [makeWallpaper(), makeWallpaper({ id: '456' })]
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers, appliedHistory: {} })
       mockCompatibilityInstance.scanAll.mockResolvedValue({ total: 2, scanned: 2 })
@@ -267,7 +271,10 @@ describe('wallpaper handlers', () => {
       const result = await call('wallpaper.scanAll')
 
       expect(mockWallpaperService.catalog).toHaveBeenCalled()
-      expect(mockCompatibilityInstance.scanAll).toHaveBeenCalledWith(wallpapers)
+      expect(mockCompatibilityInstance.scanAll).toHaveBeenCalledWith(
+        wallpapers,
+        expect.any(Function),
+      )
       expect(result).toEqual({ total: 2, scanned: 2 })
     })
   })
