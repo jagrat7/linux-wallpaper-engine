@@ -324,6 +324,7 @@ class SupervisorService implements ISupervisorService {
 
 export const supervisorService = SupervisorService.getInstance()
 
+export type { ISupervisorService } from './supervisor.interface'
 export type {
   Placement,
   ScreenState,

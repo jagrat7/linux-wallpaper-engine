@@ -68,21 +68,23 @@ export interface Playlist extends PlaylistDraft {
 /** One playlist, by its id. */
 export type PlaylistRef = { id: string }
 
-/** A playlist in Steam's `config.json`, by name, its items by folder path. */
-export interface SteamPlaylist {
-  name: string
-  items: string[]
-  settings: Partial<PlaylistSettings> & Record<string, unknown>
-}
+// ── Rotation ───────────────────────────────────────────────────────────────
 
-// Steam Wallpaper Engine config.json structure
-export interface SteamConfig {
-  steamuser: {
-    general: {
-      playlists?: SteamPlaylist[]
-    }
-    wallpaperconfig?: {
-      selectedwallpapers?: Record<string, { playlist?: SteamPlaylist }>
-    }
-  }
+/** Where a rotation is: showing its next item, waiting for its next switch, or paused. */
+export type RotationPhase = 'applying' | 'waiting' | 'paused'
+
+/** A playlist running on one screen (docs/adr/0006-playlist-rotation-on-effect-fibers.md). */
+export interface Rotation {
+  screen: string
+  playlistId: string
+  /** The item shown, or being shown while applying. */
+  wallpaperId: WallpaperKey
+  phase: RotationPhase
+  /** When the next switch is due, in epoch ms. Null while applying or paused. */
+  dueAt: number | null
+  /** Time left when paused. */
+  remainingMs: number | null
+  /** Where the item is in this cycle's play order, from 0, and how many items the cycle has. */
+  position: number
+  length: number
 }

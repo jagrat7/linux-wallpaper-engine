@@ -127,16 +127,13 @@ const wallpaper = (backgroundId: string, extra = {}): ScreenItem => ({
 describe('reapplyPlacements', () => {
   const settings = { ...DEFAULT_SETTINGS, fps: 24, windowGeometry: '640x480' }
 
-  it('groups screens by wallpaper with current settings, and playlists by id', () => {
+  it('groups screens by wallpaper with current settings', () => {
     const current = new Map([
       ['eDP-1', state(wallpaper('/wp/1', { fps: 60, scaling: 'fit' }))],
       ['HDMI-1', state(wallpaper('/wp/1'))],
-      ['DP-2', state({ ...wallpaper('/wp/2'), playlistId: 'mix' })],
-      ['DP-3', state({ ...wallpaper('/wp/3'), playlistId: 'mix' })],
     ])
 
     expect(reapplyPlacements(current, { ...settings, windowMode: false })).toEqual([
-      { screens: ['DP-2', 'DP-3'], item: { ...wallpaper('/wp/2'), playlistId: 'mix' } },
       {
         screens: ['eDP-1', 'HDMI-1'],
         item: {
@@ -167,12 +164,19 @@ describe('reapplyPlacements', () => {
 
   it('moves the first screen into the window, paused if it was, when there is no window yet', () => {
     const current = new Map([
-      ['eDP-1', { item: { ...wallpaper('/wp/2'), playlistId: 'mix' }, paused: true, live: true }],
+      ['eDP-1', { item: wallpaper('/wp/2'), paused: true, live: true }],
       ['HDMI-1', state(wallpaper('/wp/1'))],
     ])
 
     expect(reapplyPlacements(current, { ...settings, windowMode: true })).toEqual([
-      { screens: ['default'], item: { ...wallpaper('/wp/2'), playlistId: 'mix' }, paused: true },
+      {
+        screens: ['default'],
+        item: {
+          ...wallpaper('/wp/2'),
+          options: expect.objectContaining({ backgroundId: '/wp/2', screen: undefined }),
+        },
+        paused: true,
+      },
     ])
   })
 

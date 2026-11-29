@@ -43,6 +43,7 @@ describe('MIGRATIONS', () => {
       'compatibility',
       'completed_imports',
       'playlist_items',
+      'playlist_rotations',
       'playlists',
       'screen_state',
       'wallpaper_overrides',

@@ -14,18 +14,26 @@ const windowedPattern = (flag: string, value: string): string =>
   `linux-wallpaperengine[^ ]* (--window [^ ]+ )?${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
 
 /**
- * The command-line pattern of the backend drawing on `screen`. A real screen is
+ * The command-line patterns of a backend drawing on `screen`. A real screen is
  * found by its `--screen-root`. The window-mode `'default'` screen has none, so
- * it is found by the playlist or wallpaper it leads with.
+ * it is found by the wallpaper it shows, and by `--playlist`: this app no
+ * longer starts one, so a windowed `--playlist` backend is one a release before
+ * native playlists left running, which a crash could leave under any name.
  */
-export const screenPattern = (
+export const screenPatterns = (
   screen: string,
-  { playlist, backgroundId }: { playlist?: string; backgroundId?: string },
-): string | null => {
-  if (screen !== 'default') return backendArgPattern('--screen-root', screen)
-  if (playlist) return windowedPattern('--playlist', playlist)
-  return backgroundId ? windowedPattern('--bg', backgroundId) : null
+  { backgroundId }: { backgroundId?: string },
+): string[] => {
+  if (screen !== WINDOW_SCREEN) return [backendArgPattern('--screen-root', screen)]
+  return [
+    ...(backgroundId ? [windowedPattern('--bg', backgroundId)] : []),
+    OLD_WINDOWED_PLAYLIST_PATTERN,
+  ]
 }
+
+/** A windowed `linux-wallpaperengine --playlist <name>`, as releases before native playlists started one. */
+export const OLD_WINDOWED_PLAYLIST_PATTERN =
+  'linux-wallpaperengine[^ ]* (--window [^ ]+ )?--playlist [^ ]+'
 
 // ── Building the command line ──────────────────────────────────────────────
 

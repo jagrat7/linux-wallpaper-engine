@@ -35,6 +35,7 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
   '0004_import_wallpaper_overrides': importWallpaperOverrides(
     path.join(oldFilesFolder, 'wallpaper-overrides.json'),
   ),
+  '0005_playlist_rotations': playlistRotations,
 })
 
 /**
@@ -140,6 +141,31 @@ const initialSchema = Effect.gen(function* () {
         updated_at INTEGER NOT NULL
       ) STRICT
     `
+})
+
+/**
+ * One row per screen a playlist rotates on, owned by the rotation service
+ * (docs/adr/0006-playlist-rotation-on-effect-fibers.md). Every write raises
+ * `revision`; `sequence` is the cycle's play order as JSON wallpaper ids, and
+ * `position` the item shown or being applied. Deleting a playlist deletes its rotations.
+ */
+const playlistRotations = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`
+      CREATE TABLE playlist_rotations (
+        screen TEXT PRIMARY KEY,
+        playlist_id TEXT NOT NULL REFERENCES playlists (id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        sequence TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        phase TEXT NOT NULL,
+        due_at INTEGER,
+        remaining_ms INTEGER,
+        failures INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      ) STRICT
+    `
+  yield* sql`CREATE INDEX playlist_rotations_playlist ON playlist_rotations (playlist_id)`
 })
 
 /**
