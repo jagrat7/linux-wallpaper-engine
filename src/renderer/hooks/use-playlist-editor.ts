@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useForm, useStore } from '@tanstack/react-form'
 import { useState, useMemo, useCallback } from 'react'
-import { z } from 'zod'
+import { Schema } from 'effect'
 import {
   PLAYLIST_ORDER_VALUES,
   PLAYLIST_TIME_UNIT_VALUES,
@@ -10,24 +10,32 @@ import {
   type PlaylistTimeUnit,
 } from '../../shared/contracts/playlist'
 import {
-  engineOverridesSchema,
+  EngineOverrides,
   type Wallpaper,
   type WallpaperOverrides,
 } from '../../shared/contracts/wallpaper'
 import { delayToMinutes, minutesToDelay } from '@/lib/utils'
 import { trpc } from '@/lib/trpc'
 
-const playlistFormSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(50, 'Max 50 characters'),
-  delay: z.number().min(1, 'Must be at least 1'),
-  timeUnit: z.enum(PLAYLIST_TIME_UNIT_VALUES),
-  order: z.enum(PLAYLIST_ORDER_VALUES),
-  overrides: engineOverridesSchema,
+const playlistFormSchema = Schema.Struct({
+  name: Schema.String.check(
+    Schema.isMinLength(1, { message: 'Name is required' }),
+    Schema.isMaxLength(50, { message: 'Max 50 characters' }),
+  ),
+  delay: Schema.Number.check(Schema.isGreaterThanOrEqualTo(1, { message: 'Must be at least 1' })),
+  timeUnit: Schema.Literals(PLAYLIST_TIME_UNIT_VALUES),
+  order: Schema.Literals(PLAYLIST_ORDER_VALUES),
+  overrides: EngineOverrides,
 })
 
-const fullSchema = playlistFormSchema.extend({
-  wallpapers: z.array(z.string()).min(1, 'Select at least 1 wallpaper'),
-})
+const fullSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    ...playlistFormSchema.fields,
+    wallpapers: Schema.Array(Schema.String).check(
+      Schema.isMinLength(1, { message: 'Select at least 1 wallpaper' }),
+    ),
+  }),
+)
 
 /** Build form defaults from a playlist, or fall back to factory defaults. */
 function buildDefaults(playlist?: Playlist | null) {

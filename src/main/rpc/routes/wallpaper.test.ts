@@ -40,12 +40,13 @@ vi.mock('../../services/compatibility', () => ({
 }))
 
 // Import router after mocks
-import { wallpaperRouter } from './wallpaper'
-import { trpc } from '../trpc'
+import { WallpaperHandlers } from './wallpaper'
+import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
+import { inProcessCaller } from '../client'
 
 // --- Helpers -------------------------------------------------------------
 
-const caller = trpc.createCallerFactory(wallpaperRouter)({ senderId: undefined })
+const call = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
 
 const makeWallpaper = (overrides: Partial<Wallpaper> = {}): Wallpaper => ({
   id: '123',
@@ -69,11 +70,11 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-describe('wallpaperRouter', () => {
+describe('wallpaper handlers', () => {
   describe('checkBackend', () => {
     it('should return installed true when backend is installed', async () => {
       mockHostCommandExists.mockResolvedValue(true)
-      const result = await caller.checkBackend()
+      const result = await call('wallpaper.checkBackend')
       expect(result).toEqual({ installed: true })
       expect(mockHostCommandExists).toHaveBeenCalledWith('linux-wallpaperengine')
       expect(mockWallpaperService.catalog).not.toHaveBeenCalled()
@@ -81,7 +82,7 @@ describe('wallpaperRouter', () => {
 
     it('should return installed false when backend is missing', async () => {
       mockHostCommandExists.mockResolvedValue(false)
-      const result = await caller.checkBackend()
+      const result = await call('wallpaper.checkBackend')
       expect(result).toEqual({ installed: false })
     })
   })
@@ -91,7 +92,7 @@ describe('wallpaperRouter', () => {
       const wallpapers = [makeWallpaper()]
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers, appliedHistory: {} })
 
-      const result = await caller.getWallpapers()
+      const result = await call('wallpaper.getWallpapers')
 
       expect(mockWallpaperService.catalog).toHaveBeenCalledWith()
       expect(result).toEqual({ wallpapers, appliedHistory: {} })
@@ -99,7 +100,7 @@ describe('wallpaperRouter', () => {
 
     it('should return an empty list when there are no wallpapers', async () => {
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [], appliedHistory: {} })
-      const result = await caller.getWallpapers()
+      const result = await call('wallpaper.getWallpapers')
       expect(result).toEqual({ wallpapers: [], appliedHistory: {} })
     })
   })
@@ -107,7 +108,7 @@ describe('wallpaperRouter', () => {
   describe('invalidateCache', () => {
     it('should call invalidateCache and return success', async () => {
       mockWallpaperService.diagnose.mockResolvedValue(undefined)
-      const result = await caller.invalidateCache()
+      const result = await call('wallpaper.invalidateCache')
       expect(mockWallpaperService.diagnose).toHaveBeenCalledWith({ kind: 'invalidateCache' })
       expect(result).toEqual({ success: true })
     })
@@ -118,7 +119,7 @@ describe('wallpaperRouter', () => {
       const overrides: WallpaperOverrides = { volume: 50, scaling: 'fill' }
       mockWallpaperService.overrides.mockResolvedValue(overrides)
 
-      const result = await caller.getOverrides({ path: '/path/to/wp' })
+      const result = await call('wallpaper.getOverrides', { path: '/path/to/wp' })
 
       expect(mockWallpaperService.overrides).toHaveBeenCalledWith({
         op: 'get',
@@ -132,7 +133,7 @@ describe('wallpaperRouter', () => {
     it('passes the input to the wallpaper service, which fills the rest from settings', async () => {
       mockWallpaperService.apply.mockResolvedValue({ success: true, screens: ['HDMI-1'] })
 
-      await caller.setWallpaper({ backgroundId: '12345', fps: 144 })
+      await call('wallpaper.setWallpaper', { backgroundId: '12345', fps: 144 })
 
       expect(mockWallpaperService.apply).toHaveBeenCalledWith({
         kind: 'wallpaper',
@@ -143,7 +144,7 @@ describe('wallpaperRouter', () => {
     it('returns a failed apply', async () => {
       mockWallpaperService.apply.mockResolvedValue({ success: false, error: 'spawn failed' })
 
-      await expect(caller.setWallpaper({ backgroundId: '1' })).resolves.toEqual({
+      await expect(call('wallpaper.setWallpaper', { backgroundId: '1' })).resolves.toEqual({
         success: false,
         error: 'spawn failed',
       })
@@ -153,14 +154,14 @@ describe('wallpaperRouter', () => {
   describe('stopWalpaper', () => {
     it('should stop a specific screen', async () => {
       mockWallpaperService.stop.mockResolvedValue({ success: true, screens: ['HDMI-1'] })
-      const result = await caller.stopWalpaper({ screen: 'HDMI-1' })
+      const result = await call('wallpaper.stopWalpaper', { screen: 'HDMI-1' })
       expect(mockWallpaperService.stop).toHaveBeenCalledWith('HDMI-1')
       expect(result).toEqual({ success: true, screens: ['HDMI-1'] })
     })
 
     it('should stop all when no screen given', async () => {
       mockWallpaperService.stop.mockResolvedValue({ success: true })
-      const result = await caller.stopWalpaper()
+      const result = await call('wallpaper.stopWalpaper', {})
       expect(mockWallpaperService.stop).toHaveBeenCalledWith(undefined)
       expect(result).toEqual({ success: true })
     })
@@ -172,7 +173,7 @@ describe('wallpaperRouter', () => {
         success: true,
         screens: ['eDP-1', 'HDMI-1'],
       })
-      const result = await caller.pause({ screen: ['eDP-1', 'HDMI-1'] })
+      const result = await call('wallpaper.pause', { screen: ['eDP-1', 'HDMI-1'] })
       expect(mockWallpaperService.setPaused).toHaveBeenCalledWith(true, ['eDP-1', 'HDMI-1'])
       expect(result).toEqual({ success: true, screens: ['eDP-1', 'HDMI-1'] })
     })
@@ -181,7 +182,7 @@ describe('wallpaperRouter', () => {
   describe('resume', () => {
     it('should resume all screens when no input given', async () => {
       mockWallpaperService.setPaused.mockResolvedValue({ success: true, screens: ['eDP-1'] })
-      const result = await caller.resume()
+      const result = await call('wallpaper.resume', {})
       expect(mockWallpaperService.setPaused).toHaveBeenCalledWith(false, undefined)
       expect(result).toEqual({ success: true, screens: ['eDP-1'] })
     })
@@ -194,7 +195,7 @@ describe('wallpaperRouter', () => {
         screens: ['HDMI-1'],
         wallpaperTitle: 'Ocean',
       })
-      const result = await caller.random({ screen: 'HDMI-1' })
+      const result = await call('wallpaper.random', { screen: 'HDMI-1' })
       expect(mockWallpaperService.apply).toHaveBeenCalledWith({ kind: 'random', screen: 'HDMI-1' })
       expect(result).toEqual({ success: true, screens: ['HDMI-1'], wallpaperTitle: 'Ocean' })
     })
@@ -205,7 +206,7 @@ describe('wallpaperRouter', () => {
       const active = [{ screen: 'eDP-1', wallpaper: '123', title: 'Cool', thumbnail: '/t.jpg' }]
       mockWallpaperService.getActive.mockResolvedValue(active)
 
-      const result = await caller.getActiveWallpaper()
+      const result = await call('wallpaper.getActiveWallpaper')
       expect(result).toEqual(active)
       expect(mockWallpaperService.catalog).not.toHaveBeenCalled()
     })
@@ -216,7 +217,7 @@ describe('wallpaperRouter', () => {
       mockWallpaperService.overrides.mockResolvedValue(undefined)
 
       const overrides: WallpaperOverrides = { volume: 75, scaling: 'fit' }
-      const result = await caller.saveOverrides({ path: '/wp/1', overrides })
+      const result = await call('wallpaper.saveOverrides', { path: '/wp/1', overrides })
 
       expect(mockWallpaperService.overrides).toHaveBeenCalledWith({
         op: 'save',
@@ -230,7 +231,7 @@ describe('wallpaperRouter', () => {
   describe('resetOverrides', () => {
     it('should reset overrides and return success', async () => {
       mockWallpaperService.overrides.mockResolvedValue(undefined)
-      const result = await caller.resetOverrides({ path: '/wp/1' })
+      const result = await call('wallpaper.resetOverrides', { path: '/wp/1' })
       expect(mockWallpaperService.overrides).toHaveBeenCalledWith({
         op: 'reset',
         wallpaperPath: '/wp/1',
@@ -241,7 +242,7 @@ describe('wallpaperRouter', () => {
 
   describe('setCompatibility', () => {
     it('should set compatibility status', async () => {
-      const result = await caller.setCompatibility({ path: '/wp/1', status: 'broken' })
+      const result = await call('wallpaper.setCompatibility', { path: '/wp/1', status: 'broken' })
       expect(mockCompatibilityInstance.setCompatibility).toHaveBeenCalledWith('/wp/1', 'broken')
       expect(result).toEqual({ success: true })
     })
@@ -252,7 +253,7 @@ describe('wallpaperRouter', () => {
       const map = { '/wp/1': 'perfect', '/wp/2': 'broken' }
       mockCompatibilityInstance.getCompatibilityMap.mockReturnValue(map)
 
-      const result = await caller.getCompatibilityMap()
+      const result = await call('wallpaper.getCompatibilityMap')
       expect(result).toEqual(map)
     })
   })
@@ -263,7 +264,7 @@ describe('wallpaperRouter', () => {
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers, appliedHistory: {} })
       mockCompatibilityInstance.scanAll.mockResolvedValue({ total: 2, scanned: 2 })
 
-      const result = await caller.scanAll()
+      const result = await call('wallpaper.scanAll')
 
       expect(mockWallpaperService.catalog).toHaveBeenCalled()
       expect(mockCompatibilityInstance.scanAll).toHaveBeenCalledWith(wallpapers)
@@ -276,7 +277,7 @@ describe('wallpaperRouter', () => {
       const progress = { running: true, current: '/wp/1', total: 10, scanned: 3, aborted: false }
       mockCompatibilityInstance.getScanProgress.mockReturnValue(progress)
 
-      const result = await caller.getScanProgress()
+      const result = await call('wallpaper.getScanProgress')
       expect(result).toEqual(progress)
     })
   })
@@ -294,7 +295,7 @@ describe('wallpaperRouter', () => {
       mockCompatibilityInstance.getScanReport.mockReturnValue(report)
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers, appliedHistory: {} })
 
-      const result = await caller.getScanReport()
+      const result = await call('wallpaper.getScanReport')
 
       expect(result[0].title).toBe('Forest')
       expect(result[1].title).toBe('Ocean')
@@ -307,7 +308,7 @@ describe('wallpaperRouter', () => {
       mockCompatibilityInstance.getScanReport.mockReturnValue(report)
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [], appliedHistory: {} })
 
-      const result = await caller.getScanReport()
+      const result = await call('wallpaper.getScanReport')
 
       expect(result[0].title).toBe('wallpaper')
     })
@@ -315,7 +316,7 @@ describe('wallpaperRouter', () => {
 
   describe('abortScan', () => {
     it('should abort and return success', async () => {
-      const result = await caller.abortScan()
+      const result = await call('wallpaper.abortScan')
       expect(mockCompatibilityInstance.abortScan).toHaveBeenCalled()
       expect(result).toEqual({ success: true })
     })
@@ -326,7 +327,7 @@ describe('wallpaperRouter', () => {
       const logs = { command: 'linux-wallpaperengine --screen eDP-1', logs: ['frame 1', 'frame 2'] }
       mockWallpaperService.diagnose.mockResolvedValue(logs)
 
-      const result = await caller.getDebugLogs({ screen: 'eDP-1' })
+      const result = await call('wallpaper.getDebugLogs', { screen: 'eDP-1' })
       expect(mockWallpaperService.diagnose).toHaveBeenCalledWith({
         kind: 'getLogs',
         screen: 'eDP-1',
@@ -338,7 +339,7 @@ describe('wallpaperRouter', () => {
   describe('clearDebugLogs', () => {
     it('should clear logs and return success', async () => {
       mockWallpaperService.diagnose.mockResolvedValue(undefined)
-      const result = await caller.clearDebugLogs({ screen: 'eDP-1' })
+      const result = await call('wallpaper.clearDebugLogs', { screen: 'eDP-1' })
       expect(mockWallpaperService.diagnose).toHaveBeenCalledWith({
         kind: 'clearLogs',
         screen: 'eDP-1',

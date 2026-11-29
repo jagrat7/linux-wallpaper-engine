@@ -16,7 +16,7 @@ on:
       - flake.nix
       - flake.lock
       - src/main/services/updater.ts
-      - src/main/trpc/routes/app.ts
+      - src/main/rpc/routes/app.ts
       - src/renderer/components/update-reminder-banner.tsx
       - dev/verify/lwe
       - .github/workflows/distro-test.yml

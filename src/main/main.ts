@@ -9,9 +9,8 @@ import {
   screen,
 } from 'electron'
 import path from 'node:path'
-import { createIPCHandler } from 'trpc-electron/main'
-import { createTrpcContext } from './trpc/context.ts'
-import { appRouter } from './trpc/router.ts'
+import { startRpcServer } from './rpc/server.ts'
+import { serveRpcToWindow } from './rpc/electron.ts'
 import { settingsService as settings } from './services/settings.ts'
 import { setAutostart } from './utils/autostart.ts'
 import { resolveAssetPath } from './utils/assets.ts'
@@ -114,6 +113,8 @@ const notifyDisplayChange = () => invalidationService.emit('display.list')
 void app.whenReady().then(() => {
   if (!isPrimaryInstance) return
 
+  startRpcServer()
+
   // Write / delete autostart file from saved settings
   setAutostart(settings.getSetting('launchOnLogin'))
 
@@ -149,14 +150,10 @@ void app.whenReady().then(() => {
       }
     })
 
-    createIPCHandler({
-      router: appRouter,
-      windows: [mainWindow],
-      createContext: async () => createTrpcContext(),
-    })
+    serveRpcToWindow(mainWindow)
   }
 
-  // Dev only (undefined in packaged builds): serve the same router to browser tabs
+  // Dev only (undefined in packaged builds): serve the same RPC group to browser tabs
   if (devServerUrl && devTarget !== 'desktop') {
     import('./development/gateway.ts')
       .then(({ startDevGateway }) => startDevGateway(devServerUrl))

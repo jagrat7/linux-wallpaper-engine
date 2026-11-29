@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { Schema } from 'effect'
 import type { AppSettings } from './app'
 import type { CompatibilityStatus } from './compatibility'
 import { SCALING_OPTIONS, type ScalingOption } from './display'
@@ -130,7 +130,7 @@ export function pickScanManagedFields(
 // Per-wallpaper engine flag overrides: each row falls back to a global app
 // setting (globalKey), then to a static default. `control` is the runtime
 // discriminant for which UI control to render. Adding a new overridable
-// flag is one entry here (plus its WallpaperOverrides field and zod schema).
+// flag is one entry here (plus its WallpaperOverrides field and EngineOverrides).
 export const ENGINE_OVERRIDE_FIELDS = [
   {
     control: 'select',
@@ -183,15 +183,15 @@ export type EngineOverrideField = (typeof ENGINE_OVERRIDE_FIELDS)[number]
 
 const SCALING_VALUES = SCALING_OPTIONS.map((o) => o.value)
 
-// Shared zod schema for the user-settable engine flag overrides. Reused by the
-// per-wallpaper and per-playlist tRPC inputs and the playlist editor form.
-export const engineOverridesSchema = z.object({
-  volume: z.number().min(0).max(100).optional(),
-  audioProcessing: z.boolean().optional(),
-  scaling: z.enum(SCALING_VALUES).optional(),
-  disableMouse: z.boolean().optional(),
-  disableParallax: z.boolean().optional(),
-  disableParticles: z.boolean().optional(),
+// The user-settable engine flag overrides. Checks the per-wallpaper and
+// per-playlist RPC inputs and the playlist editor form.
+export const EngineOverrides = Schema.Struct({
+  volume: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  audioProcessing: Schema.optional(Schema.Boolean),
+  scaling: Schema.optional(Schema.Literals(SCALING_VALUES)),
+  disableMouse: Schema.optional(Schema.Boolean),
+  disableParallax: Schema.optional(Schema.Boolean),
+  disableParticles: Schema.optional(Schema.Boolean),
 })
 
 // Apply engine overrides onto a global settings object by mapping each override

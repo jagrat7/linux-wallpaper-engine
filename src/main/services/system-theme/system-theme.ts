@@ -2,6 +2,7 @@ import type { FSWatcher } from 'node:fs'
 import { invalidationService } from '../invalidation'
 import type { ISystemThemeService, SystemThemePlatform } from './system-theme.interface'
 export type { SystemThemePlatform } from './system-theme.interface'
+export type { SystemTheme } from './system-theme.types'
 import {
   detectSystemTheme,
   electronTheme,

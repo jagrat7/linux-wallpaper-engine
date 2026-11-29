@@ -1,13 +1,11 @@
 import http from 'node:http'
 import { WebSocketServer } from 'ws'
-import { applyWSSHandler } from '@trpc/server/adapters/ws'
-import { appRouter } from '../trpc/router.ts'
-import { createTrpcContext } from '../trpc/context.ts'
+import { acceptSocket } from '../rpc/server.ts'
 import { DEV_API_PATH, DEV_MEDIA_PATH, devBackendPort } from '../../shared/contracts/development.ts'
 import { serveMedia } from './media.ts'
 
 // Dev only: lets the renderer dev server opened in a browser tab use this backend.
-// Serves the tRPC router over WebSocket and wallpaper media over HTTP.
+// Serves the RPC group over WebSocket and wallpaper media over HTTP.
 export async function startDevGateway(devServerUrl: string) {
   const allowedOrigin = new URL(devServerUrl).origin
   const server = http.createServer((req, res) => {
@@ -30,7 +28,7 @@ export async function startDevGateway(devServerUrl: string) {
     }
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req))
   })
-  applyWSSHandler({ wss, router: appRouter, createContext: () => createTrpcContext() })
+  wss.on('connection', (ws) => acceptSocket(ws))
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen(devBackendPort(process.env), '127.0.0.1', resolve)
