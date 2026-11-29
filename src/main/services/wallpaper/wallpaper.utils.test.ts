@@ -32,15 +32,15 @@ const makeWallpaper = (path: string): Wallpaper => ({
 describe('pickRandomWallpaper', () => {
   const WALLPAPERS = ['/wp/a', '/wp/b', '/wp/c'].map(makeWallpaper)
 
-  it('only picks from the unused pool', () => {
-    const activeIds = new Set(['/wp/a', '/wp/b'])
+  it('only picks from the unused pool, by wallpaper id', () => {
+    const activeIds = new Set(['steam:/wp/a', 'steam:/wp/b'])
     for (let i = 0; i < 50; i++) {
       expect(pickRandomWallpaper(WALLPAPERS, activeIds).path).toBe('/wp/c')
     }
   })
 
   it('falls back to the full list when everything is active', () => {
-    const activeIds = new Set(WALLPAPERS.map((w) => w.path))
+    const activeIds = new Set(WALLPAPERS.map((w) => `steam:${w.id}`))
     const pick = pickRandomWallpaper(WALLPAPERS, activeIds)
     expect(WALLPAPERS).toContain(pick)
   })
@@ -120,26 +120,28 @@ describe('escapeRegExp', () => {
 const state = (item: ScreenItem): ScreenState => ({ item, paused: false, live: true })
 const wallpaper = (backgroundId: string, extra = {}): ScreenItem => ({
   kind: 'wallpaper-engine',
+  wallpaperId: `steam:${backgroundId.split('/').pop()}`,
   options: { backgroundId, ...extra },
 })
 
 describe('reapplyPlacements', () => {
   const settings = { ...DEFAULT_SETTINGS, fps: 24, windowGeometry: '640x480' }
 
-  it('groups screens by wallpaper with current settings, and playlists by name', () => {
+  it('groups screens by wallpaper with current settings, and playlists by id', () => {
     const current = new Map([
       ['eDP-1', state(wallpaper('/wp/1', { fps: 60, scaling: 'fit' }))],
       ['HDMI-1', state(wallpaper('/wp/1'))],
-      ['DP-2', state({ ...wallpaper('/wp/2'), playlist: 'Mix' })],
-      ['DP-3', state({ ...wallpaper('/wp/3'), playlist: 'Mix' })],
+      ['DP-2', state({ ...wallpaper('/wp/2'), playlistId: 'mix' })],
+      ['DP-3', state({ ...wallpaper('/wp/3'), playlistId: 'mix' })],
     ])
 
     expect(reapplyPlacements(current, { ...settings, windowMode: false })).toEqual([
-      { screens: ['DP-2', 'DP-3'], item: { ...wallpaper('/wp/2'), playlist: 'Mix' } },
+      { screens: ['DP-2', 'DP-3'], item: { ...wallpaper('/wp/2'), playlistId: 'mix' } },
       {
         screens: ['eDP-1', 'HDMI-1'],
         item: {
           kind: 'wallpaper-engine',
+          wallpaperId: 'steam:1',
           options: expect.objectContaining({
             backgroundId: '/wp/1',
             fps: 24,
@@ -165,12 +167,12 @@ describe('reapplyPlacements', () => {
 
   it('moves the first screen into the window, paused if it was, when there is no window yet', () => {
     const current = new Map([
-      ['eDP-1', { item: { ...wallpaper('/wp/2'), playlist: 'Mix' }, paused: true, live: true }],
+      ['eDP-1', { item: { ...wallpaper('/wp/2'), playlistId: 'mix' }, paused: true, live: true }],
       ['HDMI-1', state(wallpaper('/wp/1'))],
     ])
 
     expect(reapplyPlacements(current, { ...settings, windowMode: true })).toEqual([
-      { screens: ['default'], item: { ...wallpaper('/wp/2'), playlist: 'Mix' }, paused: true },
+      { screens: ['default'], item: { ...wallpaper('/wp/2'), playlistId: 'mix' }, paused: true },
     ])
   })
 
@@ -185,6 +187,7 @@ describe('reapplyPlacements', () => {
         screens: ['default'],
         item: {
           kind: 'wallpaper-engine',
+          wallpaperId: 'steam:1',
           options: expect.objectContaining({
             backgroundId: '/wp/1',
             screen: undefined,

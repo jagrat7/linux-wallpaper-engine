@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import type { Wallpaper } from '../../shared/contracts/wallpaper'
+import type { WallpaperKey } from '../../shared/contracts/provider'
 
 const { mockEmit, backendInstalled } = vi.hoisted(() => ({
   mockEmit: vi.fn(),
@@ -36,11 +37,11 @@ const saveWallpaper = (id: string, path = `${WORKSHOP}/${id}`) =>
 const compatibilityRows = () =>
   exec('SELECT wallpaper_id, status, source, errors FROM compatibility ORDER BY wallpaper_id')
 
-// Watches a backend showing `wallpaperPath`, which the test makes write and die
-const watch = (wallpaperPath: string) => {
+// Watches a backend showing wallpaper `wallpaperId`, which the test makes write and die
+const watch = (wallpaperId: WallpaperKey) => {
   const stderr = new PassThrough()
   const backend = Object.assign(new ChildProcess(), { stderr })
-  compatibilityService.monitorProcess(backend, wallpaperPath)
+  compatibilityService.monitorProcess(backend, wallpaperId)
   return {
     write: (text: string) => stderr.write(text),
     exit: () => backend.emit('exit', 1, null),
@@ -68,7 +69,7 @@ afterEach(() => databaseService.close())
 describe('compatibilityService, a running backend', () => {
   it('records what the backend wrote against the wallpaper id, and announces it', async () => {
     await saveWallpaper('1')
-    const backend = watch(`${WORKSHOP}/1`)
+    const backend = watch('steam:1')
     backend.write('Missing texture foo.png\n')
 
     await vi.waitFor(async () =>
@@ -87,7 +88,7 @@ describe('compatibilityService, a running backend', () => {
 
   it('keeps the worse status when the backend fails after a clean start', async () => {
     await saveWallpaper('1')
-    const backend = watch(`${WORKSHOP}/1`)
+    const backend = watch('steam:1')
     backend.write('Missing texture foo.png\n')
     await vi.waitFor(async () => expect(await compatibilityRows()).toHaveLength(1))
     backend.exit()
@@ -98,7 +99,7 @@ describe('compatibilityService, a running backend', () => {
   })
 
   it('records a Steam folder no scan has saved once its apply gave it a row', async () => {
-    const backend = watch(`${WORKSHOP}/77`)
+    const backend = watch('steam:77')
     backend.write('Missing texture foo.png\n')
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(await compatibilityRows()).toEqual([])
@@ -118,7 +119,7 @@ describe('compatibilityService, a running backend', () => {
     await saveWallpaper('1')
     await compatibilityService.setCompatibility('steam:1', 'perfect')
 
-    const backend = watch(`${WORKSHOP}/1`)
+    const backend = watch('steam:1')
     backend.write('Missing texture foo.png\n')
 
     await vi.waitFor(() => expect(backend.listeners()).toBe(0))
@@ -127,7 +128,7 @@ describe('compatibilityService, a running backend', () => {
   it('records what a backend wrote while the check was still running', async () => {
     await saveWallpaper('1')
 
-    const backend = watch(`${WORKSHOP}/1`)
+    const backend = watch('steam:1')
     backend.exit()
 
     await vi.waitFor(async () =>
@@ -138,7 +139,7 @@ describe('compatibilityService, a running backend', () => {
   it('does not watch a wallpaper that already has a result', async () => {
     await saveWallpaper('1')
     await compatibilityService.setCompatibility('steam:1', 'perfect')
-    const backend = watch(`${WORKSHOP}/1`)
+    const backend = watch('steam:1')
     backend.exit()
     await new Promise((resolve) => setTimeout(resolve, 20))
 
@@ -152,7 +153,7 @@ describe('compatibilityService, a running backend', () => {
       .open({ filename: '/nonexistent/folder/library.db' })
       .catch(() => undefined)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const backend = watch(`${WORKSHOP}/1`)
+    const backend = watch('steam:1')
     backend.exit()
 
     await vi.waitFor(() => expect(error).toHaveBeenCalled())
@@ -164,7 +165,7 @@ describe('compatibilityService, a running backend', () => {
 describe('compatibilityService, the user', () => {
   it('marks a wallpaper by its id, replacing what a scan saw', async () => {
     await saveWallpaper('1')
-    const backend = watch(`${WORKSHOP}/1`)
+    const backend = watch('steam:1')
     backend.write('Missing texture foo.png\n')
     await vi.waitFor(async () => expect(await compatibilityRows()).toHaveLength(1))
 

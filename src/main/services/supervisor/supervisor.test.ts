@@ -111,7 +111,7 @@ const savedRows = async (): Promise<Record<string, Row>> =>
       {
         wallpaperId: row.wallpaper_id,
         ...(row.playlist_id !== null && { playlistId: row.playlist_id }),
-        options: JSON.parse(row.options) as Record<string, unknown>,
+        options: JSON.parse(row.options),
         ...(row.paused === 1 && { paused: true }),
       },
     ]),
@@ -674,6 +674,20 @@ describe('saved screens', () => {
     expect(await savedRows()).toEqual({
       'eDP-1': { wallpaperId: 'steam:p', options: itemOn('eDP-1', 'p').options, paused: true },
     })
+  })
+
+  it('keeps a renamed playlist on its screens, saved by id', async () => {
+    const supervisor = await loadSupervisor()
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: playlist('mix') }],
+    })
+
+    await exec(`UPDATE playlists SET name = 'Renamed' WHERE id = 'mix'`)
+    await supervisor.dispatch({ kind: 'pause', screens: ['eDP-1'] })
+
+    expect(renderer.start).toHaveBeenCalledOnce()
+    expect((await savedRows())['eDP-1']).toMatchObject({ playlistId: 'mix', paused: true })
   })
 
   it('leaves out a screen whose wallpaper the library has no row for, and saves the rest', async () => {

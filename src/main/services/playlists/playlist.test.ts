@@ -82,7 +82,6 @@ describe('playlistService', () => {
       },
       updatedAt: expect.any(Number),
     })
-    expect(await playlistService.getPlaylist({ name: 'Evenings' })).toMatchObject({ id })
     expect(await playlistService.getPlaylists()).toHaveLength(1)
   })
 
@@ -105,7 +104,9 @@ describe('playlistService', () => {
       items: ['steam:3', 'steam:2'],
       settings: { delay: 5, updateonpause: true },
     })
-    expect(await playlistService.getPlaylist({ name: 'Evenings' })).toBeNull()
+    expect((await playlistService.getPlaylists()).map((playlist) => playlist.name)).toEqual([
+      'Nights',
+    ])
   })
 
   it('deletes a playlist and its items', async () => {

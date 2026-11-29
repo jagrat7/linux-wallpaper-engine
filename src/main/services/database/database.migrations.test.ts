@@ -788,6 +788,22 @@ describe('import steam_playlists', () => {
   })
 })
 
+const screenRows = (db: Database) =>
+  db.run(
+    exec<{
+      screen: string
+      wallpaper_id: string
+      playlist: string | null
+      options: string
+      paused: number
+      updated_at: number
+    }>(
+      `SELECT s.screen, s.wallpaper_id, p.name AS playlist, s.options, s.paused, s.updated_at
+       FROM screen_state s LEFT JOIN playlists p ON p.id = s.playlist_id ORDER BY s.screen`,
+    ),
+  )
+const importsDone = (db: Database) =>
+  db.run(exec<{ name: string }>('SELECT name FROM completed_imports ORDER BY name'))
 describe('import saved_screens', () => {
   const screensFixture = path.join(__dirname, 'fixtures', 'active-wallpapers.json')
   const steamFixture = path.join(__dirname, 'fixtures', 'steam-config.json')
@@ -811,25 +827,10 @@ describe('import saved_screens', () => {
     opened.splice(opened.indexOf(db), 1)
     return db.close()
   }
-  const screenRows = (db: Database) =>
-    db.run(
-      exec<{
-        screen: string
-        wallpaper_id: string
-        playlist: string | null
-        options: string
-        paused: number
-        updated_at: number
-      }>(
-        `SELECT s.screen, s.wallpaper_id, p.name AS playlist, s.options, s.paused, s.updated_at
-         FROM screen_state s LEFT JOIN playlists p ON p.id = s.playlist_id ORDER BY s.screen`,
-      ),
-    )
-  const importsDone = (db: Database) =>
-    db.run(exec<{ name: string }>('SELECT name FROM completed_imports ORDER BY name'))
-  const saved = JSON.parse(fs.readFileSync(screensFixture, 'utf-8')) as {
-    activeWallpapers: Record<string, unknown>
-  }
+  // Each screen's options as the fixture saved them
+  const fixtureOptions: Record<string, unknown> = JSON.parse(
+    fs.readFileSync(screensFixture, 'utf-8'),
+  ).activeWallpapers
   const row = (
     screen: string,
     wallpaperId: string,
@@ -839,7 +840,7 @@ describe('import saved_screens', () => {
     screen,
     wallpaper_id: wallpaperId,
     playlist,
-    options: JSON.stringify(saved.activeWallpapers[screen]),
+    options: JSON.stringify(fixtureOptions[screen]),
     paused,
     updated_at: now,
   })
