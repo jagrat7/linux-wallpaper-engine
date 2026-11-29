@@ -90,6 +90,18 @@ export const step = (
 }
 
 /**
+ * The position `by` along a failure streak: in the cycle as it is, never
+ * shuffled again, so a streak of `sequence.length` tries each place once.
+ */
+export const skip = (
+  { sequence, position }: Pick<RotationState, 'sequence' | 'position'>,
+  by: 1 | -1,
+): Pick<RotationState, 'sequence' | 'position'> => ({
+  sequence,
+  position: stepPosition(position, by, sequence.length),
+})
+
+/**
  * The play order after the playlist was edited, keeping the item shown. When
  * it is still in the playlist, its position is where it now is (the same place
  * when an item repeats). When it was removed, the position is the item that

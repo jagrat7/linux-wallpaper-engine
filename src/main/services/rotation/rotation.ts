@@ -34,6 +34,7 @@ import {
   playOrder,
   reorder,
   retryDelayMs,
+  skip,
   rotationItem,
   step,
   toRotation,
@@ -64,10 +65,13 @@ type Step =
   | { kind: 'wait'; state: RotationState }
   /** The deadline passed: save the next item as applying. */
   | { kind: 'switch'; state: RotationState }
-  /** Show the saved item, then wait or retry. */
-  | { kind: 'apply'; state: RotationState }
+  /** Show the saved item, then wait or retry; `by` is the way a failure streak walks. */
+  | { kind: 'apply'; state: RotationState; by: Direction }
   /** A show failed: wait a little, then show the saved item. */
-  | { kind: 'retry'; state: RotationState }
+  | { kind: 'retry'; state: RotationState; by: Direction }
+
+// Which way a rotation moves: forward on its own, or as the user asked
+type Direction = 1 | -1
 
 // The item a rotation shows next, with where it was found
 type Resolved = { state: RotationState; item: ScreenItem; delay: number }
@@ -201,6 +205,7 @@ export const makeRotationService = (
      */
     const resolve = (
       first: RotationState,
+      by: Direction = 1,
     ): Effect.Effect<Resolved | RotationFailure | 'stale', RotationStoreError> =>
       Effect.gen(function* () {
         const playlist = yield* playlistOf(first)
@@ -245,7 +250,7 @@ export const makeRotationService = (
             state.screen,
             () => ({
               ...from,
-              ...step(from, 1, playlist.settings.order, deps.randomIndex),
+              ...skip(from, by),
               failures,
               phase: from.phase === 'paused' ? 'paused' : 'applying',
               dueAt: null,
@@ -271,6 +276,7 @@ export const makeRotationService = (
       state: RotationState,
       outcome: Outcome,
       delay: number,
+      by: Direction = 1,
     ): Effect.Effect<Step | undefined, RotationStoreError> =>
       Effect.gen(function* () {
         if (outcome === 'shown') {
@@ -323,14 +329,16 @@ export const makeRotationService = (
           state.screen,
           () => ({
             ...state,
-            ...step(state, 1, playlist.settings.order, deps.randomIndex),
+            ...skip(state, by),
             failures,
             phase: state.phase === 'paused' ? 'paused' : 'applying',
             dueAt: null,
           }),
           state.revision,
         )
-        return next === 'stale' || next === undefined ? undefined : { kind: 'retry', state: next }
+        return next === 'stale' || next === undefined
+          ? undefined
+          : { kind: 'retry', state: next, by }
       })
 
     // ── The fiber ──────────────────────────────────────────────────────
@@ -369,21 +377,24 @@ export const makeRotationService = (
                 current.state.revision,
               )
               if (switched === 'stale' || switched === undefined) return
-              next = { kind: 'apply', state: switched }
+              next = { kind: 'apply', state: switched, by: 1 }
               break
             }
             case 'retry': {
               yield* Effect.sleep(retryDelayMs(current.state.failures))
-              next = { kind: 'apply', state: current.state }
+              next = { kind: 'apply', state: current.state, by: current.by }
               break
             }
             case 'apply': {
-              const resolved: Resolved | RotationFailure | 'stale' = yield* resolve(current.state)
+              const resolved: Resolved | RotationFailure | 'stale' = yield* resolve(
+                current.state,
+                current.by,
+              )
               if (typeof resolved === 'string') return
               const outcome: Outcome = alreadyShowing(screen, resolved.item)
                 ? 'shown'
                 : outcomeOf(yield* show([resolved]), screen)
-              next = yield* settle(resolved.state, outcome, resolved.delay)
+              next = yield* settle(resolved.state, outcome, resolved.delay, current.by)
               break
             }
           }
@@ -411,11 +422,15 @@ export const makeRotationService = (
      * Shows each saved rotation in `states` in one `show`, then starts its
      * fiber. With `starting`, a missing backend undoes the start.
      */
-    const apply = (states: readonly RotationState[], into: RotationResult, starting = false) =>
+    const apply = (
+      states: readonly RotationState[],
+      into: RotationResult,
+      { starting = false, by = 1 }: { starting?: boolean; by?: Direction } = {},
+    ) =>
       Effect.gen(function* () {
         const ready: Resolved[] = []
         for (const state of states) {
-          const resolved = yield* resolve(state)
+          const resolved = yield* resolve(state, by)
           if (typeof resolved !== 'string') ready.push(resolved)
           else if (resolved !== 'stale')
             into.failed.push({ screen: state.screen, reason: resolved })
@@ -431,7 +446,7 @@ export const makeRotationService = (
             yield* end(screen)
             continue
           }
-          const next = yield* settle(resolved.state, outcome, resolved.delay)
+          const next = yield* settle(resolved.state, outcome, resolved.delay, by)
           if (next) yield* run(screen, next)
         }
       })
@@ -471,7 +486,7 @@ export const makeRotationService = (
           }))
           if (saved !== 'stale' && saved !== undefined) states.push(saved)
         }
-        yield* apply(states, into, true)
+        yield* apply(states, into, { starting: true })
         return into
       })
 
@@ -516,7 +531,7 @@ export const makeRotationService = (
           }
           states.push(saved)
         }
-        yield* apply(states, into)
+        yield* apply(states, into, { by })
         return into
       })
 

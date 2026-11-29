@@ -15,6 +15,7 @@ import {
   reorder,
   retryDelayMs,
   rotationItem,
+  skip,
   step,
   stepPosition,
 } from './rotation.utils'
@@ -92,6 +93,14 @@ describe('step', () => {
       sequence: keys('b', 'c', 'a'),
       position: 2,
     })
+  })
+})
+
+describe('skip', () => {
+  it('walks the cycle as it is, either way, and never shuffles it again at the end', () => {
+    const sequence = keys('b', 'c', 'a')
+    expect(skip({ sequence, position: 2 }, 1)).toEqual({ sequence, position: 0 })
+    expect(skip({ sequence, position: 0 }, -1)).toEqual({ sequence, position: 2 })
   })
 })
 

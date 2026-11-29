@@ -1044,6 +1044,67 @@ describe('shuffle', () => {
 // ── Missing files and failed starts ────────────────────────────────────────
 
 describe('missing files and retries', () => {
+  it('tries every item once in a failure streak that crosses the shuffle boundary', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* playlist(app, 'mix', ['a', 'b', 'c'], { order: 'random' })
+        // Shuffled to b, c, a; a shows last in the cycle
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
+        yield* app.dispatch({ kind: 'next' })
+        yield* app.dispatch({ kind: 'next' })
+        expect(showing(app, 'DP-1')).toBe('steam:a')
+        missing.add('/wp/b')
+        missing.add('/wp/c')
+
+        // The wrap reshuffles to a, c, b at c; the streak then tries b and comes back to a
+        yield* TestClock.adjust(MINUTE)
+        yield* eventually('comes back to a', async () => {
+          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
+          return row?.phase === 'waiting'
+        })
+
+        expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 0, failures: 0 })
+        expect(app.rotation.rotations().get('DP-1')?.wallpaperId).toBe('steam:a')
+      }),
+    ))
+
+  it('steps back past an item that is not installed when going to the previous one', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
+        yield* app.dispatch({ kind: 'next' })
+        yield* app.dispatch({ kind: 'next' })
+        expect(showing(app, 'DP-1')).toBe('steam:c')
+        missing.add('/wp/b')
+
+        yield* app.dispatch({ kind: 'previous' })
+
+        expect(showing(app, 'DP-1')).toBe('steam:a')
+      }),
+    ))
+
+  it('retries backwards after a failed start when going to the previous one', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
+        yield* app.dispatch({ kind: 'next' })
+        yield* app.dispatch({ kind: 'next' })
+        failures.set(id('b'), { ok: false, reason: 'exited-early' })
+
+        yield* app.dispatch({ kind: 'previous' })
+        expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 0, failures: 1 })
+        yield* TestClock.adjust(2_000)
+
+        yield* eventually('a shows', () => showing(app, 'DP-1') === 'steam:a')
+      }),
+    ))
+
   it('skips an item whose files are gone, after one library scan, and counts it', () =>
     run(
       Effect.gen(function* () {
