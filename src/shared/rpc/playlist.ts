@@ -12,7 +12,7 @@ import type { ApplyResult } from '../../main/services/wallpaper/wallpaper'
 import { contract, type SuccessResult } from './schema'
 
 const PlaylistSettings = Schema.Struct({
-  delay: Schema.Number.check(Schema.isGreaterThanOrEqualTo(1)),
+  delay: Schema.Number.check(Schema.isGreaterThan(0)),
   timeunit: Schema.Literals(PLAYLIST_TIME_UNIT_VALUES),
   mode: Schema.Literals(PLAYLIST_MODE_VALUES),
   order: Schema.Literals(PLAYLIST_ORDER_VALUES),

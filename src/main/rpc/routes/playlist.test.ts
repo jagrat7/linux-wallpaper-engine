@@ -208,6 +208,21 @@ describe('playlist handlers', () => {
       expect(mockWallpaperService.apply).not.toHaveBeenCalled()
     })
 
+    it('saves an interval under a minute, as the editor offers seconds', async () => {
+      mockPlaylistService.updatePlaylist.mockResolvedValue({ success: true })
+      const settings = { ...draft.settings, delay: 0.5, timeunit: 'seconds' as const }
+
+      await call('playlist.update', {
+        id: 'mix-id',
+        playlist: { ...draft, name: 'Random Mix', settings },
+      })
+
+      expect(mockPlaylistService.updatePlaylist).toHaveBeenCalledWith(
+        'mix-id',
+        expect.objectContaining({ settings }),
+      )
+    })
+
     it('refuses an item that is not a wallpaper id', async () => {
       await expect(
         call(
