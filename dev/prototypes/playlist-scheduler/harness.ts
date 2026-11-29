@@ -354,7 +354,14 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
       p1After.map((e) => `${e.ev} ${e.wallpaperId}`).join(', ') || 'none',
     )
     const stale = h.events.filter((e) => e.ev === 'stale' && e.t >= changedAt)
-    h.check('the old switch was refused as stale', stale.length > 0, stale.map((e) => JSON.stringify(e)).join(' | ') || `old revision ${old.revision}`)
+    const oldApplied = h.events.some((e) => e.ev === 'applied' && e.revision === old.revision)
+    h.check(
+      'the old switch was dropped: refused as stale, or cancelled before it could write',
+      !oldApplied,
+      stale.length > 0
+        ? `refused: ${stale.map((e) => JSON.stringify(e)).join(' | ')}`
+        : `cancelled: no write for revision ${old.revision} after the change`,
+    )
     const row = h.readRow()
     h.check('the screen ends on P2', row?.playlist_id === P2.id, `playlist_id=${row?.playlist_id}`)
   },
