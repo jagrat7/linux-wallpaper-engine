@@ -145,7 +145,7 @@ Each import is tested against a copy of real JSON files: the right rows land, a 
 
 ## Overrides and compatibility (step 3)
 
-The wallpaper service reads and writes `wallpaper_overrides`, and the compatibility service `compatibility`. Both are keyed by wallpaper id, so the tRPC inputs and the UI pass the id, such as `steam:3785631484`, where they passed the folder path.
+The wallpaper service reads and writes `wallpaper_overrides`, and the compatibility service `compatibility`. Both are keyed by wallpaper id, so the RPC procedures (ADR 0007) and the UI pass the id, such as `steam:3785631484`, where they passed the folder path.
 
 - **Overrides hold only the user's fields.** `WallpaperOverrides` loses `compatibility`, `autoErrors` and `lastTested`. Saving overrides replaces the row and saving none deletes it; neither touches `compatibility`. A row with a field of the wrong type reads as no overrides, so the backend never gets it.
 - **Compatibility is a `CompatibilityResult`** in `src/shared/contracts/compatibility.ts`: status, source, errors and when tested. `getCompatibilityMap` is keyed by wallpaper id, and the details panel reads a wallpaper's status from it instead of from its overrides.
