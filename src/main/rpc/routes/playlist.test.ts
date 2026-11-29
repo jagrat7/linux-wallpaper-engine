@@ -66,12 +66,13 @@ const makePlaylist = (overrides: Partial<Playlist> = {}): Playlist => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockPlaylistService.getPlaylist.mockResolvedValue(makePlaylist())
+  const saved = [makePlaylist(), makePlaylist({ id: 'other-id', name: 'Other Mix' })]
+  mockPlaylistService.getPlaylist.mockImplementation(
+    async (ref: { id?: string; name?: string }) =>
+      saved.find((playlist) => playlist.id === ref.id || playlist.name === ref.name) ?? null,
+  )
   mockPlaylistService.stampLastApplied.mockResolvedValue(undefined)
-  mockPlaylistService.getPlaylists.mockResolvedValue([
-    makePlaylist(),
-    makePlaylist({ id: 'other-id', name: 'Other Mix' }),
-  ])
+  mockPlaylistService.getPlaylists.mockResolvedValue(saved)
   mockWallpaperService.stop.mockResolvedValue({ success: true })
   mockWallpaperService.apply.mockResolvedValue({ success: true })
   mockSettingsService.loadSettings.mockResolvedValue({ ...DEFAULT_SETTINGS })
@@ -155,7 +156,10 @@ describe('playlist handlers', () => {
   })
 
   describe('active', () => {
-    it('names each playing playlist by its id, leaving out one that is gone', async () => {
+    it('names each playing playlist by its id, reading only those, leaving out one that is gone', async () => {
+      mockPlaylistService.getPlaylist.mockImplementation(async (ref: { name?: string }) =>
+        ref.name === 'Random Mix' ? makePlaylist() : null,
+      )
       mockWallpaperService.getActive.mockResolvedValue([
         { screen: 'HDMI-1', playlist: 'Random Mix' },
         { screen: 'DP-1', playlist: 'Deleted Mix' },
@@ -165,6 +169,7 @@ describe('playlist handlers', () => {
       expect(await call('playlist.active')).toEqual([
         { id: 'mix-id', name: 'Random Mix', screen: 'HDMI-1' },
       ])
+      expect(mockPlaylistService.getPlaylists).not.toHaveBeenCalled()
     })
   })
 

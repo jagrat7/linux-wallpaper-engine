@@ -19,9 +19,11 @@ function startPlaylist(id: string, screens: string[], stampLastApplied: boolean)
 // by name until screen state moves to the database; one no playlist has now is left out
 async function activePlaylists(): Promise<{ id: string; name: string; screen: string }[]> {
   const active = await wallpaperService.getActive()
-  if (!active.some(({ playlist }) => playlist)) return []
+  const names = [...new Set(active.flatMap(({ playlist }) => (playlist ? [playlist] : [])))]
   const ids = new Map(
-    (await playlistService.getPlaylists()).map((playlist) => [playlist.name, playlist.id]),
+    (await Promise.all(names.map((name) => playlistService.getPlaylist({ name })))).flatMap(
+      (playlist) => (playlist ? [[playlist.name, playlist.id] as const] : []),
+    ),
   )
   return active.flatMap(({ screen, playlist }) => {
     const id = playlist ? ids.get(playlist) : undefined
