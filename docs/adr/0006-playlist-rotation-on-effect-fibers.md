@@ -15,7 +15,7 @@ We built [a prototype](../../dev/prototypes/playlist-scheduler/README.md) of bot
 
 | Case (raw output in `results/<candidate>/`) | XState + SQLite | Effect workflows | Plain Effect |
 | -- | -- | -- | -- |
-| Kill during the wait | Pass, 3 ms after the saved deadline | Pass, 63 ms late (clock polled every 500 ms) | Pass, 3 ms |
+| Kill during the wait | Pass, 3 ms after the saved deadline | Pass, 282 ms late (clock polled every 500 ms) | Pass, 3 ms |
 | Kill during the apply | Pass: same revision shown again, orphan killed | Pass | Pass |
 | Restart after the deadline, 3 switches missed | Pass: one switch | Pass after a fix (below) | Pass: one switch |
 | Playlist changed mid-switch | Pass: stale write refused | Pass: stale write refused | Pass: old fiber cancelled before it wrote |
@@ -23,9 +23,9 @@ We built [a prototype](../../dev/prototypes/playlist-scheduler/README.md) of bot
 | Pause, kill while paused, resume, next, previous | Pass, 13 of 13 checks | Pass, 13 of 13 | Pass, 13 of 13 |
 | More than one renderer per screen, sampled every 20 ms | Never | Never | Never |
 | Rows stored per switch (`soak`) | 0 | 16, with no supported cleanup | 0 |
-| Code for the runner | 261 lines | 201 lines | 143 lines |
+| Code for the runner | 269 lines | 225 lines | 154 lines |
 
-Each crash case ran three times per candidate (`summary.txt`, `summary.rounds-2-3.txt`).
+The five crash cases ran three times per candidate, all passing (`summary.txt`, `summary.rounds-2-3.txt`); pause and soak ran once. After the fix, the workflow runner hit the "journal behind our row" path again in 2 of those runs and recovered both times.
 
 What the prototype showed:
 
@@ -35,7 +35,7 @@ What the prototype showed:
   - kill leftover renderers before the engine's layer is built, because the engine resumes saved executions at once;
   - build the engine's `ManagedRuntime` explicitly, because a lazy one never resumed anything after a restart;
   - make every activity idempotent against our tables. Our row and the engine's journal commit separately: the first run lost rotation when the kill landed between them, the restarted activity found `waiting` and stopped ([`before-idempotent-activities.txt`](../../dev/prototypes/playlist-scheduler/results/workflow/restart-after-deadline.before-idempotent-activities.txt)). Pure-SQL activities need `ClusterSchema.WithTransaction`.
-- **The durable clock is polled.** A due clock is a stored message found by a poll every `entityMessagePollInterval`, 10 s by default: a switch fired 9.6 s late with the default, 50–530 ms late at 500 ms, and the poll keeps running while nothing is due.
+- **The durable clock is polled.** A due clock is a stored message found by a poll every `entityMessagePollInterval`, 10 s by default: a switch fired 9.6 s late with the default, 73–517 ms late at 500 ms, and the poll keeps running while nothing is due.
 - **The workflow journal grows without bound.** Each switch stored 16 rows in `cluster_messages` and `cluster_replies`. `MessageRetention` says not to use it on workflow entities, so bounding history would mean deleting the engine's rows ourselves. The engine also creates its tables with its own migrator, outside `MIGRATIONS`.
 
 ## Decision
@@ -139,10 +139,10 @@ Launch recovery runs when the service's layer is built, and its scope interrupts
 
 ## Why
 
-- **Every crash case passed with the least code.** 143 lines against 261 for XState, with the same SQL underneath.
+- **Every crash case passed with the least code.** 154 lines against 269 for XState and 225 for workflows, with the same SQL underneath.
 - **Stable and already here.** No new dependency, and nothing marked unstable. ADR 0005 already brings Effect into the main process.
 - **Cancelling is interrupting.** Replacing the fiber drops its wait and anything it had not written yet; the revision check catches the rest.
-- **Exact deadlines.** Timed switches landed 3–5 ms after the saved deadline, against 50–530 ms for the polled durable clock.
+- **Exact deadlines.** Timed switches landed 1–5 ms after the saved deadline, against 73–517 ms for the polled durable clock.
 - **Nothing grows.** One row per screen, against 16 journal rows per switch.
 - **Testable without waiting.** `TestClock` can drive `Effect.sleep` in unit tests. The prototype did not do this.
 
