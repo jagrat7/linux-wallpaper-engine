@@ -58,7 +58,7 @@ Why a port and not `ipcMain` channels:
 
 Inputs are real Effect Schemas and are checked on both ends: the client encodes the payload before it sends it, the server decodes it before the handler runs.
 
-Outputs are the shared types from `src/shared/contracts` (`Wallpaper`, `Playlist`, `AppSettings`, ...). They stay TypeScript interfaces, and a procedure names them with `contract<T>()`, a typed declaration that passes the value through. That is what tRPC did too: the values are plain JSON built by our own process, and writing an Effect Schema for every interface would redefine every shared type, which AGENTS.md forbids. When a shared type becomes an Effect Schema (the database stack is moving some), its procedures swap `contract<T>()` for that schema and get checked output for free.
+Outputs are the shared types from `src/shared/contracts` (`Wallpaper`, `Playlist`, `AppSettings`, ...). They stay TypeScript interfaces, and a procedure names them with `contract<T>()`, a typed declaration that passes the value through. On the wire it encodes as `JSON.stringify` does, so a field set to `undefined` (an active wallpaper with no playlist) is dropped rather than failing the JSON codec. That is what tRPC did too: the values are plain JSON built by our own process, and writing an Effect Schema for every interface would redefine every shared type, which AGENTS.md forbids. When a shared type becomes an Effect Schema (the database stack is moving some), its procedures swap `contract<T>()` for that schema and get checked output for free.
 
 ### Invalidation is a streaming procedure
 
