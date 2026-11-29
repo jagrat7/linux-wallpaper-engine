@@ -110,7 +110,7 @@ const withCurrentSettings = (
  * itself. Screens showing the same wallpaper share one backend.
  *
  * In window mode everything goes into the one window: what the window showed,
- * or else the first screen's wallpaper or playlist. Out of window mode the
+ * or else the first screen's wallpaper or playlist, paused if that was. Out of window mode the
  * window is not placed again, so `replace` clears it; it used to get a
  * `--screen-root default` that drew nowhere.
  */
@@ -121,13 +121,16 @@ export const reapplyPlacements = (
   if (settings.windowMode) {
     const shown = current.get(WINDOW_SCREEN) ?? current.values().next().value
     if (!shown) return []
-    const { item } = shown
+    const { item, paused } = shown
     const options: ApplyWallpaperOptions = {
       ...withCurrentSettings(item.options, settings),
       screen: undefined,
       windowed: parseWindowGeometry(settings.windowGeometry),
     }
-    return [{ screens: [WINDOW_SCREEN], item: item.playlist ? item : { ...item, options } }]
+    // The window takes the paused mark of what it now shows, which may come from another screen
+    return [
+      { screens: [WINDOW_SCREEN], item: item.playlist ? item : { ...item, options }, paused },
+    ]
   }
 
   const playlists = new Map<string, Placement>()

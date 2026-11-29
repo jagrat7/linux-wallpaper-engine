@@ -161,6 +161,17 @@ describe('reapplyPlacements', () => {
     expect(placements.map((placement) => placement.screens)).toEqual([['eDP-1']])
   })
 
+  it('moves the first screen into the window, paused if it was, when there is no window yet', () => {
+    const current = new Map([
+      ['eDP-1', { item: { ...wallpaper('/wp/2'), playlist: 'Mix' }, paused: true, live: true }],
+      ['HDMI-1', state(wallpaper('/wp/1'))],
+    ])
+
+    expect(reapplyPlacements(current, { ...settings, windowMode: true })).toEqual([
+      { screens: ['default'], item: { ...wallpaper('/wp/2'), playlist: 'Mix' }, paused: true },
+    ])
+  })
+
   it('puts what the window showed into the one window in window mode', () => {
     const current = new Map([
       ['eDP-1', state(wallpaper('/wp/2'))],
@@ -178,6 +189,7 @@ describe('reapplyPlacements', () => {
             windowed: { x: 0, y: 0, width: 640, height: 480 },
           }),
         },
+        paused: false,
       },
     ])
   })
