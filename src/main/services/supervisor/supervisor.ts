@@ -138,9 +138,7 @@ class SupervisorService implements ISupervisorService {
   }
 
   private async stop(screens?: string[]): Promise<SupervisorResults['stop']> {
-    const stopped = (screens ?? [...this.entries.keys()]).filter((screen) =>
-      this.entries.has(screen),
-    )
+    const stopped = this.known(screens)
     const rest = await this.release(stopped)
     for (const screen of stopped) this.entries.delete(screen)
     // Restart failures only forget those screens, which the caller's stop announces anyway
@@ -156,9 +154,7 @@ class SupervisorService implements ISupervisorService {
   ): Promise<SupervisorResults['pause']> {
     const changed: string[] = []
     const failed: string[] = []
-    const targets = (screens ?? [...this.entries.keys()]).filter((screen) =>
-      this.entries.has(screen),
-    )
+    const targets = this.known(screens)
 
     // A session pauses as a whole, so screens sharing one flip together
     const bySession = new Map<RenderSession, string[]>()
@@ -286,6 +282,12 @@ class SupervisorService implements ISupervisorService {
     for (const screen of lost) this.entries.delete(screen)
     this.save()
     invalidationService.emit('wallpaper.stopped')
+  }
+
+  // The named screens the supervisor knows, each once; every screen when none are named
+  private known(screens?: string[]): string[] {
+    if (!screens) return [...this.entries.keys()]
+    return [...new Set(screens)].filter((screen) => this.entries.has(screen))
   }
 
   // The screens `session` still draws; a screen a newer session took over is not its any more

@@ -377,6 +377,22 @@ describe('stop', () => {
     expect(live(supervisor)).toEqual(['HDMI-1'])
   })
 
+  it('names a screen asked for twice once, as stopping the window in window mode does', async () => {
+    const supervisor = await loadSupervisor()
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['default'], item: wallpaper('/wp/1') }],
+    })
+
+    expect(await supervisor.dispatch({ kind: 'stop', screens: ['default', 'default'] })).toEqual({
+      stopped: ['default'],
+    })
+    expect(await supervisor.dispatch({ kind: 'pause', screens: ['gone', 'gone'] })).toEqual({
+      changed: [],
+      failed: [],
+    })
+  })
+
   it('stops every screen when none are named', async () => {
     const supervisor = await loadSupervisor()
     await supervisor.dispatch({
