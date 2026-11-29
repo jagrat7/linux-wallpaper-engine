@@ -4,7 +4,7 @@ import type {
   RemoteId,
   RemotePage,
   RemoteStatus,
-} from '../../../shared/contracts/remote'
+} from '@wallpaperx/contracts/remote'
 import type { MutationResult } from '../wallpaper/wallpaper'
 
 /**

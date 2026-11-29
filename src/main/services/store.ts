@@ -1,5 +1,5 @@
 import Store from 'electron-store'
-import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/contracts/app'
+import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 
 // What each screen shows used to live in `active-wallpapers.json`. It moved to
 // the database's `screen_state` (docs/adr/0005-sqlite-through-effect-sql.md),

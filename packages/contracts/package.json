@@ -1,0 +1,13 @@
+{
+  "name": "@wallpaperx/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Types, constants and schemas shared by the app, its UI and other wallpaperX clients.",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "effect": "4.1.7"
+  }
+}

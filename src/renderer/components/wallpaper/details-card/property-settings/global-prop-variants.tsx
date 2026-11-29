@@ -1,11 +1,8 @@
 import { Switch } from '@/components/ui/switch'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { SliderControl } from '@/components/settings/controls/slider-control'
-import type { AppSettings } from '../../../../../shared/contracts/app'
-import type {
-  EngineOverrideField,
-  WallpaperOverrides,
-} from '../../../../../shared/contracts/wallpaper'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import type { EngineOverrideField, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 
 interface GlobalOverrideControlProps {
   field: EngineOverrideField

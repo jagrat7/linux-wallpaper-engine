@@ -1,7 +1,4 @@
-import type {
-  ApplyWallpaperOptions,
-  WallpaperOverrides,
-} from '../../../../shared/contracts/wallpaper'
+import type { ApplyWallpaperOptions, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 import { escapeRegExp } from '../../../utils/host'
 
 // ── Finding linux-wallpaperengine by command line ──────────────────────────

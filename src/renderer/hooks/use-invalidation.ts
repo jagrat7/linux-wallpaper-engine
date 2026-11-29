@@ -1,5 +1,5 @@
 import { invalidate, useRpcStream } from '@/lib/rpc'
-import { isPlaybackInvalidationKey } from '../../shared/contracts/wallpaper'
+import { isPlaybackInvalidationKey } from '@wallpaperx/contracts/wallpaper'
 
 export function useInvalidation() {
   useRpcStream('invalidation.onInvalidate', undefined, (key) => {

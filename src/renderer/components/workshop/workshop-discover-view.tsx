@@ -11,15 +11,15 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { invalidate, queryClient, rpcKey, rpcMutation, rpcQuery, useRpcStream } from '@/lib/rpc'
 import { cn, toWallpaper } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
-import type { Wallpaper } from '../../../shared/contracts/wallpaper'
-import type { WorkshopSortBy } from '../../../shared/contracts/workshop'
-import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS } from '../../../shared/contracts/workshop'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
+import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS } from '@wallpaperx/contracts/workshop'
 import type { AppRpc, RpcOutput } from '../../../shared/rpc'
 import {
   DISCOVER_SECTION_BATCH_SIZE,
   SKELETON_SECTION_COUNT,
   SKELETON_CARDS_PER_SECTION,
-} from '../../../shared/contracts/grid'
+} from '@wallpaperx/contracts/grid'
 
 type WorkshopDiscoverSectionData = RpcOutput<AppRpc, 'workshop.discover'>['sections'][number]
 

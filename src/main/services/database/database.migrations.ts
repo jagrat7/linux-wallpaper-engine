@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Array as Arr, Clock, Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { steamWallpaperKey } from '../../../shared/utils/wallpaper-key'
+import { steamWallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import type { Imports, Migrations } from './database'
 
 // Rows per INSERT, well under SQLite's limit on bound values in one statement

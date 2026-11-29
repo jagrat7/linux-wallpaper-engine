@@ -8,7 +8,7 @@ import {
   DISPLAY_COMMANDS,
   DRM_CONNECTOR_PATTERN,
   DRM_PATH,
-} from '../../shared/contracts/display'
+} from '@wallpaperx/contracts/display'
 import { hostExecAsync } from '../utils/host'
 import { settingsService } from './settings'
 

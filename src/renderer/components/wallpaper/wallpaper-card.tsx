@@ -2,11 +2,8 @@ import { memo } from 'react'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { WallpaperThumbnail } from './wallpaper-thumbnail'
-import {
-  COMPATIBILITY_CONFIG,
-  type CompatibilityStatus,
-} from '../../../shared/contracts/compatibility'
-import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import { COMPATIBILITY_CONFIG, type CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 export type { Wallpaper }
 

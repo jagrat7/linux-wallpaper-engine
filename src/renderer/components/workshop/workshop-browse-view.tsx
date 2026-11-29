@@ -7,8 +7,8 @@ import { useQuery } from '@tanstack/react-query'
 import { invalidate, rpcQuery, useRpcStream } from '@/lib/rpc'
 import { toWallpaper } from '@/lib/utils'
 import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
-import type { Wallpaper } from '../../../shared/contracts/wallpaper'
-import type { WorkshopSortBy } from '../../../shared/contracts/workshop'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 
 interface WorkshopBrowseViewProps {
   searchQuery: string

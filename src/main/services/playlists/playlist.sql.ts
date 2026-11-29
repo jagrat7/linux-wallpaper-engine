@@ -1,6 +1,6 @@
 import { Array as Arr, Data, Effect, Option, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { WallpaperKey } from '../../../shared/contracts/provider'
+import { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   DEFAULT_PLAYLIST_SETTINGS,
   PLAYLIST_MODE_VALUES,
@@ -10,8 +10,8 @@ import {
   type PlaylistDraft,
   type PlaylistRef,
   type PlaylistSettings,
-} from '../../../shared/contracts/playlist'
-import { EngineOverrides } from '../../../shared/contracts/wallpaper'
+} from '@wallpaperx/contracts/playlist'
+import { EngineOverrides } from '@wallpaperx/contracts/wallpaper'
 
 // ── The playlist service's tables ──────────────────────────────────────────
 // Each playlist lives in `playlists`, and its items in order by wallpaper id in

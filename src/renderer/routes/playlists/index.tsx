@@ -6,13 +6,13 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { invalidate, queryClient, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
-import type { Playlist } from '../../../shared/contracts/playlist'
+import type { Playlist } from '@wallpaperx/contracts/playlist'
 import { PlaylistRow } from '@/components/playlist/playlist-row'
 import { PageHeader } from '@/components/page-header'
 import { Input } from '@/components/ui/input'
 import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
-import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '../../../shared/contracts/wallpaper'
+import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
 
 export const Route = createFileRoute('/playlists/')({
   component: PlaylistsPage,

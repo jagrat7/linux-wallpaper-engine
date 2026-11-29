@@ -131,9 +131,11 @@ src/
 │   └── lib/               # Utilities (cn, RPC client, platform)
 ├── preload/               # IPC bridge
 └── shared/
-    ├── contracts/         # Types & constants shared across layers
     ├── rpc/               # Effect RPC procedures: what each call takes, returns and fails with
     └── utils/             # Pure helpers shared across layers
+
+packages/
+└── contracts/             # @wallpaperx/contracts: types, constants and schemas shared across layers
 
 dev/                       # Dev tooling: custom Oxlint rules, app verification driver
 scripts/                   # Dev runner (app.mjs), CI package tests, design preset, tray icons
@@ -160,8 +162,8 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 
 ### Shared
 
-- **Constants** — `src/shared/contracts/`
-- **Types** — Don't redefine a shared type. Look in `src/shared/contracts/` first; it probably already exists
+- **Constants** — `packages/contracts/src/`, imported as `@wallpaperx/contracts/<file>` (e.g. `import { SORT_OPTIONS } from '@wallpaperx/contracts/sort'`)
+- **Types** — Don't redefine a shared type. Look in `packages/contracts/src/` first; it probably already exists
 - **Import aliases** — Use `@` or `~` import aliases instead of relative paths (e.g. `import { cn } from '@/lib/utils'`)
 
 ### "Backend" (`src/main/`)
@@ -193,7 +195,7 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 ### Code Rules
 
 - No semicolons in files
-- Avoid hardcoded values — extract to `src/shared/contracts/`
+- Avoid hardcoded values — extract to `packages/contracts/src/`
 - No hardcoded colors like `text-red-500` — use Tailwind theme variables from `global.css`
 - Use kebab-case for file and folder names
 - Group related components in their own folder

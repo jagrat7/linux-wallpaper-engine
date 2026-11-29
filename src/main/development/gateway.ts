@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { WebSocketServer } from 'ws'
 import { acceptSocket } from '../rpc/server.ts'
-import { DEV_API_PATH, DEV_MEDIA_PATH, devBackendPort } from '../../shared/contracts/development.ts'
+import { DEV_API_PATH, DEV_MEDIA_PATH, devBackendPort } from '@wallpaperx/contracts/development'
 import { serveMedia } from './media.ts'
 
 // Dev only: lets the renderer dev server opened in a browser tab use this backend.

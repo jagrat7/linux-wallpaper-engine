@@ -23,10 +23,7 @@ import {
   FileText,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import {
-  COMPATIBILITY_CONFIG,
-  type CompatibilityStatus,
-} from '../../../shared/contracts/compatibility'
+import { COMPATIBILITY_CONFIG, type CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import { ScanReportTable } from './scan-report-table'
 
 const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {

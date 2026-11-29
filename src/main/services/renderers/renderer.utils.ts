@@ -1,5 +1,5 @@
 import type { ChildProcess, StdioOptions } from 'node:child_process'
-import type { DebugInfo } from '../../../shared/contracts/wallpaper'
+import type { DebugInfo } from '@wallpaperx/contracts/wallpaper'
 import { settingsService } from '../settings'
 import { hostExecFileAsync, hostSpawn } from '../../utils/host'
 

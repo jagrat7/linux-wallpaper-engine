@@ -1,19 +1,19 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import { SCALING_OPTIONS } from '../contracts/display'
+import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import {
   COMPATIBILITY_STATUSES,
   type CompatibilityStatus,
   type ScanProgress,
   type ScanReportEntry,
-} from '../contracts/compatibility'
-import { WallpaperKey } from '../contracts/provider'
+} from '@wallpaperx/contracts/compatibility'
+import { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   EngineOverrides,
   type Wallpaper,
   type WallpaperOverrides,
   type WallpaperProperty,
-} from '../contracts/wallpaper'
+} from '@wallpaperx/contracts/wallpaper'
 import type {
   ActiveWallpaperEntry,
   ApplyResult,

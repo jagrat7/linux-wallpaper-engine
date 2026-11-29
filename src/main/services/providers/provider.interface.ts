@@ -1,5 +1,5 @@
-import type { ProviderId, ProviderStatus } from '../../../shared/contracts/provider'
-import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { ProviderId, ProviderStatus } from '@wallpaperx/contracts/provider'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { MutationResult } from '../wallpaper/wallpaper'
 
 /**

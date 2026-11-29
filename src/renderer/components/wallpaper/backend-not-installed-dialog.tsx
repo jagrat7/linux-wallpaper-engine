@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dialog'
 import { useMutation } from '@tanstack/react-query'
 import { rpcMutation } from '@/lib/rpc'
-import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '../../../shared/contracts/wallpaper'
+import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
 
 interface BackendNotInstalledDialogProps {
   open: boolean

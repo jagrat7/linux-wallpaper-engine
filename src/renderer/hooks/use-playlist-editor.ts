@@ -9,14 +9,14 @@ import {
   type Playlist,
   type PlaylistDraft,
   type PlaylistTimeUnit,
-} from '../../shared/contracts/playlist'
-import { WallpaperKey } from '../../shared/contracts/provider'
-import { wallpaperKey } from '../../shared/utils/wallpaper-key'
+} from '@wallpaperx/contracts/playlist'
+import { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   EngineOverrides,
   type Wallpaper,
   type WallpaperOverrides,
-} from '../../shared/contracts/wallpaper'
+} from '@wallpaperx/contracts/wallpaper'
 import { appendMissing, delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
 import { useMutation } from '@tanstack/react-query'
 import { invalidate, rpcMutation } from '@/lib/rpc'

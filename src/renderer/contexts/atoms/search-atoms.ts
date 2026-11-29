@@ -1,8 +1,8 @@
 import { atom } from 'jotai'
-import type { CompatibilityStatus } from '../../../shared/contracts/compatibility'
-import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
-import type { AgeRating, WallpaperFilterType } from '../../../shared/contracts/wallpaper'
-import type { SortBy, SortOrder } from '../../../shared/contracts/sort'
+import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
+import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
+import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
+import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 
 export const searchQueryAtom = atom('')
 export const filterTypeAtom = atom<WallpaperFilterType[]>([...DEFAULT_SETTINGS.filterType])

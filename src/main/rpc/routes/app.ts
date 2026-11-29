@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect'
 import { app } from 'electron'
 import { AppInfoRpcs } from '../../../shared/rpc/app'
-import { GITHUB_REPO, type UpdateCheck } from '../../../shared/contracts/app'
+import { GITHUB_REPO, type UpdateCheck } from '@wallpaperx/contracts/app'
 import { updaterService } from '../../services/updater'
 import { isNewerVersion, stripVersionPrefix } from '../../utils/version'
 

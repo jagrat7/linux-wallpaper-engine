@@ -12,8 +12,8 @@ import { findOptionValue } from '@/lib/utils'
 import {
   COMPATIBILITY_OPTIONS,
   type CompatibilityStatus,
-} from '../../../../shared/contracts/compatibility'
-import type { WallpaperKey } from '../../../../shared/contracts/provider'
+} from '@wallpaperx/contracts/compatibility'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 
 export function CompatibilitySection({ wallpaperId }: { wallpaperId: WallpaperKey }) {
   const { data: compatibilityMap } = useQuery(rpcQuery('wallpaper.getCompatibilityMap'))

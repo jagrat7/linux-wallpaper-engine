@@ -1,10 +1,7 @@
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { GlobalOverrideControl, engineFieldDefault } from './global-prop-variants'
-import type { AppSettings } from '../../../../../shared/contracts/app'
-import {
-  ENGINE_OVERRIDE_FIELDS,
-  type WallpaperOverrides,
-} from '../../../../../shared/contracts/wallpaper'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import { ENGINE_OVERRIDE_FIELDS, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 
 interface GlobalOverridesProps {
   overrides: WallpaperOverrides | undefined

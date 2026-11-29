@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { useWorkshopSort } from '@/contexts/workshop-search-context'
-import { WORKSHOP_SORT_OPTIONS } from '../../../shared/contracts/workshop'
+import { WORKSHOP_SORT_OPTIONS } from '@wallpaperx/contracts/workshop'
 
 export function WorkshopSortDropdown() {
   const { sortBy, setSortBy } = useWorkshopSort()

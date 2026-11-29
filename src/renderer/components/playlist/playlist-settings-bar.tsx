@@ -9,14 +9,8 @@ import {
 } from '@/components/ui/select'
 import { FieldLabel, FieldError } from '@/components/ui/field'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import {
-  PLAYLIST_ORDER_OPTIONS,
-  PLAYLIST_TIME_UNIT_OPTIONS,
-} from '../../../shared/contracts/playlist'
-import {
-  ENGINE_OVERRIDE_FIELDS,
-  type WallpaperOverrides,
-} from '../../../shared/contracts/wallpaper'
+import { PLAYLIST_ORDER_OPTIONS, PLAYLIST_TIME_UNIT_OPTIONS } from '@wallpaperx/contracts/playlist'
+import { ENGINE_OVERRIDE_FIELDS, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 import { GlobalProperties } from '../wallpaper/details-card/property-settings/global-properties'
 import { engineFieldDefault } from '../wallpaper/details-card/property-settings/global-prop-variants'
 import { useQuery } from '@tanstack/react-query'

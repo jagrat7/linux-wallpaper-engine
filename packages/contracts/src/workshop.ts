@@ -1,4 +1,25 @@
-import type { DiscoverSectionConfig } from '../../main/services/workshop/workshop'
+import type { AgeRating, Wallpaper, WallpaperType } from './wallpaper'
+
+/** One Steam Workshop query the Discover page shows as a section. */
+export interface DiscoverSectionConfig {
+  id: string
+  title: string
+  queryType: number
+  requiredTags?: string[]
+  rankedByTrendDays?: number
+}
+
+/** One Workshop result, as the Workshop and Browse pages show it. */
+export interface WorkshopItem {
+  id: string
+  title: string
+  author: string
+  ageRating?: AgeRating
+  type: WallpaperType
+  resolution: Wallpaper['resolution']
+  tags: string[]
+  previewUrl?: string
+}
 
 // Steam Workshop pagination starts at page 1.
 export const FIRST_PAGE = 1

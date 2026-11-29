@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron'
-import { APP_PAGE_ROUTES, type AppPage } from '../../shared/contracts/app'
+import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
 
 const isAppPage = (value: unknown): value is AppPage =>
   typeof value === 'string' && Object.hasOwn(APP_PAGE_ROUTES, value)

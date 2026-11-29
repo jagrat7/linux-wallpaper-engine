@@ -5,7 +5,6 @@ import type { ThemeOption } from './theme'
 import { DEFAULT_WALLPAPER_GRID_DENSITY, type WallpaperGridDensity } from './grid'
 import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS, type WorkshopSortBy } from './workshop'
 import type { AgeRating, WallpaperFilterType } from './wallpaper'
-import packageJson from '../../../package.json'
 
 export interface AppSettings {
   // Performance settings (backend supported)
@@ -126,7 +125,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 // App info
 export const APP_NAME = 'Linux Wallpaper Engine'
-export const APP_VERSION = packageJson.version
 export const WALLPAPER_ENGINE_APP_ID = 431960
 export const GITHUB_REPO = 'jagrat7/linux-wallpaper-engine'
 

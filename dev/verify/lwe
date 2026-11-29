@@ -16,7 +16,7 @@ REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ROOT="${LWE_VERIFY_ROOT:-/tmp/lwe-verify}"
 export LWE_TOOLS_DIR="${LWE_TOOLS_DIR:-$SCRIPT_DIR/.tools}"
 PLAYWRIGHT_VERSION=1.58.2
-DEFAULT_BACKEND_PORT=5180 # DEV_BACKEND_PORT in src/shared/constants/development.ts
+DEFAULT_BACKEND_PORT=5180 # DEV_BACKEND_PORT in packages/contracts/src/development.ts
 STORE_DIR_NAME='Linux Wallpaper Engine'
 
 die() { echo "lwe: $*" >&2; exit 1; }

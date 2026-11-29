@@ -4,12 +4,12 @@ import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   type ScreenItem,
   type WallpaperOverrides,
-} from '../../../../shared/contracts/wallpaper'
+} from '@wallpaperx/contracts/wallpaper'
 import { hostCommandExists } from '../../../utils/host'
 import { compatibilityService } from '../../compatibility'
 import { playlistService } from '../../playlists/playlist'
 import { settingsService } from '../../settings'
-import type { WallpaperKey } from '../../../../shared/contracts/provider'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { IRenderer } from '../renderer.interface'
 import type { RenderSession, StartResult } from '../renderer.types'
 import {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
-import type { ScreenItem } from '../../../shared/contracts/wallpaper'
+import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { distinctPlacements } from './supervisor.utils'
 
 // The renderers these utils pick from read the store, which needs Electron

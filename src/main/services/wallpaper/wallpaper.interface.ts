@@ -1,4 +1,4 @@
-import type { Wallpaper, WallpaperOverrides } from '../../../shared/contracts/wallpaper'
+import type { Wallpaper, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 import type {
   MutationResult,
   ActiveWallpaperEntry,

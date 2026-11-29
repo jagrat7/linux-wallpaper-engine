@@ -2,10 +2,10 @@ import { mediaUrl } from '@/lib/platform'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { rpcMutation, rpcQuery } from '@/lib/rpc'
 import { useMemo } from 'react'
-import type { AgeRating, Wallpaper, WallpaperFilterType } from '../../shared/contracts/wallpaper'
-import type { CompatibilityStatus } from '../../shared/contracts/compatibility'
-import { wallpaperKey } from '../../shared/utils/wallpaper-key'
-import type { SortBy, SortOrder } from '../../shared/contracts/sort'
+import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
+import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 
 export interface FilterSortOptions {
   searchQuery: string

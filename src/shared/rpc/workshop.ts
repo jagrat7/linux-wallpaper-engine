@@ -1,6 +1,6 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import { WORKSHOP_SORT_OPTIONS } from '../contracts/workshop'
+import { WORKSHOP_SORT_OPTIONS } from '@wallpaperx/contracts/workshop'
 import type {
   WorkshopConnectionEvent,
   WorkshopDiscoverResult,

@@ -4,9 +4,9 @@ import { wallpaperService, type DebugInfo } from '../../services/wallpaper/wallp
 import { listProperties } from '../../utils/wallpaper-properties'
 import { hostCommandExists } from '../../utils/host'
 import { compatibilityService } from '../../services/compatibility'
-import { parseWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
+import { parseWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { wallpaperEngineRenderer } from '../../services/renderers/renderer'
-import type { ScanReportEntry } from '../../../shared/contracts/compatibility'
+import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
 const success = { success: true }
 
 async function scanReport(): Promise<ScanReportEntry[]> {

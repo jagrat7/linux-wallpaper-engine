@@ -7,7 +7,7 @@ import { ApplyButton } from '../apply-button'
 import { DebugLogDialog } from '../debug-log-dialog'
 import { WallpaperDetailsShell } from './wallpaper-details-shell'
 import { CompatibilitySection } from './compatibility-section'
-import { wallpaperKey } from '../../../../shared/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
 import { UnsubscribeButton } from '@/components/workshop/unsubscribe-button'
 import { useSetAtom } from 'jotai'
@@ -16,7 +16,7 @@ import { BackendNotInstalledDialog } from '../backend-not-installed-dialog'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   WALLPAPER_APPLY_FAILED_MESSAGE,
-} from '../../../../shared/contracts/wallpaper'
+} from '@wallpaperx/contracts/wallpaper'
 
 export { WallpaperDetailsShell } from './wallpaper-details-shell'
 export { WallpaperMetadata } from './wallpaper-metadata'

@@ -1,4 +1,4 @@
-import type { ScreenItem } from '../../../shared/contracts/wallpaper'
+import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import type { RenderSession, StartFailureReason } from '../renderers/renderer'
 
 export interface Placement {

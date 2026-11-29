@@ -1,6 +1,6 @@
-import type { WorkshopItem } from '../../main/services/workshop/workshop'
 import type { ProviderId } from './provider'
 import type { WallpaperKind } from './wallpaper'
+import type { WorkshopItem } from './workshop'
 
 /** A remote has the id of the provider whose library its downloads land in. See docs/adr/0004-remote-is-its-own-driver.md. */
 export type RemoteId = Exclude<ProviderId, 'local'>

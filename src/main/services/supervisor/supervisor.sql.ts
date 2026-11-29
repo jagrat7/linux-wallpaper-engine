@@ -1,7 +1,7 @@
 import { Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { WallpaperKey } from '../../../shared/contracts/provider'
-import type { ApplyWallpaperOptions } from '../../../shared/contracts/wallpaper'
+import { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { ApplyWallpaperOptions } from '@wallpaperx/contracts/wallpaper'
 import type { SavedScreen } from './supervisor.types'
 
 // ── The supervisor's table ─────────────────────────────────────────────────

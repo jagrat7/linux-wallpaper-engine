@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { SettingsRpcs } from '../../../shared/rpc/settings'
-import type { AppSettings } from '../../../shared/contracts/app'
+import type { AppSettings } from '@wallpaperx/contracts/app'
 import { settingsService } from '../../services/settings'
 import { wallpaperService } from '../../services/wallpaper/wallpaper'
 import { setAutostart } from '../../utils/autostart'

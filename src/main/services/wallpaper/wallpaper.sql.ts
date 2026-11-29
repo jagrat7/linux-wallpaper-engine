@@ -1,19 +1,15 @@
 import { Array as Arr, Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { SCALING_OPTIONS } from '../../../shared/contracts/display'
-import {
-  PROVIDER_IDS,
-  type ProviderId,
-  type WallpaperKey,
-} from '../../../shared/contracts/provider'
+import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
+import { PROVIDER_IDS, type ProviderId, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   AGE_RATING_VALUES,
   WALLPAPER_KINDS,
   WALLPAPER_TYPE_OPTIONS,
   type Wallpaper,
   type WallpaperOverrides,
-} from '../../../shared/contracts/wallpaper'
-import { steamWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
+} from '@wallpaperx/contracts/wallpaper'
+import { steamWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 
 // ── The wallpaper service's tables ─────────────────────────────────────────
 // The library lives in `wallpapers`, and each wallpaper's overrides in

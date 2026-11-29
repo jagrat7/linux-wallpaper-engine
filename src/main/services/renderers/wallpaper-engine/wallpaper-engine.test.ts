@@ -13,8 +13,8 @@ import {
   it,
   vi,
 } from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '../../../../shared/contracts/app'
-import type { ApplyWallpaperOptions, ScreenItem } from '../../../../shared/contracts/wallpaper'
+import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
+import type { ApplyWallpaperOptions, ScreenItem } from '@wallpaperx/contracts/wallpaper'
 
 // The renderer runs a fake linux-wallpaperengine put first on PATH: a bash
 // script that keeps its arguments in its command line, so it is found by the

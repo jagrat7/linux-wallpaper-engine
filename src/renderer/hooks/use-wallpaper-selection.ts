@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react'
-import type { Wallpaper } from '../../shared/contracts/wallpaper'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 const THROTTLE_MS = 150
 

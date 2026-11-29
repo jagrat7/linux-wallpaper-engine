@@ -1,4 +1,4 @@
-import type { ScreenItem } from '../../../shared/contracts/wallpaper'
+import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { databaseService } from '../database/database'
 import { invalidationService } from '../invalidation'
 import { RENDERERS, type RenderSession } from '../renderers/renderer'

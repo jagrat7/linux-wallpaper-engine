@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import { PROPERTY_CONTROL_TYPES, type WallpaperProperty } from '../../shared/contracts/wallpaper'
+import { PROPERTY_CONTROL_TYPES, type WallpaperProperty } from '@wallpaperx/contracts/wallpaper'
 
 // Serialize a project.json property value into the string form used for
 // `--set-property name=value` (booleans as 1/0, everything else verbatim).

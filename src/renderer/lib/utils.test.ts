@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { DEFAULT_PLAYLIST_SETTINGS } from '../../shared/contracts/playlist'
+import { DEFAULT_PLAYLIST_SETTINGS } from '@wallpaperx/contracts/playlist'
 import { appendMissing, columnsForWidth, editedPlaylistSettings } from './utils'
 
 describe('columnsForWidth', () => {

@@ -11,8 +11,8 @@ import {
   workshopSearchQueryAtom,
   workshopSortByAtom,
 } from '@/contexts/atoms/workshop-atoms'
-import type { AgeRating, WallpaperFilterType } from '../../shared/contracts/wallpaper'
-import type { WorkshopSortBy } from '../../shared/contracts/workshop'
+import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
+import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 
 export type { AgeRating, WallpaperFilterType, WorkshopSortBy }
 
