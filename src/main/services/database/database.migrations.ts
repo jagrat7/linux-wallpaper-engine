@@ -231,7 +231,9 @@ const importWallpaperOverrides = (file: string) =>
           entry.value[field] === undefined ? [] : [[field, entry.value[field]]],
         ),
       )
+      // The later entry wins, so one with none clears an earlier path's
       if (Object.keys(user).length > 0) overrides.set(key, JSON.stringify(user))
+      else overrides.delete(key)
 
       const { compatibility: status, autoErrors, lastTested } = entry.value
       if (status === undefined) continue

@@ -309,8 +309,9 @@ describe('0004_import_wallpaper_overrides', () => {
         '{"audioProcessing":false,"scaling":"fit","customProperties":{"schemecolor":"0.1 0.2 0.3","showclock":"false"}}',
     },
     {
+      // Two paths name it; the later entry wins
       wallpaper_id: 'steam:3785631484',
-      overrides: '{"volume":40,"disableParallax":true}',
+      overrides: '{"scaling":"stretch"}',
     },
   ]
 
@@ -379,6 +380,24 @@ describe('0004_import_wallpaper_overrides', () => {
       `Skipped 2 wallpaper override entries in ${oldFile}`,
       expect.anything(),
     )
+  })
+
+  it('keeps the later of two entries for one id, even when it has no overrides', async () => {
+    const workshop = 'steamapps/workshop/content/431960/5'
+    fs.writeFileSync(
+      oldFile,
+      JSON.stringify({
+        overrides: {
+          [`/old/library/${workshop}`]: { volume: 10 },
+          [`/new/library/${workshop}`]: { compatibility: 'minor', autoErrors: [], lastTested: 1 },
+        },
+      }),
+    )
+
+    const db = await open()
+
+    expect(await overrideRows(db)).toEqual([])
+    expect((await compatibilityRows(db)).map((row) => row.wallpaper_id)).toEqual(['steam:5'])
   })
 
   it('keeps the row of a wallpaper the library already saved', async () => {
