@@ -7,7 +7,7 @@ type Listener = (event: Socket.WebSocketEvent) => void
 export interface PortLike {
   postMessage(data: string): void
   close(): void
-  /** Starts delivery; calls `onClose` once when the other end goes away. */
+  /** Starts delivery, which waits until then; calls `onClose` when the other end goes away. */
   listen(onMessage: (data: unknown) => void, onClose: () => void): void
 }
 
@@ -31,7 +31,13 @@ export function portAsWebSocket(port: PortLike): Socket.WebSocketLike {
     emit('close', { type: 'close', code: 1000 })
   }
 
-  port.listen((data) => emit('message', { type: 'message', data }), closed)
+  // The port holds messages until it starts, so start it once someone reads them
+  let listening = false
+  const listen = () => {
+    if (listening) return
+    listening = true
+    port.listen((data) => emit('message', { type: 'message', data }), closed)
+  }
 
   return {
     get readyState() {
@@ -41,6 +47,7 @@ export function portAsWebSocket(port: PortLike): Socket.WebSocketLike {
       const forType = listeners.get(type) ?? new Map<Listener, boolean>()
       forType.set(listener, options?.once === true)
       listeners.set(type, forType)
+      if (type === 'message') listen()
     },
     removeEventListener(type, listener) {
       listeners.get(type)?.delete(listener)

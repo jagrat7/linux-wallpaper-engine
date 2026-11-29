@@ -1,7 +1,6 @@
-import { Effect, Layer, Queue } from 'effect'
+import { Effect, Layer } from 'effect'
 import { RpcSerialization, RpcServer } from 'effect/rpc'
-import { NetAddress } from 'effect/net'
-import { Socket, SocketServer } from 'effect/socket'
+import { acceptingSocketServer } from '../utils/rpc'
 import { AppRpcs, HealthRpcs } from '../../shared/rpc'
 import { AppInfoHandlers } from './routes/app'
 import { DisplayHandlers } from './routes/display'
@@ -29,33 +28,18 @@ export const AppHandlers = Layer.mergeAll(
   WorkshopHandlers,
 )
 
-const connections = Effect.runSync(Queue.unbounded<Socket.WebSocketLike>())
+const sockets = acceptingSocketServer()
 
 /**
  * Hands one open connection to the RPC server: a window's MessagePort or a dev
  * browser tab's WebSocket. The connection is one client until it closes.
  */
-export const acceptSocket = (connection: Socket.WebSocketLike) => {
-  Queue.offerUnsafe(connections, connection)
-}
-
-// A SocketServer whose sockets are whatever acceptSocket was given
-const AcceptedSockets = Layer.succeed(SocketServer.SocketServer)({
-  address: NetAddress.unixPathAddress('linux-wallpaper-engine'),
-  run: (handler) =>
-    Queue.take(connections).pipe(
-      Effect.flatMap((connection) =>
-        Socket.fromWebSocket(Effect.succeed(connection), { disableReconnects: true }),
-      ),
-      Effect.flatMap((socket) => Effect.forkChild(Effect.scoped(handler(socket)))),
-      Effect.forever,
-    ),
-})
+export const acceptSocket = sockets.accept
 
 const RpcServerLive = RpcServer.layer(AppRpcs, { disableFatalDefects: true }).pipe(
   Layer.provide(AppHandlers),
   Layer.provide(RpcServer.layerProtocolSocketServer),
-  Layer.provide(AcceptedSockets),
+  Layer.provide(sockets.layer),
   Layer.provide(RpcSerialization.layerJson),
 )
 
