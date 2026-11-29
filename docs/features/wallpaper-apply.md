@@ -8,7 +8,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 - `apply-screen`: the split-button chevron lists each display (`DP-1`, ...) and `All displays`.
 - `apply-stop`: once the wallpaper is active, the same button reads Stop and the chevron offers `Stop on <screen>` / `Stop all`.
 - `statusbar-controls`: the footer shows `<screen>` and the active title, with `Pause wallpaper`/`Resume wallpaper`, `Mute`/`Unmute` and `Stop wallpaper`.
-- `apply-overrides`: the details panel's Settings section (Scaling, Volume, mouse, parallax and particle switches, plus custom properties) saves to `wallpaper-overrides.json` and changes the next spawn's argv.
+- `apply-overrides`: the details panel's Settings section (Scaling, Volume, mouse, parallax and particle switches, plus custom properties) saves to the `wallpaper_overrides` table in `library.db`, by wallpaper id, and changes the next spawn's argv.
 - `apply-window-mode`: with Settings → `Run in window mode` on, the wallpaper opens as a normal window (`--window WxHxXxY`) instead of `--screen-root`.
 - `displays-view`: `/displays` shows the monitor layout and each display's current wallpaper and scaling.
 - `apply-random-tray`: the tray menu's `Random Wallpaper` / `Pause` / `Resume` / `Stop Wallpaper`. Desktop target only, and it can't be driven over CDP.
@@ -35,7 +35,7 @@ Preconditions:
 - **Process side effect.** Run `pgrep -af linux-wallpaperengine`. Exactly one new process exists with `--screen-root DP-1 --bg <workshop id or path>` (or `--window ...` in window mode). `$LWE backends` lists it under "started by this run". `$LWE store active-wallpapers` has an `activeWallpapers.DP-1` entry and an `appliedHistory` stamp.
 - **Pause / resume.** Run `$LWE drive click --role button --name "Pause wallpaper"`. The button becomes `Resume wallpaper`, the status dot turns warning-colored, and `ps -o stat= -p <pid>` shows `T` (SIGSTOP). Click `Resume wallpaper` and the stat leaves `T`.
 - **Mute.** Run `$LWE drive click --role button --name Mute --exact`. The button becomes `Unmute` and `$LWE store settings | jq .silent` is `true`. The running process is respawned with `--silent` (check `pgrep -af`).
-- **Override.** In the open details panel, `$LWE drive click --row "Disable parallax effect"`. `$LWE store wallpaper-overrides` gets an entry for the wallpaper path with `disableParallax: true`. Re-apply, and the argv contains `--disable-parallax`.
+- **Override.** In the open details panel, `$LWE drive click --row "Disable parallax effect"`. `$LWE db "SELECT * FROM wallpaper_overrides"` gets a row for the wallpaper id with `"disableParallax":true`. Re-apply, and the argv contains `--disable-parallax`.
 - **Displays.** Run `$LWE drive goto /displays`. The `DP-1` card shows `$T` instead of `No wallpaper`.
 - **Stop.** Run `$LWE drive click --role button --name "Stop wallpaper"`. The footer returns to `No active wallpaper`, the process from the side-effect step is gone (`pgrep -af linux-wallpaperengine`), and `activeWallpapers` is empty.
 - **Proof.** Before and after each step, capture `$LWE drive snapshot --css footer --path $A/<step>.aria.txt` and `$LWE drive screenshot --path $A/<step>.png`. Also save `pgrep -af linux-wallpaperengine > $A/<step>.procs.txt` and `$LWE store active-wallpapers > $A/<step>.active.json`. In screen-root mode, a desktop screenshot (`grim $A/desktop.png` on Wayland) is the strongest evidence that the wallpaper actually rendered.

@@ -24,7 +24,7 @@ Both targets render the same renderer code and call the same Effect RPC group (A
 
 ## Isolation: what is and isn't sandboxed
 
-- **Isolated:** the electron-store files `settings.json`, `active-wallpapers.json` and `wallpaper-overrides.json`. Launch sets `XDG_CONFIG_HOME=$RUN/config`, so the store lives in `$RUN/config/Linux Wallpaper Engine/` and the user's `~/.config/Linux Wallpaper Engine/` is never touched. Each run starts from default settings.
+- **Isolated:** the electron-store files `settings.json`, `active-wallpapers.json` and `wallpaper-overrides.json` (read once by the import, then left alone), and the SQLite file `library.db` that holds the library, overrides and compatibility. Launch sets `XDG_CONFIG_HOME=$RUN/config`, so the store lives in `$RUN/config/Linux Wallpaper Engine/` and the user's `~/.config/Linux Wallpaper Engine/` is never touched. Each run starts from default settings.
 - **Shared, read-only:** the Steam library (`~/.local/share/Steam/...workshop/content/431960`). The Installed grid shows the user's real wallpapers.
 - **Shared and writable: playlists.** They live in Steam's `steamapps/common/wallpaper_engine/config.json`, the same file the user's real app uses. Launch copies it to `$RUN/artifacts/steam-config.before.json`. `$LWE steam-config diff` shows what changed, and cleanup warns if the file differs. Only create playlists named `lwe-verify-<something>` and delete them through the UI before cleanup. `$LWE steam-config restore` exists, but it overwrites the live file. Use it only when this run made the only change.
 - **Shared and system-wide: wallpaper processes.** Applying a wallpaper spawns `linux-wallpaperengine` on the real monitor. It first `pkill`s any backend already on that screen, so it takes over the user's real desktop wallpaper. Two stop paths run `pkill -9 -f linux-wallpaperengine` and **kill every backend on the machine**, including ones the user started: any Stop while Settings → `Run in window mode` is on, and the tray's `Stop Wallpaper`. Per-screen Stop with window mode off kills only backends on that screen, but that can still be the user's. Read `docs/features/wallpaper-apply.md` before touching Apply, Stop, Pause, Mute or Random.
@@ -91,7 +91,8 @@ Proof standards:
 - Drive the real user path: sidebar, buttons, the keyboard. Don't call RPC procedures directly, and don't set store files by hand to fake state.
 - Capture the action and the result. Take an ARIA snapshot or screenshot before, do the action, then capture after. A screenshot of the final screen alone isn't proof.
 - Verify side effects as well as the UI:
-  - Settings and overrides: `$LWE store settings`, `$LWE store wallpaper-overrides`, `$LWE store active-wallpapers` (the isolated JSON).
+  - Settings and screens: `$LWE store settings`, `$LWE store active-wallpapers` (the isolated JSON).
+  - Library, overrides and compatibility: `$LWE db "SELECT * FROM wallpaper_overrides"`, `$LWE db "SELECT * FROM compatibility"` (the isolated `library.db`, through `sqlite3`).
   - Playlists: `$LWE steam-config diff`.
   - Wallpaper processes: `$LWE backends`, or `pgrep -af linux-wallpaperengine` for the exact argv (`--screen-root`, `--bg <id>`, `--window`, `--silent`).
 - Prove persistence with a second view: `$LWE drive reload` or navigate away and back, then re-read the value.

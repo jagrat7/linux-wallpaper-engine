@@ -5,6 +5,7 @@
 #   lwe doctor                    read-only health check of the current run
 #   lwe drive <cmd> [flags]       drive the UI over CDP (see drive.mjs)
 #   lwe store [settings|active-wallpapers|wallpaper-overrides]   print the run's isolated store JSON
+#   lwe db "<sql>"                query the run's isolated library.db with sqlite3
 #   lwe backends                  list linux-wallpaperengine processes (ours vs pre-existing)
 #   lwe steam-config [path|diff|restore]   the shared Steam config.json that holds playlists
 #   lwe cleanup                   kill what this run started, delete scratch, keep artifacts
@@ -258,6 +259,14 @@ cmd_store() {
   cat "$STORE_DIR/$name.json" 2>/dev/null || echo "{} (no $name.json yet — store writes on first change)"
 }
 
+cmd_db() {
+  load_state
+  [[ $# -gt 0 ]] || die 'db "<sql>"'
+  command -v sqlite3 >/dev/null || die "sqlite3 is not installed"
+  [[ -f "$STORE_DIR/library.db" ]] || die "no library.db in $STORE_DIR yet"
+  sqlite3 -header "$STORE_DIR/library.db" "$@"
+}
+
 cmd_backends() {
   load_state
   local ours; ours="$(our_backends | tr '\n' ' ')"
@@ -350,8 +359,9 @@ case "$sub" in
   doctor) cmd_doctor ;;
   drive) cmd_drive "$@" ;;
   store) cmd_store "$@" ;;
+  db) cmd_db "$@" ;;
   backends) cmd_backends ;;
   steam-config) cmd_steam_config "$@" ;;
   cleanup) cmd_cleanup ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
