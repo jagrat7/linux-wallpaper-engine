@@ -1,4 +1,3 @@
-import type { ChildProcess } from 'node:child_process'
 import * as fs from 'node:fs/promises'
 export type {
   ActiveWallpaperEntry,
@@ -10,28 +9,20 @@ import * as fsSync from 'node:fs'
 import * as path from 'node:path'
 import { glob } from 'glob'
 import { displayService } from '../display'
-import { settingsService, type AppSettings } from '../settings'
+import { settingsService } from '../settings'
 import { storeService } from '../store'
-import { hostExecFileAsync, hostCommandExists } from '../../utils/host'
-import { supervisorService, type RemainingScreenOld } from '../supervisor/supervisor'
-import {
-  debugLog,
-  engineArgs,
-  exitedEarly,
-  pipeOutput,
-  WINDOW_SCREEN,
-  wallpaperArgs,
-} from '../renderers/renderer'
+import { hostExecFileAsync } from '../../utils/host'
+import { supervisorService } from '../supervisor/supervisor'
+import { debugLog, WINDOW_SCREEN } from '../renderers/renderer'
 import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/contracts/app'
 import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   pickScanManagedFields,
   type ApplyWallpaperOptions,
+  type ScreenItem,
   type Wallpaper,
   type WallpaperOverrides,
 } from '../../../shared/contracts/wallpaper'
 import { invalidationService } from '../invalidation'
-import { compatibilityService } from '../compatibility'
 import { playlistService } from '../playlists/playlist'
 import {
   expandPath,
@@ -39,10 +30,12 @@ import {
   parseContentRating,
   detectResolution,
   readProjectSummary,
-  parseWindowGeometry,
   resolveTimedCache,
   buildApplyOptions,
   pickRandomWallpaper,
+  reapplyPlacements,
+  applyOutcome,
+  reapplyOutcome,
   type TimedCache,
 } from './wallpaper.utils'
 import type { IWallpaperService } from './wallpaper.interface'
@@ -56,6 +49,12 @@ import type {
   DebugInfo,
 } from './wallpaper.types'
 
+/**
+ * What the library holds and what each screen shows. Turns each request into
+ * a supervisor command: apply, random, playlists, reapply and restore are
+ * `show`; stop, pause and resume are their own commands. The supervisor
+ * restarts what shared a backend, pauses again and forgets failed screens.
+ */
 class WallpaperService implements IWallpaperService {
   private static instance: WallpaperService | null = null
 
@@ -84,96 +83,30 @@ class WallpaperService implements IWallpaperService {
   }
 
   async getActive(): Promise<ActiveWallpaperEntry[]> {
-    // While restore or another task is spawning, a screen without a handle is
-    // about to get one, so only prune between tasks, holding the queue meanwhile
-    if (this.supervisor.idle) {
-      this.handleLostScreens(await this.supervisor.run(() => this.supervisor.prune()))
-    }
     return this.getActiveWithTitles(this.wallpaperCacheEntry?.value ?? [])
   }
 
   // ── Mutations ──────────────────────────────────────────────────────────
 
-  apply(target: ApplyTarget): Promise<ApplyResult> {
+  async apply(target: ApplyTarget): Promise<ApplyResult> {
     switch (target.kind) {
       case 'wallpaper':
-        return this.supervisor.run(async () =>
-          this.applyWallpaper(
-            buildApplyOptions(await settingsService.loadSettings(), target.options),
-          ),
+        return this.applyWallpaper(
+          buildApplyOptions(await settingsService.loadSettings(), target.options),
         )
       case 'random':
         return this.applyRandom(target.screen)
       case 'playlist':
-        return this.supervisor.run(() =>
-          this.startPlaylist(target.name, target.screens, target.stampLastApplied),
-        )
+        return this.startPlaylist(target.name, target.screens, target.stampLastApplied)
       case 'reapply':
-        return this.supervisor.run(() => this.reapplyAll())
+        return this.reapply()
       case 'restore':
-        return this.supervisor.run(() => this.restore())
+        return this.restore()
     }
     throw new Error('Unsupported wallpaper apply target', { cause: target satisfies never })
   }
 
-  stop(targetScreen?: string | string[]): Promise<MutationResult> {
-    return this.supervisor.run(() => this.stopScreens(targetScreen))
-  }
-
-  setPaused(paused: boolean, screen?: string | string[]): Promise<MutationResult> {
-    return this.supervisor.run(() => this.pauseScreens(screen, paused))
-  }
-
-  // ── Private: apply kinds ───────────────────────────────────────────────
-
-  // Bring back the wallpapers saved from the last run. Main calls this once,
-  // after this instance holds the single-instance lock, so a second launch
-  // never restores on top of the first. Backends a crashed run left behind are
-  // killed and respawned rather than left running untracked
-  private async restore(): Promise<MutationResult> {
-    if (this.supervisor.screens().size === 0) return { success: true }
-    await this.supervisor.stop({ keep: true })
-    return this.reapplyAll()
-  }
-
-  // Start a playlist's backend on `screens`, replacing whatever they were running
-  private async startPlaylist(
-    playlistName: string,
-    screens: string[],
-    stampLastApplied: boolean,
-  ): Promise<MutationResult> {
-    let started: string[] = []
-    const result = await playlistService.startProcess(
-      playlistName,
-      screens,
-      stampLastApplied,
-      async (screenKeys, args, options) => {
-        await this.launchPlaylist(screenKeys, args, options, playlistName)
-        started = screenKeys
-      },
-    )
-    // A playlist the user starts plays, even on a screen that was paused
-    if (started.length > 0) await this.pauseScreens(started, false)
-    return result
-  }
-
-  // Apply an installed wallpaper, preferring one that is not already showing.
-  // The library scan happens outside the queue, so it never holds up process work
-  private async applyRandom(screen?: string): Promise<ApplyResult> {
-    const wallpapers = await this.getWallpapers()
-    if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
-
-    const activeIds = new Set(
-      [...this.supervisor.screens().values()].map((active) => active.options.backgroundId),
-    )
-    const pick = pickRandomWallpaper(wallpapers, activeIds)
-    const settings = await settingsService.loadSettings()
-    const options = buildApplyOptions(settings, { backgroundId: pick.path, screen })
-    const result = await this.supervisor.run(() => this.applyWallpaper(options))
-    return { ...result, wallpaperTitle: pick.title }
-  }
-
-  private async stopScreens(targetScreen?: string | string[]): Promise<MutationResult> {
+  async stop(targetScreen?: string | string[]): Promise<MutationResult> {
     const settings = await settingsService.loadSettings()
     const requested = Array.isArray(targetScreen)
       ? targetScreen
@@ -185,30 +118,19 @@ class WallpaperService implements IWallpaperService {
       requested.length === 0
         ? undefined
         : settings.windowMode
-          ? [...requested, 'default']
+          ? [...requested, WINDOW_SCREEN]
           : requested
-    const { stopped, remaining } = await this.supervisor.stop({ screens })
-    // Respawn screens that shared a stopped backend
-    await this.respawnGrouped(remaining)
+    const { stopped } = await this.supervisor.dispatch({ kind: 'stop', screens })
     invalidationService.emit('wallpaper.stopped')
     return { success: true, screens: stopped.length > 0 ? stopped : requested }
   }
 
-  private pausedScreens(): string[] {
-    return [...this.supervisor.screens()]
-      .filter(([, screen]) => screen.paused)
-      .map(([screen]) => screen)
-  }
-
-  // Pause or resume the target screens, then report which ones flipped
-  private async pauseScreens(
-    screen: string | string[] | undefined,
-    paused: boolean,
-  ): Promise<MutationResult> {
-    const { changed, failed } = await this.supervisor.setPaused(
-      this.resolveTargetScreens(screen),
-      paused,
-    )
+  async setPaused(paused: boolean, screen?: string | string[]): Promise<MutationResult> {
+    const screens = screen === undefined ? undefined : [screen].flat()
+    const { changed, failed } = await this.supervisor.dispatch({
+      kind: paused ? 'pause' : 'resume',
+      screens,
+    })
     if (changed.length > 0) {
       invalidationService.emit(paused ? 'wallpaper.paused' : 'wallpaper.resumed')
     }
@@ -220,11 +142,104 @@ class WallpaperService implements IWallpaperService {
     }
   }
 
-  private resolveTargetScreens(screen?: string | string[]): string[] {
-    const active = new Set(this.supervisor.screens().keys())
-    if (Array.isArray(screen)) return screen.filter((target) => active.has(target))
-    if (screen) return active.has(screen) ? [screen] : []
-    return [...active]
+  // ── Private: apply kinds ───────────────────────────────────────────────
+
+  // A new wallpaper replaces what the screens showed and plays, even on a paused screen.
+  // In window mode it goes into the one window
+  private async applyWallpaper(options: ApplyWallpaperOptions): Promise<MutationResult> {
+    const screens = options.windowed ? [WINDOW_SCREEN] : await this.targetScreens(options.screen)
+    const item: ScreenItem = { kind: 'wallpaper-engine', options }
+    const result = await this.supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens, item, paused: false }],
+    })
+    const outcome = applyOutcome(result, screens)
+    if (outcome.success) {
+      invalidationService.emit('wallpaper.applied')
+      this.stampApplied(options.backgroundId)
+    }
+    return outcome
+  }
+
+  // The one screen asked for, or every connected screen
+  private async targetScreens(screen?: string): Promise<string[]> {
+    if (screen) return [screen]
+    try {
+      return (await displayService.detectDisplays()).map((display) => display.name)
+    } catch {
+      return ['eDP-1']
+    }
+  }
+
+  // Apply an installed wallpaper, preferring one that is not already showing
+  private async applyRandom(screen?: string): Promise<ApplyResult> {
+    const wallpapers = await this.getWallpapers()
+    if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
+
+    const activeIds = new Set(
+      [...this.supervisor.screens().values()].map((active) => active.item.options.backgroundId),
+    )
+    const pick = pickRandomWallpaper(wallpapers, activeIds)
+    const settings = await settingsService.loadSettings()
+    const result = await this.applyWallpaper(
+      buildApplyOptions(settings, { backgroundId: pick.path, screen }),
+    )
+    return { ...result, wallpaperTitle: pick.title }
+  }
+
+  // Start a playlist on `screens`, replacing whatever they showed. A playlist
+  // the user starts plays, even on a screen that was paused. The runner builds
+  // its command line; in window mode it draws the one window
+  private async startPlaylist(
+    name: string,
+    screens: string[],
+    stampLastApplied: boolean,
+  ): Promise<MutationResult> {
+    const playlist = await playlistService.getPlaylist(name)
+    if (!playlist) return { success: false, error: 'Playlist not found' }
+    if (playlist.items.length === 0) return { success: false, error: 'Playlist has no wallpapers' }
+
+    const { windowMode } = await settingsService.loadSettings()
+    const keys = windowMode ? [WINDOW_SCREEN] : screens
+    const item: ScreenItem = {
+      kind: 'wallpaper-engine',
+      options: {
+        backgroundId: playlist.items[0],
+        screen: !windowMode && screens.length === 1 ? screens[0] : undefined,
+      },
+      playlist: name,
+    }
+    const result = await this.supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: keys, item, paused: false }],
+    })
+    const outcome = applyOutcome(result, keys)
+    if (outcome.success) {
+      if (stampLastApplied) await playlistService.stampLastApplied(name)
+      invalidationService.emit('wallpaper.applied')
+    }
+    return outcome
+  }
+
+  // Bring back the wallpapers saved from the last run. Main calls this once,
+  // after this instance holds the single-instance lock, so a second launch
+  // never restores on top of the first. The supervisor clears backends a
+  // crashed run left behind before starting them again
+  private async restore(): Promise<MutationResult> {
+    if (this.supervisor.screens().size === 0) return { success: true }
+    return this.reapply()
+  }
+
+  // Start every screen again with the current settings, keeping paused screens paused
+  private async reapply(): Promise<MutationResult> {
+    const result = await this.supervisor.dispatch({
+      kind: 'show',
+      replace: true,
+      placements: async (current) =>
+        reapplyPlacements(current, await settingsService.loadSettings()),
+    })
+    invalidationService.emit('wallpaper.applied')
+    return reapplyOutcome(result)
   }
 
   // ── Overrides ──────────────────────────────────────────────────────────
@@ -261,18 +276,18 @@ class WallpaperService implements IWallpaperService {
         }
         this.overridesStore.set('overrides', all)
         if (this.isShowing(mutation.wallpaperPath)) {
-          await this.supervisor.run(() => this.reapplyAll())
+          await this.reapply()
         }
         return
       }
     }
   }
 
-  // Whether `backgroundId` is on a screen while the app has a backend running
+  // Whether a running backend shows `backgroundId`
   private isShowing(backgroundId: string): boolean {
-    const screens = [...this.supervisor.screens().values()]
-    if (!screens.some((screen) => screen.proc)) return false
-    return screens.some((screen) => screen.options.backgroundId === backgroundId)
+    return [...this.supervisor.screens().values()].some(
+      ({ item, live }) => live && item.options.backgroundId === backgroundId,
+    )
   }
 
   // Last apply time per wallpaper, for the "recent" sort
@@ -310,10 +325,6 @@ class WallpaperService implements IWallpaperService {
   }
 
   // ── Private: catalog ───────────────────────────────────────────────────
-
-  private async checkBackendInstalled(): Promise<boolean> {
-    return hostCommandExists('linux-wallpaperengine')
-  }
 
   // Callers that arrive during a scan share it. Every UI query at launch
   // otherwise started its own full scan, and they slowed each other down.
@@ -458,7 +469,8 @@ class WallpaperService implements IWallpaperService {
   private async getActiveWithTitles(allWallpapers: Wallpaper[]): Promise<ActiveWallpaperEntry[]> {
     const result: ActiveWallpaperEntry[] = []
 
-    for (const [screen, { options: wallpaper, playlist, paused }] of this.supervisor.screens()) {
+    for (const [screen, { item, paused }] of this.supervisor.screens()) {
+      const { options: wallpaper, playlist } = item
       const cached = allWallpapers.find((w) => w.path === wallpaper.backgroundId)
       const project = cached ? null : await readProjectSummary(wallpaper.backgroundId)
       const title =
@@ -474,338 +486,11 @@ class WallpaperService implements IWallpaperService {
     return result
   }
 
-  // ── Private: process spawning ──────────────────────────────────────────
-
-  private async applyWallpaper(options: ApplyWallpaperOptions): Promise<MutationResult> {
-    const backendInstalled = await this.checkBackendInstalled()
-    if (!backendInstalled) {
-      return { success: false, error: BACKEND_NOT_INSTALLED_ERROR_MESSAGE }
-    }
-
-    if (options.windowed) {
-      // A new wallpaper replaces the windowed one outright, paused or not
-      await this.supervisor.stop({ screens: ['default'] })
-      const result = await this.spawnWindowed(options)
-      if (result.success) {
-        invalidationService.emit('wallpaper.applied')
-        this.stampApplied(options.backgroundId)
-      }
-      return result
-    }
-
-    let targetScreens: string[]
-    if (options.screen) {
-      targetScreens = [options.screen]
-    } else {
-      try {
-        const displays = await displayService.detectDisplays()
-        targetScreens = displays.map((d) => d.name)
-      } catch {
-        targetScreens = ['eDP-1']
-      }
-    }
-
-    // Release the target screens in one go so screens sharing their process
-    // are respawned once, without first respawning a target with the old wallpaper
-    const { remaining } = await this.supervisor.stop({ screens: targetScreens })
-    await this.respawnGrouped(remaining)
-
-    const result = await this.spawnForScreens(targetScreens, options)
-    if (result.success) {
-      invalidationService.emit('wallpaper.applied')
-      this.stampApplied(options.backgroundId)
-    }
-    return result
-  }
-
-  private async spawnWindowed(options: ApplyWallpaperOptions): Promise<MutationResult> {
-    const args = wallpaperArgs([WINDOW_SCREEN], options, await this.buildArgs(options))
-    return this.launchChecked([WINDOW_SCREEN], args, options)
-  }
-
-  private async spawnForScreens(
-    screens: string[],
-    options: ApplyWallpaperOptions,
-  ): Promise<MutationResult> {
-    const args: string[] = []
-    for (const screen of screens) {
-      args.push('--screen-root', screen)
-    }
-    args.push('--bg', options.backgroundId)
-    args.push(...(await this.buildArgs(options)))
-    return this.launchChecked(screens, args, options)
-  }
-
-  // Launch, then report a backend that dies straight away as a failed apply
-  private async launchChecked(
-    screens: string[],
-    args: string[],
-    options: ApplyWallpaperOptions,
-  ): Promise<MutationResult> {
-    try {
-      const proc = await this.launch(screens, args, options)
-      if (await exitedEarly(proc)) {
-        return { success: false }
-      }
-      return { success: true, screens }
-    } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to apply wallpaper',
-      }
-    }
-  }
-
-  /**
-   * Replace whatever draws on `screens` with a backend running `args`, and
-   * record it as their wallpaper, or their `playlist` when it runs one.
-   * Wallpapers and playlists both start here.
-   */
-  private async launch(
-    screens: string[],
-    args: string[],
-    options: ApplyWallpaperOptions,
-    playlist?: string,
-  ): Promise<ChildProcess> {
-    const addLine = debugLog.open(
-      screens[0] ?? WINDOW_SCREEN,
-      `linux-wallpaperengine ${args.join(' ')}`,
-    )
-    const proc = await this.supervisor.start(args, {
-      screens,
-      wallpaper: options,
-      playlist,
-      stdio: addLine ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'],
-      onExit: (lostScreens) => this.handleLostScreens(lostScreens),
-    })
-    compatibilityService.monitorProcess(proc, options.backgroundId)
-    pipeOutput(proc, addLine)
-    return proc
-  }
-
-  // A playlist's backend is started by the playlist runner through this callback
-  private async launchPlaylist(
-    screens: string[],
-    args: string[],
-    options: ApplyWallpaperOptions,
-    playlist: string,
-  ): Promise<void> {
-    // Screens sharing a backend with the targets keep their wallpaper on a backend of their own
-    const { remaining } = await this.supervisor.stop({ screens, keep: true })
-    await this.respawnGrouped(remaining)
-    await this.launch(screens, args, options, playlist)
-    invalidationService.emit('wallpaper.applied')
-  }
-
-  // A backend exited without being stopped: the screens it still drove lost their wallpaper
-  private handleLostScreens(screens: string[]): void {
-    if (screens.length > 0) invalidationService.emit('wallpaper.stopped')
-  }
-
-  // ── Private: reapply ───────────────────────────────────────────────────
-
-  private async reapplyAll(): Promise<MutationResult> {
-    const errors: string[] = []
-    const pausedScreens = this.pausedScreens()
-    const settings = await settingsService.loadSettings()
-    const grouped = new Map<string, { screens: string[]; options: ApplyWallpaperOptions }>()
-
-    // Screens running a playlist restart their playlist process (which picks
-    // up current global settings) instead of being flattened to a single
-    // wallpaper.
-    const active = [...this.supervisor.screens()].map(([screen, { options, playlist }]) => ({
-      screen,
-      options,
-      playlist,
-    }))
-    const { playlistScreens, wallpaperRemaining } = this.partitionByPlaylist(active)
-    errors.push(...(await this.restartPlaylists(playlistScreens)))
-
-    for (const { screen: screenKey, options: baseOptions } of wallpaperRemaining) {
-      const options: ApplyWallpaperOptions = {
-        ...baseOptions,
-        screen: screenKey !== 'default' ? screenKey : baseOptions.screen,
-        fps: settings.fps,
-        volume: settings.volume,
-        silent: settings.silent,
-        noAutomute: settings.noAutomute,
-        noAudioProcessing: !settings.audioProcessing,
-        scaling:
-          baseOptions.scaling && baseOptions.scaling !== 'default'
-            ? baseOptions.scaling
-            : settings.defaultScaling,
-        disableMouse: settings.disableMouse,
-        disableParallax: settings.disableParallax,
-        disableParticles: settings.disableParticles,
-        noFullscreenPause: !settings.pauseOnFullscreen,
-      }
-
-      const key = options.backgroundId
-      const existing = grouped.get(key)
-      if (existing) {
-        existing.screens.push(screenKey)
-      } else {
-        grouped.set(key, { screens: [screenKey], options })
-      }
-    }
-
-    const windowMode = settings.windowMode
-    for (const { screens, options } of grouped.values()) {
-      const result = windowMode
-        ? await this.spawnWindowed({
-            ...options,
-            screen: undefined,
-            windowed: parseWindowGeometry(settings.windowGeometry),
-          })
-        : await this.spawnForScreens(screens, options)
-      if (!result.success && result.error) {
-        errors.push(`${screens.join(',')}: ${result.error}`)
-      }
-    }
-
-    // Respawned processes start running; keep previously paused screens frozen
-    const repause = await this.pauseScreens(pausedScreens, true)
-    if (repause.error) errors.push(repause.error)
-
-    return {
-      success: errors.length === 0,
-      error: errors.length > 0 ? errors.join('; ') : undefined,
-    }
-  }
-
-  /** Respawn screens left over from a released shared process, keeping paused ones frozen. */
-  private async respawnGrouped(remaining: RemainingScreenOld[]): Promise<void> {
-    if (remaining.length === 0) return
-    await this.respawnScreens(remaining)
-    const paused = remaining.filter((entry) => entry.paused).map((entry) => entry.screen)
-    await this.pauseScreens(paused, true)
-  }
-
-  private async respawnScreens(remaining: RemainingScreenOld[]): Promise<void> {
-    const settings = await settingsService.loadSettings()
-
-    // Screens that were part of a playlist restart their playlist process —
-    // their stored options only hold the first item, not the playlist or the
-    // global audio settings, so respawning them as a plain wallpaper would
-    // drop both.
-    const { playlistScreens, wallpaperRemaining } = this.partitionByPlaylist(remaining)
-    await this.restartPlaylists(playlistScreens)
-    if (wallpaperRemaining.length === 0) return
-
-    if (settings.windowMode) {
-      const first = wallpaperRemaining[0]
-      await this.spawnWindowed({
-        ...first.options,
-        screen: undefined,
-        windowed: parseWindowGeometry(settings.windowGeometry),
-      })
-      return
-    }
-
-    const grouped = new Map<string, { screens: string[]; options: ApplyWallpaperOptions }>()
-    for (const { screen, options } of wallpaperRemaining) {
-      const key = options.backgroundId
-      const existing = grouped.get(key)
-      if (existing) {
-        existing.screens.push(screen)
-      } else {
-        grouped.set(key, {
-          screens: [screen],
-          options: this.withSettingsFallback(options, settings),
-        })
-      }
-    }
-
-    for (const { screens, options } of grouped.values()) {
-      await this.spawnForScreens(screens, options)
-    }
-  }
-
-  // Split screens between those running a playlist and the rest
-  private partitionByPlaylist<T extends { screen: string; playlist?: string }>(
-    entries: T[],
-  ): {
-    playlistScreens: Map<string, string[]>
-    wallpaperRemaining: T[]
-  } {
-    const playlistScreens = new Map<string, string[]>()
-    const wallpaperRemaining: T[] = []
-
-    for (const entry of entries) {
-      if (entry.playlist) {
-        const screens = playlistScreens.get(entry.playlist)
-        if (screens) {
-          screens.push(entry.screen)
-        } else {
-          playlistScreens.set(entry.playlist, [entry.screen])
-        }
-      } else {
-        wallpaperRemaining.push(entry)
-      }
-    }
-
-    return { playlistScreens, wallpaperRemaining }
-  }
-
-  private async restartPlaylists(playlistScreens: Map<string, string[]>): Promise<string[]> {
-    const errors: string[] = []
-    for (const [name, screens] of playlistScreens) {
-      const result = await playlistService.startProcess(
-        name,
-        screens,
-        false,
-        (screenKeys, args, options) => this.launchPlaylist(screenKeys, args, options, name),
-      )
-      if (!result.success) {
-        // The playlist is gone (e.g. deleted), so its screens stop rather than stay marked as playing it
-        await this.supervisor.stop({ screens })
-        if (result.error) errors.push(`${screens.join(',')}: ${result.error}`)
-      }
-    }
-    return errors
-  }
-
-  // Fill gaps in stored apply options from the current global settings, so a
-  // respawn from sparse state (e.g. persisted from a playlist register) still
-  // honors silent/volume and the other engine flags.
-  private withSettingsFallback(
-    options: ApplyWallpaperOptions,
-    settings: AppSettings,
-  ): ApplyWallpaperOptions {
-    return {
-      ...options,
-      fps: options.fps ?? settings.fps,
-      volume: options.volume ?? settings.volume,
-      silent: options.silent ?? settings.silent,
-      noAutomute: options.noAutomute ?? settings.noAutomute,
-      noAudioProcessing: options.noAudioProcessing ?? !settings.audioProcessing,
-      scaling:
-        options.scaling && options.scaling !== 'default'
-          ? options.scaling
-          : settings.defaultScaling,
-      disableMouse: options.disableMouse ?? settings.disableMouse,
-      disableParallax: options.disableParallax ?? settings.disableParallax,
-      disableParticles: options.disableParticles ?? settings.disableParticles,
-      noFullscreenPause: options.noFullscreenPause ?? !settings.pauseOnFullscreen,
-    }
-  }
-
   private debouncedReapply(): void {
     if (this.reapplyTimer) clearTimeout(this.reapplyTimer)
     this.reapplyTimer = setTimeout(() => {
-      void this.supervisor.run(() => this.reapplyAll())
+      this.reapply().catch((error: unknown) => console.error('Reapplying wallpapers failed:', error))
     }, 500)
-  }
-
-  // ── Private: CLI args ──────────────────────────────────────────────────
-
-  // The flags for how `options` plays, with its overrides and the assets folder
-  private async buildArgs(options: ApplyWallpaperOptions): Promise<string[]> {
-    const overrides = this.overridesStore.get('overrides')[options.backgroundId] ?? {}
-    const assetsDir =
-      settingsService.getSetting('assetsDir') ??
-      (await playlistService.resolveWallpaperEngineAssetsDir())
-    return engineArgs(options, overrides, assetsDir)
   }
 
   // ── Private: file watchers ─────────────────────────────────────────────

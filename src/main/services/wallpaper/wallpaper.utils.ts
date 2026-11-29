@@ -10,6 +10,9 @@ import {
   type WallpaperType,
 } from '../../../shared/contracts/wallpaper'
 import { hostExecFileAsync } from '../../utils/host'
+import { WINDOW_SCREEN } from '../renderers/wallpaper-engine/wallpaper-engine.utils'
+import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor.types'
+import type { MutationResult } from './wallpaper.types'
 
 type ImageType = 'jpeg' | 'png' | 'bmp'
 export type TimedCache<T> = {
@@ -79,6 +82,93 @@ export const buildApplyOptions = (
   noFullscreenPause: input?.noFullscreenPause ?? !settings.pauseOnFullscreen,
   windowed: settings.windowMode ? parseWindowGeometry(settings.windowGeometry) : input?.windowed,
 })
+
+// ── Placing wallpapers ─────────────────────────────────────────────────────
+
+/** `options` with the current global settings, keeping a scaling the wallpaper chose itself. */
+const withCurrentSettings = (
+  options: ApplyWallpaperOptions,
+  settings: AppSettings,
+): ApplyWallpaperOptions => ({
+  ...options,
+  fps: settings.fps,
+  volume: settings.volume,
+  silent: settings.silent,
+  noAutomute: settings.noAutomute,
+  noAudioProcessing: !settings.audioProcessing,
+  scaling:
+    options.scaling && options.scaling !== 'default' ? options.scaling : settings.defaultScaling,
+  disableMouse: settings.disableMouse,
+  disableParallax: settings.disableParallax,
+  disableParticles: settings.disableParticles,
+  noFullscreenPause: !settings.pauseOnFullscreen,
+})
+
+/**
+ * What reapply and restore put back: every screen again, with the current
+ * settings. A playlist restarts through its runner, which reads the settings
+ * itself. Screens showing the same wallpaper share one backend.
+ *
+ * In window mode everything goes into the one window: what the window showed,
+ * or else the first screen's wallpaper or playlist. Out of window mode the
+ * window is not placed again, so `replace` clears it; it used to get a
+ * `--screen-root default` that drew nowhere.
+ */
+export const reapplyPlacements = (
+  current: ReadonlyMap<string, ScreenState>,
+  settings: AppSettings,
+): Placement[] => {
+  if (settings.windowMode) {
+    const shown = current.get(WINDOW_SCREEN) ?? current.values().next().value
+    if (!shown) return []
+    const { item } = shown
+    const options: ApplyWallpaperOptions = {
+      ...withCurrentSettings(item.options, settings),
+      screen: undefined,
+      windowed: parseWindowGeometry(settings.windowGeometry),
+    }
+    return [{ screens: [WINDOW_SCREEN], item: item.playlist ? item : { ...item, options } }]
+  }
+
+  const playlists = new Map<string, Placement>()
+  const wallpapers = new Map<string, Placement>()
+  for (const [screen, { item }] of current) {
+    if (screen === WINDOW_SCREEN) continue
+    const groups = item.playlist ? playlists : wallpapers
+    const key = item.playlist ?? item.options.backgroundId
+    const group = groups.get(key)
+    if (group) {
+      group.screens.push(screen)
+      continue
+    }
+    const options = { ...withCurrentSettings(item.options, settings), screen, windowed: undefined }
+    groups.set(key, { screens: [screen], item: item.playlist ? item : { ...item, options } })
+  }
+  return [...playlists.values(), ...wallpapers.values()]
+}
+
+/** How a `show` of one placement on `screens` went, as an apply reports it. */
+export const applyOutcome = (
+  result: SupervisorResults['show'],
+  screens: string[],
+): MutationResult => {
+  const failure = result.failed.find((failed) =>
+    failed.screens.some((screen) => screens.includes(screen)),
+  )
+  if (!failure) return { success: true, screens }
+  return { success: false, ...(failure.message && { error: failure.message }) }
+}
+
+/** How a `show` of every screen went, as reapply and restore report it. */
+export const reapplyOutcome = (result: SupervisorResults['show']): MutationResult => {
+  const errors = [
+    ...result.failed.map(
+      ({ screens, reason, message }) => `${screens.join(',')}: ${message ?? reason}`,
+    ),
+    ...result.pauseFailed.map((screen) => `${screen}: could not be paused again`),
+  ]
+  return errors.length > 0 ? { success: false, error: errors.join('; ') } : { success: true }
+}
 
 export const pickRandomWallpaper = (
   wallpapers: Wallpaper[],
