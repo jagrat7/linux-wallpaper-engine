@@ -523,6 +523,31 @@ describe('switching', () => {
     ))
 })
 
+describe('reapply', () => {
+  it('restarts each rotating screen on its item and keeps it rotating, past an item gone since', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1', 'HDMI-1'], playlistId: 'mix' })
+        yield* app.dispatch({ kind: 'next', screens: ['HDMI-1'] })
+        missing.add('/wp/a')
+
+        const result = yield* app.restore()
+
+        expect(result.changed).toEqual(['DP-1', 'HDMI-1'])
+        expect(showing(app, 'DP-1')).toBe('steam:b')
+        expect(showing(app, 'HDMI-1')).toBe('steam:b')
+        expect(liveBackends('DP-1')).toHaveLength(1)
+        yield* TestClock.adjust(MINUTE)
+        yield* eventually(
+          'both rotate on',
+          () => showing(app, 'DP-1') === 'steam:c' && showing(app, 'HDMI-1') === 'steam:c',
+        )
+      }),
+    ))
+})
+
 describe('stop', () => {
   it('ends rotation and leaves the current wallpaper showing', () =>
     run(

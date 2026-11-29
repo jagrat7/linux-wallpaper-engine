@@ -792,8 +792,7 @@ export const makeRotationService = (
           const outcome = outcomeOf(shown, screen)
           if (outcome === 'shown') into.changed.push(screen)
           else into.failed.push({ screen, ...outcome })
-          // A reapply leaves a running rotation's fiber alone unless its screen failed
-          if (!first && outcome === 'shown') continue
+          // Each placed rotation waits again from its row, which a skipped item can have moved on
           const next = yield* settle(resolved.state, outcome, resolved.delay)
           if (next) yield* run(screen, next)
         }
@@ -837,9 +836,10 @@ export const makeRotationService = (
     const dispatch = (command: RotationCommand): Effect.Effect<RotationResult> =>
       lock.withPermits(1)(
         handle(command).pipe(
-          Effect.catch((error) =>
+          Effect.catchCause((cause) =>
             Effect.gen(function* () {
-              yield* Effect.logError(`Rotation command ${command.kind} failed`, error.cause)
+              if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt
+              yield* Effect.logError(`Rotation command ${command.kind} failed`, Cause.pretty(cause))
               const screens = 'screens' in command && command.screens ? command.screens : []
               return {
                 changed: [],
