@@ -16,7 +16,7 @@ import * as readline from 'node:readline'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { findRendererProcesses, killAndWait } from './shared/procs'
-import { P1, P2, PLAYLIST_DELAY_MINUTES, seedDatabase } from './shared/seed'
+import { P1, P2, P3, PLAYLIST_DELAY_MINUTES, seedDatabase } from './shared/seed'
 
 // The bundled harness runs from .build/, one level below this folder.
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -89,7 +89,9 @@ class Harness {
 
   check(name: string, ok: boolean, detail = '') {
     this.checks.push({ name, ok, detail })
-    this.lines.push(`${this.rel()} [check] ${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`)
+    this.lines.push(
+      `${this.rel()} [check] ${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`,
+    )
   }
 
   async setup() {
@@ -114,15 +116,28 @@ class Harness {
     const gen = this.gen
     const child = spawn(
       process.execPath,
-      ['--no-warnings', this.candidate.runner, '--db', this.db, '--run', this.runId, '--apply-ms', String(APPLY_MS)],
-      { cwd: HERE, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, NODE_NO_WARNINGS: '1' } },
+      [
+        '--no-warnings',
+        this.candidate.runner,
+        '--db',
+        this.db,
+        '--run',
+        this.runId,
+        '--apply-ms',
+        String(APPLY_MS),
+      ],
+      {
+        cwd: HERE,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env, NODE_NO_WARNINGS: '1' },
+      },
     )
     this.child = child
     this.note(`runner #${gen} started (pid ${child.pid})`)
     readline.createInterface({ input: child.stdout! }).on('line', (line) => {
       let event: Event
       try {
-        event = { ...(JSON.parse(line) as Omit<Event, 'gen'>), gen }
+        event = { ...(JSON.parse(line) as Omit<Event, 'gen'>), gen } as Event
       } catch {
         this.lines.push(`${this.rel()} [runner#${gen} stdout] ${line}`)
         return
@@ -139,7 +154,9 @@ class Harness {
     readline
       .createInterface({ input: child.stderr! })
       .on('line', (line) => this.lines.push(`${this.rel()} [runner#${gen} stderr] ${line}`))
-    child.on('exit', (code, signal) => this.note(`runner #${gen} exited (code ${code}, signal ${signal})`))
+    child.on('exit', (code, signal) =>
+      this.note(`runner #${gen} exited (code ${code}, signal ${signal})`),
+    )
   }
 
   /** Read the saved row the moment a renderer is spawned: was the switch saved before it was applied? */
@@ -159,8 +176,34 @@ class Harness {
     try {
       db.exec('PRAGMA busy_timeout = 2000')
       return db.prepare('SELECT * FROM playlist_sessions WHERE screen = ?').get(SCREEN) as
-        | { phase: string; revision: number; position: number; sequence: string; playlist_id: string; due_at: number | null }
+        | {
+            phase: string
+            revision: number
+            position: number
+            sequence: string
+            playlist_id: string
+            due_at: number | null
+          }
         | undefined
+    } finally {
+      db.close()
+    }
+  }
+
+  /** Rows per table, leaving out the seeded and migration tables that never change. */
+  rowCounts() {
+    const db = new DatabaseSync(this.db, { readOnly: true })
+    try {
+      db.exec('PRAGMA busy_timeout = 2000')
+      const tables = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .all() as { name: string }[]
+      const counts: Record<string, number> = {}
+      for (const { name } of tables) {
+        if (/migrations$|^wallpapers$|^playlist_items$|^playlists$/.test(name)) continue
+        counts[name] = (db.prepare(`SELECT count(*) AS n FROM "${name}"`).get() as { n: number }).n
+      }
+      return counts
     } finally {
       db.close()
     }
@@ -170,8 +213,12 @@ class Harness {
     const db = new DatabaseSync(this.db, { readOnly: true })
     try {
       db.exec('PRAGMA busy_timeout = 2000')
-      this.lines.push(`${this.rel()} [db] playlist_sessions: ${JSON.stringify(db.prepare('SELECT * FROM playlist_sessions').all())}`)
-      this.lines.push(`${this.rel()} [db] screen_state: ${JSON.stringify(db.prepare('SELECT * FROM screen_state').all())}`)
+      this.lines.push(
+        `${this.rel()} [db] playlist_sessions: ${JSON.stringify(db.prepare('SELECT * FROM playlist_sessions').all())}`,
+      )
+      this.lines.push(
+        `${this.rel()} [db] screen_state: ${JSON.stringify(db.prepare('SELECT * FROM screen_state').all())}`,
+      )
       const tables = db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .all() as { name: string }[]
@@ -219,11 +266,14 @@ class Harness {
   }
 
   async teardown() {
-    if (this.child && this.child.exitCode === null && this.child.signalCode === null) await this.kill('end of case')
+    if (this.child && this.child.exitCode === null && this.child.signalCode === null)
+      await this.kill('end of case')
     await sleep(100)
     clearInterval(this.sampler)
     const leftovers = findRendererProcesses(this.runId)
-    this.note(`renderer processes left after the runner died: ${leftovers.map((p) => `${p.pid}:${p.item}:${p.state}`).join(', ') || 'none'}`)
+    this.note(
+      `renderer processes left after the runner died: ${leftovers.map((p) => `${p.pid}:${p.item}:${p.state}`).join(', ') || 'none'}`,
+    )
     for (const p of leftovers) await killAndWait(p.pid)
     this.dumpDatabase()
     this.check(
@@ -240,9 +290,16 @@ class Harness {
   }
 }
 
-const isIntent = (item: string, after = 0) => (e: Event) => e.ev === 'intent' && e.wallpaperId === item && e.t >= after
-const isApplied = (item: string, after = 0) => (e: Event) => e.ev === 'applied' && e.wallpaperId === item && e.t >= after
-const isSpawned = (item: string) => (e: Event) => e.ev === 'renderer-spawned' && e.wallpaperId === item
+const isIntent =
+  (item: string, after = 0) =>
+  (e: Event) =>
+    e.ev === 'intent' && e.wallpaperId === item && e.t >= after
+const isApplied =
+  (item: string, after = 0) =>
+  (e: Event) =>
+    e.ev === 'applied' && e.wallpaperId === item && e.t >= after
+const isSpawned = (item: string) => (e: Event) =>
+  e.ev === 'renderer-spawned' && e.wallpaperId === item
 const isReady = (e: Event) => e.ev === 'ready'
 
 const lateness = (h: Harness, label: string, actual: number, expected: number) => {
@@ -259,7 +316,10 @@ async function startPlaylist(h: Harness, playlistId = P1.id) {
   const ready = h.waitFor('ready', isReady, 20_000)
   h.start()
   await ready
-  const applied = h.waitFor(`applied ${playlistId === P1.id ? w1 : w5}`, isApplied(playlistId === P1.id ? w1 : w5))
+  const applied = h.waitFor(
+    `applied ${playlistId === P1.id ? w1 : w5}`,
+    isApplied(playlistId === P1.id ? w1 : w5),
+  )
   h.send({ cmd: 'start', screen: SCREEN, playlistId })
   return applied
 }
@@ -295,7 +355,9 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
     const intent = h.events.findLast((e) => e.ev === 'intent' && e.wallpaperId === w2)!
     await h.kill('w2 spawned, apply not yet confirmed')
     const orphans = findRendererProcesses(h.runId)
-    h.note(`orphaned renderers right after the kill: ${orphans.map((p) => `${p.pid}:${p.item}`).join(', ')}`)
+    h.note(
+      `orphaned renderers right after the kill: ${orphans.map((p) => `${p.pid}:${p.item}`).join(', ')}`,
+    )
     const row = h.readRow()
     h.check(
       'the switch to w2 was saved as applying before the crash',
@@ -304,15 +366,21 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
     )
     await sleep(300)
     const restarted = Date.now()
-    const firstApplied = h.waitFor('first applied after restart', (e) => e.ev === 'applied' && e.t >= restarted)
+    const firstApplied = h.waitFor(
+      'first applied after restart',
+      (e) => e.ev === 'applied' && e.t >= restarted,
+    )
     await restart(h)
     const a = await firstApplied
     h.check(
       'the saved switch was finished, not skipped or repeated',
       a.wallpaperId === w2 && a.revision === intent.revision,
-      `applied ${a.wallpaperId} at revision ${a.revision}; intended ${w2} at revision ${intent.revision}`,
+      `applied ${String(a.wallpaperId)} at revision ${String(a.revision)}; intended ${w2} at revision ${String(intent.revision)}`,
     )
-    h.check('the orphaned w2 renderer was killed', !findRendererProcesses(h.runId).some((p) => p.pid === s2.pid))
+    h.check(
+      'the orphaned w2 renderer was killed',
+      !findRendererProcesses(h.runId).some((p) => p.pid === s2.pid),
+    )
     const i3 = await h.waitFor('intent w3', isIntent(w3))
     lateness(h, 'the next switch', i3.t, a.dueAt as number)
   },
@@ -321,10 +389,15 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
     const a1 = await startPlaylist(h)
     await h.kill('just after w1 was applied')
     await sleep(3 * D + 500)
-    h.note(`down for ${Date.now() - (a1.t as number)}ms: ${Math.floor((Date.now() - (a1.t as number)) / D)} switches missed`)
+    h.note(
+      `down for ${Date.now() - (a1.t as number)}ms: ${Math.floor((Date.now() - (a1.t as number)) / D)} switches missed`,
+    )
     const restarted = Date.now()
     await restart(h)
-    const first = await h.waitFor('first applied after restart', (e) => e.ev === 'applied' && e.t >= restarted)
+    const first = await h.waitFor(
+      'first applied after restart',
+      (e) => e.ev === 'applied' && e.t >= restarted,
+    )
     await sleep(first.t + D - 400 - Date.now())
     const intents = h.eventsAfter(restarted, 'intent')
     h.check(
@@ -332,7 +405,11 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
       intents.length === 1 && intents[0]!.wallpaperId === w2,
       `intents after restart: ${intents.map((e) => e.wallpaperId).join(', ')}`,
     )
-    h.check('the switch came promptly', first.t - restarted < 3000 + h.candidate.toleranceMs, `${first.t - restarted}ms after restart`)
+    h.check(
+      'the switch came promptly',
+      first.t - restarted < 3000 + h.candidate.toleranceMs,
+      `${first.t - restarted}ms after restart`,
+    )
     const i3 = await h.waitFor('intent w3', isIntent(w3))
     lateness(h, 'the following switch', i3.t, first.dueAt as number)
   },
@@ -346,12 +423,15 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
     await h.waitFor('applied w5', isApplied(w5, changedAt))
     await sleep(2 * D + 500)
     const p1After = h.events.filter(
-      (e) => (e.ev === 'intent' || e.ev === 'applied') && e.t >= changedAt && P1.items.includes(String(e.wallpaperId)),
+      (e) =>
+        (e.ev === 'intent' || e.ev === 'applied') &&
+        e.t >= changedAt &&
+        P1.items.includes(String(e.wallpaperId)),
     )
     h.check(
       'the in-flight P1 switch never completed and nothing from P1 ran after the change',
       p1After.length === 0,
-      p1After.map((e) => `${e.ev} ${e.wallpaperId}`).join(', ') || 'none',
+      p1After.map((e) => `${e.ev} ${String(e.wallpaperId)}`).join(', ') || 'none',
     )
     const stale = h.events.filter((e) => e.ev === 'stale' && e.t >= changedAt)
     const oldApplied = h.events.some((e) => e.ev === 'applied' && e.revision === old.revision)
@@ -360,7 +440,7 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
       !oldApplied,
       stale.length > 0
         ? `refused: ${stale.map((e) => JSON.stringify(e)).join(' | ')}`
-        : `cancelled: no write for revision ${old.revision} after the change`,
+        : `cancelled: no write for revision ${String(old.revision)} after the change`,
     )
     const row = h.readRow()
     h.check('the screen ends on P2', row?.playlist_id === P2.id, `playlist_id=${row?.playlist_id}`)
@@ -378,15 +458,40 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
     await restart(h)
     await sleep(2 * D + 500)
     const p1After = h.events.filter(
-      (e) => (e.ev === 'intent' || e.ev === 'applied') && e.t >= changedAt && P1.items.includes(String(e.wallpaperId)),
+      (e) =>
+        (e.ev === 'intent' || e.ev === 'applied') &&
+        e.t >= changedAt &&
+        P1.items.includes(String(e.wallpaperId)),
     )
     h.check(
       'the stale P1 timer did nothing after the restart',
       p1After.length === 0,
-      p1After.map((e) => `${e.ev} ${e.wallpaperId}`).join(', ') || 'none',
+      p1After.map((e) => `${e.ev} ${String(e.wallpaperId)}`).join(', ') || 'none',
     )
     const row = h.readRow()
     h.check('the screen stays on P2', row?.playlist_id === P2.id, `playlist_id=${row?.playlist_id}`)
+  },
+
+  async soak(h) {
+    const ready = h.waitFor('ready', isReady, 20_000)
+    h.start()
+    await ready
+    h.send({ cmd: 'start', screen: SCREEN, playlistId: P3.id })
+    const appliedCount = () => h.events.filter((e) => e.ev === 'applied').length
+    const countsAt = async (n: number) => {
+      while (appliedCount() < n) await sleep(50)
+      await sleep(100)
+      const counts = h.rowCounts()
+      h.note(`after ${n} switches: ${JSON.stringify(counts)}`)
+      return Object.values(counts).reduce((a, b) => a + b, 0)
+    }
+    const at10 = await countsAt(10)
+    const at30 = await countsAt(30)
+    h.check(
+      'stored rows do not grow with the number of switches',
+      at30 === at10,
+      `${at10} rows after 10 switches, ${at30} after 30: ${((at30 - at10) / 20).toFixed(1)} rows per switch`,
+    )
   },
 
   async controls(h) {
@@ -395,23 +500,48 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
     const paused = h.waitFor('paused', (e) => e.ev === 'paused')
     h.send({ cmd: 'pause', screen: SCREEN })
     const p = await paused
-    h.check('pause kept the time left', Math.abs((p.remainingMs as number) - ((a1.dueAt as number) - p.t)) < 100, `remaining ${p.remainingMs}ms`)
+    h.check(
+      'pause kept the time left',
+      Math.abs((p.remainingMs as number) - ((a1.dueAt as number) - p.t)) < 100,
+      `remaining ${String(p.remainingMs)}ms`,
+    )
     await sleep(D + 500)
     h.check('no switch while paused', h.eventsAfter(p.t, 'intent').length === 0)
-    h.check('the renderer is stopped (SIGSTOP)', findRendererProcesses(h.runId).every((x) => x.state === 'T'), findRendererProcesses(h.runId).map((x) => `${x.pid}:${x.state}`).join(', '))
+    h.check(
+      'the renderer is stopped (SIGSTOP)',
+      findRendererProcesses(h.runId).every((x) => x.state === 'T'),
+      findRendererProcesses(h.runId)
+        .map((x) => `${x.pid}:${x.state}`)
+        .join(', '),
+    )
 
     await h.kill('while paused')
-    await restart(h)
+    const restoredPaused = h.waitFor(
+      'restored paused',
+      (e) => e.ev === 'renderer-ready' && e.paused === true,
+      10_000,
+    )
     const restartedAt = Date.now()
-    await h.waitFor('restored paused', (e) => e.ev === 'renderer-ready' && e.paused === true, 5000)
+    await restart(h)
+    await restoredPaused
     await sleep(D)
     h.check('still paused after a restart', h.eventsAfter(restartedAt, 'intent').length === 0)
-    h.check('the restored renderer is stopped', findRendererProcesses(h.runId).every((x) => x.state === 'T'), findRendererProcesses(h.runId).map((x) => `${x.pid}:${x.state}`).join(', '))
+    h.check(
+      'the restored renderer is stopped',
+      findRendererProcesses(h.runId).every((x) => x.state === 'T'),
+      findRendererProcesses(h.runId)
+        .map((x) => `${x.pid}:${x.state}`)
+        .join(', '),
+    )
 
     const resumed = h.waitFor('resumed', (e) => e.ev === 'resumed')
     h.send({ cmd: 'resume', screen: SCREEN })
     const r = await resumed
-    h.check('resume used the saved time left', Math.abs((r.remainingMs as number) - (p.remainingMs as number)) < 5, `remaining ${r.remainingMs}ms`)
+    h.check(
+      'resume used the saved time left',
+      Math.abs((r.remainingMs as number) - (p.remainingMs as number)) < 5,
+      `remaining ${String(r.remainingMs)}ms`,
+    )
     const i2 = await h.waitFor('intent w2 after resume', isIntent(w2, r.t))
     lateness(h, 'the switch after resume', i2.t, r.dueAt as number)
     await h.waitFor('applied w2', isApplied(w2, r.t))
@@ -430,7 +560,11 @@ const CASES: Record<string, (h: Harness) => Promise<void>> = {
     const timed = await h.waitFor('timed intent w3', isIntent(w3, a2.t))
     lateness(h, 'the timer after previous', timed.t, a2.dueAt as number)
     const extra = h.events.filter((e) => e.ev === 'intent' && e.t > a2.t && e.t < timed.t)
-    h.check('controls left no stray timers', extra.length === 0, extra.map((e) => String(e.wallpaperId)).join(', ') || 'none')
+    h.check(
+      'controls left no stray timers',
+      extra.length === 0,
+      extra.map((e) => String(e.wallpaperId)).join(', ') || 'none',
+    )
   },
 }
 
@@ -455,16 +589,27 @@ async function runCase(candidate: Candidate, caseName: string) {
     `run: ${h.runId}`,
     `date: ${new Date(h.t0).toISOString()}`,
     `node: ${process.version}`,
+    `env: ${['PROTO_POLL_MS', 'PROTO_RUNNER_STORAGE'].map((k) => `${k}=${process.env[k] ?? '(default)'}`).join(' ')}`,
     `verdict: ${verdict} (${h.checks.length - failed.length}/${h.checks.length} checks)`,
     '',
-    ...h.checks.map((c) => `${c.ok ? 'PASS' : 'FAIL'} ${c.name}${c.detail ? ` — ${c.detail}` : ''}`),
+    ...h.checks.map(
+      (c) => `${c.ok ? 'PASS' : 'FAIL'} ${c.name}${c.detail ? ` — ${c.detail}` : ''}`,
+    ),
     '',
     '--- raw output ---',
   ]
-  fs.writeFileSync(path.join(dir, `${caseName}.txt`), `${[...header, ...h.lines].join('\n')}\n`)
-  fs.rmSync(h.db, { force: true })
-  for (const suffix of ['-wal', '-shm']) fs.rmSync(h.db + suffix, { force: true })
-  console.log(`${verdict} ${candidate.name} ${caseName} (${h.checks.length - failed.length}/${h.checks.length})`)
+  const variant = process.env.PROTO_VARIANT ? `.${process.env.PROTO_VARIANT}` : ''
+  fs.writeFileSync(
+    path.join(dir, `${caseName}${variant}.txt`),
+    `${[...header, ...h.lines].join('\n')}\n`,
+  )
+  if (!process.env.PROTO_KEEP_DB) {
+    fs.rmSync(h.db, { force: true })
+    for (const suffix of ['-wal', '-shm']) fs.rmSync(h.db + suffix, { force: true })
+  }
+  console.log(
+    `${verdict} ${candidate.name} ${caseName} (${h.checks.length - failed.length}/${h.checks.length})`,
+  )
   for (const c of failed) console.log(`   FAIL ${c.name} — ${c.detail}`)
   return { candidate: candidate.name, caseName, verdict, checks: h.checks }
 }
@@ -472,7 +617,9 @@ async function runCase(candidate: Candidate, caseName: string) {
 const argv = process.argv.slice(2)
 const caseIndex = argv.indexOf('--case')
 const onlyCase = caseIndex === -1 ? undefined : argv[caseIndex + 1]
-const names = argv.filter((a, i) => !a.startsWith('--') && (caseIndex === -1 || i !== caseIndex + 1))
+const names = argv.filter(
+  (a, i) => !a.startsWith('--') && (caseIndex === -1 || i !== caseIndex + 1),
+)
 const candidates = (names.length ? names : Object.keys(CANDIDATES)).map((n) => CANDIDATES[n]!)
 
 for (const stale of findRendererProcesses()) await killAndWait(stale.pid)

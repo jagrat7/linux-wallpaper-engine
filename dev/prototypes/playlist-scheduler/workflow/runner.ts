@@ -73,7 +73,7 @@ const PlaylistStepLive = PlaylistStep.toLayer(({ screen, revision, dueAt }, exec
           yield* call(() => supervisor.show(screen, intent.wallpaperId))
           const done = yield* finishSwitch(intent)
           return isStale(done) ? null : done.dueAt
-        }),
+        }).pipe(Effect.orDie),
       })
       if (due === null) return
     }
@@ -83,7 +83,11 @@ const PlaylistStepLive = PlaylistStep.toLayer(({ screen, revision, dueAt }, exec
       success: Schema.Number,
       execute: Effect.map(Clock.currentTimeMillis, (now) => Math.max(1, until - now)),
     })
-    yield* DurableClock.sleep({ name: 'until-due', duration: Duration.millis(waitMs), inMemoryThreshold: Duration.zero })
+    yield* DurableClock.sleep({
+      name: 'until-due',
+      duration: Duration.millis(waitMs),
+      inMemoryThreshold: Duration.zero,
+    })
     emit('clock-fired', { screen, revision, late: Date.now() - until })
     // Pure SQL, so it commits in the same transaction as the engine's reply:
     // a kill can never leave the next switch saved but not journaled.
@@ -93,7 +97,7 @@ const PlaylistStepLive = PlaylistStep.toLayer(({ screen, revision, dueAt }, exec
       execute: Effect.map(
         beginSwitch(screen, { kind: 'step', by: 1, expectedRevision: revision }),
         (result) => (isStale(result) ? null : result.revision),
-      ),
+      ).pipe(Effect.orDie),
     }).annotate(ClusterSchema.WithTransaction, true)
     if (next === null) return
     yield* PlaylistStep.execute({ screen, revision: next, dueAt: null }, { discard: true })
@@ -111,7 +115,9 @@ const Engine = PlaylistStepLive.pipe(
   Layer.provideMerge(ClusterWorkflowEngine.layer),
   Layer.provideMerge(Cluster),
   Layer.provide(Digest.layerWebCrypto),
-  Layer.provide(process.env.PROTO_DEBUG ? Layer.succeed(References.MinimumLogLevel, 'Debug') : Layer.empty),
+  Layer.provide(
+    process.env.PROTO_DEBUG ? Layer.succeed(References.MinimumLogLevel, 'Debug') : Layer.empty,
+  ),
 )
 
 // Phase 1, database only: kill leftovers and put back what each screen showed.
@@ -131,9 +137,12 @@ for (const session of sessions) {
 }
 
 // Phase 2: the engine, on the same SQL client.
-const runtime = ManagedRuntime.make(Engine.pipe(Layer.provideMerge(Layer.succeedContext(await database.context()))))
-const run = <A, E>(effect: Effect.Effect<A, E, Layer.Success<typeof Engine> | Layer.Success<typeof Database>>) =>
-  runtime.runPromise(effect as Effect.Effect<A, E, never>)
+const runtime = ManagedRuntime.make(
+  Engine.pipe(Layer.provideMerge(Layer.succeedContext(await database.context()))),
+)
+const run = <A, E>(
+  effect: Effect.Effect<A, E, Layer.Success<typeof Engine> | Layer.Success<typeof Database>>,
+) => runtime.runPromise(effect as Effect.Effect<A, E, never>)
 // A ManagedRuntime builds its layer on first use; build it now so saved executions resume.
 await runtime.runPromise(Effect.void)
 
@@ -141,7 +150,12 @@ for (const session of sessions) {
   // A switch saved but never started as an execution (killed between the two) is
   // started now; the idempotency key makes this a no-op when it already exists.
   if (session.phase === 'applying')
-    await run(PlaylistStep.execute({ screen: session.screen, revision: session.revision, dueAt: null }, { discard: true }))
+    await run(
+      PlaylistStep.execute(
+        { screen: session.screen, revision: session.revision, dueAt: null },
+        { discard: true },
+      ),
+    )
 }
 emit('ready', { candidate: 'workflow', pollMs: POLL_MS })
 
@@ -149,14 +163,19 @@ emit('ready', { candidate: 'workflow', pollMs: POLL_MS })
 const cancel = (screen: string, revision: number | undefined) =>
   revision === undefined
     ? Effect.void
-    : Effect.flatMap(PlaylistStep.executionId({ screen, revision, dueAt: null }), (id) => PlaylistStep.interrupt(id))
+    : Effect.flatMap(PlaylistStep.executionId({ screen, revision, dueAt: null }), (id) =>
+        PlaylistStep.interrupt(id),
+      )
 
 const userSwitch = (screen: string, move: Move) =>
   Effect.gen(function* () {
     const before = yield* loadSession(screen)
     const intent = yield* beginSwitch(screen, move)
     if (isStale(intent)) return
-    yield* PlaylistStep.execute({ screen, revision: intent.revision, dueAt: null }, { discard: true })
+    yield* PlaylistStep.execute(
+      { screen, revision: intent.revision, dueAt: null },
+      { discard: true },
+    )
     yield* cancel(screen, before?.revision)
   })
 
@@ -187,7 +206,12 @@ while (true) {
       const resumed = await run(resumeSession(screen))
       if ('busy' in resumed) break
       await supervisor.resume(screen)
-      await run(PlaylistStep.execute({ screen, revision: resumed.revision, dueAt: resumed.dueAt }, { discard: true }))
+      await run(
+        PlaylistStep.execute(
+          { screen, revision: resumed.revision, dueAt: resumed.dueAt },
+          { discard: true },
+        ),
+      )
       break
     }
     case 'stop': {

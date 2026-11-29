@@ -11,7 +11,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const log = (line: string) => console.log(line)
 
 async function delayedTransition() {
-  const machine = createMachine({ initial: 'waiting', states: { waiting: { after: { 3000: 'switched' } }, switched: {} } })
+  const machine = createMachine({
+    initial: 'waiting',
+    states: { waiting: { after: { 3000: 'switched' } }, switched: {} },
+  })
   const t0 = Date.now()
   const first = createActor(machine).start()
   await sleep(1000)
@@ -35,7 +38,13 @@ async function delayedTransition() {
 async function invokedPromise() {
   let calls = 0
   const machine = setup({
-    actors: { apply: fromPromise(async () => { calls++; await sleep(1000); return 'done' }) },
+    actors: {
+      apply: fromPromise(async () => {
+        calls++
+        await sleep(1000)
+        return 'done'
+      }),
+    },
   }).createMachine({
     initial: 'applying',
     states: { applying: { invoke: { src: 'apply', onDone: 'waiting' } }, waiting: {} },
@@ -46,7 +55,9 @@ async function invokedPromise() {
   first.stop()
   log(`persisted mid-apply: ${persisted}`)
   const restored = createActor(machine, { snapshot: JSON.parse(persisted) })
-  const done = new Promise<string>((resolve) => restored.subscribe((s) => s.matches('waiting') && resolve('reached waiting')))
+  const done = new Promise<string>((resolve) =>
+    restored.subscribe((s) => s.matches('waiting') && resolve('reached waiting')),
+  )
   restored.start()
   const result = await Promise.race([done, sleep(3000).then(() => 'still applying after 3s')])
   log(`restored mid-apply: ${result}; apply ran ${calls} time(s) in total`)

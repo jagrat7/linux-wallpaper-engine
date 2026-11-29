@@ -37,16 +37,21 @@ const runSession = (screen: string, first: Step) =>
     while (true) {
       switch (step.kind) {
         case 'apply': {
-          yield* call(() => supervisor.show(screen, step.intent.wallpaperId))
-          const done = yield* finishSwitch(step.intent)
+          const { intent } = step
+          yield* call(() => supervisor.show(screen, intent.wallpaperId))
+          const done = yield* finishSwitch(intent)
           if (isStale(done)) return
-          step = { kind: 'wait', revision: step.intent.revision, dueAt: done.dueAt }
+          step = { kind: 'wait', revision: intent.revision, dueAt: done.dueAt }
           break
         }
         case 'wait': {
           const now = yield* Clock.currentTimeMillis
           yield* Effect.sleep(Math.max(0, step.dueAt - now))
-          const next = yield* beginSwitch(screen, { kind: 'step', by: 1, expectedRevision: step.revision })
+          const next = yield* beginSwitch(screen, {
+            kind: 'step',
+            by: 1,
+            expectedRevision: step.revision,
+          })
           if (isStale(next)) return
           step = { kind: 'apply', intent: next }
           break
@@ -64,7 +69,8 @@ const runSession = (screen: string, first: Step) =>
 
 const program = Effect.gen(function* () {
   const sessions = yield* FiberMap.make<string>()
-  const runFrom = (screen: string, step: Step) => FiberMap.run(sessions, screen, runSession(screen, step))
+  const runFrom = (screen: string, step: Step) =>
+    FiberMap.run(sessions, screen, runSession(screen, step))
 
   // Boot: kill leftovers, then pick each session up from its saved row.
   const now = yield* Clock.currentTimeMillis
@@ -78,7 +84,12 @@ const program = Effect.gen(function* () {
         yield* runFrom(session.screen, { kind: 'apply', intent })
         break
       case 'restore-and-wait':
-        yield* runFrom(session.screen, { kind: 'restore', intent, paused: false, dueAt: session.dueAt! })
+        yield* runFrom(session.screen, {
+          kind: 'restore',
+          intent,
+          paused: false,
+          dueAt: session.dueAt!,
+        })
         break
       case 'switch-now':
         yield* runFrom(session.screen, { kind: 'wait', revision: session.revision, dueAt: now })

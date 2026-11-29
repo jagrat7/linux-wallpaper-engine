@@ -182,7 +182,9 @@ const machine = setup({
           { guard: ({ event }) => 'busy' in event.output, target: 'waiting' },
           {
             target: 'paused',
-            actions: assign({ revision: ({ event }) => (event.output as { revision: number }).revision }),
+            actions: assign({
+              revision: ({ event }) => (event.output as { revision: number }).revision,
+            }),
           },
         ],
         onError: 'failed',
@@ -207,10 +209,16 @@ const machine = setup({
       },
     },
     stopping: {
-      invoke: { src: 'stop', input: ({ context }) => ({ screen: context.screen }), onDone: 'stopped' },
+      invoke: {
+        src: 'stop',
+        input: ({ context }) => ({ screen: context.screen }),
+        onDone: 'stopped',
+      },
     },
     idle: {},
-    failed: { entry: ({ event }) => emit('failed', { error: String((event as { error?: unknown }).error) }) },
+    failed: {
+      entry: ({ event }) => emit('failed', { error: String((event as { error?: unknown }).error) }),
+    },
     stopped: { type: 'final' },
   },
 })
@@ -254,8 +262,8 @@ onCommand((command: Command) => {
       })
     return
   }
-  const type = ({ next: 'NEXT', previous: 'PREVIOUS', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP' } as const)[
-    command.cmd
-  ]
+  const type = (
+    { next: 'NEXT', previous: 'PREVIOUS', pause: 'PAUSE', resume: 'RESUME', stop: 'STOP' } as const
+  )[command.cmd]
   actor?.send({ type })
 })

@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import type { Migrations } from '../../../../src/main/services/database/database'
+// oxlint-disable-next-line local/no-server-deep-imports -- the prototype extends the app's migrations
 import { MIGRATIONS } from '../../../../src/main/services/database/database.migrations'
 
 /**

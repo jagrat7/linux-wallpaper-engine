@@ -128,7 +128,12 @@ export const finishSwitch = (intent: Intent, now = Date.now()) =>
     Effect.tap((result) =>
       Effect.sync(() =>
         'stale' in result
-          ? emit('stale', { screen: intent.screen, at: 'finish', revision: intent.revision, current: result.current })
+          ? emit('stale', {
+              screen: intent.screen,
+              at: 'finish',
+              revision: intent.revision,
+              current: result.current,
+            })
           : emit('applied', { ...intent, dueAt: result.dueAt }),
       ),
     ),
@@ -152,14 +157,17 @@ const upsertScreenState = (
     `,
   )
 
-export type Toggle = { revision: number; dueAt: number; remainingMs: number } | { busy: Phase | null }
+export type Toggle =
+  | { revision: number; dueAt: number; remainingMs: number }
+  | { busy: Phase | null }
 
 /** Pause a waiting session, keeping the time it had left. Refused while applying. */
 export const pauseSession = (screen: string, now = Date.now()) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const current = yield* loadSession(screen)
-    if (!current || current.phase !== 'waiting') return { busy: current?.phase ?? null } satisfies Toggle
+    if (!current || current.phase !== 'waiting')
+      return { busy: current?.phase ?? null } satisfies Toggle
     const remainingMs = Math.max(0, (current.dueAt ?? now) - now)
     const revision = current.revision + 1
     yield* sql`
@@ -179,7 +187,8 @@ export const resumeSession = (screen: string, now = Date.now()) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const current = yield* loadSession(screen)
-    if (!current || current.phase !== 'paused') return { busy: current?.phase ?? null } satisfies Toggle
+    if (!current || current.phase !== 'paused')
+      return { busy: current?.phase ?? null } satisfies Toggle
     const remainingMs = current.remainingMs ?? 0
     const dueAt = now + remainingMs
     const revision = current.revision + 1
