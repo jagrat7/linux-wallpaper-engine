@@ -274,7 +274,8 @@ describe('wallpaper handlers', () => {
 
       const result = await call('wallpaper.scanAll')
 
-      expect(mockWallpaperService.catalog).toHaveBeenCalled()
+      // Probes only what is on disk now, not a library saved before files went
+      expect(mockWallpaperService.catalog).toHaveBeenCalledWith({ settled: true })
       expect(mockCompatibilityInstance.scanAll).toHaveBeenCalledWith(
         wallpapers,
         expect.any(Function),

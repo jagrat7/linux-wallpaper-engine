@@ -7,7 +7,7 @@ import {
   WALLPAPER_TYPE_OPTIONS,
   type Wallpaper,
 } from '../../../shared/contracts/wallpaper'
-import { wallpaperKey } from '../../../shared/utils/wallpaper-key'
+import { steamWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
 
 // ── The wallpaper service's tables ─────────────────────────────────────────
 // The library lives in `wallpapers` (docs/adr/0005-sqlite-through-effect-sql.md).
@@ -19,6 +19,7 @@ const BATCH = 500
 // The columns a scan writes. The rest belong to the app: on_disk, last_seen_at, last_applied_at
 const SCANNED_COLUMNS = [
   'kind',
+  'workshop_id',
   'type',
   'title',
   'author',
@@ -45,6 +46,7 @@ const WallpaperRow = Schema.Struct({
   provider: Schema.Literals(PROVIDER_IDS),
   provider_item_id: Schema.String,
   kind: Schema.Literals(WALLPAPER_KINDS),
+  workshop_id: Schema.NullOr(Schema.String),
   type: Schema.Literals(WALLPAPER_TYPE_OPTIONS.map((option) => option.value)),
   title: Schema.String,
   author: Schema.String,
@@ -75,6 +77,7 @@ function toRow(wallpaper: Wallpaper): ScannedRow {
     provider: wallpaper.provider,
     provider_item_id: wallpaper.id,
     kind: wallpaper.kind,
+    workshop_id: wallpaper.workshopId ?? null,
     type: wallpaper.type,
     title: asText(wallpaper.title),
     author: asText(wallpaper.author),
@@ -107,8 +110,7 @@ const toWallpapers = (rows: ReadonlyArray<unknown>) =>
         id: row.provider_item_id,
         provider: row.provider,
         kind: row.kind,
-        // For Steam the provider's id is the Workshop id (ADR 0001)
-        ...(row.provider === 'steam' && { workshopId: row.provider_item_id }),
+        ...(row.workshop_id !== null && { workshopId: row.workshop_id }),
         title: row.title,
         author: row.author,
         ...(row.age_rating !== null && { ageRating: row.age_rating }),
@@ -207,11 +209,29 @@ export const saveScans = (
     return yield* sql.withTransaction(save)
   })
 
-/** Records that the wallpaper at `wallpaperPath` was applied `at`. Resolves to false when no row has that path. */
+/**
+ * Records that the wallpaper at `wallpaperPath` was applied `at`. A Steam folder
+ * no scan has saved yet, such as one applied from Workshop right after it
+ * downloaded, gets a row with only its id, kind and time, which the next scan
+ * fills in. Resolves to false when the path names no wallpaper the app can key.
+ */
 export const stampApplied = (wallpaperPath: string, at: number) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const stamped =
       yield* sql`UPDATE wallpapers SET last_applied_at = ${at} WHERE path = ${wallpaperPath} RETURNING id`
-    return stamped.length > 0
+    if (stamped.length > 0) return true
+
+    const key = steamWallpaperKey(wallpaperPath)
+    if (key === null) return false
+    const row = {
+      id: key,
+      provider: 'steam',
+      provider_item_id: key.slice('steam:'.length),
+      kind: 'wallpaper-engine',
+      last_applied_at: at,
+    }
+    yield* sql`INSERT INTO wallpapers ${sql.insert(row)}
+      ON CONFLICT (id) DO UPDATE SET last_applied_at = excluded.last_applied_at`
+    return true
   })

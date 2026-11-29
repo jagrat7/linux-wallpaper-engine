@@ -152,7 +152,7 @@ describe('wallpaperService catalog', () => {
     const { wallpapers } = await wallpaperService.catalog()
 
     expect(titles(wallpapers)).toEqual(['Lake', 'Meadow', 'river'])
-    expect(wallpapers[0]).toEqual({ ...libraryItem('1', 'Lake'), workshopId: '1' })
+    expect(wallpapers[0]).toEqual(libraryItem('1', 'Lake'))
     expect(await libraryRows()).toEqual([
       { id: 'local:3', on_disk: 1, title: 'Meadow', last_applied_at: null },
       { id: 'steam:1', on_disk: 1, title: 'Lake', last_applied_at: null },
@@ -290,6 +290,85 @@ describe('wallpaperService catalog', () => {
     mockProviders[1].query.mockRejectedValue(new Error('disk gone'))
 
     await expect(wallpaperService.diagnose({ kind: 'invalidateCache' })).resolves.toBeUndefined()
+  })
+})
+
+describe('wallpaperService fixes from review', () => {
+  it('keeps a Workshop id only for wallpapers the provider gave one, not presets', async () => {
+    mockProviders[0].query.mockResolvedValue([
+      { ...libraryItem('1', 'Lake'), workshopId: '1' },
+      libraryItem('octagonal', 'Octagonal'),
+    ])
+
+    const { wallpapers } = await wallpaperService.catalog()
+
+    expect(wallpapers.find((w) => w.id === '1')?.workshopId).toBe('1')
+    expect(wallpapers.find((w) => w.id === 'octagonal')).not.toHaveProperty('workshopId')
+  })
+
+  it('records an apply from Workshop before any scan saved it, and keeps it once one does', async () => {
+    const workshopPath = '/steam/steamapps/workshop/content/431960/777'
+
+    await wallpaperService.apply({ kind: 'wallpaper', options: { backgroundId: workshopPath } })
+    mockProviders[0].query.mockResolvedValue([
+      { ...libraryItem('777', 'Night Sky'), path: workshopPath },
+    ])
+
+    const { wallpapers } = await wallpaperService.catalog()
+    expect(wallpapers.find((w) => w.id === '777')?.lastAppliedAt).toBeGreaterThan(0)
+  })
+
+  it('picks a random wallpaper from what is on disk now, not from what was saved before', async () => {
+    await wallpaperService.catalog()
+    // The next launch: Lake and river were uninstalled while the app was closed
+    mockProviders[0].query.mockResolvedValue([])
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+
+    const result = await wallpaperService.apply({ kind: 'random' })
+
+    expect(result.wallpaperTitle).toBe('Meadow')
+  })
+
+  it('answers a settled catalog read with what is on disk now', async () => {
+    await wallpaperService.catalog()
+    mockProviders[0].query.mockResolvedValue([])
+
+    const { wallpapers } = await wallpaperService.catalog({ settled: true })
+
+    expect(titles(wallpapers)).toEqual(['Meadow'])
+  })
+
+  it('refreshes from the scans when the database cannot be opened', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await databaseService.close()
+    await databaseService
+      .open({ filename: ':memory:', migrations: { '0001_broken': Effect.fail('broken') } })
+      .catch(() => {})
+    mockProviders[1].query.mockResolvedValue([libraryItem('4', 'Pond', 'local')])
+
+    await expect(wallpaperService.diagnose({ kind: 'invalidateCache' })).resolves.toBeUndefined()
+
+    expect(titles((await wallpaperService.catalog()).wallpapers)).toEqual(['Lake', 'Pond', 'river'])
+  })
+
+  it('scans again when a read arrives while a scan the provider has since dropped is running', async () => {
+    await wallpaperService.catalog()
+    const stale = Promise.withResolvers<Wallpaper[]>()
+    mockProviders[0].query.mockReturnValueOnce(stale.promise)
+    await wallpaperService.catalog()
+
+    // The provider's watcher drops that scan and announces; the read it causes arrives mid-scan
+    mockProviders[0].query.mockResolvedValue([
+      libraryItem('2', 'river'),
+      libraryItem('1', 'Lake'),
+      libraryItem('5', 'Pond'),
+    ])
+    await wallpaperService.catalog()
+    stale.resolve([libraryItem('2', 'river'), libraryItem('1', 'Lake')])
+
+    await vi.waitFor(async () =>
+      expect((await libraryRows()).map((row) => row.id)).toContain('steam:5'),
+    )
   })
 })
 

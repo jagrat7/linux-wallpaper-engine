@@ -2,9 +2,8 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Array as Arr, Effect, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { wallpaperKey } from '../../../shared/utils/wallpaper-key'
+import { steamWallpaperKey } from '../../../shared/utils/wallpaper-key'
 import type { Migrations } from './database'
-import { steamWallpaperId } from './database.utils'
 
 // Rows per INSERT, well under SQLite's limit on bound values in one statement
 const INSERT_BATCH = 500
@@ -26,6 +25,11 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
   '0002_import_applied_history': importAppliedHistory(
     path.join(oldFilesFolder, 'active-wallpapers.json'),
   ),
+  // A Steam Workshop download's id there; presets and other providers have none
+  '0003_wallpaper_workshop_id': Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`ALTER TABLE wallpapers ADD COLUMN workshop_id TEXT`
+  }),
 })
 
 const initialSchema = Effect.gen(function* () {
@@ -125,15 +129,14 @@ const importAppliedHistory = (file: string) =>
     let skipped = 0
 
     for (const [savedPath, appliedAt] of Object.entries(saved?.appliedHistory ?? {})) {
-      const id = steamWallpaperId(savedPath)
-      if (id === null || !Predicate.isNumber(appliedAt) || !Number.isFinite(appliedAt)) {
+      const key = steamWallpaperKey(savedPath)
+      if (key === null || !Predicate.isNumber(appliedAt) || !Number.isFinite(appliedAt)) {
         yield* Effect.logWarning(
           `Not importing applied history for ${savedPath}: not a Steam wallpaper folder with a time`,
         )
         skipped++
         continue
       }
-      const key = wallpaperKey('steam', id)
       latest.set(key, Math.max(latest.get(key) ?? 0, appliedAt))
     }
 

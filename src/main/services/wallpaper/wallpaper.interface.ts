@@ -16,8 +16,10 @@ export interface IWallpaperService {
    * The library from the database, by title, each with when it was last applied.
    * Answers at once when the database lists wallpapers; the scan reconciles in
    * the background and announces `wallpaper.getWallpapers` when it changes them.
+   * `settled` waits for that scan first, for callers that act on the wallpapers,
+   * such as probes, so none whose files went since the last launch slips in.
    */
-  catalog(): Promise<{ wallpapers: Wallpaper[] }>
+  catalog(options?: { settled?: boolean }): Promise<{ wallpapers: Wallpaper[] }>
 
   /**
    * What each screen shows: wallpaper, title, thumbnail, playlist and paused

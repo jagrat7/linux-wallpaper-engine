@@ -55,6 +55,8 @@ class WallpaperService implements IWallpaperService {
 
   // The reconcile in progress, shared by every read until it settles
   private reconciling: Promise<void> | null = null
+  // The reconcile that runs once the current one settles, shared by every request meanwhile
+  private followUp: Promise<void> | null = null
   // The fresh reconcile Refresh started, which the next library read waits for
   private refreshing: Promise<void> | null = null
   // The scan each provider last answered with, once saved. A provider answers with the
@@ -77,8 +79,8 @@ class WallpaperService implements IWallpaperService {
 
   // ── Reads ──────────────────────────────────────────────────────────────
 
-  async catalog(): Promise<{ wallpapers: Wallpaper[] }> {
-    return { wallpapers: await this.library() }
+  async catalog(options: { settled?: boolean } = {}): Promise<{ wallpapers: Wallpaper[] }> {
+    return { wallpapers: await this.library(options) }
   }
 
   async getActive(): Promise<ActiveWallpaperEntry[]> {
@@ -184,7 +186,8 @@ class WallpaperService implements IWallpaperService {
 
   /** Apply an installed wallpaper, preferring one that is not already showing. */
   private async applyRandom(screen?: string): Promise<ApplyResult> {
-    const wallpapers = await this.library()
+    // Only what is on disk now: a wallpaper saved before its files went cannot play
+    const wallpapers = await this.library({ settled: true })
     if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
     const activeIds = new Set(
@@ -335,7 +338,7 @@ class WallpaperService implements IWallpaperService {
       if (await databaseService.run(stampApplied(backgroundId, Date.now()))) {
         invalidationService.emit('wallpaper.getWallpapers')
       } else {
-        console.warn(`Not recording the apply of ${backgroundId}: it is not in the library`)
+        console.warn(`Not recording the apply of ${backgroundId}: no provider names it`)
       }
     } catch (error) {
       console.error('Recording when a wallpaper was applied failed:', error)
@@ -357,6 +360,9 @@ class WallpaperService implements IWallpaperService {
         // Not awaited: the next catalog read waits for this refresh, so the UI shows
         // it is fetching while the scans run, and a failed one is logged there
         this.refreshing = this.reconcile({ fresh: true })
+        this.refreshing.catch((error: unknown) =>
+          console.error('Refreshing the library failed:', error),
+        )
         return
     }
   }
@@ -366,17 +372,19 @@ class WallpaperService implements IWallpaperService {
   /**
    * The library by title, from the database. Every read starts a reconcile in the
    * background. A read waits for it when the database lists nothing on disk, as
-   * on the first launch, and for a refresh in progress. When the database cannot
-   * be read, or that first save fails, the scans answer, as before the database.
+   * on the first launch, and for a refresh in progress. A `settled` read always
+   * waits, so it holds only what is on disk now. When the database cannot be read,
+   * or the save it waits for fails, the scans answer, as before the database.
    */
-  private async library(): Promise<Wallpaper[]> {
+  private async library(options: { settled?: boolean } = {}): Promise<Wallpaper[]> {
     const refreshing = this.refreshing
     this.refreshing = null
-    // A provider whose fresh scan failed keeps its saved rows; the error is logged below
+    // A provider whose fresh scan failed keeps its saved rows; diagnose logged the error
     if (refreshing) await refreshing.catch(() => {})
     const reconcile = this.reconcile()
     reconcile.catch((error: unknown) => console.error('Saving the library scan failed:', error))
     try {
+      if (options.settled) await reconcile
       const saved = await databaseService.run(libraryOnDisk)
       if (saved.length > 0) return sortByTitle(saved)
       await reconcile
@@ -387,10 +395,23 @@ class WallpaperService implements IWallpaperService {
     }
   }
 
-  // Saves what every provider's scan found and announces `wallpaper.getWallpapers`
-  // when that changed the library. A provider whose scan fails keeps its saved rows
+  /**
+   * Saves what every provider's scan found and announces `wallpaper.getWallpapers`
+   * when that changed the library. A provider whose scan fails keeps its saved rows.
+   * A request while one runs gets one more after it: the read behind it may follow
+   * a change on disk that the running scan started too early to see.
+   */
   private reconcile(options: { fresh?: boolean } = {}): Promise<void> {
-    if (this.reconciling && !options.fresh) return this.reconciling
+    const running = this.reconciling
+    if (running && !options.fresh) {
+      this.followUp ??= running
+        .catch(() => {})
+        .then(() => {
+          this.followUp = null
+          return this.reconcile()
+        })
+      return this.followUp
+    }
     const run = (async () => {
       const scans = await this.scan(options)
       const unsaved = scans.filter((scan) => this.savedScans.get(scan.provider) !== scan.wallpapers)
