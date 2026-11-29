@@ -590,6 +590,34 @@ describe('reapply', () => {
     ))
 })
 
+describe('window mode', () => {
+  it('ends the rotation in the window when window mode is turned off, so the window clears', () =>
+    run(
+      Effect.gen(function* () {
+        settings.windowMode = true
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['default'], playlistId: 'mix' })
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'pair' })
+        settings.windowMode = false
+
+        // The reapply after the setting, placing no window out of window mode
+        yield* app.dispatch({
+          kind: 'restore',
+          others: async (current) =>
+            [...current]
+              .filter(([screen]) => screen !== 'default')
+              .map(([screen, { item }]): Placement => ({ screens: [screen], item })),
+        })
+
+        expect([...app.rotation.rotations().keys()]).toEqual(['DP-1'])
+        expect(yield* rowOf(app, 'default')).toBeUndefined()
+        expect(liveBackends('default')).toHaveLength(0)
+        expect(showing(app, 'DP-1')).toBe('steam:d')
+      }),
+    ))
+})
+
 describe('stop', () => {
   it('ends rotation and leaves the current wallpaper showing', () =>
     run(

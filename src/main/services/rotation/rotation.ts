@@ -5,6 +5,7 @@ import type { Playlist, PlaylistRef, Rotation } from '../../../shared/contracts/
 import type { ScreenItem } from '../../../shared/contracts/wallpaper'
 import { databaseService, type Database } from '../database/database'
 import { invalidationService } from '../invalidation'
+import { WINDOW_SCREEN } from '../renderers/renderer'
 import { playlistService } from '../playlists/playlist'
 import { settingsService } from '../settings'
 import {
@@ -791,6 +792,9 @@ export const makeRotationService = (
             Effect.gen(function* () {
               if (first) yield* recover(current)
               else yield* refresh
+              // Out of window mode the window is not placed again, so its rotation ends
+              const { windowMode } = yield* call(() => deps.settings())
+              if (!windowMode && running.has(WINDOW_SCREEN)) yield* end(WINDOW_SCREEN)
               placed = []
               retrying = []
               const now = yield* Clock.currentTimeMillis

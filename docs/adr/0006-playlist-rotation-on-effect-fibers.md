@@ -203,7 +203,7 @@ The ADR left these open. Each follows its leaning unless noted.
 ## Still open
 
 - **What a switch looks like on a real screen.** Every item restarts the backend; see "What we gave up".
-- **Window mode turned on while a playlist rotates on a real screen.** The rotation keeps drawing on that screen, unwindowed, while the other screens move into the window.
+- **Window mode turned on while a playlist rotates on a real screen.** The rotation keeps drawing on that screen, unwindowed, while the other screens move into the window. Turned off, the rotation in the window ends at the reapply and the window clears, as a wallpaper in it does.
 - **Filter-based playlists** wait for the shared filter model (JAG-196). **Items from other providers** need those providers (JAG-73); the model takes any wallpaper id and the renderer is picked by the item's kind.
 - **Revisit the workflow engine** if rotation ever moves out of the tray app (JAG-74 keeps it in), or once `effect/workflow` is stable and has retention for workflow entities.
 
