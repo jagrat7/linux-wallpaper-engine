@@ -1,0 +1,295 @@
+candidate: workflow
+case: soak
+run: workflow-soak-1795930416684
+date: 2026-11-29T05:33:36.684Z
+node: v26.13.0
+env: PROTO_POLL_MS=(default) PROTO_RUNNER_STORAGE=(default)
+verdict: FAIL (2/3 checks)
+
+FAIL stored rows do not grow with the number of switches — 151 rows after 10 switches, 471 after 30: 16.0 rows per switch
+PASS never more than one renderer process per screen (sampled every 20ms) — max 1
+PASS every renderer start matched the saved row (intended switch persisted before apply) — 30 switches saved as applying first, 0 restores of the saved current item
+
+--- raw output ---
++     4ms [harness] seeded /tmp/lwe-playlist-proto/workflow-soak-1795930416684.db; delay 3000ms, apply 600ms, screen PROTO-1
++     7ms [harness] runner #1 started (pid 637545)
++   432ms [runner#1] {"t":1795930417116,"ev":"ready","candidate":"workflow","pollMs":500}
++   434ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-soak"}
++   447ms [runner#1] {"t":1795930417131,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":1,"wallpaperId":"test:w1","move":"start"}
++   466ms [runner#1] {"t":1795930417150,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++   473ms [runner#1] {"t":1795930417157,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":637573}
++   475ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
++  1073ms [runner#1] {"t":1795930417757,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":637573,"paused":false}
++  1074ms [runner#1] {"t":1795930417758,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":1,"wallpaperId":"test:w1","dueAt":1795930418057}
++  1447ms [runner#1] {"t":1795930418131,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++  1450ms [runner#1] {"t":1795930418134,"ev":"clock-fired","screen":"PROTO-1","revision":1,"late":77}
++  1454ms [runner#1] {"t":1795930418138,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":2,"wallpaperId":"test:w2","move":"step1"}
++  1469ms [runner#1] {"t":1795930418153,"ev":"workflow-run","screen":"PROTO-1","revision":2,"executionId":"d28e3a9b2c442a2fdf84fdade45d66a9"}
++  1480ms [runner#1] {"t":1795930418164,"ev":"renderer-stopped","screen":"PROTO-1","pid":637573}
++  1482ms [runner#1] {"t":1795930418166,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":637612}
++  1486ms [db at spawn] phase=applying revision=2 position=1 item=test:w2 matches=true
++  2084ms [runner#1] {"t":1795930418768,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":637612,"paused":false}
++  2084ms [runner#1] {"t":1795930418768,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":2,"wallpaperId":"test:w2","dueAt":1795930419068}
++  2468ms [runner#1] {"t":1795930419152,"ev":"workflow-run","screen":"PROTO-1","revision":2,"executionId":"d28e3a9b2c442a2fdf84fdade45d66a9"}
++  2470ms [runner#1] {"t":1795930419154,"ev":"clock-fired","screen":"PROTO-1","revision":2,"late":86}
++  2472ms [runner#1] {"t":1795930419156,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":3,"wallpaperId":"test:w3","move":"step1"}
++  2479ms [runner#1] {"t":1795930419163,"ev":"workflow-run","screen":"PROTO-1","revision":3,"executionId":"8b3e311fd918680501548f491265e7d0"}
++  2493ms [runner#1] {"t":1795930419177,"ev":"renderer-stopped","screen":"PROTO-1","pid":637612}
++  2495ms [runner#1] {"t":1795930419179,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":637673}
++  2499ms [db at spawn] phase=applying revision=3 position=2 item=test:w3 matches=true
++  3095ms [runner#1] {"t":1795930419779,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":637673,"paused":false}
++  3096ms [runner#1] {"t":1795930419780,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":3,"wallpaperId":"test:w3","dueAt":1795930420079}
++  3480ms [runner#1] {"t":1795930420164,"ev":"workflow-run","screen":"PROTO-1","revision":3,"executionId":"8b3e311fd918680501548f491265e7d0"}
++  3482ms [runner#1] {"t":1795930420166,"ev":"clock-fired","screen":"PROTO-1","revision":3,"late":87}
++  3484ms [runner#1] {"t":1795930420168,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":4,"wallpaperId":"test:w4","move":"step1"}
++  3490ms [runner#1] {"t":1795930420174,"ev":"workflow-run","screen":"PROTO-1","revision":4,"executionId":"a03040ad4416d0fea16c78842ae154e2"}
++  3503ms [runner#1] {"t":1795930420187,"ev":"renderer-stopped","screen":"PROTO-1","pid":637673}
++  3505ms [runner#1] {"t":1795930420189,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w4","pid":637691}
++  3508ms [db at spawn] phase=applying revision=4 position=3 item=test:w4 matches=true
++  4105ms [runner#1] {"t":1795930420789,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w4","pid":637691,"paused":false}
++  4106ms [runner#1] {"t":1795930420790,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":4,"wallpaperId":"test:w4","dueAt":1795930421089}
++  4492ms [runner#1] {"t":1795930421176,"ev":"workflow-run","screen":"PROTO-1","revision":4,"executionId":"a03040ad4416d0fea16c78842ae154e2"}
++  4494ms [runner#1] {"t":1795930421178,"ev":"clock-fired","screen":"PROTO-1","revision":4,"late":89}
++  4496ms [runner#1] {"t":1795930421180,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":5,"wallpaperId":"test:w1","move":"step1"}
++  4505ms [runner#1] {"t":1795930421189,"ev":"workflow-run","screen":"PROTO-1","revision":5,"executionId":"5117f14da5fd69552fce653c2854c76d"}
++  4518ms [runner#1] {"t":1795930421202,"ev":"renderer-stopped","screen":"PROTO-1","pid":637691}
++  4520ms [runner#1] {"t":1795930421204,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":637714}
++  4520ms [db at spawn] phase=applying revision=5 position=0 item=test:w1 matches=true
++  5119ms [runner#1] {"t":1795930421803,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":637714,"paused":false}
++  5120ms [runner#1] {"t":1795930421804,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":5,"wallpaperId":"test:w1","dueAt":1795930422104}
++  5504ms [runner#1] {"t":1795930422188,"ev":"workflow-run","screen":"PROTO-1","revision":5,"executionId":"5117f14da5fd69552fce653c2854c76d"}
++  5506ms [runner#1] {"t":1795930422190,"ev":"clock-fired","screen":"PROTO-1","revision":5,"late":86}
++  5508ms [runner#1] {"t":1795930422192,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":6,"wallpaperId":"test:w2","move":"step1"}
++  5513ms [runner#1] {"t":1795930422197,"ev":"workflow-run","screen":"PROTO-1","revision":6,"executionId":"9123b88ea1a4b2bf1a66cec293264df7"}
++  5526ms [runner#1] {"t":1795930422210,"ev":"renderer-stopped","screen":"PROTO-1","pid":637714}
++  5528ms [runner#1] {"t":1795930422212,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":637745}
++  5528ms [db at spawn] phase=applying revision=6 position=1 item=test:w2 matches=true
++  6128ms [runner#1] {"t":1795930422812,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":637745,"paused":false}
++  6128ms [runner#1] {"t":1795930422812,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":6,"wallpaperId":"test:w2","dueAt":1795930423112}
++  6514ms [runner#1] {"t":1795930423198,"ev":"workflow-run","screen":"PROTO-1","revision":6,"executionId":"9123b88ea1a4b2bf1a66cec293264df7"}
++  6516ms [runner#1] {"t":1795930423200,"ev":"clock-fired","screen":"PROTO-1","revision":6,"late":88}
++  6518ms [runner#1] {"t":1795930423202,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":7,"wallpaperId":"test:w3","move":"step1"}
++  6522ms [runner#1] {"t":1795930423206,"ev":"workflow-run","screen":"PROTO-1","revision":7,"executionId":"a9c21309557c16020659afb48fa2e0b0"}
++  6533ms [runner#1] {"t":1795930423217,"ev":"renderer-stopped","screen":"PROTO-1","pid":637745}
++  6535ms [runner#1] {"t":1795930423219,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":637783}
++  6535ms [db at spawn] phase=applying revision=7 position=2 item=test:w3 matches=true
++  7135ms [runner#1] {"t":1795930423819,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":637783,"paused":false}
++  7136ms [runner#1] {"t":1795930423820,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":7,"wallpaperId":"test:w3","dueAt":1795930424119}
++  7524ms [runner#1] {"t":1795930424208,"ev":"workflow-run","screen":"PROTO-1","revision":7,"executionId":"a9c21309557c16020659afb48fa2e0b0"}
++  7526ms [runner#1] {"t":1795930424210,"ev":"clock-fired","screen":"PROTO-1","revision":7,"late":91}
++  7528ms [runner#1] {"t":1795930424212,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":8,"wallpaperId":"test:w4","move":"step1"}
++  7531ms [runner#1] {"t":1795930424215,"ev":"workflow-run","screen":"PROTO-1","revision":8,"executionId":"3e780ff6599938d062e39ecdcc98e7c5"}
++  7544ms [runner#1] {"t":1795930424228,"ev":"renderer-stopped","screen":"PROTO-1","pid":637783}
++  7546ms [runner#1] {"t":1795930424230,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w4","pid":637831}
++  7551ms [db at spawn] phase=applying revision=8 position=3 item=test:w4 matches=true
++  8146ms [runner#1] {"t":1795930424830,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w4","pid":637831,"paused":false}
++  8147ms [runner#1] {"t":1795930424831,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":8,"wallpaperId":"test:w4","dueAt":1795930425130}
++  8534ms [runner#1] {"t":1795930425218,"ev":"workflow-run","screen":"PROTO-1","revision":8,"executionId":"3e780ff6599938d062e39ecdcc98e7c5"}
++  8535ms [runner#1] {"t":1795930425219,"ev":"clock-fired","screen":"PROTO-1","revision":8,"late":89}
++  8537ms [runner#1] {"t":1795930425221,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":9,"wallpaperId":"test:w1","move":"step1"}
++  8542ms [runner#1] {"t":1795930425226,"ev":"workflow-run","screen":"PROTO-1","revision":9,"executionId":"b49768b2d0d5f855c8308a1f771dfb31"}
++  8555ms [runner#1] {"t":1795930425239,"ev":"renderer-stopped","screen":"PROTO-1","pid":637831}
++  8557ms [runner#1] {"t":1795930425241,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":637936}
++  8559ms [db at spawn] phase=applying revision=9 position=0 item=test:w1 matches=true
++  9157ms [runner#1] {"t":1795930425841,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":637936,"paused":false}
++  9158ms [runner#1] {"t":1795930425842,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":9,"wallpaperId":"test:w1","dueAt":1795930426141}
++  9542ms [runner#1] {"t":1795930426226,"ev":"workflow-run","screen":"PROTO-1","revision":9,"executionId":"b49768b2d0d5f855c8308a1f771dfb31"}
++  9544ms [runner#1] {"t":1795930426228,"ev":"clock-fired","screen":"PROTO-1","revision":9,"late":87}
++  9545ms [runner#1] {"t":1795930426229,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":10,"wallpaperId":"test:w2","move":"step1"}
++  9549ms [runner#1] {"t":1795930426233,"ev":"workflow-run","screen":"PROTO-1","revision":10,"executionId":"b7cd766ae190a4c7abe03e120e7de527"}
++  9561ms [runner#1] {"t":1795930426245,"ev":"renderer-stopped","screen":"PROTO-1","pid":637936}
++  9563ms [runner#1] {"t":1795930426247,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":637938}
++  9565ms [db at spawn] phase=applying revision=10 position=1 item=test:w2 matches=true
++ 10164ms [runner#1] {"t":1795930426848,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":637938,"paused":false}
++ 10165ms [runner#1] {"t":1795930426849,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":10,"wallpaperId":"test:w2","dueAt":1795930427148}
++ 10271ms [harness] after 10 switches: {"cluster_messages":75,"cluster_replies":74,"compatibility":0,"playlist_sessions":1,"screen_state":1,"wallpaper_overrides":0}
++ 10552ms [runner#1] {"t":1795930427236,"ev":"workflow-run","screen":"PROTO-1","revision":10,"executionId":"b7cd766ae190a4c7abe03e120e7de527"}
++ 10554ms [runner#1] {"t":1795930427238,"ev":"clock-fired","screen":"PROTO-1","revision":10,"late":90}
++ 10555ms [runner#1] {"t":1795930427239,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":11,"wallpaperId":"test:w3","move":"step1"}
++ 10559ms [runner#1] {"t":1795930427243,"ev":"workflow-run","screen":"PROTO-1","revision":11,"executionId":"c777ea989327966c26570ed21d82d047"}
++ 10570ms [runner#1] {"t":1795930427254,"ev":"renderer-stopped","screen":"PROTO-1","pid":637938}
++ 10572ms [runner#1] {"t":1795930427256,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":637939}
++ 10576ms [db at spawn] phase=applying revision=11 position=2 item=test:w3 matches=true
++ 11173ms [runner#1] {"t":1795930427857,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":637939,"paused":false}
++ 11174ms [runner#1] {"t":1795930427858,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":11,"wallpaperId":"test:w3","dueAt":1795930428157}
++ 11562ms [runner#1] {"t":1795930428246,"ev":"workflow-run","screen":"PROTO-1","revision":11,"executionId":"c777ea989327966c26570ed21d82d047"}
++ 11563ms [runner#1] {"t":1795930428247,"ev":"clock-fired","screen":"PROTO-1","revision":11,"late":90}
++ 11564ms [runner#1] {"t":1795930428248,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":12,"wallpaperId":"test:w4","move":"step1"}
++ 11568ms [runner#1] {"t":1795930428252,"ev":"workflow-run","screen":"PROTO-1","revision":12,"executionId":"6b2938aa00ceb15b245debd240c3b324"}
++ 11581ms [runner#1] {"t":1795930428265,"ev":"renderer-stopped","screen":"PROTO-1","pid":637939}
++ 11582ms [runner#1] {"t":1795930428266,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w4","pid":637940}
++ 11584ms [db at spawn] phase=applying revision=12 position=3 item=test:w4 matches=true
++ 12183ms [runner#1] {"t":1795930428867,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w4","pid":637940,"paused":false}
++ 12184ms [runner#1] {"t":1795930428868,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":12,"wallpaperId":"test:w4","dueAt":1795930429167}
++ 12571ms [runner#1] {"t":1795930429255,"ev":"workflow-run","screen":"PROTO-1","revision":12,"executionId":"6b2938aa00ceb15b245debd240c3b324"}
++ 12573ms [runner#1] {"t":1795930429257,"ev":"clock-fired","screen":"PROTO-1","revision":12,"late":90}
++ 12575ms [runner#1] {"t":1795930429259,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":13,"wallpaperId":"test:w1","move":"step1"}
++ 12579ms [runner#1] {"t":1795930429263,"ev":"workflow-run","screen":"PROTO-1","revision":13,"executionId":"4d919a9a5f1dfb6ed771a69267ffb349"}
++ 12593ms [runner#1] {"t":1795930429277,"ev":"renderer-stopped","screen":"PROTO-1","pid":637940}
++ 12595ms [runner#1] {"t":1795930429279,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":638031}
++ 12595ms [db at spawn] phase=applying revision=13 position=0 item=test:w1 matches=true
++ 13195ms [runner#1] {"t":1795930429879,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":638031,"paused":false}
++ 13196ms [runner#1] {"t":1795930429880,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":13,"wallpaperId":"test:w1","dueAt":1795930430179}
++ 13582ms [runner#1] {"t":1795930430266,"ev":"workflow-run","screen":"PROTO-1","revision":13,"executionId":"4d919a9a5f1dfb6ed771a69267ffb349"}
++ 13583ms [runner#1] {"t":1795930430267,"ev":"clock-fired","screen":"PROTO-1","revision":13,"late":88}
++ 13585ms [runner#1] {"t":1795930430269,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":14,"wallpaperId":"test:w2","move":"step1"}
++ 13589ms [runner#1] {"t":1795930430273,"ev":"workflow-run","screen":"PROTO-1","revision":14,"executionId":"45ab7b8536f812f348d284591dc63cb0"}
++ 13602ms [runner#1] {"t":1795930430286,"ev":"renderer-stopped","screen":"PROTO-1","pid":638031}
++ 13604ms [runner#1] {"t":1795930430288,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":638127}
++ 13604ms [db at spawn] phase=applying revision=14 position=1 item=test:w2 matches=true
++ 14204ms [runner#1] {"t":1795930430888,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":638127,"paused":false}
++ 14205ms [runner#1] {"t":1795930430889,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":14,"wallpaperId":"test:w2","dueAt":1795930431188}
++ 14591ms [runner#1] {"t":1795930431275,"ev":"workflow-run","screen":"PROTO-1","revision":14,"executionId":"45ab7b8536f812f348d284591dc63cb0"}
++ 14594ms [runner#1] {"t":1795930431278,"ev":"clock-fired","screen":"PROTO-1","revision":14,"late":90}
++ 14596ms [runner#1] {"t":1795930431280,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":15,"wallpaperId":"test:w3","move":"step1"}
++ 14601ms [runner#1] {"t":1795930431285,"ev":"workflow-run","screen":"PROTO-1","revision":15,"executionId":"69dbe9ff6a307e3ef40427388dfb8445"}
++ 14614ms [runner#1] {"t":1795930431298,"ev":"renderer-stopped","screen":"PROTO-1","pid":638127}
++ 14616ms [runner#1] {"t":1795930431300,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":638192}
++ 14616ms [db at spawn] phase=applying revision=15 position=2 item=test:w3 matches=true
++ 15216ms [runner#1] {"t":1795930431900,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":638192,"paused":false}
++ 15216ms [runner#1] {"t":1795930431900,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":15,"wallpaperId":"test:w3","dueAt":1795930432200}
++ 15603ms [runner#1] {"t":1795930432287,"ev":"workflow-run","screen":"PROTO-1","revision":15,"executionId":"69dbe9ff6a307e3ef40427388dfb8445"}
++ 15604ms [runner#1] {"t":1795930432288,"ev":"clock-fired","screen":"PROTO-1","revision":15,"late":88}
++ 15606ms [runner#1] {"t":1795930432290,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":16,"wallpaperId":"test:w4","move":"step1"}
++ 15610ms [runner#1] {"t":1795930432294,"ev":"workflow-run","screen":"PROTO-1","revision":16,"executionId":"dc0b7fc463b403beb5b136ef0a36137f"}
++ 15622ms [runner#1] {"t":1795930432306,"ev":"renderer-stopped","screen":"PROTO-1","pid":638192}
++ 15624ms [runner#1] {"t":1795930432308,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w4","pid":638225}
++ 15629ms [db at spawn] phase=applying revision=16 position=3 item=test:w4 matches=true
++ 16223ms [runner#1] {"t":1795930432907,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w4","pid":638225,"paused":false}
++ 16224ms [runner#1] {"t":1795930432908,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":16,"wallpaperId":"test:w4","dueAt":1795930433207}
++ 16615ms [runner#1] {"t":1795930433299,"ev":"workflow-run","screen":"PROTO-1","revision":16,"executionId":"dc0b7fc463b403beb5b136ef0a36137f"}
++ 16617ms [runner#1] {"t":1795930433301,"ev":"clock-fired","screen":"PROTO-1","revision":16,"late":94}
++ 16619ms [runner#1] {"t":1795930433303,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":17,"wallpaperId":"test:w1","move":"step1"}
++ 16625ms [runner#1] {"t":1795930433309,"ev":"workflow-run","screen":"PROTO-1","revision":17,"executionId":"641d7f75778bff9fb4852a044e3573a8"}
++ 16639ms [runner#1] {"t":1795930433323,"ev":"renderer-stopped","screen":"PROTO-1","pid":638225}
++ 16641ms [runner#1] {"t":1795930433325,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":638276}
++ 16648ms [db at spawn] phase=applying revision=17 position=0 item=test:w1 matches=true
++ 17242ms [runner#1] {"t":1795930433926,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":638276,"paused":false}
++ 17242ms [runner#1] {"t":1795930433926,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":17,"wallpaperId":"test:w1","dueAt":1795930434226}
++ 17628ms [runner#1] {"t":1795930434312,"ev":"workflow-run","screen":"PROTO-1","revision":17,"executionId":"641d7f75778bff9fb4852a044e3573a8"}
++ 17630ms [runner#1] {"t":1795930434314,"ev":"clock-fired","screen":"PROTO-1","revision":17,"late":88}
++ 17632ms [runner#1] {"t":1795930434316,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":18,"wallpaperId":"test:w2","move":"step1"}
++ 17637ms [runner#1] {"t":1795930434321,"ev":"workflow-run","screen":"PROTO-1","revision":18,"executionId":"af19e31f39ee71bc569cf4030f7a3195"}
++ 17649ms [runner#1] {"t":1795930434333,"ev":"renderer-stopped","screen":"PROTO-1","pid":638276}
++ 17651ms [runner#1] {"t":1795930434335,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":638309}
++ 17652ms [db at spawn] phase=applying revision=18 position=1 item=test:w2 matches=true
++ 18251ms [runner#1] {"t":1795930434935,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":638309,"paused":false}
++ 18252ms [runner#1] {"t":1795930434936,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":18,"wallpaperId":"test:w2","dueAt":1795930435235}
++ 18641ms [runner#1] {"t":1795930435325,"ev":"workflow-run","screen":"PROTO-1","revision":18,"executionId":"af19e31f39ee71bc569cf4030f7a3195"}
++ 18642ms [runner#1] {"t":1795930435326,"ev":"clock-fired","screen":"PROTO-1","revision":18,"late":91}
++ 18644ms [runner#1] {"t":1795930435328,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":19,"wallpaperId":"test:w3","move":"step1"}
++ 18648ms [runner#1] {"t":1795930435332,"ev":"workflow-run","screen":"PROTO-1","revision":19,"executionId":"29fa67058bbf5a71c8918acedd1e9308"}
++ 18660ms [runner#1] {"t":1795930435344,"ev":"renderer-stopped","screen":"PROTO-1","pid":638309}
++ 18662ms [runner#1] {"t":1795930435346,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":638329}
++ 18662ms [db at spawn] phase=applying revision=19 position=2 item=test:w3 matches=true
++ 19262ms [runner#1] {"t":1795930435946,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":638329,"paused":false}
++ 19262ms [runner#1] {"t":1795930435946,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":19,"wallpaperId":"test:w3","dueAt":1795930436246}
++ 19650ms [runner#1] {"t":1795930436334,"ev":"workflow-run","screen":"PROTO-1","revision":19,"executionId":"29fa67058bbf5a71c8918acedd1e9308"}
++ 19651ms [runner#1] {"t":1795930436335,"ev":"clock-fired","screen":"PROTO-1","revision":19,"late":89}
++ 19653ms [runner#1] {"t":1795930436337,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":20,"wallpaperId":"test:w4","move":"step1"}
++ 19656ms [runner#1] {"t":1795930436340,"ev":"workflow-run","screen":"PROTO-1","revision":20,"executionId":"7a0d6c83cbdb9d410ec9df0ea658fa5e"}
++ 19669ms [runner#1] {"t":1795930436353,"ev":"renderer-stopped","screen":"PROTO-1","pid":638329}
++ 19670ms [runner#1] {"t":1795930436354,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w4","pid":638338}
++ 19671ms [db at spawn] phase=applying revision=20 position=3 item=test:w4 matches=true
++ 20271ms [runner#1] {"t":1795930436955,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w4","pid":638338,"paused":false}
++ 20272ms [runner#1] {"t":1795930436956,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":20,"wallpaperId":"test:w4","dueAt":1795930437255}
++ 20661ms [runner#1] {"t":1795930437345,"ev":"workflow-run","screen":"PROTO-1","revision":20,"executionId":"7a0d6c83cbdb9d410ec9df0ea658fa5e"}
++ 20662ms [runner#1] {"t":1795930437346,"ev":"clock-fired","screen":"PROTO-1","revision":20,"late":91}
++ 20664ms [runner#1] {"t":1795930437348,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":21,"wallpaperId":"test:w1","move":"step1"}
++ 20668ms [runner#1] {"t":1795930437352,"ev":"workflow-run","screen":"PROTO-1","revision":21,"executionId":"955170b83a09235e5d695d2bc2b0fa7a"}
++ 20680ms [runner#1] {"t":1795930437364,"ev":"renderer-stopped","screen":"PROTO-1","pid":638338}
++ 20682ms [runner#1] {"t":1795930437366,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":638379}
++ 20683ms [db at spawn] phase=applying revision=21 position=0 item=test:w1 matches=true
++ 21282ms [runner#1] {"t":1795930437966,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":638379,"paused":false}
++ 21283ms [runner#1] {"t":1795930437967,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":21,"wallpaperId":"test:w1","dueAt":1795930438266}
++ 21670ms [runner#1] {"t":1795930438354,"ev":"workflow-run","screen":"PROTO-1","revision":21,"executionId":"955170b83a09235e5d695d2bc2b0fa7a"}
++ 21671ms [runner#1] {"t":1795930438355,"ev":"clock-fired","screen":"PROTO-1","revision":21,"late":89}
++ 21673ms [runner#1] {"t":1795930438357,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":22,"wallpaperId":"test:w2","move":"step1"}
++ 21676ms [runner#1] {"t":1795930438360,"ev":"workflow-run","screen":"PROTO-1","revision":22,"executionId":"9d761efc10ffae475864f0f670ed1dc9"}
++ 21687ms [runner#1] {"t":1795930438371,"ev":"renderer-stopped","screen":"PROTO-1","pid":638379}
++ 21689ms [runner#1] {"t":1795930438373,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":638398}
++ 21690ms [db at spawn] phase=applying revision=22 position=1 item=test:w2 matches=true
++ 22290ms [runner#1] {"t":1795930438974,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":638398,"paused":false}
++ 22290ms [runner#1] {"t":1795930438974,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":22,"wallpaperId":"test:w2","dueAt":1795930439274}
++ 22679ms [runner#1] {"t":1795930439363,"ev":"workflow-run","screen":"PROTO-1","revision":22,"executionId":"9d761efc10ffae475864f0f670ed1dc9"}
++ 22681ms [runner#1] {"t":1795930439365,"ev":"clock-fired","screen":"PROTO-1","revision":22,"late":91}
++ 22682ms [runner#1] {"t":1795930439366,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":23,"wallpaperId":"test:w3","move":"step1"}
++ 22686ms [runner#1] {"t":1795930439370,"ev":"workflow-run","screen":"PROTO-1","revision":23,"executionId":"c8af16219f509cede72e9e904ed3fba3"}
++ 22699ms [runner#1] {"t":1795930439383,"ev":"renderer-stopped","screen":"PROTO-1","pid":638398}
++ 22701ms [runner#1] {"t":1795930439385,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":638439}
++ 22704ms [db at spawn] phase=applying revision=23 position=2 item=test:w3 matches=true
++ 23301ms [runner#1] {"t":1795930439985,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":638439,"paused":false}
++ 23302ms [runner#1] {"t":1795930439986,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":23,"wallpaperId":"test:w3","dueAt":1795930440285}
++ 23688ms [runner#1] {"t":1795930440372,"ev":"workflow-run","screen":"PROTO-1","revision":23,"executionId":"c8af16219f509cede72e9e904ed3fba3"}
++ 23689ms [runner#1] {"t":1795930440373,"ev":"clock-fired","screen":"PROTO-1","revision":23,"late":88}
++ 23691ms [runner#1] {"t":1795930440375,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":24,"wallpaperId":"test:w4","move":"step1"}
++ 23694ms [runner#1] {"t":1795930440378,"ev":"workflow-run","screen":"PROTO-1","revision":24,"executionId":"fa964c9e45f199bb25b786944f3464f1"}
++ 23707ms [runner#1] {"t":1795930440391,"ev":"renderer-stopped","screen":"PROTO-1","pid":638439}
++ 23708ms [runner#1] {"t":1795930440392,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w4","pid":638491}
++ 23714ms [db at spawn] phase=applying revision=24 position=3 item=test:w4 matches=true
++ 24308ms [runner#1] {"t":1795930440992,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w4","pid":638491,"paused":false}
++ 24309ms [runner#1] {"t":1795930440993,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":24,"wallpaperId":"test:w4","dueAt":1795930441292}
++ 24696ms [runner#1] {"t":1795930441380,"ev":"workflow-run","screen":"PROTO-1","revision":24,"executionId":"fa964c9e45f199bb25b786944f3464f1"}
++ 24698ms [runner#1] {"t":1795930441382,"ev":"clock-fired","screen":"PROTO-1","revision":24,"late":90}
++ 24699ms [runner#1] {"t":1795930441383,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":25,"wallpaperId":"test:w1","move":"step1"}
++ 24702ms [runner#1] {"t":1795930441386,"ev":"workflow-run","screen":"PROTO-1","revision":25,"executionId":"c5ab93148e98f34bf36ad0cfc33abe86"}
++ 24714ms [runner#1] {"t":1795930441398,"ev":"renderer-stopped","screen":"PROTO-1","pid":638491}
++ 24716ms [runner#1] {"t":1795930441400,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":638511}
++ 24717ms [db at spawn] phase=applying revision=25 position=0 item=test:w1 matches=true
++ 25317ms [runner#1] {"t":1795930442001,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":638511,"paused":false}
++ 25318ms [runner#1] {"t":1795930442002,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":25,"wallpaperId":"test:w1","dueAt":1795930442301}
++ 25705ms [runner#1] {"t":1795930442389,"ev":"workflow-run","screen":"PROTO-1","revision":25,"executionId":"c5ab93148e98f34bf36ad0cfc33abe86"}
++ 25707ms [runner#1] {"t":1795930442391,"ev":"clock-fired","screen":"PROTO-1","revision":25,"late":90}
++ 25708ms [runner#1] {"t":1795930442392,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":26,"wallpaperId":"test:w2","move":"step1"}
++ 25712ms [runner#1] {"t":1795930442396,"ev":"workflow-run","screen":"PROTO-1","revision":26,"executionId":"08e023a8cb40ad1ae5acc9af20704f36"}
++ 25724ms [runner#1] {"t":1795930442408,"ev":"renderer-stopped","screen":"PROTO-1","pid":638511}
++ 25726ms [runner#1] {"t":1795930442410,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":638512}
++ 25726ms [db at spawn] phase=applying revision=26 position=1 item=test:w2 matches=true
++ 26326ms [runner#1] {"t":1795930443010,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":638512,"paused":false}
++ 26326ms [runner#1] {"t":1795930443010,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":26,"wallpaperId":"test:w2","dueAt":1795930443310}
++ 26714ms [runner#1] {"t":1795930443398,"ev":"workflow-run","screen":"PROTO-1","revision":26,"executionId":"08e023a8cb40ad1ae5acc9af20704f36"}
++ 26715ms [runner#1] {"t":1795930443399,"ev":"clock-fired","screen":"PROTO-1","revision":26,"late":89}
++ 26717ms [runner#1] {"t":1795930443401,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":27,"wallpaperId":"test:w3","move":"step1"}
++ 26720ms [runner#1] {"t":1795930443404,"ev":"workflow-run","screen":"PROTO-1","revision":27,"executionId":"6ceb47de3053eb98d67fa7e36d70e155"}
++ 26733ms [runner#1] {"t":1795930443417,"ev":"renderer-stopped","screen":"PROTO-1","pid":638512}
++ 26735ms [runner#1] {"t":1795930443419,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":638513}
++ 26735ms [db at spawn] phase=applying revision=27 position=2 item=test:w3 matches=true
++ 27335ms [runner#1] {"t":1795930444019,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":638513,"paused":false}
++ 27336ms [runner#1] {"t":1795930444020,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":27,"wallpaperId":"test:w3","dueAt":1795930444319}
++ 27723ms [runner#1] {"t":1795930444407,"ev":"workflow-run","screen":"PROTO-1","revision":27,"executionId":"6ceb47de3053eb98d67fa7e36d70e155"}
++ 27725ms [runner#1] {"t":1795930444409,"ev":"clock-fired","screen":"PROTO-1","revision":27,"late":90}
++ 27726ms [runner#1] {"t":1795930444410,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":28,"wallpaperId":"test:w4","move":"step1"}
++ 27730ms [runner#1] {"t":1795930444414,"ev":"workflow-run","screen":"PROTO-1","revision":28,"executionId":"91fd5988c57f5874e279fded3ff164c4"}
++ 27742ms [runner#1] {"t":1795930444426,"ev":"renderer-stopped","screen":"PROTO-1","pid":638513}
++ 27744ms [runner#1] {"t":1795930444428,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w4","pid":638522}
++ 27745ms [db at spawn] phase=applying revision=28 position=3 item=test:w4 matches=true
++ 28345ms [runner#1] {"t":1795930445029,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w4","pid":638522,"paused":false}
++ 28345ms [runner#1] {"t":1795930445029,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":28,"wallpaperId":"test:w4","dueAt":1795930445329}
++ 28732ms [runner#1] {"t":1795930445416,"ev":"workflow-run","screen":"PROTO-1","revision":28,"executionId":"91fd5988c57f5874e279fded3ff164c4"}
++ 28734ms [runner#1] {"t":1795930445418,"ev":"clock-fired","screen":"PROTO-1","revision":28,"late":89}
++ 28735ms [runner#1] {"t":1795930445419,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":29,"wallpaperId":"test:w1","move":"step1"}
++ 28738ms [runner#1] {"t":1795930445422,"ev":"workflow-run","screen":"PROTO-1","revision":29,"executionId":"ab69990a6e6bbc8017d5455ce5a722b3"}
++ 28750ms [runner#1] {"t":1795930445434,"ev":"renderer-stopped","screen":"PROTO-1","pid":638522}
++ 28752ms [runner#1] {"t":1795930445436,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":638530}
++ 28754ms [db at spawn] phase=applying revision=29 position=0 item=test:w1 matches=true
++ 29352ms [runner#1] {"t":1795930446036,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":638530,"paused":false}
++ 29353ms [runner#1] {"t":1795930446037,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":29,"wallpaperId":"test:w1","dueAt":1795930446336}
++ 29740ms [runner#1] {"t":1795930446424,"ev":"workflow-run","screen":"PROTO-1","revision":29,"executionId":"ab69990a6e6bbc8017d5455ce5a722b3"}
++ 29741ms [runner#1] {"t":1795930446425,"ev":"clock-fired","screen":"PROTO-1","revision":29,"late":89}
++ 29743ms [runner#1] {"t":1795930446427,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-soak","revision":30,"wallpaperId":"test:w2","move":"step1"}
++ 29746ms [runner#1] {"t":1795930446430,"ev":"workflow-run","screen":"PROTO-1","revision":30,"executionId":"031865da4cdae88db216ac9c679bad92"}
++ 29758ms [runner#1] {"t":1795930446442,"ev":"renderer-stopped","screen":"PROTO-1","pid":638530}
++ 29760ms [runner#1] {"t":1795930446444,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":638531}
++ 29760ms [db at spawn] phase=applying revision=30 position=1 item=test:w2 matches=true
++ 30361ms [runner#1] {"t":1795930447045,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":638531,"paused":false}
++ 30362ms [runner#1] {"t":1795930447046,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-soak","revision":30,"wallpaperId":"test:w2","dueAt":1795930447345}
++ 30477ms [harness] after 30 switches: {"cluster_messages":235,"cluster_replies":234,"compatibility":0,"playlist_sessions":1,"screen_state":1,"wallpaper_overrides":0}
++ 30477ms [check] FAIL stored rows do not grow with the number of switches — 151 rows after 10 switches, 471 after 30: 16.0 rows per switch
++ 30477ms [harness] SIGKILL runner #1 (end of case)
++ 30493ms [harness] runner #1 exited (code null, signal SIGKILL)
++ 30599ms [harness] renderer processes left after the runner died: 638531:test:w2:S
++ 30609ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-soak","revision":30,"sequence":"[\"test:w1\",\"test:w2\",\"test:w3\",\"test:w4\"]","position":1,"phase":"waiting","due_at":1795930447345,"remaining_ms":null,"updated_at":1795930447045}]
++ 30610ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w2","playlist_id":"playlist-soak","options":"{}","paused":0,"updated_at":1795930447045}]
++ 30610ms [db] row counts: cluster_messages=235 cluster_migrations=6 cluster_replies=234 compatibility=0 effect_sql_migrations=2 playlist_items=10 playlist_sessions=1 playlists=3 screen_state=1 wallpaper_overrides=0 wallpapers=6
++ 30610ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
++ 30610ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 30 switches saved as applying first, 0 restores of the saved current item

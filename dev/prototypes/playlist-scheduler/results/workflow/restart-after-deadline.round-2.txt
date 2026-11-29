@@ -1,0 +1,55 @@
+candidate: workflow
+case: restart-after-deadline
+run: workflow-restart-after-deadline-1795929993121
+date: 2026-11-29T05:26:33.121Z
+node: v26.13.0
+env: PROTO_POLL_MS=(default) PROTO_RUNNER_STORAGE=(default)
+verdict: PASS (5/5 checks)
+
+PASS exactly one switch on restart, to the next item — intents after restart: test:w2
+PASS the switch came promptly — 1086ms after restart
+PASS the following switch happened on time — 352ms after the saved deadline (tolerance 1500ms)
+PASS never more than one renderer process per screen (sampled every 20ms) — max 1
+PASS every renderer start matched the saved row (intended switch persisted before apply) — 2 switches saved as applying first, 0 restores of the saved current item
+
+--- raw output ---
++     4ms [harness] seeded /tmp/lwe-playlist-proto/workflow-restart-after-deadline-1795929993121.db; delay 3000ms, apply 600ms, screen PROTO-1
++     6ms [harness] runner #1 started (pid 623259)
++   401ms [runner#1] {"t":1795929993522,"ev":"ready","candidate":"workflow","pollMs":500}
++   401ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
++   405ms [runner#1] {"t":1795929993526,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
++   433ms [runner#1] {"t":1795929993554,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++   440ms [runner#1] {"t":1795929993561,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":623278}
++   441ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
++  1041ms [runner#1] {"t":1795929994162,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":623278,"paused":false}
++  1043ms [runner#1] {"t":1795929994164,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795929997162}
++  1047ms [harness] SIGKILL runner #1 (just after w1 was applied)
++  1054ms [harness] runner #1 exited (code null, signal SIGKILL)
++ 10553ms [harness] down for 9510ms: 3 switches missed
++ 10555ms [harness] runner #2 started (pid 624101)
++ 10929ms [runner#2] {"t":1795930004050,"ev":"recover","screen":"PROTO-1","phase":"waiting","recovery":{"kind":"switch-now"}}
++ 10947ms [runner#2] {"t":1795930004068,"ev":"renderer-cleared","screen":"PROTO-1","killed":[623278]}
++ 10967ms [runner#2] {"t":1795930004088,"ev":"ready","candidate":"workflow","pollMs":500}
++ 10987ms [runner#2] {"t":1795930004108,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++ 11015ms [runner#2] {"t":1795930004136,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++ 11017ms [runner#2] {"t":1795930004138,"ev":"clock-fired","screen":"PROTO-1","revision":1,"late":6976}
++ 11020ms [runner#2] {"t":1795930004141,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","move":"step1"}
++ 11032ms [runner#2] {"t":1795930004153,"ev":"workflow-run","screen":"PROTO-1","revision":2,"executionId":"d28e3a9b2c442a2fdf84fdade45d66a9"}
++ 11036ms [runner#2] {"t":1795930004157,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":624127}
++ 11037ms [db at spawn] phase=applying revision=2 position=1 item=test:w2 matches=true
++ 11637ms [runner#2] {"t":1795930004758,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":624127,"paused":false}
++ 11639ms [runner#2] {"t":1795930004760,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","dueAt":1795930007758}
++ 14239ms [check] PASS exactly one switch on restart, to the next item — intents after restart: test:w2
++ 14239ms [check] PASS the switch came promptly — 1086ms after restart
++ 14984ms [runner#2] {"t":1795930008105,"ev":"workflow-run","screen":"PROTO-1","revision":2,"executionId":"d28e3a9b2c442a2fdf84fdade45d66a9"}
++ 14986ms [runner#2] {"t":1795930008107,"ev":"clock-fired","screen":"PROTO-1","revision":2,"late":349}
++ 14989ms [runner#2] {"t":1795930008110,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":3,"wallpaperId":"test:w3","move":"step1"}
++ 14989ms [check] PASS the following switch happened on time — 352ms after the saved deadline (tolerance 1500ms)
++ 14989ms [harness] SIGKILL runner #2 (end of case)
++ 14996ms [harness] runner #2 exited (code null, signal SIGKILL)
++ 15101ms [harness] renderer processes left after the runner died: 624127:test:w2:S
++ 15112ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-1","revision":2,"sequence":"[\"test:w1\",\"test:w2\",\"test:w3\",\"test:w4\"]","position":1,"phase":"waiting","due_at":1795930007758,"remaining_ms":null,"updated_at":1795930004758}]
++ 15113ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w2","playlist_id":"playlist-1","options":"{}","paused":0,"updated_at":1795930004758}]
++ 15113ms [db] row counts: cluster_messages=13 cluster_migrations=6 cluster_replies=11 compatibility=0 effect_sql_migrations=2 playlist_items=10 playlist_sessions=1 playlists=3 screen_state=1 wallpaper_overrides=0 wallpapers=6
++ 15113ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
++ 15113ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 2 switches saved as applying first, 0 restores of the saved current item

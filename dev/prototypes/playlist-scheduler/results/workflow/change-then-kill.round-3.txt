@@ -1,0 +1,68 @@
+candidate: workflow
+case: change-then-kill
+run: workflow-change-then-kill-1795930228647
+date: 2026-11-29T05:30:28.647Z
+node: v26.13.0
+env: PROTO_POLL_MS=(default) PROTO_RUNNER_STORAGE=(default)
+verdict: PASS (4/4 checks)
+
+PASS the stale P1 timer did nothing after the restart — none
+PASS the screen stays on P2 — playlist_id=playlist-2
+PASS never more than one renderer process per screen (sampled every 20ms) — max 1
+PASS every renderer start matched the saved row (intended switch persisted before apply) — 4 switches saved as applying first, 0 restores of the saved current item
+
+--- raw output ---
++     7ms [harness] seeded /tmp/lwe-playlist-proto/workflow-change-then-kill-1795930228647.db; delay 3000ms, apply 600ms, screen PROTO-1
++    11ms [harness] runner #1 started (pid 632342)
++   440ms [runner#1] {"t":1795930229087,"ev":"ready","candidate":"workflow","pollMs":500}
++   440ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
++   444ms [runner#1] {"t":1795930229091,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
++   477ms [runner#1] {"t":1795930229124,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++   485ms [runner#1] {"t":1795930229132,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":632381}
++   485ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
++  1085ms [runner#1] {"t":1795930229732,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":632381,"paused":false}
++  1087ms [runner#1] {"t":1795930229734,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795930232733}
++  1588ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-2"}
++  1589ms [runner#1] {"t":1795930230236,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-2","revision":2,"wallpaperId":"test:w5","move":"start"}
++  1592ms [runner#1] {"t":1795930230239,"ev":"workflow-run","screen":"PROTO-1","revision":2,"executionId":"d28e3a9b2c442a2fdf84fdade45d66a9"}
++  1602ms [runner#1] {"t":1795930230249,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++  1607ms [runner#1] {"t":1795930230254,"ev":"renderer-stopped","screen":"PROTO-1","pid":632381}
++  1609ms [runner#1] {"t":1795930230256,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w5","pid":632407}
++  1617ms [db at spawn] phase=applying revision=2 position=0 item=test:w5 matches=true
++  2209ms [runner#1] {"t":1795930230856,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w5","pid":632407,"paused":false}
++  2210ms [runner#1] {"t":1795930230857,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-2","revision":2,"wallpaperId":"test:w5","dueAt":1795930233856}
++  2212ms [harness] SIGKILL runner #1 (P2 shown, P1 timer was pending before the change)
++  2218ms [harness] runner #1 exited (code null, signal SIGKILL)
++  5085ms [harness] the old P1 deadline has passed while the runner was down
++  5087ms [harness] runner #2 started (pid 632445)
++  5462ms [runner#2] {"t":1795930234109,"ev":"recover","screen":"PROTO-1","phase":"waiting","recovery":{"kind":"switch-now"}}
++  5480ms [runner#2] {"t":1795930234127,"ev":"renderer-cleared","screen":"PROTO-1","killed":[632407]}
++  5499ms [runner#2] {"t":1795930234146,"ev":"ready","candidate":"workflow","pollMs":500}
++  5518ms [runner#2] {"t":1795930234165,"ev":"workflow-run","screen":"PROTO-1","revision":2,"executionId":"d28e3a9b2c442a2fdf84fdade45d66a9"}
++  5544ms [runner#2] {"t":1795930234191,"ev":"workflow-run","screen":"PROTO-1","revision":2,"executionId":"d28e3a9b2c442a2fdf84fdade45d66a9"}
++  5547ms [runner#2] {"t":1795930234194,"ev":"clock-fired","screen":"PROTO-1","revision":2,"late":338}
++  5550ms [runner#2] {"t":1795930234197,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-2","revision":3,"wallpaperId":"test:w6","move":"step1"}
++  5561ms [runner#2] {"t":1795930234208,"ev":"workflow-run","screen":"PROTO-1","revision":3,"executionId":"8b3e311fd918680501548f491265e7d0"}
++  5566ms [runner#2] {"t":1795930234213,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w6","pid":632456}
++  5569ms [db at spawn] phase=applying revision=3 position=1 item=test:w6 matches=true
++  6166ms [runner#2] {"t":1795930234813,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w6","pid":632456,"paused":false}
++  6167ms [runner#2] {"t":1795930234814,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-2","revision":3,"wallpaperId":"test:w6","dueAt":1795930237813}
++  9515ms [runner#2] {"t":1795930238162,"ev":"workflow-run","screen":"PROTO-1","revision":3,"executionId":"8b3e311fd918680501548f491265e7d0"}
++  9517ms [runner#2] {"t":1795930238164,"ev":"clock-fired","screen":"PROTO-1","revision":3,"late":351}
++  9519ms [runner#2] {"t":1795930238166,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-2","revision":4,"wallpaperId":"test:w5","move":"step1"}
++  9525ms [runner#2] {"t":1795930238172,"ev":"workflow-run","screen":"PROTO-1","revision":4,"executionId":"a03040ad4416d0fea16c78842ae154e2"}
++  9539ms [runner#2] {"t":1795930238186,"ev":"renderer-stopped","screen":"PROTO-1","pid":632456}
++  9541ms [runner#2] {"t":1795930238188,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w5","pid":632457}
++  9541ms [db at spawn] phase=applying revision=4 position=0 item=test:w5 matches=true
++ 10141ms [runner#2] {"t":1795930238788,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w5","pid":632457,"paused":false}
++ 10141ms [runner#2] {"t":1795930238788,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-2","revision":4,"wallpaperId":"test:w5","dueAt":1795930241788}
++ 11999ms [check] PASS the stale P1 timer did nothing after the restart — none
++ 12000ms [check] PASS the screen stays on P2 — playlist_id=playlist-2
++ 12000ms [harness] SIGKILL runner #2 (end of case)
++ 12006ms [harness] runner #2 exited (code null, signal SIGKILL)
++ 12111ms [harness] renderer processes left after the runner died: 632457:test:w5:S
++ 12122ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-2","revision":4,"sequence":"[\"test:w5\",\"test:w6\"]","position":0,"phase":"waiting","due_at":1795930241788,"remaining_ms":null,"updated_at":1795930238788}]
++ 12123ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w5","playlist_id":"playlist-2","options":"{}","paused":0,"updated_at":1795930238788}]
++ 12123ms [db] row counts: cluster_messages=23 cluster_migrations=6 cluster_replies=22 compatibility=0 effect_sql_migrations=2 playlist_items=10 playlist_sessions=1 playlists=3 screen_state=1 wallpaper_overrides=0 wallpapers=6
++ 12123ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
++ 12123ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 4 switches saved as applying first, 0 restores of the saved current item

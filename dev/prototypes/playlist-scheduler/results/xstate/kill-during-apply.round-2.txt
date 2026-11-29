@@ -1,0 +1,61 @@
+candidate: xstate
+case: kill-during-apply
+run: xstate-kill-during-apply-1795929952412
+date: 2026-11-29T05:25:52.412Z
+node: v26.13.0
+env: PROTO_POLL_MS=(default) PROTO_RUNNER_STORAGE=(default)
+verdict: PASS (6/6 checks)
+
+PASS the switch to w2 was saved as applying before the crash — phase=applying revision=2
+PASS the saved switch was finished, not skipped or repeated — applied test:w2 at revision 2; intended test:w2 at revision 2
+PASS the orphaned w2 renderer was killed
+PASS the next switch happened on time — 5ms after the saved deadline (tolerance 250ms)
+PASS never more than one renderer process per screen (sampled every 20ms) — max 1
+PASS every renderer start matched the saved row (intended switch persisted before apply) — 3 switches saved as applying first, 0 restores of the saved current item
+
+--- raw output ---
++    18ms [harness] seeded /tmp/lwe-playlist-proto/xstate-kill-during-apply-1795929952412.db; delay 3000ms, apply 600ms, screen PROTO-1
++    22ms [harness] runner #1 started (pid 622121)
++   288ms [runner#1] {"t":1795929952700,"ev":"ready","candidate":"xstate"}
++   289ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
++   294ms [runner#1] {"t":1795929952706,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
++   294ms [runner#1] {"t":1795929952706,"ev":"state","screen":"PROTO-1","value":"beginning"}
++   295ms [runner#1] {"t":1795929952707,"ev":"state","screen":"PROTO-1","value":"applying"}
++   298ms [runner#1] {"t":1795929952710,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":622134}
++   298ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
++   899ms [runner#1] {"t":1795929953311,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":622134,"paused":false}
++   900ms [runner#1] {"t":1795929953312,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795929956311}
++   901ms [runner#1] {"t":1795929953313,"ev":"state","screen":"PROTO-1","value":"waiting"}
++  3902ms [runner#1] {"t":1795929956314,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","move":"step1"}
++  3902ms [runner#1] {"t":1795929956314,"ev":"state","screen":"PROTO-1","value":"beginning"}
++  3903ms [runner#1] {"t":1795929956315,"ev":"state","screen":"PROTO-1","value":"applying"}
++  3912ms [runner#1] {"t":1795929956324,"ev":"renderer-stopped","screen":"PROTO-1","pid":622134}
++  3914ms [runner#1] {"t":1795929956326,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":622377}
++  3915ms [db at spawn] phase=applying revision=2 position=1 item=test:w2 matches=true
++  3915ms [harness] SIGKILL runner #1 (w2 spawned, apply not yet confirmed)
++  3927ms [harness] runner #1 exited (code null, signal SIGKILL)
++  3934ms [harness] orphaned renderers right after the kill: 622377:test:w2
++  3934ms [check] PASS the switch to w2 was saved as applying before the crash — phase=applying revision=2
++  4237ms [harness] runner #2 started (pid 622379)
++  4640ms [runner#2] {"t":1795929957052,"ev":"recover","screen":"PROTO-1","phase":"applying","recovery":{"kind":"reapply"}}
++  4660ms [runner#2] {"t":1795929957072,"ev":"renderer-cleared","screen":"PROTO-1","killed":[622377]}
++  4665ms [runner#2] {"t":1795929957077,"ev":"state","screen":"PROTO-1","value":"applying"}
++  4665ms [runner#2] {"t":1795929957077,"ev":"ready","candidate":"xstate"}
++  4669ms [runner#2] {"t":1795929957081,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":622386}
++  4674ms [db at spawn] phase=applying revision=2 position=1 item=test:w2 matches=true
++  5270ms [runner#2] {"t":1795929957682,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":622386,"paused":false}
++  5272ms [runner#2] {"t":1795929957684,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","dueAt":1795929960682}
++  5274ms [runner#2] {"t":1795929957686,"ev":"state","screen":"PROTO-1","value":"waiting"}
++  5275ms [check] PASS the saved switch was finished, not skipped or repeated — applied test:w2 at revision 2; intended test:w2 at revision 2
++  5281ms [check] PASS the orphaned w2 renderer was killed
++  8275ms [runner#2] {"t":1795929960687,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":3,"wallpaperId":"test:w3","move":"step1"}
++  8275ms [check] PASS the next switch happened on time — 5ms after the saved deadline (tolerance 250ms)
++  8275ms [harness] SIGKILL runner #2 (end of case)
++  8275ms [runner#2] {"t":1795929960687,"ev":"state","screen":"PROTO-1","value":"beginning"}
++  8281ms [harness] runner #2 exited (code null, signal SIGKILL)
++  8391ms [harness] renderer processes left after the runner died: 622386:test:w2:S
++  8401ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-1","revision":3,"sequence":"[\"test:w1\",\"test:w2\",\"test:w3\",\"test:w4\"]","position":2,"phase":"applying","due_at":null,"remaining_ms":null,"updated_at":1795929960686}]
++  8402ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w2","playlist_id":"playlist-1","options":"{}","paused":0,"updated_at":1795929957682}]
++  8402ms [db] row counts: compatibility=0 effect_sql_migrations=2 playlist_items=10 playlist_sessions=1 playlists=3 screen_state=1 wallpaper_overrides=0 wallpapers=6
++  8402ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
++  8402ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 3 switches saved as applying first, 0 restores of the saved current item

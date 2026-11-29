@@ -1,104 +1,104 @@
 candidate: xstate
 case: controls
-run: xstate-controls-1795928833287
-date: 2026-11-29T05:07:13.287Z
+run: xstate-controls-1795930346247
+date: 2026-11-29T05:32:26.247Z
 node: v26.13.0
+env: PROTO_POLL_MS=(default) PROTO_RUNNER_STORAGE=(default)
 verdict: PASS (13/13 checks)
 
 PASS pause kept the time left — remaining 1997ms
 PASS no switch while paused
-PASS the renderer is stopped (SIGSTOP) — 596881:T
+PASS the renderer is stopped (SIGSTOP) — 635718:T
 PASS still paused after a restart
-PASS the restored renderer is stopped — 597227:T
+PASS the restored renderer is stopped — 635734:T
 PASS resume used the saved time left — remaining 1997ms
 PASS the switch after resume happened on time — 4ms after the saved deadline (tolerance 250ms)
-PASS next switched at once — 1ms
+PASS next switched at once — 0ms
 PASS previous switched back at once — 1ms
-PASS the timer after previous happened on time — 2ms after the saved deadline (tolerance 250ms)
+PASS the timer after previous happened on time — 3ms after the saved deadline (tolerance 250ms)
 PASS controls left no stray timers — none
 PASS never more than one renderer process per screen (sampled every 20ms) — max 1
 PASS every renderer start matched the saved row (intended switch persisted before apply) — 4 switches saved as applying first, 1 restores of the saved current item
 
 --- raw output ---
-+     5ms [harness] seeded /tmp/lwe-playlist-proto/xstate-controls-1795928833287.db; delay 3000ms, apply 600ms, screen PROTO-1
-+     8ms [harness] runner #1 started (pid 596862)
-+   401ms [runner#1] {"t":1795928833688,"ev":"ready","candidate":"xstate"}
-+   402ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
-+   410ms [runner#1] {"t":1795928833697,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
-+   410ms [runner#1] {"t":1795928833697,"ev":"state","screen":"PROTO-1","value":"beginning"}
-+   412ms [runner#1] {"t":1795928833699,"ev":"state","screen":"PROTO-1","value":"applying"}
-+   414ms [runner#1] {"t":1795928833701,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":596881}
-+   415ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
-+  1015ms [runner#1] {"t":1795928834302,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":596881,"paused":false}
-+  1017ms [runner#1] {"t":1795928834304,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795928837302}
-+  1018ms [runner#1] {"t":1795928834305,"ev":"state","screen":"PROTO-1","value":"waiting"}
-+  2017ms [harness] send {"cmd":"pause","screen":"PROTO-1"}
-+  2019ms [runner#1] {"t":1795928835306,"ev":"paused","screen":"PROTO-1","revision":2,"dueAt":1795928837302,"remainingMs":1997}
-+  2019ms [check] PASS pause kept the time left — remaining 1997ms
-+  2019ms [runner#1] {"t":1795928835306,"ev":"state","screen":"PROTO-1","value":"pausing"}
-+  2019ms [runner#1] {"t":1795928835306,"ev":"state","screen":"PROTO-1","value":"paused"}
-+  5519ms [check] PASS no switch while paused
-+  5529ms [check] PASS the renderer is stopped (SIGSTOP) — 596881:T
-+  5529ms [harness] SIGKILL runner #1 (while paused)
-+  5534ms [harness] runner #1 exited (code null, signal SIGKILL)
-+  5536ms [harness] runner #2 started (pid 597147)
-+  5823ms [runner#2] {"t":1795928839110,"ev":"recover","screen":"PROTO-1","phase":"paused","recovery":{"kind":"restore-paused"}}
-+  5840ms [runner#2] {"t":1795928839127,"ev":"renderer-cleared","screen":"PROTO-1","killed":[596881]}
-+  5844ms [runner#2] {"t":1795928839131,"ev":"state","screen":"PROTO-1","value":"restoringPaused"}
-+  5844ms [runner#2] {"t":1795928839131,"ev":"ready","candidate":"xstate"}
-+  5847ms [runner#2] {"t":1795928839134,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":597227}
-+  5847ms [db at spawn] phase=paused revision=2 position=0 item=test:w1 matches=true
-+  6447ms [runner#2] {"t":1795928839734,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":597227,"paused":true}
-+  6448ms [runner#2] {"t":1795928839735,"ev":"state","screen":"PROTO-1","value":"paused"}
-+  9447ms [check] PASS still paused after a restart
-+  9457ms [check] PASS the restored renderer is stopped — 597227:T
-+  9457ms [harness] send {"cmd":"resume","screen":"PROTO-1"}
-+  9460ms [runner#2] {"t":1795928842747,"ev":"resumed","screen":"PROTO-1","revision":3,"dueAt":1795928844743,"remainingMs":1997}
-+  9460ms [runner#2] {"t":1795928842747,"ev":"state","screen":"PROTO-1","value":"resuming"}
-+  9461ms [runner#2] {"t":1795928842748,"ev":"state","screen":"PROTO-1","value":"waiting"}
-+  9462ms [check] PASS resume used the saved time left — remaining 1997ms
-+ 11460ms [runner#2] {"t":1795928844747,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":4,"wallpaperId":"test:w2","move":"step1"}
-+ 11460ms [runner#2] {"t":1795928844747,"ev":"state","screen":"PROTO-1","value":"beginning"}
-+ 11460ms [runner#2] {"t":1795928844747,"ev":"state","screen":"PROTO-1","value":"applying"}
-+ 11461ms [check] PASS the switch after resume happened on time — 4ms after the saved deadline (tolerance 250ms)
-+ 11471ms [runner#2] {"t":1795928844758,"ev":"renderer-stopped","screen":"PROTO-1","pid":597227}
-+ 11473ms [runner#2] {"t":1795928844760,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":597538}
-+ 11480ms [db at spawn] phase=applying revision=4 position=1 item=test:w2 matches=true
-+ 12074ms [runner#2] {"t":1795928845361,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":597538,"paused":false}
-+ 12075ms [runner#2] {"t":1795928845362,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":4,"wallpaperId":"test:w2","dueAt":1795928848361}
-+ 12075ms [harness] send {"cmd":"next","screen":"PROTO-1"}
-+ 12076ms [runner#2] {"t":1795928845363,"ev":"state","screen":"PROTO-1","value":"waiting"}
-+ 12076ms [runner#2] {"t":1795928845363,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":5,"wallpaperId":"test:w3","move":"step1"}
-+ 12076ms [runner#2] {"t":1795928845363,"ev":"state","screen":"PROTO-1","value":"beginning"}
-+ 12076ms [check] PASS next switched at once — 1ms
-+ 12077ms [runner#2] {"t":1795928845364,"ev":"state","screen":"PROTO-1","value":"applying"}
-+ 12087ms [runner#2] {"t":1795928845374,"ev":"renderer-stopped","screen":"PROTO-1","pid":597538}
-+ 12088ms [runner#2] {"t":1795928845375,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":597539}
-+ 12093ms [db at spawn] phase=applying revision=5 position=2 item=test:w3 matches=true
-+ 12689ms [runner#2] {"t":1795928845976,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":597539,"paused":false}
-+ 12690ms [runner#2] {"t":1795928845977,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":5,"wallpaperId":"test:w3","dueAt":1795928848976}
-+ 12690ms [runner#2] {"t":1795928845977,"ev":"state","screen":"PROTO-1","value":"waiting"}
-+ 12693ms [harness] send {"cmd":"previous","screen":"PROTO-1"}
-+ 12694ms [runner#2] {"t":1795928845981,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":6,"wallpaperId":"test:w2","move":"step-1"}
-+ 12694ms [check] PASS previous switched back at once — 1ms
-+ 12694ms [runner#2] {"t":1795928845981,"ev":"state","screen":"PROTO-1","value":"beginning"}
-+ 12694ms [runner#2] {"t":1795928845981,"ev":"state","screen":"PROTO-1","value":"applying"}
-+ 12705ms [runner#2] {"t":1795928845992,"ev":"renderer-stopped","screen":"PROTO-1","pid":597539}
-+ 12706ms [runner#2] {"t":1795928845993,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":597540}
-+ 12707ms [db at spawn] phase=applying revision=6 position=1 item=test:w2 matches=true
-+ 13307ms [runner#2] {"t":1795928846594,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":597540,"paused":false}
-+ 13308ms [runner#2] {"t":1795928846595,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":6,"wallpaperId":"test:w2","dueAt":1795928849594}
-+ 13308ms [runner#2] {"t":1795928846595,"ev":"state","screen":"PROTO-1","value":"waiting"}
-+ 16309ms [runner#2] {"t":1795928849596,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":7,"wallpaperId":"test:w3","move":"step1"}
-+ 16309ms [runner#2] {"t":1795928849596,"ev":"state","screen":"PROTO-1","value":"beginning"}
-+ 16309ms [runner#2] {"t":1795928849596,"ev":"state","screen":"PROTO-1","value":"applying"}
-+ 16312ms [check] PASS the timer after previous happened on time — 2ms after the saved deadline (tolerance 250ms)
-+ 16312ms [check] PASS controls left no stray timers — none
-+ 16312ms [harness] SIGKILL runner #2 (end of case)
-+ 16317ms [harness] runner #2 exited (code null, signal SIGKILL)
-+ 16423ms [harness] renderer processes left after the runner died: none
-+ 16423ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-1","revision":7,"sequence":"[\"test:w1\",\"test:w2\",\"test:w3\",\"test:w4\"]","position":2,"phase":"applying","due_at":null,"remaining_ms":null,"updated_at":1795928849596}]
-+ 16423ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w2","playlist_id":"playlist-1","options":"{}","paused":0,"updated_at":1795928846594}]
-+ 16423ms [db] row counts: compatibility=0 effect_sql_migrations=2 playlist_items=6 playlist_sessions=1 playlists=2 screen_state=1 wallpaper_overrides=0 wallpapers=6
-+ 16423ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
-+ 16423ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 4 switches saved as applying first, 1 restores of the saved current item
++     4ms [harness] seeded /tmp/lwe-playlist-proto/xstate-controls-1795930346247.db; delay 3000ms, apply 600ms, screen PROTO-1
++     6ms [harness] runner #1 started (pid 635711)
++   276ms [runner#1] {"t":1795930346523,"ev":"ready","candidate":"xstate"}
++   277ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
++   283ms [runner#1] {"t":1795930346530,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
++   283ms [runner#1] {"t":1795930346530,"ev":"state","screen":"PROTO-1","value":"beginning"}
++   284ms [runner#1] {"t":1795930346531,"ev":"state","screen":"PROTO-1","value":"applying"}
++   286ms [runner#1] {"t":1795930346533,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":635718}
++   290ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
++   888ms [runner#1] {"t":1795930347135,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":635718,"paused":false}
++   889ms [runner#1] {"t":1795930347136,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795930350135}
++   889ms [runner#1] {"t":1795930347136,"ev":"state","screen":"PROTO-1","value":"waiting"}
++  1890ms [harness] send {"cmd":"pause","screen":"PROTO-1"}
++  1892ms [runner#1] {"t":1795930348139,"ev":"paused","screen":"PROTO-1","revision":2,"dueAt":1795930350135,"remainingMs":1997}
++  1892ms [check] PASS pause kept the time left — remaining 1997ms
++  1892ms [runner#1] {"t":1795930348139,"ev":"state","screen":"PROTO-1","value":"pausing"}
++  1893ms [runner#1] {"t":1795930348140,"ev":"state","screen":"PROTO-1","value":"paused"}
++  5393ms [check] PASS no switch while paused
++  5403ms [check] PASS the renderer is stopped (SIGSTOP) — 635718:T
++  5403ms [harness] SIGKILL runner #1 (while paused)
++  5409ms [harness] runner #1 exited (code null, signal SIGKILL)
++  5411ms [harness] runner #2 started (pid 635726)
++  5690ms [runner#2] {"t":1795930351937,"ev":"recover","screen":"PROTO-1","phase":"paused","recovery":{"kind":"restore-paused"}}
++  5706ms [runner#2] {"t":1795930351953,"ev":"renderer-cleared","screen":"PROTO-1","killed":[635718]}
++  5710ms [runner#2] {"t":1795930351957,"ev":"state","screen":"PROTO-1","value":"restoringPaused"}
++  5710ms [runner#2] {"t":1795930351957,"ev":"ready","candidate":"xstate"}
++  5713ms [runner#2] {"t":1795930351960,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":635734}
++  5713ms [db at spawn] phase=paused revision=2 position=0 item=test:w1 matches=true
++  6313ms [runner#2] {"t":1795930352560,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":635734,"paused":true}
++  6314ms [runner#2] {"t":1795930352561,"ev":"state","screen":"PROTO-1","value":"paused"}
++  9314ms [check] PASS still paused after a restart
++  9324ms [check] PASS the restored renderer is stopped — 635734:T
++  9324ms [harness] send {"cmd":"resume","screen":"PROTO-1"}
++  9327ms [runner#2] {"t":1795930355574,"ev":"resumed","screen":"PROTO-1","revision":3,"dueAt":1795930357569,"remainingMs":1997}
++  9327ms [runner#2] {"t":1795930355574,"ev":"state","screen":"PROTO-1","value":"resuming"}
++  9327ms [runner#2] {"t":1795930355574,"ev":"state","screen":"PROTO-1","value":"waiting"}
++  9330ms [check] PASS resume used the saved time left — remaining 1997ms
++ 11326ms [runner#2] {"t":1795930357573,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":4,"wallpaperId":"test:w2","move":"step1"}
++ 11326ms [runner#2] {"t":1795930357573,"ev":"state","screen":"PROTO-1","value":"beginning"}
++ 11326ms [check] PASS the switch after resume happened on time — 4ms after the saved deadline (tolerance 250ms)
++ 11327ms [runner#2] {"t":1795930357574,"ev":"state","screen":"PROTO-1","value":"applying"}
++ 11337ms [runner#2] {"t":1795930357584,"ev":"renderer-stopped","screen":"PROTO-1","pid":635734}
++ 11339ms [runner#2] {"t":1795930357586,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":635838}
++ 11344ms [db at spawn] phase=applying revision=4 position=1 item=test:w2 matches=true
++ 11940ms [runner#2] {"t":1795930358187,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":635838,"paused":false}
++ 11941ms [runner#2] {"t":1795930358188,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":4,"wallpaperId":"test:w2","dueAt":1795930361187}
++ 11941ms [runner#2] {"t":1795930358188,"ev":"state","screen":"PROTO-1","value":"waiting"}
++ 11942ms [harness] send {"cmd":"next","screen":"PROTO-1"}
++ 11942ms [runner#2] {"t":1795930358189,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":5,"wallpaperId":"test:w3","move":"step1"}
++ 11942ms [runner#2] {"t":1795930358189,"ev":"state","screen":"PROTO-1","value":"beginning"}
++ 11942ms [check] PASS next switched at once — 0ms
++ 11943ms [runner#2] {"t":1795930358190,"ev":"state","screen":"PROTO-1","value":"applying"}
++ 11953ms [runner#2] {"t":1795930358200,"ev":"renderer-stopped","screen":"PROTO-1","pid":635838}
++ 11955ms [runner#2] {"t":1795930358202,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w3","pid":635840}
++ 11955ms [db at spawn] phase=applying revision=5 position=2 item=test:w3 matches=true
++ 12555ms [runner#2] {"t":1795930358802,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w3","pid":635840,"paused":false}
++ 12556ms [runner#2] {"t":1795930358803,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":5,"wallpaperId":"test:w3","dueAt":1795930361802}
++ 12556ms [harness] send {"cmd":"previous","screen":"PROTO-1"}
++ 12556ms [runner#2] {"t":1795930358803,"ev":"state","screen":"PROTO-1","value":"waiting"}
++ 12557ms [runner#2] {"t":1795930358804,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":6,"wallpaperId":"test:w2","move":"step-1"}
++ 12557ms [runner#2] {"t":1795930358804,"ev":"state","screen":"PROTO-1","value":"beginning"}
++ 12557ms [runner#2] {"t":1795930358804,"ev":"state","screen":"PROTO-1","value":"applying"}
++ 12562ms [check] PASS previous switched back at once — 1ms
++ 12568ms [runner#2] {"t":1795930358815,"ev":"renderer-stopped","screen":"PROTO-1","pid":635840}
++ 12570ms [runner#2] {"t":1795930358817,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":635846}
++ 12570ms [db at spawn] phase=applying revision=6 position=1 item=test:w2 matches=true
++ 13171ms [runner#2] {"t":1795930359418,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":635846,"paused":false}
++ 13172ms [runner#2] {"t":1795930359419,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":6,"wallpaperId":"test:w2","dueAt":1795930362418}
++ 13172ms [runner#2] {"t":1795930359419,"ev":"state","screen":"PROTO-1","value":"waiting"}
++ 16174ms [runner#2] {"t":1795930362421,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":7,"wallpaperId":"test:w3","move":"step1"}
++ 16174ms [check] PASS the timer after previous happened on time — 3ms after the saved deadline (tolerance 250ms)
++ 16174ms [check] PASS controls left no stray timers — none
++ 16174ms [harness] SIGKILL runner #2 (end of case)
++ 16174ms [runner#2] {"t":1795930362421,"ev":"state","screen":"PROTO-1","value":"beginning"}
++ 16180ms [harness] runner #2 exited (code null, signal SIGKILL)
++ 16287ms [harness] renderer processes left after the runner died: 635846:test:w2:S
++ 16298ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-1","revision":7,"sequence":"[\"test:w1\",\"test:w2\",\"test:w3\",\"test:w4\"]","position":2,"phase":"applying","due_at":null,"remaining_ms":null,"updated_at":1795930362420}]
++ 16298ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w2","playlist_id":"playlist-1","options":"{}","paused":0,"updated_at":1795930359418}]
++ 16298ms [db] row counts: compatibility=0 effect_sql_migrations=2 playlist_items=10 playlist_sessions=1 playlists=3 screen_state=1 wallpaper_overrides=0 wallpapers=6
++ 16298ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
++ 16298ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 4 switches saved as applying first, 1 restores of the saved current item

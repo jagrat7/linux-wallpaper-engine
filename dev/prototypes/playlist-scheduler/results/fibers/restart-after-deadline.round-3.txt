@@ -1,0 +1,48 @@
+candidate: fibers
+case: restart-after-deadline
+run: fibers-restart-after-deadline-1795930165921
+date: 2026-11-29T05:29:25.921Z
+node: v26.13.0
+env: PROTO_POLL_MS=(default) PROTO_RUNNER_STORAGE=(default)
+verdict: PASS (5/5 checks)
+
+PASS exactly one switch on restart, to the next item — intents after restart: test:w2
+PASS the switch came promptly — 891ms after restart
+PASS the following switch happened on time — 5ms after the saved deadline (tolerance 250ms)
+PASS never more than one renderer process per screen (sampled every 20ms) — max 1
+PASS every renderer start matched the saved row (intended switch persisted before apply) — 2 switches saved as applying first, 0 restores of the saved current item
+
+--- raw output ---
++     4ms [harness] seeded /tmp/lwe-playlist-proto/fibers-restart-after-deadline-1795930165921.db; delay 3000ms, apply 600ms, screen PROTO-1
++     6ms [harness] runner #1 started (pid 630431)
++   276ms [runner#1] {"t":1795930166197,"ev":"ready","candidate":"fibers"}
++   277ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
++   280ms [runner#1] {"t":1795930166201,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
++   283ms [runner#1] {"t":1795930166204,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":630438}
++   283ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
++   884ms [runner#1] {"t":1795930166805,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":630438,"paused":false}
++   886ms [runner#1] {"t":1795930166807,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795930169805}
++   890ms [harness] SIGKILL runner #1 (just after w1 was applied)
++   895ms [harness] runner #1 exited (code null, signal SIGKILL)
++ 10394ms [harness] down for 9508ms: 3 switches missed
++ 10396ms [harness] runner #2 started (pid 630465)
++ 10658ms [runner#2] {"t":1795930176579,"ev":"recover","screen":"PROTO-1","phase":"waiting","recovery":{"kind":"switch-now"}}
++ 10676ms [runner#2] {"t":1795930176597,"ev":"renderer-cleared","screen":"PROTO-1","killed":[630438]}
++ 10677ms [runner#2] {"t":1795930176598,"ev":"ready","candidate":"fibers"}
++ 10680ms [runner#2] {"t":1795930176601,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","move":"step1"}
++ 10682ms [runner#2] {"t":1795930176603,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":630472}
++ 10683ms [db at spawn] phase=applying revision=2 position=1 item=test:w2 matches=true
++ 11284ms [runner#2] {"t":1795930177205,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":630472,"paused":false}
++ 11285ms [runner#2] {"t":1795930177206,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","dueAt":1795930180205}
++ 13886ms [check] PASS exactly one switch on restart, to the next item — intents after restart: test:w2
++ 13886ms [check] PASS the switch came promptly — 891ms after restart
++ 14289ms [runner#2] {"t":1795930180210,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":3,"wallpaperId":"test:w3","move":"step1"}
++ 14292ms [check] PASS the following switch happened on time — 5ms after the saved deadline (tolerance 250ms)
++ 14292ms [harness] SIGKILL runner #2 (end of case)
++ 14297ms [harness] runner #2 exited (code null, signal SIGKILL)
++ 14402ms [harness] renderer processes left after the runner died: none
++ 14402ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-1","revision":3,"sequence":"[\"test:w1\",\"test:w2\",\"test:w3\",\"test:w4\"]","position":2,"phase":"applying","due_at":null,"remaining_ms":null,"updated_at":1795930180209}]
++ 14403ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w2","playlist_id":"playlist-1","options":"{}","paused":0,"updated_at":1795930177205}]
++ 14403ms [db] row counts: compatibility=0 effect_sql_migrations=2 playlist_items=10 playlist_sessions=1 playlists=3 screen_state=1 wallpaper_overrides=0 wallpapers=6
++ 14403ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
++ 14403ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 2 switches saved as applying first, 0 restores of the saved current item

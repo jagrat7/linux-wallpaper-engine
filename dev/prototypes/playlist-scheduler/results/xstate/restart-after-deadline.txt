@@ -1,54 +1,56 @@
 candidate: xstate
 case: restart-after-deadline
-run: xstate-restart-after-deadline-1795928795065
-date: 2026-11-29T05:06:35.065Z
+run: xstate-restart-after-deadline-1795930280474
+date: 2026-11-29T05:31:20.474Z
 node: v26.13.0
+env: PROTO_POLL_MS=(default) PROTO_RUNNER_STORAGE=(default)
 verdict: PASS (5/5 checks)
 
 PASS exactly one switch on restart, to the next item — intents after restart: test:w2
-PASS the switch came promptly — 923ms after restart
-PASS the following switch happened on time — 5ms after the saved deadline (tolerance 250ms)
+PASS the switch came promptly — 894ms after restart
+PASS the following switch happened on time — 4ms after the saved deadline (tolerance 250ms)
 PASS never more than one renderer process per screen (sampled every 20ms) — max 1
 PASS every renderer start matched the saved row (intended switch persisted before apply) — 2 switches saved as applying first, 0 restores of the saved current item
 
 --- raw output ---
-+     4ms [harness] seeded /tmp/lwe-playlist-proto/xstate-restart-after-deadline-1795928795065.db; delay 3000ms, apply 600ms, screen PROTO-1
-+     7ms [harness] runner #1 started (pid 594616)
-+   355ms [runner#1] {"t":1795928795420,"ev":"ready","candidate":"xstate"}
-+   356ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
-+   361ms [runner#1] {"t":1795928795426,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
-+   362ms [runner#1] {"t":1795928795427,"ev":"state","screen":"PROTO-1","value":"beginning"}
-+   363ms [runner#1] {"t":1795928795428,"ev":"state","screen":"PROTO-1","value":"applying"}
-+   365ms [runner#1] {"t":1795928795430,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":594701}
-+   366ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
-+   966ms [runner#1] {"t":1795928796031,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":594701,"paused":false}
-+   968ms [runner#1] {"t":1795928796033,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795928799031}
-+   968ms [runner#1] {"t":1795928796033,"ev":"state","screen":"PROTO-1","value":"waiting"}
-+   973ms [harness] SIGKILL runner #1 (just after w1 was applied)
-+   978ms [harness] runner #1 exited (code null, signal SIGKILL)
-+ 10483ms [harness] down for 9515ms: 3 switches missed
-+ 10485ms [harness] runner #2 started (pid 595348)
-+ 10778ms [runner#2] {"t":1795928805843,"ev":"recover","screen":"PROTO-1","phase":"waiting","recovery":{"kind":"switch-now"}}
-+ 10795ms [runner#2] {"t":1795928805860,"ev":"renderer-cleared","screen":"PROTO-1","killed":[594701]}
-+ 10800ms [runner#2] {"t":1795928805865,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","move":"step1"}
-+ 10800ms [runner#2] {"t":1795928805865,"ev":"state","screen":"PROTO-1","value":"beginning"}
-+ 10800ms [runner#2] {"t":1795928805865,"ev":"ready","candidate":"xstate"}
-+ 10802ms [runner#2] {"t":1795928805867,"ev":"state","screen":"PROTO-1","value":"applying"}
-+ 10804ms [runner#2] {"t":1795928805869,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":595391}
-+ 10806ms [db at spawn] phase=applying revision=2 position=1 item=test:w2 matches=true
-+ 11405ms [runner#2] {"t":1795928806470,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":595391,"paused":false}
-+ 11406ms [runner#2] {"t":1795928806471,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","dueAt":1795928809470}
-+ 11407ms [runner#2] {"t":1795928806472,"ev":"state","screen":"PROTO-1","value":"waiting"}
-+ 14007ms [check] PASS exactly one switch on restart, to the next item — intents after restart: test:w2
-+ 14007ms [check] PASS the switch came promptly — 923ms after restart
-+ 14410ms [runner#2] {"t":1795928809475,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":3,"wallpaperId":"test:w3","move":"step1"}
-+ 14410ms [check] PASS the following switch happened on time — 5ms after the saved deadline (tolerance 250ms)
-+ 14410ms [harness] SIGKILL runner #2 (end of case)
-+ 14410ms [runner#2] {"t":1795928809475,"ev":"state","screen":"PROTO-1","value":"beginning"}
-+ 14424ms [harness] runner #2 exited (code null, signal SIGKILL)
-+ 14531ms [harness] renderer processes left after the runner died: 595391:test:w2:S
-+ 14542ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-1","revision":3,"sequence":"[\"test:w1\",\"test:w2\",\"test:w3\",\"test:w4\"]","position":2,"phase":"applying","due_at":null,"remaining_ms":null,"updated_at":1795928809474}]
-+ 14542ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w2","playlist_id":"playlist-1","options":"{}","paused":0,"updated_at":1795928806470}]
-+ 14542ms [db] row counts: compatibility=0 effect_sql_migrations=2 playlist_items=6 playlist_sessions=1 playlists=2 screen_state=1 wallpaper_overrides=0 wallpapers=6
-+ 14542ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
-+ 14542ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 2 switches saved as applying first, 0 restores of the saved current item
++     4ms [harness] seeded /tmp/lwe-playlist-proto/xstate-restart-after-deadline-1795930280474.db; delay 3000ms, apply 600ms, screen PROTO-1
++     6ms [harness] runner #1 started (pid 633561)
++   296ms [runner#1] {"t":1795930280770,"ev":"ready","candidate":"xstate"}
++   297ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
++   302ms [runner#1] {"t":1795930280776,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
++   303ms [runner#1] {"t":1795930280777,"ev":"state","screen":"PROTO-1","value":"beginning"}
++   304ms [runner#1] {"t":1795930280778,"ev":"state","screen":"PROTO-1","value":"applying"}
++   306ms [runner#1] {"t":1795930280780,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":633585}
++   311ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
++   907ms [runner#1] {"t":1795930281381,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":633585,"paused":false}
++   908ms [runner#1] {"t":1795930281382,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795930284381}
++   909ms [runner#1] {"t":1795930281383,"ev":"state","screen":"PROTO-1","value":"waiting"}
++   913ms [harness] SIGKILL runner #1 (just after w1 was applied)
++   919ms [harness] runner #1 exited (code null, signal SIGKILL)
++ 10419ms [harness] down for 9511ms: 3 switches missed
++ 10421ms [harness] runner #2 started (pid 633996)
++ 10686ms [runner#2] {"t":1795930291160,"ev":"recover","screen":"PROTO-1","phase":"waiting","recovery":{"kind":"switch-now"}}
++ 10703ms [runner#2] {"t":1795930291177,"ev":"renderer-cleared","screen":"PROTO-1","killed":[633585]}
++ 10708ms [runner#2] {"t":1795930291182,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","move":"step1"}
++ 10708ms [runner#2] {"t":1795930291182,"ev":"state","screen":"PROTO-1","value":"beginning"}
++ 10708ms [runner#2] {"t":1795930291182,"ev":"ready","candidate":"xstate"}
++ 10710ms [runner#2] {"t":1795930291184,"ev":"state","screen":"PROTO-1","value":"applying"}
++ 10712ms [runner#2] {"t":1795930291186,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":634003}
++ 10717ms [db at spawn] phase=applying revision=2 position=1 item=test:w2 matches=true
++ 11312ms [runner#2] {"t":1795930291786,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":634003,"paused":false}
++ 11313ms [runner#2] {"t":1795930291787,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","dueAt":1795930294786}
++ 11314ms [runner#2] {"t":1795930291788,"ev":"state","screen":"PROTO-1","value":"waiting"}
++ 13913ms [check] PASS exactly one switch on restart, to the next item — intents after restart: test:w2
++ 13913ms [check] PASS the switch came promptly — 894ms after restart
++ 14316ms [runner#2] {"t":1795930294790,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":3,"wallpaperId":"test:w3","move":"step1"}
++ 14316ms [runner#2] {"t":1795930294790,"ev":"state","screen":"PROTO-1","value":"beginning"}
++ 14317ms [runner#2] {"t":1795930294791,"ev":"state","screen":"PROTO-1","value":"applying"}
++ 14324ms [check] PASS the following switch happened on time — 4ms after the saved deadline (tolerance 250ms)
++ 14324ms [harness] SIGKILL runner #2 (end of case)
++ 14329ms [harness] runner #2 exited (code null, signal SIGKILL)
++ 14434ms [harness] renderer processes left after the runner died: none
++ 14434ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-1","revision":3,"sequence":"[\"test:w1\",\"test:w2\",\"test:w3\",\"test:w4\"]","position":2,"phase":"applying","due_at":null,"remaining_ms":null,"updated_at":1795930294790}]
++ 14435ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w2","playlist_id":"playlist-1","options":"{}","paused":0,"updated_at":1795930291786}]
++ 14435ms [db] row counts: compatibility=0 effect_sql_migrations=2 playlist_items=10 playlist_sessions=1 playlists=3 screen_state=1 wallpaper_overrides=0 wallpapers=6
++ 14435ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
++ 14435ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 2 switches saved as applying first, 0 restores of the saved current item
