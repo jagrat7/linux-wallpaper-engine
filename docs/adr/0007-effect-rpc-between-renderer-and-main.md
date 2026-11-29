@@ -21,11 +21,14 @@ src/shared/rpc/            what each procedure takes, returns and fails with (no
 ├── <domain>.ts            one RpcGroup per domain: wallpaper, playlist, settings, ...
 ├── schema.ts              contract<T>() and the shared error classes
 └── index.ts               AppRpcs = every group merged
+├── port.ts                portAsWebSocket(): a MessagePort dressed as a WebSocket, for both ends
 src/main/rpc/
 ├── routes/<domain>.ts     the handlers: <Domain>Rpcs.toLayer({ ... }), thin as before
 ├── server.ts              AppHandlers, the one RpcServer, acceptSocket()
-└── electron.ts            hands each window a MessagePort and wraps it as a socket
-src/renderer/lib/rpc.ts    the client, plus rpcQuery / rpcMutation / useRpcStream for TanStack Query
+├── electron.ts            hands each window a MessagePort and accepts it as a socket
+└── client.ts              inProcessCaller(): calls handlers with no transport
+src/main/utils/rpc.ts      acceptingSocketServer(): the SocketServer that acceptSocket feeds
+src/renderer/lib/rpc.ts    the client, plus rpcQuery / rpcMutation / invalidate / useRpcStream
 ```
 
 ### Transport: a MessagePort, carried by the built-in socket protocol
@@ -34,7 +37,7 @@ Effect RPC ships socket, WebSocket, HTTP, worker and stdio protocols, but nothin
 
 1. The preload exposes `electronRpc.connect()`. The UI calls it and the preload sends `rpc:connect` over `ipcRenderer`.
 2. Main checks that the sender is the app window, makes a `MessageChannelMain`, keeps `port1` and posts `port2` back. The preload forwards it into the page with `window.postMessage`, since `contextBridge` cannot pass a port.
-3. Each side wraps its end as a `WebSocketLike` (open at once, `send` is `postMessage`, `close` is `port.close`) and turns it into a `Socket` with `Socket.fromWebSocket`. Main hands that socket to the RPC server; the UI hands it to `RpcClient.layerProtocolSocket`.
+3. Each side wraps its end as a `WebSocketLike` (open at once, `send` is `postMessage`, `close` is `port.close`) and turns it into a `Socket` with `Socket.fromWebSocket`. The port only starts when the socket adds its `message` listener, so nothing sent early is lost. Main hands that socket to the RPC server; the UI hands it to `RpcClient.layerProtocolSocket`.
 
 Why a port and not `ipcMain` channels:
 
@@ -63,7 +66,7 @@ Outputs are the shared types from `src/shared/contracts` (`Wallpaper`, `Playlist
 
 ### The UI keeps TanStack Query
 
-TanStack Query still does caching, refetching and invalidation. The client sits underneath it, and three generic helpers replace the tRPC hooks; there is no hook per procedure.
+TanStack Query still does caching, refetching and invalidation. The client sits underneath it, and four generic helpers replace the tRPC hooks; there is no hook per procedure.
 
 ```ts
 useQuery(rpcQuery('settings.get'))
@@ -81,11 +84,11 @@ Route input moves from Zod to Effect Schema. Literal lists come from `src/shared
 
 ### Errors
 
-A procedure with a known failure declares it as a `Schema.TaggedErrorClass`, and the UI gets that class back. Today that is `workshop.*`, which fails with `WorkshopUnavailable` when Steam cannot be reached (it was `PRECONDITION_FAILED`). Results that already carry `{ success: false, error }` keep doing so. Anything else, such as a service that throws, is a defect: the call fails with the defect's message and the server keeps running (`disableFatalDefects`), as a thrown tRPC procedure did.
+A procedure with a known failure declares it as a `Schema.TaggedError` class, and the UI gets that class back. Today that is `workshop.*`, which fails with `WorkshopUnavailable` when Steam cannot be reached (it was `PRECONDITION_FAILED`). Results that already carry `{ success: false, error }` keep doing so. Anything else, such as a service that throws, is a defect: the call fails with the defect's message and the server keeps running (`disableFatalDefects`), as a thrown tRPC procedure did.
 
 ### The CLI and remotes call the same group in process
 
-Nothing about a procedure is tied to a transport. Code in the main process, the CLI (JAG-90) or a test builds an in-process client with `RpcTest.makeClient(AppRpcs)` and `AppHandlers`. It calls the same handlers with no serialization. A standalone CLI process can instead use `RpcClient.layerProtocolSocket` against a Unix socket fed to `acceptSocket`.
+Nothing about a procedure is tied to a transport. Code in the main process, the CLI (JAG-90) or a test calls `inProcessCaller(AppRpcs, AppHandlers)` (`src/main/rpc/client.ts`), which wraps `RpcTest.makeClient`. It calls the same handlers with no serialization. A standalone CLI process can instead use `RpcClient.layerProtocolSocket` against a Unix socket fed to `acceptSocket`.
 
 ### Porting a tRPC route
 
@@ -96,10 +99,11 @@ For the branches still on tRPC:
    - `z.enum(X.map((o) => o.value))` → `Schema.Literals(X.map((o) => o.value))`. `.min/.max` → `.check(Schema.isGreaterThanOrEqualTo(n))` and friends. `.nullable()` → `Schema.NullOr`.
    - Output → `success: contract<SharedType>()`, or a `Schema.Struct` for a small inline shape like `{ success: Schema.Boolean }`.
    - `.subscription(observable(...))` → `stream: true` with `success` as the element schema.
-   - A `TRPCError` → an error class in `src/shared/rpc/schema.ts` and `error:` on the procedure.
+   - A `TRPCError` → a `Schema.TaggedError` class in `src/shared/rpc/schema.ts` and `error:` on the procedure.
+   - Arrays that land in a mutable shared type → `Schema.mutable(Schema.Array(...))`.
 2. **Handler** in `src/main/rpc/routes/<domain>.ts`, inside `<Domain>Rpcs.toLayer({ ... })`: `'<domain>.<name>': (input) => Effect.promise(() => service.call(input))`. Keep the route thin, as CONTRIBUTING says. Add the layer to `AppHandlers` in `src/main/rpc/server.ts` if it is a new domain.
 3. **UI**: `trpc.a.b.useQuery(input, opts)` → `useQuery({ ...rpcQuery('a.b', input), ...opts })`; `trpc.a.b.useMutation(opts)` → `useMutation({ ...rpcMutation('a.b'), ...opts })`; `utils.a.b.invalidate(input)` → `invalidate('a.b', input)`; `utils.a.b.getData/setData(input)` → `queryClient.getQueryData/setQueryData(rpcQuery('a.b', input).queryKey)`; `trpc.a.b.useSubscription(input, { onData })` → `useRpcStream('a.b', input, onData)`.
-4. **Tests**: call handlers with `RpcTest.makeClient(<Domain>Rpcs)` and the domain's handler layer, as `src/main/rpc/routes/*.test.ts` do.
+4. **Tests**: `const call = inProcessCaller(<Domain>Rpcs, <Domain>Handlers)`, then `caller.start(input)` becomes `call('<domain>.start', input)`, as `src/main/rpc/routes/*.test.ts` do. A procedure whose whole input was optional now takes `{}`.
 
 ## Why
 
@@ -121,4 +125,4 @@ For the branches still on tRPC:
 - **Hand-written `RpcServer.Protocol` over `ipcMain` / `ipcRenderer`.** Own framing, client ids and disconnects, where the socket protocol already has them.
 - **`MessagePort` with structured clone and a custom protocol**, as Effect's worker protocol does. Faster in theory, but a second protocol beside the WebSocket one, and the two transports would encode values differently.
 - **An Effect Schema for every output type now.** Redefines every shared type. Done type by type as the contracts move to Effect Schema.
-- **One React hook per procedure.** Three generic helpers do it.
+- **One React hook per procedure.** Four generic helpers do it.

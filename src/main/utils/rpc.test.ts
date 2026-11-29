@@ -73,8 +73,9 @@ describe('RPC over a MessagePort', () => {
 
   it('returns a typed failure as that error', async () => {
     const exit = await withClient((client) => Effect.flip(client.refuse()))
-    expect(Exit.isSuccess(exit) && exit.value).toBeInstanceOf(Refused)
-    expect(Exit.isSuccess(exit) && exit.value.message).toBe('Steam is not running')
+    const error = Exit.isSuccess(exit) ? exit.value : undefined
+    expect(error).toBeInstanceOf(Refused)
+    expect(error).toMatchObject({ message: 'Steam is not running' })
   })
 
   it('fails only the call whose handler dies', async () => {

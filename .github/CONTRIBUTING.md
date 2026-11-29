@@ -118,9 +118,9 @@ src/
 ├── main/                  # Electron main process (backend)
 │   ├── services/          # Business logic (singleton pattern)
 │   │   └── <name>/        # Bigger services: <name>.ts, .interface.ts, .types.ts, .utils.ts, tests
-│   ├── trpc/routes/       # tRPC API endpoints
+│   ├── rpc/routes/        # Effect RPC handlers, one file per procedure group
 │   ├── utils/             # Main-process helpers (tray, autostart, launch, version)
-│   └── development/       # Dev-only gateway that serves tRPC and media to a browser tab
+│   └── development/       # Dev-only gateway that serves RPC and media to a browser tab
 ├── renderer/              # React UI (frontend)
 │   ├── components/        # UI components by feature (+ shadcn/ui in components/ui/)
 │   ├── hooks/             # Custom React hooks
@@ -128,10 +128,11 @@ src/
 │   ├── routes/            # TanStack Router pages (routeTree.gen.ts is generated)
 │   ├── design/            # Dev-only /design page (+ component demos in design/demos/)
 │   ├── styles/            # global.css: Tailwind theme tokens
-│   └── lib/               # Utilities (cn, tRPC client, platform)
+│   └── lib/               # Utilities (cn, RPC client, platform)
 ├── preload/               # IPC bridge
 └── shared/
     ├── contracts/         # Types & constants shared across layers
+    ├── rpc/               # Effect RPC procedures: what each call takes, returns and fails with
     └── utils/             # Pure helpers shared across layers
 
 dev/                       # Dev tooling: custom Oxlint rules, app verification driver
@@ -149,7 +150,7 @@ flake.nix                  # Nix package and devshell
 
 Each build (`scripts/app.mjs` for main and preload, `vite.config.mts` for the renderer) has `@` and `~` aliases pointing to its respective `src/` subdirectory.
 
-The renderer communicates with the main process through tRPC — IPC in the Electron window, plus a development-only WebSocket bridge so the renderer URL from `bun dev` and `bun run dev:full` also works in a browser tab. This gives full type safety across process boundaries. You can check out my [react-electron-template](https://github.com/jagrat7/react-electron-template) for details on how I setup the app.
+The renderer communicates with the main process through [Effect RPC](https://effect.website) — a MessagePort in the Electron window, plus a development-only WebSocket bridge so the renderer URL from `bun dev` and `bun run dev:full` also works in a browser tab. One schema per procedure types its input, output and errors across the process boundary; [ADR 0007](../docs/adr/0007-effect-rpc-between-renderer-and-main.md) explains the design. You can check out my [react-electron-template](https://github.com/jagrat7/react-electron-template) for details on how I setup the app.
 
 TLDR: UI React stuff is in `renderer/` and the "backend" logic is in `main/`.
 
@@ -168,16 +169,17 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 - **Services** — `src/main/services/`, follow the singleton pattern. Keep complex logic here, not in the API layer. Big services should be split into smaller, focused services and utilities
 - **Service docs** — Add JSDoc to service functions and methods
 - **Service files** — Don't litter a service folder with one-off files. Try adding the code to the service's utils file first
-- **Service interfaces** — Keep them small, like the APIs of tRPC, React Query or Zod: a few verbs that take a typed input, not one method per case. Adding a member to a service interface is heavily discouraged, so first see whether the behavior fits an existing one:
+- **Service interfaces** — Keep them small, like the APIs of Effect RPC, React Query or Zod: a few verbs that take a typed input, not one method per case. Adding a member to a service interface is heavily discouraged, so first see whether the behavior fits an existing one:
   - One action with a discriminated input (`apply({ kind: 'random' })`) instead of `applyRandom`, `applyPlaylist`, ...
   - One read that returns a snapshot (`getActive()`) instead of a getter per field (`getActiveScreens`, `getPausedScreens`, ...)
   - Pure helpers that need no service state go in utils, not on the service
 - **Service imports** — A nested service's public file matches its folder name (singular for a plural folder), such as `../../services/wallpaper/wallpaper` or `../../services/playlists/playlist`. Call the service API from outside its folder. Oxlint rejects imports into other files in a service folder from outside it.
-- **tRPC routes** — `src/main/trpc/routes/`, this layer is for assembling service calls and returning data. Low-complexity logic (e.g. `window.ts`) can live here directly, but anything more complex should go in a service. You should always validate tRPC input with Zod
+- **RPC routes** — procedures in `src/shared/rpc/`, handlers in `src/main/rpc/routes/`. The handler layer is for assembling service calls and returning data. Low-complexity logic (e.g. `window.ts`) can live here directly, but anything more complex should go in a service. Validate input with Effect Schema on the procedure, and declare known failures as tagged errors. [ADR 0007](../docs/adr/0007-effect-rpc-between-renderer-and-main.md) has a guide to adding or porting one
 
 ### "Frontend" (`src/renderer/`)
 
 - **Hooks** — `src/renderer/hooks/`, create reusable hooks for UI logic
+- **Backend calls** — TanStack Query over the RPC client in `src/renderer/lib/rpc.ts`: `useQuery(rpcQuery('settings.get'))`, `useMutation(rpcMutation('settings.update'))`, `invalidate('settings.get')` and `useRpcStream(...)` for streaming procedures
 - **Utility functions** — `src/renderer/lib/utils.ts` (e.g. `cn()` for classnames, date formatting)
 - **UI components** — use existing shadcn/ui components in `components/ui/` or install new ones via shadcn CLI for React
 - **Design page** — `/design` (dev only, `#/design` in `bun dev`) shows the design system: the tokens from `src/renderer/styles/global.css` and a demo of every UI component. A new file in `src/renderer/components/ui/` needs a `src/renderer/design/demos/<name>.demo.tsx`, written from the component's own variants; the page lists any component without one. Rerun `bun scripts/design-preset.ts` after changing `components.json`
