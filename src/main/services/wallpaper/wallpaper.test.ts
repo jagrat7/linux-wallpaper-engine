@@ -126,7 +126,7 @@ describe('wallpaperService.getActive', () => {
         {
           item: { kind: 'wallpaper-engine', options: { backgroundId: wallpaperPath } },
           paused: true,
-          live: false,
+          live: true,
         },
       ],
     ])
@@ -143,6 +143,28 @@ describe('wallpaperService.getActive', () => {
         paused: true,
       },
     ])
+  })
+
+  it('leaves out screens that kept their wallpaper without a backend once restore has run', async () => {
+    const state = (backgroundId: string, live: boolean): ScreenState => ({
+      item: { kind: 'wallpaper-engine', options: { backgroundId } },
+      paused: false,
+      live,
+    })
+    mockSupervisor.current = new Map([['eDP-1', state(wallpaperPath, false)]])
+
+    // Saved screens with no session yet are about to be restored, so they still count
+    expect((await wallpaperService.getActive()).map(({ screen }) => screen)).toEqual(['eDP-1'])
+
+    mockSupervisor.dispatch.mockResolvedValueOnce({
+      shown: [],
+      failed: [{ screens: ['eDP-1'], reason: 'missing-backend' }],
+      pauseFailed: [],
+    })
+    await wallpaperService.apply({ kind: 'restore' })
+    mockSupervisor.current.set('HDMI-1', state(wallpaperPath, true))
+
+    expect((await wallpaperService.getActive()).map(({ screen }) => screen)).toEqual(['HDMI-1'])
   })
 })
 

@@ -82,7 +82,8 @@ export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOption
   // Pause/resume/stop work for playlists too — a playlist runs as the same
   // tracked backend process, so freezing it halts rendering and rotation.
   const buildTrayContextMenu = () => {
-    const screens = [...supervisorService.screens().values()]
+    // A screen kept without a backend, such as after a missing backend, is not playing
+    const screens = [...supervisorService.screens().values()].filter((screen) => screen.live)
     const hasActive = screens.length > 0
     const hasPaused = screens.some((screen) => screen.paused)
     const hasUnpaused = screens.some((screen) => !screen.paused)

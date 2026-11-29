@@ -66,6 +66,8 @@ class WallpaperService implements IWallpaperService {
   private reapplyTimer: ReturnType<typeof setTimeout> | null = null
   private supervisor = supervisorService
   private activeStore = storeService.activeWallpapers
+  // Until restore has run, a saved screen with no backend is about to get one
+  private restored = false
 
   private constructor() {}
 
@@ -239,8 +241,12 @@ class WallpaperService implements IWallpaperService {
   // never restores on top of the first. The supervisor clears backends a
   // crashed run left behind before starting them again
   private async restore(): Promise<MutationResult> {
-    if (this.supervisor.screens().size === 0) return { success: true }
-    return this.reapply()
+    try {
+      if (this.supervisor.screens().size === 0) return { success: true }
+      return await this.reapply()
+    } finally {
+      this.restored = true
+    }
   }
 
   // Start every screen again with the current settings, keeping paused screens paused
@@ -489,7 +495,9 @@ class WallpaperService implements IWallpaperService {
   private async getActiveWithTitles(allWallpapers: Wallpaper[]): Promise<ActiveWallpaperEntry[]> {
     const result: ActiveWallpaperEntry[] = []
 
-    for (const [screen, { item, paused }] of this.supervisor.screens()) {
+    for (const [screen, { item, paused, live }] of this.supervisor.screens()) {
+      // Kept for the next launch, such as after a missing backend, but not playing
+      if (!live && this.restored) continue
       const { options: wallpaper, playlist } = item
       const cached = allWallpapers.find((w) => w.path === wallpaper.backgroundId)
       const project = cached ? null : await readProjectSummary(wallpaper.backgroundId)

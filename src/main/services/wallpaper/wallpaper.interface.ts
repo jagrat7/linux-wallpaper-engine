@@ -18,6 +18,7 @@ export interface IWallpaperService {
   /**
    * What each screen shows: wallpaper, title, thumbnail, playlist and paused
    * state. Never waits on a library scan, so it answers right after launch.
+   * Once restore has run, leaves out screens saved without a running backend.
    */
   getActive(): Promise<ActiveWallpaperEntry[]>
 
