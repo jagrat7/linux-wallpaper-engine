@@ -1,0 +1,9 @@
+{
+  "name": "playlist-scheduler-prototype",
+  "private": true,
+  "description": "Throwaway crash-recovery prototype for JAG-74. Not part of the app build.",
+  "type": "module",
+  "dependencies": {
+    "xstate": "5.33.4"
+  }
+}
