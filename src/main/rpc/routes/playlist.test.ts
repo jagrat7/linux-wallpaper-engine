@@ -9,7 +9,9 @@ const {
   mockSettingsService,
   mockDisplayService,
   mockRotation,
+  mockEmit,
 } = vi.hoisted(() => ({
+  mockEmit: vi.fn(),
   mockRotation: {
     current: new Map<string, Rotation>(),
     commands: [] as RotationCommand[],
@@ -54,7 +56,7 @@ vi.mock('../../services/display', () => ({
   displayService: mockDisplayService,
 }))
 
-vi.mock('../../services/invalidation', () => ({ invalidationService: { emit: vi.fn() } }))
+vi.mock('../../services/invalidation', () => ({ invalidationService: { emit: mockEmit } }))
 
 vi.mock('../../services/rotation/rotation', async () => {
   const { Effect } = await import('effect')
@@ -257,10 +259,13 @@ describe('playlist handlers', () => {
   describe('delete', () => {
     it('deletes, then ends its rotations, which leave their screens on their wallpaper', async () => {
       mockPlaylistService.deletePlaylist.mockResolvedValue({ success: true })
+      mockRotation.results.push({ changed: ['HDMI-1'], failed: [] })
 
       expect(await call('playlist.delete', { id: 'mix-id' })).toEqual({ success: true })
       expect(mockRotation.commands).toEqual([{ kind: 'reload', playlistId: 'mix-id' }])
       expect(mockWallpaperService.stop).not.toHaveBeenCalled()
+      // The status bar and the page refresh at once
+      expect(mockEmit).toHaveBeenCalledWith('wallpaper.applied')
     })
   })
 

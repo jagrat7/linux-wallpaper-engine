@@ -1,6 +1,6 @@
 # 6. Playlist rotation runs on plain Effect fibers, with its deadlines saved in SQLite
 
-Status: proposed, 2026-11-29. Issues: JAG-74, JAG-72. Builds on ADR 0002, 0003 and 0005.
+Status: proposed, 2026-11-29; built and amended the same day by the native playlists branch, which decided what was left open (see "Decided while building"). The choice of plain Effect still awaits the user's confirmation. Issues: JAG-74, JAG-72. Builds on ADR 0002, 0003 and 0005.
 
 ## Context
 
@@ -11,7 +11,7 @@ Native playlists replace `linux-wallpaperengine --playlist` with rotation the ap
 
 Since then the main process started moving to Effect (ADR 0005) and `effect` 4.1.7 is installed. In Effect 4 there are no separate workflow packages: `effect/workflow` (`Workflow`, `Activity`, `DurableClock`) and `effect/cluster` (`SingleRunner`, `ClusterWorkflowEngine`, `SqlMessageStorage` with a SQLite dialect) ship inside `effect`. Every one of their modules is marked `@stability unstable` (627 tags), and the changelog from 4.0.4 to 4.1.7 lists about 70 fixes to workflows and the cluster, ten of them in 4.1.6.
 
-We built [a prototype](https://github.com/jagrat7/linux-wallpaper-engine/blob/93f3c6f3af30696bf583f6346be6f15feea18803/dev/prototypes/playlist-scheduler/README.md), kept on draft PR #172 rather than in the app, of both, and of a third option, plain Effect fibers with deadlines saved in SQLite. Each ran on the real `services/database` layer with a throwaway file and a fake renderer, a detached `sleep` that outlives the killed process as a real backend does. A harness killed each runner with SIGKILL at chosen moments.
+We built [a prototype](https://github.com/jagrat7/linux-wallpaper-engine/blob/93f3c6f3af30696bf583f6346be6f15feea18803/dev/prototypes/playlist-scheduler/README.md), kept on draft PR #172 rather than in the app's tree. It built both, and a third option: plain Effect fibers with deadlines saved in SQLite. Each ran on the real `services/database` layer with a throwaway file and a fake renderer, a detached `sleep` that outlives the killed process as a real backend does. A harness killed each runner with SIGKILL at chosen moments.
 
 | Case (raw output in `results/<candidate>/`) | XState + SQLite | Effect workflows | Plain Effect |
 | -- | -- | -- | -- |
@@ -40,30 +40,34 @@ What the prototype showed:
 
 ## Decision
 
-Playlist rotation is plain Effect: a rotation service with one fiber per screen in a `FiberMap`, waiting with `Effect.sleep` until the deadline saved in SQLite. It uses only stable modules (`Effect`, `FiberMap`, `Clock`, `Queue`, `Schedule` for retries).
+Playlist rotation is plain Effect: a rotation service with one fiber per screen in a `FiberMap`, waiting with `Effect.sleep` until the deadline saved in SQLite. It uses only stable modules (`Effect`, `FiberMap`, `Clock`, `Semaphore`, `Scope`).
 
 **Rotation** is the new word for a playlist running on one screen (see GLOSSARY.md); "session" already means one running backend. The prototype's table is `playlist_sessions`; the real one is `playlist_rotations`.
+
+Every session is one wallpaper on some screens. A playlist's item is a `ScreenItem` like any wallpaper, naming its playlist by `playlistId`; the supervisor picks its renderer by the item's kind (ADR 0003), so nothing here assumes Steam. Nothing passes `--playlist`, and the app never writes Steam's `config.json`.
 
 ### Rules
 
 - **Save the switch, then show it.** Choosing the next item writes the row as `applying` with the new revision, in one transaction, before the supervisor is asked to show anything.
-- **Every write raises the revision.** Scheduled work carries the revision it was scheduled under and is refused when the row has moved on. A user's next, previous, start, pause, resume or stop always wins.
-- **One fiber per screen.** Every command writes its row, then replaces the screen's fiber with `FiberMap.run`, which interrupts the pending wait at once. Commands run one at a time.
+- **Every write raises the revision.** Each write reads the row and writes it again in one transaction (`changeRotation`). Scheduled work passes the revision it was scheduled under and is refused when the row has moved on. A user's command passes none, so it always wins.
+- **One fiber per screen.** Commands run one at a time, under a semaphore. A command interrupts the screen's fiber, writes its row, shows, then starts the fiber again with `FiberMap.run`. Scheduled switches run in the fibers, outside the semaphore, guarded by the revision.
+- **One rotation and one backend per screen.** Starting a playlist on several screens starts one rotation per screen and places each screen in its own placement, so a switch on one screen never restarts another. A random playlist gets its own order on each screen.
 - **Recover from the row alone, never by replaying.** At launch each rotation is planned from its row (`planRecovery`):
 
   | Saved phase | At launch |
   | -- | -- |
-  | `applying` | Show the saved item again, same revision |
+  | `applying` | Show the saved item again, then wait a full interval |
   | `waiting`, deadline not reached | Show the current item, wait for the rest of the time |
   | `waiting`, deadline passed | Switch once to the next item. Missed switches are not replayed |
   | `paused` | Show the current item paused |
 
-- **Kill leftovers before showing.** Launch clears each rotation screen through the supervisor before anything is shown on it.
+- **Kill leftovers before showing.** Launch places every screen in one `show` with `replace`. The supervisor clears a placed screen that has no session through its renderer's `clear` before starting it, so a backend a crash left there is killed once.
 - **History is bounded by construction.** One row per screen, overwritten. Previous steps back through `sequence`, the saved play order of the cycle, so it works when shuffled.
+- **The rotation service owns `playlist_rotations` and writes no other table.** It reads `wallpapers` to find an item's folder. Queries, the row schema and its mapping are in `rotation.sql.ts`; pure helpers (`planRecovery`, `step`, `reorder`, `playOrder`, `delayMs`, `retryDelayMs`, `rotationItem`) in `rotation.utils.ts`.
 
 ### Tables
 
-One table beyond `playlists`, `playlist_items` and `screen_state`, as a new migration. The rotation service owns it, as the supervisor owns `screen_state` (ADR 0005: each service owns its tables).
+One table beyond `playlists`, `playlist_items` and `screen_state`, added by migration `0005_playlist_rotations`, with an index on `playlist_id`.
 
 ```sql
 CREATE TABLE playlist_rotations (
@@ -75,7 +79,7 @@ CREATE TABLE playlist_rotations (
   phase TEXT NOT NULL,            -- 'applying' | 'waiting' | 'paused', checked in the service
   due_at INTEGER,                 -- epoch ms, while waiting
   remaining_ms INTEGER,           -- while paused
-  failures INTEGER NOT NULL DEFAULT 0, -- failed applies in a row, for bounded retries (not prototyped)
+  failures INTEGER NOT NULL DEFAULT 0, -- items in a row that could not be shown
   updated_at INTEGER NOT NULL
 ) STRICT
 ```
@@ -95,12 +99,16 @@ export type RotationPhase = 'applying' | 'waiting' | 'paused'
 export interface Rotation {
   screen: string
   playlistId: string
-  wallpaperId: string
+  /** The item shown, or being shown while applying. */
+  wallpaperId: WallpaperKey
   phase: RotationPhase
   /** When the next switch is due. Null while applying or paused. */
   dueAt: number | null
   /** Time left when paused. */
   remainingMs: number | null
+  /** Where the item is in this cycle's play order, and how many items it has. */
+  position: number
+  length: number
 }
 ```
 
@@ -108,34 +116,65 @@ export interface Rotation {
 // src/main/services/rotation/rotation.types.ts
 
 export type RotationCommand =
-  /** Start a playlist on screens, replacing any rotation there. Shows the first item at once. */
+  /** One rotation per screen, replacing whatever they show or rotate, in one `show`. Plays, even on a paused screen. */
   | { kind: 'start'; screens: string[]; playlistId: string }
   /** All rotating screens when `screens` is left out. `stop` leaves the current wallpaper showing. */
   | { kind: 'next' | 'previous' | 'pause' | 'resume' | 'stop'; screens?: string[] }
+  /** The playlist was saved or deleted: rebuild each of its rotations' order, or end them. */
+  | { kind: 'reload'; playlistId: string }
+  /** One `show` with `replace` of every screen: rotating ones with their item, the rest as `others` places them. The first one recovers the saved rows. */
+  | { kind: 'restore'; others: (current: ReadonlyMap<string, ScreenState>) => Promise<Placement[]> }
+  /** The system woke from suspend. */
+  | { kind: 'wake' }
 
 export interface RotationResult {
   changed: string[]
-  failed: { screen: string; reason: 'not-rotating' | 'empty-playlist' | 'missing-backend' }[]
+  failed: {
+    screen: string
+    reason: 'not-rotating' | 'no-playlist' | 'empty-playlist' | 'nothing-playable' | 'missing-backend' | 'failed'
+    message?: string
+  }[]
+  /** `restore` only: how its `show` went. */
+  shown?: SupervisorResults['show']
 }
 ```
 
 ```ts
 // src/main/services/rotation/rotation.interface.ts
 
-/**
- * Runs each screen's playlist: saves the next switch, shows it through the supervisor,
- * waits until it is due, and picks up from the saved rows after a restart.
- */
 export interface IRotationService {
-  /** Commands run one at a time. Each saves its row before it shows anything. */
+  /** Commands run one at a time. Each saves its row before it shows anything. Never fails. */
   dispatch(command: RotationCommand): Effect.Effect<RotationResult>
 
-  /** Every rotating screen, from memory. */
+  /** Every rotating screen, from memory. Empty until the launch `restore`. */
   rotations(): ReadonlyMap<string, Rotation>
 }
 ```
 
-Launch recovery runs when the service's layer is built, and its scope interrupts every fiber at quit. Applying a single wallpaper on a screen dispatches `stop` for it first, which is how a manual apply cancels rotation. `planRecovery`, `stepPosition` and the delay conversion are pure and go in `rotation.utils.ts`.
+`makeRotationService(deps)` builds the service in the caller's scope, on a supervisor, the database, the playlist service, settings and a library rescan, so tests hand it fakes and `TestClock`. The app's instance lives in a scope that `closeRotation()` closes at quit, before the supervisor shuts down; nothing is written after that, and the rows stay for the next launch.
+
+How the rest of the app uses it:
+
+- **The wallpaper service** starts a playlist with `start` (`apply({ kind: 'playlist' })`), stops a screen's rotation before it applies a wallpaper there, which is how a manual apply cancels rotation, sends `stop` with its own `stop`, and sends `pause` and `resume` for rotating screens, which pauses the backend and the clock together. Reapply and restore are a rotation `restore` whose `others` builds the placements of the screens no rotation runs on.
+- **The playlist routes** start a playlist in one command, `reload` after a save or a delete, `next` and `previous` through `playlist.step`, and read `active` from `rotations()`.
+- **Main** dispatches `wake` on Electron's `powerMonitor` `resume`, and calls `closeRotation()` on `will-quit`.
+
+## Decided while building
+
+The ADR left these open. Each follows its leaning unless noted.
+
+- **One launch `show`.** The rotation service runs it, as `restore`: inside the supervisor's queue it reads the saved rows, plans each, and places each rotating screen with its item; the wallpaper service's `others` places the rest. So leftovers are cleared once, and a rotating screen is never cleared by `replace`. **Change from the plan:** recovery runs in the first `restore`, not when the layer is built, because the rows have to be read where the launch show is built. Reapply after a settings change goes through the same command, so rotating screens restart with the current settings and their item.
+- **Which table wins after a crash between the two writes.** For a screen with a `playlist_rotations` row, the row wins: the launch shows its item, whatever `screen_state` saved, and the supervisor then saves what it shows. A screen that `screen_state` saves with a playlist and no rotation row starts rotating on the wallpaper it shows, at that item's place. That is the upgrade from `--playlist`, whose screens arrive that way. It is also a crash after a manual apply ended the rotation but before it showed the wallpaper; the screen then comes back on its playlist, which is what it still showed.
+- **Editing a running playlist** rebuilds `sequence` and keeps the item showing, at its new place, with its deadline, and a new revision. A shorter interval shortens the wait; a longer one applies from the next switch. When the item showing was removed, the rotation switches at once to the item that took its place. A playlist edited to nothing, or deleted, ends its rotations; their screens keep the wallpaper they show. Overrides apply from the next switch.
+- **Shuffle.** A random playlist's `sequence` is shuffled when it starts. It is shuffled again when the cycle wraps forward, with the item just shown first and the position on the second, so the next item is never a repeat and previous steps back across the boundary.
+- **Missing files and bounded retries.** An item whose wallpaper has no folder on disk, after one library rescan, is skipped at once and counts in `failures`. A start that fails (the backend dies at once) counts too, saves the next item and retries after 2 s, doubling to a minute. A full cycle of failures ends the rotation. A shown item resets the count. **Change from the plan:** the spacing comes from the saved `failures`, not from `Schedule`, so a restart keeps the backoff. A missing backend undoes a `start`; at launch or on a switch it keeps the row for a later launch and stops rotating this run.
+- **`delay` units.** `playlists.delay` is in minutes whatever `time_unit` says: the editor converts the unit it shows into minutes, and Steam's config stores minutes. `delayMs` converts once, with a floor of one second, and is tested for every unit.
+- **Suspend.** On Electron's `powerMonitor` `resume`, `wake` restarts each waiting rotation's fiber from its saved wall-clock deadline: one switch at once if it passed during the suspend, none replayed.
+- **Pause while applying** is accepted rather than refused: the item is shown paused, with a full interval left. `next` and `previous` on a paused screen keep it paused on the new item.
+- **A switch to the wallpaper already showing** (a playlist of one, or a repeat) does not restart the backend.
+- **The restart after a sibling screen is replaced** records what each screen shows. A session is one wallpaper, so the item the supervisor restarts it with is the one it showed; the gap left in #171 and #177 closes without changing `IRenderer`.
+- **When the database cannot be opened** there are no playlists to rotate: the playlist service finds none, so starting one reports that it was not found, and the editor already reports that saving fails. Restore still places the other screens. A write that fails while running stops that screen's rotation for the run and keeps its row.
+- **Leftovers from the release before native playlists.** A per-screen `--playlist` backend is found by its `--screen-root`. On the window-mode screen, clearing also matches any windowed `--playlist`: this app no longer starts one, so one there was left by an older release, under a name the screen may no longer know (renamed, deleted, or lost because Steam's config did not read at the upgrade). The renderer tests narrow that pattern to their own marker, since they run real `pkill`.
 
 ## Why
 
@@ -151,7 +190,8 @@ Launch recovery runs when the service's layer is built, and its scope interrupts
 - **Deadline recovery is our code.** About 20 lines (`planRecovery`) that a durable clock would have made unnecessary in principle. The prototype showed the clock does not save them in practice.
 - **No statechart.** XState would have drawn the states and refused events a state does not handle. Here the states are the `phase` column and a loop, and the rules live in the SQL.
 - **No journal.** Nothing records which switches happened. If the UI wants recent items, it needs a capped table later.
-- **Timers stop during system suspend.** `Effect.sleep` runs on Node's timers, which do not count suspended time. Rotation re-plans on Electron's `powerMonitor` resume instead (not prototyped).
+- **Timers stop during system suspend.** `Effect.sleep` runs on Node's timers, which do not count suspended time. Rotation re-plans on Electron's `powerMonitor` resume instead.
+- **Every switch restarts the backend.** One wallpaper per session means each item is a new `linux-wallpaperengine` process, where `--playlist` switched inside one. Nobody has yet seen what a switch looks like on a real screen: a flash of the desktop between the old backend stopping and the new one drawing is likely.
 
 ## Rejected
 
@@ -161,16 +201,13 @@ Launch recovery runs when the service's layer is built, and its scope interrupts
 
 ## Still open
 
-- **Not tested:** a real renderer, real system suspend, more than one screen at once, missing files and bounded retries, and Electron's Node 22 (the prototype ran on Node 26). The prototype's `phase` checks also refuse pause while a switch is applying instead of queueing it.
-- **Launch order with the supervisor.** In the prototype the scheduler cleared and restored its own screens. In the app the supervisor restores `screen_state` at launch with `show({ replace: true })` (ADR 0003). Leaning towards one launch `show` whose placements come from both `screen_state` and rotation recovery, so leftovers are cleared once.
-- **Editing a running playlist.** The prototype only switched playlists. Leaning towards rebuilding `sequence` and keeping the current item, with a new revision.
-- **Shuffle.** `sequence` is shuffled once per cycle; when to reshuffle is undecided.
-- **Missing files.** Leaning towards skipping to the next item, counting `failures`, and stopping the rotation after one full cycle of failures, with retries spaced by `Schedule`.
-- **`delay` units.** `playlists.delay` is in minutes whatever `time_unit` says, as Steam stores it. The rotation service should convert once, in utils.
+- **What a switch looks like on a real screen.** Every item restarts the backend; see "What we gave up".
+- **Window mode turned on while a playlist rotates on a real screen.** The rotation keeps drawing on that screen, unwindowed, while the other screens move into the window.
+- **Filter-based playlists** wait for the shared filter model (JAG-196). **Items from other providers** need those providers (JAG-73); the model takes any wallpaper id and the renderer is picked by the item's kind.
 - **Revisit the workflow engine** if rotation ever moves out of the tray app (JAG-74 keeps it in), or once `effect/workflow` is stable and has retention for workflow entities.
 
 ## Build order
 
 1. The `playlist_rotations` migration and the rotation service with `start`, `stop` and launch recovery, behind the supervisor of ADR 0003.
 2. Pause, resume, next and previous; manual apply stops rotation.
-3. Missing files, bounded retries and suspend handling; then remove `--playlist` (`startPlaylistProcess`, `launchPlaylist`, `restartPlaylists`).
+3. Missing files, bounded retries and suspend handling; then remove `--playlist` (`startPlaylistProcess`, `launchPlaylist`, the Steam config writer and the random-start workaround).

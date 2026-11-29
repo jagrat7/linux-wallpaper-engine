@@ -1,6 +1,6 @@
 # 3. The supervisor takes commands and picks the renderer
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`, and by ADR 0006, whose rotation service sends the launch restore. Issues: JAG-72, JAG-199, JAG-77.
 
 ## Context
 
@@ -102,7 +102,7 @@ export const pickRenderer = (item: ScreenItem): IRenderer | undefined =>
 Rules:
 
 - The supervisor saves the screens in `screen_state` (ADR 0005), one row per screen, after every command that changed them, and when a backend dies by itself. Saves run one after another, and a command answers once its save has landed.
-- The saved screens are read inside the queue, before the first command runs, because the database answers only once it is open. Restore is a `show` with `replace` whose placements are built from the screens as the queue sees them, so it brings them back even though `screens()` was empty when it was sent.
+- The saved screens are read inside the queue, before the first command runs, because the database answers only once it is open. Restore is a `show` with `replace` whose placements are built from the screens as the queue sees them, so it brings them back even though `screens()` was empty when it was sent. Since native playlists (ADR 0006) the rotation service sends that `show`, as its `restore`: it places each rotating screen with its item, and the wallpaper service builds the placements of the rest.
 - A screen names its wallpaper and its playlist by id. A screen whose wallpaper has no row in `wallpapers` cannot be saved and is left out, logged; the supervisor writes no `wallpapers` row itself. A playlist that is gone is saved as none.
 - When the saved screens cannot be read, as when the database cannot be opened, screens still show, and nothing is saved for the rest of the run, so a save cannot replace what the next launch would restore.
 - If no renderer can show an item, `show` reports its screens in `failed`.

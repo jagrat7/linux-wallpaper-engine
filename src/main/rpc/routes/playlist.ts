@@ -62,11 +62,13 @@ async function startOnScreens(playlistId: string, screen?: string) {
   })
 }
 
-// Save or delete, then have the playlist's rotations reload it
+// After a save or a delete, the playlist's rotations take it up; screens they changed refresh at once
 const thenReload = (playlistId: string, save: () => Promise<{ success: boolean }>) =>
   Effect.gen(function* () {
     const result = yield* Effect.promise(save)
-    if (result.success) yield* rotationService.dispatch({ kind: 'reload', playlistId })
+    if (!result.success) return result
+    const { changed } = yield* rotationService.dispatch({ kind: 'reload', playlistId })
+    if (changed.length > 0) invalidationService.emit('wallpaper.applied')
     return result
   })
 

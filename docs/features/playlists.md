@@ -1,6 +1,8 @@
 # Playlists
 
-Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On first launch of this release, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`. `linux-wallpaperengine --playlist` still reads Steam's `config.json`, so applying a playlist writes that one playlist there, under its name, just before the backend starts.
+Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On the first launch after the upgrade, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`.
+
+The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibers.md): one rotation per screen, saved in `playlist_rotations`, starts one `linux-wallpaperengine --bg <folder>` per item and replaces it at every switch. Nothing passes `--playlist`, and nothing writes Steam's `config.json`.
 
 ## Sub-features
 
@@ -9,13 +11,16 @@ Playlists rotate through a set of wallpapers on a timer. Users create them in an
 - `playlist-create`: `New Playlist` → the editor (`/playlists/editor`) → name, interval, order, select wallpapers → `Save Playlist`.
 - `playlist-edit`: the row's actions menu → `Edit` opens the editor with `?id=<playlist id>` and saves changes. A wallpaper that is no longer installed shows as a dashed `Not installed` chip, which can be removed.
 - `playlist-delete`: the row's actions menu → `Delete` removes the playlist immediately, with no confirmation.
-- `playlist-apply`: the row's `Apply` (or chevron → display) starts the rotation, which writes the playlist into Steam's `config.json` and spawns a backend like a single wallpaper does.
+- `playlist-apply`: the row's `Apply` (or chevron → display) starts one rotation per screen, each showing the first item as a wallpaper of its own.
+- `playlist-rotate`: every interval the screen's backend is replaced with the next item. The row rings the item each screen shows (green playing, amber paused).
+- `playlist-controls`: `Previous wallpaper` and `Next wallpaper` in the row (all its screens) and in the status bar (the shown screen), and in the tray while a playlist rotates. Pause in the status bar or tray freezes the backend and the clock; resume continues with the time left.
+- `playlist-manual-apply`: applying a wallpaper on a rotating screen ends its rotation first.
 - `playlist-cancel`: `Cancel` in the editor discards the draft.
 
 ## How to get to it (user POV)
 
 - Sidebar `Playlists`, then `New Playlist`, a row's `Apply`, or a row's `⋮` menu.
-- The status bar shows the playlist when one is active, and Stop there stops the playlist.
+- The status bar shows `<playlist> › <item>` for the shown screen while it rotates, with previous, pause and next. Stop there ends the rotation and clears the screen.
 
 ## Driving it with lwe
 
@@ -28,17 +33,35 @@ Preconditions:
 - **Open the editor.** Run `$LWE drive goto /playlists`, then `$LWE drive click --role button --name "New Playlist"`. `$LWE drive url` ends with `#/playlists/editor`, and `heading "New Playlist"` is visible.
 - **Fill.** Run `$LWE drive fill --role textbox --name "Playlist Name" --value "$P"`. Select two wallpapers by clicking their card headings: `$LWE drive click --role heading --name "<title>" --exact`, twice with different titles. The text `Selected 2 wallpapers` appears.
 - **Save.** Run `$LWE drive click --role button --name "Save Playlist"`. The app returns to `/playlists`, and `$LWE drive wait --role heading --name "$P" --exact` succeeds. The row shows `2` and `1m`.
-- **Side effect.** Run `$LWE db "SELECT name, delay FROM playlists WHERE name = '$P'"` and `$LWE db "SELECT i.position, i.wallpaper_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id WHERE p.name = '$P' ORDER BY i.position"`: one row with `delay` 1, two items. `$LWE steam-config diff` prints `unchanged since launch`: saving never writes Steam's config.
+- **Side effect.** Run `$LWE db "SELECT name, delay FROM playlists WHERE name = '$P'"` and `$LWE db "SELECT i.position, i.wallpaper_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id WHERE p.name = '$P' ORDER BY i.position"`: one row with `delay` 1 (minutes, whatever unit the editor shows), two items. `$LWE steam-config diff` prints `unchanged since launch`: the app never writes Steam's config.
 - **Persist.** Run `$LWE drive reload`, then `$LWE drive wait --role heading --name "$P" --exact`.
 - **Edit.** Run `$LWE drive click --css "$ROW" --nth 1`, then `$LWE drive click --role menuitem --name Edit`. The editor opens with the name prefilled. Change the interval, save, and confirm the row and the `playlists` row both show the new delay.
-- **Apply (optional, follows the `wallpaper-apply.md` preconditions).** Run `$LWE drive click --css "$ROW" --nth 0`, then `$LWE drive click --role menuitem --name DP-1 --exact`. The footer shows the playlist, and a backend process appears with `--playlist $P`. `$LWE steam-config diff` now shows one entry named `$P` whose `items` are the wallpapers' folders. Stop it from the footer `Stop wallpaper`.
-- **Delete (also the fixture cleanup).** Run `$LWE drive click --css "$ROW" --nth 1`, then `$LWE drive click --role menuitem --name Delete`. `$LWE drive wait --role heading --name "$P" --exact --state hidden` succeeds, and the `playlists` row is gone. Deleting does not touch Steam's config: if you applied the playlist, its entry stays there, so restore it with `$LWE steam-config restore` only when this run made the only change.
+- **Apply (optional, follows the `wallpaper-apply.md` preconditions, and the rotation recipe below).** Run `$LWE drive click --css "$ROW" --nth 0`, then `$LWE drive click --role menuitem --name <display> --exact`. The footer shows `$P › <first item>`, a backend appears with `--screen-root <display> --bg <first item's folder>` and no `--playlist`, and `$LWE db "SELECT * FROM playlist_rotations"` has one row, `waiting`. `$LWE steam-config diff` still prints `unchanged since launch`. Stop it from the footer `Stop wallpaper`.
+- **Delete (also the fixture cleanup).** Run `$LWE drive click --css "$ROW" --nth 1`, then `$LWE drive click --role menuitem --name Delete`. `$LWE drive wait --role heading --name "$P" --exact --state hidden` succeeds, and the `playlists` row is gone. A rotation of it ends, and its screen keeps the wallpaper it shows (`screen_state.playlist_id` is null).
+
+### Rotation, controls and crashes, with a fake backend
+
+This machine may have no `linux-wallpaperengine`, Steam library or second monitor. Build them under a temporary `HOME` and launch with it, so nothing real is touched:
+
+- `HOME=$TMP/home`, with wallpaper folders under `$HOME/.local/share/Steam/steamapps/workshop/content/431960/<id>/` (`project.json` with a `title`, a `preview.jpg`) and a Steam config at `$HOME/.local/share/Steam/steamapps/common/wallpaper_engine/config.json` holding a playlist of their folders with `"delay": 0.25` (15 s).
+- A fake `linux-wallpaperengine` first on `PATH` that appends its arguments to a log and runs `exec -a "linux-wallpaperengine $*" sleep 100000`, so `--screen-root` patterns find it and pause shows state `T`.
+- To test the upgrade, put an `active-wallpapers.json` naming the playlist on a screen in `$LWE_VERIFY_ROOT/<run id>/config/Linux Wallpaper Engine/`, start a fake `--screen-root <screen> --playlist <name>` backend by hand (the old release, killed), then `LWE_RUN_ID=<run id> $LWE launch web`.
+
+Then check:
+
+- **Upgrade.** The hand-started `--playlist` backend is gone, the screen shows the item it saved, and `playlist_rotations` has its row. The log shows a new `--bg` backend every interval, one at a time.
+- **Controls.** Footer `Pause wallpaper`: the backend is in state `T`, the row is `paused` with `remaining_ms`; no switch while paused. `Resume wallpaper`: the switch comes `remaining_ms` later. Row and footer `Next wallpaper` / `Previous wallpaper` switch at once and restart the interval.
+- **Manual apply.** Installed → a wallpaper → `Apply` on a rotating screen: its row is gone, `screen_state.playlist_id` is null, and no switch follows.
+- **Kill during the wait.** SIGKILL Electron's main process (the one whose environ has the run's `XDG_CONFIG_HOME`; backends keep running), copy `$RUN/config` into a new run folder, remove the `current` symlink, and launch that run before the deadline: the left backend is replaced by one showing the same item, and the switch comes at the saved `due_at`.
+- **Kill during the apply.** Watch the backend log and SIGKILL Electron as soon as a new line appears: the row is `applying`. After relaunching the copy, the screen shows that item, with one backend.
+- **Quit and relaunch.** SIGTERM Electron: no backend remains and the row does not change. Relaunch a copy after `due_at`: exactly one switch, then a full interval.
 - **Proof.** Capture `$LWE drive snapshot --css main --path $A/<step>.aria.txt` and `$LWE drive screenshot --path $A/<step>.png` after create, edit and delete, plus the diffs above.
 
 ## Gotchas
 
-- **Applying writes the user's real Steam config.** Creating, editing and deleting only touch the run's `library.db`, but Apply writes the playlist into Steam's `config.json`. Use only `lwe-verify-*` names, and confirm with `steam-config diff` before cleanup. The user's existing playlists, such as `cars`, must stay byte-identical. Prefer a temporary `HOME` with a fake Steam library when applying.
-- If the user's Wallpaper Engine (Steam/Proton) or their own copy of this app writes the config during the run, `steam-config restore` would undo their change. Prefer deleting through the UI.
+- **Applying starts real backends on real screens.** Use a temporary `HOME` and a fake backend, as above, unless the user asks otherwise. Nothing writes Steam's `config.json` any more; `steam-config diff` should always print `unchanged since launch`.
+- **Every switch restarts the backend.** With a real backend, expect a moment between the old process stopping and the new one drawing.
+- `lwe cleanup` kills the backends of its run, so copy `$RUN/config` before cleaning up when a second launch should find them left over.
 - Delete has no confirmation dialog.
 - Row icon buttons are unnamed. Use the XPath helper rather than `--nth` across the whole page, because every row has the same two menu buttons.
 - Editor selection uses the same virtualized grid as Installed. Search inside the editor before clicking an offscreen title.
