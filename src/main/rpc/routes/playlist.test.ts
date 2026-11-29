@@ -174,12 +174,16 @@ describe('playlist handlers', () => {
   })
 
   describe('stop', () => {
-    it('stops only the screens the playlist rotates on', async () => {
-      mockRotation.current = new Map([rotating('HDMI-1', 'mix-id'), rotating('DP-1', 'other-id')])
+    it('stops only the screens the playlist rotates on, leaving the window alone', async () => {
+      // Window mode is on and another playlist rotates in the window
+      mockRotation.current = new Map([
+        rotating('HDMI-1', 'mix-id'),
+        rotating('default', 'other-id'),
+      ])
 
       await call('playlist.stop', { playlistId: 'mix-id' })
 
-      expect(mockWallpaperService.stop).toHaveBeenCalledWith(['HDMI-1'])
+      expect(mockWallpaperService.stop).toHaveBeenCalledWith(['HDMI-1'], { exact: true })
     })
 
     it('stops one screen and leaves the playlist rotating on the others', async () => {
@@ -187,7 +191,7 @@ describe('playlist handlers', () => {
 
       await call('playlist.stop', { playlistId: 'mix-id', screen: 'HDMI-1' })
 
-      expect(mockWallpaperService.stop).toHaveBeenCalledWith(['HDMI-1'])
+      expect(mockWallpaperService.stop).toHaveBeenCalledWith(['HDMI-1'], { exact: true })
       expect(mockWallpaperService.apply).not.toHaveBeenCalled()
     })
   })

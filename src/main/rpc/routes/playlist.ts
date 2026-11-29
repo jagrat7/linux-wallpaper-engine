@@ -83,7 +83,8 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer({
     Effect.promise(async () => {
       const screens = rotatingScreens(input)
       if (screens.length === 0) return { success: true }
-      return wallpaperService.stop(screens)
+      // Exactly those screens: in window mode the window may run another playlist
+      return wallpaperService.stop(screens, { exact: true })
     }),
   'playlist.start': ({ playlistId, screen }) =>
     Effect.promise(() => startOnScreens(playlistId, screen)),

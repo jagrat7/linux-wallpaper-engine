@@ -31,8 +31,12 @@ export interface IWallpaperService {
   /** Put something on screens: a wallpaper, a random one or a playlist; or reapply or restore the current ones. */
   apply(target: ApplyTarget): Promise<ApplyResult>
 
-  /** Stop one screen, several, or all of them. Playlists stop the same way. */
-  stop(screen?: string | string[]): Promise<MutationResult>
+  /**
+   * Stop one screen, several, or all of them; a rotating screen's playlist ends
+   * too. In window mode a named screen stands for the window as well, unless
+   * `exact`, for callers that already know the screens, such as a playlist's.
+   */
+  stop(screen?: string | string[], options?: { exact?: boolean }): Promise<MutationResult>
 
   /** Freeze (SIGSTOP) or resume (SIGCONT) one screen, several, or all of them. */
   setPaused(paused: boolean, screen?: string | string[]): Promise<MutationResult>

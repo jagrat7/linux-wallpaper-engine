@@ -840,6 +840,16 @@ describe('wallpaperService.stop and setPaused', () => {
     expect(placed.map((placement) => placement.screens)).toEqual([['eDP-1']])
   })
 
+  it('stops exactly the screens named when asked, not the window too', async () => {
+    mockSettings.windowMode = true
+    mockSupervisor.dispatch.mockResolvedValueOnce({ stopped: ['DP-1'] })
+
+    await wallpaperService.stop(['DP-1'], { exact: true })
+
+    expect(mockRotation.commands).toEqual([{ kind: 'stop', screens: ['DP-1'] }])
+    expect(mockSupervisor.dispatch).toHaveBeenCalledWith({ kind: 'stop', screens: ['DP-1'] })
+  })
+
   it('ends the rotation of a screen it stops', async () => {
     mockSupervisor.dispatch.mockResolvedValueOnce({ stopped: ['eDP-1'] })
 

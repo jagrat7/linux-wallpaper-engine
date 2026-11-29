@@ -133,7 +133,10 @@ class WallpaperService implements IWallpaperService {
     throw new Error('Unsupported wallpaper apply target', { cause: target satisfies never })
   }
 
-  async stop(targetScreen?: string | string[]): Promise<MutationResult> {
+  async stop(
+    targetScreen?: string | string[],
+    { exact = false }: { exact?: boolean } = {},
+  ): Promise<MutationResult> {
     const settings = await settingsService.loadSettings()
     const requested = Array.isArray(targetScreen)
       ? targetScreen
@@ -144,7 +147,7 @@ class WallpaperService implements IWallpaperService {
     const screens =
       requested.length === 0
         ? undefined
-        : settings.windowMode
+        : settings.windowMode && !exact
           ? [...requested, WINDOW_SCREEN]
           : requested
     await this.rotate({ kind: 'stop', screens })
