@@ -41,7 +41,7 @@ export type StartResult =
 /** One running backend, with the functions that control it. */
 export interface RenderSession {
   readonly screens: readonly string[]
-  /** Stops the backend and resolves once it has exited. `onExit` is never called for it afterwards. */
+  /** Stops the backend and resolves once it has exited, or after a bounded wait if it lingers. `onExit` is never called for it afterwards. */
   stop(): Promise<void>
   /** Both missing when the backend cannot pause. False if it could not be reached. */
   pause?(): Promise<boolean>
@@ -100,7 +100,7 @@ Rules a caller can rely on:
 - A renderer only receives items of the kinds it lists.
 - `start` does not kill leftovers. The supervisor calls `clear` first, with the screen's old item.
 - `clear` is only for screens no session of that renderer draws. The Wallpaper Engine renderer finds a backend by its command line, so it would kill a live one on the same screen too.
-- `stop()` resolves once the backend has exited, so a new session can take its screens at once. `clear` waits a moment after killing anything.
+- `stop()` resolves once the backend has exited, so a new session can take its screens at once. A process that SIGKILL has not ended within two seconds, such as one stuck in the kernel, is waited on no longer, so one stuck backend cannot hold up every command behind it. `clear` waits a moment after killing anything.
 - Screen `'default'` is the one window that window mode draws in. The Wallpaper Engine renderer gives it no `--screen-root`.
 - `shutdown()` finishes before it returns.
 - In JAG-199 only wallpapers get the early-exit check, not playlists, as today.

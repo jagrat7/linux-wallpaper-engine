@@ -90,7 +90,11 @@ export const exitedEarly = (
   })
 }
 
-/** Resolves once `proc` has exited, or after `timeoutMs` if it never does. */
+/**
+ * Resolves once `proc` has exited, or after `timeoutMs` if it never does. The
+ * bound is deliberate: SIGKILL cannot be ignored, but a process stuck in the
+ * kernel can outlive it, and a caller must not hang on it.
+ */
 export const waitForExit = (proc: ChildProcess, timeoutMs = EXIT_TIMEOUT_MS): Promise<void> => {
   if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve()
   return new Promise<void>((resolve) => {
