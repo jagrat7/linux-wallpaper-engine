@@ -50,7 +50,7 @@ Every session is one wallpaper on some screens. A playlist's item is a `ScreenIt
 
 - **Save the switch, then show it.** Choosing the next item writes the row as `applying` with the new revision, in one transaction, before the supervisor is asked to show anything.
 - **Every write raises the revision.** Each write reads the row and writes it again in one transaction (`changeRotation`). Scheduled work passes the revision it was scheduled under and is refused when the row has moved on. A user's command passes none, so it always wins.
-- **One fiber per screen.** Commands run one at a time, under a semaphore. A command interrupts the screen's fiber, writes its row, shows, then starts the fiber again with `FiberMap.run`. Scheduled switches run in the fibers, outside the semaphore, guarded by the revision.
+- **One fiber per screen.** Commands run one at a time, under a semaphore. A command interrupts the screen's fiber, writes its row, shows, then starts the fiber again with `FiberMap.run`. Scheduled switches run in the fibers, outside the semaphore, guarded by the revision. `restore`, which places every screen at once, first stops every fiber and then re-reads the rows, so a switch a fiber saved just before is planned from, not overwritten by a stale copy; each rotation then waits again from its row.
 - **One rotation and one backend per screen.** Starting a playlist on several screens starts one rotation per screen and places each screen in its own placement, so a switch on one screen never restarts another. A random playlist gets its own order on each screen.
 - **Recover from the row alone, never by replaying.** At launch each rotation is planned from its row (`planRecovery`):
 

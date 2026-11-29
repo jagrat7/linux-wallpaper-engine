@@ -75,8 +75,16 @@ const { renderer, backends, violations, gates, failures } = vi.hoisted(() => {
       },
     ),
     // Kills, by screen, a backend an earlier run left
-    clear: vi.fn(async ({ screens }: { screens: string[] }) => {
-      for (const screen of screens) for (const backend of liveOn(screen)) backend.alive = false
+    // Kills, by command line, a backend an earlier run left: a real screen by its
+    // --screen-root, the window by the wallpaper it shows, as the real renderer does
+    clear: vi.fn(async ({ screens, item }: { screens: string[]; item: ScreenItem }) => {
+      for (const screen of screens) {
+        for (const backend of liveOn(screen)) {
+          const found =
+            screen !== 'default' || backend.item.options.backgroundId === item.options.backgroundId
+          if (found) backend.alive = false
+        }
+      }
     }),
     shutdown: vi.fn(() => {
       for (const backend of all) backend.alive = false
@@ -99,6 +107,8 @@ let dbFile: string
 // Folders that are gone from disk
 const missing = new Set<string>()
 const rescan = vi.fn(async () => undefined)
+// The app's settings, as the rotation reads them at each item
+const settings = { ...DEFAULT_SETTINGS }
 
 type App = Effect.Success<ReturnType<typeof boot>>
 
@@ -133,7 +143,7 @@ const boot = (options: { brokenDatabase?: boolean } = {}) =>
         supervisor: modules.supervisor,
         database: modules.database,
         playlists: modules.playlists,
-        settings: async () => DEFAULT_SETTINGS,
+        settings: async () => ({ ...settings }),
         rescan,
         folderExists: async (folder) => !missing.has(folder),
         randomIndex: () => 0,
@@ -273,6 +283,7 @@ beforeEach(() => {
   gates.clear()
   failures.clear()
   missing.clear()
+  Object.assign(settings, DEFAULT_SETTINGS)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-rotation-'))
   dbFile = path.join(tmpDir, 'library.db')
 })
@@ -524,6 +535,35 @@ describe('switching', () => {
 })
 
 describe('reapply', () => {
+  it('keeps rotating when a deadline passes while a reapply restarts the screen', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
+        yield* TestClock.adjust(MINUTE - 1_000)
+        // The reapply's restart of a is held while the deadline passes
+        const release = Promise.withResolvers<void>()
+        gates.set(id('a'), release.promise)
+        const reapplying = yield* Effect.forkChild(app.restore())
+        yield* eventually('a restarting', () => renderer.start.mock.calls.length === 2)
+        yield* TestClock.adjust(2_000)
+        yield* settle
+        gates.clear()
+        release.resolve()
+        yield* Fiber.join(reapplying)
+
+        yield* eventually('switches to b', () => showing(app, 'DP-1') === 'steam:b')
+        yield* eventually('b waits', async () => {
+          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
+          return row?.phase === 'waiting'
+        })
+        yield* TestClock.adjust(MINUTE)
+        yield* eventually('and on to c', () => showing(app, 'DP-1') === 'steam:c')
+        expect(liveBackends('DP-1')).toHaveLength(1)
+      }),
+    ))
+
   it('restarts each rotating screen on its item and keeps it rotating, past an item gone since', () =>
     run(
       Effect.gen(function* () {

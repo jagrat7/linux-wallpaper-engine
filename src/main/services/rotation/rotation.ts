@@ -739,8 +739,26 @@ export const makeRotationService = (
         ),
       )
 
+    /**
+     * Brings `running` in step with the rows, for a restore after launch. Its
+     * fibers were stopped first, but one could have saved a switch just before.
+     */
+    const refresh = Effect.gen(function* () {
+      const saved = yield* db(savedRotations)
+      for (const screen of Array.from(running.keys())) {
+        const row = saved.get(screen)
+        if (row) running.set(screen, row)
+        else running.delete(screen)
+      }
+    }).pipe(
+      Effect.catch((error) => Effect.logError('Reading the rotations for a reapply failed', error)),
+    )
+
     const restore = (others: Extract<RotationCommand, { kind: 'restore' }>['others']) =>
       Effect.gen(function* () {
+        // No scheduled switch runs while every screen is planned and shown again;
+        // each rotation waits again from its row afterwards
+        yield* FiberMap.clear(fibers)
         const into = emptyResult()
         const first = !recovered
         recovered = true
@@ -752,6 +770,7 @@ export const makeRotationService = (
           runInside(
             Effect.gen(function* () {
               if (first) yield* recover(current)
+              else yield* refresh
               placed = []
               for (const state of Array.from(running.values())) {
                 const resolved = yield* resolve(state).pipe(
