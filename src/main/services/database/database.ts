@@ -1,10 +1,13 @@
 import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { Effect, Layer, ManagedRuntime } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import * as Migrator from 'effect/sql/Migrator'
 import * as SqliteClient from '@effect/sql-sqlite-node/SqliteClient'
 import * as SqliteMigrator from '@effect/sql-sqlite-node/SqliteMigrator'
-import { MIGRATIONS } from './database.migrations'
+import { appMigrations } from './database.migrations'
+
+export { appMigrations } from './database.migrations'
 import { backupPath, isDamagedDatabase, latestMigrationId } from './database.utils'
 
 /**
@@ -16,7 +19,7 @@ export type Migrations = Record<string, Effect.Effect<void, unknown, SqlClient.S
 export interface DatabaseOptions {
   /** The database file, or `:memory:` in tests. */
   filename: string
-  /** Defaults to MIGRATIONS. */
+  /** Defaults to the app's migrations, importing the old JSON files from the database file's folder. */
   migrations?: Migrations
 }
 
@@ -65,7 +68,10 @@ const backUpBeforeMigrating = (filename: string, latest: number) =>
  * The database as an Effect layer: opens the file, turns on foreign keys, backs
  * the file up when migrations are pending, then runs them. Provides `SqlClient`.
  */
-export const layer = ({ filename, migrations = MIGRATIONS }: DatabaseOptions) =>
+export const layer = ({
+  filename,
+  migrations = appMigrations(path.dirname(filename)),
+}: DatabaseOptions) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -102,3 +108,53 @@ export async function openDatabase(options: DatabaseOptions): Promise<Database> 
     close: () => runtime.dispose(),
   }
 }
+
+/**
+ * The app's database, which services run their queries on. Main opens it once
+ * at launch; a query sent before that waits for it. When opening fails, every
+ * query rejects with the reason, so a service can fall back to what it read before.
+ * Owns the file only: each service owns its tables and writes its own SQL.
+ */
+class DatabaseService implements Database {
+  private static instance: DatabaseService | null = null
+
+  private opened: Promise<Database>
+  private settleFirstOpen!: (opening: Promise<Database>) => void
+  private openCalled = false
+
+  private constructor() {
+    this.opened = new Promise((resolve) => {
+      this.settleFirstOpen = resolve
+    })
+  }
+
+  static getInstance(): DatabaseService {
+    if (!DatabaseService.instance) {
+      DatabaseService.instance = new DatabaseService()
+    }
+    return DatabaseService.instance
+  }
+
+  /** Opens and migrates the file, then serves every query. Opening again after `close` serves the new file. */
+  open(options: DatabaseOptions): Promise<void> {
+    const opening = openDatabase(options)
+    // Queries see a failed open; this keeps it from also counting as unhandled
+    opening.catch(() => {})
+    this.settleFirstOpen(opening)
+    this.opened = opening
+    this.openCalled = true
+    return opening.then(() => undefined)
+  }
+
+  async run<A, E>(program: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> {
+    return (await this.opened).run(program)
+  }
+
+  async close(): Promise<void> {
+    if (!this.openCalled) return
+    const database = await this.opened.catch(() => null)
+    await database?.close()
+  }
+}
+
+export const databaseService = DatabaseService.getInstance()

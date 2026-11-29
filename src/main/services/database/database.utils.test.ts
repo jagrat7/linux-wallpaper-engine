@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { backupPath, isDamagedDatabase, latestMigrationId } from './database.utils'
+import {
+  backupPath,
+  isDamagedDatabase,
+  latestMigrationId,
+  steamWallpaperId,
+} from './database.utils'
 
 describe('latestMigrationId', () => {
   it('is the highest numbered key', () => {
@@ -35,5 +40,32 @@ describe('isDamagedDatabase', () => {
     const error: { cause?: unknown } = {}
     error.cause = error
     expect(isDamagedDatabase(error)).toBe(false)
+  })
+})
+
+describe('steamWallpaperId', () => {
+  it('is the folder name of a Workshop download, in any Steam library', () => {
+    expect(
+      steamWallpaperId('/home/u/.local/share/Steam/steamapps/workshop/content/431960/3785631484'),
+    ).toBe('3785631484')
+    expect(steamWallpaperId('/mnt/games/SteamLibrary/steamapps/workshop/content/431960/42/')).toBe(
+      '42',
+    )
+  })
+
+  it('is the folder name of a Wallpaper Engine preset', () => {
+    expect(
+      steamWallpaperId(
+        '/home/u/.steam/steam/steamapps/common/wallpaper_engine/assets/presets/octagonal',
+      ),
+    ).toBe('octagonal')
+  })
+
+  it('is null for any other path', () => {
+    expect(steamWallpaperId('/home/u/Pictures/forest')).toBeNull()
+    expect(steamWallpaperId('steamapps/workshop/content/431960/42')).toBeNull()
+    expect(steamWallpaperId('/steamapps/workshop/content/431960')).toBeNull()
+    expect(steamWallpaperId('/x/steamapps/workshop/content/999/42')).toBeNull()
+    expect(steamWallpaperId('3785631484')).toBeNull()
   })
 })

@@ -1,10 +1,13 @@
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
-import { openDatabase, type Database } from './database'
-import { MIGRATIONS } from './database.migrations'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { openDatabase, type Database, type Migrations } from './database'
+import { appMigrations } from './database.migrations'
 
-const exec = <A extends object = Record<string, unknown>>(statement: string) =>
+const exec = <A extends object = Record<string, any>>(statement: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     return yield* sql.unsafe<A>(statement)
@@ -24,7 +27,7 @@ describe('MIGRATIONS', () => {
   let db: Database
 
   beforeEach(async () => {
-    db = await openDatabase({ filename: ':memory:', migrations: MIGRATIONS })
+    db = await openDatabase({ filename: ':memory:', migrations: appMigrations('/nonexistent') })
   })
 
   afterEach(() => db.close())
@@ -107,5 +110,149 @@ describe('MIGRATIONS', () => {
     expect(
       await db.run(exec('SELECT screen, wallpaper_id, playlist_id FROM screen_state')),
     ).toEqual([{ screen: 'DP-1', wallpaper_id: 'steam:1', playlist_id: null }])
+  })
+})
+
+const schemaOnly = (folder: string): Migrations => ({
+  '0001_initial_schema': appMigrations(folder)['0001_initial_schema'],
+})
+
+const wallpaperRows = (db: Database) =>
+  db.run(
+    exec(
+      'SELECT id, provider, provider_item_id, kind, on_disk, title, last_applied_at FROM wallpapers ORDER BY id',
+    ),
+  )
+
+const importRecords = (db: Database) =>
+  db.run(exec(`SELECT name FROM effect_sql_migrations WHERE migration_id = 2`))
+
+describe('0002_import_applied_history', () => {
+  const fixture = path.join(__dirname, 'fixtures', 'active-wallpapers.json')
+  let dir: string
+  let filename: string
+  let oldFile: string
+  const opened: Database[] = []
+
+  const open = async (migrations = appMigrations(dir)) => {
+    const db = await openDatabase({ filename, migrations })
+    opened.push(db)
+    return db
+  }
+  const close = (db: Database) => {
+    opened.splice(opened.indexOf(db), 1)
+    return db.close()
+  }
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-import-'))
+    filename = path.join(dir, 'library.db')
+    oldFile = path.join(dir, 'active-wallpapers.json')
+    fs.copyFileSync(fixture, oldFile)
+  })
+
+  afterEach(async () => {
+    await Promise.all(opened.splice(0).map((db) => db.close()))
+    fs.rmSync(dir, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  const imported = [
+    {
+      id: 'steam:1309433451',
+      provider: 'steam',
+      provider_item_id: '1309433451',
+      kind: 'wallpaper-engine',
+      on_disk: 0,
+      title: null,
+      last_applied_at: 1764100000000,
+    },
+    {
+      id: 'steam:2876034520',
+      provider: 'steam',
+      provider_item_id: '2876034520',
+      kind: 'wallpaper-engine',
+      on_disk: 0,
+      title: null,
+      last_applied_at: 1764200000000,
+    },
+    {
+      id: 'steam:3785631484',
+      provider: 'steam',
+      provider_item_id: '3785631484',
+      kind: 'wallpaper-engine',
+      on_disk: 0,
+      title: null,
+      last_applied_at: 1764300000000,
+    },
+    {
+      id: 'steam:octagonal',
+      provider: 'steam',
+      provider_item_id: 'octagonal',
+      kind: 'wallpaper-engine',
+      on_disk: 0,
+      title: null,
+      last_applied_at: 1763000000000,
+    },
+  ]
+
+  it('keys each Steam folder by its id, keeps the latest time and skips the rest', async () => {
+    const db = await open()
+
+    expect(await wallpaperRows(db)).toEqual(imported)
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('WARN'),
+      `Skipped 2 applied history entries in ${oldFile}`,
+      expect.anything(),
+    )
+  })
+
+  it('leaves the old file as it was', async () => {
+    const before = fs.statSync(oldFile)
+
+    await open()
+
+    expect(fs.readFileSync(oldFile)).toEqual(fs.readFileSync(fixture))
+    expect(fs.statSync(oldFile).mtimeMs).toBe(before.mtimeMs)
+  })
+
+  it('changes nothing when it runs again', async () => {
+    const first = await open()
+    await first.run(exec(`UPDATE wallpapers SET last_applied_at = 1 WHERE id = 'steam:octagonal'`))
+    await first.run(exec('DELETE FROM effect_sql_migrations WHERE migration_id = 2'))
+    await close(first)
+
+    const second = await open()
+
+    const rows = await wallpaperRows(second)
+    expect(rows).toHaveLength(imported.length)
+    expect(rows.find((row) => row.id === 'steam:octagonal')?.last_applied_at).toBe(1)
+  })
+
+  it('imports nothing when there is no old file', async () => {
+    fs.rmSync(oldFile)
+
+    const db = await open()
+
+    expect(await wallpaperRows(db)).toEqual([])
+    expect(await importRecords(db)).toEqual([{ name: 'import_applied_history' }])
+  })
+
+  it('leaves the database as it was when the old file is broken, and runs on the next launch', async () => {
+    const before = await open(schemaOnly(dir))
+    await before.run(insertWallpaper('steam:1'))
+    await close(before)
+    fs.writeFileSync(oldFile, '{"appliedHistory": {')
+
+    await expect(open()).rejects.toThrow()
+
+    const after = await open(schemaOnly(dir))
+    expect((await wallpaperRows(after)).map((row) => row.id)).toEqual(['steam:1'])
+    expect(await importRecords(after)).toEqual([])
+    await close(after)
+
+    fs.copyFileSync(fixture, oldFile)
+    const fixed = await open()
+    expect(await wallpaperRows(fixed)).toHaveLength(imported.length + 1)
   })
 })
