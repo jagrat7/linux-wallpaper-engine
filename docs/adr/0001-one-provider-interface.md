@@ -30,13 +30,16 @@ export interface IProvider {
     hasRemote: boolean
   }
 
-  /** Can it be used right now. Answers at once. */
+  /** Can it be used right now. Answers at once, from what the last scan found. */
   status(): ProviderStatus
 
   /** The wallpapers on disk, which is the library. Remembered after the first scan; `fresh` rescans. */
   query(options?: { fresh?: boolean }): Promise<Wallpaper[]>
 
-  /** Take a wallpaper out of the library. A local folder deletes the file; Steam asks the Steam remote to unsubscribe. */
+  /**
+   * Take a wallpaper out of the library. `id` is the provider's own id, `Wallpaper.id`, not the key.
+   * A local folder deletes the file; Steam asks the Steam remote to unsubscribe.
+   */
   mutate(action: { kind: 'remove'; id: string }): Promise<MutationResult>
 }
 ```
@@ -48,9 +51,18 @@ There is one provider per kind of source, not one per folder or repository. Loca
 
 The lists of folders and repositories are saved in settings, so adding one is a settings change.
 
-Providers are kept in a static list. There is no registry service.
+Providers are kept in a static list, `PROVIDERS` in `src/main/services/providers/provider.ts`. There is no registry service.
 
 A provider has no `subscribe`. When its library changes on disk, it drops its remembered scan and announces `wallpaper.getWallpapers` on the invalidation service itself, as the supervisor announces `wallpaper.stopped`.
+
+Each `Wallpaper` names its `provider` and its `kind`. Its `id` is the provider's own id; for Steam, the Workshop folder name. `wallpaperKey(provider, id)` in `src/shared/utils/wallpaper-key.ts` builds the key saved data moves to (ADR 0005), such as `steam:3785631484`, and `parseWallpaperKey` reads one back. A provider never sees the key: whoever holds one parses it and asks that provider with the id.
+
+Rules found while building the Steam provider (JAG-199):
+
+- A remembered scan also expires after `CACHE_TTL`, as the library cache did before. The Steam watcher sees folders come and go at the top level only, so a download that fills a folder after it appears is caught by the expiry or a refresh.
+- `status()` answers from the last scan, so it says `ready` before the first one. The Steam provider is `unavailable` when no Steam library has a Workshop or preset folder for Wallpaper Engine.
+- The wallpaper service sorts the merged library by title; a provider returns its wallpapers in any order. A provider whose scan rejects is left out of the library rather than hiding the rest.
+- The refresh button (`diagnose({ kind: 'invalidateCache' })`) asks every provider for a `fresh` read.
 
 ## Why
 
@@ -79,5 +91,5 @@ A provider has no `subscribe`. When its library changes on disk, it drops its re
 
 ## Build order
 
-- JAG-199: `ProviderId`, `descriptor`, `query`, for the Steam provider only.
-- JAG-73: `status`, `mutate`, and the Wallhaven, git and local providers.
+- JAG-199: the Steam provider, with all four members. Its `mutate` calls the workshop service's `unsubscribe` until that service becomes the Steam remote. Nothing calls `mutate` yet: the library page still unsubscribes through the workshop router.
+- JAG-73: the Steam remote behind the Steam provider's `mutate`, the library page removing through the provider, and the Wallhaven, git and local providers.

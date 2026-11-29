@@ -18,12 +18,15 @@ export interface IProvider {
     hasRemote: boolean
   }
 
-  /** Can it be used right now. Answers at once. */
+  /** Can it be used right now. Answers at once, from what the last scan found. */
   status(): ProviderStatus
 
   /** The wallpapers on disk, which is the library. Remembered after the first scan; `fresh` rescans. */
   query(options?: { fresh?: boolean }): Promise<Wallpaper[]>
 
-  /** Take a wallpaper out of the library. A local folder deletes the file; Steam asks the Steam remote to unsubscribe. */
+  /**
+   * Take a wallpaper out of the library. `id` is the provider's own id, `Wallpaper.id`, not the key.
+   * A local folder deletes the file; Steam asks the Steam remote to unsubscribe.
+   */
   mutate(action: { kind: 'remove'; id: string }): Promise<MutationResult>
 }
