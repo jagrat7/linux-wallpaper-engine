@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomInt } from 'node:crypto'
 import { glob } from 'glob'
+import { Predicate } from 'effect'
 import { CACHE_TTL, STEAM_ROOT_PATHS } from '../../../shared/contracts/app'
 import type { PlaylistOrder, SteamConfig, SteamPlaylist } from '../../../shared/contracts/playlist'
 
@@ -153,11 +154,18 @@ export async function writeSteamConfig(configPath: string, config: SteamConfig):
  */
 export async function writeSteamPlaylist(configPath: string, entry: SteamPlaylist): Promise<void> {
   const config = await readSteamConfig(configPath)
-  const playlists = (config.steamuser.general.playlists ??= [])
-  const index = playlists.findIndex((playlist) => playlist.name === entry.name)
-  const before = playlists[index]
+  // Wallpaper Engine's file may hold entries that are not playlists; they stay as they are
+  const playlists: unknown[] = (config.steamuser.general.playlists ??= [])
+  const index = playlists.findIndex(
+    (playlist) =>
+      Predicate.isObject(playlist) && 'name' in playlist && playlist.name === entry.name,
+  )
+  const found = playlists[index]
+  const before = Predicate.isObject(found) ? found : undefined
+  const settings =
+    before && 'settings' in before && Predicate.isObject(before.settings) ? before.settings : {}
   const after = before
-    ? { ...before, items: entry.items, settings: { ...before.settings, ...entry.settings } }
+    ? { ...before, items: entry.items, settings: { ...settings, ...entry.settings } }
     : entry
   if (before && JSON.stringify(before) === JSON.stringify(after)) return
   if (before) playlists[index] = after

@@ -199,6 +199,25 @@ describe('startPlaylistProcess', () => {
     expect(fs.existsSync(`${steamConfig.path}.backup`)).toBe(false)
   })
 
+  it('starts past an entry in Steam’s config that is not a playlist, leaving it there', async () => {
+    const odd = {
+      steamuser: { general: { playlists: [null, 'text', ...before.steamuser.general.playlists] } },
+    }
+    fs.writeFileSync(steamConfig.path, JSON.stringify(odd))
+
+    const result = await startPlaylistProcess(
+      service,
+      'Evenings',
+      ['HDMI-1'],
+      vi.fn(async () => {}),
+    )
+
+    expect(result).toEqual({ success: true })
+    const playlists = readSteamConfig().steamuser.general.playlists
+    expect(playlists.slice(0, 3)).toEqual([null, 'text', before.steamuser.general.playlists[0]])
+    expect(playlists[3].items).toEqual(['/library/2', '/library/1'])
+  })
+
   it('does not launch or write when the backend is missing', async () => {
     mockHost.hostCommandExists.mockResolvedValue(false)
     const launch = vi.fn()
