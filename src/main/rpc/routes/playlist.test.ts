@@ -247,6 +247,18 @@ describe('playlist handlers', () => {
       expect(mockPlaylistService.getPlaylists).not.toHaveBeenCalled()
     })
 
+    it('reads the names and the titles together', async () => {
+      mockRotation.current = new Map([rotating('HDMI-1', 'mix-id')])
+      const names = Promise.withResolvers<Playlist | null>()
+      mockPlaylistService.getPlaylist.mockReturnValueOnce(names.promise)
+
+      const active = call('playlist.active')
+      await vi.waitFor(() => expect(mockWallpaperService.getActive).toHaveBeenCalled())
+      names.resolve(makePlaylist())
+
+      expect(await active).toHaveLength(1)
+    })
+
     it('does not count a new playlist as playing because it took a deleted one’s name', async () => {
       // A screen still rotates the deleted Random Mix; a new playlist now has that name
       mockPlaylistService.getPlaylist.mockImplementation(async (ref: { id: string }) =>

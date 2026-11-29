@@ -13,14 +13,14 @@ async function activePlaylists(): Promise<ActivePlaylist[]> {
   const rotations = [...rotationService.rotations().values()]
   if (rotations.length === 0) return []
   const ids = [...new Set(rotations.map((rotation) => rotation.playlistId))]
+  const [playlists, active] = await Promise.all([
+    Promise.all(ids.map((id) => playlistService.getPlaylist({ id }))),
+    wallpaperService.getActive(),
+  ])
   const names = new Map(
-    (await Promise.all(ids.map((id) => playlistService.getPlaylist({ id })))).flatMap((playlist) =>
-      playlist ? [[playlist.id, playlist.name] as const] : [],
-    ),
+    playlists.flatMap((playlist) => (playlist ? [[playlist.id, playlist.name] as const] : [])),
   )
-  const titles = new Map(
-    (await wallpaperService.getActive()).map(({ screen, title }) => [screen, title]),
-  )
+  const titles = new Map(active.map(({ screen, title }) => [screen, title]))
   return rotations.flatMap((rotation) => {
     const name = names.get(rotation.playlistId)
     if (name === undefined) return []
