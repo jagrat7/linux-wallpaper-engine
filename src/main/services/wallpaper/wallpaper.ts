@@ -146,8 +146,11 @@ class WallpaperService implements IWallpaperService {
 
   // ── Private: apply kinds ───────────────────────────────────────────────
 
-  // A new wallpaper replaces what the screens showed and plays, even on a paused screen.
-  // In window mode it goes into the one window
+  /**
+   * Show a wallpaper on `options.screen`, or on every connected screen. It
+   * replaces what the screens showed and plays, even on a paused screen. In
+   * window mode it goes into the one window. Stamps it on success.
+   */
   private async applyWallpaper(options: ApplyWallpaperOptions): Promise<MutationResult> {
     const screens = options.windowed ? [WINDOW_SCREEN] : await this.targetScreens(options.screen)
     const item: ScreenItem = { kind: 'wallpaper-engine', options }
@@ -163,7 +166,7 @@ class WallpaperService implements IWallpaperService {
     return outcome
   }
 
-  // The one screen asked for, or every connected screen
+  /** The one screen asked for, or every connected screen. */
   private async targetScreens(screen?: string): Promise<string[]> {
     if (screen) return [screen]
     try {
@@ -173,7 +176,7 @@ class WallpaperService implements IWallpaperService {
     }
   }
 
-  // Apply an installed wallpaper, preferring one that is not already showing
+  /** Apply an installed wallpaper, preferring one that is not already showing. */
   private async applyRandom(screen?: string): Promise<ApplyResult> {
     const wallpapers = await this.getWallpapers()
     if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
@@ -189,9 +192,11 @@ class WallpaperService implements IWallpaperService {
     return { ...result, wallpaperTitle: pick.title }
   }
 
-  // Start a playlist on `screens`, replacing whatever they showed. A playlist
-  // the user starts plays, even on a screen that was paused. The runner builds
-  // its command line; in window mode it draws the one window
+  /**
+   * Start a playlist on `screens`, replacing whatever they showed. A playlist
+   * the user starts plays, even on a screen that was paused. The playlist
+   * runner builds its command line; in window mode it draws the one window.
+   */
   private async startPlaylist(
     name: string,
     screens: string[],
@@ -236,10 +241,12 @@ class WallpaperService implements IWallpaperService {
     return lead ? { ...item, options: { ...item.options, backgroundId: lead } } : item
   }
 
-  // Bring back the wallpapers saved from the last run. Main calls this once,
-  // after this instance holds the single-instance lock, so a second launch
-  // never restores on top of the first. The supervisor clears backends a
-  // crashed run left behind before starting them again
+  /**
+   * Bring back the wallpapers saved from the last run. Main calls this once,
+   * after this instance holds the single-instance lock, so a second launch
+   * never restores on top of the first. The supervisor clears backends a
+   * crashed run left behind before starting them again.
+   */
   private async restore(): Promise<MutationResult> {
     try {
       if (this.supervisor.screens().size === 0) return { success: true }
@@ -249,7 +256,7 @@ class WallpaperService implements IWallpaperService {
     }
   }
 
-  // Start every screen again with the current settings, keeping paused screens paused
+  /** Start every screen again with the current settings, keeping paused screens paused. */
   private async reapply(): Promise<MutationResult> {
     const result = await this.supervisor.dispatch({
       kind: 'show',

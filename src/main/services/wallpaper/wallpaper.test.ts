@@ -66,6 +66,12 @@ afterAll(() => fs.rmSync(library, { recursive: true, force: true }))
 
 import { wallpaperService } from './wallpaper'
 
+const state = (backgroundId: string, live: boolean, playlist?: string): ScreenState => ({
+  item: { kind: 'wallpaper-engine', options: { backgroundId }, ...(playlist && { playlist }) },
+  paused: false,
+  live,
+})
+
 // Every placement the supervisor was asked to show in this test
 const placed: Placement[] = []
 
@@ -146,11 +152,6 @@ describe('wallpaperService.getActive', () => {
   })
 
   it('leaves out screens that kept their wallpaper without a backend once restore has run', async () => {
-    const state = (backgroundId: string, live: boolean): ScreenState => ({
-      item: { kind: 'wallpaper-engine', options: { backgroundId } },
-      paused: false,
-      live,
-    })
     mockSupervisor.current = new Map([['eDP-1', state(wallpaperPath, false)]])
 
     // Saved screens with no session yet are about to be restored, so they still count
@@ -338,12 +339,7 @@ describe('wallpaperService.apply reapply', () => {
   })
 
   it('leads a playlist with its first wallpaper as it is now, as its runner will start there', async () => {
-    const mix = (backgroundId: string): ScreenState => ({
-      item: { kind: 'wallpaper-engine', options: { backgroundId }, playlist: 'Mix' },
-      paused: false,
-      live: true,
-    })
-    mockSupervisor.current = new Map([['eDP-1', mix('/wp/removed')]])
+    mockSupervisor.current = new Map([['eDP-1', state('/wp/removed', true, 'Mix')]])
     mockPlaylistService.getPlaylist.mockResolvedValue({ name: 'Mix', items: ['/wp/2', '/wp/3'] })
 
     await wallpaperService.apply({ kind: 'reapply' })
