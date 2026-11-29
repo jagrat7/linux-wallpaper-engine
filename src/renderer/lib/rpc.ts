@@ -85,13 +85,15 @@ const SocketLive = isElectronRenderer()
       Layer.provide(Socket.layerWebSocketConstructorGlobal),
     )
 
-// A browser tab refetches everything after it reconnects, since it missed invalidations
-const ConnectionHooksLive = isElectronRenderer()
-  ? Layer.empty
-  : Layer.succeed(RpcClient.ConnectionHooks)({
-      onConnect: Effect.sync(() => void queryClient.invalidateQueries()),
-      onDisconnect: Effect.void,
-    })
+// Refetches everything after a reconnect, since the invalidations sent meanwhile were missed
+let connectedBefore = false
+const ConnectionHooksLive = Layer.succeed(RpcClient.ConnectionHooks)({
+  onConnect: Effect.sync(() => {
+    if (connectedBefore) void queryClient.invalidateQueries()
+    connectedBefore = true
+  }),
+  onDisconnect: Effect.void,
+})
 
 class AppClient extends Context.Service<
   AppClient,
