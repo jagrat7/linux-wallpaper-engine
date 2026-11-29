@@ -39,6 +39,7 @@ export type SupervisorCommand =
    * A new session on a screen marked paused is paused again.
    * A screen whose start fails is forgotten, except on `missing-backend`, where it keeps what it showed before, saved and not live.
    * With `replace`, every screen that was not placed is cleared and forgotten. Restore and reapply use it.
+   * If a start in the same command finds the backend missing, those screens stay saved and not live.
    */
   | { kind: 'show'; placements: Placements; replace?: boolean }
   /**

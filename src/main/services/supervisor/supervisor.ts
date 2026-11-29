@@ -124,13 +124,15 @@ class SupervisorService implements ISupervisorService {
       list.flatMap((placement) => placement.screens.map((screen) => [screen, placement.item])),
     )
     const rest = await this.release([...placed, ...cleared], fallback)
-    for (const screen of cleared) this.entries.delete(screen)
 
     const result: ShowResult = { shown: [], failed: [], pauseFailed: [] }
     for (const start of rest) await this.start(start, result)
     for (const placement of list) {
       if (await this.start(placement, result)) result.shown.push(...placement.screens)
     }
+    // What a placement moved away from stays saved while the backend is missing, as the placement could not start
+    const missing = result.failed.some((failed) => failed.reason === 'missing-backend')
+    if (!missing && !this.closed) for (const screen of cleared) this.entries.delete(screen)
     this.save()
     return result
   }

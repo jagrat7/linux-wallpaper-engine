@@ -68,6 +68,10 @@ const wallpaper = (backgroundId: string): ScreenItem => ({
   kind: 'wallpaper-engine',
   options: { backgroundId },
 })
+const itemOn = (screen: string, backgroundId: string): ScreenItem => ({
+  kind: 'wallpaper-engine',
+  options: { backgroundId, screen },
+})
 const playlist = (name: string, first = '/wp/p'): ScreenItem => ({
   ...wallpaper(first),
   playlist: name,
@@ -278,6 +282,24 @@ describe('show', () => {
       item: wallpaper('/wp/old'),
     })
     expect([...supervisor.screens().keys()]).toEqual(['eDP-1'])
+  })
+
+  it('with replace, keeps the screens it cleared when a start finds the backend missing', async () => {
+    const stored = { activeWallpapers: { 'eDP-1': { backgroundId: '/wp/1', screen: 'eDP-1' } } }
+    const supervisor = await loadSupervisor(stored)
+    renderer.results.push({ ok: false, reason: 'missing-backend' })
+
+    // Window mode turned on: the saved screen moves into the window
+    await supervisor.dispatch({
+      kind: 'show',
+      replace: true,
+      placements: [{ screens: ['default'], item: wallpaper('/wp/1') }],
+    })
+
+    expect([...supervisor.screens()]).toEqual([
+      ['eDP-1', { item: itemOn('eDP-1', '/wp/1'), paused: false, live: false }],
+    ])
+    expect(saved.value.activeWallpapers).toEqual(stored.activeWallpapers)
   })
 
   it('clears a screen that is not live with what it showed before starting it', async () => {
