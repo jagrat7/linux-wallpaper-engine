@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import type { AppSettings } from '../../../shared/contracts/app'
 import type { ApplyWallpaperOptions, Wallpaper } from '../../../shared/contracts/wallpaper'
+import { wallpaperKey } from '../../../shared/utils/wallpaper-key'
 import { WINDOW_SCREEN } from '../renderers/renderer'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 import type { MutationResult } from './wallpaper.types'
@@ -91,22 +92,24 @@ export const reapplyPlacements = (
       windowed: parseWindowGeometry(settings.windowGeometry),
     }
     // The window takes the paused mark of what it now shows, which may come from another screen
-    return [{ screens: [WINDOW_SCREEN], item: item.playlist ? item : { ...item, options }, paused }]
+    return [
+      { screens: [WINDOW_SCREEN], item: item.playlistId ? item : { ...item, options }, paused },
+    ]
   }
 
   const playlists = new Map<string, Placement>()
   const wallpapers = new Map<string, Placement>()
   for (const [screen, { item }] of current) {
     if (screen === WINDOW_SCREEN) continue
-    const groups = item.playlist ? playlists : wallpapers
-    const key = item.playlist ?? item.options.backgroundId
+    const groups = item.playlistId ? playlists : wallpapers
+    const key = item.playlistId ?? item.wallpaperId
     const group = groups.get(key)
     if (group) {
       group.screens.push(screen)
       continue
     }
     const options = { ...withCurrentSettings(item.options, settings), screen, windowed: undefined }
-    groups.set(key, { screens: [screen], item: item.playlist ? item : { ...item, options } })
+    groups.set(key, { screens: [screen], item: item.playlistId ? item : { ...item, options } })
   }
   return [...playlists.values(), ...wallpapers.values()]
 }
@@ -138,11 +141,14 @@ export const reapplyOutcome = (result: SupervisorResults['show']): MutationResul
 export const sortByTitle = (wallpapers: Wallpaper[]): Wallpaper[] =>
   wallpapers.toSorted((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
 
+/** A wallpaper from `wallpapers`, preferring one whose id is not in `activeIds`. */
 export const pickRandomWallpaper = (
   wallpapers: Wallpaper[],
   activeIds: ReadonlySet<string>,
 ): Wallpaper => {
-  const unused = wallpapers.filter((wallpaper) => !activeIds.has(wallpaper.path))
+  const unused = wallpapers.filter(
+    (wallpaper) => !activeIds.has(wallpaperKey(wallpaper.provider, wallpaper.id)),
+  )
   const pool = unused.length > 0 ? unused : wallpapers
   return pool[Math.floor(Math.random() * pool.length)]
 }

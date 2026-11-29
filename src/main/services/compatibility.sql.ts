@@ -8,13 +8,12 @@ import {
   type CompatibilityStatus,
 } from '../../shared/contracts/compatibility'
 import { PROVIDER_IDS, type WallpaperKey } from '../../shared/contracts/provider'
-import { steamWallpaperKey } from '../../shared/utils/wallpaper-key'
 
 // ── The compatibility service's table ──────────────────────────────────────
 // What each wallpaper's runs showed, or the user marked, lives in `compatibility`
 // (docs/adr/0005-sqlite-through-effect-sql.md). Rows become `CompatibilityResult`
 // here and never leave this file. `wallpapers` belongs to the wallpaper service:
-// this file only reads it, to find a wallpaper's id from its folder.
+// this file only reads it, to check a wallpaper has a row to record against.
 
 // Statuses and sources are checked here, not in SQL
 const CompatibilityRow = Schema.Struct({
@@ -50,34 +49,18 @@ export const compatibilityResults = Effect.gen(function* () {
 })
 
 /**
- * The id of the saved wallpaper at `wallpaperPath`: the one a scan saved there,
- * or the one its Steam folder names, which may have no files yet. Null when the
- * library has no row for it.
+ * Whether a run of wallpaper `wallpaperId` is worth recording: it has no result
+ * yet, from a scan or the user.
  */
-const savedIdAt = (wallpaperPath: string) =>
+export const isUntested = (wallpaperId: WallpaperKey) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    const rows = yield* sql<{ id: string }>`SELECT id FROM wallpapers
-      WHERE path = ${wallpaperPath} OR id = ${steamWallpaperKey(wallpaperPath)}
-      ORDER BY path IS ${wallpaperPath} DESC LIMIT 1`
-    return rows[0]?.id ?? null
-  })
-
-/**
- * Whether a run of the wallpaper at `wallpaperPath` is worth recording: it has
- * no result yet, from a scan or the user, and the app can key it.
- */
-export const isUntestedAt = (wallpaperPath: string) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const id = (yield* savedIdAt(wallpaperPath)) ?? steamWallpaperKey(wallpaperPath)
-    if (id === null) return false
-    const rows = yield* sql`SELECT 1 FROM compatibility WHERE wallpaper_id = ${id}`
+    const rows = yield* sql`SELECT 1 FROM compatibility WHERE wallpaper_id = ${wallpaperId}`
     return rows.length === 0
   })
 
 /**
- * Saves what a run of the wallpaper at `wallpaperPath` showed. It replaces no
+ * Saves what a run of wallpaper `wallpaperId` showed. It replaces no
  * mark the user set, and replaces an earlier scan only with a worse status, so
  * a backend that fails after a clean start still counts as failing. Saves
  * nothing for a wallpaper the library has no row for; applying gives a Steam
@@ -85,7 +68,7 @@ export const isUntestedAt = (wallpaperPath: string) =>
  * whether the result changed.
  */
 export const recordScan = (
-  wallpaperPath: string,
+  wallpaperId: WallpaperKey,
   status: CompatibilityStatus,
   errors: readonly string[],
   at: number,
@@ -93,19 +76,19 @@ export const recordScan = (
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const record = Effect.gen(function* () {
-      const id = yield* savedIdAt(wallpaperPath)
-      if (id === null) return false
+      const saved = yield* sql`SELECT 1 FROM wallpapers WHERE id = ${wallpaperId}`
+      if (saved.length === 0) return false
       const [before] = yield* sql<{
         status: CompatibilityStatus
         source: string
-      }>`SELECT status, source FROM compatibility WHERE wallpaper_id = ${id}`
+      }>`SELECT status, source FROM compatibility WHERE wallpaper_id = ${wallpaperId}`
       const worse =
         before === undefined ||
         (before.source === 'scan' &&
           COMPATIBILITY_CONFIG[status].severity >
             (COMPATIBILITY_CONFIG[before.status]?.severity ?? 0))
       if (!worse) return false
-      yield* upsert(id, status, 'scan', errors, at)
+      yield* upsert(wallpaperId, status, 'scan', errors, at)
       return true
     })
     return yield* sql.withTransaction(record)

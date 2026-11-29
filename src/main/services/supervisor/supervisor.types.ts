@@ -1,6 +1,5 @@
 import type { ScreenItem } from '../../../shared/contracts/wallpaper'
 import type { RenderSession, StartFailureReason } from '../renderers/renderer'
-import type { ActiveWallpapersSchema } from '../store'
 
 export interface Placement {
   screens: string[]
@@ -12,7 +11,7 @@ export interface Placement {
 export interface ScreenState {
   item: ScreenItem
   paused: boolean
-  /** False when the screen has no session: read back from disk, or kept after a missing backend. */
+  /** False when the screen has no session: read back from the database, or kept after a missing backend. */
   live: boolean
 }
 
@@ -63,8 +62,5 @@ export interface ScreenEntry {
   session?: RenderSession
 }
 
-/** The part of the active-wallpapers store that screens are saved to. Today's shape and keys. */
-export type SavedScreens = Pick<
-  ActiveWallpapersSchema,
-  'activeWallpapers' | 'activePlaylists' | 'pausedScreens' | 'screenGroups'
->
+/** What is saved of one screen in `screen_state`, so the next launch can restore it. */
+export type SavedScreen = Pick<ScreenEntry, 'item' | 'paused'>

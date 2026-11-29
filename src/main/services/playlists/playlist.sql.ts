@@ -127,10 +127,7 @@ export const allPlaylists = Effect.gen(function* () {
 export const findPlaylist = (ref: PlaylistRef) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    const rows =
-      'id' in ref
-        ? yield* sql`SELECT * FROM playlists WHERE id = ${ref.id}`
-        : yield* sql`SELECT * FROM playlists WHERE name = ${ref.name}`
+    const rows = yield* sql`SELECT * FROM playlists WHERE id = ${ref.id}`
     return (yield* toPlaylists(rows))[0] ?? null
   })
 

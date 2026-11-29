@@ -1,7 +1,7 @@
 import type { ScreenItem } from '../../../shared/contracts/wallpaper'
+import { databaseService } from '../database/database'
 import { invalidationService } from '../invalidation'
 import { RENDERERS, type RenderSession } from '../renderers/renderer'
-import { storeService } from '../store'
 import type { ISupervisorService } from './supervisor.interface'
 import type {
   Placements,
@@ -10,13 +10,8 @@ import type {
   SupervisorCommand,
   SupervisorResults,
 } from './supervisor.types'
-import {
-  distinctPlacements,
-  entriesFromSaved,
-  itemOn,
-  pickRenderer,
-  toSavedScreens,
-} from './supervisor.utils'
+import { distinctPlacements, itemOn, pickRenderer } from './supervisor.utils'
+import { saveScreens, savedScreens } from './supervisor.sql'
 
 const QUITTING = 'The app is quitting'
 
@@ -35,16 +30,24 @@ type ShowResult = SupervisorResults['show']
  * renderer for each item. Knows no backend: renderers start, stop and pause
  * them, and hand back sessions. Commands run one at a time through one queue,
  * so two callers never interleave on the same screen. Screens are saved in
- * today's store shape after every command, so the next launch can restore
- * them. See docs/adr/0003-supervisor-takes-commands.md.
+ * `screen_state` after every command, so the next launch can restore them,
+ * and read back before the first command runs. When the database cannot be
+ * read, screens still show but are not remembered across launches. See
+ * docs/adr/0003-supervisor-takes-commands.md and
+ * docs/adr/0005-sqlite-through-effect-sql.md.
  */
 class SupervisorService implements ISupervisorService {
   private static instance: SupervisorService | null = null
 
-  private entries: Map<string, ScreenEntry>
-  private store = storeService.activeWallpapers
+  private entries = new Map<string, ScreenEntry>()
   private queue: Promise<unknown> = Promise.resolve()
   private closed = false
+  // Whether the saved screens have been read; the first command reads them
+  private loaded = false
+  // False once reading the saved screens failed, so a save cannot wipe what is there
+  private remembers = true
+  // The last save, which the next one waits for, so they land in order
+  private saving: Promise<void> = Promise.resolve()
 
   // Each command's handler, so `dispatch` answers with that command's result
   private handlers: {
@@ -58,18 +61,7 @@ class SupervisorService implements ISupervisorService {
     resume: ({ screens }) => this.setPaused(screens, false),
   }
 
-  private constructor() {
-    // Older versions saved a single playlist under `activePlaylist`
-    const legacy = this.store.get('activePlaylist')
-    this.entries = entriesFromSaved({
-      activeWallpapers: this.store.get('activeWallpapers'),
-      activePlaylists: {
-        ...(legacy && { [legacy.screen]: legacy }),
-        ...this.store.get('activePlaylists'),
-      },
-      pausedScreens: this.store.get('pausedScreens'),
-    })
-  }
+  private constructor() {}
 
   static getInstance(): SupervisorService {
     if (!SupervisorService.instance) {
@@ -103,9 +95,10 @@ class SupervisorService implements ISupervisorService {
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new Error(QUITTING))
-    const result = this.queue.then(() => {
+    const result = this.queue.then(async () => {
       // A command queued before quit never runs
       if (this.closed) throw new Error(QUITTING)
+      if (!this.loaded) await this.load()
       return task()
     })
     this.queue = result.catch(() => undefined)
@@ -133,7 +126,7 @@ class SupervisorService implements ISupervisorService {
     // What a placement moved away from stays saved while the backend is missing, as the placement could not start
     const missing = result.failed.some((failed) => failed.reason === 'missing-backend')
     if (!missing && !this.closed) for (const screen of cleared) this.entries.delete(screen)
-    this.save()
+    await this.save()
     return result
   }
 
@@ -144,7 +137,7 @@ class SupervisorService implements ISupervisorService {
     // Restart failures only forget those screens, which the caller's stop announces anyway
     const ignored: ShowResult = { shown: [], failed: [], pauseFailed: [] }
     for (const start of rest) await this.start(start, ignored)
-    this.save()
+    await this.save()
     return { stopped }
   }
 
@@ -181,7 +174,7 @@ class SupervisorService implements ISupervisorService {
         changed.push(screen)
       }
     }
-    if (changed.length > 0) this.save()
+    if (changed.length > 0) await this.save()
     return { changed, failed }
   }
 
@@ -280,7 +273,7 @@ class SupervisorService implements ISupervisorService {
     })
     if (lost.length === 0) return
     for (const screen of lost) this.entries.delete(screen)
-    this.save()
+    void this.save()
     invalidationService.emit('wallpaper.stopped')
   }
 
@@ -295,15 +288,37 @@ class SupervisorService implements ISupervisorService {
     return session.screens.filter((screen) => this.entries.get(screen)?.session === session)
   }
 
-  // Saved screens must outlive a quit, so nothing is saved once it starts
-  private save(): void {
-    if (this.closed) return
-    const saved = toSavedScreens(this.entries)
-    this.store.set('activeWallpapers', saved.activeWallpapers)
-    this.store.set('activePlaylists', saved.activePlaylists)
-    this.store.set('activePlaylist', null)
-    this.store.set('pausedScreens', saved.pausedScreens)
-    this.store.set('screenGroups', saved.screenGroups)
+  // ── Saved screens ──────────────────────────────────────────────────────
+
+  /**
+   * Read the screens the last run saved, before the first command. None is
+   * live. When that fails, screens are not remembered this run: a save then
+   * could replace what the next launch would restore.
+   */
+  private async load(): Promise<void> {
+    this.loaded = true
+    try {
+      const saved = await databaseService.run(savedScreens)
+      for (const [screen, { item, paused }] of saved) this.entries.set(screen, { item, paused })
+    } catch (error) {
+      this.remembers = false
+      console.error('Reading the saved screens failed; screens are not remembered this run:', error)
+    }
+  }
+
+  // Saved screens must outlive a quit, so nothing is saved once it starts. A failed save is logged
+  private save(): Promise<void> {
+    if (this.closed || !this.remembers) return this.saving
+    const screens = new Map(
+      [...this.entries].map(([screen, { item, paused }]) => [screen, { item, paused }]),
+    )
+    this.saving = this.saving
+      .then(() => databaseService.run(saveScreens(screens, Date.now())))
+      .then(
+        () => undefined,
+        (error: unknown) => console.error('Saving the screens failed:', error),
+      )
+    return this.saving
   }
 }
 

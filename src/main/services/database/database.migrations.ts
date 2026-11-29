@@ -38,15 +38,20 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
 })
 
 /**
- * The app's imports of files another program owns (see `Imports`). Each follows
- * the same rules as an import above, except that a file that cannot be read
- * leaves the import to the next launch instead of failing the migrations.
+ * The app's imports that run after the migrations (see `Imports`): of files
+ * another program owns, and of the app's own files whose rows need theirs.
+ * Each follows the same rules as an import above, except that a file that
+ * cannot be read leaves the import to the next launch instead of failing the
+ * migrations. They run in this order.
  *
  * Steam's `config.json` is in a Steam library, so main passes the libraries it
- * knows as `steamLibraries`. With none, the playlist import finds nothing.
+ * knows as `steamLibraries`. With none, the playlist import finds nothing. The
+ * saved screens come from `active-wallpapers.json` in `oldFilesFolder`, after the
+ * playlists, so a screen's playlist name can become its id.
  */
-export const appImports = (steamLibraries: readonly string[]): Imports => ({
+export const appImports = (steamLibraries: readonly string[], oldFilesFolder: string): Imports => ({
   steam_playlists: importPlaylists(steamLibraries),
+  saved_screens: importScreens(path.join(oldFilesFolder, 'active-wallpapers.json')),
 })
 
 const initialSchema = Effect.gen(function* () {
@@ -488,6 +493,118 @@ const importPlaylists = (steamLibraries: readonly string[]) =>
 const ActiveWallpapersFile = Schema.Struct({
   appliedHistory: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 })
+
+// The screens in `active-wallpapers.json`, as this app's releases wrote them.
+// Entries are checked one by one, so one that is not shaped right is skipped
+const SavedScreensFile = Schema.Struct({
+  activeWallpapers: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  activePlaylists: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  activePlaylist: Schema.optional(Schema.Unknown),
+  pausedScreens: Schema.optional(Schema.Array(Schema.Unknown)),
+})
+const decodeScreenOptions = Schema.decodeUnknownOption(
+  Schema.Struct({ backgroundId: Schema.String }),
+)
+const decodePlaylistOnScreen = Schema.decodeUnknownOption(
+  Schema.Struct({ name: Schema.String, screen: Schema.String }),
+)
+
+/**
+ * The screens in `active-wallpapers.json` become `screen_state` rows: each
+ * screen in `activeWallpapers` with its options as saved, its paused mark from
+ * `pausedScreens`, and the playlist `activePlaylists` names for it, or the one
+ * older versions saved under `activePlaylist`. A screen names its wallpaper by
+ * the id its folder gives, which gets a row with only its id and kind, not on
+ * disk, when the library has none. A playlist screen whose folder gives none
+ * names its playlist's first item. The playlist name becomes the id of the
+ * playlist with that name; when no playlist has it, as when `steam_playlists`
+ * could not read Steam's config, the screen keeps only its wallpaper, as a
+ * screen does when its playlist is deleted. A screen with no wallpaper to name,
+ * or options not shaped as the app saves them, is logged and skipped with a
+ * count. `screenGroups` is not read: the renderer owns which screens share a
+ * backend (ADR 0003).
+ */
+const importScreens = (file: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const saved = yield* readOldFile(file, SavedScreensFile)
+    const now = yield* Clock.currentTimeMillis
+    const paused = new Set((saved?.pausedScreens ?? []).filter(Predicate.isString))
+    const legacy = Option.getOrUndefined(decodePlaylistOnScreen(saved?.activePlaylist))
+    const rows: {
+      screen: string
+      wallpaper_id: string
+      playlist_id: string | null
+      options: string
+      paused: number
+      updated_at: number
+    }[] = []
+    let skipped = 0
+    let unnamed = 0
+
+    for (const [screen, value] of Object.entries(saved?.activeWallpapers ?? {})) {
+      const options = decodeScreenOptions(value)
+      if (Option.isNone(options)) {
+        yield* Effect.logWarning(
+          `Not importing screen ${screen}: its options are not shaped as the app saves them`,
+        )
+        skipped++
+        continue
+      }
+      const onScreen = Option.getOrUndefined(
+        decodePlaylistOnScreen(saved?.activePlaylists?.[screen]),
+      )
+      const name = onScreen?.name ?? (legacy?.screen === screen ? legacy.name : undefined)
+      const [playlist] =
+        name === undefined
+          ? []
+          : yield* sql<{ id: string; first: string | null }>`
+              SELECT id, (SELECT wallpaper_id FROM playlist_items
+                WHERE playlist_id = playlists.id ORDER BY position LIMIT 1) AS first
+              FROM playlists WHERE name = ${name}`
+      if (name !== undefined && playlist === undefined) {
+        yield* Effect.logWarning(
+          `Screen ${screen} played playlist ${name}, which is not in the database; it keeps its wallpaper`,
+        )
+        unnamed++
+      }
+      const wallpaperId = steamWallpaperKey(options.value.backgroundId) ?? playlist?.first ?? null
+      if (wallpaperId === null) {
+        yield* Effect.logWarning(
+          `Not importing screen ${screen}: ${options.value.backgroundId} is not a Steam wallpaper folder`,
+        )
+        skipped++
+        continue
+      }
+      rows.push({
+        screen,
+        wallpaper_id: wallpaperId,
+        playlist_id: playlist?.id ?? null,
+        options: JSON.stringify(value),
+        paused: paused.has(screen) ? 1 : 0,
+        updated_at: now,
+      })
+    }
+
+    const wallpapers = [...new Set(rows.map((row) => row.wallpaper_id))].map((key) => ({
+      id: key,
+      provider: 'steam',
+      provider_item_id: key.slice('steam:'.length),
+      kind: 'wallpaper-engine',
+    }))
+    for (const batch of Arr.chunksOf(wallpapers, INSERT_BATCH)) {
+      yield* sql`INSERT INTO wallpapers ${sql.insert(batch)} ON CONFLICT DO NOTHING`
+    }
+    for (const batch of Arr.chunksOf(rows, INSERT_BATCH)) {
+      yield* sql`INSERT INTO screen_state ${sql.insert(batch)} ON CONFLICT DO NOTHING`
+    }
+
+    if (saved !== undefined) yield* Effect.logInfo(`Imported ${rows.length} screens from ${file}`)
+    if (skipped > 0) yield* Effect.logWarning(`Skipped ${skipped} screens in ${file}`)
+    if (unnamed > 0) {
+      yield* Effect.logWarning(`${unnamed} screens in ${file} lost a playlist no longer there`)
+    }
+  })
 
 /** An old JSON file decoded with `schema`; undefined when there is no file. Fails when it cannot be read or decoded. */
 const readOldFile = <S extends Schema.Top>(file: string, schema: S) =>

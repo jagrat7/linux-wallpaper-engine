@@ -1,5 +1,4 @@
 import { Effect } from 'effect'
-import type { PlaylistDraft } from '../../../shared/contracts/playlist'
 import { PlaylistRpcs } from '../../../shared/rpc/playlist'
 import { playlistService } from '../../services/playlists/playlist'
 import { settingsService } from '../../services/settings'
@@ -15,19 +14,19 @@ function startPlaylist(id: string, screens: string[], stampLastApplied: boolean)
   })
 }
 
-// The playlist running on each screen that runs one. Screens remember a playlist
-// by name until screen state moves to the database; one no playlist has now is left out
+// The playlist running on each screen that runs one, by id. A playlist that was
+// deleted is left out, even when a new one took its name
 async function activePlaylists(): Promise<{ id: string; name: string; screen: string }[]> {
   const active = await wallpaperService.getActive()
-  const names = [...new Set(active.flatMap(({ playlist }) => (playlist ? [playlist] : [])))]
-  const ids = new Map(
-    (await Promise.all(names.map((name) => playlistService.getPlaylist({ name })))).flatMap(
-      (playlist) => (playlist ? [[playlist.name, playlist.id] as const] : []),
+  const ids = [...new Set(active.flatMap(({ playlistId }) => (playlistId ? [playlistId] : [])))]
+  const names = new Map(
+    (await Promise.all(ids.map((id) => playlistService.getPlaylist({ id })))).flatMap((playlist) =>
+      playlist ? [[playlist.id, playlist.name] as const] : [],
     ),
   )
-  return active.flatMap(({ screen, playlist }) => {
-    const id = playlist ? ids.get(playlist) : undefined
-    return playlist && id ? [{ id, name: playlist, screen }] : []
+  return active.flatMap(({ screen, playlistId }) => {
+    const name = playlistId ? names.get(playlistId) : undefined
+    return playlistId && name ? [{ id: playlistId, name, screen }] : []
   })
 }
 
@@ -68,32 +67,6 @@ async function stopPlaylists(input: {
   return { success: true }
 }
 
-// Screens remember a playlist by name, so one playing a renamed playlist starts it
-// again, paused when it was
-async function updatePlaylist(id: string, playlist: PlaylistDraft) {
-  const before = await playlistService.getPlaylist({ id })
-  const result = await playlistService.updatePlaylist(id, playlist)
-  if (!result.success || !before || before.name === playlist.name) return result
-
-  const playing = (await wallpaperService.getActive()).filter(
-    (entry) => entry.playlist === before.name,
-  )
-  if (playing.length === 0) return result
-  const screens = playing.map((entry) => entry.screen)
-  await wallpaperService.stop(screens)
-  const restarted = await wallpaperService.apply({
-    kind: 'playlist',
-    id,
-    screens,
-    stampLastApplied: false,
-    paused: playing.every((entry) => entry.paused),
-  })
-  if (!restarted.success) {
-    console.error(`Restarting renamed playlist ${playlist.name} failed:`, restarted.error)
-  }
-  return result
-}
-
 async function startOnScreens(playlistId: string, screen?: string): Promise<ApplyResult> {
   const settings = await settingsService.loadSettings()
   const targetScreens = screen
@@ -111,7 +84,8 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer({
   'playlist.list': () => Effect.promise(() => playlistService.getPlaylists()),
   'playlist.get': ({ id }) => Effect.promise(() => playlistService.getPlaylist({ id })),
   'playlist.create': (playlist) => Effect.promise(() => playlistService.createPlaylist(playlist)),
-  'playlist.update': ({ id, playlist }) => Effect.promise(() => updatePlaylist(id, playlist)),
+  'playlist.update': ({ id, playlist }) =>
+    Effect.promise(() => playlistService.updatePlaylist(id, playlist)),
   'playlist.delete': ({ id }) => Effect.promise(() => playlistService.deletePlaylist(id)),
   'playlist.stop': (input) => Effect.promise(() => stopPlaylists(input)),
   'playlist.start': ({ playlistId, screen }) =>

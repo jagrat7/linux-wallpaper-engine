@@ -24,19 +24,19 @@ type PlaylistProcessService = Pick<
 >
 
 /**
- * Starts `linux-wallpaperengine --playlist` for the playlist named
- * `playlistName`. The database holds the playlist, but the backend reads it
- * from Steam's `config.json`, so the playlist's installed wallpapers are
- * written there under its name, in their saved order, just before launch.
+ * Starts `linux-wallpaperengine --playlist` for playlist `id`. The database
+ * holds the playlist, but the backend reads it from Steam's `config.json`, so
+ * the playlist's installed wallpapers are written there under its name, in
+ * their saved order, just before launch.
  * Goes when native playlists replace `--playlist` (JAG-74).
  */
 export async function startPlaylistProcess(
   service: PlaylistProcessService,
-  playlistName: string,
+  id: string,
   screens: string[],
   launch: LaunchBackendFn,
 ): Promise<{ success: boolean; error?: string }> {
-  const playlist = await service.getPlaylist({ name: playlistName })
+  const playlist = await service.getPlaylist({ id })
   if (!playlist) {
     return { success: false, error: 'Playlist not found' }
   }

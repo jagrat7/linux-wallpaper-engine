@@ -17,7 +17,7 @@ import { databaseService } from './database/database'
 import { invalidationService } from './invalidation'
 import {
   compatibilityResults,
-  isUntestedAt,
+  isUntested,
   markCompatibility,
   recordScan,
 } from './compatibility.sql'
@@ -80,12 +80,12 @@ class CompatibilityService {
   }
 
   /**
-   * Watches a backend showing the wallpaper at `wallpaperPath` and records what
+   * Watches a backend showing wallpaper `wallpaperId` and records what
    * its output says, unless the wallpaper already has a result. Output is kept
    * while that is being checked; a wallpaper with a result is let go then, so
    * its output is not kept. Never throws: a database error is logged.
    */
-  monitorProcess(proc: ChildProcess, wallpaperPath: string): void {
+  monitorProcess(proc: ChildProcess, wallpaperId: WallpaperKey): void {
     let stderrData = ''
     // Undefined while the database is asked whether to record this wallpaper
     let recording: boolean | undefined
@@ -98,7 +98,7 @@ class CompatibilityService {
         return
       }
       const { status, errors } = this.parseStderrToStatus(stderrData, exitedEarly)
-      void this.record(wallpaperPath, status, errors)
+      void this.record(wallpaperId, status, errors)
     }
     const onData = (chunk: Buffer) => {
       stderrData += chunk.toString()
@@ -117,9 +117,9 @@ class CompatibilityService {
     proc.on('error', onError)
 
     void databaseService
-      .run(isUntestedAt(wallpaperPath))
+      .run(isUntested(wallpaperId))
       .catch((error: unknown) => {
-        console.error(`Checking the compatibility of ${wallpaperPath} failed:`, error)
+        console.error(`Checking the compatibility of ${wallpaperId} failed:`, error)
         return false
       })
       .then((untested) => {
@@ -137,16 +137,16 @@ class CompatibilityService {
 
   // Saves a scan's result and announces it when it changed. A failure is logged
   private async record(
-    wallpaperPath: string,
+    wallpaperId: WallpaperKey,
     status: CompatibilityStatus,
     errors: string[],
   ): Promise<void> {
     try {
-      if (await databaseService.run(recordScan(wallpaperPath, status, errors, Date.now()))) {
+      if (await databaseService.run(recordScan(wallpaperId, status, errors, Date.now()))) {
         invalidationService.emit('wallpaper.getCompatibilityMap')
       }
     } catch (error) {
-      console.error(`Recording the compatibility of ${wallpaperPath} failed:`, error)
+      console.error(`Recording the compatibility of ${wallpaperId} failed:`, error)
     }
   }
 
@@ -209,7 +209,7 @@ class CompatibilityService {
     const concurrency = 3
     let index = 0
 
-    const scanOne = async (wallpaper: { title: string; path: string }): Promise<void> => {
+    const scanOne = async (wallpaper: (typeof wallpapers)[number]): Promise<void> => {
       if (this.scanProgress.aborted) return
 
       this.scanProgress.current = wallpaper.title
@@ -218,7 +218,7 @@ class CompatibilityService {
       if (!result) return
 
       const { status, errors } = this.parseStderrToStatus(result.stderr, result.exitedEarly)
-      await this.record(wallpaper.path, status, errors)
+      await this.record(wallpaperKey(wallpaper.provider, wallpaper.id), status, errors)
       this.scanProgress.scanned++
     }
 

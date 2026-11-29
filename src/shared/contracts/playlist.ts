@@ -65,8 +65,8 @@ export interface Playlist extends PlaylistDraft {
   lastAppliedAt?: number // epoch ms — set when playlist is started
 }
 
-/** One playlist, by its id or, for a screen that remembers it, its name. */
-export type PlaylistRef = { id: string } | { name: string }
+/** One playlist, by its id. */
+export type PlaylistRef = { id: string }
 
 /** A playlist in Steam's `config.json`, by name, its items by folder path. */
 export interface SteamPlaylist {
