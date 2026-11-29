@@ -98,7 +98,7 @@ export function StatusBar({ className }: StatusBarProps) {
     if (!activeWallpaper) return
     if (activePlaylist) {
       await stopPlaylistMutation.mutateAsync({
-        playlistName: activePlaylist.name,
+        playlistId: activePlaylist.id,
         screen: activeWallpaper.screen,
       })
     } else {

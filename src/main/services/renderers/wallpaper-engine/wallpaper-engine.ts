@@ -234,7 +234,6 @@ class WallpaperEngineRenderer implements IRenderer {
     const result = await playlistService.startProcess(
       playlist,
       screens,
-      false,
       async (keys, args, options) => {
         if (keys.join('\n') !== screens.join('\n')) {
           throw new Error(

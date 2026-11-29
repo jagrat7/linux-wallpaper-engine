@@ -50,7 +50,11 @@ vi.mock('../../wallpaper/wallpaper', () => ({
   },
 }))
 vi.mock('../../compatibility', () => ({ compatibilityService: { monitorProcess: vi.fn() } }))
-// The real playlist service and runner, reading a playlist that always exists
+// The real playlist service and runner, reading a playlist that always exists,
+// whose one installed wallpaper the database names
+vi.mock('../../database/database', () => ({
+  databaseService: { run: async () => [`/${MARKER}/playlist-first`] },
+}))
 vi.mock('../../playlists/playlist', async () => {
   const actual = await vi.importActual<typeof import('../../playlists/playlist')>(
     '../../playlists/playlist',
@@ -58,9 +62,10 @@ vi.mock('../../playlists/playlist', async () => {
   const playlistService: typeof actual.playlistService = Object.assign(
     Object.create(actual.playlistService),
     {
-      getPlaylist: async (name: string) => ({
-        name,
-        items: [`/${MARKER}/playlist-first`],
+      getPlaylist: async (ref: { name: string }) => ({
+        id: ref.name,
+        name: ref.name,
+        items: ['steam:1'],
         settings: { overrides: {} },
       }),
       stampLastApplied: async () => undefined,
@@ -73,13 +78,19 @@ vi.mock('../../playlists/playlist', async () => {
 const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-fake-backend-'))
 const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-no-backend-'))
 const originalPath = process.env.PATH
+// The runner writes a playlist into Steam's config under HOME: a temporary one, never the user's
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-renderer-home-'))
+const originalHome = process.env.HOME
 
 beforeAll(() => {
+  process.env.HOME = home
   fs.writeFileSync(path.join(binDir, 'linux-wallpaperengine'), FAKE_BACKEND, { mode: 0o755 })
 })
 
 afterAll(() => {
   fs.rmSync(binDir, { recursive: true, force: true })
+  fs.rmSync(home, { recursive: true, force: true })
+  process.env.HOME = originalHome
   fs.rmSync(emptyDir, { recursive: true, force: true })
 })
 

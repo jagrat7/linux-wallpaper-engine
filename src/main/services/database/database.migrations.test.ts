@@ -525,10 +525,11 @@ describe('0005_import_playlists', () => {
   const now = 1764600000000
   let dir: string
   let filename: string
+  let steamLibrary: string
   let steamConfig: string
   const opened: Database[] = []
 
-  const open = async (migrations = appMigrations(dir, steamConfig)) => {
+  const open = async (migrations = appMigrations(dir, [path.join(dir, 'none'), steamLibrary])) => {
     const db = await openDatabase({ filename, migrations })
     opened.push(db)
     return db
@@ -542,9 +543,10 @@ describe('0005_import_playlists', () => {
     vi.spyOn(Date, 'now').mockReturnValue(now)
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-import-'))
     filename = path.join(dir, 'library.db')
-    // Steam's config lives in the Steam library, not beside library.db
-    fs.mkdirSync(path.join(dir, 'steam'))
-    steamConfig = path.join(dir, 'steam', 'config.json')
+    // Steam's config lives in a Steam library, not beside library.db
+    steamLibrary = path.join(dir, 'steam')
+    steamConfig = path.join(steamLibrary, 'steamapps/common/wallpaper_engine/config.json')
+    fs.mkdirSync(path.dirname(steamConfig), { recursive: true })
     fs.copyFileSync(fixture, steamConfig)
   })
 

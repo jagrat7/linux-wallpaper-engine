@@ -1,3 +1,4 @@
+import type { WallpaperKey } from './provider'
 import type { WallpaperOverrides } from './wallpaper'
 
 // Playlist settings
@@ -40,22 +41,42 @@ export const DEFAULT_PLAYLIST_SETTINGS: PlaylistSettings = {
   videosequence: false,
 }
 
+/** A playlist the app saves, in the database (docs/adr/0005-sqlite-through-effect-sql.md). */
 export interface Playlist {
+  /** Stable across renames; names a playlist in RPC and the UI */
+  id: string
   name: string
-  items: string[] // wallpaper paths
+  /**
+   * The wallpapers in play order, by id. One whose files are gone keeps its
+   * place, so the user can reinstall it or remove it.
+   */
+  items: WallpaperKey[]
   settings: PlaylistSettings
   updatedAt?: number // epoch ms — set on create/update
   lastAppliedAt?: number // epoch ms — set when playlist is started
+}
+
+/** A playlist as the editor saves it; the database gives it its id. */
+export type PlaylistDraft = Omit<Playlist, 'id' | 'updatedAt' | 'lastAppliedAt'>
+
+/** One playlist, by its id or, for a screen that remembers it, its name. */
+export type PlaylistRef = { id: string } | { name: string }
+
+/** A playlist in Steam's `config.json`, by name, its items by folder path. */
+export interface SteamPlaylist {
+  name: string
+  items: string[]
+  settings: Partial<PlaylistSettings> & Record<string, unknown>
 }
 
 // Steam Wallpaper Engine config.json structure
 export interface SteamConfig {
   steamuser: {
     general: {
-      playlists?: Playlist[]
+      playlists?: SteamPlaylist[]
     }
     wallpaperconfig?: {
-      selectedwallpapers?: Record<string, { playlist?: Playlist }>
+      selectedwallpapers?: Record<string, { playlist?: SteamPlaylist }>
     }
   }
 }

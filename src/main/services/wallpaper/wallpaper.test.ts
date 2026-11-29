@@ -517,15 +517,20 @@ describe('wallpaperService.apply wallpaper', () => {
   })
 })
 
+// A playlist as the playlist service reads it, its items by wallpaper id
+const mix = (items: string[]) => ({ id: 'mix-id', name: 'Mix', items })
+
 describe('wallpaperService.apply playlist', () => {
-  beforeEach(() => {
-    mockPlaylistService.getPlaylist.mockResolvedValue({ name: 'Mix', items: ['/wp/2', '/wp/3'] })
+  beforeEach(async () => {
+    // The library's rows, which give each item its folder
+    await wallpaperService.catalog({ settled: true })
+    mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:2', 'local:3']))
   })
 
   it('shows the playlist playing, led by its first wallpaper, and stamps it', async () => {
     const result = await wallpaperService.apply({
       kind: 'playlist',
-      name: 'Mix',
+      id: 'mix-id',
       screens: ['eDP-1'],
       stampLastApplied: true,
     })
@@ -537,24 +542,38 @@ describe('wallpaperService.apply playlist', () => {
         screens: ['eDP-1'],
         item: {
           kind: 'wallpaper-engine',
-          options: { backgroundId: '/wp/2', screen: 'eDP-1' },
+          options: { backgroundId: '/library/2', screen: 'eDP-1' },
           playlist: 'Mix',
         },
         paused: false,
       },
     ])
-    expect(mockPlaylistService.stampLastApplied).toHaveBeenCalledWith('Mix')
+    expect(mockPlaylistService.getPlaylist).toHaveBeenCalledWith({ id: 'mix-id' })
+    expect(mockPlaylistService.stampLastApplied).toHaveBeenCalledWith('mix-id')
+  })
+
+  it('leads with the first wallpaper whose files are there', async () => {
+    mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:9', 'local:3', 'steam:1']))
+
+    await wallpaperService.apply({
+      kind: 'playlist',
+      id: 'mix-id',
+      screens: ['eDP-1'],
+      stampLastApplied: false,
+    })
+
+    expect(placed[0].item.options.backgroundId).toBe('/library/3')
   })
 
   it('writes the new order of a random playlist inside the queued command, before the backend starts', async () => {
-    // Stamping shuffles a random playlist on disk, which the backend reads when it starts
+    // Stamping shuffles a random playlist's saved order, which the runner writes for the backend
     mockPlaylistService.stampLastApplied.mockImplementation(async () => {
-      mockPlaylistService.getPlaylist.mockResolvedValue({ name: 'Mix', items: ['/wp/3', '/wp/2'] })
+      mockPlaylistService.getPlaylist.mockResolvedValue(mix(['local:3', 'steam:2']))
     })
 
     await wallpaperService.apply({
       kind: 'playlist',
-      name: 'Mix',
+      id: 'mix-id',
       screens: ['eDP-1'],
       stampLastApplied: true,
     })
@@ -562,7 +581,7 @@ describe('wallpaperService.apply playlist', () => {
     expect(mockSupervisor.dispatch.mock.invocationCallOrder[0]).toBeLessThan(
       mockPlaylistService.stampLastApplied.mock.invocationCallOrder[0],
     )
-    expect(placed[0].item.options.backgroundId).toBe('/wp/3')
+    expect(placed[0].item.options.backgroundId).toBe('/library/3')
   })
 
   it('records the playlist on the window screen in window mode, as its runner draws one window', async () => {
@@ -570,7 +589,7 @@ describe('wallpaperService.apply playlist', () => {
 
     await wallpaperService.apply({
       kind: 'playlist',
-      name: 'Mix',
+      id: 'mix-id',
       screens: ['eDP-1', 'HDMI-1'],
       stampLastApplied: false,
     })
@@ -584,7 +603,7 @@ describe('wallpaperService.apply playlist', () => {
 
     const result = await wallpaperService.apply({
       kind: 'playlist',
-      name: 'Gone',
+      id: 'gone-id',
       screens: ['eDP-1'],
       stampLastApplied: false,
     })
@@ -626,12 +645,14 @@ describe('wallpaperService.apply reapply', () => {
   })
 
   it('leads a playlist with its first wallpaper as it is now, as its runner will start there', async () => {
+    await wallpaperService.catalog({ settled: true })
     mockSupervisor.current = new Map([['eDP-1', state('/wp/removed', true, 'Mix')]])
-    mockPlaylistService.getPlaylist.mockResolvedValue({ name: 'Mix', items: ['/wp/2', '/wp/3'] })
+    mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:2', 'local:3']))
 
     await wallpaperService.apply({ kind: 'reapply' })
 
-    expect(placed[0].item.options.backgroundId).toBe('/wp/2')
+    expect(mockPlaylistService.getPlaylist).toHaveBeenCalledWith({ name: 'Mix' })
+    expect(placed[0].item.options.backgroundId).toBe('/library/2')
   })
 
   it('keeps the saved lead of a playlist that is gone, so its start fails and forgets it', async () => {

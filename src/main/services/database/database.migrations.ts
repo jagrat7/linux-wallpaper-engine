@@ -21,13 +21,13 @@ const INSERT_BATCH = 500
  * `ON CONFLICT DO NOTHING`, and a file that cannot be read fails the migration,
  * which writes nothing and runs again on the next launch. The file is never changed.
  *
- * Steam's `config.json` is not in `oldFilesFolder`: main finds it in the Steam
- * libraries and passes it as `steamConfigFile`. Without one, the playlist import
- * finds nothing to import.
+ * Steam's `config.json` is not in `oldFilesFolder` but in a Steam library: main
+ * passes the libraries it knows as `steamLibraries`. With none, the playlist
+ * import finds nothing to import.
  */
 export const appMigrations = (
   oldFilesFolder: string,
-  steamConfigFile: string | null = null,
+  steamLibraries: readonly string[] = [],
 ): Migrations => ({
   '0001_initial_schema': initialSchema,
   '0002_import_applied_history': importAppliedHistory(
@@ -41,7 +41,7 @@ export const appMigrations = (
   '0004_import_wallpaper_overrides': importWallpaperOverrides(
     path.join(oldFilesFolder, 'wallpaper-overrides.json'),
   ),
-  '0005_import_playlists': importPlaylists(steamConfigFile),
+  '0005_import_playlists': importPlaylists(steamLibraries),
 })
 
 const initialSchema = Effect.gen(function* () {
@@ -360,7 +360,7 @@ type ImportedPlaylist = {
 }
 
 /**
- * The playlists in Steam's `config.json`, keyed by name with items by folder
+ * The playlists in Wallpaper Engine's `config.json` in a Steam library, keyed by name with items by folder
  * path, become `playlists` rows with a new id and their items `playlist_items`
  * rows in the same order. Settings and times are kept. An item whose wallpaper
  * is not in the table yet gets a row with only its id and kind, not on disk, so
@@ -369,9 +369,16 @@ type ImportedPlaylist = {
  * and counted; of two playlists with one name, the first is kept. A playlist
  * already in the table by name is left as it is, items included.
  */
-const importPlaylists = (file: string | null) =>
+const importPlaylists = (steamLibraries: readonly string[]) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
+    // Wallpaper Engine's config in the first library that has one, as the backend finds it
+    const file = yield* Effect.sync(
+      () =>
+        steamLibraries
+          .map((library) => path.join(library, 'steamapps/common/wallpaper_engine/config.json'))
+          .find((candidate) => fs.existsSync(candidate)) ?? null,
+    )
     const saved = file === null ? undefined : yield* readOldFile(file, SteamConfigFile)
     const now = yield* Clock.currentTimeMillis
     const playlists = new Map<string, { row: ImportedPlaylist; items: string[] }>()

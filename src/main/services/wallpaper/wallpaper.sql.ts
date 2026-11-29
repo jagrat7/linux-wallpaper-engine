@@ -153,6 +153,23 @@ export const wallpapersAt = (paths: readonly string[]) =>
   })
 
 /**
+ * The first of `ids`, in that order, whose wallpaper is on disk, and its
+ * folder; null when none is. A playlist's backend starts on it.
+ */
+export const firstOnDisk = (ids: readonly WallpaperKey[]) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    for (const batch of Arr.chunksOf(ids, BATCH)) {
+      const rows = yield* sql<{ id: string; path: string }>`SELECT id, path FROM wallpapers
+        WHERE on_disk = 1 AND path IS NOT NULL AND id IN ${sql.in([...new Set(batch)])}`
+      const folders = new Map(rows.map((row) => [row.id, row.path]))
+      const found = batch.find((id) => folders.has(id))
+      if (found !== undefined) return { id: found, path: folders.get(found) ?? '' }
+    }
+    return null
+  })
+
+/**
  * Saves what each provider's scan found, in one transaction. A scan speaks for
  * its own provider's wallpapers only and leaves out any other. A wallpaper is
  * added or updated with `on_disk` 1; one of that provider's that the scan no

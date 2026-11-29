@@ -12,6 +12,8 @@ import { PlaylistSettingsBar } from './playlist-settings-bar'
 import { SelectedChips } from './selected-chips'
 import type { Playlist } from '../../../shared/contracts/playlist'
 import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { WallpaperKey } from '../../../shared/contracts/provider'
+import { parseWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
 import { useWallpapers, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
 import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
 import { usePlaylistEditor } from '@/hooks/use-playlist-editor'
@@ -72,15 +74,33 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     ],
   )
 
-  // Derive selected wallpaper objects for the chips list
-  const selectedWallpaperData = useMemo(
-    () => transformedWallpapers.filter((w) => editor.selectedSet.has(w.path)),
-    [transformedWallpapers, editor.selectedSet],
+  const isSelected = useCallback(
+    (wallpaper: Wallpaper) =>
+      editor.selectedSet.has(wallpaperKey(wallpaper.provider, wallpaper.id)),
+    [editor.selectedSet],
   )
 
+  // The playlist's items in order, as chips. One not installed is named by its id
+  const selectedChips = useMemo(() => {
+    const byId = new Map(transformedWallpapers.map((w) => [wallpaperKey(w.provider, w.id), w]))
+    return [...new Set(editor.selectedIds)].map((id) => {
+      const wallpaper = byId.get(id)
+      return wallpaper
+        ? { id, title: wallpaper.title, installed: true }
+        : { id, title: parseWallpaperKey(id)?.id ?? id, installed: false }
+    })
+  }, [transformedWallpapers, editor.selectedIds])
+
   const handleNavigateToWallpaper = useCallback(
-    (path: string) => {
-      if (!filteredWallpapers.some((w) => w.path === path)) {
+    (id: WallpaperKey) => {
+      const wallpaper = transformedWallpapers.find((w) => wallpaperKey(w.provider, w.id) === id)
+      if (!wallpaper) {
+        setNavigateError(
+          'This wallpaper is not installed. Reinstall it, or remove it from the playlist.',
+        )
+        return
+      }
+      if (!filteredWallpapers.includes(wallpaper)) {
         setNavigateError(
           'This wallpaper is hidden by your current filters. Adjust filters to find it.',
         )
@@ -88,31 +108,31 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
       }
 
       setNavigateError(null)
-      gridRef.current?.scrollToPath(path)
+      gridRef.current?.scrollToPath(wallpaper.path)
     },
-    [filteredWallpapers],
+    [transformedWallpapers, filteredWallpapers],
   )
 
   // True when every currently-visible wallpaper is already selected
   const allFilteredSelected = useMemo(
-    () =>
-      filteredWallpapers.length > 0 &&
-      filteredWallpapers.every((w) => editor.selectedSet.has(w.path)),
-    [filteredWallpapers, editor.selectedSet],
+    () => filteredWallpapers.length > 0 && filteredWallpapers.every(isSelected),
+    [filteredWallpapers, isSelected],
   )
 
   // Stable overlay renderer — only re-creates when selection changes
   const renderCardOverlay = useCallback(
     (wallpaper: Wallpaper) => {
-      if (!editor.selectedSet.has(wallpaper.path)) return null
+      if (!isSelected(wallpaper)) return null
       return (
         <div className="bg-primary ring-primary-foreground/30 animate-in zoom-in-50 fade-in absolute right-2 bottom-2 flex size-6 items-center justify-center rounded-full shadow-md ring-2 shadow-black/30 duration-150 ease-out motion-reduce:animate-none">
           <Check className="text-primary-foreground size-3.5" strokeWidth={3} />
         </div>
       )
     },
-    [editor.selectedSet],
+    [isSelected],
   )
+
+  const visibleIds = () => filteredWallpapers.map((w) => wallpaperKey(w.provider, w.id))
 
   return (
     <div className="flex h-full flex-col">
@@ -144,14 +164,14 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
         {/* Settings */}
         <PlaylistSettingsBar
           form={editor.form}
-          selectedCount={editor.selectedPaths.length}
+          selectedCount={editor.selectedIds.length}
           serverError={editor.serverError}
           onClearServerError={editor.clearServerError}
         />
 
         {/* Selected wallpapers as removable chips */}
         <SelectedChips
-          wallpapers={selectedWallpaperData}
+          items={selectedChips}
           onRemove={editor.handleRemoveWallpaper}
           onChipClick={handleNavigateToWallpaper}
         />
@@ -170,8 +190,8 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
               pressed={allFilteredSelected}
               onClick={() =>
                 allFilteredSelected
-                  ? editor.handleDeselectAll(filteredWallpapers.map((w) => w.path))
-                  : editor.handleSelectAll(filteredWallpapers.map((w) => w.path))
+                  ? editor.handleDeselectAll(visibleIds())
+                  : editor.handleSelectAll(visibleIds())
               }
               title={allFilteredSelected ? 'Deselect All' : 'Select All'}
             />
@@ -196,7 +216,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
         compatibilityMap={compatibilityMap}
         showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
         density={appSettings?.wallpaperGridDensity}
-        isSelected={(w) => editor.selectedSet.has(w.path)}
+        isSelected={isSelected}
         onCardClick={editor.handleToggleWallpaper}
         emptyMessage="No wallpapers found"
         emptySubMessage={searchQuery ? 'Try a different search term' : 'Install wallpapers first'}
