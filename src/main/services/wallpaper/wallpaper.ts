@@ -466,6 +466,8 @@ class WallpaperService implements IWallpaperService {
 
             wallpapers.push({
               id: itemId,
+              provider: 'steam',
+              kind: 'wallpaper-engine',
               workshopId: itemId,
               ageRating: parseContentRating(project.contentrating),
               title: project.title ?? 'Untitled',

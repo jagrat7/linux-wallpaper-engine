@@ -2,6 +2,7 @@ import { Schema } from 'effect'
 import type { AppSettings } from './app'
 import type { CompatibilityStatus } from './compatibility'
 import { SCALING_OPTIONS, type ScalingOption } from './display'
+import type { ProviderId } from './provider'
 
 // Single source of truth for wallpaper filter/type options
 export const FILTER_TYPE_OPTIONS = [
@@ -47,9 +48,14 @@ export const WALLPAPER_TYPE_OPTIONS = FILTER_TYPE_OPTIONS.filter(
     option.value !== 'all',
 )
 
-// Wallpaper data shape returned by scanning
+/** One wallpaper in the library, as its provider read it from disk. */
 export interface Wallpaper {
+  /** The provider's own id for it. For Steam, the Workshop folder name. */
   id: string
+  /** The provider it came from. With `id`, it makes the wallpaper's key (`wallpaperKey`). */
+  provider: ProviderId
+  /** What the file is, which decides the renderer. Not the `type` filter shown in the UI. */
+  kind: WallpaperKind
   workshopId?: string
   title: string
   author: string

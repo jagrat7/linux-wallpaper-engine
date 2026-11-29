@@ -15,6 +15,8 @@ import { escapeRegExp } from '../../utils/host'
 
 const makeWallpaper = (path: string): Wallpaper => ({
   id: path,
+  provider: 'steam',
+  kind: 'wallpaper-engine',
   title: path,
   author: 'Author',
   type: 'scene',

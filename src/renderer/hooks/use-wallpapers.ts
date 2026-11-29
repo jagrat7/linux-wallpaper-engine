@@ -137,6 +137,8 @@ export function useWallpapers() {
 
     return rawWallpapers.map((w) => ({
       id: w.id,
+      provider: w.provider,
+      kind: w.kind,
       workshopId: w.workshopId,
       title: w.title,
       author: w.author,
