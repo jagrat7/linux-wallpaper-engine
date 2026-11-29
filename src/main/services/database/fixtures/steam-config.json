@@ -1,0 +1,79 @@
+{
+  "?installdirectory": "Z:\\home\\user\\.local\\share\\Steam\\steamapps\\common\\wallpaper_engine",
+  "steamuser": {
+    "general": {
+      "browser": {
+        "workshopfilter": "everyone"
+      },
+      "playlists": [
+        {
+          "name": "Evenings",
+          "items": [
+            "/home/user/.local/share/Steam/steamapps/workshop/content/431960/3785631484",
+            "/mnt/games/SteamLibrary/steamapps/workshop/content/431960/2876034520",
+            "/home/user/.local/share/Steam/steamapps/common/wallpaper_engine/assets/presets/octagonal",
+            "/home/user/.local/share/Steam/steamapps/workshop/content/431960/1111111111",
+            "/home/user/Pictures/not-a-wallpaper"
+          ],
+          "settings": {
+            "delay": 30,
+            "timeunit": "minutes",
+            "mode": "timer",
+            "order": "sequential",
+            "updateonpause": true,
+            "videosequence": false,
+            "overrides": { "volume": 20, "disableParallax": true }
+          },
+          "updatedAt": 1764400000000.6,
+          "lastAppliedAt": 1764500000000
+        },
+        {
+          "name": "Random Mix",
+          "items": [
+            "Z:\\home\\user\\.local\\share\\Steam\\steamapps\\workshop\\content\\431960\\2876034520\\project.json",
+            "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/1309433451/scene.pkg",
+            "/home/user/.local/share/Steam/steamapps/workshop/content/431960/3785631484",
+            "/home/user/.local/share/Steam/steamapps/workshop/content/431960/2876034520",
+            42
+          ],
+          "settings": {
+            "delay": 0.5,
+            "mode": "timer",
+            "order": "random",
+            "transition": true,
+            "updateonpause": false,
+            "videosequence": true
+          }
+        },
+        {
+          "name": "Empty",
+          "items": []
+        },
+        {
+          "name": "Evenings",
+          "items": ["/home/user/.local/share/Steam/steamapps/workshop/content/431960/9999999999"],
+          "settings": { "delay": 5, "order": "random" }
+        },
+        {
+          "name": "",
+          "items": []
+        },
+        {
+          "name": "No items",
+          "settings": { "delay": 5 }
+        }
+      ]
+    },
+    "wallpaperconfig": {
+      "selectedwallpapers": {
+        "Monitor0": {
+          "file": "C:/Program Files (x86)/Steam/steamapps/workshop/content/431960/3785631484/project.json",
+          "playlist": {
+            "name": "Evenings",
+            "items": []
+          }
+        }
+      }
+    }
+  }
+}

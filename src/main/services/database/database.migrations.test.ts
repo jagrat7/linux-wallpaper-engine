@@ -504,3 +504,259 @@ describe('0004_import_wallpaper_overrides', () => {
     await expect(open()).rejects.toThrow()
   })
 })
+
+const playlistRows = (db: Database) =>
+  db.run(
+    exec(
+      'SELECT name, delay, time_unit, mode, play_order, update_on_pause, video_sequence, overrides, updated_at, last_applied_at FROM playlists ORDER BY name',
+    ),
+  )
+const playlistItems = (db: Database) =>
+  db.run(
+    exec<{ name: string; position: number; wallpaper_id: string }>(
+      'SELECT p.name, i.position, i.wallpaper_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id ORDER BY p.name, i.position',
+    ),
+  )
+const playlistsImportRecord = (db: Database) =>
+  db.run(exec(`SELECT name FROM effect_sql_migrations WHERE migration_id = 5`))
+
+describe('0005_import_playlists', () => {
+  const fixture = path.join(__dirname, 'fixtures', 'steam-config.json')
+  const now = 1764600000000
+  let dir: string
+  let filename: string
+  let steamConfig: string
+  const opened: Database[] = []
+
+  const open = async (migrations = appMigrations(dir, steamConfig)) => {
+    const db = await openDatabase({ filename, migrations })
+    opened.push(db)
+    return db
+  }
+  const close = (db: Database) => {
+    opened.splice(opened.indexOf(db), 1)
+    return db.close()
+  }
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-import-'))
+    filename = path.join(dir, 'library.db')
+    // Steam's config lives in the Steam library, not beside library.db
+    fs.mkdirSync(path.join(dir, 'steam'))
+    steamConfig = path.join(dir, 'steam', 'config.json')
+    fs.copyFileSync(fixture, steamConfig)
+  })
+
+  afterEach(async () => {
+    await Promise.all(opened.splice(0).map((db) => db.close()))
+    fs.rmSync(dir, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  const importedPlaylists = [
+    {
+      name: 'Empty',
+      delay: 1,
+      time_unit: 'seconds',
+      mode: 'timer',
+      play_order: 'sequential',
+      update_on_pause: 0,
+      video_sequence: 0,
+      overrides: null,
+      updated_at: now,
+      last_applied_at: null,
+    },
+    {
+      name: 'Evenings',
+      delay: 30,
+      time_unit: 'minutes',
+      mode: 'timer',
+      play_order: 'sequential',
+      update_on_pause: 1,
+      video_sequence: 0,
+      overrides: '{"volume":20,"disableParallax":true}',
+      updated_at: 1764400000001,
+      last_applied_at: 1764500000000,
+    },
+    {
+      name: 'Random Mix',
+      delay: 0.5,
+      time_unit: 'seconds',
+      mode: 'timer',
+      play_order: 'random',
+      update_on_pause: 0,
+      video_sequence: 1,
+      overrides: null,
+      updated_at: now,
+      last_applied_at: null,
+    },
+  ]
+
+  const importedItems = [
+    { name: 'Evenings', position: 0, wallpaper_id: 'steam:3785631484' },
+    { name: 'Evenings', position: 1, wallpaper_id: 'steam:2876034520' },
+    { name: 'Evenings', position: 2, wallpaper_id: 'steam:octagonal' },
+    // Not installed: it keeps its place
+    { name: 'Evenings', position: 3, wallpaper_id: 'steam:1111111111' },
+    // Windows paths from Wallpaper Engine under Proton, to a file in the folder
+    { name: 'Random Mix', position: 0, wallpaper_id: 'steam:2876034520' },
+    { name: 'Random Mix', position: 1, wallpaper_id: 'steam:1309433451' },
+    { name: 'Random Mix', position: 2, wallpaper_id: 'steam:3785631484' },
+    { name: 'Random Mix', position: 3, wallpaper_id: 'steam:2876034520' },
+  ]
+
+  it('imports each playlist with a new id, its settings, and its items in order by wallpaper id', async () => {
+    const db = await open()
+
+    expect(await playlistRows(db)).toEqual(importedPlaylists)
+    expect(await playlistItems(db)).toEqual(importedItems)
+    const ids = await db.run(exec<{ id: string }>('SELECT id FROM playlists'))
+    expect(new Set(ids.map((row) => row.id)).size).toBe(3)
+    for (const { id } of ids) expect(id).toMatch(/^[0-9a-f-]{36}$/)
+  })
+
+  it('gives each wallpaper a row of its own, not on disk, for the next scan to fill in', async () => {
+    const db = await open()
+
+    expect(await wallpaperRows(db)).toEqual(
+      [
+        'steam:1111111111',
+        'steam:1309433451',
+        'steam:2876034520',
+        'steam:3785631484',
+        'steam:octagonal',
+      ].map((id) => ({
+        id,
+        provider: 'steam',
+        provider_item_id: id.slice('steam:'.length),
+        kind: 'wallpaper-engine',
+        on_disk: 0,
+        title: null,
+        last_applied_at: null,
+      })),
+    )
+  })
+
+  it('logs and counts the playlists and items it skips', async () => {
+    await open()
+
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('WARN'),
+      `Skipped 3 playlists in ${steamConfig}`,
+      expect.anything(),
+    )
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('WARN'),
+      `Skipped 2 playlist items in ${steamConfig}`,
+      expect.anything(),
+    )
+  })
+
+  it('keeps the row of a wallpaper the library already saved', async () => {
+    const before = await open(migrationsBefore(dir, '0005'))
+    await before.run(
+      exec(
+        `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
+         VALUES ('steam:3785631484', 'steam', '3785631484', 'wallpaper-engine', 'Neon City', '/lib/3785631484', 1)`,
+      ),
+    )
+    await close(before)
+
+    const db = await open()
+
+    expect(
+      await db.run(exec(`SELECT title, on_disk FROM wallpapers WHERE id = 'steam:3785631484'`)),
+    ).toEqual([{ title: 'Neon City', on_disk: 1 }])
+    expect(await playlistItems(db)).toEqual(importedItems)
+  })
+
+  it("leaves Steam's config as it was", async () => {
+    const before = fs.statSync(steamConfig)
+
+    await open()
+
+    expect(fs.readFileSync(steamConfig)).toEqual(fs.readFileSync(fixture))
+    expect(fs.statSync(steamConfig).mtimeMs).toBe(before.mtimeMs)
+    expect(fs.readdirSync(path.dirname(steamConfig))).toEqual(['config.json'])
+  })
+
+  it('changes nothing when it runs again', async () => {
+    const first = await open()
+    await first.run(exec(`UPDATE playlists SET delay = 9 WHERE name = 'Evenings'`))
+    await first.run(
+      exec(
+        `DELETE FROM playlist_items WHERE position = 3 AND playlist_id = (SELECT id FROM playlists WHERE name = 'Evenings')`,
+      ),
+    )
+    await first.run(exec('DELETE FROM effect_sql_migrations WHERE migration_id = 5'))
+    const ids = await first.run(exec('SELECT id, name FROM playlists ORDER BY name'))
+    await close(first)
+
+    const second = await open()
+
+    expect(await second.run(exec('SELECT id, name FROM playlists ORDER BY name'))).toEqual(ids)
+    expect((await playlistRows(second)).find((row) => row.name === 'Evenings')?.delay).toBe(9)
+    expect(await playlistItems(second)).toEqual(
+      importedItems.filter((item) => !(item.name === 'Evenings' && item.position === 3)),
+    )
+  })
+
+  it('imports nothing without a Steam config, or when it has no playlists', async () => {
+    const none = await open(appMigrations(dir))
+    expect(await playlistRows(none)).toEqual([])
+    expect(await playlistsImportRecord(none)).toEqual([{ name: 'import_playlists' }])
+    await close(none)
+    fs.rmSync(filename)
+
+    fs.rmSync(steamConfig)
+    const missing = await open()
+    expect(await playlistRows(missing)).toEqual([])
+    await close(missing)
+    fs.rmSync(filename)
+
+    fs.writeFileSync(steamConfig, '{"steamuser": {"general": {}}}')
+    const empty = await open()
+    expect(await playlistRows(empty)).toEqual([])
+  })
+
+  it('leaves the database as it was when the Steam config is broken, and runs on the next launch', async () => {
+    const before = await open(migrationsBefore(dir, '0005'))
+    await before.run(insertWallpaper('steam:1'))
+    await close(before)
+    fs.writeFileSync(steamConfig, '{"steamuser": {')
+
+    await expect(open()).rejects.toThrow()
+
+    const after = await open(migrationsBefore(dir, '0005'))
+    expect((await wallpaperRows(after)).map((row) => row.id)).toEqual(['steam:1'])
+    expect(await playlistRows(after)).toEqual([])
+    expect(await playlistsImportRecord(after)).toEqual([])
+    await close(after)
+
+    fs.copyFileSync(fixture, steamConfig)
+    const fixed = await open()
+    expect(await playlistItems(fixed)).toEqual(importedItems)
+  })
+
+  it('fails on a config whose playlists are not a list', async () => {
+    fs.writeFileSync(steamConfig, '{"steamuser": {"general": {"playlists": {}}}}')
+
+    await expect(open()).rejects.toThrow()
+  })
+
+  it('imports a playlist larger than one statement can hold', async () => {
+    const workshop = '/home/user/.local/share/Steam/steamapps/workshop/content/431960'
+    const items = Array.from({ length: 1200 }, (_, index) => `${workshop}/${index + 1}`)
+    fs.writeFileSync(
+      steamConfig,
+      JSON.stringify({ steamuser: { general: { playlists: [{ name: 'Everything', items }] } } }),
+    )
+
+    const db = await open()
+
+    const rows = await playlistItems(db)
+    expect(rows).toHaveLength(1200)
+    expect(rows.at(-1)).toEqual({ name: 'Everything', position: 1199, wallpaper_id: 'steam:1200' })
+  })
+})
