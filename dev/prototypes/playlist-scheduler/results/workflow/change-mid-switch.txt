@@ -1,0 +1,62 @@
+candidate: workflow
+case: change-mid-switch
+run: workflow-change-mid-switch-1795930392130
+date: 2026-11-29T05:33:12.130Z
+node: v26.13.0
+env: PROTO_POLL_MS=(default) PROTO_RUNNER_STORAGE=(default)
+verdict: PASS (5/5 checks)
+
+PASS the in-flight P1 switch never completed and nothing from P1 ran after the change — none
+PASS the old switch was dropped: refused as stale, or cancelled before it could write — refused: {"t":1795930397200,"ev":"stale","screen":"PROTO-1","at":"finish","revision":2,"current":3,"gen":1}
+PASS the screen ends on P2 — playlist_id=playlist-2
+PASS never more than one renderer process per screen (sampled every 20ms) — max 1
+PASS every renderer start matched the saved row (intended switch persisted before apply) — 4 switches saved as applying first, 0 restores of the saved current item
+
+--- raw output ---
++     3ms [harness] seeded /tmp/lwe-playlist-proto/workflow-change-mid-switch-1795930392130.db; delay 3000ms, apply 600ms, screen PROTO-1
++     5ms [harness] runner #1 started (pid 636757)
++   403ms [runner#1] {"t":1795930392533,"ev":"ready","candidate":"workflow","pollMs":500}
++   404ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-1"}
++   407ms [runner#1] {"t":1795930392537,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","move":"start"}
++   435ms [runner#1] {"t":1795930392565,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++   442ms [runner#1] {"t":1795930392572,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w1","pid":636782}
++   443ms [db at spawn] phase=applying revision=1 position=0 item=test:w1 matches=true
++  1043ms [runner#1] {"t":1795930393173,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w1","pid":636782,"paused":false}
++  1045ms [runner#1] {"t":1795930393175,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-1","revision":1,"wallpaperId":"test:w1","dueAt":1795930396174}
++  4435ms [runner#1] {"t":1795930396565,"ev":"workflow-run","screen":"PROTO-1","revision":1,"executionId":"a5d0fc1970e451efacf2be8869d6b929"}
++  4440ms [runner#1] {"t":1795930396570,"ev":"clock-fired","screen":"PROTO-1","revision":1,"late":396}
++  4444ms [runner#1] {"t":1795930396574,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-1","revision":2,"wallpaperId":"test:w2","move":"step1"}
++  4454ms [runner#1] {"t":1795930396584,"ev":"workflow-run","screen":"PROTO-1","revision":2,"executionId":"d28e3a9b2c442a2fdf84fdade45d66a9"}
++  4467ms [runner#1] {"t":1795930396597,"ev":"renderer-stopped","screen":"PROTO-1","pid":636782}
++  4469ms [runner#1] {"t":1795930396599,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w2","pid":637062}
++  4475ms [db at spawn] phase=applying revision=2 position=1 item=test:w2 matches=true
++  4475ms [harness] send {"cmd":"start","screen":"PROTO-1","playlistId":"playlist-2"}
++  4476ms [runner#1] {"t":1795930396606,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-2","revision":3,"wallpaperId":"test:w5","move":"start"}
++  4480ms [runner#1] {"t":1795930396610,"ev":"workflow-run","screen":"PROTO-1","revision":3,"executionId":"8b3e311fd918680501548f491265e7d0"}
++  5070ms [runner#1] {"t":1795930397200,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w2","pid":637062,"paused":false}
++  5070ms [runner#1] {"t":1795930397200,"ev":"stale","screen":"PROTO-1","at":"finish","revision":2,"current":3}
++  5087ms [runner#1] {"t":1795930397217,"ev":"renderer-stopped","screen":"PROTO-1","pid":637062}
++  5089ms [runner#1] {"t":1795930397219,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w5","pid":637070}
++  5089ms [db at spawn] phase=applying revision=3 position=0 item=test:w5 matches=true
++  5689ms [runner#1] {"t":1795930397819,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w5","pid":637070,"paused":false}
++  5689ms [runner#1] {"t":1795930397819,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-2","revision":3,"wallpaperId":"test:w5","dueAt":1795930400819}
++  8960ms [runner#1] {"t":1795930401090,"ev":"workflow-run","screen":"PROTO-1","revision":3,"executionId":"8b3e311fd918680501548f491265e7d0"}
++  8963ms [runner#1] {"t":1795930401093,"ev":"clock-fired","screen":"PROTO-1","revision":3,"late":274}
++  8965ms [runner#1] {"t":1795930401095,"ev":"intent","screen":"PROTO-1","playlistId":"playlist-2","revision":4,"wallpaperId":"test:w6","move":"step1"}
++  8970ms [runner#1] {"t":1795930401100,"ev":"workflow-run","screen":"PROTO-1","revision":4,"executionId":"a03040ad4416d0fea16c78842ae154e2"}
++  8982ms [runner#1] {"t":1795930401112,"ev":"renderer-stopped","screen":"PROTO-1","pid":637070}
++  8984ms [runner#1] {"t":1795930401114,"ev":"renderer-spawned","screen":"PROTO-1","wallpaperId":"test:w6","pid":637238}
++  8984ms [db at spawn] phase=applying revision=4 position=1 item=test:w6 matches=true
++  9584ms [runner#1] {"t":1795930401714,"ev":"renderer-ready","screen":"PROTO-1","wallpaperId":"test:w6","pid":637238,"paused":false}
++  9585ms [runner#1] {"t":1795930401715,"ev":"applied","screen":"PROTO-1","playlistId":"playlist-2","revision":4,"wallpaperId":"test:w6","dueAt":1795930404714}
++ 12190ms [check] PASS the in-flight P1 switch never completed and nothing from P1 ran after the change — none
++ 12190ms [check] PASS the old switch was dropped: refused as stale, or cancelled before it could write — refused: {"t":1795930397200,"ev":"stale","screen":"PROTO-1","at":"finish","revision":2,"current":3,"gen":1}
++ 12191ms [check] PASS the screen ends on P2 — playlist_id=playlist-2
++ 12191ms [harness] SIGKILL runner #1 (end of case)
++ 12198ms [harness] runner #1 exited (code null, signal SIGKILL)
++ 12305ms [harness] renderer processes left after the runner died: 637238:test:w6:S
++ 12315ms [db] playlist_sessions: [{"screen":"PROTO-1","playlist_id":"playlist-2","revision":4,"sequence":"[\"test:w5\",\"test:w6\"]","position":1,"phase":"waiting","due_at":1795930404714,"remaining_ms":null,"updated_at":1795930401714}]
++ 12316ms [db] screen_state: [{"screen":"PROTO-1","wallpaper_id":"test:w6","playlist_id":"playlist-2","options":"{}","paused":0,"updated_at":1795930401714}]
++ 12316ms [db] row counts: cluster_messages=22 cluster_migrations=6 cluster_replies=21 compatibility=0 effect_sql_migrations=2 playlist_items=10 playlist_sessions=1 playlists=3 screen_state=1 wallpaper_overrides=0 wallpapers=6
++ 12316ms [check] PASS never more than one renderer process per screen (sampled every 20ms) — max 1
++ 12316ms [check] PASS every renderer start matched the saved row (intended switch persisted before apply) — 4 switches saved as applying first, 0 restores of the saved current item

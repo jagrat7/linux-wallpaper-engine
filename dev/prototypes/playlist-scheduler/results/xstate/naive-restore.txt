@@ -1,0 +1,9 @@
+xstate naive restore, 2026-11-29T05:35:59.295Z, node v26.13.0
+--- 1. a delayed transition (after: 3000) ---
+persisted at +1000ms (deadline +3000ms): {"status":"active","value":"waiting","historyValue":{},"context":{},"children":{}}
+  mentions a scheduled event: false
+restored at +1505ms; switched at never (6s)
+  a deadline-preserving restore would switch at +3000ms
+--- 2. an invoked promise (the apply) ---
+persisted mid-apply: {"status":"active","value":"applying","historyValue":{},"context":{},"children":{"0.(machine).applying":{"snapshot":{"status":"active"},"src":"apply","syncSnapshot":false}}}
+restored mid-apply: reached waiting; apply ran 2 time(s) in total
