@@ -1,6 +1,6 @@
 # 4. A remote is its own driver, as the workshop service is today
 
-Status: accepted, 2026-11-28. Issues: JAG-72, JAG-73. Replaces the `remote` member of ADR 0001.
+Status: accepted, 2026-11-28. Issues: JAG-72, JAG-73. Replaces the `remote` member of ADR 0001. Amended by ADR 0007: calls go over Effect RPC, not tRPC.
 
 ## Context
 
@@ -88,7 +88,7 @@ The provider keeps only the library, and says in `descriptor.hasRemote` whether 
 
 Rules:
 
-- One tRPC router serves every remote and takes `remote: RemoteId` on each call.
+- One Effect RPC group serves every remote and takes `remote: RemoteId` on each call (ADR 0007).
 - A remote has no `subscribe`. When its status changes, it announces it on the invalidation service, and the Browse page reads `status()` again.
 - `hasRemote` is true exactly when `remoteFor(provider.descriptor.id)` finds one. A test checks it.
 - A remote's downloads land on disk, and its provider's file watcher picks them up. The remote never touches the library.
@@ -110,7 +110,7 @@ Rules:
 ## Rejected
 
 - **`remote` inside the provider (ADR 0001).** Two jobs in one interface, and two `mutate`s.
-- **A remote service in front of all remotes**, as the supervisor is in front of renderers. The supervisor has its own work: the queue and what each screen shows. Nothing spans remotes, so a service in front would only pass calls through. The router does that with `remoteFor`.
+- **A remote service in front of all remotes**, as the supervisor is in front of renderers. The supervisor has its own work: the queue and what each screen shows. Nothing spans remotes, so a service in front would only pass calls through. The RPC handlers do that with `remoteFor`.
 - **`IRemoteService` as the name.** Renderers and providers are drivers named `IRenderer` and `IProvider`; a remote is the same kind of thing.
 - **Separate `download` and `remove` members.** One member per case, against AGENTS.md.
 - **`subscribe`.** Left out until a real problem needs it. See Still open.
@@ -127,4 +127,4 @@ Rules:
 ## Build order
 
 - JAG-199: the `IRemote` interface and shared types only. The workshop service stays as it is.
-- JAG-73: the workshop service as the Steam remote, Wallhaven and git beside it, the remote list, and the Browse page on one router.
+- JAG-73: the workshop service as the Steam remote, Wallhaven and git beside it, the remote list, and the Browse page on one RPC group.

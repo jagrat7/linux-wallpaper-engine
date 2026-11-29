@@ -78,6 +78,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "color": "^5.0.3",
+    "effect": "4.1.7",
     "electron-store": "^11.0.2",
     "electron-updater": "^6.8.11",
     "embla-carousel-react": "^8.6.0",
