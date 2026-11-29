@@ -1,6 +1,6 @@
 import { Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { PROVIDER_IDS } from '../../../shared/contracts/provider'
+import { WallpaperKey } from '../../../shared/contracts/provider'
 import type { ApplyWallpaperOptions } from '../../../shared/contracts/wallpaper'
 import type { SavedScreen } from './supervisor.types'
 
@@ -14,7 +14,7 @@ import type { SavedScreen } from './supervisor.types'
 
 const ScreenRow = Schema.Struct({
   screen: Schema.String,
-  wallpaper_id: Schema.TemplateLiteral([Schema.Literals(PROVIDER_IDS), ':', Schema.String]),
+  wallpaper_id: WallpaperKey,
   playlist_id: Schema.NullOr(Schema.String),
   options: Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
   paused: Schema.Number,
