@@ -61,6 +61,7 @@ function PlaylistsPage() {
   const deleteMutation = useMutation(rpcMutation('playlist.delete'))
   const applyMutation = useMutation(rpcMutation('playlist.start'))
   const stopMutation = useMutation(rpcMutation('playlist.stop'))
+  const stepMutation = useMutation(rpcMutation('playlist.step'))
 
   const handleApply = async (playlistId: string, screen?: string) => {
     setApplyingPlaylist(playlistId)
@@ -200,10 +201,7 @@ function PlaylistsPage() {
         <div className="flex flex-col gap-4">
           {filteredPlaylists.map((playlist) => {
             const isApplying = applyingPlaylist === playlist.id
-            const activeScreens =
-              activePlaylist
-                ?.filter((entry) => entry.id === playlist.id)
-                .map((entry) => entry.screen) ?? []
+            const playing = activePlaylist?.filter((entry) => entry.id === playlist.id) ?? []
 
             return (
               <PlaylistRow
@@ -211,9 +209,15 @@ function PlaylistsPage() {
                 playlist={playlist}
                 wallpapers={wallpapers}
                 isApplying={isApplying}
-                activeScreens={activeScreens}
+                playing={playing}
                 onApply={(screen) => handleApply(playlist.id, screen)}
                 onStop={(screen) => handleStop(playlist.id, screen)}
+                onStep={(direction) =>
+                  stepMutation.mutate({
+                    direction,
+                    screens: playing.map((entry) => entry.screen),
+                  })
+                }
                 onEdit={() => handleEdit(playlist)}
                 onDelete={() => handleDelete(playlist.id)}
                 glassClassName={glass}

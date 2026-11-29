@@ -47,12 +47,12 @@ export const PlaylistRpcs = RpcGroup.make(
     },
     success: contract<ApplyResult>(),
   }),
-  // Show the next or previous item now, on one screen or every rotating one.
-  // A paused screen stays paused on the new item
+  // Show the next or previous item now, on the screens named or every rotating
+  // one. A paused screen stays paused on the new item
   Rpc.make('playlist.step', {
     payload: {
       direction: Schema.Literals(['next', 'previous']),
-      screen: Schema.optional(Schema.String),
+      screens: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
     },
     success: contract<SuccessResult>(),
   }),

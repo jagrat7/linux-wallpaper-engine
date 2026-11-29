@@ -194,7 +194,9 @@ describe('playlist handlers', () => {
     it('sends next to the rotation of one screen', async () => {
       mockRotation.results.push({ changed: ['HDMI-1'], failed: [] })
 
-      expect(await call('playlist.step', { direction: 'next', screen: 'HDMI-1' })).toEqual({ success: true })
+      expect(await call('playlist.step', { direction: 'next', screens: ['HDMI-1'] })).toEqual({
+        success: true,
+      })
       expect(mockRotation.commands).toEqual([{ kind: 'next', screens: ['HDMI-1'] }])
     })
 

@@ -85,16 +85,13 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer({
     }),
   'playlist.start': ({ playlistId, screen }) =>
     Effect.promise(() => startOnScreens(playlistId, screen)),
-  'playlist.step': ({ direction, screen }) =>
-    Effect.map(
-      rotationService.dispatch({ kind: direction, screens: screen ? [screen] : undefined }),
-      (result) => {
-        if (result.changed.length > 0) invalidationService.emit('wallpaper.applied')
-        const [failure] = result.failed
-        return failure
-          ? { success: false, error: failure.message ?? 'No playlist is playing there' }
-          : { success: true }
-      },
-    ),
+  'playlist.step': ({ direction, screens }) =>
+    Effect.map(rotationService.dispatch({ kind: direction, screens }), (result) => {
+      if (result.changed.length > 0) invalidationService.emit('wallpaper.applied')
+      const [failure] = result.failed
+      return failure
+        ? { success: false, error: failure.message ?? 'No playlist is playing there' }
+        : { success: true }
+    }),
   'playlist.active': () => Effect.promise(activePlaylists),
 })
