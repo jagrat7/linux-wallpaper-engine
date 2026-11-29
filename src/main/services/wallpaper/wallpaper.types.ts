@@ -19,10 +19,7 @@ export interface ActiveWallpaperEntry {
   paused: boolean
 }
 
-export interface DebugInfo {
-  command: string
-  logs: string[]
-}
+export type { DebugInfo } from '../../../shared/contracts/wallpaper'
 
 // ── Overrides mutation ─────────────────────────────────────────────────────
 

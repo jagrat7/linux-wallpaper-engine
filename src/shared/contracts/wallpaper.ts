@@ -94,6 +94,12 @@ export type ScreenItem = {
   playlist?: string
 }
 
+/** One backend run's command and output, kept per screen in debug mode. */
+export interface DebugInfo {
+  command: string
+  logs: string[]
+}
+
 // Per-wallpaper setting overrides (all optional, falls back to global settings)
 export interface WallpaperOverrides {
   volume?: number

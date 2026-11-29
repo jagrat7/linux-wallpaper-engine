@@ -6,6 +6,9 @@ const { mockHostExecFileAsync } = vi.hoisted(() => ({
   mockHostExecFileAsync: vi.fn(),
 }))
 
+// The debug log reads the debug-mode setting from the store, which needs Electron
+vi.mock('../settings', () => ({ settingsService: { getSetting: vi.fn() } }))
+
 vi.mock('../../utils/host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../utils/host')>()),
   hostExecFileAsync: mockHostExecFileAsync,

@@ -2,7 +2,6 @@ import type { ChildProcess } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
 export type { RemainingScreenOld, ScreenRecordOld } from './supervisor-old.types'
 import { storeService } from '../store'
-import { hostExecFileAsync, hostSpawn } from '../../utils/host'
 import type { ISupervisorServiceOld } from './supervisor-old.interface'
 import type {
   PauseResultOld,
@@ -13,7 +12,14 @@ import type {
   StopOptionsOld,
   StopResultOld,
 } from './supervisor-old.types'
-import { listBackendProcesses, screenPattern, signalBackend } from '../renderers/renderer'
+import {
+  BackendProcesses,
+  killMatching,
+  listBackendProcesses,
+  REPLACE_GRACE_MS,
+  RENDERERS,
+  screenPattern,
+} from '../renderers/renderer'
 import {
   leaveGroup,
   processesOf,
@@ -21,9 +27,6 @@ import {
   screensDrivenBy,
   toSavedScreens,
 } from './supervisor.utils'
-
-// How long a replaced backend gets to let go of its screen before the new one starts
-const REPLACE_GRACE_MS = 100
 
 /**
  * Sole owner of the linux-wallpaperengine processes this app instance starts,
@@ -39,10 +42,8 @@ const REPLACE_GRACE_MS = 100
 class SupervisorService implements ISupervisorServiceOld {
   private static instance: SupervisorService | null = null
 
-  // Every backend still running, including compatibility scans and stopped ones not yet exited
-  private live = new Set<ChildProcess>()
-  // Backends currently held with SIGSTOP
-  private frozen = new WeakSet<ChildProcess>()
+  // Every backend this supervisor started, with which ones are frozen
+  private processes = new BackendProcesses('linux-wallpaperengine')
   private records: ScreenRecordsOld
   private store = storeService.activeWallpapers
   private queue: Promise<unknown> = Promise.resolve()
@@ -95,20 +96,15 @@ class SupervisorService implements ISupervisorServiceOld {
       this.assertRunning()
     }
 
-    const proc = hostSpawn('linux-wallpaperengine', args, {
-      detached: true,
+    const proc = this.processes.spawn(args, {
       stdio: options.stdio,
-    })
-    // Quit kills backends explicitly, so the event loop never has to wait on them
-    proc.unref()
-    this.live.add(proc)
-    proc.once('exit', () => {
-      this.live.delete(proc)
-      // Saved screens must outlive a quit, so exits during one change nothing
-      if (this.stopping) return
-      // Forget first: an optional call would skip evaluating its argument
-      const lost = this.forget(proc)
-      options.onExit?.(lost)
+      onExit: () => {
+        // Saved screens must outlive a quit, so exits during one change nothing
+        if (this.stopping) return
+        // Forget first: an optional call would skip evaluating its argument
+        const lost = this.forget(proc)
+        options.onExit?.(lost)
+      },
     })
 
     if (options.screens) {
@@ -159,7 +155,7 @@ class SupervisorService implements ISupervisorServiceOld {
     if (stopped.length > 0) this.save()
 
     // Also reaches a backend with no handle, such as a crashed run's
-    await this.killMatching(patterns)
+    await killMatching(patterns)
     return { stopped, remaining }
   }
 
@@ -169,17 +165,13 @@ class SupervisorService implements ISupervisorServiceOld {
     for (const screen of screens) {
       const record = this.records.get(screen)
       if (!record) continue
-      const frozen = record.proc ? this.frozen.has(record.proc) : false
+      const frozen = record.proc ? this.processes.isFrozen(record.proc) : false
       if (record.paused === paused && frozen === paused) continue
 
       const signal = paused ? 'SIGSTOP' : 'SIGCONT'
-      if (!(await signalBackend(signal, record.proc, this.patternFor(screen)))) {
+      if (!(await this.processes.signal(signal, record.proc, this.patternFor(screen)))) {
         failed.push(screen)
         continue
-      }
-      if (record.proc) {
-        if (paused) this.frozen.add(record.proc)
-        else this.frozen.delete(record.proc)
       }
       // Screens sharing the backend froze or resumed with it
       for (const member of record.group) {
@@ -208,19 +200,14 @@ class SupervisorService implements ISupervisorServiceOld {
   }
 
   kill(proc: ChildProcess): void {
-    try {
-      // A frozen process holds SIGTERM until it is resumed
-      if (this.frozen.has(proc)) proc.kill('SIGCONT')
-      proc.kill('SIGKILL')
-    } catch {
-      /* already dead */
-    }
+    this.processes.kill(proc)
   }
 
   shutdown(): void {
     this.stopping = true
-    for (const proc of this.live) this.kill(proc)
-    this.live.clear()
+    this.processes.killAll()
+    // Renderers own their backends, such as compatibility probes
+    for (const renderer of RENDERERS) renderer.shutdown()
   }
 
   // ── Screens ────────────────────────────────────────────────────────────
@@ -242,13 +229,6 @@ class SupervisorService implements ISupervisorServiceOld {
       playlist: record?.playlist,
       backgroundId: record?.options.backgroundId,
     })
-  }
-
-  // pkill -9 by command line; a pattern with no match is fine
-  private async killMatching(patterns: string[]): Promise<void> {
-    for (const pattern of patterns) {
-      await hostExecFileAsync('pkill', ['-9', '-f', pattern]).catch(() => undefined)
-    }
   }
 
   // Drop the screens `proc` still drives, returning them. Screens a newer

@@ -1,5 +1,5 @@
 import { ChildProcess } from 'node:child_process'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import type { ScreenRecordsOld } from './supervisor-old.types'
 import {
   leaveGroup,
@@ -8,6 +8,9 @@ import {
   screensDrivenBy,
   toSavedScreens,
 } from './supervisor.utils'
+
+// The renderers these utils pick from read the store, which needs Electron
+vi.mock('../store', () => ({ storeService: {} }))
 
 // An unspawned handle: only its identity matters here
 const makeProc = () => new ChildProcess()

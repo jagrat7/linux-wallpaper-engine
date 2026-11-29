@@ -14,6 +14,14 @@ import { settingsService, type AppSettings } from '../settings'
 import { storeService } from '../store'
 import { hostExecFileAsync, hostCommandExists } from '../../utils/host'
 import { supervisorService, type RemainingScreenOld } from '../supervisor/supervisor'
+import {
+  debugLog,
+  engineArgs,
+  exitedEarly,
+  pipeOutput,
+  WINDOW_SCREEN,
+  wallpaperArgs,
+} from '../renderers/renderer'
 import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/contracts/app'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
@@ -59,8 +67,6 @@ class WallpaperService implements IWallpaperService {
   private reapplyTimer: ReturnType<typeof setTimeout> | null = null
   private supervisor = supervisorService
   private activeStore = storeService.activeWallpapers
-  // Command and output of each screen's last backend, captured in debug mode
-  private debugLogs = new Map<string, DebugInfo>()
 
   private constructor() {}
 
@@ -287,10 +293,10 @@ class WallpaperService implements IWallpaperService {
   async diagnose(action: ServiceAction): Promise<DebugInfo | MutationResult | void> {
     switch (action.kind) {
       case 'getLogs':
-        return this.debugLogs.get(action.screen) ?? { command: '', logs: [] }
+        return debugLog.read(action.screen) ?? { command: '', logs: [] }
 
       case 'clearLogs':
-        this.debugLogs.delete(action.screen)
+        debugLog.clear(action.screen)
         return
 
       case 'invalidateCache':
@@ -513,13 +519,8 @@ class WallpaperService implements IWallpaperService {
   }
 
   private async spawnWindowed(options: ApplyWallpaperOptions): Promise<MutationResult> {
-    let args = ['--bg', options.backgroundId, ...(await this.buildArgs(options))]
-    // 'emit-flag' means run in app-level window mode with no backend geometry flag.
-    if (options.windowed !== 'emit-flag' && options.windowed) {
-      const { x, y, width, height } = options.windowed
-      args = ['--window', `${x}x${y}x${width}x${height}`, ...args]
-    }
-    return this.launchChecked(['default'], args, options)
+    const args = wallpaperArgs([WINDOW_SCREEN], options, await this.buildArgs(options))
+    return this.launchChecked([WINDOW_SCREEN], args, options)
   }
 
   private async spawnForScreens(
@@ -543,7 +544,7 @@ class WallpaperService implements IWallpaperService {
   ): Promise<MutationResult> {
     try {
       const proc = await this.launch(screens, args, options)
-      if (await this.exitedEarly(proc)) {
+      if (await exitedEarly(proc)) {
         return { success: false }
       }
       return { success: true, screens }
@@ -566,16 +567,19 @@ class WallpaperService implements IWallpaperService {
     options: ApplyWallpaperOptions,
     playlist?: string,
   ): Promise<ChildProcess> {
-    const debugMode = settingsService.getSetting('debugMode')
+    const addLine = debugLog.open(
+      screens[0] ?? WINDOW_SCREEN,
+      `linux-wallpaperengine ${args.join(' ')}`,
+    )
     const proc = await this.supervisor.start(args, {
       screens,
       wallpaper: options,
       playlist,
-      stdio: debugMode ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'],
+      stdio: addLine ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'],
       onExit: (lostScreens) => this.handleLostScreens(lostScreens),
     })
     compatibilityService.monitorProcess(proc, options.backgroundId)
-    this.captureDebugLogs(proc, screens[0] ?? 'default', args)
+    pipeOutput(proc, addLine)
     return proc
   }
 
@@ -596,23 +600,6 @@ class WallpaperService implements IWallpaperService {
   // A backend exited without being stopped: the screens it still drove lost their wallpaper
   private handleLostScreens(screens: string[]): void {
     if (screens.length > 0) invalidationService.emit('wallpaper.stopped')
-  }
-
-  // Wait briefly to detect if the spawned process exits immediately (failed apply).
-  private async exitedEarly(proc: ChildProcess, graceMs = 100): Promise<boolean> {
-    if (proc.exitCode !== null || proc.signalCode !== null) return true
-    return await new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => {
-        proc.off('exit', onExit)
-        resolve(false)
-      }, graceMs)
-      const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-        clearTimeout(timer)
-        console.warn(`[wallpaper] process exited early (code=${code}, signal=${signal ?? 'none'})`)
-        resolve(true)
-      }
-      proc.once('exit', onExit)
-    })
   }
 
   // ── Private: reapply ───────────────────────────────────────────────────
@@ -810,79 +797,15 @@ class WallpaperService implements IWallpaperService {
     }, 500)
   }
 
-  // ── Private: CLI args builder ──────────────────────────────────────────
+  // ── Private: CLI args ──────────────────────────────────────────────────
 
+  // The flags for how `options` plays, with its overrides and the assets folder
   private async buildArgs(options: ApplyWallpaperOptions): Promise<string[]> {
-    const args: string[] = []
-    const all = this.overridesStore.get('overrides')
-    const overrides = all[options.backgroundId] ?? {}
-    const volume = overrides.volume ?? options.volume
-    const noAudioProcessing =
-      overrides.audioProcessing !== undefined
-        ? !overrides.audioProcessing
-        : options.noAudioProcessing
-    const disableMouse = overrides.disableMouse ?? options.disableMouse
-    const disableParallax = overrides.disableParallax ?? options.disableParallax
-    const disableParticles = overrides.disableParticles ?? options.disableParticles
-    const scaling = overrides.scaling ?? options.scaling
-    const customProperties = overrides.customProperties ?? {}
+    const overrides = this.overridesStore.get('overrides')[options.backgroundId] ?? {}
     const assetsDir =
       settingsService.getSetting('assetsDir') ??
       (await playlistService.resolveWallpaperEngineAssetsDir())
-
-    if (options.silent) {
-      args.push('--silent')
-    } else if (volume !== undefined) {
-      args.push('--volume', volume.toString())
-    }
-
-    if (options.noAutomute) args.push('--noautomute')
-    if (noAudioProcessing) args.push('--no-audio-processing')
-    if (options.fps) args.push('--fps', options.fps.toString())
-    if (disableMouse) args.push('--disable-mouse')
-    if (disableParallax) args.push('--disable-parallax')
-    if (disableParticles) args.push('--disable-particles')
-    if (options.noFullscreenPause) args.push('--no-fullscreen-pause')
-    if (scaling && scaling !== 'default') args.push('--scaling', scaling)
-    if (assetsDir) args.push('--assets-dir', assetsDir)
-    for (const [name, value] of Object.entries(customProperties)) {
-      args.push('--set-property', `${name}=${value}`)
-    }
-
-    return args
-  }
-
-  // ── Private: debug log capture ─────────────────────────────────────────
-
-  private captureDebugLogs(proc: ChildProcess, debugKey: string, args: string[]): void {
-    const debugMode = settingsService.getSetting('debugMode')
-    if (!debugMode) return
-
-    const commandStr = `linux-wallpaperengine ${args.join(' ')}`
-
-    const logs: string[] = []
-    this.debugLogs.set(debugKey, { command: commandStr, logs })
-
-    const appendLog = (stream: string, chunk: Buffer) => {
-      const lines = chunk
-        .toString()
-        .split('\n')
-        .filter((l) => l.trim())
-      for (const line of lines) {
-        logs.push(`[${stream}] ${line}`)
-      }
-    }
-
-    if (proc.stdout) {
-      proc.stdout.on('data', (chunk: Buffer) => appendLog('stdout', chunk))
-    }
-    if (proc.stderr) {
-      proc.stderr.on('data', (chunk: Buffer) => appendLog('stderr', chunk))
-    }
-
-    proc.on('exit', (code, signal) => {
-      logs.push(`[process] Exited with code ${code}${signal ? ` (signal: ${signal})` : ''}`)
-    })
+    return engineArgs(options, overrides, assetsDir)
   }
 
   // ── Private: file watchers ─────────────────────────────────────────────
