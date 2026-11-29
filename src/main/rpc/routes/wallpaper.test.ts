@@ -308,6 +308,18 @@ describe('wallpaper handlers', () => {
   })
 
   describe('getScanReport', () => {
+    it('reads the library while the results are still being read', async () => {
+      const results = Promise.withResolvers<[]>()
+      mockCompatibilityInstance.getScanReport.mockReturnValue(results.promise)
+      mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [] })
+
+      const report = call('wallpaper.getScanReport')
+      await vi.waitFor(() => expect(mockWallpaperService.catalog).toHaveBeenCalled())
+      results.resolve([])
+
+      expect(await report).toEqual([])
+    })
+
     it('should join scan report with wallpaper titles', async () => {
       const report = [
         { wallpaperId: 'steam:1', status: 'perfect', source: 'scan', errors: [], testedAt: 100 },

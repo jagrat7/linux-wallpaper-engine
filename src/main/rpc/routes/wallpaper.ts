@@ -9,8 +9,10 @@ import { wallpaperEngineRenderer } from '../../services/renderers/renderer'
 const success = { success: true }
 
 async function scanReport() {
-  const report = await compatibilityService.getScanReport()
-  const { wallpapers } = await wallpaperService.catalog()
+  const [report, { wallpapers }] = await Promise.all([
+    compatibilityService.getScanReport(),
+    wallpaperService.catalog(),
+  ])
   const titleMap = new Map(wallpapers.map((w) => [wallpaperKey(w.provider, w.id), w.title]))
   return report.map((entry) => ({
     ...entry,
