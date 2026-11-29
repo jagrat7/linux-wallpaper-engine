@@ -80,9 +80,9 @@ export const isUntestedAt = (wallpaperPath: string) =>
  * Saves what a run of the wallpaper at `wallpaperPath` showed. It replaces no
  * mark the user set, and replaces an earlier scan only with a worse status, so
  * a backend that fails after a clean start still counts as failing. Saves
- * nothing for a wallpaper the library has no row for yet, such as a Workshop
- * download whose apply has not been recorded; a later chunk of output saves it.
- * Resolves to whether the result changed.
+ * nothing for a wallpaper the library has no row for; applying gives a Steam
+ * folder no scan has saved its row before the backend starts. Resolves to
+ * whether the result changed.
  */
 export const recordScan = (
   wallpaperPath: string,

@@ -324,6 +324,22 @@ describe('wallpaperService fixes from review', () => {
     expect(wallpapers.find((w) => w.id === '777')?.lastAppliedAt).toBeGreaterThan(0)
   })
 
+  it('gives a Workshop folder no scan saved its row before its backend starts, so a failed start can be recorded', async () => {
+    const workshopPath = '/steam/steamapps/workshop/content/431960/888'
+    let rowsAtStart: readonly unknown[] = []
+    mockSupervisor.dispatch.mockImplementationOnce(async () => {
+      rowsAtStart = await exec(`SELECT id, on_disk FROM wallpapers WHERE id = 'steam:888'`)
+      return { shown: [], failed: [{ screens: ['eDP-1'], reason: 'failed' }], pauseFailed: [] }
+    })
+
+    await wallpaperService.apply({
+      kind: 'wallpaper',
+      options: { backgroundId: workshopPath, screen: 'eDP-1' },
+    })
+
+    expect(rowsAtStart).toEqual([{ id: 'steam:888', on_disk: 0 }])
+  })
+
   it('picks a random wallpaper from what is on disk now, not from what was saved before', async () => {
     await wallpaperService.catalog()
     // The next launch: Lake and river were uninstalled while the app was closed

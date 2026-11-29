@@ -29,6 +29,7 @@ import {
   sortByTitle,
 } from './wallpaper.utils'
 import {
+  claimWallpaperId,
   libraryOnDisk,
   readOverrides,
   saveOverrides,
@@ -166,6 +167,7 @@ class WallpaperService implements IWallpaperService {
    */
   private async applyWallpaper(options: ApplyWallpaperOptions): Promise<MutationResult> {
     const screens = options.windowed ? [WINDOW_SCREEN] : await this.targetScreens(options.screen)
+    await this.claimRow(options.backgroundId)
     const item: ScreenItem = { kind: 'wallpaper-engine', options }
     const result = await this.supervisor.dispatch({
       kind: 'show',
@@ -321,6 +323,16 @@ class WallpaperService implements IWallpaperService {
       if ((await databaseService.run(wallpaperIdAt(backgroundId))) === wallpaperId) return true
     }
     return false
+  }
+
+  // A row for a Steam folder no scan has saved, so the compatibility check can
+  // record even a failed first start. A failure is logged, never failing the apply
+  private async claimRow(backgroundId: string): Promise<void> {
+    try {
+      await databaseService.run(claimWallpaperId(backgroundId))
+    } catch (error) {
+      console.error(`Saving a row for ${backgroundId} failed:`, error)
+    }
   }
 
   // Last apply time, for the "recent" sort. A failure is logged, never failing the apply

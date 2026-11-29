@@ -233,9 +233,10 @@ export const wallpaperIdAt = (wallpaperPath: string) =>
 /**
  * As `wallpaperIdAt`, and gives a Steam folder no scan has saved, such as one
  * applied from Workshop right after it downloaded, a row with only its id and
- * kind, not on disk, which the next scan fills in.
+ * kind, not on disk, which the next scan fills in. Applying claims the row
+ * before the backend starts, so what the backend shows can be recorded against it.
  */
-const claimWallpaperId = (wallpaperPath: string) =>
+export const claimWallpaperId = (wallpaperPath: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const id = yield* wallpaperIdAt(wallpaperPath)
