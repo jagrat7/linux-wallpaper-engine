@@ -584,6 +584,18 @@ describe('wallpaperService.apply playlist', () => {
     expect(placed[0].item.options.backgroundId).toBe('/library/3')
   })
 
+  it('starts a playlist paused when asked, as a renamed one that was paused', async () => {
+    await wallpaperService.apply({
+      kind: 'playlist',
+      id: 'mix-id',
+      screens: ['eDP-1'],
+      stampLastApplied: false,
+      paused: true,
+    })
+
+    expect(placed[0].paused).toBe(true)
+  })
+
   it('records the playlist on the window screen in window mode, as its runner draws one window', async () => {
     mockSettings.windowMode = true
 

@@ -45,8 +45,14 @@ export type ApplyTarget =
   | { kind: 'wallpaper'; options: Partial<ApplyWallpaperOptions> & { backgroundId: string } }
   /** An installed wallpaper not already showing, when there is one */
   | { kind: 'random'; screen?: string }
-  /** A playlist by its id, replacing whatever the screens were running */
-  | { kind: 'playlist'; id: string; screens: string[]; stampLastApplied: boolean }
+  /** A playlist by its id, replacing whatever the screens were running; playing unless `paused` */
+  | {
+      kind: 'playlist'
+      id: string
+      screens: string[]
+      stampLastApplied: boolean
+      paused?: boolean
+    }
   /** Respawn every screen with the current settings */
   | { kind: 'reapply' }
   /** Bring back the last run's wallpapers; once, at launch */

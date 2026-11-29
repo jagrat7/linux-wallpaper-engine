@@ -66,18 +66,26 @@ async function stopPlaylists(input: {
   return { success: true }
 }
 
-// Screens remember a playlist by name, so one playing a renamed playlist starts it again
+// Screens remember a playlist by name, so one playing a renamed playlist starts it
+// again, paused when it was
 async function updatePlaylist(id: string, playlist: PlaylistDraft) {
   const before = await playlistService.getPlaylist({ id })
   const result = await playlistService.updatePlaylist(id, playlist)
   if (!result.success || !before || before.name === playlist.name) return result
 
-  const screens = (await wallpaperService.getActive())
-    .filter((entry) => entry.playlist === before.name)
-    .map((entry) => entry.screen)
-  if (screens.length === 0) return result
+  const playing = (await wallpaperService.getActive()).filter(
+    (entry) => entry.playlist === before.name,
+  )
+  if (playing.length === 0) return result
+  const screens = playing.map((entry) => entry.screen)
   await wallpaperService.stop(screens)
-  const restarted = await startPlaylist(id, screens, false)
+  const restarted = await wallpaperService.apply({
+    kind: 'playlist',
+    id,
+    screens,
+    stampLastApplied: false,
+    paused: playing.every((entry) => entry.paused),
+  })
   if (!restarted.success) {
     console.error(`Restarting renamed playlist ${playlist.name} failed:`, restarted.error)
   }

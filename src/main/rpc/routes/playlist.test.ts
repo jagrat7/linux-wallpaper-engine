@@ -193,7 +193,21 @@ describe('playlist handlers', () => {
         id: 'mix-id',
         screens: ['HDMI-1'],
         stampLastApplied: false,
+        paused: false,
       })
+    })
+
+    it('keeps a renamed playlist paused when it was', async () => {
+      mockPlaylistService.updatePlaylist.mockResolvedValue({ success: true })
+      mockWallpaperService.getActive.mockResolvedValue([
+        { screen: 'HDMI-1', playlist: 'Random Mix', paused: true },
+      ])
+
+      await call('playlist.update', { id: 'mix-id', playlist: draft })
+
+      expect(mockWallpaperService.apply).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'playlist', id: 'mix-id', paused: true }),
+      )
     })
 
     it('leaves the screens alone when the name stays', async () => {

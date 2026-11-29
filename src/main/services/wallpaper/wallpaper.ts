@@ -114,7 +114,12 @@ class WallpaperService implements IWallpaperService {
       case 'random':
         return this.applyRandom(target.screen)
       case 'playlist':
-        return this.startPlaylist(target.id, target.screens, target.stampLastApplied)
+        return this.startPlaylist(
+          target.id,
+          target.screens,
+          target.stampLastApplied,
+          target.paused ?? false,
+        )
       case 'reapply':
         return this.reapply()
       case 'restore':
@@ -211,7 +216,7 @@ class WallpaperService implements IWallpaperService {
 
   /**
    * Start playlist `id` on `screens`, replacing whatever they showed. A playlist
-   * the user starts plays, even on a screen that was paused. The screens
+   * the user starts plays, even on a screen that was paused, unless `paused`. The screens
    * remember it by name until screen state moves to the database. The playlist
    * runner builds its command line; in window mode it draws the one window.
    */
@@ -219,6 +224,7 @@ class WallpaperService implements IWallpaperService {
     id: string,
     screens: string[],
     stampLastApplied: boolean,
+    paused: boolean,
   ): Promise<MutationResult> {
     const playlist = await playlistService.getPlaylist({ id })
     if (!playlist) return { success: false, error: 'Playlist not found' }
@@ -240,7 +246,7 @@ class WallpaperService implements IWallpaperService {
       // playlist's saved order, which the runner writes for the backend then
       placements: async () => {
         if (stampLastApplied) await playlistService.stampLastApplied(id)
-        return [{ screens: keys, item: await this.withCurrentLead(item), paused: false }]
+        return [{ screens: keys, item: await this.withCurrentLead(item), paused }]
       },
     })
     const outcome = applyOutcome(result, keys)
