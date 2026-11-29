@@ -128,9 +128,7 @@ export const reapplyPlacements = (
       windowed: parseWindowGeometry(settings.windowGeometry),
     }
     // The window takes the paused mark of what it now shows, which may come from another screen
-    return [
-      { screens: [WINDOW_SCREEN], item: item.playlist ? item : { ...item, options }, paused },
-    ]
+    return [{ screens: [WINDOW_SCREEN], item: item.playlist ? item : { ...item, options }, paused }]
   }
 
   const playlists = new Map<string, Placement>()

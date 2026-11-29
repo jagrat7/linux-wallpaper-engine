@@ -7,31 +7,33 @@ import type { ScreenState, SupervisorResults } from '../supervisor/supervisor'
 
 // --- Mocks ---------------------------------------------------------------
 
-const { mockStore, mockPlaylistService, mockSupervisor, mockSettings, mockDisplays } = vi.hoisted(() => ({
-  // The state manager reads the store on import, so it starts with no wallpapers
-  mockStore: {
-    get: vi.fn((key: string) =>
-      key === 'activeWallpapers' || key === 'overrides' ? {} : undefined,
-    ),
-    set: vi.fn(),
-  },
-  mockPlaylistService: {
-    resolveSteamLibraryPaths: vi.fn(),
-    resolveWallpaperEngineAssetsDir: vi.fn(),
-    getPlaylist: vi.fn(),
-    stampLastApplied: vi.fn(),
-  },
-  // What each screen shows, and the commands the wallpaper service sends
-  mockSupervisor: {
-    current: new Map<string, ScreenState>(),
-    dispatch: vi.fn(),
-    screens(): ReadonlyMap<string, ScreenState> {
-      return this.current
+const { mockStore, mockPlaylistService, mockSupervisor, mockSettings, mockDisplays } = vi.hoisted(
+  () => ({
+    // The state manager reads the store on import, so it starts with no wallpapers
+    mockStore: {
+      get: vi.fn((key: string) =>
+        key === 'activeWallpapers' || key === 'overrides' ? {} : undefined,
+      ),
+      set: vi.fn(),
     },
-  },
-  mockSettings: { windowMode: false, windowGeometry: '800x600', fps: 60, volume: 100 },
-  mockDisplays: { detectDisplays: vi.fn() },
-}))
+    mockPlaylistService: {
+      resolveSteamLibraryPaths: vi.fn(),
+      resolveWallpaperEngineAssetsDir: vi.fn(),
+      getPlaylist: vi.fn(),
+      stampLastApplied: vi.fn(),
+    },
+    // What each screen shows, and the commands the wallpaper service sends
+    mockSupervisor: {
+      current: new Map<string, ScreenState>(),
+      dispatch: vi.fn(),
+      screens(): ReadonlyMap<string, ScreenState> {
+        return this.current
+      },
+    },
+    mockSettings: { windowMode: false, windowGeometry: '800x600', fps: 60, volume: 100 },
+    mockDisplays: { detectDisplays: vi.fn() },
+  }),
+)
 
 vi.mock('../store', () => ({
   storeService: { activeWallpapers: mockStore, wallpaperOverrides: mockStore },
@@ -75,7 +77,9 @@ beforeEach(async () => {
   mockSettings.windowMode = false
   mockSupervisor.current = new Map()
   mockSupervisor.dispatch.mockImplementation(async (command) =>
-    command.kind === 'show' ? shown(command.placements.flatMap((placement: { screens: string[] }) => placement.screens)) : undefined,
+    command.kind === 'show'
+      ? shown(command.placements.flatMap((placement: { screens: string[] }) => placement.screens))
+      : undefined,
   )
   mockPlaylistService.resolveSteamLibraryPaths.mockResolvedValue([library])
   await wallpaperService.diagnose({ kind: 'invalidateCache' })

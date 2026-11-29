@@ -116,7 +116,11 @@ describe('show', () => {
       activePlaylists: { 'DP-2': { name: 'Mix', screen: 'DP-2' } },
       activePlaylist: null,
       pausedScreens: [],
-      screenGroups: { 'eDP-1': ['eDP-1', 'HDMI-1'], 'HDMI-1': ['eDP-1', 'HDMI-1'], 'DP-2': ['DP-2'] },
+      screenGroups: {
+        'eDP-1': ['eDP-1', 'HDMI-1'],
+        'HDMI-1': ['eDP-1', 'HDMI-1'],
+        'DP-2': ['DP-2'],
+      },
     })
   })
 
@@ -135,12 +139,15 @@ describe('show', () => {
     })
 
     expect(shared.stop).toHaveBeenCalledOnce()
-    expect(renderer.start.mock.calls.slice(1).map(([{ screens, item }]) => [screens, item])).toEqual(
+    expect(
+      renderer.start.mock.calls.slice(1).map(([{ screens, item }]) => [screens, item]),
+    ).toEqual([
       [
-        [['HDMI-1', 'DP-2'], expect.objectContaining({ options: expect.objectContaining({ backgroundId: '/wp/1' }) })],
-        [['eDP-1'], wallpaper('/wp/2')],
+        ['HDMI-1', 'DP-2'],
+        expect.objectContaining({ options: expect.objectContaining({ backgroundId: '/wp/1' }) }),
       ],
-    )
+      [['eDP-1'], wallpaper('/wp/2')],
+    ])
     expect(supervisor.screens().get('HDMI-1')?.item.options.backgroundId).toBe('/wp/1')
     expect(saved.value.screenGroups).toEqual({
       'eDP-1': ['eDP-1'],

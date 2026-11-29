@@ -23,7 +23,10 @@ describe('saved screens', () => {
         [
           'HDMI-1',
           {
-            item: { kind: 'wallpaper-engine', options: { backgroundId: '/wp/1', screen: 'HDMI-1' } },
+            item: {
+              kind: 'wallpaper-engine',
+              options: { backgroundId: '/wp/1', screen: 'HDMI-1' },
+            },
             paused: true,
             session: shared,
           },

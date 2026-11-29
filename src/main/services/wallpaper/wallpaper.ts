@@ -489,7 +489,9 @@ class WallpaperService implements IWallpaperService {
   private debouncedReapply(): void {
     if (this.reapplyTimer) clearTimeout(this.reapplyTimer)
     this.reapplyTimer = setTimeout(() => {
-      this.reapply().catch((error: unknown) => console.error('Reapplying wallpapers failed:', error))
+      this.reapply().catch((error: unknown) =>
+        console.error('Reapplying wallpapers failed:', error),
+      )
     }, 500)
   }
 
