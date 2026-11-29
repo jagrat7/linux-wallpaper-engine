@@ -17,7 +17,7 @@ import {
   type Wallpaper,
   type WallpaperOverrides,
 } from '../../shared/contracts/wallpaper'
-import { delayToMinutes, minutesToDelay } from '@/lib/utils'
+import { appendMissing, delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
 import { useMutation } from '@tanstack/react-query'
 import { invalidate, rpcMutation } from '@/lib/rpc'
 
@@ -79,12 +79,11 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
       const playlist: PlaylistDraft = {
         name: value.name.trim(),
         items: value.wallpapers,
-        settings: {
-          ...DEFAULT_PLAYLIST_SETTINGS,
+        settings: editedPlaylistSettings(editPlaylist?.settings, {
           delay: delayToMinutes(value.delay, value.timeUnit),
           order: value.order,
           overrides: value.overrides,
-        },
+        }),
       }
 
       const result =
@@ -126,7 +125,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
 
   const handleSelectAll = useCallback(
     (ids: WallpaperKey[]) => {
-      form.setFieldValue('wallpapers', (prev) => Array.from(new Set([...prev, ...ids])))
+      form.setFieldValue('wallpapers', (prev) => appendMissing(prev, ids))
     },
     [form],
   )

@@ -8,7 +8,11 @@ import {
   WALLPAPER_GRID_MIN_CARD_WIDTH,
   type WallpaperGridDensity,
 } from '../../shared/contracts/grid'
-import type { PlaylistTimeUnit } from '../../shared/contracts/playlist'
+import {
+  DEFAULT_PLAYLIST_SETTINGS,
+  type PlaylistSettings,
+  type PlaylistTimeUnit,
+} from '../../shared/contracts/playlist'
 import type { WorkshopItem } from '../../main/services/workshop/workshop'
 import type { Wallpaper } from '../../shared/contracts/wallpaper'
 
@@ -79,6 +83,23 @@ export function minutesToDelay(minutes: number): { value: number; unit: Playlist
     return { value: totalMs / MS_PER_HOUR, unit: 'hours' }
   if (totalMs >= MS_PER_MINUTE) return { value: totalMs / MS_PER_MINUTE, unit: 'minutes' }
   return { value: Math.round(totalMs / MS_PER_SECOND), unit: 'seconds' }
+}
+
+/** `items` as they are, repeats included, with each of `added` not among them yet after them. */
+export function appendMissing<T>(items: readonly T[], added: readonly T[]): T[] {
+  const present = new Set(items)
+  return [...items, ...new Set(added.filter((item) => !present.has(item)))]
+}
+
+/**
+ * The settings a playlist saves from the editor: what the editor shows from
+ * `changes`, and the rest as the playlist had them, or the defaults for a new one.
+ */
+export function editedPlaylistSettings(
+  settings: PlaylistSettings | undefined,
+  changes: Pick<PlaylistSettings, 'delay' | 'order' | 'overrides'>,
+): PlaylistSettings {
+  return { ...DEFAULT_PLAYLIST_SETTINGS, ...settings, ...changes }
 }
 
 export function toWallpaper(item: WorkshopItem): Wallpaper {
