@@ -1,10 +1,24 @@
-import { Schema } from 'effect'
+import { Schema, SchemaTransformation } from 'effect'
 
 /**
  * A procedure output typed as a shared contract type, passed through unchecked.
- * The main process builds these values itself, as plain JSON (ADR 0007).
+ * The main process builds these values itself (ADR 0007). On the wire it
+ * encodes as `JSON.stringify` would, so fields set to `undefined` are dropped
+ * instead of failing the JSON codec.
  */
-export const contract = <T>() => Schema.declare<T>((_value): _value is T => true)
+export const contract = <T>() =>
+  Schema.declare<T>((_value): _value is T => true, {
+    toCodecJson: () =>
+      Schema.link<T>()(
+        Schema.Unknown,
+        SchemaTransformation.transform({
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+          decode: (json) => json as T,
+          encode: (value): unknown =>
+            value === undefined ? undefined : JSON.parse(JSON.stringify(value)),
+        }),
+      ),
+  })
 
 /** The result shape most mutations return. */
 export type SuccessResult = { success: boolean; error?: string }

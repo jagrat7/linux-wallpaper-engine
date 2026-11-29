@@ -20,8 +20,7 @@ import {
   type RpcInputArgs,
   type RpcOutput,
 } from '../../shared/rpc'
-import { portAsWebSocket } from '../../shared/rpc/port'
-import { RPC_PORT_CHANNEL } from '../../shared/contracts/app'
+import { portAsWebSocket, RPC_PORT_CHANNEL } from '../../shared/rpc/port'
 import { DEV_API_PATH } from '../../shared/contracts/development'
 import { isElectronRenderer } from './platform'
 

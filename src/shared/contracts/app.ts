@@ -168,7 +168,3 @@ export const STEAM_ROOT_PATHS = [
   '~/.var/app/com.valvesoftware.Steam/.data/Steam',
   '~/.var/app/com.valvesoftware.Steam/.steam/steam',
 ]
-
-// IPC the preload uses to hand the page a MessagePort to the RPC server (ADR 0007)
-export const RPC_CONNECT_CHANNEL = 'rpc:connect'
-export const RPC_PORT_CHANNEL = 'rpc:port'

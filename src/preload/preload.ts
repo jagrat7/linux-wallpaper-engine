@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { RPC_CONNECT_CHANNEL, RPC_PORT_CHANNEL } from '../shared/contracts/app'
+import { RPC_CONNECT_CHANNEL, RPC_PORT_CHANNEL } from '../shared/rpc/port'
 
 // The page asks for a MessagePort to the RPC server. contextBridge cannot pass a
 // port, so it arrives through window.postMessage (ADR 0007).

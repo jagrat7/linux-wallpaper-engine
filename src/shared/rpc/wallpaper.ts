@@ -39,7 +39,7 @@ export const WallpaperRpcs = RpcGroup.make(
   Rpc.make('wallpaper.invalidateCache', { success: Success }),
   Rpc.make('wallpaper.getOverrides', {
     payload: WallpaperPath,
-    success: contract<WallpaperOverrides | undefined>(),
+    success: contract<WallpaperOverrides>(),
   }),
   // A wallpaper's customizable properties, read from its project.json
   Rpc.make('wallpaper.listProperties', {

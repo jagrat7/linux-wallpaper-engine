@@ -31,7 +31,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
     ),
   'wallpaper.getOverrides': ({ path }) =>
     Effect.promise(() => wallpaperService.overrides({ op: 'get', wallpaperPath: path })).pipe(
-      Effect.map((overrides) => overrides || undefined),
+      Effect.map((overrides) => overrides || {}),
     ),
   'wallpaper.listProperties': ({ path }) => Effect.promise(() => listProperties(path)),
   'wallpaper.setWallpaper': (options) =>

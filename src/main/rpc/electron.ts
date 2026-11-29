@@ -1,6 +1,5 @@
 import { ipcMain, MessageChannelMain, type BrowserWindow, type MessagePortMain } from 'electron'
-import { RPC_CONNECT_CHANNEL, RPC_PORT_CHANNEL } from '../../shared/contracts/app'
-import { portAsWebSocket } from '../../shared/rpc/port'
+import { portAsWebSocket, RPC_CONNECT_CHANNEL, RPC_PORT_CHANNEL } from '../../shared/rpc/port'
 import { acceptSocket } from './server'
 
 const mainPort = (port: MessagePortMain) =>
