@@ -25,18 +25,19 @@ const MARKER = 'lwe-renderer-test'
 
 const FAKE_BACKEND = `#!/usr/bin/env bash
 case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac
+case " $* " in *late-error*) (sleep 0.2; echo "cannot load scene" >&2) & echo "loading" >&2; exit 1;; esac
 echo "started $*" >&2
 exec -a "linux-wallpaperengine $*" sleep 600
 `
 
 const { settings } = vi.hoisted(() => ({
-  settings: { debugMode: false, assetsDir: null as string | null },
+  settings: { debugMode: false, windowMode: false, assetsDir: null as string | null },
 }))
 
 vi.mock('../../settings', () => ({
   settingsService: {
     getSetting: (key: 'debugMode' | 'assetsDir') => settings[key],
-    loadSettings: async () => ({ ...DEFAULT_SETTINGS, windowMode: false }),
+    loadSettings: async () => ({ ...DEFAULT_SETTINGS, windowMode: settings.windowMode }),
     settingsToArgs: () => ['--fps', '30'],
   },
 }))
@@ -80,6 +81,7 @@ afterAll(() => {
 beforeEach(() => {
   process.env.PATH = `${binDir}:${originalPath}`
   settings.debugMode = false
+  settings.windowMode = false
 })
 
 afterEach(() => {
@@ -281,6 +283,34 @@ describe('wallpaperEngineRenderer.start', () => {
     expect(debugLog.read('FAKE-1')).toBeUndefined()
     renderer.shutdown()
   })
+
+  it('refuses a playlist on real screens while window mode draws it in one window', async () => {
+    const { renderer } = await loadRenderer()
+    settings.windowMode = true
+    const item: ScreenItem = { ...wallpaper(), playlist: `${MARKER}-mix` }
+
+    const onScreens = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
+    const inWindow = await renderer.start({ screens: ['default'], item, onExit: vi.fn() })
+
+    expect(onScreens).toMatchObject({ ok: false, reason: 'failed' })
+    expect(inWindow).toMatchObject({ ok: true, sessions: [{ screens: ['default'] }] })
+    expect(pidsMatching(`linux-wallpaperengine --playlist ${MARKER}-mix`)).toHaveLength(1)
+    renderer.shutdown()
+  })
+
+  it.each([
+    ['wallpaper', wallpaper()],
+    ['playlist', { ...wallpaper(), playlist: `${MARKER}-mix` }],
+  ])('leaves nothing running when the app quits while a %s starts', async (_kind, item) => {
+    const { renderer } = await loadRenderer()
+
+    const starting = renderer.start({ screens: ['FAKE-4'], item, onExit: vi.fn() })
+    renderer.shutdown()
+
+    await expect(starting).resolves.toMatchObject({ ok: false, reason: 'failed' })
+    await sleep(200)
+    expect(pidsMatching('linux-wallpaperengine.*--screen-root FAKE-4')).toEqual([])
+  })
 })
 
 describe('a render session', () => {
@@ -383,6 +413,15 @@ describe('wallpaperEngineRenderer.shutdown', () => {
 })
 
 describe('wallpaperEngineRenderer.probe', () => {
+  it('waits for everything a dying backend wrote, even what arrives after it exits', async () => {
+    const { renderer } = await loadRenderer()
+
+    await expect(renderer.probe(`/${MARKER}/late-error`)).resolves.toEqual({
+      stderr: 'loading\ncannot load scene\n',
+      exitedEarly: true,
+    })
+  })
+
   it("hands back a wallpaper's errors when its backend dies", async () => {
     const { renderer } = await loadRenderer()
 

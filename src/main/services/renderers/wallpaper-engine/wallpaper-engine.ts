@@ -20,14 +20,24 @@ import {
   pipeOutput,
   waitForExit,
 } from '../renderer.utils'
-import { engineArgs, probeArgs, screenPattern, wallpaperArgs } from './wallpaper-engine.utils'
+import {
+  engineArgs,
+  probeArgs,
+  screenPattern,
+  WINDOW_SCREEN,
+  wallpaperArgs,
+} from './wallpaper-engine.utils'
 
 const BACKEND = 'linux-wallpaperengine'
 
 // How long a compatibility probe runs before what it wrote counts as its verdict
 const PROBE_TIMEOUT_MS = 5000
 
-const QUITTING: StartResult = { ok: false, reason: 'failed', message: 'The app is quitting' }
+// How long a probe that died waits for the rest of its output, which can still be in the pipe
+const PROBE_DRAIN_MS = 1000
+
+const QUITTING_MESSAGE = 'The app is quitting'
+const QUITTING: StartResult = { ok: false, reason: 'failed', message: QUITTING_MESSAGE }
 
 /** What a compatibility probe saw: everything the backend wrote to stderr, and whether it died by itself. */
 export interface ProbeResult {
@@ -59,6 +69,7 @@ class WallpaperEngineRenderer implements IRenderer {
 
   private constructor() {}
 
+  /** The one renderer for Wallpaper Engine projects. */
   static getInstance(): WallpaperEngineRenderer {
     if (!WallpaperEngineRenderer.instance) {
       WallpaperEngineRenderer.instance = new WallpaperEngineRenderer()
@@ -154,7 +165,13 @@ class WallpaperEngineRenderer implements IRenderer {
     try {
       proc = this.processes.spawn(probeArgs(wallpaperPath), {
         stdio: ['ignore', 'ignore', 'pipe'],
-        onExit: ({ killed }) => finish(killed ? undefined : { stderr, exitedEarly: true }),
+        onExit: ({ killed }) => {
+          if (killed) return finish(undefined)
+          // 'exit' can come before the last of stderr is read; 'close' comes after it
+          const drained = () => finish({ stderr, exitedEarly: true })
+          proc?.once('close', drained)
+          setTimeout(drained, PROBE_DRAIN_MS)
+        },
       })
     } catch (error) {
       finish({ stderr: error instanceof Error ? error.message : '', exitedEarly: true })
@@ -169,6 +186,7 @@ class WallpaperEngineRenderer implements IRenderer {
 
   // ── Private ────────────────────────────────────────────────────────────
 
+  /** Spawn a backend showing one wallpaper on `screens`, with its overrides and the assets folder. */
   private async launchWallpaper(
     screens: string[],
     options: ApplyWallpaperOptions,
@@ -182,7 +200,12 @@ class WallpaperEngineRenderer implements IRenderer {
     return this.spawn(screens, args, options.backgroundId, onExit)
   }
 
-  // A playlist's command line comes from the playlist runner, as for the app's own playlist starts
+  /**
+   * Spawn a backend running `playlist` on `screens`. Its command line comes from
+   * the playlist runner, as for the app's own playlist starts. The runner draws
+   * in one window when window mode is on, so then only screen `'default'` can
+   * be asked for; other screens fail rather than name screens it never draws.
+   */
   private async launchPlaylist(
     screens: string[],
     playlist: string,
@@ -193,7 +216,12 @@ class WallpaperEngineRenderer implements IRenderer {
       playlist,
       screens,
       false,
-      async (_keys, args, options) => {
+      async (keys, args, options) => {
+        if (keys.join('\n') !== screens.join('\n')) {
+          throw new Error(
+            `Window mode is on, so a playlist can only start on screen '${WINDOW_SCREEN}'`,
+          )
+        }
         launch = this.spawn(screens, args, options.backgroundId, onExit)
       },
     )
@@ -204,12 +232,18 @@ class WallpaperEngineRenderer implements IRenderer {
     return { ok: false, result: { ok: false, reason, message: result.error } }
   }
 
+  /**
+   * Spawn the backend with `args`, wire its output to the debug log and the
+   * compatibility check, and hold back `onExit` until `start` hands it out.
+   * Throws once the app is quitting, since `shutdown` could no longer kill it.
+   */
   private spawn(
     screens: string[],
     args: string[],
     backgroundId: string,
     onExit: (screens: readonly string[]) => void,
   ): Launch {
+    if (this.closed) throw new Error(QUITTING_MESSAGE)
     const addLine = debugLog.open(screens[0], `${BACKEND} ${args.join(' ')}`)
     let handedOut = false
     const proc = this.processes.spawn(args, {
@@ -229,6 +263,7 @@ class WallpaperEngineRenderer implements IRenderer {
     }
   }
 
+  /** The session that stops, freezes and resumes `proc`, the backend drawing `screens`. */
   private session(proc: ChildProcess, screens: string[]): RenderSession {
     return {
       screens: [...screens],
