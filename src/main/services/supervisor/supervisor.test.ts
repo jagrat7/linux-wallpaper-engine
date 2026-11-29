@@ -1,435 +1,485 @@
-import { EventEmitter } from 'node:events'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import type { ApplyWallpaperOptions } from '../../../shared/contracts/wallpaper'
-import { BACKEND_PROCESS_PATTERN, backendArgPattern, screenPattern } from '../renderers/renderer'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vite-plus/test'
+import type { ScreenItem } from '../../../shared/contracts/wallpaper'
+import type { StartResult } from '../renderers/renderer'
 
-// Store contents the supervisor reads on construction: saved screens from the last run
-type Saved = { activeWallpapers?: Record<string, ApplyWallpaperOptions> } & Record<string, unknown>
+// ── A fake renderer: records every start and hands back controllable sessions ──
 
-const { mockHost, mockStore, saved } = vi.hoisted(() => {
-  const store: { value: Record<string, unknown> } = { value: {} }
+interface FakeSession {
+  screens: string[]
+  stop: Mock<() => Promise<void>>
+  pause: Mock<() => Promise<boolean>>
+  resume: Mock<() => Promise<boolean>>
+  /** The backend dies by itself */
+  die(): void
+}
+
+const { renderer, sessions, saved, store, emitted } = vi.hoisted(() => {
+  const started: FakeSession[] = []
+  // Results for the next starts, in order; a start with none queued succeeds
+  const results: StartResult[] = []
+  const contents: { value: Record<string, unknown> } = { value: {} }
+  const events: string[] = []
+  const fake = {
+    kinds: ['wallpaper-engine'] as const,
+    results,
+    start: vi.fn(
+      async (request: {
+        screens: string[]
+        item: ScreenItem
+        onExit(screens: readonly string[]): void
+      }): Promise<StartResult> => {
+        const result = results.shift()
+        if (result) return result
+        const session: FakeSession = {
+          screens: [...request.screens],
+          stop: vi.fn(async () => undefined),
+          pause: vi.fn(async () => true),
+          resume: vi.fn(async () => true),
+          die: () => request.onExit(request.screens),
+        }
+        started.push(session)
+        return { ok: true, sessions: [session] }
+      },
+    ),
+    clear: vi.fn(async () => undefined),
+    shutdown: vi.fn(),
+  }
   return {
-    saved: store,
-    mockHost: {
-      hostSpawn: vi.fn(),
-      hostExecFileAsync:
-        vi.fn<(file: string, args: string[]) => Promise<{ stdout: string; stderr: string }>>(),
-    },
-    mockStore: {
-      get: vi.fn(
-        (key: string) => store.value[key] ?? (key === 'activeWallpapers' ? {} : undefined),
-      ),
-      set: vi.fn(),
+    renderer: fake,
+    sessions: started,
+    saved: contents,
+    emitted: events,
+    store: {
+      get: vi.fn((key: string) => contents.value[key]),
+      set: vi.fn((key: string, value: unknown) => {
+        contents.value[key] = value
+      }),
     },
   }
 })
 
-vi.mock('../../utils/host', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../utils/host')>()),
-  ...mockHost,
+vi.mock('../renderers/renderer', () => ({ RENDERERS: [renderer] }))
+vi.mock('../store', () => ({ storeService: { activeWallpapers: store } }))
+vi.mock('../invalidation', () => ({
+  invalidationService: { emit: (key: string) => emitted.push(key) },
 }))
-vi.mock('../store', () => ({ storeService: { activeWallpapers: mockStore } }))
 
-type FakeProc = EventEmitter & { unref: ReturnType<typeof vi.fn>; kill: ReturnType<typeof vi.fn> }
+const wallpaper = (backgroundId: string): ScreenItem => ({
+  kind: 'wallpaper-engine',
+  options: { backgroundId },
+})
+const playlist = (name: string, first = '/wp/p'): ScreenItem => ({
+  ...wallpaper(first),
+  playlist: name,
+})
 
-// Every fake backend spawned in a test, in spawn order
-let spawned: FakeProc[] = []
-
-// Each test gets a fresh supervisor, since shutdown is one-way
-const loadSupervisor = async (store: Saved = {}) => {
-  saved.value = store
+// Each test gets a fresh supervisor reading `stored` as the last run's saved screens
+const loadSupervisor = async (stored: Record<string, unknown> = {}) => {
+  saved.value = { ...stored }
   vi.resetModules()
   return (await import('./supervisor')).supervisorService
 }
 
-const stdio = 'ignore' as const
-const wallpaper = (backgroundId = '/wp/1'): ApplyWallpaperOptions => ({ backgroundId })
-const pkilled = () =>
-  mockHost.hostExecFileAsync.mock.calls
-    .filter(([command]) => command === 'pkill')
-    .map(([, args]) => args.join(' '))
+const live = (supervisor: { screens(): ReadonlyMap<string, { live: boolean }> }) =>
+  [...supervisor.screens()].filter(([, state]) => state.live).map(([screen]) => screen)
 
 beforeEach(() => {
   vi.clearAllMocks()
-  spawned = []
-  mockHost.hostSpawn.mockImplementation(() => {
-    const proc = Object.assign(new EventEmitter(), { unref: vi.fn(), kill: vi.fn(() => true) })
-    spawned.push(proc)
-    return proc
-  })
-  mockHost.hostExecFileAsync.mockResolvedValue({ stdout: '', stderr: '' })
+  sessions.length = 0
+  renderer.results.length = 0
+  emitted.length = 0
 })
 
-describe('supervisorService.run', () => {
-  it('starts a task only after the previous one settles, even when it fails', async () => {
+describe('show', () => {
+  it('starts each placement as one start and saves the screens in the old shape', async () => {
     const supervisor = await loadSupervisor()
-    const order: string[] = []
-    const gate = Promise.withResolvers<void>()
 
-    const first = supervisor.run(async () => {
-      order.push('first:start')
-      await gate.promise
-      order.push('first:end')
-      throw new Error('spawn failed')
-    })
-    const second = supervisor.run(async () => {
-      order.push('second')
-      return 'done'
+    const result = await supervisor.dispatch({
+      kind: 'show',
+      placements: [
+        { screens: ['eDP-1', 'HDMI-1'], item: wallpaper('/wp/1') },
+        { screens: ['DP-2'], item: playlist('Mix') },
+      ],
     })
 
-    await Promise.resolve()
-    expect(order).toEqual(['first:start'])
-    gate.resolve()
-
-    await expect(first).rejects.toThrow('spawn failed')
-    await expect(second).resolves.toBe('done')
-    expect(order).toEqual(['first:start', 'first:end', 'second'])
-  })
-
-  it('is idle only once every task has settled', async () => {
-    const supervisor = await loadSupervisor()
-    const gate = Promise.withResolvers<void>()
-    expect(supervisor.idle).toBe(true)
-
-    const first = supervisor.run(() => gate.promise.then(() => Promise.reject(new Error('x'))))
-    const second = supervisor.run(async () => undefined)
-    expect(supervisor.idle).toBe(false)
-
-    gate.resolve()
-    await expect(first).rejects.toThrow('x')
-    await second
-    expect(supervisor.idle).toBe(true)
-  })
-})
-
-describe('supervisorService.start', () => {
-  it('starts a one-off backend detached and reports its exit with no screens', async () => {
-    const supervisor = await loadSupervisor()
-    const onExit = vi.fn()
-
-    await supervisor.start(['--bg', '/wp/1'], { stdio, onExit })
-    spawned[0].emit('exit', 1, null)
-
-    expect(mockHost.hostSpawn).toHaveBeenCalledWith('linux-wallpaperengine', ['--bg', '/wp/1'], {
-      detached: true,
-      stdio,
-    })
-    expect(spawned[0].unref).toHaveBeenCalled()
-    expect(onExit).toHaveBeenCalledWith([])
-    expect(pkilled()).toEqual([])
-  })
-
-  it('replaces whatever drew on the screens, then records and saves the new backend', async () => {
-    const supervisor = await loadSupervisor()
-    await supervisor.start([], { stdio, screens: ['eDP-1', 'HDMI-1'], wallpaper: wallpaper() })
-
-    await supervisor.start([], {
-      stdio,
-      screens: ['eDP-1', 'HDMI-1'],
-      wallpaper: wallpaper('/wp/2'),
-    })
-
-    expect(spawned[0].kill).toHaveBeenCalledWith('SIGKILL')
-    expect(pkilled()).toContain(`-9 -f ${backendArgPattern('--screen-root', 'eDP-1')}`)
-    expect(supervisor.screens().get('HDMI-1')).toMatchObject({
-      options: { backgroundId: '/wp/2', screen: 'HDMI-1' },
-      proc: spawned[1],
-    })
-    expect(mockStore.set).toHaveBeenCalledWith('screenGroups', {
-      'eDP-1': ['eDP-1', 'HDMI-1'],
-      'HDMI-1': ['eDP-1', 'HDMI-1'],
+    expect(result).toEqual({ shown: ['eDP-1', 'HDMI-1', 'DP-2'], failed: [], pauseFailed: [] })
+    expect(renderer.start).toHaveBeenCalledTimes(2)
+    // Screens nothing was on are cleared with their new item, for a backend a crash left there
+    expect(renderer.clear).toHaveBeenCalledWith({ screens: ['DP-2'], item: playlist('Mix') })
+    expect(live(supervisor)).toEqual(['eDP-1', 'HDMI-1', 'DP-2'])
+    expect(saved.value).toEqual({
+      activeWallpapers: {
+        'eDP-1': { backgroundId: '/wp/1', screen: 'eDP-1' },
+        'HDMI-1': { backgroundId: '/wp/1', screen: 'HDMI-1' },
+        'DP-2': { backgroundId: '/wp/p', screen: 'DP-2' },
+      },
+      activePlaylists: { 'DP-2': { name: 'Mix', screen: 'DP-2' } },
+      activePlaylist: null,
+      pausedScreens: [],
+      screenGroups: { 'eDP-1': ['eDP-1', 'HDMI-1'], 'HDMI-1': ['eDP-1', 'HDMI-1'], 'DP-2': ['DP-2'] },
     })
   })
 
-  it('keeps a paused screen marked paused across the respawn', async () => {
+  it('restarts the rest of a stopped session together, as one start, with its own item', async () => {
+    const supervisor = await loadSupervisor()
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1', 'HDMI-1', 'DP-2'], item: wallpaper('/wp/1') }],
+    })
+    const shared = sessions[0]
+    renderer.clear.mockClear()
+
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/2') }],
+    })
+
+    expect(shared.stop).toHaveBeenCalledOnce()
+    expect(renderer.start.mock.calls.slice(1).map(([{ screens, item }]) => [screens, item])).toEqual(
+      [
+        [['HDMI-1', 'DP-2'], expect.objectContaining({ options: expect.objectContaining({ backgroundId: '/wp/1' }) })],
+        [['eDP-1'], wallpaper('/wp/2')],
+      ],
+    )
+    expect(supervisor.screens().get('HDMI-1')?.item.options.backgroundId).toBe('/wp/1')
+    expect(saved.value.screenGroups).toEqual({
+      'eDP-1': ['eDP-1'],
+      'HDMI-1': ['HDMI-1', 'DP-2'],
+      'DP-2': ['HDMI-1', 'DP-2'],
+    })
+    // A live screen is never cleared by command line: the session's own stop freed it
+    expect(renderer.clear).not.toHaveBeenCalled()
+  })
+
+  it('pauses a new session on a screen marked paused, unless the placement says to play', async () => {
+    const supervisor = await loadSupervisor()
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
+    })
+    await supervisor.dispatch({ kind: 'pause' })
+
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
+    })
+    expect(sessions[1].pause).toHaveBeenCalledOnce()
+    expect(supervisor.screens().get('eDP-1')?.paused).toBe(true)
+
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/2'), paused: false }],
+    })
+    expect(sessions[2].pause).not.toHaveBeenCalled()
+    expect(supervisor.screens().get('eDP-1')?.paused).toBe(false)
+    expect(saved.value.pausedScreens).toEqual([])
+  })
+
+  it('reports a session that could not be paused again and marks it playing', async () => {
     const supervisor = await loadSupervisor({
-      activeWallpapers: { 'eDP-1': wallpaper() },
+      activeWallpapers: { 'eDP-1': { backgroundId: '/wp/1' } },
       pausedScreens: ['eDP-1'],
     })
-    mockStore.set.mockClear()
-
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper() })
-
-    expect(supervisor.screens().get('eDP-1')?.paused).toBe(true)
-    expect(mockStore.set).not.toHaveBeenCalledWith('pausedScreens', [])
-  })
-})
-
-describe('supervisorService playlists', () => {
-  it('records the playlist a backend runs, until a wallpaper replaces it', async () => {
-    const supervisor = await loadSupervisor()
-
-    await supervisor.start([], {
-      stdio,
-      screens: ['eDP-1'],
-      wallpaper: wallpaper(),
-      playlist: 'Mix',
-    })
-    expect(supervisor.screens().get('eDP-1')?.playlist).toBe('Mix')
-    expect(mockStore.set).toHaveBeenCalledWith('activePlaylists', {
-      'eDP-1': { name: 'Mix', screen: 'eDP-1' },
+    renderer.start.mockImplementationOnce(async ({ screens }) => {
+      const session = { screens, stop: vi.fn(), pause: vi.fn(async () => false) }
+      return { ok: true, sessions: [session] }
     })
 
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper('/wp/2') })
-    expect(supervisor.screens().get('eDP-1')?.playlist).toBeUndefined()
-    expect(mockStore.set).toHaveBeenLastCalledWith('screenGroups', { 'eDP-1': ['eDP-1'] })
-    expect(mockStore.set).toHaveBeenCalledWith('activePlaylists', {})
+    const result = await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
+    })
+
+    expect(result.pauseFailed).toEqual(['eDP-1'])
+    expect(supervisor.screens().get('eDP-1')).toMatchObject({ paused: false, live: true })
   })
 
-  it('forgets the playlist when its backend exits', async () => {
+  it('forgets a screen whose start fails', async () => {
     const supervisor = await loadSupervisor()
-    await supervisor.start([], {
-      stdio,
-      screens: ['eDP-1'],
-      wallpaper: wallpaper(),
-      playlist: 'Mix',
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
+    })
+    renderer.results.push({ ok: false, reason: 'exited-early' })
+
+    const result = await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/2') }],
     })
 
-    spawned[0].emit('exit', 1, null)
-
+    expect(result).toEqual({
+      shown: [],
+      failed: [{ screens: ['eDP-1'], reason: 'exited-early' }],
+      pauseFailed: [],
+    })
     expect(supervisor.screens().size).toBe(0)
-    expect(mockStore.set).toHaveBeenLastCalledWith('screenGroups', {})
-    expect(mockStore.set).toHaveBeenCalledWith('activePlaylists', {})
+    expect(saved.value.activeWallpapers).toEqual({})
   })
 
-  it('reads a playlist saved by an older version under activePlaylist', async () => {
+  it('keeps what a screen showed, saved and not live, when the backend is missing', async () => {
+    const stored = {
+      activeWallpapers: { 'eDP-1': { backgroundId: '/wp/1', screen: 'eDP-1' } },
+      pausedScreens: ['eDP-1'],
+    }
+    const supervisor = await loadSupervisor(stored)
+    renderer.results.push({ ok: false, reason: 'missing-backend', message: 'not installed' })
+
+    const result = await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1', 'HDMI-1'], item: wallpaper('/wp/2') }],
+    })
+
+    expect(result.failed).toEqual([
+      { screens: ['eDP-1', 'HDMI-1'], reason: 'missing-backend', message: 'not installed' },
+    ])
+    // HDMI-1 showed nothing before, so it stays empty
+    expect([...supervisor.screens()]).toEqual([
+      [
+        'eDP-1',
+        {
+          item: { kind: 'wallpaper-engine', options: { backgroundId: '/wp/1', screen: 'eDP-1' } },
+          paused: true,
+          live: false,
+        },
+      ],
+    ])
+    expect(saved.value.activeWallpapers).toEqual(stored.activeWallpapers)
+    expect(saved.value.pausedScreens).toEqual(['eDP-1'])
+  })
+
+  it('with replace, stops, clears and forgets every screen that was not placed', async () => {
     const supervisor = await loadSupervisor({
-      activeWallpapers: { 'eDP-1': wallpaper() },
+      activeWallpapers: { 'DP-2': { backgroundId: '/wp/old' } },
+    })
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1', 'HDMI-1'], item: wallpaper('/wp/1') }],
+    })
+    const shared = sessions[0]
+
+    await supervisor.dispatch({
+      kind: 'show',
+      replace: true,
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
+    })
+
+    expect(shared.stop).toHaveBeenCalledOnce()
+    // HDMI-1 was not placed, so it is not restarted as the rest of eDP-1's session
+    expect(renderer.start).toHaveBeenCalledTimes(2)
+    expect(renderer.clear).toHaveBeenCalledWith({
+      screens: ['DP-2'],
+      item: wallpaper('/wp/old'),
+    })
+    expect([...supervisor.screens().keys()]).toEqual(['eDP-1'])
+  })
+
+  it('clears a screen that is not live with what it showed before starting it', async () => {
+    const supervisor = await loadSupervisor({
+      activeWallpapers: { 'eDP-1': { backgroundId: '/wp/1' } },
       activePlaylist: { name: 'Mix', screen: 'eDP-1' },
     })
-
-    expect(supervisor.screens().get('eDP-1')?.playlist).toBe('Mix')
-  })
-
-  it('hands back the playlist of a screen left without its shared backend', async () => {
-    const supervisor = await loadSupervisor()
-    await supervisor.start([], {
-      stdio,
-      screens: ['eDP-1', 'HDMI-1'],
-      wallpaper: wallpaper(),
-      playlist: 'Mix',
+    expect(supervisor.screens().get('eDP-1')).toEqual({
+      item: playlist('Mix', '/wp/1'),
+      paused: false,
+      live: false,
     })
 
-    const { remaining } = await supervisor.stop({ screens: ['eDP-1'] })
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: playlist('Mix', '/wp/1') }],
+    })
 
-    expect(remaining).toEqual([expect.objectContaining({ screen: 'HDMI-1', playlist: 'Mix' })])
+    expect(renderer.clear).toHaveBeenCalledWith({
+      screens: ['eDP-1'],
+      item: playlist('Mix', '/wp/1'),
+    })
+    expect(renderer.clear.mock.invocationCallOrder[0]).toBeLessThan(
+      renderer.start.mock.invocationCallOrder[0],
+    )
+    expect(live(supervisor)).toEqual(['eDP-1'])
+  })
+
+  it('runs the function form of placements inside the queue, after the command before it', async () => {
+    const supervisor = await loadSupervisor()
+    const seen: string[][] = []
+
+    const first = supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
+    })
+    const second = supervisor.dispatch({
+      kind: 'show',
+      replace: true,
+      placements: async (current) => {
+        seen.push(live({ screens: () => current }))
+        return [...current].map(([screen, { item }]) => ({ screens: [screen], item }))
+      },
+    })
+    await Promise.all([first, second])
+
+    expect(seen).toEqual([['eDP-1']])
+    expect(sessions[0].stop).toHaveBeenCalledOnce()
+    expect(live(supervisor)).toEqual(['eDP-1'])
   })
 })
 
-describe('supervisorService.stop', () => {
-  it('stops a shared backend and hands back the screens left without it', async () => {
-    const supervisor = await loadSupervisor()
-    await supervisor.start([], { stdio, screens: ['eDP-1', 'HDMI-1'], wallpaper: wallpaper() })
-    await supervisor.setPaused(['eDP-1'], true)
+describe('stop', () => {
+  it('forgets the screens, clears the ones not live and restarts the rest of their session', async () => {
+    const supervisor = await loadSupervisor({
+      activeWallpapers: { 'DP-2': { backgroundId: '/wp/old' } },
+    })
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1', 'HDMI-1'], item: wallpaper('/wp/1') }],
+    })
 
-    const { stopped, remaining } = await supervisor.stop({ screens: ['eDP-1'] })
+    renderer.clear.mockClear()
 
-    expect(spawned[0].kill).toHaveBeenCalledWith('SIGKILL')
-    expect(stopped).toEqual(['eDP-1'])
-    expect(remaining).toEqual([{ screen: 'HDMI-1', options: expect.anything(), paused: true }])
-    // HDMI-1 keeps its wallpaper and paused mark but has no backend until respawned
+    const result = await supervisor.dispatch({ kind: 'stop', screens: ['eDP-1', 'DP-2', 'gone'] })
+
+    expect(result).toEqual({ stopped: ['eDP-1', 'DP-2'] })
+    expect(sessions[0].stop).toHaveBeenCalledOnce()
+    expect(renderer.clear).toHaveBeenCalledExactlyOnceWith({
+      screens: ['DP-2'],
+      item: wallpaper('/wp/old'),
+    })
+    expect(renderer.start.mock.lastCall?.[0].screens).toEqual(['HDMI-1'])
     expect([...supervisor.screens().keys()]).toEqual(['HDMI-1'])
-    expect(supervisor.screens().get('HDMI-1')?.paused).toBe(true)
-    expect(supervisor.screens().get('HDMI-1')?.proc).toBeUndefined()
+    expect(live(supervisor)).toEqual(['HDMI-1'])
   })
 
-  it('stops every screen by its own pattern, never every backend on the machine', async () => {
+  it('stops every screen when none are named', async () => {
     const supervisor = await loadSupervisor()
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper() })
-    mockHost.hostExecFileAsync.mockClear()
-
-    const { stopped } = await supervisor.stop()
-
-    expect(stopped).toEqual(['eDP-1'])
-    expect(supervisor.screens().size).toBe(0)
-    expect(pkilled()).toEqual([`-9 -f ${backendArgPattern('--screen-root', 'eDP-1')}`])
-    expect(pkilled().join()).not.toContain(BACKEND_PROCESS_PATTERN)
-    expect(mockStore.set).toHaveBeenLastCalledWith('screenGroups', {})
-  })
-
-  it('finds the window-mode backend by the playlist it runs', async () => {
-    const supervisor = await loadSupervisor({
-      activeWallpapers: { default: wallpaper() },
-      activePlaylists: { default: { name: 'Mix', screen: 'default' } },
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [
+        { screens: ['eDP-1'], item: wallpaper('/wp/1') },
+        { screens: ['HDMI-1'], item: wallpaper('/wp/2') },
+      ],
     })
 
-    await supervisor.stop()
-
-    expect(pkilled()).toEqual([`-9 -f ${screenPattern('default', { playlist: 'Mix' })}`])
-  })
-
-  it('with keep, kills the backend but keeps the screens saved', async () => {
-    const supervisor = await loadSupervisor()
-    const onExit = vi.fn()
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper(), onExit })
-    mockStore.set.mockClear()
-
-    await supervisor.stop({ keep: true })
-    spawned[0].emit('exit', null, 'SIGKILL')
-
-    expect(onExit).toHaveBeenCalledWith([])
-    expect([...supervisor.screens().keys()]).toEqual(['eDP-1'])
-    expect(mockStore.set).not.toHaveBeenCalledWith('activeWallpapers', {})
-  })
-
-  it('drops a restored screen that never had a backend without killing anything tracked', async () => {
-    const supervisor = await loadSupervisor({ activeWallpapers: { 'eDP-1': wallpaper() } })
-
-    const { stopped } = await supervisor.stop({ screens: ['eDP-1'] })
-
-    expect(stopped).toEqual(['eDP-1'])
+    expect(await supervisor.dispatch({ kind: 'stop' })).toEqual({ stopped: ['eDP-1', 'HDMI-1'] })
+    expect(sessions.every((session) => session.stop.mock.calls.length === 1)).toBe(true)
     expect(supervisor.screens().size).toBe(0)
-    expect(mockHost.hostSpawn).not.toHaveBeenCalled()
+    expect(saved.value.activeWallpapers).toEqual({})
   })
 })
 
-describe('supervisorService.setPaused', () => {
-  it('signals a shared backend once and marks its whole group', async () => {
-    const supervisor = await loadSupervisor()
-    await supervisor.start([], { stdio, screens: ['eDP-1', 'HDMI-1'], wallpaper: wallpaper() })
-
-    const paused = await supervisor.setPaused(['eDP-1', 'HDMI-1'], true)
-
-    expect(spawned[0].kill).toHaveBeenCalledTimes(1)
-    expect(spawned[0].kill).toHaveBeenCalledWith('SIGSTOP')
-    expect(paused).toEqual({ changed: ['eDP-1', 'HDMI-1'], failed: [] })
-    expect(mockStore.set).toHaveBeenCalledWith('pausedScreens', ['eDP-1', 'HDMI-1'])
-
-    const resumed = await supervisor.setPaused(['HDMI-1'], false)
-    expect(spawned[0].kill).toHaveBeenLastCalledWith('SIGCONT')
-    expect(resumed.changed).toEqual(['eDP-1', 'HDMI-1'])
-  })
-
-  it('freezes a respawned backend whose screen is still marked paused', async () => {
+describe('pause and resume', () => {
+  it('flips screens sharing a session together and fails screens that are not live', async () => {
     const supervisor = await loadSupervisor({
-      activeWallpapers: { 'eDP-1': wallpaper() },
-      pausedScreens: ['eDP-1'],
+      activeWallpapers: { 'DP-2': { backgroundId: '/wp/old' } },
     })
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper() })
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1', 'HDMI-1'], item: wallpaper('/wp/1') }],
+    })
 
-    const result = await supervisor.setPaused(['eDP-1'], true)
+    const paused = await supervisor.dispatch({ kind: 'pause', screens: ['eDP-1', 'DP-2'] })
+    expect(paused).toEqual({ changed: ['eDP-1', 'HDMI-1'], failed: ['DP-2'] })
+    expect(sessions[0].pause).toHaveBeenCalledOnce()
+    expect(saved.value.pausedScreens).toEqual(['eDP-1', 'HDMI-1'])
 
-    expect(spawned[0].kill).toHaveBeenCalledWith('SIGSTOP')
-    // Already marked paused, so nothing flipped
-    expect(result).toEqual({ changed: [], failed: [] })
+    // Already paused: nothing to do
+    expect(await supervisor.dispatch({ kind: 'pause', screens: ['HDMI-1'] })).toEqual({
+      changed: [],
+      failed: [],
+    })
+
+    const resumed = await supervisor.dispatch({ kind: 'resume', screens: ['HDMI-1'] })
+    expect(resumed).toEqual({ changed: ['eDP-1', 'HDMI-1'], failed: [] })
+    expect(sessions[0].resume).toHaveBeenCalledOnce()
   })
 
-  it('reports a screen whose backend could not be signalled', async () => {
+  it('fails the screens of a session that could not be reached', async () => {
     const supervisor = await loadSupervisor()
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper() })
-    spawned[0].kill.mockReturnValue(false)
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
+    })
+    sessions[0].pause.mockResolvedValueOnce(false)
 
-    expect(await supervisor.setPaused(['eDP-1'], true)).toEqual({ changed: [], failed: ['eDP-1'] })
+    expect(await supervisor.dispatch({ kind: 'pause' })).toEqual({
+      changed: [],
+      failed: ['eDP-1'],
+    })
     expect(supervisor.screens().get('eDP-1')?.paused).toBe(false)
   })
+})
 
-  it('stops pausing a screen with its old group once it moves to a new backend', async () => {
+describe('a backend that dies by itself', () => {
+  it('forgets its screens and announces wallpaper.stopped', async () => {
     const supervisor = await loadSupervisor()
-    await supervisor.start([], { stdio, screens: ['eDP-1', 'HDMI-1'], wallpaper: wallpaper() })
-    await supervisor.start([], { stdio, screens: ['HDMI-1'], wallpaper: wallpaper('/wp/2') })
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [
+        { screens: ['eDP-1', 'HDMI-1'], item: wallpaper('/wp/1') },
+        { screens: ['DP-2'], item: wallpaper('/wp/2') },
+      ],
+    })
 
-    await supervisor.setPaused(['eDP-1'], true)
+    sessions[0].die()
 
-    expect(supervisor.screens().get('HDMI-1')?.paused).toBe(false)
+    expect([...supervisor.screens().keys()]).toEqual(['DP-2'])
+    expect(saved.value.activeWallpapers).toEqual({ 'DP-2': expect.anything() })
+    expect(emitted).toEqual(['wallpaper.stopped'])
+  })
+
+  it('leaves screens a newer session took over', async () => {
+    const supervisor = await loadSupervisor()
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1', 'HDMI-1'], item: wallpaper('/wp/1') }],
+    })
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1', 'HDMI-1'], item: wallpaper('/wp/2') }],
+    })
+
+    sessions[0].die()
+
+    expect(live(supervisor)).toEqual(['eDP-1', 'HDMI-1'])
+    expect(emitted).toEqual([])
   })
 })
 
-describe('supervisorService.kill', () => {
-  it('sends SIGKILL', async () => {
+describe('shutdown', () => {
+  it('stops every renderer, rejects new commands and keeps the saved screens', async () => {
     const supervisor = await loadSupervisor()
-    const proc = await supervisor.start([], { stdio })
+    await supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
+    })
+    const before = structuredClone(saved.value)
 
-    supervisor.kill(proc)
+    supervisor.shutdown()
+    sessions[0].die()
 
-    expect(spawned[0].kill).toHaveBeenCalledWith('SIGKILL')
+    expect(renderer.shutdown).toHaveBeenCalledOnce()
+    await expect(supervisor.dispatch({ kind: 'stop' })).rejects.toThrow('The app is quitting')
+    expect(saved.value).toEqual(before)
+    expect(emitted).toEqual([])
   })
 
-  it('resumes a frozen backend first, since it would hold SIGTERM until then', async () => {
-    const supervisor = await loadSupervisor()
-    const proc = await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper() })
-    await supervisor.setPaused(['eDP-1'], true)
-
-    supervisor.kill(proc)
-
-    expect(spawned[0].kill.mock.calls.map(([signal]) => signal)).toEqual([
-      'SIGSTOP',
-      'SIGCONT',
-      'SIGKILL',
-    ])
-  })
-})
-
-describe('supervisorService.prune', () => {
-  it('forgets restored screens whose backend is gone and keeps running ones', async () => {
+  it('never forgets a screen whose start the quit refused', async () => {
     const supervisor = await loadSupervisor({
-      activeWallpapers: { 'eDP-1': wallpaper(), 'HDMI-1': wallpaper() },
+      activeWallpapers: { 'eDP-1': { backgroundId: '/wp/1' } },
     })
-    mockHost.hostExecFileAsync.mockImplementation(async (command: string) =>
-      command === 'pgrep'
-        ? { stdout: '101 linux-wallpaperengine --screen-root HDMI-1 --bg /wp/1\n', stderr: '' }
-        : { stdout: '', stderr: '' },
-    )
+    const gate = Promise.withResolvers<StartResult>()
+    renderer.start.mockImplementationOnce(() => gate.promise)
 
-    expect(await supervisor.prune()).toEqual(['eDP-1'])
-    expect([...supervisor.screens().keys()]).toEqual(['HDMI-1'])
-  })
-})
-
-describe('supervisorService exits', () => {
-  it('reports and forgets only the screens an exiting backend drove', async () => {
-    const supervisor = await loadSupervisor()
-    const onExit = vi.fn()
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper(), onExit })
-    await supervisor.start([], { stdio, screens: ['HDMI-1'], wallpaper: wallpaper('/wp/2') })
-
-    spawned[0].emit('exit', 1, null)
-
-    expect(onExit).toHaveBeenCalledWith(['eDP-1'])
-    expect([...supervisor.screens().keys()]).toEqual(['HDMI-1'])
-  })
-
-  it('reports nothing when a backend it replaced exits late', async () => {
-    const supervisor = await loadSupervisor()
-    const onExit = vi.fn()
-    await supervisor.start([], {
-      stdio,
-      screens: ['eDP-1', 'HDMI-1'],
-      wallpaper: wallpaper(),
-      onExit,
+    const restoring = supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: ['eDP-1'], item: wallpaper('/wp/1') }],
     })
-    await supervisor.start([], { stdio, screens: ['HDMI-1'], wallpaper: wallpaper('/wp/2') })
-
-    spawned[0].emit('exit', null, 'SIGKILL')
-
-    expect(onExit).toHaveBeenCalledWith([])
-    // eDP-1 shared the replaced backend: still recorded, waiting for a respawn
-    expect(supervisor.screens().get('eDP-1')?.proc).toBeUndefined()
-    expect(supervisor.screens().get('HDMI-1')?.proc).toBe(spawned[1])
-  })
-
-  it('keeps saved screens when backends exit because the app is quitting', async () => {
-    const supervisor = await loadSupervisor()
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper() })
-    mockStore.set.mockClear()
-
+    const queued = supervisor.dispatch({ kind: 'stop' })
+    await vi.waitFor(() => expect(renderer.start).toHaveBeenCalled())
     supervisor.shutdown()
-    spawned[0].emit('exit', null, 'SIGKILL')
+    gate.resolve({ ok: false, reason: 'failed', message: 'The app is quitting' })
 
-    expect(mockStore.set).not.toHaveBeenCalled()
-    expect([...supervisor.screens().keys()]).toEqual(['eDP-1'])
-  })
-})
-
-describe('supervisorService.shutdown', () => {
-  it('kills every live backend, including one-off ones, and refuses new ones', async () => {
-    const supervisor = await loadSupervisor()
-    await supervisor.start([], { stdio })
-    await supervisor.start([], { stdio, screens: ['eDP-1'], wallpaper: wallpaper() })
-
-    supervisor.shutdown()
-
-    expect(spawned[0].kill).toHaveBeenCalledWith('SIGKILL')
-    expect(spawned[1].kill).toHaveBeenCalledWith('SIGKILL')
-    await expect(supervisor.start([], { stdio })).rejects.toThrow('The app is quitting')
+    expect((await restoring).failed).toHaveLength(1)
+    await expect(queued).rejects.toThrow('The app is quitting')
+    expect(supervisor.screens().has('eDP-1')).toBe(true)
+    expect(store.set).not.toHaveBeenCalled()
   })
 })

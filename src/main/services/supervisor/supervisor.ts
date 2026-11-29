@@ -46,6 +46,18 @@ class SupervisorService implements ISupervisorService {
   private queue: Promise<unknown> = Promise.resolve()
   private closed = false
 
+  // Each command's handler, so `dispatch` answers with that command's result
+  private handlers: {
+    [K in SupervisorCommand['kind']]: (
+      command: Extract<SupervisorCommand, { kind: K }>,
+    ) => Promise<SupervisorResults[K]>
+  } = {
+    show: ({ placements, replace }) => this.show(placements, replace ?? false),
+    stop: ({ screens }) => this.stop(screens),
+    pause: ({ screens }) => this.setPaused(screens, true),
+    resume: ({ screens }) => this.setPaused(screens, false),
+  }
+
   private constructor() {
     // Older versions saved a single playlist under `activePlaylist`
     const legacy = this.store.get('activePlaylist')
@@ -69,7 +81,8 @@ class SupervisorService implements ISupervisorService {
   dispatch<K extends SupervisorCommand['kind']>(
     command: Extract<SupervisorCommand, { kind: K }>,
   ): Promise<SupervisorResults[K]> {
-    return this.enqueue(() => this.run(command)) as Promise<SupervisorResults[K]>
+    const handle = this.handlers[command.kind]
+    return this.enqueue(() => handle(command))
   }
 
   screens(): ReadonlyMap<string, ScreenState> {
@@ -97,20 +110,6 @@ class SupervisorService implements ISupervisorService {
     })
     this.queue = result.catch(() => undefined)
     return result
-  }
-
-  private async run(command: SupervisorCommand): Promise<SupervisorResults[typeof command.kind]> {
-    switch (command.kind) {
-      case 'show':
-        return this.show(command.placements, command.replace ?? false)
-      case 'stop':
-        return this.stop(command.screens)
-      case 'pause':
-        return this.setPaused(command.screens, true)
-      case 'resume':
-        return this.setPaused(command.screens, false)
-    }
-    throw new Error('Unsupported supervisor command', { cause: command satisfies never })
   }
 
   private async show(placements: Placements, replace: boolean): Promise<ShowResult> {
@@ -172,8 +171,8 @@ class SupervisorService implements ISupervisorService {
     }
 
     for (const [session, requested] of bySession) {
-      const signal = paused ? session.pause : session.resume
-      if (!(await signal?.call(session))) {
+      const reached = paused ? await session.pause?.() : await session.resume?.()
+      if (!reached) {
         failed.push(...requested)
         continue
       }
@@ -305,3 +304,10 @@ class SupervisorService implements ISupervisorService {
 }
 
 export const supervisorService = SupervisorService.getInstance()
+
+export type {
+  Placement,
+  ScreenState,
+  SupervisorCommand,
+  SupervisorResults,
+} from './supervisor.types'

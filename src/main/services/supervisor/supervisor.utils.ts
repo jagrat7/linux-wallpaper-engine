@@ -56,7 +56,7 @@ export const itemOn = (screen: string, item: ScreenItem): ScreenItem => ({
 export const distinctPlacements = (placements: readonly Placement[]): Placement[] => {
   const taken = new Set<string>()
   const result: Placement[] = []
-  for (const placement of [...placements].reverse()) {
+  for (const placement of placements.toReversed()) {
     const screens = [...new Set(placement.screens)].filter((screen) => !taken.has(screen))
     for (const screen of screens) taken.add(screen)
     if (screens.length > 0) result.unshift({ ...placement, screens })

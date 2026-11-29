@@ -10,8 +10,8 @@ import {
   type WallpaperType,
 } from '../../../shared/contracts/wallpaper'
 import { hostExecFileAsync } from '../../utils/host'
-import { WINDOW_SCREEN } from '../renderers/wallpaper-engine/wallpaper-engine.utils'
-import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor.types'
+import { WINDOW_SCREEN } from '../renderers/renderer'
+import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 import type { MutationResult } from './wallpaper.types'
 
 type ImageType = 'jpeg' | 'png' | 'bmp'
