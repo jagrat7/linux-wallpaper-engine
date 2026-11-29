@@ -6,14 +6,17 @@ import { ReminderBanner, reminderBannerLinkClass } from '@/components/reminder-b
 
 const linkClass = `font-medium underline underline-offset-2 transition-colors ${reminderBannerLinkClass.info}`
 
+/** Checks for an update once per launch; Settings reads the running version from the same result */
+export const updateCheckQuery = {
+  ...rpcQuery('app.checkUpdate'),
+  staleTime: Infinity,
+  refetchOnWindowFocus: false,
+  retry: false,
+}
+
 export function UpdateReminderBanner() {
   const { data: settings } = useQuery(rpcQuery('settings.get'))
-  const { data: update } = useQuery({
-    ...rpcQuery('app.checkUpdate'),
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    retry: false,
-  })
+  const { data: update } = useQuery(updateCheckQuery)
   // Only the AppImage downloads its own update; main pushes progress via `app.updateStatus`
   const { data: download } = useQuery({
     ...rpcQuery('app.updateStatus'),

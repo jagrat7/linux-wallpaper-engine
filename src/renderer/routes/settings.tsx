@@ -12,6 +12,7 @@ import {
   Grid3x3,
   Grid2x2,
   Square,
+  Info,
 } from 'lucide-react'
 import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
@@ -31,6 +32,7 @@ import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
 import { LoadingButton } from '@/components/loading-button'
 import { PageHeader } from '@/components/page-header'
+import { updateCheckQuery } from '@/components/update-reminder-banner'
 import { useState } from 'react'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
@@ -90,6 +92,9 @@ function SettingsPage() {
 
   // Get max refresh rate from displays
   const { data: maxRefreshData } = useQuery(rpcQuery('display.maxRefreshRate'))
+
+  // Only main can read the app version, so it comes with the update check the banner already ran
+  const { data: update } = useQuery(updateCheckQuery)
 
   // Update a single setting immediately
   const updateSetting = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
@@ -439,6 +444,22 @@ function SettingsPage() {
               checked={settings.dynamicBackground}
               onCheckedChange={(checked) => updateSetting('dynamicBackground', checked)}
             />
+          </SettingRow>
+        </SettingsSection>
+
+        {/* About Section */}
+        <SettingsSection icon={Info} title="About" description="Version and updates">
+          <SettingRow label="Version" className="border-b-0">
+            {update ? (
+              <span className="text-muted-foreground text-sm tabular-nums">
+                v{update.currentVersion}
+                {update.hasUpdate && update.latestVersion && (
+                  <span className="text-foreground"> · v{update.latestVersion} available</span>
+                )}
+              </span>
+            ) : (
+              <Loader2 className="text-muted-foreground size-4 animate-spin" />
+            )}
           </SettingRow>
         </SettingsSection>
       </div>

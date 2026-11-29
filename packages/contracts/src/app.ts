@@ -141,6 +141,8 @@ export type AppPage = keyof typeof APP_PAGE_ROUTES
 
 /** Result of checking GitHub releases for a newer version */
 export interface UpdateCheck {
+  /** The running app's version, which only main can read */
+  currentVersion: string
   hasUpdate: boolean
   latestVersion: string | null
   releaseUrl: string | null
