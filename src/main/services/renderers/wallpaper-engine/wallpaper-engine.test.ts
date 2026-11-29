@@ -30,8 +30,10 @@ echo "started $*" >&2
 exec -a "linux-wallpaperengine $*" sleep 600
 `
 
-const { settings } = vi.hoisted(() => ({
+const { settings, savedOverrides } = vi.hoisted(() => ({
   settings: { debugMode: false, windowMode: false, assetsDir: null as string | null },
+  // The overrides the wallpaper service holds, by wallpaper id
+  savedOverrides: new Map<string, object>(),
 }))
 
 vi.mock('../../settings', () => ({
@@ -41,8 +43,11 @@ vi.mock('../../settings', () => ({
     settingsToArgs: () => ['--fps', '30'],
   },
 }))
-vi.mock('../../store', () => ({
-  storeService: { wallpaperOverrides: { get: () => ({}) } },
+vi.mock('../../wallpaper/wallpaper', () => ({
+  wallpaperService: {
+    overrides: async ({ wallpaperId }: { wallpaperId: string }) =>
+      savedOverrides.get(wallpaperId) ?? {},
+  },
 }))
 vi.mock('../../compatibility', () => ({ compatibilityService: { monitorProcess: vi.fn() } }))
 // The real playlist service and runner, reading a playlist that always exists
@@ -180,6 +185,21 @@ describe('wallpaperEngineRenderer.start', () => {
       `linux-wallpaperengine --screen-root FAKE-1 --screen-root FAKE-2 --bg /${MARKER}/a --fps 30 600`,
     )
     expect(onExit).not.toHaveBeenCalled()
+    renderer.shutdown()
+  })
+
+  it('passes the overrides the wallpaper service holds for the Steam folder it shows', async () => {
+    const { renderer } = await loadRenderer()
+    savedOverrides.set('steam:123', { disableParallax: true, volume: 20 })
+    const item = wallpaper('steamapps/workshop/content/431960/123')
+
+    const result = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
+
+    expect(result.ok).toBe(true)
+    const args = commandLine(pidOn('FAKE-1'))
+    expect(args).toContain('--disable-parallax')
+    expect(args).toContain('--volume 20')
+    savedOverrides.clear()
     renderer.shutdown()
   })
 

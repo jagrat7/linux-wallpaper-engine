@@ -13,22 +13,20 @@ import {
   COMPATIBILITY_OPTIONS,
   type CompatibilityStatus,
 } from '../../../../shared/contracts/compatibility'
+import type { WallpaperKey } from '../../../../shared/contracts/provider'
 
-export function CompatibilitySection({ wallpaperPath }: { wallpaperPath: string }) {
-  const { data: overrides } = useQuery({
-    ...rpcQuery('wallpaper.getOverrides', { path: wallpaperPath }),
-    enabled: !!wallpaperPath,
-  })
+export function CompatibilitySection({ wallpaperId }: { wallpaperId: WallpaperKey }) {
+  const { data: compatibilityMap } = useQuery(rpcQuery('wallpaper.getCompatibilityMap'))
 
   const setCompatibility = useMutation({
     ...rpcMutation('wallpaper.setCompatibility'),
     onSuccess: () => {
-      void invalidate('wallpaper.getOverrides', { path: wallpaperPath })
       void invalidate('wallpaper.getCompatibilityMap')
+      void invalidate('wallpaper.getScanReport')
     },
   })
 
-  const currentStatus: CompatibilityStatus = overrides?.compatibility ?? 'unknown'
+  const currentStatus: CompatibilityStatus = compatibilityMap?.[wallpaperId] ?? 'unknown'
 
   return (
     <div className="border-border mt-4 border-t pt-4">
@@ -41,7 +39,7 @@ export function CompatibilitySection({ wallpaperPath }: { wallpaperPath: string 
           value={currentStatus}
           onValueChange={(value) => {
             const status = findOptionValue(COMPATIBILITY_OPTIONS, value)
-            if (status) setCompatibility.mutate({ path: wallpaperPath, status })
+            if (status) setCompatibility.mutate({ id: wallpaperId, status })
           }}
         >
           <SelectTrigger className="h-8 w-32 text-xs">

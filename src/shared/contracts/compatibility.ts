@@ -1,6 +1,23 @@
+import type { WallpaperKey } from './provider'
+
 // Wallpaper compatibility status
 export const COMPATIBILITY_STATUSES = ['perfect', 'minor', 'major', 'broken', 'unknown'] as const
 export type CompatibilityStatus = (typeof COMPATIBILITY_STATUSES)[number]
+
+/** Who set a wallpaper's compatibility: a run of its backend, or the user. A scan never replaces the user's. */
+export const COMPATIBILITY_SOURCES = ['scan', 'manual'] as const
+export type CompatibilitySource = (typeof COMPATIBILITY_SOURCES)[number]
+
+/** How one wallpaper runs, as a scan saw it or the user marked it. */
+export interface CompatibilityResult {
+  wallpaperId: WallpaperKey
+  status: CompatibilityStatus
+  source: CompatibilitySource
+  /** What the backend wrote that set the status; empty for a mark the user set */
+  errors: string[]
+  /** When it was tested or marked, in epoch ms; 0 when an old save did not say */
+  testedAt: number
+}
 
 export const COMPATIBILITY_CONFIG = {
   perfect: {

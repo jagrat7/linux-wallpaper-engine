@@ -21,9 +21,7 @@ const {
   mockEmit: vi.fn(),
   // The state manager reads the store on import, so it starts with no wallpapers
   mockStore: {
-    get: vi.fn((key: string) =>
-      key === 'activeWallpapers' || key === 'overrides' ? {} : undefined,
-    ),
+    get: vi.fn((key: string) => (key === 'activeWallpapers' ? {} : undefined)),
     set: vi.fn(),
   },
   mockPlaylistService: {
@@ -48,7 +46,7 @@ const {
 }))
 
 vi.mock('../store', () => ({
-  storeService: { activeWallpapers: mockStore, wallpaperOverrides: mockStore },
+  storeService: { activeWallpapers: mockStore },
 }))
 vi.mock('../playlists/playlist', () => ({ playlistService: mockPlaylistService }))
 vi.mock('../settings', () => ({
@@ -142,6 +140,14 @@ const libraryRows = () =>
         title: string
         last_applied_at: number | null
       }>`SELECT id, on_disk, title, last_applied_at FROM wallpapers ORDER BY id`
+    }),
+  )
+
+const exec = <A extends object = Record<string, unknown>>(statement: string) =>
+  databaseService.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      return yield* sql.unsafe<A>(statement)
     }),
   )
 
@@ -652,5 +658,91 @@ describe('wallpaperService.stop and setPaused', () => {
       screens: ['eDP-1'],
     })
     expect(mockSupervisor.dispatch).toHaveBeenCalledWith({ kind: 'pause', screens: undefined })
+  })
+})
+
+describe('wallpaperService.overrides', () => {
+  it('saves, reads and clears a wallpaper’s overrides by its id', async () => {
+    await wallpaperService.catalog()
+
+    expect(await wallpaperService.overrides({ op: 'get', wallpaperId: 'steam:1' })).toEqual({})
+
+    const overrides = { volume: 40, disableMouse: true, customProperties: { speed: '2' } }
+    await wallpaperService.overrides({ op: 'save', wallpaperId: 'steam:1', overrides })
+    expect(await wallpaperService.overrides({ op: 'get', wallpaperId: 'steam:1' })).toEqual(
+      overrides,
+    )
+    expect(await wallpaperService.overrides({ op: 'get', wallpaperId: 'steam:2' })).toEqual({})
+
+    await wallpaperService.overrides({ op: 'reset', wallpaperId: 'steam:1' })
+    expect(await wallpaperService.overrides({ op: 'get', wallpaperId: 'steam:1' })).toEqual({})
+    expect(await exec('SELECT * FROM wallpaper_overrides')).toEqual([])
+  })
+
+  it('leaves compatibility alone when saving and resetting overrides', async () => {
+    await wallpaperService.catalog()
+    await exec(
+      `INSERT INTO compatibility VALUES ('steam:1', 'minor', 'scan', '["missing texture"]', 5)`,
+    )
+
+    await wallpaperService.overrides({
+      op: 'save',
+      wallpaperId: 'steam:1',
+      overrides: { scaling: 'fit' },
+    })
+    await wallpaperService.overrides({ op: 'reset', wallpaperId: 'steam:1' })
+
+    expect(await exec('SELECT * FROM compatibility')).toEqual([
+      {
+        wallpaper_id: 'steam:1',
+        status: 'minor',
+        source: 'scan',
+        errors: '["missing texture"]',
+        tested_at: 5,
+      },
+    ])
+  })
+
+  it('refuses to save overrides for a wallpaper it does not know', async () => {
+    await expect(
+      wallpaperService.overrides({
+        op: 'save',
+        wallpaperId: 'steam:unknown',
+        overrides: { volume: 10 },
+      }),
+    ).rejects.toThrow()
+  })
+
+  it('reads an override with the wrong type as none, rather than passing it to the backend', async () => {
+    await wallpaperService.catalog()
+    await exec(`INSERT INTO wallpaper_overrides VALUES ('steam:1', '{"volume":"loud"}', 0)`)
+
+    expect(await wallpaperService.overrides({ op: 'get', wallpaperId: 'steam:1' })).toEqual({})
+  })
+
+  it('starts a screen showing the wallpaper again when its overrides are reset', async () => {
+    await wallpaperService.catalog()
+    await wallpaperService.overrides({
+      op: 'save',
+      wallpaperId: 'steam:1',
+      overrides: { volume: 10 },
+    })
+    mockSupervisor.dispatch.mockClear()
+    mockSupervisor.current = new Map([['eDP-1', state('/library/1', true)]])
+
+    await wallpaperService.overrides({ op: 'reset', wallpaperId: 'steam:1' })
+
+    expect(mockSupervisor.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'show', replace: true }),
+    )
+  })
+
+  it('leaves the screens alone when the wallpaper is not showing', async () => {
+    await wallpaperService.catalog()
+    mockSupervisor.current = new Map([['eDP-1', state('/library/2', true)]])
+
+    await wallpaperService.overrides({ op: 'reset', wallpaperId: 'steam:1' })
+
+    expect(mockSupervisor.dispatch).not.toHaveBeenCalled()
   })
 })

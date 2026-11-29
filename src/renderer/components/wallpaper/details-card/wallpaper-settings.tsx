@@ -8,9 +8,9 @@ import { CustomProperties } from './property-settings/custom-properties'
 import { type Wallpaper } from '../wallpaper-card'
 import {
   ENGINE_OVERRIDE_FIELDS,
-  isScanManagedKey,
   type WallpaperOverrides,
 } from '../../../../shared/contracts/wallpaper'
+import { wallpaperKey } from '../../../../shared/utils/wallpaper-key'
 
 interface WallpaperSettingsProps {
   wallpaper: Wallpaper
@@ -19,19 +19,16 @@ interface WallpaperSettingsProps {
 // Owns the per-wallpaper override state (queries + mutations) and assembles
 // the engine flag overrides and custom wallpaper properties sections.
 export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
-  const queryKey = { path: wallpaper.path ?? '' }
+  const id = wallpaperKey(wallpaper.provider, wallpaper.id)
+  const queryKey = { id }
 
-  const { data: overrides } = useQuery({
-    ...rpcQuery('wallpaper.getOverrides', queryKey),
-    enabled: Boolean(wallpaper.path),
-  })
+  const { data: overrides } = useQuery(rpcQuery('wallpaper.getOverrides', queryKey))
 
   // Global settings provide the fallback values unset fields display
   const { data: settings } = useQuery(rpcQuery('settings.get'))
 
   // Optimistic updates: apply immediately, roll back to the snapshot if the
-  // mutation fails, and refetch on settle so the cache picks up server-side
-  // merges (the scan-managed fields the RPC schema strips from the input)
+  // mutation fails, and refetch on settle so the cache holds what was saved
   const saveMutation = useMutation({
     ...rpcMutation('wallpaper.saveOverrides'),
     onMutate: async ({ overrides: newOverrides }) => {
@@ -80,18 +77,16 @@ export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
       clearOverride(key)
       return
     }
-    saveMutation.mutate({ path: wallpaper.path ?? '', overrides: { ...overrides, [key]: value } })
+    saveMutation.mutate({ id, overrides: { ...overrides, [key]: value } })
   }
 
   const clearOverride = (key: keyof WallpaperOverrides) => {
     const updated = { ...overrides }
     delete updated[key]
-    saveMutation.mutate({ path: wallpaper.path ?? '', overrides: updated })
+    saveMutation.mutate({ id, overrides: updated })
   }
 
-  // Scan results share the overrides record but aren't user overrides — they
-  // shouldn't summon the Reset button on their own
-  const hasOverrides = overrides && Object.keys(overrides).some((key) => !isScanManagedKey(key))
+  const hasOverrides = overrides && Object.keys(overrides).length > 0
 
   return (
     <div className="border-border mt-4 border-t pt-4">
@@ -128,7 +123,7 @@ export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
             variant="ghost"
             size="sm"
             className="text-muted-foreground mt-2 w-full gap-2"
-            onClick={() => resetMutation.mutate({ path: wallpaper.path ?? '' })}
+            onClick={() => resetMutation.mutate({ id })}
             disabled={resetMutation.isPending}
           >
             <RotateCcw className="size-3.5" />

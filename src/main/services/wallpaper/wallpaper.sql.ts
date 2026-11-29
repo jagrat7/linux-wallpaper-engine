@@ -1,17 +1,24 @@
 import { Array as Arr, Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { PROVIDER_IDS, type ProviderId } from '../../../shared/contracts/provider'
+import { SCALING_OPTIONS } from '../../../shared/contracts/display'
+import {
+  PROVIDER_IDS,
+  type ProviderId,
+  type WallpaperKey,
+} from '../../../shared/contracts/provider'
 import {
   AGE_RATING_VALUES,
   WALLPAPER_KINDS,
   WALLPAPER_TYPE_OPTIONS,
   type Wallpaper,
+  type WallpaperOverrides,
 } from '../../../shared/contracts/wallpaper'
 import { steamWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
 
 // ── The wallpaper service's tables ─────────────────────────────────────────
-// The library lives in `wallpapers` (docs/adr/0005-sqlite-through-effect-sql.md).
-// Rows become `Wallpaper` here and never leave this file.
+// The library lives in `wallpapers`, and each wallpaper's overrides in
+// `wallpaper_overrides` (docs/adr/0005-sqlite-through-effect-sql.md).
+// Rows become `Wallpaper` and `WallpaperOverrides` here and never leave this file.
 
 // Rows per statement, well under SQLite's limit on bound values in one statement
 const BATCH = 500
@@ -210,28 +217,101 @@ export const saveScans = (
   })
 
 /**
- * Records that the wallpaper at `wallpaperPath` was applied `at`. A Steam folder
- * no scan has saved yet, such as one applied from Workshop right after it
- * downloaded, gets a row with only its id, kind and time, which the next scan
- * fills in. Resolves to false when the path names no wallpaper the app can key.
+ * The id of the wallpaper at `wallpaperPath`: the saved one there, or for a Steam
+ * folder no scan has saved yet, the id its path gives, as the imports key it.
+ * Null when the path names no wallpaper the app can key.
+ */
+export const wallpaperIdAt = (wallpaperPath: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const saved = yield* sql<{
+      id: WallpaperKey
+    }>`SELECT id FROM wallpapers WHERE path = ${wallpaperPath}`
+    return saved[0]?.id ?? steamWallpaperKey(wallpaperPath)
+  })
+
+/**
+ * As `wallpaperIdAt`, and gives a Steam folder no scan has saved, such as one
+ * applied from Workshop right after it downloaded, a row with only its id and
+ * kind, not on disk, which the next scan fills in.
+ */
+const claimWallpaperId = (wallpaperPath: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const id = yield* wallpaperIdAt(wallpaperPath)
+    if (id === null) return null
+    const row = {
+      id,
+      provider: 'steam',
+      provider_item_id: id.slice('steam:'.length),
+      kind: 'wallpaper-engine',
+    }
+    // A saved wallpaper of any provider is already there, so only a Steam folder's row is new
+    yield* sql`INSERT INTO wallpapers ${sql.insert(row)} ON CONFLICT DO NOTHING`
+    return id
+  })
+
+/**
+ * Records that the wallpaper at `wallpaperPath` was applied `at`. Resolves to
+ * false when the path names no wallpaper the app can key.
  */
 export const stampApplied = (wallpaperPath: string, at: number) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    const stamped =
-      yield* sql`UPDATE wallpapers SET last_applied_at = ${at} WHERE path = ${wallpaperPath} RETURNING id`
-    if (stamped.length > 0) return true
-
-    const key = steamWallpaperKey(wallpaperPath)
-    if (key === null) return false
-    const row = {
-      id: key,
-      provider: 'steam',
-      provider_item_id: key.slice('steam:'.length),
-      kind: 'wallpaper-engine',
-      last_applied_at: at,
-    }
-    yield* sql`INSERT INTO wallpapers ${sql.insert(row)}
-      ON CONFLICT (id) DO UPDATE SET last_applied_at = excluded.last_applied_at`
+    const id = yield* claimWallpaperId(wallpaperPath)
+    if (id === null) return false
+    yield* sql`UPDATE wallpapers SET last_applied_at = ${at} WHERE id = ${id}`
     return true
+  })
+
+// ── Overrides ──────────────────────────────────────────────────────────────
+
+// The user's overrides as the JSON column holds them. A field this version does
+// not know is dropped; a field of the wrong type makes the whole row read as none
+const OverridesJson = Schema.fromJsonString(
+  Schema.Struct({
+    volume: Schema.optionalKey(Schema.Number),
+    audioProcessing: Schema.optionalKey(Schema.Boolean),
+    scaling: Schema.optionalKey(Schema.Literals(SCALING_OPTIONS.map((option) => option.value))),
+    disableMouse: Schema.optionalKey(Schema.Boolean),
+    disableParallax: Schema.optionalKey(Schema.Boolean),
+    disableParticles: Schema.optionalKey(Schema.Boolean),
+    customProperties: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  }),
+)
+const decodeOverrides = Schema.decodeUnknownOption(OverridesJson)
+
+/** The user's overrides of wallpaper `wallpaperId`; empty when it has none. */
+export const readOverrides = (wallpaperId: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const rows = yield* sql<{
+      overrides: string
+    }>`SELECT overrides FROM wallpaper_overrides WHERE wallpaper_id = ${wallpaperId}`
+    if (rows.length === 0) return {}
+    const decoded = decodeOverrides(rows[0].overrides)
+    if (Option.isSome(decoded)) return decoded.value satisfies WallpaperOverrides
+    yield* Effect.logWarning(`Ignoring overrides of ${wallpaperId} that do not decode:`, rows[0])
+    return {}
+  })
+
+/**
+ * Replaces the user's overrides of wallpaper `wallpaperId`. Saving none clears
+ * them. Fails when no wallpaper has that id. Compatibility is its own table, so
+ * it stays as it was.
+ */
+export const saveOverrides = (
+  wallpaperId: WallpaperKey,
+  overrides: WallpaperOverrides,
+  at: number,
+) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    if (Object.keys(overrides).length === 0) {
+      yield* sql`DELETE FROM wallpaper_overrides WHERE wallpaper_id = ${wallpaperId}`
+      return
+    }
+    const row = { wallpaper_id: wallpaperId, overrides: JSON.stringify(overrides), updated_at: at }
+    yield* sql`INSERT INTO wallpaper_overrides ${sql.insert(row)}
+      ON CONFLICT (wallpaper_id) DO UPDATE SET overrides = excluded.overrides, updated_at = excluded.updated_at`
   })

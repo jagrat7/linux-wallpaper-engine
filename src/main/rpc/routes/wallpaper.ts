@@ -4,16 +4,21 @@ import { wallpaperService, type DebugInfo } from '../../services/wallpaper/wallp
 import { listProperties } from '../../utils/wallpaper-properties'
 import { hostCommandExists } from '../../utils/host'
 import { compatibilityService } from '../../services/compatibility'
+import { parseWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
 import { wallpaperEngineRenderer } from '../../services/renderers/renderer'
 const success = { success: true }
 
 async function scanReport() {
-  const report = compatibilityService.getScanReport()
+  const report = await compatibilityService.getScanReport()
   const { wallpapers } = await wallpaperService.catalog()
-  const titleMap = new Map(wallpapers.map((w) => [w.path, w.title]))
+  const titleMap = new Map(wallpapers.map((w) => [wallpaperKey(w.provider, w.id), w.title]))
   return report.map((entry) => ({
     ...entry,
-    title: titleMap.get(entry.path) ?? entry.path.split('/').pop() ?? entry.path,
+    // A wallpaper no longer on disk is named by its provider's id, such as its Workshop id
+    title:
+      titleMap.get(entry.wallpaperId) ??
+      parseWallpaperKey(entry.wallpaperId)?.id ??
+      entry.wallpaperId,
   }))
 }
 
@@ -30,8 +35,8 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
     Effect.promise(() => wallpaperService.diagnose({ kind: 'invalidateCache' })).pipe(
       Effect.as(success),
     ),
-  'wallpaper.getOverrides': ({ path }) =>
-    Effect.promise(() => wallpaperService.overrides({ op: 'get', wallpaperPath: path })).pipe(
+  'wallpaper.getOverrides': ({ id }) =>
+    Effect.promise(() => wallpaperService.overrides({ op: 'get', wallpaperId: id })).pipe(
       Effect.map((overrides) => overrides || {}),
     ),
   'wallpaper.listProperties': ({ path }) => Effect.promise(() => listProperties(path)),
@@ -44,21 +49,20 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
   'wallpaper.random': ({ screen }) =>
     Effect.promise(() => wallpaperService.apply({ kind: 'random', screen })),
   'wallpaper.getActiveWallpaper': () => Effect.promise(() => wallpaperService.getActive()),
-  'wallpaper.saveOverrides': ({ path, overrides }) =>
+  'wallpaper.saveOverrides': ({ id, overrides }) =>
     Effect.promise(() =>
-      wallpaperService.overrides({ op: 'save', wallpaperPath: path, overrides }),
+      wallpaperService.overrides({ op: 'save', wallpaperId: id, overrides }),
     ).pipe(Effect.as(success)),
-  'wallpaper.resetOverrides': ({ path }) =>
-    Effect.promise(() => wallpaperService.overrides({ op: 'reset', wallpaperPath: path })).pipe(
+  'wallpaper.resetOverrides': ({ id }) =>
+    Effect.promise(() => wallpaperService.overrides({ op: 'reset', wallpaperId: id })).pipe(
       Effect.as(success),
     ),
-  'wallpaper.setCompatibility': ({ path, status }) =>
-    Effect.sync(() => {
-      compatibilityService.setCompatibility(path, status)
-      return success
-    }),
+  'wallpaper.setCompatibility': ({ id, status }) =>
+    Effect.promise(() => compatibilityService.setCompatibility(id, status)).pipe(
+      Effect.as(success),
+    ),
   'wallpaper.getCompatibilityMap': () =>
-    Effect.sync(() => compatibilityService.getCompatibilityMap()),
+    Effect.promise(() => compatibilityService.getCompatibilityMap()),
   'wallpaper.scanAll': () =>
     Effect.promise(async () => {
       // Only what is on disk now, so a wallpaper uninstalled since the last launch is not probed

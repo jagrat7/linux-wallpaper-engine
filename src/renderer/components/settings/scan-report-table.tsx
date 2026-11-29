@@ -10,6 +10,7 @@ import { AlertTriangle, XCircle, CheckCircle2, HelpCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   COMPATIBILITY_CONFIG,
+  type CompatibilityResult,
   type CompatibilityStatus,
 } from '../../../shared/contracts/compatibility'
 
@@ -21,13 +22,7 @@ const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
   unknown: HelpCircle,
 }
 
-interface ScanReportEntry {
-  path: string
-  title: string
-  status: CompatibilityStatus
-  errors: string[]
-  lastTested: number
-}
+type ScanReportEntry = CompatibilityResult & { title: string }
 
 export function ScanReportTable({ entries }: { entries: ScanReportEntry[] }) {
   return (
@@ -45,7 +40,7 @@ export function ScanReportTable({ entries }: { entries: ScanReportEntry[] }) {
             const config = COMPATIBILITY_CONFIG[entry.status]
             const Icon = STATUS_ICONS[entry.status]
             return (
-              <TableRow key={entry.path}>
+              <TableRow key={entry.wallpaperId}>
                 <TableCell className="max-w-0">
                   <p className="truncate text-xs font-medium" title={entry.title}>
                     {entry.title}
