@@ -283,6 +283,35 @@ afterEach(() => {
   expect(violations).toEqual([])
 })
 
+// ── The row ────────────────────────────────────────────────────────────────
+
+describe('changeRotation', () => {
+  it('refuses scheduled work whose revision the row has moved past, and writes nothing', () =>
+    run(
+      Effect.gen(function* () {
+        const app = yield* boot()
+        yield* seed(app)
+        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
+        const before = yield* rowOf(app, 'DP-1')
+        const { changeRotation } = yield* Effect.promise(() => import('./rotation.sql'))
+
+        const stale = yield* Effect.promise(() =>
+          app.database.run(
+            changeRotation(
+              'DP-1',
+              (row) => (row ? { ...row, position: 2 } : 'keep'),
+              5,
+              before.revision - 1,
+            ),
+          ),
+        )
+
+        expect(stale).toBe('stale')
+        expect(yield* rowOf(app, 'DP-1')).toEqual(before)
+      }),
+    ))
+})
+
 // ── Starting, switching and stopping ───────────────────────────────────────
 
 describe('start', () => {

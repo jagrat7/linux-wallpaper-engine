@@ -88,3 +88,19 @@ export interface Rotation {
   position: number
   length: number
 }
+
+/** A playlist rotating on one screen, as the Playlists page, the status bar and the tray show it. */
+export interface ActivePlaylist {
+  /** The playlist's id. */
+  id: string
+  name: string
+  screen: string
+  /** The item showing, and its title when the library knows it. */
+  wallpaperId: WallpaperKey
+  title: string | null
+  paused: boolean
+  /** When the next switch is due, in epoch ms; null while paused or switching. */
+  dueAt: number | null
+  position: number
+  length: number
+}

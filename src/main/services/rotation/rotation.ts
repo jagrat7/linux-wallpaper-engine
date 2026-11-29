@@ -4,6 +4,7 @@ import type { AppSettings } from '../../../shared/contracts/app'
 import type { Playlist, PlaylistRef, Rotation } from '../../../shared/contracts/playlist'
 import type { ScreenItem } from '../../../shared/contracts/wallpaper'
 import { databaseService, type Database } from '../database/database'
+import { invalidationService } from '../invalidation'
 import { playlistService } from '../playlists/playlist'
 import { settingsService } from '../settings'
 import {
@@ -51,6 +52,8 @@ export interface RotationDeps {
   randomIndex?: (maxExclusive: number) => number
   /** True once the app is quitting, before the scope closes: then nothing more is written. */
   quitting?: () => boolean
+  /** Tells the app a screen changed by itself: a switch was shown, or a rotation ended. */
+  announce?: () => void
 }
 
 class RotationStoreError extends Data.TaggedError('RotationStoreError')<{ cause: unknown }> {}
@@ -184,7 +187,7 @@ export const makeRotationService = (
     /** Ends the rotation on `screen`: its row goes, and the screen keeps what it shows. */
     const end = (screen: string) =>
       Effect.gen(function* () {
-        running.delete(screen)
+        if (running.delete(screen)) deps.announce?.()
         if (!closed()) yield* db(deleteRotations([screen]))
       })
 
@@ -277,6 +280,7 @@ export const makeRotationService = (
               yield* commit(state.screen, () => ({ ...state, failures: 0 }), state.revision)
             return undefined
           }
+          deps.announce?.()
           const now = yield* Clock.currentTimeMillis
           const waiting = yield* commit(
             state.screen,
@@ -880,6 +884,7 @@ export const rotationService: IRotationService = Effect.runSync(
       },
       folderExists,
       quitting: () => appQuitting,
+      announce: () => invalidationService.emit('wallpaper.applied'),
     }),
     appScope,
   ),
