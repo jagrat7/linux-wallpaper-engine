@@ -149,13 +149,13 @@ describe('wallpaperService catalog', () => {
   })
 
   it('starts the fresh scans without waiting, so the next catalog read waits on them instead', async () => {
-    let finish = (_: Wallpaper[]) => {}
-    mockProviders[0].query.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const scan = Promise.withResolvers<Wallpaper[]>()
+    mockProviders[0].query.mockReturnValue(scan.promise)
 
     await wallpaperService.diagnose({ kind: 'invalidateCache' })
 
     const read = wallpaperService.catalog()
-    finish([libraryItem('9', 'Glacier')])
+    scan.resolve([libraryItem('9', 'Glacier')])
     expect((await read).wallpapers.map((w) => w.title)).toEqual(['Glacier', 'Meadow'])
   })
 
