@@ -147,6 +147,23 @@ describe('wallpaperService catalog', () => {
       expect(provider.query).toHaveBeenCalledWith({ fresh: true })
     }
   })
+
+  it('starts the fresh scans without waiting, so the next catalog read waits on them instead', async () => {
+    let finish = (_: Wallpaper[]) => {}
+    mockProviders[0].query.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+
+    await wallpaperService.diagnose({ kind: 'invalidateCache' })
+
+    const read = wallpaperService.catalog()
+    finish([libraryItem('9', 'Glacier')])
+    expect((await read).wallpapers.map((w) => w.title)).toEqual(['Glacier', 'Meadow'])
+  })
+
+  it('does not fail when a fresh scan fails', async () => {
+    mockProviders[1].query.mockRejectedValue(new Error('disk gone'))
+
+    await expect(wallpaperService.diagnose({ kind: 'invalidateCache' })).resolves.toBeUndefined()
+  })
 })
 
 describe('wallpaperService.getActive', () => {

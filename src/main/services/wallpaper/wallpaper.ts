@@ -336,15 +336,19 @@ class WallpaperService implements IWallpaperService {
         return
 
       case 'invalidateCache':
-        await Promise.all(PROVIDERS.map((provider) => provider.query({ fresh: true })))
+        // Not awaited: the next catalog read joins these scans, so the UI shows it is
+        // fetching while they run, and a failed one is logged there
+        for (const provider of PROVIDERS) provider.query({ fresh: true }).catch(() => {})
         return
     }
   }
 
   // ── Private: catalog ───────────────────────────────────────────────────
 
-  // What every provider remembers, by title. A provider whose scan fails is
-  // left out rather than hiding the rest of the library
+  /**
+   * What every provider remembers, sorted by title, kept as the last library read.
+   * A provider whose scan fails is left out rather than hiding the rest of the library.
+   */
   private async library(): Promise<Wallpaper[]> {
     const results = await Promise.allSettled(PROVIDERS.map((provider) => provider.query()))
     const wallpapers = results.flatMap((result, index) => {
