@@ -211,14 +211,27 @@ class WallpaperService implements IWallpaperService {
     }
     const result = await this.supervisor.dispatch({
       kind: 'show',
-      placements: [{ screens: keys, item, paused: false }],
+      // Inside the queue, just before the start: stamping shuffles a random
+      // playlist on disk, and the backend starts on the order it reads then
+      placements: async () => {
+        if (stampLastApplied) await playlistService.stampLastApplied(name)
+        return [{ screens: keys, item: await this.withCurrentLead(item), paused: false }]
+      },
     })
     const outcome = applyOutcome(result, keys)
-    if (outcome.success) {
-      if (stampLastApplied) await playlistService.stampLastApplied(name)
-      invalidationService.emit('wallpaper.applied')
-    }
+    if (outcome.success) invalidationService.emit('wallpaper.applied')
     return outcome
+  }
+
+  /**
+   * `item` led by its playlist's first wallpaper as it is now, which is where
+   * the playlist runner starts. A plain wallpaper, or a playlist that is gone,
+   * keeps its item; the start then fails and forgets the screen.
+   */
+  private async withCurrentLead(item: ScreenItem): Promise<ScreenItem> {
+    if (!item.playlist) return item
+    const lead = (await playlistService.getPlaylist(item.playlist))?.items[0]
+    return lead ? { ...item, options: { ...item.options, backgroundId: lead } } : item
   }
 
   // Bring back the wallpapers saved from the last run. Main calls this once,
@@ -235,8 +248,15 @@ class WallpaperService implements IWallpaperService {
     const result = await this.supervisor.dispatch({
       kind: 'show',
       replace: true,
-      placements: async (current) =>
-        reapplyPlacements(current, await settingsService.loadSettings()),
+      placements: async (current) => {
+        const placements = reapplyPlacements(current, await settingsService.loadSettings())
+        return Promise.all(
+          placements.map(async (placement) => ({
+            ...placement,
+            item: await this.withCurrentLead(placement.item),
+          })),
+        )
+      },
     })
     invalidationService.emit('wallpaper.applied')
     return reapplyOutcome(result)

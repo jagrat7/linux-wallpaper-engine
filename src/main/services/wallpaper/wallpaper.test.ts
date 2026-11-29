@@ -3,7 +3,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '../../../shared/contracts/wallpaper'
-import type { ScreenState, SupervisorResults } from '../supervisor/supervisor'
+import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 
 // --- Mocks ---------------------------------------------------------------
 
@@ -66,6 +66,9 @@ afterAll(() => fs.rmSync(library, { recursive: true, force: true }))
 
 import { wallpaperService } from './wallpaper'
 
+// Every placement the supervisor was asked to show in this test
+const placed: Placement[] = []
+
 const shown = (screens: string[]): SupervisorResults['show'] => ({
   shown: screens,
   failed: [],
@@ -76,11 +79,17 @@ beforeEach(async () => {
   vi.clearAllMocks()
   mockSettings.windowMode = false
   mockSupervisor.current = new Map()
-  mockSupervisor.dispatch.mockImplementation(async (command) =>
-    command.kind === 'show'
-      ? shown(command.placements.flatMap((placement: { screens: string[] }) => placement.screens))
-      : undefined,
-  )
+  placed.length = 0
+  // Builds the placements as the supervisor does inside its queue, and shows them all
+  mockSupervisor.dispatch.mockImplementation(async (command) => {
+    if (command.kind !== 'show') return undefined
+    const placements: Placement[] =
+      typeof command.placements === 'function'
+        ? await command.placements(mockSupervisor.current)
+        : command.placements
+    placed.push(...placements)
+    return shown(placements.flatMap((placement) => placement.screens))
+  })
   mockPlaylistService.resolveSteamLibraryPaths.mockResolvedValue([library])
   await wallpaperService.diagnose({ kind: 'invalidateCache' })
 })
@@ -212,21 +221,38 @@ describe('wallpaperService.apply playlist', () => {
     })
 
     expect(result.success).toBe(true)
-    expect(mockSupervisor.dispatch).toHaveBeenCalledExactlyOnceWith({
-      kind: 'show',
-      placements: [
-        {
-          screens: ['eDP-1'],
-          item: {
-            kind: 'wallpaper-engine',
-            options: { backgroundId: '/wp/2', screen: 'eDP-1' },
-            playlist: 'Mix',
-          },
-          paused: false,
+    expect(mockSupervisor.dispatch).toHaveBeenCalledOnce()
+    expect(placed).toEqual([
+      {
+        screens: ['eDP-1'],
+        item: {
+          kind: 'wallpaper-engine',
+          options: { backgroundId: '/wp/2', screen: 'eDP-1' },
+          playlist: 'Mix',
         },
-      ],
-    })
+        paused: false,
+      },
+    ])
     expect(mockPlaylistService.stampLastApplied).toHaveBeenCalledWith('Mix')
+  })
+
+  it('writes the new order of a random playlist inside the queued command, before the backend starts', async () => {
+    // Stamping shuffles a random playlist on disk, which the backend reads when it starts
+    mockPlaylistService.stampLastApplied.mockImplementation(async () => {
+      mockPlaylistService.getPlaylist.mockResolvedValue({ name: 'Mix', items: ['/wp/3', '/wp/2'] })
+    })
+
+    await wallpaperService.apply({
+      kind: 'playlist',
+      name: 'Mix',
+      screens: ['eDP-1'],
+      stampLastApplied: true,
+    })
+
+    expect(mockSupervisor.dispatch.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPlaylistService.stampLastApplied.mock.invocationCallOrder[0],
+    )
+    expect(placed[0].item.options.backgroundId).toBe('/wp/3')
   })
 
   it('records the playlist on the window screen in window mode, as its runner draws one window', async () => {
@@ -239,8 +265,7 @@ describe('wallpaperService.apply playlist', () => {
       stampLastApplied: false,
     })
 
-    const [{ placements }] = mockSupervisor.dispatch.mock.lastCall ?? []
-    expect(placements[0].screens).toEqual(['default'])
+    expect(placed[0].screens).toEqual(['default'])
     expect(mockPlaylistService.stampLastApplied).not.toHaveBeenCalled()
   })
 
@@ -288,6 +313,38 @@ describe('wallpaperService.apply reapply', () => {
     })
 
     expect(await wallpaperService.apply({ kind: 'reapply' })).toEqual({ success: true })
+  })
+
+  it('leads a playlist with its first wallpaper as it is now, as its runner will start there', async () => {
+    const mix = (backgroundId: string): ScreenState => ({
+      item: { kind: 'wallpaper-engine', options: { backgroundId }, playlist: 'Mix' },
+      paused: false,
+      live: true,
+    })
+    mockSupervisor.current = new Map([['eDP-1', mix('/wp/removed')]])
+    mockPlaylistService.getPlaylist.mockResolvedValue({ name: 'Mix', items: ['/wp/2', '/wp/3'] })
+
+    await wallpaperService.apply({ kind: 'reapply' })
+
+    expect(placed[0].item.options.backgroundId).toBe('/wp/2')
+  })
+
+  it('keeps the saved lead of a playlist that is gone, so its start fails and forgets it', async () => {
+    mockSupervisor.current = new Map([
+      [
+        'eDP-1',
+        {
+          item: { kind: 'wallpaper-engine', options: { backgroundId: '/wp/1' }, playlist: 'Gone' },
+          paused: false,
+          live: true,
+        },
+      ],
+    ])
+    mockPlaylistService.getPlaylist.mockResolvedValue(null)
+
+    await wallpaperService.apply({ kind: 'reapply' })
+
+    expect(placed[0].item.options.backgroundId).toBe('/wp/1')
   })
 })
 
