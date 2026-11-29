@@ -14,28 +14,10 @@ const EARLY_EXIT_GRACE_MS = 100
 // How long `waitForExit` waits for a SIGKILLed process
 const EXIT_TIMEOUT_MS = 2000
 
-/**
- * Freeze or resume a backend. Signals the handle when there is one; otherwise
- * (a restored screen) signals the backend by `pattern`. Never falls back to the
- * bare executable name, which would hit every backend on the machine.
- */
-export const signalBackend = async (
-  signal: 'SIGSTOP' | 'SIGCONT',
-  proc: ChildProcess | undefined,
-  pattern: string | null,
-): Promise<boolean> => {
-  if (proc) {
-    try {
-      return proc.kill(signal)
-    } catch {
-      return false
-    }
-  }
-  if (!pattern) return false
-  const flag = signal === 'SIGSTOP' ? '-STOP' : '-CONT'
+/** Freeze or resume a backend through its handle. False if it could not be reached. */
+export const signalBackend = (signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess): boolean => {
   try {
-    await hostExecFileAsync('pkill', [flag, '-f', pattern])
-    return true
+    return proc.kill(signal)
   } catch {
     return false
   }
@@ -157,13 +139,9 @@ export class BackendProcesses {
    * Freeze (SIGSTOP) or resume (SIGCONT) a backend, as `signalBackend` does.
    * Remembers which handles are frozen, so `kill` can resume them first.
    */
-  async signal(
-    signal: 'SIGSTOP' | 'SIGCONT',
-    proc: ChildProcess | undefined,
-    pattern: string | null = null,
-  ): Promise<boolean> {
-    const delivered = await signalBackend(signal, proc, pattern)
-    if (delivered && proc) {
+  async signal(signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess): Promise<boolean> {
+    const delivered = signalBackend(signal, proc)
+    if (delivered) {
       if (signal === 'SIGSTOP') this.frozen.add(proc)
       else this.frozen.delete(proc)
     }

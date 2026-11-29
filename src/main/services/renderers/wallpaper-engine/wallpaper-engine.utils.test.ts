@@ -1,19 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import {
-  BACKEND_PROCESS_PATTERN,
-  backendArgPattern,
-  listBackendProcesses,
-  screenPattern,
-} from './wallpaper-engine.utils'
-
-const { mockHostExecFileAsync } = vi.hoisted(() => ({
-  mockHostExecFileAsync: vi.fn(),
-}))
-
-vi.mock('../../../utils/host', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../utils/host')>()),
-  hostExecFileAsync: mockHostExecFileAsync,
-}))
+import { describe, expect, it } from 'vite-plus/test'
+import { backendArgPattern, screenPattern } from './wallpaper-engine.utils'
 
 describe('backendArgPattern', () => {
   it('does not let a shorter screen name match a prefixed one', () => {
@@ -56,44 +42,5 @@ describe('screenPattern', () => {
 
     expect(wallpaper.test('linux-wallpaperengine --screen-root eDP-1 --bg /wp/a')).toBe(false)
     expect(playlist.test('linux-wallpaperengine --screen-root eDP-1 --playlist Mix')).toBe(false)
-  })
-})
-
-describe('listBackendProcesses', () => {
-  beforeEach(() => {
-    mockHostExecFileAsync.mockReset()
-  })
-
-  it('matches full command lines, since the backend name exceeds the 15-char comm', async () => {
-    mockHostExecFileAsync.mockResolvedValue({
-      stdout: '101 linux-wallpaperengine --screen-root DP-1 --bg /wp/a\n',
-      stderr: '',
-    })
-
-    await expect(listBackendProcesses()).resolves.toEqual([
-      '101 linux-wallpaperengine --screen-root DP-1 --bg /wp/a',
-    ])
-    expect(mockHostExecFileAsync).toHaveBeenCalledWith('pgrep', ['-af', BACKEND_PROCESS_PATTERN])
-  })
-
-  it('returns no processes when pgrep finds no match', async () => {
-    mockHostExecFileAsync.mockRejectedValue(new Error('exit code 1'))
-
-    await expect(listBackendProcesses()).resolves.toEqual([])
-  })
-})
-
-describe('BACKEND_PROCESS_PATTERN', () => {
-  const pattern = new RegExp(BACKEND_PROCESS_PATTERN)
-
-  it('matches plain, absolute, and Nix-wrapped executables', () => {
-    expect(pattern.test('linux-wallpaperengine --bg /wp')).toBe(true)
-    expect(pattern.test('/usr/bin/linux-wallpaperengine --bg /wp')).toBe(true)
-    expect(pattern.test('/nix/store/x/bin/.linux-wallpaperengine-wrapped --bg /wp')).toBe(true)
-  })
-
-  it('ignores processes that only mention the backend in their arguments', () => {
-    expect(pattern.test('flatpak-spawn --host linux-wallpaperengine --bg /wp')).toBe(false)
-    expect(pattern.test('vim linux-wallpaperengine.log')).toBe(false)
   })
 })
