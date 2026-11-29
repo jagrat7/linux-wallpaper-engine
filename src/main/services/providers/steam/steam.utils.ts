@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { glob } from 'glob'
-import { WALLPAPER_ENGINE_APP_ID } from '../../../../shared/contracts/app'
+import { STEAM_ROOT_PATHS, WALLPAPER_ENGINE_APP_ID } from '../../../../shared/contracts/app'
 import {
   AGE_RATING_VALUES,
   AGE_RATINGS,
@@ -17,47 +17,60 @@ const WORKSHOP_CONTENT = path.join('steamapps/workshop/content', String(WALLPAPE
 const PRESETS = 'steamapps/common/wallpaper_engine/assets/presets'
 const SNAP_STEAM_ROOTS = '~/snap/steam/*/.local/share/Steam'
 
-/** Every Steam library on this machine: Steam's own, the ones `libraryfolders.vdf` lists, and Snap installs. */
+/** A folder of wallpapers: Workshop downloads, or the presets Wallpaper Engine ships. */
+export interface WallpaperFolder {
+  path: string
+  preset: boolean
+}
+
+/**
+ * Every Steam library on this machine: Steam's usual roots and Snap installs,
+ * with the other libraries each one's `libraryfolders.vdf` lists.
+ */
 export async function steamLibraryRoots(): Promise<string[]> {
   const snapRoots = await glob(expandPath(SNAP_STEAM_ROOTS))
-  return [...(await playlistService.resolveSteamLibraryPaths()), ...snapRoots]
+  return playlistService.resolveSteamLibraryPaths([...STEAM_ROOT_PATHS, ...snapRoots])
 }
 
 /** The folders under `roots` that hold wallpapers, Workshop downloads before presets in each library. */
-export async function findWallpaperFolders(roots: readonly string[]): Promise<string[]> {
+export async function findWallpaperFolders(roots: readonly string[]): Promise<WallpaperFolder[]> {
   const candidates = roots.flatMap((root) => [
-    path.join(root, WORKSHOP_CONTENT),
-    path.join(root, PRESETS),
+    { path: path.join(root, WORKSHOP_CONTENT), preset: false },
+    { path: path.join(root, PRESETS), preset: true },
   ])
   const found = await Promise.all(
     candidates.map((folder) =>
-      fs.access(folder).then(
+      fs.access(folder.path).then(
         () => folder,
         () => null,
       ),
     ),
   )
-  return [...new Set(found.filter((folder) => folder !== null))]
+  const unique = new Map<string, WallpaperFolder>()
+  for (const folder of found) {
+    if (folder && !unique.has(folder.path)) unique.set(folder.path, folder)
+  }
+  return [...unique.values()]
 }
 
 /**
  * Every wallpaper in `folders`, in folder order. A wallpaper in two folders is
  * read from the first. Folders without a readable `project.json` are skipped.
  */
-export async function readWallpapers(folders: readonly string[]): Promise<Wallpaper[]> {
+export async function readWallpapers(folders: readonly WallpaperFolder[]): Promise<Wallpaper[]> {
   const wallpapers: Wallpaper[] = []
   const seen = new Set<string>()
 
   for (const folder of folders) {
     let itemIds: string[]
     try {
-      itemIds = await fs.readdir(folder)
+      itemIds = await fs.readdir(folder.path)
     } catch {
       continue
     }
     for (const itemId of itemIds) {
       if (seen.has(itemId)) continue
-      const wallpaper = await readWallpaper(path.join(folder, itemId), itemId)
+      const wallpaper = await readWallpaper(path.join(folder.path, itemId), itemId, folder.preset)
       if (!wallpaper) continue
       wallpapers.push(wallpaper)
       seen.add(itemId)
@@ -67,8 +80,15 @@ export async function readWallpapers(folders: readonly string[]): Promise<Wallpa
   return wallpapers
 }
 
-/** One wallpaper folder, read from its `project.json`; null when that is missing or unreadable. */
-async function readWallpaper(wallpaperPath: string, itemId: string): Promise<Wallpaper | null> {
+/**
+ * One wallpaper folder, read from its `project.json`; null when that is missing or unreadable.
+ * Only a Workshop download gets a `workshopId`: a preset has no item to unsubscribe from.
+ */
+async function readWallpaper(
+  wallpaperPath: string,
+  itemId: string,
+  preset: boolean,
+): Promise<Wallpaper | null> {
   try {
     const project = JSON.parse(await fs.readFile(path.join(wallpaperPath, 'project.json'), 'utf-8'))
     const fileSize = await diskUsage(wallpaperPath)
@@ -82,7 +102,7 @@ async function readWallpaper(wallpaperPath: string, itemId: string): Promise<Wal
       id: itemId,
       provider: 'steam',
       kind: 'wallpaper-engine',
-      workshopId: itemId,
+      ...(!preset && { workshopId: itemId }),
       ageRating: parseContentRating(project.contentrating),
       title: project.title ?? 'Untitled',
       author: project.author ?? (project.workshopurl ? 'Workshop' : 'Unknown'),

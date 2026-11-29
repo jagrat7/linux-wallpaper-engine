@@ -3,23 +3,28 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-const { mockEmit, mockUnsubscribe } = vi.hoisted(() => ({
+const { mockEmit, mockUnsubscribe, mockLibraryPaths } = vi.hoisted(() => ({
   mockEmit: vi.fn(),
   mockUnsubscribe: vi.fn(),
+  mockLibraryPaths: vi.fn(),
 }))
 
 vi.mock('../../invalidation', () => ({ invalidationService: { emit: mockEmit } }))
 vi.mock('../../workshop/workshop', () => ({
   workshopService: { unsubscribe: mockUnsubscribe },
 }))
-vi.mock('../../playlists/playlist', () => ({ playlistService: {} }))
+vi.mock('../../playlists/playlist', () => ({
+  playlistService: { resolveSteamLibraryPaths: mockLibraryPaths },
+}))
 vi.mock('../../../utils/host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../utils/host')>()),
   // `du` for sizes; the fake library has no media for `file` or `ffprobe` to read
   hostExecFileAsync: vi.fn(async () => ({ stdout: '2048\t.', stderr: '' })),
 }))
 
+import { STEAM_ROOT_PATHS } from '../../../../shared/contracts/app'
 import { SteamProvider } from './steam'
+import { steamLibraryRoots } from './steam.utils'
 
 // --- Fixture: fake Steam libraries on disk -------------------------------
 
@@ -29,10 +34,10 @@ afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }))
 const WORKSHOP = 'steamapps/workshop/content/431960'
 const PRESETS = 'steamapps/common/wallpaper_engine/assets/presets'
 
-let roots = 0
+let rootCount = 0
 /** A new, empty Steam library root. */
 const newRoot = () => {
-  const root = path.join(tmp, `root-${roots++}`)
+  const root = path.join(tmp, `root-${rootCount++}`)
   fs.mkdirSync(root, { recursive: true })
   return root
 }
@@ -92,6 +97,8 @@ describe('SteamProvider.query', () => {
       },
       expect.objectContaining({ id: 'aurora', title: 'Aurora', author: 'Unknown', type: 'scene' }),
     ])
+    // A preset ships with Wallpaper Engine, so there is no Workshop item to unsubscribe from
+    expect(wallpapers[1]).not.toHaveProperty('workshopId')
   })
 
   it('reads a wallpaper found in two libraries from the first', async () => {
@@ -139,12 +146,13 @@ describe('SteamProvider.query', () => {
 
     addWallpaper(root, WORKSHOP, '2', { title: 'Meadow' })
 
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('wallpaper.getWallpapers'), {
-      timeout: 3000,
-    })
-    const wallpapers = await provider.query()
+    // Another test's provider may announce first, so wait for this one to rescan
+    await vi.waitFor(
+      async () => expect((await provider.query()).map((w) => w.title)).toContain('Meadow'),
+      { timeout: 3000 },
+    )
+    expect(mockEmit).toHaveBeenCalledWith('wallpaper.getWallpapers')
     expect(findRoots).toHaveBeenCalledTimes(2)
-    expect(wallpapers.map((w) => w.title).toSorted()).toEqual(['Lake', 'Meadow'])
   })
 })
 
@@ -175,7 +183,37 @@ describe('SteamProvider.status', () => {
   })
 })
 
+describe('steamLibraryRoots', () => {
+  it("reads the library lists of Snap installs too, not only Steam's usual roots", async () => {
+    const home = newRoot()
+    const snapRoot = path.join(home, 'snap/steam/common/.local/share/Steam')
+    fs.mkdirSync(snapRoot, { recursive: true })
+    mockLibraryPaths.mockImplementation(async (roots: string[]) => roots)
+    vi.stubEnv('HOME', home)
+
+    try {
+      expect(await steamLibraryRoots()).toEqual([...STEAM_ROOT_PATHS, snapRoot])
+      expect(mockLibraryPaths).toHaveBeenCalledWith([...STEAM_ROOT_PATHS, snapRoot])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
 describe('SteamProvider.mutate remove', () => {
+  it('refuses a preset that ships with Wallpaper Engine, without asking Steam', async () => {
+    const root = newRoot()
+    addWallpaper(root, PRESETS, 'aurora', { title: 'Aurora' })
+
+    const result = await providerFor(root).provider.mutate({ kind: 'remove', id: 'aurora' })
+
+    expect(mockUnsubscribe).not.toHaveBeenCalled()
+    expect(result).toEqual({
+      success: false,
+      error: 'Presets that ship with Wallpaper Engine cannot be removed',
+    })
+  })
+
   it('unsubscribes through the workshop service', async () => {
     mockUnsubscribe.mockResolvedValue(true)
 

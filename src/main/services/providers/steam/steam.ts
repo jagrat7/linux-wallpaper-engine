@@ -6,12 +6,18 @@ import { invalidationService } from '../../invalidation'
 import type { MutationResult } from '../../wallpaper/wallpaper'
 import { workshopService } from '../../workshop/workshop'
 import type { IProvider } from '../provider.interface'
-import { findWallpaperFolders, readWallpapers, steamLibraryRoots } from './steam.utils'
+import {
+  findWallpaperFolders,
+  readWallpapers,
+  steamLibraryRoots,
+  type WallpaperFolder,
+} from './steam.utils'
 
 // How long the folders may stay quiet before a change counts as finished
 const CHANGE_DEBOUNCE_MS = 500
 
 const NO_LIBRARY_MESSAGE = 'No Steam library with Wallpaper Engine wallpapers was found'
+const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be removed'
 
 /**
  * The wallpapers Steam Workshop downloaded, and the presets Wallpaper Engine
@@ -28,7 +34,7 @@ export class SteamProvider implements IProvider {
   // The scan in progress, shared by every caller until it settles
   private scan: Promise<Wallpaper[]> | null = null
   // The folders the last scan read; null before the first scan
-  private folders: string[] | null = null
+  private folders: WallpaperFolder[] | null = null
   private watchers: fs.FSWatcher[] = []
   private changeTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -42,6 +48,11 @@ export class SteamProvider implements IProvider {
       : { state: 'ready' }
   }
 
+  /**
+   * The remembered scan, or a new one when there is none, it is older than
+   * `CACHE_TTL`, or `fresh` is set. A fresh read drops the scan in progress, and
+   * later callers share the new one.
+   */
   query(options: { fresh?: boolean } = {}): Promise<Wallpaper[]> {
     if (options.fresh) this.forget()
     if (this.scan) return this.scan
@@ -65,14 +76,19 @@ export class SteamProvider implements IProvider {
   /**
    * Unsubscribes through the workshop service, which becomes the Steam remote
    * (ADR 0004). Steam then deletes the folder and the watcher sees it go.
+   * A preset in the library has no Workshop item, so it is refused without asking Steam.
    */
   async mutate(action: { kind: 'remove'; id: string }): Promise<MutationResult> {
+    const wallpaper = (await this.query()).find(({ id }) => id === action.id)
+    if (wallpaper && !wallpaper.workshopId) return { success: false, error: PRESET_REMOVE_MESSAGE }
+
     const unsubscribed = await workshopService.unsubscribe(action.id)
     return unsubscribed
       ? { success: true }
       : { success: false, error: 'Steam could not unsubscribe from this wallpaper' }
   }
 
+  /** Scan every library, then watch the folders it found. */
   private async read(): Promise<Wallpaper[]> {
     const folders = await findWallpaperFolders(await this.roots())
     const wallpapers = await readWallpapers(folders)
@@ -81,18 +97,19 @@ export class SteamProvider implements IProvider {
     return wallpapers
   }
 
+  /** Drop the remembered scan and the one in progress; the next query scans again. */
   private forget(): void {
     this.remembered = null
     this.scan = null
   }
 
-  // Watch the folders the last scan read, and only those
-  private watch(folders: string[]): void {
+  /** Watch the folders the last scan read, and only those. */
+  private watch(folders: WallpaperFolder[]): void {
     for (const watcher of this.watchers) watcher.close()
     this.watchers = []
     for (const folder of folders) {
       try {
-        const watcher = fs.watch(folder, { recursive: false }, () => this.changed())
+        const watcher = fs.watch(folder.path, { recursive: false }, () => this.changed())
         watcher.on('error', () => watcher.close())
         this.watchers.push(watcher)
       } catch {
@@ -101,6 +118,7 @@ export class SteamProvider implements IProvider {
     }
   }
 
+  /** Once the folders are quiet, drop the scan and announce `wallpaper.getWallpapers`. */
   private changed(): void {
     clearTimeout(this.changeTimer)
     this.changeTimer = setTimeout(() => {

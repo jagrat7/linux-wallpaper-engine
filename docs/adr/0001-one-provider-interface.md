@@ -60,7 +60,8 @@ Each `Wallpaper` names its `provider` and its `kind`. Its `id` is the provider's
 Rules found while building the Steam provider (JAG-199):
 
 - A remembered scan also expires after `CACHE_TTL`, as the library cache did before. The Steam watcher sees folders come and go at the top level only, so a download that fills a folder after it appears is caught by the expiry or a refresh.
-- `status()` answers from the last scan, so it says `ready` before the first one. The Steam provider is `unavailable` when no Steam library has a Workshop or preset folder for Wallpaper Engine.
+- `status()` answers from the last scan, so it says `ready` before the first one.
+- Only a Workshop download has a `workshopId`. A preset that ships with Wallpaper Engine has none, and the Steam provider's `mutate` refuses to remove one without asking Steam. The Steam provider is `unavailable` when no Steam library has a Workshop or preset folder for Wallpaper Engine.
 - The wallpaper service sorts the merged library by title; a provider returns its wallpapers in any order. A provider whose scan rejects is left out of the library rather than hiding the rest.
 - The refresh button (`diagnose({ kind: 'invalidateCache' })`) starts a `fresh` read in every provider and does not wait for it. The catalog read that follows joins those scans, so the page shows it is fetching while they run, and a failed scan is left out there like any other.
 
