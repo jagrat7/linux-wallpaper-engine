@@ -130,7 +130,6 @@ export function useWallpapers() {
   const { data: compatibilityMap } = useQuery(rpcQuery('wallpaper.getCompatibilityMap'))
   const { data: appSettings } = useQuery(rpcQuery('settings.get'))
   const rawWallpapers = data?.wallpapers
-  const appliedHistory = data?.appliedHistory
 
   const wallpapers: Wallpaper[] = useMemo(() => {
     if (!rawWallpapers) return []
@@ -152,9 +151,9 @@ export function useWallpapers() {
       tags: w.tags,
       installed: w.installed,
       path: w.path,
-      lastAppliedAt: appliedHistory?.[w.path],
+      lastAppliedAt: w.lastAppliedAt,
     }))
-  }, [rawWallpapers, appliedHistory])
+  }, [rawWallpapers])
 
   const hardRefresh = async () => {
     await invalidateCache.mutateAsync()
