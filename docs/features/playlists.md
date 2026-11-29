@@ -1,6 +1,6 @@
 # Playlists
 
-Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On first launch of this release, migration `0005_import_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file. `linux-wallpaperengine --playlist` still reads Steam's `config.json`, so applying a playlist writes that one playlist there, under its name, just before the backend starts.
+Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On first launch of this release, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`. `linux-wallpaperengine --playlist` still reads Steam's `config.json`, so applying a playlist writes that one playlist there, under its name, just before the backend starts.
 
 ## Sub-features
 
