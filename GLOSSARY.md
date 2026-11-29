@@ -58,6 +58,10 @@ _Avoid_: Process, instance
 The part that tracks every session, remembers what each screen shows, and picks the renderer for each item. It never starts or stops a backend itself.
 _Avoid_: Process manager, orchestrator
 
+**Rotation**:
+A playlist running on one screen: the item it shows, when it switches next, and whether it is paused. The app runs it, not the backend.
+_Avoid_: Playlist session, playlist process, runner
+
 **Screen**:
 One monitor a wallpaper is shown on, named by its output, such as `DP-1`.
 _Avoid_: Display, monitor (in code and docs)
@@ -67,3 +71,4 @@ _Avoid_: Display, monitor (in code and docs)
 - "Renderer" never means Electron's renderer process, which is the app's UI. The code under `src/renderer` is the UI.
 - "Provider" never means a system-theme provider, which reads the desktop's theme.
 - "Workshop" means only Steam Workshop, the online catalog of the Steam remote.
+- "Session" never means a rotation. A session is one running backend; a rotation is a playlist running on a screen, and it starts a new session at every switch.
