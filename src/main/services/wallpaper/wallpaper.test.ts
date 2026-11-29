@@ -661,6 +661,31 @@ describe('wallpaperService.apply restore', () => {
   })
 })
 
+describe('wallpaperService.apply restore, after the library moved', () => {
+  it('starts a wallpaper whose saved folder is gone from where the library finds it now', async () => {
+    // Saved before the library moved; no scan has saved the new folder yet
+    await exec(`INSERT INTO wallpapers (id, provider, provider_item_id, kind, path, on_disk)
+      VALUES ('steam:1', 'steam', '1', 'wallpaper-engine', '/old/library/1', 1)`)
+    mockSupervisor.current = new Map([['eDP-1', state('/old/library/1', false)]])
+
+    await wallpaperService.apply({ kind: 'restore' })
+
+    expect(placed[0].item).toMatchObject({
+      wallpaperId: 'steam:1',
+      options: { backgroundId: '/library/1' },
+    })
+  })
+
+  it('keeps a saved folder that is there, without scanning', async () => {
+    mockSupervisor.current = new Map([['eDP-1', state(wallpaperPath, false)]])
+
+    await wallpaperService.apply({ kind: 'restore' })
+
+    expect(placed[0].item.options.backgroundId).toBe(wallpaperPath)
+    for (const provider of mockProviders) expect(provider.query).not.toHaveBeenCalled()
+  })
+})
+
 describe('wallpaperService.apply restore, on the first launch with the database', () => {
   it('scans the library before leading a saved playlist, as its imported items have no folders yet', async () => {
     // The playlist import gave the item a bare row, not on disk; no read has scanned yet
@@ -690,8 +715,8 @@ describe('wallpaperService.apply reapply', () => {
             {
               item: {
                 kind: 'wallpaper-engine',
-                wallpaperId: 'steam:1',
-                options: { backgroundId: '/wp/1', fps: 30 },
+                wallpaperId: 'steam:111',
+                options: { backgroundId: wallpaperPath, fps: 30 },
               },
               paused: true,
               live: true,
@@ -705,8 +730,12 @@ describe('wallpaperService.apply reapply', () => {
           screens: ['eDP-1'],
           item: {
             kind: 'wallpaper-engine',
-            wallpaperId: 'steam:1',
-            options: expect.objectContaining({ backgroundId: '/wp/1', fps: 60, screen: 'eDP-1' }),
+            wallpaperId: 'steam:111',
+            options: expect.objectContaining({
+              backgroundId: wallpaperPath,
+              fps: 60,
+              screen: 'eDP-1',
+            }),
           },
         },
       ])
@@ -731,17 +760,36 @@ describe('wallpaperService.apply reapply', () => {
     })
   })
 
-  it('leaves a screen whose playlist is gone on the wallpaper it started on', async () => {
-    mockSupervisor.current = new Map([['eDP-1', state('/wp/1', true, 'gone-id')]])
+  it('puts each screen of a playlist that is gone back on its own wallpaper, with the current settings', async () => {
+    // The playlist started on a different wallpaper on each screen, then was deleted
+    const other = path.join(library, 'steamapps/workshop/content/431960/222')
+    fs.mkdirSync(other, { recursive: true })
+    mockSupervisor.current = new Map([
+      ['eDP-1', state(wallpaperPath, true, 'gone-id')],
+      ['HDMI-1', state(other, true, 'gone-id')],
+    ])
     mockPlaylistService.getPlaylist.mockResolvedValue(null)
 
     await wallpaperService.apply({ kind: 'reapply' })
 
-    expect(placed[0].item).toEqual({
-      kind: 'wallpaper-engine',
-      wallpaperId: 'steam:1',
-      options: { backgroundId: '/wp/1' },
-    })
+    expect(placed).toEqual([
+      {
+        screens: ['eDP-1'],
+        item: {
+          kind: 'wallpaper-engine',
+          wallpaperId: 'steam:111',
+          options: expect.objectContaining({ backgroundId: wallpaperPath, fps: 60 }),
+        },
+      },
+      {
+        screens: ['HDMI-1'],
+        item: {
+          kind: 'wallpaper-engine',
+          wallpaperId: 'steam:222',
+          options: expect.objectContaining({ backgroundId: other, fps: 60 }),
+        },
+      },
+    ])
   })
 })
 

@@ -6,7 +6,7 @@ export type {
 } from './wallpaper.types'
 import { displayService } from '../display'
 import { settingsService } from '../settings'
-import { supervisorService } from '../supervisor/supervisor'
+import { supervisorService, type ScreenState } from '../supervisor/supervisor'
 import { debugLog, WINDOW_SCREEN } from '../renderers/renderer'
 import { PROVIDERS } from '../providers/provider'
 import { databaseService } from '../database/database'
@@ -28,6 +28,8 @@ import {
   applyOutcome,
   reapplyOutcome,
   sortByTitle,
+  folderExists,
+  withoutPlaylists,
 } from './wallpaper.utils'
 import {
   claimWallpaperId,
@@ -242,7 +244,7 @@ class WallpaperService implements IWallpaperService {
       // playlist's saved order, which the runner writes for the backend then
       placements: async () => {
         if (stampLastApplied) await playlistService.stampLastApplied(id)
-        return [{ screens: keys, item: await this.withCurrentLead(item), paused: false }]
+        return [{ screens: keys, item: await this.withCurrentFolder(item), paused: false }]
       },
     })
     const outcome = applyOutcome(result, keys)
@@ -251,34 +253,54 @@ class WallpaperService implements IWallpaperService {
   }
 
   /**
-   * `item` led by its playlist's first installed wallpaper as it is now, which
-   * is where the playlist runner starts. When none has a folder, as on the
-   * first launch after the playlist import, which saved its items before any
-   * scan, it waits for the library to be scanned and saved first. A plain
-   * wallpaper keeps its item. A playlist that is gone leaves the screen on its
-   * wallpaper, as the saved screens do. One with nothing installed keeps its
-   * item; the start then fails and forgets the screen.
+   * `item` with the folder it starts from as it is now. A playlist is led by its
+   * first installed wallpaper, which is where the playlist runner starts. A
+   * wallpaper whose saved folder is gone, as when the library moved while the app
+   * was closed, is found where the library has it now. When the database has no
+   * folder for it, as on the first launch after the playlist import, which saved
+   * its items before any scan, it waits for the library to be scanned and saved
+   * first. A playlist that is gone leaves the screen on its wallpaper, as the
+   * saved screens do. One with nothing installed, or a wallpaper the library
+   * cannot find, keeps its item; the start then fails and forgets the screen.
    */
-  private async withCurrentLead(item: ScreenItem): Promise<ScreenItem> {
-    if (!item.playlistId) return item
+  private async withCurrentFolder(item: ScreenItem): Promise<ScreenItem> {
+    if (!item.playlistId) {
+      if (await folderExists(item.options.backgroundId)) return item
+      return this.ledBy(item, [item.wallpaperId], { scan: true })
+    }
     const playlist = await playlistService.getPlaylist({ id: item.playlistId })
     if (!playlist) {
       const { playlistId: _gone, ...wallpaper } = item
       return wallpaper
     }
+    return this.ledBy(item, playlist.items, { scan: false })
+  }
+
+  /**
+   * `item` led by the first of `ids` installed, scanning the library first when
+   * `scan`, or when the database has none of them on disk. Keeps `item` when none is.
+   */
+  private async ledBy(
+    item: ScreenItem,
+    ids: readonly WallpaperKey[],
+    { scan }: { scan: boolean },
+  ): Promise<ScreenItem> {
+    const rescan = () =>
+      this.reconcile().catch((error: unknown) =>
+        console.error('Saving the library scan failed:', error),
+      )
     try {
-      let lead = await databaseService.run(firstOnDisk(playlist.items))
-      if (!lead) {
-        await this.reconcile().catch((error: unknown) =>
-          console.error('Saving the library scan failed:', error),
-        )
-        lead = await databaseService.run(firstOnDisk(playlist.items))
+      if (scan) await rescan()
+      let lead = await databaseService.run(firstOnDisk(ids))
+      if (!lead && !scan) {
+        await rescan()
+        lead = await databaseService.run(firstOnDisk(ids))
       }
       return lead
         ? { ...item, wallpaperId: lead.id, options: { ...item.options, backgroundId: lead.path } }
         : item
     } catch (error) {
-      console.error(`Finding where playlist ${playlist.name} starts failed:`, error)
+      console.error(`Finding where ${item.playlistId ?? item.wallpaperId} starts failed:`, error)
       return item
     }
   }
@@ -304,17 +326,26 @@ class WallpaperService implements IWallpaperService {
       kind: 'show',
       replace: true,
       placements: async (current) => {
-        const placements = reapplyPlacements(current, await settingsService.loadSettings())
+        // Before grouping: the screens of a playlist that is gone each keep their own wallpaper
+        const screens = withoutPlaylists(current, await this.gonePlaylists(current))
+        const placements = reapplyPlacements(screens, await settingsService.loadSettings())
         return Promise.all(
           placements.map(async (placement) => ({
             ...placement,
-            item: await this.withCurrentLead(placement.item),
+            item: await this.withCurrentFolder(placement.item),
           })),
         )
       },
     })
     invalidationService.emit('wallpaper.applied')
     return reapplyOutcome(result)
+  }
+
+  // The playlists screens in `current` play that are no longer saved
+  private async gonePlaylists(current: ReadonlyMap<string, ScreenState>): Promise<Set<string>> {
+    const ids = [...new Set([...current.values()].flatMap(({ item }) => item.playlistId ?? []))]
+    const found = await Promise.all(ids.map((id) => playlistService.getPlaylist({ id })))
+    return new Set(ids.filter((_, index) => found[index] === null))
   }
 
   // ── Overrides ──────────────────────────────────────────────────────────

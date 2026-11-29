@@ -181,3 +181,26 @@ export async function readProjectSummary(
   }
   return { thumbnail: '' }
 }
+
+/** Whether `folder` is there on disk. */
+export const folderExists = (folder: string): Promise<boolean> =>
+  fs.access(folder).then(
+    () => true,
+    () => false,
+  )
+
+/**
+ * `current` with the playlists in `gone` dropped from the screens playing them,
+ * so each is shown again as the wallpaper it started on, which can differ per screen.
+ */
+export const withoutPlaylists = (
+  current: ReadonlyMap<string, ScreenState>,
+  gone: ReadonlySet<string>,
+): ReadonlyMap<string, ScreenState> =>
+  new Map(
+    [...current].map(([screen, state]) => {
+      if (!state.item.playlistId || !gone.has(state.item.playlistId)) return [screen, state]
+      const { playlistId: _gone, ...item } = state.item
+      return [screen, { ...state, item }]
+    }),
+  )
