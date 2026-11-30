@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog'
 import { useMutation } from '@tanstack/react-query'
 import { rpcMutation } from '@/lib/rpc'
+import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
 
 interface BackendNotInstalledDialogProps {
@@ -21,9 +22,7 @@ export function BackendNotInstalledDialog({ open, onOpenChange }: BackendNotInst
   const openExternalMutation = useMutation(rpcMutation('window.openExternal'))
 
   const handleOpenInstallGuide = async () => {
-    await openExternalMutation.mutateAsync({
-      url: 'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-linux-wallpaperengine',
-    })
+    await openExternalMutation.mutateAsync({ url: WALLPAPER_ENGINE_BACKEND.docsUrl })
   }
 
   return (
