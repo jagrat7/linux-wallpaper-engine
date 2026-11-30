@@ -254,3 +254,6 @@ export const remoteOf = (id: RemoteId) => ({
   mutate: (action: RemoteAction): Promise<MutationResult> =>
     remoteService.remoteFor(id)?.mutate(action) ?? Promise.resolve(noRemote(id)),
 })
+
+// How long the folders may stay quiet before a change counts as finished
+export const CHANGE_DEBOUNCE_MS = 500

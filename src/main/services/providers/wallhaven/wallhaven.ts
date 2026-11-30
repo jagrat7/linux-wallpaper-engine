@@ -10,14 +10,8 @@ import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
 import { remoteService } from '../../remotes/remote'
 import type { IProvider } from '../provider.interface'
-import { noRemote } from '../provider.utils'
-import { readDownloads } from './wallhaven.utils'
-
-// How long the folder may stay quiet before a change counts as finished
-const CHANGE_DEBOUNCE_MS = 500
-
-const FOLDERS_MESSAGE =
-  'Wallhaven downloads into a folder the app manages; none can be added or removed'
+import { CHANGE_DEBOUNCE_MS, noRemote } from '../provider.utils'
+import { readDownloads, FOLDERS_MESSAGE } from './wallhaven.utils'
 
 /**
  * The images the Wallhaven remote downloaded, read from the folder the app

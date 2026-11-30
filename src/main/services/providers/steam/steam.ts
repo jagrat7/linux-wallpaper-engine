@@ -9,9 +9,8 @@ import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../../invalidation'
 import { remoteService } from '../../remotes/remote'
 import type { IProvider } from '../provider.interface'
-import { noRemote } from '../provider.utils'
+import { CHANGE_DEBOUNCE_MS, noRemote } from '../provider.utils'
 import {
-  CHANGE_DEBOUNCE_MS,
   FOLDERS_MESSAGE,
   NO_LIBRARY_MESSAGE,
   PRESET_REMOVE_MESSAGE,

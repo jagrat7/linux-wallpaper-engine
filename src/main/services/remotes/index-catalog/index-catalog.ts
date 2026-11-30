@@ -45,20 +45,12 @@ import {
   toRemoteItem,
   uniqueEntries,
   untitledEntry,
+  OUTAGE_FIRST_MS,
+  OUTAGE_MAX_MS,
+  PROGRESS_INTERVAL_MS,
+  errorMessage,
+  savedIndexFolder,
 } from './index-catalog.utils'
-
-// How long the catalog counts as unreachable after a failure: doubling from the first, up to the last
-const OUTAGE_FIRST_MS = 30_000
-const OUTAGE_MAX_MS = 5 * 60_000
-// At most one progress announcement this often while a download runs
-const PROGRESS_INTERVAL_MS = 250
-
-const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
-
-// Where saved indexes are kept. Electron loads on first use, so modules that read the remotes load without it
-const savedIndexFolder = async (): Promise<string> =>
-  path.join((await import('electron')).app.getPath('userData'), 'catalog-indexes')
 
 /**
  * An index catalog: an online catalog read from the one list file it

@@ -11,9 +11,6 @@ import {
 import { playlistService } from '../../playlists/playlist'
 import { detectResolution, diskUsage } from '../provider.utils'
 
-// How long the folders may stay quiet before a change counts as finished
-export const CHANGE_DEBOUNCE_MS = 500
-
 export const NO_LIBRARY_MESSAGE = 'No Steam library with Wallpaper Engine wallpapers was found'
 export const FOLDERS_MESSAGE = 'Steam finds its own library folders; none can be added or removed'
 export const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be removed'

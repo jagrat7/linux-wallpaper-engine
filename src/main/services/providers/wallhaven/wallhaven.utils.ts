@@ -62,3 +62,6 @@ async function readDownload(folder: string, name: string, id: string): Promise<W
     path: file,
   }
 }
+
+export const FOLDERS_MESSAGE =
+  'Wallhaven downloads into a folder the app manages; none can be added or removed'

@@ -24,6 +24,7 @@ import {
   decodeWorkshopCursor,
   encodeWorkshopCursor,
 } from '../../../../shared/utils/workshop-cursor'
+import { RemoteUnavailableError } from '@wallpaperx/contracts/remote'
 
 // The pure Wallhaven API client: what to ask, and what the answers mean. It
 // keeps no state; the remote holds the cache, the rate limit and the downloads.
@@ -281,4 +282,54 @@ export function backoffDelay(attempt: number, retryAfter: string | null): number
 export function randomSeed(random: () => number = Math.random): string {
   const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
   return Array.from({ length: 6 }, () => alphabet[Math.floor(random() * alphabet.length)]).join('')
+}
+
+// Retries after a 429 before giving up for a while
+export const MAX_RATE_LIMIT_RETRIES = 3
+
+// How long Wallhaven counts as unreachable after a failure: doubling from the first, up to the last
+export const OUTAGE_FIRST_MS = 30_000
+
+export const OUTAGE_MAX_MS = 5 * 60_000
+
+export const RATE_LIMITED_MS = 60_000
+
+// At most one progress announcement this often while a download runs
+export const PROGRESS_INTERVAL_MS = 250
+
+export const OFFLINE_MESSAGE = "Wallhaven can't be reached. Check your internet connection."
+
+export const RATE_LIMITED_MESSAGE = 'Wallhaven is limiting requests. Trying again in a minute.'
+
+export const UNREADABLE_MESSAGE =
+  "Wallhaven sent an answer this app can't read. Trying again shortly."
+
+export const serverDownMessage = (status: number) =>
+  `Wallhaven is not answering right now (HTTP ${status}). Trying again shortly.`
+
+/** An answer Wallhaven gave that says nothing about whether it can be reached, such as a 404. */
+export class WallhavenRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+    this.name = 'WallhavenRequestError'
+  }
+}
+
+/** What a 4xx answer means, other than 429. */
+export function requestError(status: number): WallhavenRequestError {
+  if (status === 404)
+    return new WallhavenRequestError('Wallhaven has no wallpaper with this id', 404)
+  if (status === 401)
+    return new WallhavenRequestError('This wallpaper needs a Wallhaven API key', 401)
+  return new WallhavenRequestError(`Wallhaven answered HTTP ${status}`, status)
+}
+
+export function downloadError(error: unknown): string {
+  if (error instanceof RemoteUnavailableError || error instanceof WallhavenRequestError) {
+    return error.message
+  }
+  return `Downloading from Wallhaven failed: ${error instanceof Error ? error.message : String(error)}`
 }

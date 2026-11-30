@@ -96,7 +96,7 @@ export interface IRemote {
 
 /** The remotes this version has. A static list, like providers and renderers; there is no registry. */
 export const remoteService = {
-  remotes: [steamRemote],
+  remotes: [steamRemote, wallhavenRemote, gitRemote],
   remoteFor(id: RemoteId): IRemote | undefined,
   disposeRemotes(): void,
 } satisfies IRemoteService
