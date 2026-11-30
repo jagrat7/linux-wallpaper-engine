@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vite-plus/test'
-import { hostCommandExists } from './host'
+import { hostCommandExists, resolveHostCommand } from './host'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-host-'))
 const folder = (name: string) => {
@@ -51,5 +51,21 @@ describe('hostCommandExists', () => {
     expect(await hostCommandExists(write(dir, 0o755))).toBe(true)
     process.env.PATH = root
     expect(await hostCommandExists('direct')).toBe(false)
+  })
+})
+
+describe('resolveHostCommand', () => {
+  it('answers the first runnable copy on PATH', async () => {
+    const blocked = folder('resolve-first')
+    const runnable = folder('resolve-second')
+    write(blocked, 0o644)
+    const file = write(runnable, 0o755)
+    process.env.PATH = [blocked, runnable].join(path.delimiter)
+    expect(await resolveHostCommand('lwe-backend')).toBe(file)
+  })
+
+  it('is undefined when no copy can run', async () => {
+    process.env.PATH = folder('resolve-empty')
+    expect(await resolveHostCommand('lwe-backend')).toBeUndefined()
   })
 })

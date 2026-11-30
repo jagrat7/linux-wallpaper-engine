@@ -1,0 +1,327 @@
+import * as fs from 'node:fs/promises'
+import type {
+  Backend,
+  BackendAction,
+  BackendInstall,
+  BackendState,
+  InstallRoute,
+} from '@wallpaperx/contracts/provider'
+import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import {
+  hostCommandExists,
+  hostExecFileAsync,
+  hostSpawn,
+  resolveHostCommand,
+} from '../../utils/host'
+import { invalidationService } from '../invalidation'
+import type { IBackendService } from './backend.interface'
+import type { HostFacts, InstallStep, InstallJob, RouteChoice, StepExit } from './backend.types'
+import {
+  ANNOUNCE_INTERVAL_MS,
+  brokenReason,
+  installFailure,
+  installSteps,
+  LOOKUP_TTL_MS,
+  outputLines,
+  parseOsRelease,
+  pickInstallRoute,
+  readInstallLine,
+  runHelp,
+  ROUTE_TOOLS,
+  ROUTE_TTL_MS,
+} from './backend.utils'
+
+/**
+ * Finds backends on PATH, tells a broken one from a working one, and installs
+ * them through the system package manager. A class: it keeps the running
+ * install and its lookups, and tests construct it with their own os-release
+ * file and announcer.
+ */
+export class BackendService implements IBackendService {
+  // PATH lookups by command, trusted for LOOKUP_TTL_MS
+  private readonly lookups = new Map<string, { at: number; path: Promise<string | undefined> }>()
+  // `--help` verdicts by file, size and modification time, so a file is run again only once it changes
+  private readonly health = new Map<string, Promise<string | undefined>>()
+  // The route picked for each command, trusted for ROUTE_TTL_MS
+  private readonly routes = new Map<string, { at: number; choice: Promise<RouteChoice> }>()
+  // The install running, or the last that failed or was cancelled, by command
+  private readonly installs = new Map<string, BackendInstall>()
+  private job: InstallJob | null = null
+  private announceTimer: ReturnType<typeof setTimeout> | null = null
+  private lastAnnounce = 0
+
+  private readonly osReleaseFiles: readonly string[]
+  private readonly emit: () => void
+
+  constructor(
+    options: {
+      /** Where the distribution is described; `/etc/os-release` by default. */
+      osReleaseFile?: string
+      /** Tells the UI to read the providers again; announces `wallpaper.getWallpapers` by default. */
+      announce?: () => void
+    } = {},
+  ) {
+    this.osReleaseFiles = options.osReleaseFile
+      ? [options.osReleaseFile]
+      : ['/etc/os-release', '/usr/lib/os-release']
+    this.emit = options.announce ?? (() => invalidationService.emit('wallpaper.getWallpapers'))
+  }
+
+  /** Where each backend stands, by command. See `IBackendService.query`. */
+  async query(backends: readonly Backend[]): Promise<Map<string, BackendState>> {
+    const entries = await Promise.all(
+      backends.map(async (backend) => [backend.command, await this.stateOf(backend)] as const),
+    )
+    return new Map(entries)
+  }
+
+  /** Install, reinstall or cancel. See `IBackendService.mutate`. */
+  async mutate(action: BackendAction & { backend: Backend }): Promise<MutationResult> {
+    const { backend } = action
+    if (action.kind === 'cancel') return this.cancel(backend)
+    if (this.job) {
+      return { success: false, error: `${this.job.backend.label} is being installed already.` }
+    }
+    // Taken before looking, so a second call meanwhile is turned away
+    const job: InstallJob = { backend, cancelled: false }
+    this.job = job
+    this.forget(backend.command)
+    const state = await this.stateOf(backend)
+    const refusal =
+      action.kind === 'install' && state.installed && !state.broken
+        ? `${backend.label} is already installed.`
+        : !state.route
+          ? (state.unsupported ?? `${backend.label} cannot be installed.`)
+          : undefined
+    if (refusal || !state.route) {
+      this.job = null
+      return { success: false, error: refusal }
+    }
+    this.run(job, action.kind, state.route)
+      .catch((error: unknown) => {
+        this.update(backend.command, (install) => ({
+          ...install,
+          state: 'failed',
+          error: error instanceof Error ? error.message : String(error),
+        }))
+      })
+      .finally(() => {
+        if (this.job === job) this.job = null
+        this.announce(true)
+      })
+    return { success: true }
+  }
+
+  private async stateOf(backend: Backend): Promise<BackendState> {
+    const install = this.installs.get(backend.command)
+    const path = await this.lookup(backend.command)
+    const state: BackendState = { installed: path !== undefined, ...(install && { install }) }
+    // The files change under a running install, so it is not run until the install ends
+    const running = install?.state === 'running'
+    const broken = path && !running ? await this.brokenReason(path) : undefined
+    if (broken) state.broken = broken
+    if (!state.installed || broken || running) {
+      const choice = await this.route(backend)
+      if ('route' in choice) state.route = choice.route
+      else state.unsupported = choice.unsupported
+    }
+    return state
+  }
+
+  private lookup(command: string): Promise<string | undefined> {
+    const now = Date.now()
+    let entry = this.lookups.get(command)
+    if (!entry || now - entry.at > LOOKUP_TTL_MS) {
+      entry = { at: now, path: resolveHostCommand(command) }
+      this.lookups.set(command, entry)
+    }
+    return entry.path
+  }
+
+  private async brokenReason(path: string): Promise<string | undefined> {
+    let key: string
+    try {
+      const stat = await fs.stat(path)
+      key = `${path}:${stat.size}:${stat.mtimeMs}`
+    } catch {
+      return undefined
+    }
+    let verdict = this.health.get(key)
+    if (!verdict) {
+      verdict = runHelp(path).then(brokenReason)
+      this.health.set(key, verdict)
+    }
+    return verdict
+  }
+
+  private route(backend: Backend): Promise<RouteChoice> {
+    const now = Date.now()
+    let entry = this.routes.get(backend.command)
+    if (!entry || now - entry.at > ROUTE_TTL_MS) {
+      entry = {
+        at: now,
+        choice: this.hostFacts(backend).then((facts) => pickInstallRoute(backend, facts)),
+      }
+      this.routes.set(backend.command, entry)
+    }
+    return entry.choice
+  }
+
+  private async hostFacts(backend: Backend): Promise<HostFacts> {
+    let text = ''
+    for (const file of this.osReleaseFiles) {
+      text = await fs.readFile(file, 'utf8').catch(() => '')
+      if (text) break
+    }
+    const found = await Promise.all(
+      ROUTE_TOOLS.map(async (tool) => ((await hostCommandExists(tool)) ? [tool] : [])),
+    )
+    const commands = new Set<string>(found.flat())
+    // Reading pacman's sync database needs no root
+    const pacmanHasPackage =
+      commands.has('pacman') && backend.packages.pacman
+        ? await hostExecFileAsync('pacman', ['-Si', backend.packages.pacman]).then(
+            () => true,
+            () => false,
+          )
+        : false
+    return { os: parseOsRelease(text), commands, pacmanHasPackage }
+  }
+
+  // Drops what is remembered about a command, so the next read looks again
+  private forget(command: string): void {
+    this.lookups.delete(command)
+    this.routes.delete(command)
+  }
+
+  private cancel(backend: Backend): MutationResult {
+    const job = this.job
+    if (!job || job.backend.command !== backend.command) {
+      return { success: false, error: `${backend.label} is not being installed.` }
+    }
+    job.cancelled = true
+    const pid = job.child?.pid
+    if (pid === undefined) return { success: true }
+    try {
+      // The step runs in its own process group, so its children stop with it
+      process.kill(-pid, 'SIGTERM')
+      return { success: true }
+    } catch {
+      job.cancelled = false
+      return {
+        success: false,
+        error:
+          'The package manager is running as root now and cannot be stopped. It will finish on its own.',
+      }
+    }
+  }
+
+  private async run(
+    job: InstallJob,
+    kind: 'install' | 'reinstall',
+    route: InstallRoute,
+  ): Promise<void> {
+    const { command } = job.backend
+    this.installs.set(command, {
+      kind,
+      route,
+      state: 'running',
+      phase: 'starting',
+      output: [],
+      startedAt: Date.now(),
+    })
+    this.announce(true)
+
+    for (const step of installSteps(route, kind)) {
+      const exit = await this.runStep(job, step)
+      if (job.cancelled) {
+        this.update(command, (install) => ({ ...install, state: 'cancelled' }))
+        return
+      }
+      if (exit.code !== 0 && !step.optional) {
+        this.update(command, (install) => ({
+          ...install,
+          state: 'failed',
+          error: installFailure({ step, exit, output: install.output }),
+        }))
+        return
+      }
+    }
+
+    this.update(command, ({ progress: _done, ...install }) => ({ ...install, phase: 'verifying' }))
+    this.announce(true)
+    this.forget(command)
+    const path = await this.lookup(command)
+    const broken = path ? await this.brokenReason(path) : undefined
+    if (!path) {
+      this.update(command, (install) => ({
+        ...install,
+        state: 'failed',
+        error: `${route.tool} finished, but ${command} is still not on PATH. Restart the app if it was installed somewhere new.`,
+      }))
+    } else if (broken) {
+      this.update(command, (install) => ({
+        ...install,
+        state: 'failed',
+        error: `${command} was installed, but it does not start: ${broken}`,
+      }))
+    } else {
+      this.installs.delete(command)
+    }
+  }
+
+  // Runs one step in its own process group, feeding what it writes to the install
+  private runStep(job: InstallJob, step: InstallStep): Promise<StepExit> {
+    const { command } = job.backend
+    return new Promise((resolve) => {
+      const child = hostSpawn(step.file, step.args, {
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, LC_ALL: 'C', TERM: 'dumb' },
+      })
+      job.child = child
+      const read = (chunk: Buffer) => {
+        for (const line of outputLines(chunk.toString())) {
+          let moved = false
+          this.update(command, (install) => {
+            const next = readInstallLine(install, line)
+            moved = next.phase !== install.phase
+            return next
+          })
+          this.announce(moved)
+        }
+      }
+      child.stdout?.on('data', read)
+      child.stderr?.on('data', read)
+      let error: string | undefined
+      child.on('error', (cause) => {
+        error = cause.message
+      })
+      child.on('close', (code, signal) => {
+        job.child = undefined
+        resolve({ code, signal, ...(error && { error }) })
+      })
+    })
+  }
+
+  private update(command: string, change: (install: BackendInstall) => BackendInstall): void {
+    const install = this.installs.get(command)
+    if (install) this.installs.set(command, change(install))
+  }
+
+  // Announces the providers: at once for a new phase or an ending, otherwise at most once per interval
+  private announce(now: boolean): void {
+    const emit = () => {
+      this.lastAnnounce = Date.now()
+      if (this.announceTimer) clearTimeout(this.announceTimer)
+      this.announceTimer = null
+      this.emit()
+    }
+    const wait = this.lastAnnounce + ANNOUNCE_INTERVAL_MS - Date.now()
+    if (now || wait <= 0) emit()
+    else this.announceTimer ??= setTimeout(emit, wait)
+  }
+}
+
+/** The one backend service. */
+export const backendService = new BackendService()

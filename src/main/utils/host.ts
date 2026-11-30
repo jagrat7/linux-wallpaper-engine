@@ -35,11 +35,11 @@ export const hostExecFileAsync = (
 ): Promise<{ stdout: string; stderr: string }> => execFilePromise(file, args)
 
 /**
- * Whether `command` names a file this process can run, found the way `spawn`
- * finds it: a path is checked as it is, a bare name in each `PATH` folder in turn.
- * A copy without execute permission is passed over, as `spawn` would.
+ * Where `command` is, found the way `spawn` finds it: a path is checked as it
+ * is, a bare name in each `PATH` folder in turn. A copy without execute
+ * permission is passed over, as `spawn` would. Undefined when there is none.
  */
-export const hostCommandExists = async (command: string): Promise<boolean> => {
+export const resolveHostCommand = async (command: string): Promise<string | undefined> => {
   const candidates = command.includes('/')
     ? [command]
     : (process.env.PATH ?? '')
@@ -47,10 +47,14 @@ export const hostCommandExists = async (command: string): Promise<boolean> => {
         .filter(Boolean)
         .map((folder) => path.join(folder, command))
   for (const candidate of candidates) {
-    if (await isExecutableFile(candidate)) return true
+    if (await isExecutableFile(candidate)) return candidate
   }
-  return false
+  return undefined
 }
+
+/** Whether `command` names a file this process can run; see `resolveHostCommand`. */
+export const hostCommandExists = async (command: string): Promise<boolean> =>
+  (await resolveHostCommand(command)) !== undefined
 
 const isExecutableFile = async (file: string): Promise<boolean> => {
   try {
@@ -60,29 +64,4 @@ const isExecutableFile = async (file: string): Promise<boolean> => {
   } catch {
     return false
   }
-}
-
-// How long a PATH lookup is trusted, so frequent library reads don't each spawn a shell
-const COMMAND_CHECK_TTL_MS = 5000
-const commandChecks = new Map<string, { at: number; installed: Promise<boolean> }>()
-
-/**
- * Whether each of `commands` is on PATH, by name. One lookup per command is
- * shared for a few seconds, so a backend installed meanwhile shows up soon after.
- */
-export const commandsInstalled = async (
-  commands: readonly string[],
-): Promise<Map<string, boolean>> => {
-  const now = Date.now()
-  const results = await Promise.all(
-    [...new Set(commands)].map(async (command) => {
-      let check = commandChecks.get(command)
-      if (!check || now - check.at > COMMAND_CHECK_TTL_MS) {
-        check = { at: now, installed: hostCommandExists(command) }
-        commandChecks.set(command, check)
-      }
-      return [command, await check.installed] as const
-    }),
-  )
-  return new Map(results)
 }

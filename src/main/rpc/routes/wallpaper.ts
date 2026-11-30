@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   parseWallpaperKey,
   steamWallpaperKey,
@@ -9,14 +9,19 @@ import {
 import type {
   ActiveWallpaperEntry,
   ApplyResult,
+  Catalog,
   MutationResult,
   WallpaperKind,
   WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
+import { backendService } from '../../services/backends/backend'
 import { compatibilityService } from '../../services/compatibility'
 import {
+  chosenBackends,
   claimWallpaper,
+  PROVIDERS,
+  providerSnapshots,
   findWallpapers,
   pickRandomWallpaper,
   readLibrary,
@@ -38,6 +43,19 @@ const success = { success: true }
 // How long a wallpaper's overrides may keep changing before the screens start again with them
 const RESTART_DEBOUNCE_MS = 500
 let restartTimer: ReturnType<typeof setTimeout> | null = null
+
+// The library, and every provider with its status, wallpaper count and backends
+async function readCatalog(): Promise<Catalog> {
+  const [wallpapers, backends] = await Promise.all([
+    readLibrary(),
+    backendService.query(chosenBackends()),
+  ])
+  const built = PROVIDERS.map((provider) => ({
+    id: provider.descriptor.id,
+    status: provider.status(),
+  }))
+  return { wallpapers, providers: providerSnapshots({ built, wallpapers, backends }) }
+}
 
 // ── Showing wallpapers: the library names it, the supervisor shows it ──────
 
@@ -206,9 +224,10 @@ async function scanReport(): Promise<ScanReportEntry[]> {
 
 export const WallpaperHandlers = WallpaperRpcs.toLayer({
   'wallpaper.checkBackend': () =>
-    Effect.promise(async () => ({ installed: await hostCommandExists('linux-wallpaperengine') })),
-  'wallpaper.getWallpapers': () =>
-    Effect.promise(async () => ({ wallpapers: await readLibrary() })),
+    Effect.promise(async () => ({
+      installed: await hostCommandExists(WALLPAPER_ENGINE_BACKEND.command),
+    })),
+  'wallpaper.getWallpapers': () => Effect.promise(readCatalog),
   'wallpaper.invalidateCache': () =>
     Effect.sync(() => {
       refreshLibrary()

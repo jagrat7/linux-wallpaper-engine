@@ -1,0 +1,275 @@
+import type {
+  Backend,
+  BackendInstall,
+  InstallPhase,
+  InstallRoute,
+} from '@wallpaperx/contracts/provider'
+import { hostSpawn } from '../../utils/host'
+import type { HealthRun, HostFacts, InstallStep, OsRelease, StepExit } from './backend.types'
+
+/** How long a PATH lookup of a backend is trusted, so a backend installed by hand shows up soon. */
+export const LOOKUP_TTL_MS = 5000
+/** How long the install route picked for a backend is trusted. */
+export const ROUTE_TTL_MS = 60_000
+/** How long a backend's `--help` may run before it counts as started. */
+export const HEALTH_TIMEOUT_MS = 5000
+/** At most one progress announcement per this long; a new phase or a finished install announces at once. */
+export const ANNOUNCE_INTERVAL_MS = 1000
+/** How many of the package manager's last lines an install keeps. */
+export const OUTPUT_LINES = 12
+
+/** The elevation prompt: polkit's, so the app never sees the password. */
+export const ELEVATE = 'pkexec'
+/** The commands any install route may run, looked up on PATH to pick one. */
+export const ROUTE_TOOLS = ['pacman', 'paru', 'yay', 'nix', ELEVATE] as const
+/** AUR helpers, the one the app prefers first. */
+const AUR_HELPERS = ['paru', 'yay'] as const
+
+// ── Picking a route ─────────────────────────────────────────────────────────
+
+/** Reads `/etc/os-release` text. Values may be quoted; unknown keys are ignored. */
+export const parseOsRelease = (text: string): OsRelease => {
+  const values = new Map<string, string>()
+  for (const line of text.split('\n')) {
+    const match = /^([A-Z_]+)=(.*)$/.exec(line.trim())
+    if (match) values.set(match[1], match[2].replace(/^(["'])(.*)\1$/, '$2'))
+  }
+  return {
+    id: values.get('ID')?.toLowerCase() ?? '',
+    like: (values.get('ID_LIKE') ?? '').toLowerCase().split(/\s+/).filter(Boolean),
+    name: values.get('PRETTY_NAME') ?? values.get('NAME') ?? 'this distribution',
+  }
+}
+
+const isLike = (os: OsRelease, family: string): boolean =>
+  os.id === family || os.like.includes(family)
+
+/**
+ * How the app installs `backend` on this machine, or why it cannot:
+ * - NixOS: the user's Nix profile.
+ * - Arch and its derivatives: pacman when a configured repository has the package
+ *   (such as chaotic-aur), else an AUR helper (paru, then yay), both elevated
+ *   through polkit.
+ * - Anywhere else with Nix: the user's Nix profile, which downloads binaries from
+ *   the Nix cache.
+ * Debian, Ubuntu and Fedora have no package and the upstream project publishes no
+ * binaries, so they have no route without Nix; the UI links `docsUrl`.
+ */
+export const pickInstallRoute = (
+  backend: Backend,
+  facts: HostFacts,
+): { route: InstallRoute } | { unsupported: string } => {
+  const { packages } = backend
+  const has = (command: string) => facts.commands.has(command)
+  const nix = (): InstallRoute | undefined =>
+    packages.nix && has('nix')
+      ? { method: 'nix', tool: 'nix', package: packages.nix, elevated: false }
+      : undefined
+
+  if (facts.os.id === 'nixos') {
+    const route = nix()
+    return route ? { route } : { unsupported: `Add ${backend.label} to your NixOS configuration.` }
+  }
+
+  if (isLike(facts.os, 'arch') && has('pacman')) {
+    const helper = AUR_HELPERS.find(has)
+    if (has(ELEVATE)) {
+      if (packages.pacman && facts.pacmanHasPackage) {
+        return {
+          route: { method: 'pacman', tool: 'pacman', package: packages.pacman, elevated: true },
+        }
+      }
+      if (packages.aur && helper) {
+        return { route: { method: 'aur', tool: helper, package: packages.aur, elevated: true } }
+      }
+    }
+    const route = nix()
+    if (route) return { route }
+    if (!has(ELEVATE)) {
+      return {
+        unsupported: `polkit's pkexec is not installed, so the app cannot ask for your password to install ${backend.label}.`,
+      }
+    }
+    return {
+      unsupported: packages.aur
+        ? `No AUR helper found. Install paru or yay, or install ${packages.aur} from the AUR yourself.`
+        : `${backend.label} has no package for ${facts.os.name}.`,
+    }
+  }
+
+  const route = nix()
+  if (route) return { route }
+  return {
+    unsupported: `${backend.label} has no package for ${facts.os.name}. Build it from source, or install Nix and try again.`,
+  }
+}
+
+// ── Running a route ─────────────────────────────────────────────────────────
+
+/** The programs that install, or reinstall, a backend by `route`, in order. */
+export const installSteps = (route: InstallRoute, kind: 'install' | 'reinstall'): InstallStep[] => {
+  const reinstall = kind === 'reinstall'
+  if (route.method === 'pacman') {
+    // -S reinstalls a package that is already there, so both kinds are the same
+    return [
+      { file: ELEVATE, args: ['pacman', '-S', '--noconfirm', '--color', 'never', route.package] },
+    ]
+  }
+  if (route.method === 'aur') {
+    // The helper builds as the user and runs pacman through pkexec, never sudo
+    const review =
+      route.tool === 'yay'
+        ? ['--answerclean', 'None', '--answerdiff', 'None', '--answeredit', 'None']
+        : ['--skipreview']
+    return [
+      {
+        file: route.tool,
+        args: [
+          '-S',
+          '--noconfirm',
+          '--sudo',
+          ELEVATE,
+          ...review,
+          '--removemake',
+          ...(reinstall ? ['--rebuild'] : []),
+          route.package,
+        ],
+      },
+    ]
+  }
+  const profile = ['--extra-experimental-features', 'nix-command flakes', 'profile']
+  const add = { file: 'nix', args: [...profile, 'install', `nixpkgs#${route.package}`] }
+  // A profile refuses a package it already has, so a reinstall removes it first
+  return reinstall
+    ? [{ file: 'nix', args: [...profile, 'remove', route.package], optional: true }, add]
+    : [add]
+}
+
+// oxlint-disable-next-line no-control-regex
+const ANSI = /\u001B\[[0-9;?]*[ -/]*[@-~]/g
+
+/** Lines in a chunk of output, without color codes. Progress bars redraw with `\r`, so it splits lines too. */
+export const outputLines = (text: string): string[] =>
+  text
+    .replace(ANSI, '')
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+const PHASES: { phase: InstallPhase; pattern: RegExp }[] = [
+  {
+    phase: 'resolving',
+    pattern:
+      /resolving dependencies|looking for conflicting|checking dependencies|these \d+ paths? will be|evaluating/i,
+  },
+  {
+    phase: 'downloading',
+    pattern:
+      /retrieving|downloading|cloning|fetching|==> retrieving sources|copying path|copying \d+ paths?/i,
+  },
+  {
+    phase: 'building',
+    pattern: /==> (making package|starting (prepare|build|package))|^\[\s*\d+%\]|building '/i,
+  },
+  {
+    phase: 'installing',
+    pattern:
+      /checking (keyring|package integrity|keys)|loading packages|^\(\s*\d+\/\d+\) (installing|reinstalling|upgrading)|processing package changes|installing .*\.\.\.$/i,
+  },
+]
+
+/**
+ * `install` after the package manager wrote `line`: the line joins its output,
+ * and a line that names a step moves it to that phase. A CMake `[ 42%]` gives
+ * the build's progress, and pacman's `(1/2) installing` the install's.
+ */
+export const readInstallLine = (install: BackendInstall, line: string): BackendInstall => {
+  const output = [...install.output, line].slice(-OUTPUT_LINES)
+  const phase = PHASES.find((entry) => entry.pattern.test(line))?.phase ?? install.phase
+  const percent = /^\[\s*(\d+)%\]/.exec(line)
+  const counted = /^\(\s*(\d+)\/(\d+)\)/.exec(line)
+  let progress = phase === install.phase ? install.progress : undefined
+  if (percent) progress = Number(percent[1]) / 100
+  else if (counted && phase === 'installing') progress = Number(counted[1]) / Number(counted[2])
+  const next: BackendInstall = { ...install, output, phase }
+  if (progress === undefined) delete next.progress
+  else next.progress = Math.min(1, Math.max(0, progress))
+  return next
+}
+
+/** Why the polkit prompt did not give root, from what was written, if that is why it failed. */
+const elevationFailure = (output: readonly string[]): string | undefined => {
+  const text = output.join('\n')
+  if (/no authentication agent found/i.test(text)) {
+    return 'No polkit authentication agent is running, so the password prompt could not open.'
+  }
+  if (/not authorized|authentication failed|request dismissed/i.test(text)) {
+    return 'Admin rights were not granted.'
+  }
+  return undefined
+}
+
+/** Why an install step failed, for the user: the elevation prompt, or the package manager's last error. */
+export const installFailure = (input: {
+  step: InstallStep
+  exit: StepExit
+  output: readonly string[]
+}): string => {
+  const { step, exit, output } = input
+  if (exit.error) return `Could not run ${step.file}: ${exit.error}`
+  const elevated = step.file === ELEVATE || step.args.includes(ELEVATE)
+  if (elevated) {
+    const reason = elevationFailure(output)
+    if (reason) return reason
+    if (step.file === ELEVATE && exit.code === 126) return 'The password prompt was dismissed.'
+    if (step.file === ELEVATE && exit.code === 127) return 'Admin rights could not be obtained.'
+  }
+  const tool = step.file === ELEVATE ? step.args[0] : step.file
+  const last = output.findLast((line) => /error|failed|cannot|not found/i.test(line))
+  const how = exit.signal ? `was stopped (${exit.signal})` : `exited with code ${exit.code}`
+  return last ? `${tool} ${how}: ${last}` : `${tool} ${how}.`
+}
+
+// ── Health ──────────────────────────────────────────────────────────────────
+
+const LOADER_ERROR =
+  /error while loading shared libraries[^\n]*|symbol lookup error[^\n]*|version `[^`']+' not found[^\n]*|cannot open shared object file[^\n]*/i
+
+/**
+ * Why an installed backend does not start, from one `--help` run, or undefined
+ * when it starts. Only a run that never reached its own code counts: the loader
+ * failing on a library, a crash, or a file the kernel cannot run. An exit code
+ * of its own, or running too long, means it started.
+ */
+export const brokenReason = (run: HealthRun): string | undefined => {
+  if (run.errorCode) return `it cannot be run (${run.errorCode})`
+  if (run.timedOut) return undefined
+  const loader = LOADER_ERROR.exec(run.stderr)
+  if (loader) return loader[0].trim()
+  if (run.signal) return `it crashed (${run.signal})`
+  if (run.code === 127) return 'it exits with code 127'
+  return undefined
+}
+
+/** One `--help` run of the backend at `path`, to tell whether it starts (`brokenReason`). */
+export const runHelp = (path: string): Promise<HealthRun> =>
+  new Promise((resolve) => {
+    let stderr = ''
+    let timedOut = false
+    let errorCode: string | undefined
+    const child = hostSpawn(path, ['--help'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill('SIGKILL')
+    }, HEALTH_TIMEOUT_MS)
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr = (stderr + chunk.toString()).slice(-4000)
+    })
+    child.on('error', (error: NodeJS.ErrnoException) => {
+      errorCode = error.code ?? error.message
+    })
+    child.on('close', (code, signal) => {
+      clearTimeout(timer)
+      resolve({ code, signal, timedOut, stderr, ...(errorCode && { errorCode }) })
+    })
+  })
