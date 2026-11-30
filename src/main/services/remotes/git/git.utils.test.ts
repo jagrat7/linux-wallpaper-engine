@@ -29,6 +29,9 @@ const browse: GitBrowseEntry[] = [
   ...wallpapersEntries.map((entry) => ({ repository: wallpapers, entry })),
 ]
 
+const paths = (query: Parameters<typeof matchesGitQuery>[1]) =>
+  browse.filter((item) => matchesGitQuery(item, query)).map((item) => item.entry.path)
+
 describe('parseGitIndex', () => {
   it("reads dharmx/walls' manifest and leaves out its MP4s", () => {
     expect(wallsEntries.map((entry) => entry.path)).toEqual([
@@ -136,9 +139,6 @@ describe('ids and urls', () => {
 })
 
 describe('matchesGitQuery', () => {
-  const paths = (query: Parameters<typeof matchesGitQuery>[1]) =>
-    browse.filter((item) => matchesGitQuery(item, query)).map((item) => item.entry.path)
-
   it('needs every search word in the title, path, category or tags', () => {
     expect(paths({ search: 'Beach BRIDGE' })).toEqual([
       'anime/a_beach_with_a_bridge_and_trees_01.jpg',
