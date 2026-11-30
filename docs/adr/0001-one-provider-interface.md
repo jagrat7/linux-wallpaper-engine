@@ -68,7 +68,7 @@ Rules found while building the Steam provider (JAG-199):
 - The backend each kind is drawn with is `KIND_BACKENDS` in the same file; `null` until the kind's renderer is chosen. A provider needs the backends of its kinds.
 - `wallpaper.getWallpapers` answers `{ wallpapers, providers }`. Its handler joins `readLibrary()` with a `ProviderSnapshot` per id: the status and on-disk count of the built ones, and whether each backend is on PATH (`commandsInstalled` in `src/main/utils/host.ts`, remembered a few seconds). A reconcile that changes any provider's status announces `wallpaper.getWallpapers`, as a library change does.
 - Until the app installs providers (JAG-239), a built provider counts as installed when its backends are there; `providerState` in `packages/contracts/src/utils/provider-state.ts` is the one place that decides it.
-- Providers have no page of their own. They are listed in Settings, and the Browse page picks one from a dropdown fed by `remote.list`; a link to browse a provider opens Browse with it picked (`?remote=<id>`).
+- Providers have no page of their own. They are listed in Settings, and the Browse page picks one from a dropdown fed by `remote.list`, and the pick is in the URL (`?remote=<id>`). A provider's row in Settings has one action, Configure, which opens a dialog with its backends and status.
 
 ## Why
 

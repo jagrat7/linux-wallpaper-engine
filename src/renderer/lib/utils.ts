@@ -14,7 +14,7 @@ import {
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
 import type { ProviderId } from '@wallpaperx/contracts/provider'
-import { REMOTE_IDS, type RemoteId, type RemoteItem } from '@wallpaperx/contracts/remote'
+import type { RemoteItem } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 export function cn(...inputs: ClassValue[]) {
@@ -122,17 +122,6 @@ export function toWallpaper(item: RemoteItem, provider: ProviderId = 'steam'): W
     installed: false,
     path: '',
   }
-}
-
-/**
- * Where to browse `provider`'s online catalog: the Browse page with it picked in
- * the provider dropdown, or nothing when it has no catalog.
- */
-export function browseRoute(
-  provider: ProviderId,
-): { to: '/workshop'; search: { remote: RemoteId } } | undefined {
-  const remote = REMOTE_IDS.find((id) => id === provider)
-  return remote ? { to: '/workshop', search: { remote } } : undefined
 }
 
 // ── Wallpaper property helpers ─────────────────────────────────────────
