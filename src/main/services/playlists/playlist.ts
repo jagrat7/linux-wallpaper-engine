@@ -1,19 +1,35 @@
-import * as fs from 'node:fs/promises'
-import type { Playlist } from '../../../shared/contracts/playlist'
+import { randomUUID } from 'node:crypto'
+import { Effect } from 'effect'
+import type * as SqlClient from 'effect/sql/SqlClient'
+import type { Playlist, PlaylistDraft, PlaylistRef } from '../../../shared/contracts/playlist'
+import { databaseService } from '../database/database'
 import { startPlaylistProcess, type LaunchBackendFn } from './playlist-runner'
 import {
-  findSteamConfigPath,
-  ensureSteamConfigPath,
-  readSteamConfig,
-  writeSteamConfig,
   experimentalRandomizeStartItem,
   resolveSteamLibraryPaths,
   resolveWallpaperEngineAssetsDir,
 } from './playlist.utils'
+import {
+  PlaylistRejected,
+  allPlaylists,
+  deletePlaylist,
+  findPlaylist,
+  savePlaylist,
+  stampStarted,
+} from './playlist.sql'
 
+type WriteResult = { success: boolean; error?: string }
+
+/**
+ * The user's playlists, saved in the `playlists` and `playlist_items` tables by
+ * id, their items by wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md).
+ * Until native playlists, `linux-wallpaperengine --playlist` plays them: the
+ * runner writes the one playlist into Steam's `config.json` just before it
+ * starts the backend. When the database cannot be opened, reads find no
+ * playlists and writes fail; each failure is logged.
+ */
 class PlaylistService {
   private static instance: PlaylistService | null = null
-  private configPath: string | null = null
 
   static getInstance(): PlaylistService {
     if (!PlaylistService.instance) {
@@ -22,166 +38,96 @@ class PlaylistService {
     return PlaylistService.instance
   }
 
+  /**
+   * Start a backend playing the playlist named `playlistName` on `screens`. It
+   * writes the playlist's installed wallpapers into Steam's config first, as
+   * the backend reads it from there.
+   */
   startProcess(
     playlistName: string,
     screens: string[],
-    stampLastApplied: boolean,
     launch: LaunchBackendFn,
   ): Promise<{ success: boolean; error?: string }> {
-    return startPlaylistProcess(this, playlistName, screens, stampLastApplied, launch)
+    return startPlaylistProcess(this, playlistName, screens, launch)
   }
 
   resolveSteamLibraryPaths = resolveSteamLibraryPaths
 
   resolveWallpaperEngineAssetsDir = resolveWallpaperEngineAssetsDir
 
-  private async getConfigPath(): Promise<string> {
-    if (this.configPath) {
-      try {
-        await fs.access(this.configPath)
-        return this.configPath
-      } catch {
-        this.configPath = null
-      }
-    }
-
-    const found = await findSteamConfigPath()
-    if (found) {
-      this.configPath = found
-      return found
-    }
-
-    const created = await ensureSteamConfigPath()
-    this.configPath = created
-    return created
-  }
-
+  /** Every playlist. None when the database cannot be read. */
   async getPlaylists(): Promise<Playlist[]> {
-    const configPath = await this.getConfigPath()
-    const config = await readSteamConfig(configPath)
-    return config.steamuser?.general?.playlists ?? []
-  }
-
-  async getPlaylist(name: string): Promise<Playlist | null> {
-    const playlists = await this.getPlaylists()
-    return playlists.find((p) => p.name === name) ?? null
-  }
-
-  async createPlaylist(playlist: Playlist): Promise<{ success: boolean; error?: string }> {
     try {
-      const configPath = await this.getConfigPath()
-      const config = await readSteamConfig(configPath)
-
-      if (!config.steamuser.general.playlists) {
-        config.steamuser.general.playlists = []
-      }
-
-      if (config.steamuser.general.playlists.some((p) => p.name === playlist.name)) {
-        return { success: false, error: 'A playlist with this name already exists' }
-      }
-
-      for (const itemPath of playlist.items) {
-        try {
-          await fs.access(itemPath)
-        } catch {
-          return { success: false, error: `Wallpaper path does not exist: ${itemPath}` }
-        }
-      }
-
-      config.steamuser.general.playlists.push({ ...playlist, updatedAt: Date.now() })
-      await writeSteamConfig(configPath, config)
-
-      return { success: true }
+      return await databaseService.run(allPlaylists)
     } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to create playlist',
-      }
+      console.error('Reading the playlists failed:', error)
+      return []
     }
   }
 
-  async updatePlaylist(
-    name: string,
-    playlist: Playlist,
-  ): Promise<{ success: boolean; error?: string }> {
+  /** The playlist `ref` names, by id or by name; null when there is none. */
+  async getPlaylist(ref: PlaylistRef): Promise<Playlist | null> {
     try {
-      const configPath = await this.getConfigPath()
-      const config = await readSteamConfig(configPath)
-
-      if (!config.steamuser.general.playlists) {
-        return { success: false, error: 'No playlists exist' }
-      }
-
-      const index = config.steamuser.general.playlists.findIndex((p) => p.name === name)
-      if (index === -1) {
-        return { success: false, error: 'Playlist not found' }
-      }
-
-      if (name !== playlist.name) {
-        if (config.steamuser.general.playlists.some((p) => p.name === playlist.name)) {
-          return { success: false, error: 'A playlist with this name already exists' }
-        }
-      }
-
-      for (const itemPath of playlist.items) {
-        try {
-          await fs.access(itemPath)
-        } catch {
-          return { success: false, error: `Wallpaper path does not exist: ${itemPath}` }
-        }
-      }
-
-      config.steamuser.general.playlists[index] = { ...playlist, updatedAt: Date.now() }
-      await writeSteamConfig(configPath, config)
-
-      return { success: true }
+      return await databaseService.run(findPlaylist(ref))
     } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to update playlist',
-      }
+      console.error('Reading a playlist failed:', error)
+      return null
     }
   }
 
-  async deletePlaylist(name: string): Promise<{ success: boolean; error?: string }> {
+  /** Adds `playlist` with a new id, which the result carries. */
+  createPlaylist(playlist: PlaylistDraft): Promise<WriteResult & { id?: string }> {
+    const id = randomUUID()
+    return this.write(savePlaylist(id, playlist, Date.now(), true), 'Failed to create playlist', {
+      id,
+    })
+  }
+
+  /** Replaces playlist `id`'s name, settings and items: rename, reorder, add and remove alike. */
+  updatePlaylist(id: string, playlist: PlaylistDraft): Promise<WriteResult> {
+    return this.write(savePlaylist(id, playlist, Date.now(), false), 'Failed to update playlist')
+  }
+
+  /** Deletes playlist `id`. A screen playing it keeps playing until it stops. */
+  deletePlaylist(id: string): Promise<WriteResult> {
+    return this.write(
+      Effect.flatMap(deletePlaylist(id), (found) =>
+        found ? Effect.void : Effect.fail(new PlaylistRejected({ message: 'Playlist not found' })),
+      ),
+      'Failed to delete playlist',
+    )
+  }
+
+  /**
+   * Records that playlist `id` started now, and shuffles a random one's saved
+   * order first, so the backend that reads it next starts on a random item (see
+   * `experimentalRandomizeStartItem`). Best effort: a failure is logged.
+   */
+  async stampLastApplied(id: string): Promise<void> {
     try {
-      const configPath = await this.getConfigPath()
-      const config = await readSteamConfig(configPath)
-
-      if (!config.steamuser.general.playlists) {
-        return { success: false, error: 'No playlists exist' }
-      }
-
-      const index = config.steamuser.general.playlists.findIndex((p) => p.name === name)
-      if (index === -1) {
-        return { success: false, error: 'Playlist not found' }
-      }
-
-      config.steamuser.general.playlists.splice(index, 1)
-      await writeSteamConfig(configPath, config)
-
-      return { success: true }
+      await databaseService.run(
+        stampStarted(id, Date.now(), (items, settings) =>
+          experimentalRandomizeStartItem(items, settings.order),
+        ),
+      )
     } catch (error) {
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Failed to delete playlist',
-      }
+      console.error('Recording when a playlist started failed:', error)
     }
   }
 
-  /** Lightweight timestamp update — skips item-path validation so it can't silently fail. */
-  async stampLastApplied(name: string): Promise<void> {
+  // Runs a write, answering with the refusal's words or a generic failure
+  private async write<E>(
+    program: Effect.Effect<unknown, E, SqlClient.SqlClient>,
+    fallback: string,
+    extra: { id?: string } = {},
+  ): Promise<WriteResult & { id?: string }> {
     try {
-      const configPath = await this.getConfigPath()
-      const config = await readSteamConfig(configPath)
-      const playlist = config.steamuser?.general?.playlists?.find((p) => p.name === name)
-      if (!playlist) return
-
-      playlist.items = experimentalRandomizeStartItem(playlist.items, playlist.settings.order)
-      playlist.lastAppliedAt = Date.now()
-      await writeSteamConfig(configPath, config)
-    } catch {
-      // Best-effort — don't block the apply flow
+      await databaseService.run(program)
+      return { success: true, ...extra }
+    } catch (error) {
+      if (error instanceof PlaylistRejected) return { success: false, error: error.message }
+      console.error(`${fallback}:`, error)
+      return { success: false, error: error instanceof Error ? error.message : fallback }
     }
   }
 }

@@ -62,10 +62,10 @@ function PlaylistsPage() {
   const applyMutation = useMutation(rpcMutation('playlist.start'))
   const stopMutation = useMutation(rpcMutation('playlist.stop'))
 
-  const handleApply = async (playlistName: string, screen?: string) => {
-    setApplyingPlaylist(playlistName)
+  const handleApply = async (playlistId: string, screen?: string) => {
+    setApplyingPlaylist(playlistId)
     try {
-      const result = await applyMutation.mutateAsync({ playlistName, screen })
+      const result = await applyMutation.mutateAsync({ playlistId, screen })
       if (!result.success) {
         const error = 'error' in result ? result.error : undefined
         if (error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
@@ -86,25 +86,25 @@ function PlaylistsPage() {
     }
   }
 
-  const handleStop = async (playlistName: string, screen?: string | string[]) => {
+  const handleStop = async (playlistId: string, screen?: string | string[]) => {
     if (Array.isArray(screen)) {
-      await stopMutation.mutateAsync({ playlistName })
+      await stopMutation.mutateAsync({ playlistId })
     } else if (screen) {
-      await stopMutation.mutateAsync({ playlistName, screen })
+      await stopMutation.mutateAsync({ playlistId, screen })
     } else {
-      await stopMutation.mutateAsync({ playlistName })
+      await stopMutation.mutateAsync({ playlistId })
     }
     await invalidate('playlist.active')
     await invalidate('wallpaper.getActiveWallpaper')
   }
 
-  const handleDelete = async (name: string) => {
-    await deleteMutation.mutateAsync({ name })
+  const handleDelete = async (id: string) => {
+    await deleteMutation.mutateAsync({ id })
     void refetch()
   }
 
   const handleEdit = (playlist: Playlist) => {
-    void navigate({ to: '/playlists/editor', search: { name: playlist.name } })
+    void navigate({ to: '/playlists/editor', search: { id: playlist.id } })
   }
 
   const handleCreate = () => {
@@ -199,23 +199,23 @@ function PlaylistsPage() {
       ) : (
         <div className="flex flex-col gap-4">
           {filteredPlaylists.map((playlist) => {
-            const isApplying = applyingPlaylist === playlist.name
+            const isApplying = applyingPlaylist === playlist.id
             const activeScreens =
               activePlaylist
-                ?.filter((entry) => entry.name === playlist.name)
+                ?.filter((entry) => entry.id === playlist.id)
                 .map((entry) => entry.screen) ?? []
 
             return (
               <PlaylistRow
-                key={playlist.name}
+                key={playlist.id}
                 playlist={playlist}
                 wallpapers={wallpapers}
                 isApplying={isApplying}
                 activeScreens={activeScreens}
-                onApply={(screen) => handleApply(playlist.name, screen)}
-                onStop={(screen) => handleStop(playlist.name, screen)}
+                onApply={(screen) => handleApply(playlist.id, screen)}
+                onStop={(screen) => handleStop(playlist.id, screen)}
                 onEdit={() => handleEdit(playlist)}
-                onDelete={() => handleDelete(playlist.name)}
+                onDelete={() => handleDelete(playlist.id)}
                 glassClassName={glass}
               />
             )

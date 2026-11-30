@@ -1,7 +1,6 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import { glob } from 'glob'
-import { STEAM_ROOT_PATHS, WALLPAPER_ENGINE_APP_ID } from '../../../../shared/contracts/app'
+import { WALLPAPER_ENGINE_APP_ID } from '../../../../shared/contracts/app'
 import {
   AGE_RATING_VALUES,
   AGE_RATINGS,
@@ -10,12 +9,11 @@ import {
   type WallpaperType,
 } from '../../../../shared/contracts/wallpaper'
 import { playlistService } from '../../playlists/playlist'
-import { detectResolution, diskUsage, expandPath } from '../provider.utils'
+import { detectResolution, diskUsage } from '../provider.utils'
 
 // Inside a Steam library: what the Workshop downloaded, and the presets Wallpaper Engine ships
 const WORKSHOP_CONTENT = path.join('steamapps/workshop/content', String(WALLPAPER_ENGINE_APP_ID))
 const PRESETS = 'steamapps/common/wallpaper_engine/assets/presets'
-const SNAP_STEAM_ROOTS = '~/snap/steam/*/.local/share/Steam'
 
 /** A folder of wallpapers: Workshop downloads, or the presets Wallpaper Engine ships. */
 export interface WallpaperFolder {
@@ -27,9 +25,8 @@ export interface WallpaperFolder {
  * Every Steam library on this machine: Steam's usual roots and Snap installs,
  * with the other libraries each one's `libraryfolders.vdf` lists.
  */
-export async function steamLibraryRoots(): Promise<string[]> {
-  const snapRoots = await glob(expandPath(SNAP_STEAM_ROOTS))
-  return playlistService.resolveSteamLibraryPaths([...STEAM_ROOT_PATHS, ...snapRoots])
+export function steamLibraryRoots(): Promise<string[]> {
+  return playlistService.resolveSteamLibraryPaths()
 }
 
 /** The folders under `roots` that hold wallpapers, Workshop downloads before presets in each library. */

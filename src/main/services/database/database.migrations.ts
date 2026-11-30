@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Array as Arr, Clock, Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { steamWallpaperKey } from '../../../shared/utils/wallpaper-key'
-import type { Migrations } from './database'
+import type { Imports, Migrations } from './database'
 
 // Rows per INSERT, well under SQLite's limit on bound values in one statement
 const INSERT_BATCH = 500
@@ -19,6 +20,7 @@ const INSERT_BATCH = 500
  * that is not one is logged and skipped with a count, rows insert with
  * `ON CONFLICT DO NOTHING`, and a file that cannot be read fails the migration,
  * which writes nothing and runs again on the next launch. The file is never changed.
+ *
  */
 export const appMigrations = (oldFilesFolder: string): Migrations => ({
   '0001_initial_schema': initialSchema,
@@ -33,6 +35,18 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
   '0004_import_wallpaper_overrides': importWallpaperOverrides(
     path.join(oldFilesFolder, 'wallpaper-overrides.json'),
   ),
+})
+
+/**
+ * The app's imports of files another program owns (see `Imports`). Each follows
+ * the same rules as an import above, except that a file that cannot be read
+ * leaves the import to the next launch instead of failing the migrations.
+ *
+ * Steam's `config.json` is in a Steam library, so main passes the libraries it
+ * knows as `steamLibraries`. With none, the playlist import finds nothing.
+ */
+export const appImports = (steamLibraries: readonly string[]): Imports => ({
+  steam_playlists: importPlaylists(steamLibraries),
 })
 
 const initialSchema = Effect.gen(function* () {
@@ -279,6 +293,195 @@ const importWallpaperOverrides = (file: string) =>
     )
     if (skipped > 0) {
       yield* Effect.logWarning(`Skipped ${skipped} wallpaper override entries in ${file}`)
+    }
+  })
+
+// Playlist settings as this release saves them, for an entry that leaves one
+// out. Spelled out rather than read from the shared contracts, so the import
+// stays as it was released
+const DEFAULT_SETTINGS = {
+  delay: 1,
+  timeunit: 'seconds',
+  mode: 'timer',
+  order: 'sequential',
+  updateonpause: false,
+  videosequence: false,
+}
+
+// One playlist in Steam's `config.json`, as Wallpaper Engine and this app wrote
+// it. Settings are kept as written; the playlist service checks them when it reads
+const SteamPlaylist = Schema.Struct({
+  name: Schema.NonEmptyString,
+  items: Schema.Array(Schema.Unknown),
+  settings: Schema.optional(
+    Schema.Struct({
+      delay: Schema.optionalKey(Schema.Finite),
+      timeunit: Schema.optionalKey(Schema.String),
+      mode: Schema.optionalKey(Schema.String),
+      order: Schema.optionalKey(Schema.String),
+      updateonpause: Schema.optionalKey(Schema.Boolean),
+      videosequence: Schema.optionalKey(Schema.Boolean),
+      overrides: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    }),
+  ),
+  updatedAt: Schema.optionalKey(Schema.Finite),
+  lastAppliedAt: Schema.optionalKey(Schema.Finite),
+})
+const decodeSteamPlaylist = Schema.decodeUnknownOption(SteamPlaylist)
+
+const SteamConfigFile = Schema.Struct({
+  steamuser: Schema.optional(
+    Schema.Struct({
+      general: Schema.optional(
+        Schema.Struct({ playlists: Schema.optional(Schema.Array(Schema.Unknown)) }),
+      ),
+    }),
+  ),
+})
+
+/**
+ * The key of one playlist item in Steam's `config.json`: a Steam wallpaper
+ * folder, or a file inside one. Wallpaper Engine under Proton writes Windows
+ * paths, so a drive letter and backslashes are read as a path from the root.
+ */
+const steamItemKey = (item: unknown) => {
+  if (!Predicate.isString(item)) return null
+  const folder = item.replaceAll('\\', '/').replace(/^[A-Za-z]:\//, '/')
+  return steamWallpaperKey(folder) ?? steamWallpaperKey(path.posix.dirname(folder))
+}
+
+type ImportedPlaylist = {
+  id: string
+  name: string
+  delay: number
+  time_unit: string
+  mode: string
+  play_order: string
+  update_on_pause: number
+  video_sequence: number
+  overrides: string | null
+  updated_at: number
+  last_applied_at: number | null
+}
+
+/**
+ * The playlists in Wallpaper Engine's `config.json` in a Steam library, keyed by name with items by folder
+ * path, become `playlists` rows with a new id and their items `playlist_items`
+ * rows in the same order. Settings and times are kept. An item whose wallpaper
+ * is not in the table yet gets a row with only its id and kind, not on disk, so
+ * it keeps its place until the user reinstalls it or removes it. An item that
+ * names no Steam wallpaper, or a playlist not shaped as a playlist, is skipped
+ * and counted; of two playlists with one name, the first is kept. A playlist
+ * already in the table by name is left as it is, items included. A config
+ * that is not JSON, or not shaped as one, fails the import, which leaves it to
+ * the next launch.
+ */
+const importPlaylists = (steamLibraries: readonly string[]) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    // Wallpaper Engine's config in the first library that has one, as the backend finds it
+    const file = yield* Effect.sync(
+      () =>
+        steamLibraries
+          .map((library) => path.join(library, 'steamapps/common/wallpaper_engine/config.json'))
+          .find((candidate) => fs.existsSync(candidate)) ?? null,
+    )
+    const saved = file === null ? undefined : yield* readOldFile(file, SteamConfigFile)
+    const now = yield* Clock.currentTimeMillis
+    const playlists = new Map<string, { row: ImportedPlaylist; items: string[] }>()
+    let skippedPlaylists = 0
+    let skippedItems = 0
+
+    for (const value of saved?.steamuser?.general?.playlists ?? []) {
+      const entry = decodeSteamPlaylist(value)
+      if (Option.isNone(entry) || playlists.has(entry.value.name)) {
+        yield* Effect.logWarning(
+          'Not importing a playlist that is not shaped as one, or whose name came before:',
+          value,
+        )
+        skippedPlaylists++
+        continue
+      }
+      const { name, settings, updatedAt, lastAppliedAt } = entry.value
+      const items: string[] = []
+      for (const item of entry.value.items) {
+        const key = steamItemKey(item)
+        if (key === null) {
+          yield* Effect.logWarning(
+            `Not importing item ${String(item)} of playlist ${name}: not a Steam wallpaper folder`,
+          )
+          skippedItems++
+          continue
+        }
+        items.push(key)
+      }
+      const merged = { ...DEFAULT_SETTINGS, ...settings }
+      playlists.set(name, {
+        items,
+        row: {
+          id: randomUUID(),
+          name,
+          delay: merged.delay,
+          time_unit: merged.timeunit,
+          mode: merged.mode,
+          play_order: merged.order,
+          update_on_pause: merged.updateonpause ? 1 : 0,
+          video_sequence: merged.videosequence ? 1 : 0,
+          overrides: settings?.overrides === undefined ? null : JSON.stringify(settings.overrides),
+          // STRICT INTEGER columns take whole numbers only
+          updated_at: Math.round(updatedAt ?? now),
+          last_applied_at: lastAppliedAt === undefined ? null : Math.round(lastAppliedAt),
+        },
+      })
+    }
+
+    const rows = [...playlists.values()]
+    const wallpapers = [...new Set(rows.flatMap(({ items }) => items))].map((key) => ({
+      id: key,
+      provider: 'steam',
+      provider_item_id: key.slice('steam:'.length),
+      kind: 'wallpaper-engine',
+    }))
+    for (const batch of Arr.chunksOf(wallpapers, INSERT_BATCH)) {
+      yield* sql`INSERT INTO wallpapers ${sql.insert(batch)} ON CONFLICT DO NOTHING`
+    }
+    for (const batch of Arr.chunksOf(
+      rows.map(({ row }) => row),
+      INSERT_BATCH,
+    )) {
+      yield* sql`INSERT INTO playlists ${sql.insert(batch)} ON CONFLICT DO NOTHING`
+    }
+
+    // Items only for the playlists this run added: one already there by name keeps its own
+    const added = new Set<string>()
+    for (const batch of Arr.chunksOf(
+      rows.map(({ row }) => row.id),
+      INSERT_BATCH,
+    )) {
+      const found = yield* sql<{
+        id: string
+      }>`SELECT id FROM playlists WHERE id IN ${sql.in(batch)}`
+      for (const { id } of found) added.add(id)
+    }
+    const itemRows = rows
+      .filter(({ row }) => added.has(row.id))
+      .flatMap(({ row, items }) =>
+        items.map((key, position) => ({ playlist_id: row.id, position, wallpaper_id: key })),
+      )
+    for (const batch of Arr.chunksOf(itemRows, INSERT_BATCH)) {
+      yield* sql`INSERT INTO playlist_items ${sql.insert(batch)} ON CONFLICT DO NOTHING`
+    }
+
+    if (file !== null) {
+      yield* Effect.logInfo(
+        `Imported ${added.size} playlists with ${itemRows.length} items from ${file}`,
+      )
+    }
+    if (skippedPlaylists > 0) {
+      yield* Effect.logWarning(`Skipped ${skippedPlaylists} playlists in ${file}`)
+    }
+    if (skippedItems > 0) {
+      yield* Effect.logWarning(`Skipped ${skippedItems} playlist items in ${file}`)
     }
   })
 

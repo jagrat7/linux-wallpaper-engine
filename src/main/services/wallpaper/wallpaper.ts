@@ -30,6 +30,7 @@ import {
 } from './wallpaper.utils'
 import {
   claimWallpaperId,
+  firstOnDisk,
   libraryOnDisk,
   readOverrides,
   saveOverrides,
@@ -113,7 +114,12 @@ class WallpaperService implements IWallpaperService {
       case 'random':
         return this.applyRandom(target.screen)
       case 'playlist':
-        return this.startPlaylist(target.name, target.screens, target.stampLastApplied)
+        return this.startPlaylist(
+          target.id,
+          target.screens,
+          target.stampLastApplied,
+          target.paused ?? false,
+        )
       case 'reapply':
         return this.reapply()
       case 'restore':
@@ -209,16 +215,18 @@ class WallpaperService implements IWallpaperService {
   }
 
   /**
-   * Start a playlist on `screens`, replacing whatever they showed. A playlist
-   * the user starts plays, even on a screen that was paused. The playlist
+   * Start playlist `id` on `screens`, replacing whatever they showed. A playlist
+   * the user starts plays, even on a screen that was paused, unless `paused`. The screens
+   * remember it by name until screen state moves to the database. The playlist
    * runner builds its command line; in window mode it draws the one window.
    */
   private async startPlaylist(
-    name: string,
+    id: string,
     screens: string[],
     stampLastApplied: boolean,
+    paused: boolean,
   ): Promise<MutationResult> {
-    const playlist = await playlistService.getPlaylist(name)
+    const playlist = await playlistService.getPlaylist({ id })
     if (!playlist) return { success: false, error: 'Playlist not found' }
     if (playlist.items.length === 0) return { success: false, error: 'Playlist has no wallpapers' }
 
@@ -227,18 +235,18 @@ class WallpaperService implements IWallpaperService {
     const item: ScreenItem = {
       kind: 'wallpaper-engine',
       options: {
-        backgroundId: playlist.items[0],
+        backgroundId: '',
         screen: !windowMode && screens.length === 1 ? screens[0] : undefined,
       },
-      playlist: name,
+      playlist: playlist.name,
     }
     const result = await this.supervisor.dispatch({
       kind: 'show',
       // Inside the queue, just before the start: stamping shuffles a random
-      // playlist on disk, and the backend starts on the order it reads then
+      // playlist's saved order, which the runner writes for the backend then
       placements: async () => {
-        if (stampLastApplied) await playlistService.stampLastApplied(name)
-        return [{ screens: keys, item: await this.withCurrentLead(item), paused: false }]
+        if (stampLastApplied) await playlistService.stampLastApplied(id)
+        return [{ screens: keys, item: await this.withCurrentLead(item), paused }]
       },
     })
     const outcome = applyOutcome(result, keys)
@@ -247,14 +255,30 @@ class WallpaperService implements IWallpaperService {
   }
 
   /**
-   * `item` led by its playlist's first wallpaper as it is now, which is where
-   * the playlist runner starts. A plain wallpaper, or a playlist that is gone,
+   * `item` led by the folder of its playlist's first installed wallpaper as it
+   * is now, which is where the playlist runner starts. When none has a folder,
+   * as on the first launch after the playlist import, which saved its items
+   * before any scan, it waits for the library to be scanned and saved first.
+   * A plain wallpaper, or a playlist that is gone or has nothing installed,
    * keeps its item; the start then fails and forgets the screen.
    */
   private async withCurrentLead(item: ScreenItem): Promise<ScreenItem> {
     if (!item.playlist) return item
-    const lead = (await playlistService.getPlaylist(item.playlist))?.items[0]
-    return lead ? { ...item, options: { ...item.options, backgroundId: lead } } : item
+    const playlist = await playlistService.getPlaylist({ name: item.playlist })
+    if (!playlist) return item
+    try {
+      let lead = await databaseService.run(firstOnDisk(playlist.items))
+      if (!lead) {
+        await this.reconcile().catch((error: unknown) =>
+          console.error('Saving the library scan failed:', error),
+        )
+        lead = await databaseService.run(firstOnDisk(playlist.items))
+      }
+      return lead ? { ...item, options: { ...item.options, backgroundId: lead.path } } : item
+    } catch (error) {
+      console.error(`Finding where playlist ${playlist.name} starts failed:`, error)
+      return item
+    }
   }
 
   /**

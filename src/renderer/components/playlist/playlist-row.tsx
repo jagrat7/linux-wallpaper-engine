@@ -21,6 +21,7 @@ import {
 import type { Playlist } from '../../../shared/contracts/playlist'
 import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 import { ApplyButton } from '@/components/wallpaper/apply-button'
+import { wallpaperKey } from '../../../shared/utils/wallpaper-key'
 
 interface PlaylistRowProps {
   playlist: Playlist
@@ -51,7 +52,7 @@ export function PlaylistRow({
 }: PlaylistRowProps) {
   // Get wallpapers for this playlist
   const playlistWallpapers = playlist.items
-    .map((path) => wallpapers.find((w) => w.path === path))
+    .map((id) => wallpapers.find((w) => wallpaperKey(w.provider, w.id) === id))
     .filter((wallpaper) => wallpaper !== undefined)
 
   // Translate vertical wheel/trackpad scroll into horizontal carousel movement
@@ -104,7 +105,7 @@ export function PlaylistRow({
         <div className="flex items-center gap-2">
           {/* Apply / Stop button */}
           <ApplyButton
-            itemId={`playlist:${playlist.name}`}
+            itemId={`playlist:${playlist.id}`}
             onApply={onApply}
             onStop={onStop}
             isApplying={isApplying}
@@ -149,8 +150,8 @@ export function PlaylistRow({
           className="h-full w-full"
         >
           <CarouselContent className="-ml-3 gap-3 p-3">
-            {playlistWallpapers.map((wallpaper) => (
-              <CarouselItem key={wallpaper.path} className="basis-auto pl-3">
+            {playlistWallpapers.map((wallpaper, index) => (
+              <CarouselItem key={`${index}:${wallpaper.path}`} className="basis-auto pl-3">
                 <div className="ring-border/50 relative size-32 overflow-hidden rounded-lg ring-1 transition-all sm:size-36 md:size-40 lg:size-44 xl:size-48">
                   {activeScreens.length === 0 && (
                     <div className="from-card/40 via-card/10 to-card/10 absolute inset-0 z-10 bg-gradient-to-t transition-opacity duration-300 group-hover:opacity-0" />

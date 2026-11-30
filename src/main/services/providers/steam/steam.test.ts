@@ -22,7 +22,6 @@ vi.mock('../../../utils/host', async (importOriginal) => ({
   hostExecFileAsync: vi.fn(async () => ({ stdout: '2048\t.', stderr: '' })),
 }))
 
-import { STEAM_ROOT_PATHS } from '../../../../shared/contracts/app'
 import { SteamProvider } from './steam'
 import { steamLibraryRoots } from './steam.utils'
 
@@ -184,19 +183,11 @@ describe('SteamProvider.status', () => {
 })
 
 describe('steamLibraryRoots', () => {
-  it("reads the library lists of Snap installs too, not only Steam's usual roots", async () => {
-    const home = newRoot()
-    const snapRoot = path.join(home, 'snap/steam/common/.local/share/Steam')
-    fs.mkdirSync(snapRoot, { recursive: true })
-    mockLibraryPaths.mockImplementation(async (roots: string[]) => roots)
-    vi.stubEnv('HOME', home)
+  it("uses the playlist service's default roots, Snap installs included, as the playlist import does", async () => {
+    mockLibraryPaths.mockResolvedValue(['/steam', '/snap-steam'])
 
-    try {
-      expect(await steamLibraryRoots()).toEqual([...STEAM_ROOT_PATHS, snapRoot])
-      expect(mockLibraryPaths).toHaveBeenCalledWith([...STEAM_ROOT_PATHS, snapRoot])
-    } finally {
-      vi.unstubAllEnvs()
-    }
+    expect(await steamLibraryRoots()).toEqual(['/steam', '/snap-steam'])
+    expect(mockLibraryPaths).toHaveBeenCalledWith()
   })
 })
 

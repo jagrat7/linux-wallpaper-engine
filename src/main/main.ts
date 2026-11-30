@@ -19,7 +19,8 @@ import { invalidationService } from './services/invalidation.ts'
 import { wallpaperService } from './services/wallpaper/wallpaper.ts'
 import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
-import { databaseService } from './services/database/database.ts'
+import { appImports, databaseService } from './services/database/database.ts'
+import { playlistService } from './services/playlists/playlist.ts'
 import { DEV_TARGETS, type DevTarget } from '../shared/contracts/development.ts'
 import { APP_PAGE_ROUTES, type AppPage } from '../shared/contracts/app.ts'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
@@ -119,9 +120,16 @@ void app.whenReady().then(() => {
   // Write / delete autostart file from saved settings
   setAutostart(settings.getSetting('launchOnLogin'))
 
-  // Services wait for it; the old JSON files beside it are imported once
-  databaseService
-    .open({ filename: path.join(app.getPath('userData'), 'library.db') })
+  // Services wait for it. The old JSON files beside it, and the playlists in
+  // Steam's config, are imported once
+  playlistService
+    .resolveSteamLibraryPaths()
+    .then((steamLibraries) =>
+      databaseService.open({
+        filename: path.join(app.getPath('userData'), 'library.db'),
+        imports: appImports(steamLibraries),
+      }),
+    )
     .catch((error: unknown) => console.error('Opening the database failed:', error))
 
   wallpaperService

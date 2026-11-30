@@ -1,13 +1,32 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomInt } from 'node:crypto'
+import { glob } from 'glob'
+import { Predicate } from 'effect'
 import { CACHE_TTL, STEAM_ROOT_PATHS } from '../../../shared/contracts/app'
-import type { PlaylistOrder, SteamConfig } from '../../../shared/contracts/playlist'
+import type { PlaylistOrder, SteamConfig, SteamPlaylist } from '../../../shared/contracts/playlist'
 
 let steamLibraryPathsCache: { value: string[]; timestamp: number; key: string } | null = null
 
-export async function resolveSteamLibraryPaths(basePaths = STEAM_ROOT_PATHS): Promise<string[]> {
-  const key = basePaths.join('\0')
+// Steam installed as a Snap keeps its root in the Snap's home
+const SNAP_STEAM_ROOTS = '.local/share/Steam'
+
+const expandHome = (basePath: string) =>
+  basePath.startsWith('~') ? path.join(process.env.HOME ?? '', basePath.slice(1)) : basePath
+
+/** Steam's usual roots, and the roots of Snap installs. */
+async function steamRoots(): Promise<string[]> {
+  const snapRoots = await glob(path.join(process.env.HOME ?? '', 'snap/steam/*', SNAP_STEAM_ROOTS))
+  return [...STEAM_ROOT_PATHS.map(expandHome), ...snapRoots.toSorted()]
+}
+
+/**
+ * Every Steam library under `basePaths`, or by default under Steam's usual roots
+ * and Snap installs: each root, and the libraries its `libraryfolders.vdf` lists.
+ */
+export async function resolveSteamLibraryPaths(basePaths?: readonly string[]): Promise<string[]> {
+  const roots = basePaths ? basePaths.map(expandHome) : await steamRoots()
+  const key = roots.join('\0')
   if (
     steamLibraryPathsCache?.key === key &&
     Date.now() - steamLibraryPathsCache.timestamp <= CACHE_TTL
@@ -17,10 +36,7 @@ export async function resolveSteamLibraryPaths(basePaths = STEAM_ROOT_PATHS): Pr
 
   const libraries = new Set<string>()
 
-  for (const basePath of basePaths) {
-    const expanded = basePath.startsWith('~')
-      ? path.join(process.env.HOME ?? '', basePath.slice(1))
-      : basePath
+  for (const expanded of roots) {
     libraries.add(expanded)
 
     const libraryFoldersPath = path.join(expanded, 'steamapps/libraryfolders.vdf')
@@ -129,10 +145,38 @@ export async function writeSteamConfig(configPath: string, config: SteamConfig):
   await fs.writeFile(configPath, JSON.stringify(config, null, 2))
 }
 
+/**
+ * Puts `entry` in the Steam config at `configPath`, for `linux-wallpaperengine
+ * --playlist` to read: it replaces the items and settings of the playlist with
+ * that name, keeping any other field Wallpaper Engine saved there, or adds it.
+ * Every other playlist stays as it was. Leaves the file alone when nothing
+ * changes; otherwise copies it to `config.json.backup` first.
+ */
+export async function writeSteamPlaylist(configPath: string, entry: SteamPlaylist): Promise<void> {
+  const config = await readSteamConfig(configPath)
+  // Wallpaper Engine's file may hold entries that are not playlists; they stay as they are
+  const playlists: unknown[] = (config.steamuser.general.playlists ??= [])
+  const index = playlists.findIndex(
+    (playlist) =>
+      Predicate.isObject(playlist) && 'name' in playlist && playlist.name === entry.name,
+  )
+  const found = playlists[index]
+  const before = Predicate.isObject(found) ? found : undefined
+  const settings =
+    before && 'settings' in before && Predicate.isObject(before.settings) ? before.settings : {}
+  const after = before
+    ? { ...before, items: entry.items, settings: { ...settings, ...entry.settings } }
+    : entry
+  if (before && JSON.stringify(before) === JSON.stringify(after)) return
+  if (before) playlists[index] = after
+  else playlists.push(after)
+  await writeSteamConfig(configPath, config)
+}
+
 type RandomIndex = (maxExclusive: number) => number
 
 /** Unbiased Fisher–Yates. Every item has an equal chance of ending up first. */
-function shuffle(items: readonly string[], getRandomIndex: RandomIndex): string[] {
+function shuffle<T>(items: readonly T[], getRandomIndex: RandomIndex): T[] {
   const shuffled = [...items]
   for (let currentIndex = shuffled.length - 1; currentIndex > 0; currentIndex--) {
     const selectedIndex = getRandomIndex(currentIndex + 1)
@@ -151,20 +195,20 @@ function shuffle(items: readonly string[], getRandomIndex: RandomIndex): string[
  * startup, so a "random" playlist always opens on the same (first) wallpaper.
  * See jagrat7/linux-wallpaper-engine#81 and upstream Almamu/linux-wallpaperengine.
  *
- * How it works around it: for random playlists we pre-shuffle the persisted
- * item order before the backend reads config.json, so whatever the backend
+ * How it works around it: for random playlists we pre-shuffle the saved item
+ * order before the runner writes it into config.json, so whatever the backend
  * forces as `items[0]` is itself random. Returns the input unchanged for
  * non-random or single-item playlists. Pure — does not mutate `items`.
  *
- * CAUTION: this reorders the items the backend persists, not just the start
+ * CAUTION: this reorders the playlist's saved items, not just the start
  * index. It is a stopgap, not the intended design — remove it (and its single
- * call site in playlist.ts) once upstream stops seeking to items.front().
+ * call site in playlist.ts) with `--playlist`, when native playlists land.
  */
-export function experimentalRandomizeStartItem(
-  items: string[],
+export function experimentalRandomizeStartItem<T>(
+  items: T[],
   order: PlaylistOrder,
   getRandomIndex: RandomIndex = randomInt,
-): string[] {
+): T[] {
   if (order !== 'random') return items
   if (items.length <= 1) return items
   return shuffle(items, getRandomIndex)

@@ -14,7 +14,7 @@ export interface ActiveWallpaperEntry {
   wallpaper: ApplyWallpaperOptions
   title: string
   thumbnail: string
-  // The playlist the screen runs, if any
+  // The name of the playlist the screen runs, if any
   playlist?: string
   // Whether the screen's process is currently frozen (paused)
   paused: boolean
@@ -45,8 +45,14 @@ export type ApplyTarget =
   | { kind: 'wallpaper'; options: Partial<ApplyWallpaperOptions> & { backgroundId: string } }
   /** An installed wallpaper not already showing, when there is one */
   | { kind: 'random'; screen?: string }
-  /** A playlist, replacing whatever the screens were running */
-  | { kind: 'playlist'; name: string; screens: string[]; stampLastApplied: boolean }
+  /** A playlist by its id, replacing whatever the screens were running; playing unless `paused` */
+  | {
+      kind: 'playlist'
+      id: string
+      screens: string[]
+      stampLastApplied: boolean
+      paused?: boolean
+    }
   /** Respawn every screen with the current settings */
   | { kind: 'reapply' }
   /** Bring back the last run's wallpapers; once, at launch */

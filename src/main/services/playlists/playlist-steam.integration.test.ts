@@ -37,13 +37,26 @@ describe('playlist service Steam discovery', () => {
     expect(await playlistService.resolveWallpaperEngineAssetsDir([steamRoot])).toBe(assetsDir)
   })
 
+  it('finds a Snap Steam library by default, as the Steam provider does', async () => {
+    const home = path.join(temporaryRoot, 'home')
+    const snapRoot = path.join(home, 'snap/steam/common/.local/share/Steam')
+    await fs.mkdir(path.join(snapRoot, 'steamapps'), { recursive: true })
+    const originalHome = process.env.HOME
+    process.env.HOME = home
+    try {
+      expect(await playlistService.resolveSteamLibraryPaths()).toContain(snapRoot)
+    } finally {
+      process.env.HOME = originalHome
+    }
+  })
+
   it('passes the service instance to the private playlist runner', async () => {
     const getPlaylist = vi.spyOn(playlistService, 'getPlaylist').mockResolvedValueOnce(null)
 
-    await expect(playlistService.startProcess('Missing', [], false, vi.fn())).resolves.toEqual({
+    await expect(playlistService.startProcess('Missing', [], vi.fn())).resolves.toEqual({
       success: false,
       error: 'Playlist not found',
     })
-    expect(getPlaylist).toHaveBeenCalledWith('Missing')
+    expect(getPlaylist).toHaveBeenCalledWith({ name: 'Missing' })
   })
 })
