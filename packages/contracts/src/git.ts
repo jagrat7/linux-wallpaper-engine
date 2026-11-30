@@ -1,3 +1,5 @@
+import { Schema } from 'effect'
+
 /**
  * The shapes of index file the git remote reads. A repository is browsed through
  * the index it ships; it is never cloned. See docs/adr/0013-git-repositories-browse-their-index.md.
@@ -57,8 +59,24 @@ export const GITHUB_RAW_URL = 'https://raw.githubusercontent.com'
 /** The ref raw.githubusercontent.com reads as a repository's default branch. */
 export const GITHUB_DEFAULT_BRANCH = 'HEAD'
 
+// The git remote writes the git download folder and the git provider reads it.
+// Both name files the same way, under the download folder:
+//
+//   <owner>/<name>/<path>               the image, at its path in the repository
+//   .meta/<owner>/<name>/<path>.json    what the index says about it: a GitDownloadMeta
+
 /** The folder in the git download folder that holds what the index said about each download. */
 export const GIT_META_FOLDER = '.meta'
+
+/** What the index says about a downloaded image, saved beside it so the library shows its title and tags. */
+export const GitDownloadMeta = Schema.Struct({
+  title: Schema.String,
+  category: Schema.optional(Schema.String),
+  tags: Schema.Array(Schema.String),
+  width: Schema.optional(Schema.Number),
+  height: Schema.optional(Schema.Number),
+})
+export type GitDownloadMeta = typeof GitDownloadMeta.Type
 
 /**
  * Resizes a remote image for the Browse grid, for repositories that ship no

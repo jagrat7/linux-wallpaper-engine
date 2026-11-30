@@ -17,10 +17,8 @@ import type {
   RemoteItem,
   RemoteSection,
 } from '@wallpaperx/contracts/remote'
+import { IMAGE_FILE_EXTENSIONS } from '@wallpaperx/contracts/wallpaper'
 import type { GitIndex, GitIndexEntry } from './git.types'
-
-/** Files the image renderer can show. dharmx/walls' MP4s wait for a video renderer. */
-export const GIT_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif'] as const
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -34,7 +32,7 @@ const count = (value: unknown): number | undefined =>
 const texts = (value: unknown): string[] =>
   Array.isArray(value) ? value.flatMap((item) => text(item) ?? []) : []
 
-const extensionOf = (path: string): string => path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+const extensionOf = (path: string): string => path.slice(path.lastIndexOf('.')).toLowerCase()
 
 /**
  * Whether `path` from an index is a plain path inside the repository: relative,
@@ -46,9 +44,13 @@ export function isSafeRepositoryPath(path: string): boolean {
   return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 }
 
-/** Whether `path` is an image the app can show, by its extension. */
+/**
+ * Whether `path` is an image the app can show, by its extension: the same files
+ * the local provider lists. dharmx/walls' MP4s wait for a video renderer, and
+ * its WebP files for a loader swaybg can count on.
+ */
 export const isGitImagePath = (path: string): boolean =>
-  (GIT_IMAGE_EXTENSIONS as readonly string[]).includes(extensionOf(path))
+  IMAGE_FILE_EXTENSIONS.some((extension) => extension === extensionOf(path))
 
 // "a_beach_with_a_bridge_01.jpg" → "A beach with a bridge 01"
 function titleFromFileName(path: string): string {

@@ -2,6 +2,7 @@ import type {
   FolderAction,
   ProviderDescriptor,
   ProviderStatus,
+  RepositoryAction,
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
@@ -31,6 +32,10 @@ export interface IProvider {
    *   the key. The local provider moves the file to the trash; Steam asks the Steam remote to unsubscribe.
    * - `add-folder`, `remove-folder`: change the folders it reads. Only the local provider has
    *   any; the others refuse.
+   * - `add-repository`, `remove-repository`: change the git repositories it reads. Only the
+   *   git provider has any; the others refuse.
    */
-  mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult>
+  mutate(
+    action: { kind: 'remove'; id: string } | FolderAction | RepositoryAction,
+  ): Promise<MutationResult>
 }

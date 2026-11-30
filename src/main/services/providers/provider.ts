@@ -9,6 +9,7 @@ import type {
 import { databaseService } from '../database/database'
 import { invalidationService } from '../invalidation'
 import type { IProvider } from './provider.interface'
+import { gitProvider } from './git/git'
 import { localProvider } from './local/local'
 import * as tables from './provider.sql'
 import { sortByTitle } from './provider.utils'
@@ -29,7 +30,12 @@ export { steamProvider } from './steam/steam'
 export { wallhavenProvider } from './wallhaven/wallhaven'
 
 /** Every provider. A static list; there is no registry service. */
-export const PROVIDERS: readonly IProvider[] = [steamProvider, wallhavenProvider, localProvider]
+export const PROVIDERS: readonly IProvider[] = [
+  steamProvider,
+  wallhavenProvider,
+  gitProvider,
+  localProvider,
+]
 
 // ── The library: what every provider has on disk, kept in the database ─────
 

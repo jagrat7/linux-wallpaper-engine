@@ -4,6 +4,7 @@ import {
   providerDescriptor,
   type FolderAction,
   type ProviderStatus,
+  type RepositoryAction,
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../../invalidation'
@@ -17,6 +18,7 @@ const CHANGE_DEBOUNCE_MS = 500
 
 const NO_FOLDERS_MESSAGE = 'No folders added yet'
 const NOT_IN_LIBRARY_MESSAGE = 'This image is not in a folder the app reads'
+const REPOSITORIES_MESSAGE = 'Local folders have no git repositories'
 
 /** Moves `file` to the desktop's trash. Electron loads on first use, so modules that read the library load without it. */
 const moveToTrash = async (file: string): Promise<void> =>
@@ -102,11 +104,16 @@ export class LocalProvider implements IProvider {
    * - `add-folder`: adds a folder, or the folder a file is in. Adding one already
    *   in the list succeeds and changes nothing.
    * - `remove-folder`: stops reading a folder. Its files stay where they are.
+   *
+   * Repository actions are refused.
    */
-  async mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult> {
+  async mutate(
+    action: { kind: 'remove'; id: string } | FolderAction | RepositoryAction,
+  ): Promise<MutationResult> {
     if (action.kind === 'remove') return this.removeImage(action.id)
     if (action.kind === 'add-folder') return this.addFolder(action.path)
-    return this.removeFolder(action.path)
+    if (action.kind === 'remove-folder') return this.removeFolder(action.path)
+    return { success: false, error: REPOSITORIES_MESSAGE }
   }
 
   private async removeImage(id: string): Promise<MutationResult> {

@@ -33,14 +33,13 @@ const paths = (query: Parameters<typeof matchesGitQuery>[1]) =>
   browse.filter((item) => matchesGitQuery(item, query)).map((item) => item.entry.path)
 
 describe('parseGitIndex', () => {
-  it("reads dharmx/walls' manifest and leaves out its MP4s", () => {
+  it("reads dharmx/walls' manifest and leaves out its MP4 and WebP files", () => {
     expect(wallsEntries.map((entry) => entry.path)).toEqual([
       'abstract/a_black_and_white_drawing_of_a_person_with_a_blindfold.png',
       'abstract/a_black_and_white_drawing_of_a_woman_in_a_black_and_white_dress.jpg',
       'anime/a_beach_with_a_bridge_and_trees_01.jpg',
       'anime/a_beach_with_a_bridge_and_trees.jpg',
       'animated/box.gif',
-      'anime/aeb9uhrbr41a1.webp',
       'nature/a_beach_with_waves_and_cliffs.jpg',
     ])
     expect(wallsEntries[0]).toEqual({
@@ -159,7 +158,6 @@ describe('matchesGitQuery', () => {
   it("keeps images at least the filter's size", () => {
     const large = paths({ filters: { resolution: ['3840x2160'] } })
     expect(large).toEqual([
-      'anime/aeb9uhrbr41a1.webp',
       'nature/a_beach_with_waves_and_cliffs.jpg',
       'dark/blue/10667x6000_omarchy_glass-sphere__01-glass-sphere.jpg',
       'dark/orange/15360x8640_gruvbox-aj_UbuntuGnome.jpg',

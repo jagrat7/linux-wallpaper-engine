@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import {
   GIT_INDEX_CANDIDATES,
+  type GitDownloadMeta,
   GIT_INDEX_TTL_MS,
   GIT_META_FOLDER,
   GIT_PAGE_SIZE,
@@ -15,18 +16,12 @@ import type {
   RemoteStatus,
 } from '@wallpaperx/contracts/remote'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
 import { settingsService } from '../../settings'
 import type { IRemote } from '../remote.interface'
 import { RemoteUnavailableError } from '../remote.utils'
-import type {
-  GitDownload,
-  GitDownloadMeta,
-  GitIndex,
-  GitIndexEntry,
-  GitOutage,
-  GitRemoteDeps,
-} from './git.types'
+import type { GitDownload, GitIndex, GitIndexEntry, GitOutage, GitRemoteDeps } from './git.types'
 import {
   decodeGitCursor,
   encodeGitCursor,
@@ -73,10 +68,9 @@ const savedIndexName = (slug: string): string => `${slug.replace('/', '__')}.jso
 const settingsRepositories = (): readonly GitRepository[] =>
   settingsService.getSetting('gitRepositories') ?? []
 
-// The app's data folder. Electron loads on first use, so modules that read the remotes load without it
-const userData = (): string =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  (require('electron') as typeof import('electron')).app.getPath('userData')
+// Where saved indexes are kept. Electron loads on first use, so modules that read the remotes load without it
+const savedIndexFolder = async (): Promise<string> =>
+  path.join((await import('electron')).app.getPath('userData'), 'git-indexes')
 
 /**
  * Git repositories of wallpapers, such as dharmx/walls, browsed through the
@@ -112,8 +106,8 @@ export class GitRemote implements IRemote {
     this.deps = {
       fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
       repositories: deps.repositories ?? settingsRepositories,
-      folder: deps.folder ?? (() => path.join(userData(), 'downloads', 'git')),
-      indexFolder: deps.indexFolder ?? (() => path.join(userData(), 'git-indexes')),
+      folder: deps.folder ?? (() => downloadFolder('git')),
+      indexFolder: deps.indexFolder ?? savedIndexFolder,
       emitStatusChange: deps.emitStatusChange ?? (() => invalidationService.emit('remote.status')),
       emitControlsChange:
         deps.emitControlsChange ?? (() => invalidationService.emit('remote.controls')),
@@ -318,7 +312,7 @@ export class GitRemote implements IRemote {
 
   /** The index saved for `repository`, unless it was read from a file settings no longer name. */
   private async readSavedIndex(repository: GitRepository): Promise<GitIndex | undefined> {
-    const file = path.join(this.deps.indexFolder(), savedIndexName(repository.slug))
+    const file = path.join(await this.deps.indexFolder(), savedIndexName(repository.slug))
     const raw: unknown = await fs
       .readFile(file, 'utf8')
       .then((text) => JSON.parse(text))
@@ -330,7 +324,7 @@ export class GitRemote implements IRemote {
 
   /** Saves `index` through a temporary file, so a crash never leaves half of one. */
   private async saveIndex(index: GitIndex): Promise<void> {
-    const folder = this.deps.indexFolder()
+    const folder = await this.deps.indexFolder()
     await fs.mkdir(folder, { recursive: true })
     const file = path.join(folder, savedIndexName(index.slug))
     await fs.writeFile(`${file}.part`, JSON.stringify(index))
@@ -394,8 +388,8 @@ export class GitRemote implements IRemote {
   // ── Downloads ──────────────────────────────────────────────────────────
 
   /** Where `slug`'s `file` lands, and what is saved beside it. */
-  private filesOf(slug: string, file: string): { image: string; meta: string } {
-    const folder = this.deps.folder()
+  private async filesOf(slug: string, file: string): Promise<{ image: string; meta: string }> {
+    const folder = await this.deps.folder()
     return {
       image: path.join(folder, slug, file),
       meta: path.join(folder, GIT_META_FOLDER, slug, `${file}.json`),
@@ -407,7 +401,7 @@ export class GitRemote implements IRemote {
     if (!repository) return { success: false, error: `${slug} is not one of your git repositories` }
     if (!isGitImagePath(file)) return { success: false, error: 'Only images can be downloaded' }
     if (this.downloads.has(id)) return { success: true }
-    const target = this.filesOf(slug, file)
+    const target = await this.filesOf(slug, file)
     if (await fileExists(target.image)) return { success: true }
 
     const entry = this.indexes.get(slug)?.entries.find((candidate) => candidate.path === file)
@@ -500,7 +494,7 @@ export class GitRemote implements IRemote {
       download.abort.abort()
       return { success: true }
     }
-    const target = this.filesOf(slug, file)
+    const target = await this.filesOf(slug, file)
     if (!(await fileExists(target.image))) {
       return { success: false, error: 'This wallpaper is not downloaded' }
     }

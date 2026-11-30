@@ -166,12 +166,28 @@ export interface FolderAction {
   path: string
 }
 
+/**
+ * What `provider.mutate` does with the git repositories the git remote browses.
+ * Only the git provider has any; the list is the `gitRepositories` setting. See
+ * docs/adr/0013-git-repositories-browse-their-index.md.
+ */
+export const REPOSITORY_ACTION_KINDS = ['add-repository', 'remove-repository'] as const
+export interface RepositoryAction {
+  kind: (typeof REPOSITORY_ACTION_KINDS)[number]
+  /** `owner/name` on GitHub, or the repository's github.com address. */
+  slug: string
+}
+
 /** Everything `provider.mutate` does with a provider as a whole. */
-export type ProviderAction = BackendAction | FolderAction
+export type ProviderAction = BackendAction | FolderAction | RepositoryAction
 
 /** Whether `action` changes the folders a provider reads, rather than its backends. */
 export const isFolderAction = (action: ProviderAction): action is FolderAction =>
   FOLDER_ACTION_KINDS.some((kind) => kind === action.kind)
+
+/** Whether `action` changes the repositories a provider reads, rather than its backends. */
+export const isRepositoryAction = (action: ProviderAction): action is RepositoryAction =>
+  REPOSITORY_ACTION_KINDS.some((kind) => kind === action.kind)
 
 /** The step an install is on, read from what the package manager writes. */
 export type InstallPhase =

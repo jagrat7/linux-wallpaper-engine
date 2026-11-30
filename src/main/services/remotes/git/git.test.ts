@@ -54,8 +54,8 @@ function makeRemote(repositories: readonly GitRepository[] = DEFAULT_GIT_REPOSIT
   const remote = new GitRemote({
     fetch: fake.fetch,
     repositories: () => repositories,
-    folder: () => path.join(tmp, 'downloads', 'git'),
-    indexFolder: () => path.join(tmp, 'git-indexes'),
+    folder: async () => path.join(tmp, 'downloads', 'git'),
+    indexFolder: async () => path.join(tmp, 'git-indexes'),
     emitStatusChange,
     emitControlsChange,
     now: () => now,
@@ -82,7 +82,7 @@ describe('GitRemote browse', () => {
   it('pages every repository by offset, and reads page numbers too', async () => {
     const { remote } = makeRemote()
     const first = await remote.browse({})
-    expect(first.total).toBe(13)
+    expect(first.total).toBe(12)
     expect(first.pageSize).toBe(GIT_PAGE_SIZE)
     expect(first.nextCursor).toBeUndefined()
     expect(first.items[0].author).toBe('dharmx/walls')
@@ -126,7 +126,7 @@ describe('GitRemote browse', () => {
     expect(
       relaunch.calls.map((call) => new Headers(call.init?.headers).get('If-None-Match')),
     ).toEqual(['"v1"', '"v1"'])
-    expect((await relaunch.remote.browse({})).total).toBe(13)
+    expect((await relaunch.remote.browse({})).total).toBe(12)
   })
 
   it('finds the index of a repository the user added, and remembers where', async () => {
@@ -146,7 +146,7 @@ describe('GitRemote browse', () => {
 
   it('names a repository without an index, and keeps browsing the rest', async () => {
     const { remote } = makeRemote([...DEFAULT_GIT_REPOSITORIES, { slug: 'someone/empty' }])
-    expect((await remote.browse({})).total).toBe(13)
+    expect((await remote.browse({})).total).toBe(12)
     expect(remote.status()).toEqual({
       state: 'ready',
       message: 'someone/empty has no wallpaper index the app can read.',

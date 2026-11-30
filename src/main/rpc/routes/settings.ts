@@ -44,11 +44,13 @@ async function resetSettings(): Promise<AppSettings> {
   const current = await settingsService.loadSettings()
   await settingsService.resetSettings()
 
-  // What the user dismissed survives a reset, and so do the local folders: they are the library
+  // What the user dismissed survives a reset, and so do the local folders and git repositories:
+  // they are where the library comes from
   const reset = await settingsService.saveSettings({
     dismissedScanReminder: current.dismissedScanReminder,
     dismissedUpdateVersion: current.dismissedUpdateVersion,
     localFolders: current.localFolders,
+    gitRepositories: current.gitRepositories,
   })
 
   // Start the screens again with the default settings

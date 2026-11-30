@@ -36,21 +36,15 @@ export interface GitIndex {
   etag?: string
 }
 
-/** What a download saves beside the image, so the git provider can show it as the index did. */
-export type GitDownloadMeta = Pick<
-  GitIndexEntry,
-  'title' | 'category' | 'tags' | 'width' | 'height'
->
-
 /** What the git remote talks to; tests pass their own. */
 export interface GitRemoteDeps {
   fetch: typeof fetch
   /** The repositories in settings. */
   repositories: () => readonly GitRepository[]
   /** The folder downloads land in, which the git provider reads. */
-  folder: () => string
+  folder: () => Promise<string>
   /** The folder saved indexes are kept in. */
-  indexFolder: () => string
+  indexFolder: () => Promise<string>
   emitStatusChange: () => void
   /** Announces that `controls` changed, once an index brings new categories. */
   emitControlsChange: () => void
