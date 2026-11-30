@@ -222,10 +222,11 @@ describe('LocalProvider watching', () => {
 
     fs.writeFileSync(path.join(folder, 'b.png'), png())
 
-    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('wallpaper.getWallpapers'), {
+    // Its remembered scan holds one image until the watcher drops it
+    await vi.waitFor(async () => expect(await provider.query()).toHaveLength(2), {
       timeout: 3000,
     })
-    expect(await provider.query()).toHaveLength(2)
+    expect(mockEmit).toHaveBeenCalledWith('wallpaper.getWallpapers')
   })
 })
 

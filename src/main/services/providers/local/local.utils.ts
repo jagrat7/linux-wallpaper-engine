@@ -5,6 +5,8 @@ import { expandPath, parseImageHeader } from '../provider.utils'
 
 // How many folders deep a scan looks below each folder the user added, so adding `~` stays bounded
 const MAX_DEPTH = 8
+// How many images a scan reads at once, so a large folder never runs out of file handles
+const READ_BATCH = 64
 
 /** `input` as the absolute path the folder list holds: `~` expanded, `.` and `..` resolved, no trailing slash. */
 export const normalizeFolder = (input: string): string => path.resolve(expandPath(input.trim()))
@@ -42,8 +44,13 @@ export async function readFolders(
   for (const folder of folders) {
     if (!(await collectImages(folder, 0, files))) missing.push(folder)
   }
-  const wallpapers = await Promise.all([...files].map(readImage))
-  return { wallpapers: wallpapers.filter((wallpaper) => wallpaper !== null), missing }
+  const wallpapers: Wallpaper[] = []
+  const queue = [...files]
+  for (let start = 0; start < queue.length; start += READ_BATCH) {
+    const read = await Promise.all(queue.slice(start, start + READ_BATCH).map(readImage))
+    for (const wallpaper of read) if (wallpaper) wallpapers.push(wallpaper)
+  }
+  return { wallpapers, missing }
 }
 
 // Adds the images in `folder` and below to `files`. False when `folder` cannot be read
