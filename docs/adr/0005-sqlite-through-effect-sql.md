@@ -1,6 +1,6 @@
 # 5. App data lives in one SQLite file, reached through Effect SQL
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library, by step 3, overrides and compatibility, by step 4, playlists, which also swapped steps 4 and 5, and by step 5, screen state. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
+Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library, by step 3, overrides and compatibility, by step 4, playlists, which also swapped steps 4 and 5, and by step 5, screen state. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database. Amended 2026-11-30 by ADR 0008: the providers own `wallpapers` and `wallpaper_overrides` in `provider.sql.ts`, where this text says the wallpaper service, and `screen_state.options` is no longer read.
 
 ## Context
 
@@ -53,7 +53,7 @@ Opening the file:
 
 Each service owns its tables and writes its own SQL. Another service may read a table it does not own, such as finding a wallpaper's id from its folder in `wallpapers`, but writes only its own. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches an RPC procedure (ADR 0007) or the UI. The service interfaces keep their verbs.
 
-A service keeps its SQL in one file beside it, such as [`wallpaper.sql.ts`](../../src/main/services/wallpaper/wallpaper.sql.ts): its queries as Effect programs, the row schema that checks kinds and types, and the mapping to and from the shared type. The service runs them with `databaseService.run`. Imports are not there: each is a migration, or an import of another program's file, in `database.migrations.ts`, which never changes once released, so a later change to a service's queries cannot change an old import.
+A service keeps its SQL in one file beside it, such as [`provider.sql.ts`](../../src/main/services/providers/provider.sql.ts): its queries as Effect programs, the row schema that checks kinds and types, and the mapping to and from the shared type. The service runs them with `databaseService.run`. Imports are not there: each is a migration, or an import of another program's file, in `database.migrations.ts`, which never changes once released, so a later change to a service's queries cannot change an old import.
 
 Saved data is keyed by `<provider>:<id>`, such as `steam:3785631484`. For Steam the id is the Workshop folder name, so the old path keys convert without a library scan.
 

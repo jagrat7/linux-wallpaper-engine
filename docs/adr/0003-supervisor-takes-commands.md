@@ -1,6 +1,6 @@
 # 3. The supervisor takes commands and picks the renderer
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77. Amended 2026-11-30 by ADR 0008: the supervisor gains `restart`, works out which screens a command means, and announces every change; the wallpaper service is gone.
 
 ## Context
 

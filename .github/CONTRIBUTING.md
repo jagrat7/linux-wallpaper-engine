@@ -175,7 +175,7 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
   - One action with a discriminated input (`apply({ kind: 'random' })`) instead of `applyRandom`, `applyPlaylist`, ...
   - One read that returns a snapshot (`getActive()`) instead of a getter per field (`getActiveScreens`, `getPausedScreens`, ...)
   - Pure helpers that need no service state go in utils, not on the service
-- **Service imports** — A nested service's public file matches its folder name (singular for a plural folder), such as `../../services/wallpaper/wallpaper` or `../../services/playlists/playlist`. Call the service API from outside its folder. Oxlint rejects imports into other files in a service folder from outside it.
+- **Service imports** — A nested service's public file matches its folder name (singular for a plural folder), such as `../../services/providers/provider` or `../../services/playlists/playlist`. Call the service API from outside its folder. Oxlint rejects imports into other files in a service folder from outside it.
 - **RPC routes** — procedures in `src/shared/rpc/`, handlers in `src/main/rpc/routes/`. The handler layer is for assembling service calls and returning data. Low-complexity logic (e.g. `window.ts`) can live here directly, but anything more complex should go in a service. Validate input with Effect Schema on the procedure, and declare known failures as tagged errors. [ADR 0007](../docs/adr/0007-effect-rpc-between-renderer-and-main.md) has a guide to adding or porting one
 
 ### "Frontend" (`src/renderer/`)
