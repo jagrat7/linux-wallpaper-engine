@@ -1,6 +1,6 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import type { Display } from '../../main/services/display'
+import type { Display } from '@wallpaperx/contracts/display'
 import { contract } from './schema'
 
 export const DisplayRpcs = RpcGroup.make(

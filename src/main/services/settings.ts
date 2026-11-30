@@ -3,21 +3,19 @@ import { storeService } from './store'
 
 export type { AppSettings }
 
-const store = storeService.settings
-
 export const settingsService = {
   async loadSettings(): Promise<AppSettings> {
-    return store.store
+    return storeService.settings.store
   },
 
   async saveSettings(settings: Partial<AppSettings>): Promise<AppSettings> {
-    store.store = { ...store.store, ...settings }
-    return store.store
+    storeService.settings.store = { ...storeService.settings.store, ...settings }
+    return storeService.settings.store
   },
 
   async resetSettings(): Promise<AppSettings> {
-    store.clear()
-    return store.store
+    storeService.settings.clear()
+    return storeService.settings.store
   },
 
   getDefaultSettings(): AppSettings {
@@ -25,11 +23,11 @@ export const settingsService = {
   },
 
   getSetting<K extends keyof AppSettings>(key: K): AppSettings[K] {
-    return store.get(key)
+    return storeService.settings.get(key)
   },
 
   setSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void {
-    store.set(key, value)
+    storeService.settings.set(key, value)
   },
 
   settingsToArgs(settings: AppSettings): string[] {

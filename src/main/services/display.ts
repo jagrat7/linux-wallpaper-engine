@@ -8,33 +8,13 @@ import {
   DISPLAY_COMMANDS,
   DRM_CONNECTOR_PATTERN,
   DRM_PATH,
+  type Display,
 } from '@wallpaperx/contracts/display'
 import { hostExecAsync } from '../utils/host'
+import { hyprlandMonitorSchema } from './display.utils'
 import { settingsService } from './settings'
 
-const hyprlandMonitorSchema = z.object({
-  name: z.string().optional(),
-  width: z.number().optional(),
-  height: z.number().optional(),
-  x: z.number().optional(),
-  y: z.number().optional(),
-  refreshRate: z.number().optional(),
-  focused: z.boolean().optional(),
-})
-
-export interface Display {
-  id: string
-  name: string
-  resolution: string
-  width: number
-  height: number
-  x: number
-  y: number
-  refreshRate: number
-  primary: boolean
-  connected: boolean
-  degraded: boolean
-}
+export type { Display }
 
 export const displayService = {
   async detectDisplays(): Promise<Display[]> {
