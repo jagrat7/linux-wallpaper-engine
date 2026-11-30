@@ -1,66 +1,73 @@
-import type { ChildProcess } from 'node:child_process'
-import { setTimeout as sleep } from 'node:timers/promises'
-export type { RemainingScreenOld, ScreenRecordOld } from './supervisor-old.types'
+import type { ScreenItem } from '../../../shared/contracts/wallpaper'
+import { invalidationService } from '../invalidation'
+import { RENDERERS, type RenderSession } from '../renderers/renderer'
 import { storeService } from '../store'
-import type { ISupervisorServiceOld } from './supervisor-old.interface'
+import type { ISupervisorService } from './supervisor.interface'
 import type {
-  PauseResultOld,
-  RemainingScreenOld,
-  ScreenRecordOld,
-  ScreenRecordsOld,
-  StartOptionsOld,
-  StopOptionsOld,
-  StopResultOld,
-} from './supervisor-old.types'
+  Placements,
+  ScreenEntry,
+  ScreenState,
+  SupervisorCommand,
+  SupervisorResults,
+} from './supervisor.types'
 import {
-  BackendProcesses,
-  killMatching,
-  listBackendProcesses,
-  REPLACE_GRACE_MS,
-  RENDERERS,
-  screenPattern,
-} from '../renderers/renderer'
-import {
-  leaveGroup,
-  processesOf,
-  recordsFromSaved,
-  screensDrivenBy,
+  distinctPlacements,
+  entriesFromSaved,
+  itemOn,
+  pickRenderer,
   toSavedScreens,
 } from './supervisor.utils'
 
+const QUITTING = 'The app is quitting'
+
+// A start the supervisor makes: screens that should end up in one or more sessions
+interface Start {
+  screens: string[]
+  item: ScreenItem
+  /** Left out keeps each screen's paused mark */
+  paused?: boolean
+}
+
+type ShowResult = SupervisorResults['show']
+
 /**
- * Owner of the linux-wallpaperengine processes that draw screens, and of what
- * each screen shows.
- *
- * Every wallpaper and playlist backend is started, paused and stopped here, so
- * the saved state always matches the processes. Compatibility scans run
- * through the Wallpaper Engine renderer; quitting stops both. A backend started for screens is
- * recorded against them and saved, so the next launch can restore them.
- * Callers put kill → spawn work through `run`, one task at a time, so two
- * callers never interleave on the same screen.
+ * Tracks every session, remembers what each screen shows, and picks the
+ * renderer for each item. Knows no backend: renderers start, stop and pause
+ * them, and hand back sessions. Commands run one at a time through one queue,
+ * so two callers never interleave on the same screen. Screens are saved in
+ * today's store shape after every command, so the next launch can restore
+ * them. See docs/adr/0003-supervisor-takes-commands.md.
  */
-class SupervisorService implements ISupervisorServiceOld {
+class SupervisorService implements ISupervisorService {
   private static instance: SupervisorService | null = null
 
-  // Every backend this supervisor started, with which ones are frozen
-  private processes = new BackendProcesses('linux-wallpaperengine')
-  private records: ScreenRecordsOld
+  private entries: Map<string, ScreenEntry>
   private store = storeService.activeWallpapers
   private queue: Promise<unknown> = Promise.resolve()
-  private stopping = false
-  private pending = 0
+  private closed = false
+
+  // Each command's handler, so `dispatch` answers with that command's result
+  private handlers: {
+    [K in SupervisorCommand['kind']]: (
+      command: Extract<SupervisorCommand, { kind: K }>,
+    ) => Promise<SupervisorResults[K]>
+  } = {
+    show: ({ placements, replace }) => this.show(placements, replace ?? false),
+    stop: ({ screens }) => this.stop(screens),
+    pause: ({ screens }) => this.setPaused(screens, true),
+    resume: ({ screens }) => this.setPaused(screens, false),
+  }
 
   private constructor() {
     // Older versions saved a single playlist under `activePlaylist`
     const legacy = this.store.get('activePlaylist')
-    this.records = recordsFromSaved({
+    this.entries = entriesFromSaved({
       activeWallpapers: this.store.get('activeWallpapers'),
       activePlaylists: {
         ...(legacy && { [legacy.screen]: legacy }),
         ...this.store.get('activePlaylists'),
       },
       pausedScreens: this.store.get('pausedScreens'),
-      screenGroups: this.store.get('screenGroups'),
     })
   }
 
@@ -71,177 +78,227 @@ class SupervisorService implements ISupervisorServiceOld {
     return SupervisorService.instance
   }
 
-  // ── Queue ──────────────────────────────────────────────────────────────
+  dispatch<K extends SupervisorCommand['kind']>(
+    command: Extract<SupervisorCommand, { kind: K }>,
+  ): Promise<SupervisorResults[K]> {
+    const handle = this.handlers[command.kind]
+    return this.enqueue(() => handle(command))
+  }
 
-  run<T>(task: () => Promise<T>): Promise<T> {
-    this.pending++
-    const result = this.queue.then(task).finally(() => {
-      this.pending--
+  screens(): ReadonlyMap<string, ScreenState> {
+    return new Map(
+      [...this.entries].map(([screen, { item, paused, session }]) => [
+        screen,
+        { item, paused, live: session !== undefined },
+      ]),
+    )
+  }
+
+  shutdown(): void {
+    this.closed = true
+    for (const renderer of RENDERERS) renderer.shutdown()
+  }
+
+  // ── Commands ───────────────────────────────────────────────────────────
+
+  private enqueue<T>(task: () => Promise<T>): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(QUITTING))
+    const result = this.queue.then(() => {
+      // A command queued before quit never runs
+      if (this.closed) throw new Error(QUITTING)
+      return task()
     })
     this.queue = result.catch(() => undefined)
     return result
   }
 
-  get idle(): boolean {
-    return this.pending === 0
+  private async show(placements: Placements, replace: boolean): Promise<ShowResult> {
+    const list = distinctPlacements(
+      typeof placements === 'function' ? await placements(this.screens()) : placements,
+    )
+    const placed = new Set(list.flatMap((placement) => placement.screens))
+    const cleared = replace ? [...this.entries.keys()].filter((screen) => !placed.has(screen)) : []
+
+    // A placed screen nothing was on is cleared with its new item, for a backend a crash left there
+    const fallback = new Map(
+      list.flatMap((placement) => placement.screens.map((screen) => [screen, placement.item])),
+    )
+    const rest = await this.release([...placed, ...cleared], fallback)
+
+    const result: ShowResult = { shown: [], failed: [], pauseFailed: [] }
+    for (const start of rest) await this.start(start, result)
+    for (const placement of list) {
+      if (await this.start(placement, result)) result.shown.push(...placement.screens)
+    }
+    // What a placement moved away from stays saved while the backend is missing, as the placement could not start
+    const missing = result.failed.some((failed) => failed.reason === 'missing-backend')
+    if (!missing && !this.closed) for (const screen of cleared) this.entries.delete(screen)
+    this.save()
+    return result
   }
 
-  // ── Backends ───────────────────────────────────────────────────────────
-
-  async start(args: string[], options: StartOptionsOld): Promise<ChildProcess> {
-    this.assertRunning()
-    if (options.screens) {
-      await this.stop({ screens: options.screens, keep: true })
-      await sleep(REPLACE_GRACE_MS)
-      this.assertRunning()
-    }
-
-    const proc = this.processes.spawn(args, {
-      stdio: options.stdio,
-      onExit: () => {
-        // Saved screens must outlive a quit, so exits during one change nothing
-        if (this.stopping) return
-        // Forget first: an optional call would skip evaluating its argument
-        const lost = this.forget(proc)
-        options.onExit?.(lost)
-      },
-    })
-
-    if (options.screens) {
-      const { screens, wallpaper, playlist } = options
-      for (const screen of screens) {
-        const paused = this.records.get(screen)?.paused ?? false
-        leaveGroup(this.records, screen)
-        this.records.set(screen, {
-          options: { ...wallpaper, screen },
-          ...(playlist && { playlist }),
-          group: screens,
-          paused,
-          proc,
-        })
-      }
-      this.save()
-    }
-    return proc
+  private async stop(screens?: string[]): Promise<SupervisorResults['stop']> {
+    const stopped = this.known(screens)
+    const rest = await this.release(stopped)
+    for (const screen of stopped) this.entries.delete(screen)
+    // Restart failures only forget those screens, which the caller's stop announces anyway
+    const ignored: ShowResult = { shown: [], failed: [], pauseFailed: [] }
+    for (const start of rest) await this.start(start, ignored)
+    this.save()
+    return { stopped }
   }
 
-  async stop({ screens, keep = false }: StopOptionsOld = {}): Promise<StopResultOld> {
-    const targets = new Set(screens ?? this.records.keys())
-    // Read before the records change: the window-mode screen is found through its record
-    const patterns = [...targets].flatMap((screen) => this.patternFor(screen) ?? [])
-    const stopped = [...targets].filter((screen) => this.records.has(screen))
-    const remaining: RemainingScreenOld[] = []
-
-    for (const proc of processesOf(this.records, targets)) {
-      for (const [screen, record] of this.records) {
-        if (record.proc !== proc) continue
-        if (targets.has(screen)) {
-          delete record.proc
-          continue
-        }
-        // Keeps its wallpaper but has no backend until the caller respawns it
-        const { options, playlist, paused } = record
-        remaining.push({ screen, options, ...(playlist && { playlist }), paused })
-        this.records.set(screen, {
-          options,
-          ...(playlist && { playlist }),
-          group: [screen],
-          paused,
-        })
-      }
-      this.kill(proc)
-    }
-    if (!keep) for (const screen of targets) this.records.delete(screen)
-    if (stopped.length > 0) this.save()
-
-    // Also reaches a backend with no handle, such as a crashed run's
-    await killMatching(patterns)
-    return { stopped, remaining }
-  }
-
-  async setPaused(screens: string[], paused: boolean): Promise<PauseResultOld> {
+  private async setPaused(
+    screens: string[] | undefined,
+    paused: boolean,
+  ): Promise<SupervisorResults['pause']> {
     const changed: string[] = []
     const failed: string[] = []
-    for (const screen of screens) {
-      const record = this.records.get(screen)
-      if (!record) continue
-      const frozen = record.proc ? this.processes.isFrozen(record.proc) : false
-      if (record.paused === paused && frozen === paused) continue
+    const targets = this.known(screens)
 
-      const signal = paused ? 'SIGSTOP' : 'SIGCONT'
-      if (!(await this.processes.signal(signal, record.proc, this.patternFor(screen)))) {
+    // A session pauses as a whole, so screens sharing one flip together
+    const bySession = new Map<RenderSession, string[]>()
+    for (const screen of targets) {
+      const entry = this.entries.get(screen)
+      if (!entry?.session) {
         failed.push(screen)
         continue
       }
-      // Screens sharing the backend froze or resumed with it
-      for (const member of record.group) {
-        const sibling = this.records.get(member)
-        if (!sibling || sibling.paused === paused) continue
-        sibling.paused = paused
-        changed.push(member)
+      if (entry.paused === paused) continue
+      bySession.set(entry.session, [...(bySession.get(entry.session) ?? []), screen])
+    }
+
+    for (const [session, requested] of bySession) {
+      const reached = paused ? await session.pause?.() : await session.resume?.()
+      if (!reached) {
+        failed.push(...requested)
+        continue
+      }
+      for (const screen of session.screens) {
+        const entry = this.entries.get(screen)
+        if (entry?.session !== session || entry.paused === paused) continue
+        entry.paused = paused
+        changed.push(screen)
       }
     }
     if (changed.length > 0) this.save()
     return { changed, failed }
   }
 
-  async prune(): Promise<string[]> {
-    const unowned = [...this.records].filter(([, record]) => !record.proc).map(([screen]) => screen)
-    if (unowned.length === 0) return []
+  // ── Sessions ───────────────────────────────────────────────────────────
 
-    const running = await listBackendProcesses()
-    const dead = unowned.filter((screen) => {
-      const pattern = this.patternFor(screen)
-      return !pattern || !running.some((line) => new RegExp(pattern).test(line))
+  /**
+   * Free `screens`: stop the sessions that draw on them and clear, through
+   * their renderer, the ones no session draws. Returns the starts that bring
+   * back the rest of each stopped session, one per session, with its own item.
+   * The screens keep their entries, no longer live.
+   */
+  private async release(
+    screens: string[],
+    fallback: ReadonlyMap<string, ScreenItem> = new Map(),
+  ): Promise<Start[]> {
+    const targets = new Set(screens)
+    // Read before any session stops: only these may be cleared by command line
+    const idle = screens.filter((screen) => !this.entries.get(screen)?.session)
+
+    const sessions = new Set(screens.flatMap((screen) => this.entries.get(screen)?.session ?? []))
+    const rest: Start[] = []
+    for (const session of sessions) {
+      const left = this.screensOf(session).filter((screen) => !targets.has(screen))
+      await session.stop()
+      for (const screen of this.screensOf(session)) delete this.entries.get(screen)?.session
+      const first = left[0] && this.entries.get(left[0])
+      if (first) rest.push({ screens: left, item: first.item })
+    }
+
+    for (const screen of idle) {
+      const item = this.entries.get(screen)?.item ?? fallback.get(screen)
+      if (item) await pickRenderer(item)?.clear({ screens: [screen], item })
+    }
+    return rest
+  }
+
+  /**
+   * Start `item` on `screens` and record the sessions, pausing any whose
+   * screens are marked paused. Records a failure in `result`, forgetting the
+   * screens unless the backend is missing or the app is quitting. Returns
+   * whether it started.
+   */
+  private async start({ screens, item, paused }: Start, result: ShowResult): Promise<boolean> {
+    const renderer = pickRenderer(item)
+    if (!renderer) {
+      result.failed.push({ screens, reason: 'failed', message: 'No renderer can show this item' })
+      for (const screen of screens) this.entries.delete(screen)
+      return false
+    }
+
+    let sessions: RenderSession[] = []
+    const started = await renderer.start({
+      screens,
+      item,
+      onExit: (lost) => this.lose(sessions, lost),
     })
-    for (const screen of dead) this.records.delete(screen)
-    if (dead.length > 0) this.save()
-    return dead
+
+    if (!started.ok) {
+      result.failed.push({ screens, reason: started.reason, message: started.message })
+      // A missing backend or a quit keeps what the screens showed, so the next start brings it back
+      if (started.reason !== 'missing-backend' && !this.closed) {
+        for (const screen of screens) this.entries.delete(screen)
+      }
+      return false
+    }
+
+    sessions = started.sessions
+    for (const session of sessions) {
+      const marks = session.screens.map(
+        (screen) => paused ?? this.entries.get(screen)?.paused ?? false,
+      )
+      for (const screen of session.screens) {
+        this.entries.set(screen, { item: itemOn(screen, item), paused: false, session })
+      }
+      if (marks.some(Boolean)) await this.pauseNew(session, result)
+    }
+    return true
   }
 
-  kill(proc: ChildProcess): void {
-    this.processes.kill(proc)
+  // Pause a session that just started on screens marked paused
+  private async pauseNew(session: RenderSession, result: ShowResult): Promise<void> {
+    const ok = (await session.pause?.()) ?? false
+    if (!ok) result.pauseFailed.push(...session.screens)
+    for (const screen of session.screens) {
+      const entry = this.entries.get(screen)
+      if (entry?.session === session) entry.paused = ok
+    }
   }
 
-  shutdown(): void {
-    this.stopping = true
-    this.processes.killAll()
-    // Renderers own their backends, such as compatibility probes
-    for (const renderer of RENDERERS) renderer.shutdown()
-  }
-
-  // ── Screens ────────────────────────────────────────────────────────────
-
-  screens(): ReadonlyMap<string, Readonly<ScreenRecordOld>> {
-    return this.records
-  }
-
-  // ── Private ────────────────────────────────────────────────────────────
-
-  private assertRunning(): void {
-    if (this.stopping) throw new Error('The app is quitting')
-  }
-
-  // How to find `screen`'s backend by command line, for one this instance has no handle for
-  private patternFor(screen: string): string | null {
-    const record = this.records.get(screen)
-    return screenPattern(screen, {
-      playlist: record?.playlist,
-      backgroundId: record?.options.backgroundId,
+  // A backend died by itself: forget the screens it still drew and announce it
+  private lose(sessions: readonly RenderSession[], screens: readonly string[]): void {
+    if (this.closed) return
+    const lost = screens.filter((screen) => {
+      const session = this.entries.get(screen)?.session
+      return session !== undefined && sessions.includes(session)
     })
+    if (lost.length === 0) return
+    for (const screen of lost) this.entries.delete(screen)
+    this.save()
+    invalidationService.emit('wallpaper.stopped')
   }
 
-  // Drop the screens `proc` still drives, returning them. Screens a newer
-  // backend has taken over are no longer `proc`'s and keep their state
-  private forget(proc: ChildProcess): string[] {
-    const lost = screensDrivenBy(this.records, proc)
-    for (const screen of lost) this.records.delete(screen)
-    if (lost.length > 0) this.save()
-    return lost
+  // The named screens the supervisor knows, each once; every screen when none are named
+  private known(screens?: string[]): string[] {
+    if (!screens) return [...this.entries.keys()]
+    return [...new Set(screens)].filter((screen) => this.entries.has(screen))
   }
 
+  // The screens `session` still draws; a screen a newer session took over is not its any more
+  private screensOf(session: RenderSession): string[] {
+    return session.screens.filter((screen) => this.entries.get(screen)?.session === session)
+  }
+
+  // Saved screens must outlive a quit, so nothing is saved once it starts
   private save(): void {
-    const saved = toSavedScreens(this.records)
+    if (this.closed) return
+    const saved = toSavedScreens(this.entries)
     this.store.set('activeWallpapers', saved.activeWallpapers)
     this.store.set('activePlaylists', saved.activePlaylists)
     this.store.set('activePlaylist', null)
@@ -251,3 +308,10 @@ class SupervisorService implements ISupervisorServiceOld {
 }
 
 export const supervisorService = SupervisorService.getInstance()
+
+export type {
+  Placement,
+  ScreenState,
+  SupervisorCommand,
+  SupervisorResults,
+} from './supervisor.types'

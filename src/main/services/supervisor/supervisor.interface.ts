@@ -3,7 +3,6 @@ import type { ScreenState, SupervisorCommand, SupervisorResults } from './superv
 /**
  * Tracks every session, remembers what each screen shows, and picks the renderer
  * for each item. Knows no backend. See docs/adr/0003-supervisor-takes-commands.md.
- * Not implemented yet: supervisor.ts still implements ISupervisorServiceOld.
  */
 export interface ISupervisorService {
   /**

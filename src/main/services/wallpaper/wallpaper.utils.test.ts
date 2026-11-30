@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
-import type { Wallpaper } from '../../../shared/contracts/wallpaper'
-import { buildApplyOptions, pickRandomWallpaper } from './wallpaper.utils'
+import type { ScreenItem, Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { ScreenState } from '../supervisor/supervisor'
+import {
+  applyOutcome,
+  buildApplyOptions,
+  pickRandomWallpaper,
+  reapplyPlacements,
+} from './wallpaper.utils'
+
+// The renderers read the store, which needs Electron; these utils only need the window screen's name
+vi.mock('../renderers/renderer', () => ({ WINDOW_SCREEN: 'default' }))
 import { escapeRegExp } from '../../utils/host'
 
 const makeWallpaper = (path: string): Wallpaper => ({
@@ -103,5 +112,98 @@ describe('buildApplyOptions', () => {
 describe('escapeRegExp', () => {
   it('escapes regex metacharacters so interpolated values match literally', () => {
     expect(escapeRegExp('/wp/a.b(c)[d]')).toBe('/wp/a\\.b\\(c\\)\\[d\\]')
+  })
+})
+
+const state = (item: ScreenItem): ScreenState => ({ item, paused: false, live: true })
+const wallpaper = (backgroundId: string, extra = {}): ScreenItem => ({
+  kind: 'wallpaper-engine',
+  options: { backgroundId, ...extra },
+})
+
+describe('reapplyPlacements', () => {
+  const settings = { ...DEFAULT_SETTINGS, fps: 24, windowGeometry: '640x480' }
+
+  it('groups screens by wallpaper with current settings, and playlists by name', () => {
+    const current = new Map([
+      ['eDP-1', state(wallpaper('/wp/1', { fps: 60, scaling: 'fit' }))],
+      ['HDMI-1', state(wallpaper('/wp/1'))],
+      ['DP-2', state({ ...wallpaper('/wp/2'), playlist: 'Mix' })],
+      ['DP-3', state({ ...wallpaper('/wp/3'), playlist: 'Mix' })],
+    ])
+
+    expect(reapplyPlacements(current, { ...settings, windowMode: false })).toEqual([
+      { screens: ['DP-2', 'DP-3'], item: { ...wallpaper('/wp/2'), playlist: 'Mix' } },
+      {
+        screens: ['eDP-1', 'HDMI-1'],
+        item: {
+          kind: 'wallpaper-engine',
+          options: expect.objectContaining({
+            backgroundId: '/wp/1',
+            fps: 24,
+            scaling: 'fit',
+            screen: 'eDP-1',
+            windowed: undefined,
+          }),
+        },
+      },
+    ])
+  })
+
+  it('drops the window out of window mode, instead of giving it --screen-root default', () => {
+    const current = new Map([
+      ['default', state(wallpaper('/wp/1', { windowed: 'emit-flag' }))],
+      ['eDP-1', state(wallpaper('/wp/2'))],
+    ])
+
+    const placements = reapplyPlacements(current, { ...settings, windowMode: false })
+
+    expect(placements.map((placement) => placement.screens)).toEqual([['eDP-1']])
+  })
+
+  it('moves the first screen into the window, paused if it was, when there is no window yet', () => {
+    const current = new Map([
+      ['eDP-1', { item: { ...wallpaper('/wp/2'), playlist: 'Mix' }, paused: true, live: true }],
+      ['HDMI-1', state(wallpaper('/wp/1'))],
+    ])
+
+    expect(reapplyPlacements(current, { ...settings, windowMode: true })).toEqual([
+      { screens: ['default'], item: { ...wallpaper('/wp/2'), playlist: 'Mix' }, paused: true },
+    ])
+  })
+
+  it('puts what the window showed into the one window in window mode', () => {
+    const current = new Map([
+      ['eDP-1', state(wallpaper('/wp/2'))],
+      ['default', state(wallpaper('/wp/1'))],
+    ])
+
+    expect(reapplyPlacements(current, { ...settings, windowMode: true })).toEqual([
+      {
+        screens: ['default'],
+        item: {
+          kind: 'wallpaper-engine',
+          options: expect.objectContaining({
+            backgroundId: '/wp/1',
+            screen: undefined,
+            windowed: { x: 0, y: 0, width: 640, height: 480 },
+          }),
+        },
+        paused: false,
+      },
+    ])
+  })
+})
+
+describe('applyOutcome', () => {
+  it('fails on a failed start that covers the asked screens, ignoring the rest of a session', () => {
+    const result = {
+      shown: ['eDP-1'],
+      failed: [{ screens: ['HDMI-1'], reason: 'exited-early' as const }],
+      pauseFailed: [],
+    }
+
+    expect(applyOutcome(result, ['eDP-1'])).toEqual({ success: true, screens: ['eDP-1'] })
+    expect(applyOutcome(result, ['HDMI-1'])).toEqual({ success: false })
   })
 })

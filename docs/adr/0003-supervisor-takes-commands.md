@@ -37,8 +37,9 @@ export type SupervisorCommand =
    * Put items on screens, replacing what is there.
    * The rest of a stopped session restarts together, as one start, with its own item.
    * A new session on a screen marked paused is paused again.
-   * A screen whose start fails is forgotten, except on `missing-backend`, where it stays saved and not live.
+   * A screen whose start fails is forgotten, except on `missing-backend`, where it keeps what it showed before, saved and not live.
    * With `replace`, every screen that was not placed is cleared and forgotten. Restore and reapply use it.
+   * If a start in the same command finds the backend missing, those screens stay saved and not live.
    */
   | { kind: 'show'; placements: Placements; replace?: boolean }
   /**
@@ -54,8 +55,9 @@ export type SupervisorCommand =
 export interface SupervisorResults {
   show: {
     shown: string[]
+    /** Starts that failed, including a restart of the rest of a stopped session. */
     failed: { screens: string[]; reason: StartFailureReason; message?: string }[]
-    /** Screens that started but could not be paused again. */
+    /** Screens that started but could not be paused again. They are marked not paused. */
     pauseFailed: string[]
   }
   stop: { stopped: string[] }
@@ -98,6 +100,10 @@ Rules:
 
 - The saved data keeps today's shape. The supervisor converts each item when it saves.
 - If no renderer can show an item, `show` reports its screens in `failed`.
+- A screen named in two placements goes to the later one.
+- A placed screen nothing was on is cleared with its new item before it starts, for a backend a crash left there. Today's `stop` did the same by command line.
+- Screens that share a session pause as one. A new session is paused again if any of its screens is marked paused.
+- Nothing is saved once the app is quitting.
 
 ## Why
 
