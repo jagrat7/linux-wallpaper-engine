@@ -1,8 +1,7 @@
 import type {
   FolderAction,
-  ProviderAction,
+  LibraryAction,
   ProviderDescriptor,
-  ProviderId,
   ProviderStatus,
   WallpaperKey,
 } from '@wallpaperx/contracts/provider'
@@ -75,9 +74,9 @@ export interface IProviderService {
   /** Replaces the user's overrides of wallpaper `id`; saving none clears them. */
   saveOverrides(id: WallpaperKey, overrides: WallpaperOverrides): Promise<void>
 
-  /** Takes wallpaper `id` out of its provider's library. */
-  removeWallpaper(key: WallpaperKey): Promise<MutationResult>
-
-  /** Installs, reinstalls or cancels the install of a backend provider `id` needs. */
-  mutateBackends(id: ProviderId, action: ProviderAction): Promise<MutationResult>
+  /**
+   * `remove` takes a wallpaper out of its provider's library; any other kind
+   * acts on provider `provider` as a whole: its backends, folders or repositories.
+   */
+  mutate(action: LibraryAction): Promise<MutationResult>
 }

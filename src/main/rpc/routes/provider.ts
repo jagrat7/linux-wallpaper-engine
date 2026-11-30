@@ -4,5 +4,5 @@ import { providerService } from '../../services/providers/provider'
 
 export const ProviderHandlers = ProviderRpcs.toLayer({
   'provider.mutate': ({ provider, action }) =>
-    Effect.promise(() => providerService.mutateBackends(provider, action)),
+    Effect.promise(() => providerService.mutate({ ...action, provider })),
 })

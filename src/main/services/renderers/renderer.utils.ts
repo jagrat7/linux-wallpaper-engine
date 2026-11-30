@@ -24,7 +24,6 @@ import { backendService } from '../backends/backend'
 import { providerService } from '../providers/provider'
 import { settingsService } from '../settings'
 import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
-import type { StartResult } from '@wallpaperx/contracts/renderer'
 import { awwwNamespace } from './awww/awww.utils'
 import type { ProcessEntry, WallpaperTool, WallpaperToolCommand } from './renderer.types'
 

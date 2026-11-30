@@ -3,6 +3,7 @@ import {
   RENDERER_BACKENDS,
   isFolderAction,
   providerDescriptor,
+  type LibraryAction,
   type ProviderAction,
   type ProviderId,
   type ProviderStatus,
@@ -178,10 +179,22 @@ export class ProviderService implements IProviderService {
   }
 
   /**
-   * Takes wallpaper `id` out of its provider's library (for example, Steam
-   * unsubscribes through the Steam remote; the local provider moves the file to the trash).
+   * `remove` takes wallpaper `id` out of its provider's library (for example,
+   * Steam unsubscribes through the Steam remote; the local provider moves the
+   * file to the trash). Any other kind acts on provider `provider`: a folder
+   * action goes to the provider; install, reinstall and cancel go to a backend
+   * it uses, through the backend service: the named renderer's, when it draws
+   * one of the provider's kinds; the one installing for cancel; else the first
+   * missing or broken one the provider uses now, or for a reinstall the first
+   * one. A provider uses one backend today.
    */
-  async removeWallpaper(key: WallpaperKey): Promise<MutationResult> {
+  mutate(action: LibraryAction): Promise<MutationResult> {
+    if (action.kind === 'remove') return this.removeWallpaper(action.id)
+    const { provider, ...providerAction } = action
+    return this.mutateProvider(provider, providerAction)
+  }
+
+  private async removeWallpaper(key: WallpaperKey): Promise<MutationResult> {
     const parsed = parseWallpaperKey(key)
     if (!parsed) return { success: false, error: `Unknown wallpaper id: ${key}` }
     const provider = this.providers.find((candidate) => candidate.descriptor.id === parsed.provider)
@@ -189,15 +202,7 @@ export class ProviderService implements IProviderService {
     return provider.mutate({ kind: 'remove', id: parsed.id })
   }
 
-  /**
-   * Acts on provider `id`: a folder action goes to the provider;
-   * install, reinstall and cancel go to a backend it uses, through the backend
-   * service: the named renderer's, when it draws one of the provider's kinds;
-   * the one installing for cancel; else the first missing or broken one the
-   * provider uses now, or for a reinstall the first one. A provider uses one
-   * backend today.
-   */
-  async mutateBackends(id: ProviderId, action: ProviderAction): Promise<MutationResult> {
+  private async mutateProvider(id: ProviderId, action: ProviderAction): Promise<MutationResult> {
     const { label, kinds } = providerDescriptor(id)
     const provider = this.providers.find((candidate) => candidate.descriptor.id === id)
     if (!provider) return { success: false, error: `${label} is not in this version yet.` }

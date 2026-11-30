@@ -213,7 +213,8 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
       providerService.refreshLibrary()
       return success
     }),
-  'wallpaper.remove': ({ id }) => Effect.promise(() => providerService.removeWallpaper(id)),
+  'wallpaper.remove': ({ id }) =>
+    Effect.promise(() => providerService.mutate({ kind: 'remove', id })),
   'wallpaper.getOverrides': ({ id }) => Effect.promise(() => providerService.readOverrides(id)),
   'wallpaper.listProperties': ({ path }) => Effect.promise(() => listProperties(path)),
   'wallpaper.setWallpaper': ({ backgroundId, screen }) =>

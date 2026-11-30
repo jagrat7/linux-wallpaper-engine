@@ -230,6 +230,14 @@ export interface FolderAction {
 /** Everything `provider.mutate` does with a provider as a whole. */
 export type ProviderAction = BackendAction | FolderAction
 
+/**
+ * What the provider service does: take wallpaper `id` out of its provider's
+ * library, or act on provider `provider` as a whole: its backends or folders.
+ */
+export type LibraryAction =
+  | { kind: 'remove'; id: WallpaperKey }
+  | (ProviderAction & { provider: ProviderId })
+
 /** Whether `action` changes the folders a provider reads, rather than its backends. */
 export const isFolderAction = (action: ProviderAction): action is FolderAction =>
   FOLDER_ACTION_KINDS.some((kind) => kind === action.kind)

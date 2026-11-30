@@ -32,7 +32,7 @@ No existing interface grows. Backends belong to wallpaper kinds, not providers: 
 
 ### One action over RPC, progress in the read the Providers section already has
 
-- `provider.mutate({ provider, action: { kind: 'install' | 'reinstall' | 'cancel' } })` acts on the provider's backend that needs it: the missing or broken one, or the one installing for `cancel`. It mirrors `remote.mutate`, and its handler calls `providerService.mutateBackends`.
+- `provider.mutate({ provider, action: { kind: 'install' | 'reinstall' | 'cancel' } })` acts on the provider's backend that needs it: the missing or broken one, or the one installing for `cancel`. It mirrors `remote.mutate`, and its handler calls `providerService.mutate({ kind, provider })`, the same action that removes a wallpaper with `{ kind: 'remove', id }`.
 - Progress rides on `wallpaper.getWallpapers`. Each `ProviderBackend` in its `providers` carries `broken`, `route` or `unsupported`, and `install` (phase, progress from 0 to 1 when known, the last lines written, the error). The service announces `wallpaper.getWallpapers` at once on a new phase or when an install ends, and at most once a second in between.
 - `providerSetup(snapshot)` in `packages/contracts/src/utils/provider-state.ts` tells the UI what the provider's one button does: `configure`, `install`, `reinstall`, `installing`, or `manual` (link `docsUrl`).
 
