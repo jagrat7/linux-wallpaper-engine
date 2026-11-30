@@ -1,0 +1,132 @@
+{
+  "data": [
+    {
+      "id": "9oe8yd",
+      "url": "https://wallhaven.cc/w/9oe8yd",
+      "short_url": "https://whvn.cc/9oe8yd",
+      "views": 28148,
+      "favorites": 257,
+      "source": "https://www.artstation.com/l-pinto",
+      "purity": "sfw",
+      "category": "general",
+      "dimension_x": 3840,
+      "dimension_y": 1634,
+      "resolution": "3840x1634",
+      "ratio": "2.35",
+      "file_size": 2814332,
+      "file_type": "image/jpeg",
+      "created_at": "2026-11-14 10:41:46",
+      "colors": [
+        "#000000",
+        "#663300",
+        "#424153",
+        "#996633",
+        "#333399"
+      ],
+      "path": "https://w.wallhaven.cc/full/9o/wallhaven-9oe8yd.jpg",
+      "thumbs": {
+        "large": "https://th.wallhaven.cc/lg/9o/9oe8yd.jpg",
+        "original": "https://th.wallhaven.cc/orig/9o/9oe8yd.jpg",
+        "small": "https://th.wallhaven.cc/small/9o/9oe8yd.jpg"
+      }
+    },
+    {
+      "id": "9oe531",
+      "url": "https://wallhaven.cc/w/9oe531",
+      "short_url": "https://whvn.cc/9oe531",
+      "views": 18182,
+      "favorites": 39,
+      "source": "https://www.pixiv.net/artworks/151344729",
+      "purity": "sfw",
+      "category": "anime",
+      "dimension_x": 2025,
+      "dimension_y": 3070,
+      "resolution": "2025x3070",
+      "ratio": "0.66",
+      "file_size": 6256777,
+      "file_type": "image/png",
+      "created_at": "2026-10-31 07:53:27",
+      "colors": [
+        "#999999",
+        "#e7d8b1",
+        "#424153",
+        "#ffffff",
+        "#cccccc"
+      ],
+      "path": "https://w.wallhaven.cc/full/9o/wallhaven-9oe531.png",
+      "thumbs": {
+        "large": "https://th.wallhaven.cc/lg/9o/9oe531.jpg",
+        "original": "https://th.wallhaven.cc/orig/9o/9oe531.jpg",
+        "small": "https://th.wallhaven.cc/small/9o/9oe531.jpg"
+      }
+    },
+    {
+      "id": "xewljv",
+      "url": "https://wallhaven.cc/w/xewljv",
+      "short_url": "https://whvn.cc/xewljv",
+      "views": 17108,
+      "favorites": 140,
+      "source": "",
+      "purity": "sfw",
+      "category": "general",
+      "dimension_x": 3840,
+      "dimension_y": 2160,
+      "resolution": "3840x2160",
+      "ratio": "1.78",
+      "file_size": 327908,
+      "file_type": "image/jpeg",
+      "created_at": "2026-11-01 02:45:33",
+      "colors": [
+        "#000000",
+        "#424153",
+        "#999999",
+        "#660000",
+        "#ffff00"
+      ],
+      "path": "https://w.wallhaven.cc/full/xe/wallhaven-xewljv.jpg",
+      "thumbs": {
+        "large": "https://th.wallhaven.cc/lg/xe/xewljv.jpg",
+        "original": "https://th.wallhaven.cc/orig/xe/xewljv.jpg",
+        "small": "https://th.wallhaven.cc/small/xe/xewljv.jpg"
+      }
+    },
+    {
+      "id": "yqwmod",
+      "url": "https://wallhaven.cc/w/yqwmod",
+      "short_url": "https://whvn.cc/yqwmod",
+      "views": 16452,
+      "favorites": 132,
+      "source": "https://x.com/outrunyouth",
+      "purity": "sfw",
+      "category": "general",
+      "dimension_x": 6336,
+      "dimension_y": 2688,
+      "resolution": "6336x2688",
+      "ratio": "2.36",
+      "file_size": 5781511,
+      "file_type": "image/jpeg",
+      "created_at": "2026-11-01 12:14:48",
+      "colors": [
+        "#000000",
+        "#424153",
+        "#660000",
+        "#663300",
+        "#cc0000"
+      ],
+      "path": "https://w.wallhaven.cc/full/yq/wallhaven-yqwmod.jpg",
+      "thumbs": {
+        "large": "https://th.wallhaven.cc/lg/yq/yqwmod.jpg",
+        "original": "https://th.wallhaven.cc/orig/yq/yqwmod.jpg",
+        "small": "https://th.wallhaven.cc/small/yq/yqwmod.jpg"
+      }
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "last_page": 95,
+    "per_page": 24,
+    "total": 2276,
+    "query": null,
+    "seed": null
+  }
+}
