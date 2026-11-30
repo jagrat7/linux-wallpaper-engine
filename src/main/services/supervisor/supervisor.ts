@@ -2,18 +2,18 @@ import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/
 import { databaseService } from '../database/database'
 import { displayService } from '../display'
 import { invalidationService } from '../invalidation'
-import { rendererService, type RenderSession } from '../renderers/renderer'
+import type { RenderSession } from '@wallpaperx/contracts/renderer'
+import { rendererService } from '../renderers/renderer'
 import { settingsService } from '../settings'
 import type { ISupervisorService } from './supervisor.interface'
 import type {
   Placements,
-  ScreenEntry,
   ScreenState,
   ShowResult,
-  Start,
   SupervisorCommand,
   SupervisorResults,
-} from './supervisor.types'
+} from '@wallpaperx/contracts/supervisor'
+import type { ScreenEntry, Start } from './supervisor.types'
 import {
   FALLBACK_SCREEN,
   QUITTING,
@@ -374,11 +374,3 @@ class SupervisorService implements ISupervisorService {
 }
 
 export const supervisorService = SupervisorService.getInstance()
-
-export type {
-  Placement,
-  ScreenState,
-  ShowResult,
-  SupervisorCommand,
-  SupervisorResults,
-} from './supervisor.types'

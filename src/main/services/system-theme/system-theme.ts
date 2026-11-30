@@ -10,9 +10,6 @@ import {
 } from './system-theme.utils'
 import { desktopThemeProviders } from './providers'
 
-export type { SystemThemePlatform } from './system-theme.interface'
-export type { SystemTheme } from './system-theme.types'
-
 /**
  * The desktop's light or dark scheme and palette, read from the platform (Electron
  * or the desktop portal) and the current desktop's theme files. While watching, a

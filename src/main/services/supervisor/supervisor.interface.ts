@@ -1,4 +1,8 @@
-import type { ScreenState, SupervisorCommand, SupervisorResults } from './supervisor.types'
+import type {
+  ScreenState,
+  SupervisorCommand,
+  SupervisorResults,
+} from '@wallpaperx/contracts/supervisor'
 
 /**
  * Tracks every session, remembers what each screen shows, and picks the renderer

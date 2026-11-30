@@ -1,4 +1,4 @@
-import type { SystemTheme, ThemeScheme } from './system-theme.types'
+import type { SystemTheme, ThemeScheme } from '@wallpaperx/contracts/theme'
 
 export interface SystemThemePlatform {
   readScheme(): ThemeScheme

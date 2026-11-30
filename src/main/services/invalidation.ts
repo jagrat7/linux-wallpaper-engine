@@ -1,8 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { InvalidationKey } from '@wallpaperx/contracts/app'
 
-export type { InvalidationKey }
-
 /**
  * Announces that a query's data changed, so the renderer reads it again. Main
  * services emit; the invalidation RPC stream and the tray subscribe.

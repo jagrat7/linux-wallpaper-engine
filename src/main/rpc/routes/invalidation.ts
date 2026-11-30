@@ -1,6 +1,7 @@
 import { Effect, Queue, Stream } from 'effect'
 import { InvalidationRpcs } from '../../../shared/rpc/invalidation'
-import { type InvalidationKey, invalidationService } from '../../services/invalidation'
+import type { InvalidationKey } from '@wallpaperx/contracts/app'
+import { invalidationService } from '../../services/invalidation'
 
 export const InvalidationHandlers = InvalidationRpcs.toLayer({
   'invalidation.onInvalidate': () =>

@@ -2,12 +2,8 @@ import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs'
 import path from 'node:path'
 import { hostExecAsync } from '../../utils/host'
 import type { SystemThemePlatform } from './system-theme.interface'
-import type {
-  DesktopThemeProvider,
-  SystemTheme,
-  SystemThemePalette,
-  ThemeScheme,
-} from './system-theme.types'
+import type { SystemTheme, SystemThemePalette, ThemeScheme } from '@wallpaperx/contracts/theme'
+import type { DesktopThemeProvider } from './system-theme.types'
 
 /** How long theme file changes may keep coming before the theme is read again. */
 export const WATCH_DEBOUNCE_MS = 100

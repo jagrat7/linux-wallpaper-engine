@@ -11,8 +11,13 @@ import { compatibilityService } from '../../compatibility'
 import { playlistService } from '../../playlists/playlist'
 import { providerService } from '../../providers/provider'
 import { settingsService } from '../../settings'
-import type { IRenderer } from '../renderer.interface'
-import type { Launch, ProbeResult, RenderSession, StartResult } from '../renderer.types'
+import type {
+  IRenderer,
+  ProbeResult,
+  RenderSession,
+  StartResult,
+} from '@wallpaperx/contracts/renderer'
+import type { Launch } from '../renderer.types'
 import {
   BackendProcesses,
   REPLACE_GRACE_MS,

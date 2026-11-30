@@ -3,8 +3,6 @@ import type * as SqlClient from 'effect/sql/SqlClient'
 import type { Database, DatabaseOptions } from './database.types'
 import { openDatabase } from './database.utils'
 
-export type { Database, DatabaseOptions, Imports, Migrations } from './database.types'
-
 /**
  * The app's database, which services run their queries on. Main opens it once
  * at launch; a query sent before that waits for it. When opening fails, every

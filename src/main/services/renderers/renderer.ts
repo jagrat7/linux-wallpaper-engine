@@ -4,9 +4,6 @@ import type { IRendererService } from './renderer.interface'
 import { debugLog, detectRenderers } from './renderer.utils'
 import { wallpaperEngineRenderer } from './wallpaper-engine/wallpaper-engine'
 
-export type { IRenderer } from './renderer.interface'
-export type { ProbeResult, RenderSession, StartFailureReason, StartResult } from './renderer.types'
-
 /** The renderers this version has. A static list, like providers and remotes; there is no registry. */
 export const rendererService = {
   /**

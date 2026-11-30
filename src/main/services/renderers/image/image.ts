@@ -1,8 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
-import type { IRenderer } from '../renderer.interface'
-import type { RenderSession, StartResult } from '../renderer.types'
+import type { IRenderer, RenderSession, StartResult } from '@wallpaperx/contracts/renderer'
 import type { ImageLaunch } from './image.types'
 import {
   BackendProcesses,

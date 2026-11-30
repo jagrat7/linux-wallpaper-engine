@@ -14,8 +14,6 @@ import { hostExecAsync } from '../utils/host'
 import { hyprlandMonitorSchema } from './display.utils'
 import { settingsService } from './settings'
 
-export type { Display }
-
 export const displayService = {
   async detectDisplays(): Promise<Display[]> {
     const displays: Display[] = []

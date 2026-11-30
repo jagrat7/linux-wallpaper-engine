@@ -6,7 +6,7 @@ import {
 } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { escapeRegExp } from '../../../utils/host'
-import type { StartResult } from '../renderer.types'
+import type { StartResult } from '@wallpaperx/contracts/renderer'
 
 /** The command the renderer runs. */
 export const BACKEND = WALLPAPER_ENGINE_BACKEND.command

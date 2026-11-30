@@ -1,8 +1,6 @@
 import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 import { storeService } from './store'
 
-export type { AppSettings }
-
 export const settingsService = {
   async loadSettings(): Promise<AppSettings> {
     return storeService.settings.store

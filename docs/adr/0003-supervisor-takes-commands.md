@@ -11,7 +11,7 @@ Today the supervisor has nine members and owns every process. The wallpaper serv
 The supervisor has one action that takes a command, one read, and `shutdown`. It picks the renderer for each item.
 
 ```ts
-// src/main/services/supervisor/supervisor.types.ts
+// packages/contracts/src/supervisor.ts
 
 export interface Placement {
   screens: string[]

@@ -73,17 +73,19 @@ export default {
   meta: {
     type: 'problem',
     messages: {
-      type: "Move '{{id}}' to {{name}}.types.ts, or to packages/contracts/src/ when other layers share it. A service's public file holds only imports, type re-exports and one service.",
+      type: "Move '{{id}}' to {{name}}.types.ts, or to packages/contracts/src/ when other layers share it. A service's public file holds only imports and one service.",
       helper:
-        "Move '{{id}}' to {{name}}.utils.ts, or make it a method of the service. A service's public file holds only imports, type re-exports and one service.",
+        "Move '{{id}}' to {{name}}.utils.ts, or make it a method of the service. A service's public file holds only imports and one service.",
       constant:
-        "Move '{{id}}' to {{name}}.utils.ts when only this service folder reads it, or to packages/contracts/src/ when another layer or service does. A service's public file holds only imports, type re-exports and one service.",
+        "Move '{{id}}' to {{name}}.utils.ts when only this service folder reads it, or to packages/contracts/src/ when another layer or service does. A service's public file holds only imports and one service.",
       state:
         "Make '{{id}}' a field of the service. A service's public file holds no module-level mutable state.",
       extraService:
         "A service's public file holds one service: one class (plus one const holding its instance) or one const object. Move '{{id}}' to a sibling file.",
       reexport:
-        "Re-export only types from a service's public file. Callers use the service's methods, and {{name}}.utils.ts holds helpers for the folder.",
+        "Export only the service from a service's public file. Callers use the service's methods, and {{name}}.utils.ts holds helpers for the folder.",
+      typeExport:
+        "Don't export types from a service's public file. Callers get them from the service's methods' return types, or from packages/contracts/src/ when they need one by name.",
       defaultExport: "Export the service by name; a service's public file has no default export.",
       sideEffect:
         "Move this top-level statement into the service (its constructor or a method). A service's public file runs no code at import.",
@@ -128,13 +130,13 @@ export default {
           }
 
           if (statement.type === 'ExportAllDeclaration') {
-            if (statement.exportKind !== 'type') report(statement, 'reexport')
+            report(statement, statement.exportKind === 'type' ? 'typeExport' : 'reexport')
             continue
           }
 
           if (statement.type === 'ExportNamedDeclaration' && !statement.declaration) {
-            if (isTypeOnlyExport(statement)) continue
-            if (statement.source) report(statement, 'reexport')
+            if (isTypeOnlyExport(statement)) report(statement, 'typeExport')
+            else if (statement.source) report(statement, 'reexport')
             else localExports.push(statement)
             continue
           }
@@ -196,8 +198,9 @@ export default {
         for (const statement of localExports) {
           const exportsService = statement.specifiers.every(
             (item) =>
-              item.exportKind === 'type' ||
-              (item.local.type === 'Identifier' && unitNames.has(item.local.name)),
+              item.exportKind !== 'type' &&
+              item.local.type === 'Identifier' &&
+              unitNames.has(item.local.name),
           )
           if (!exportsService) report(statement, 'reexport')
         }

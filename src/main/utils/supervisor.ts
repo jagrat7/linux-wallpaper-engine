@@ -1,5 +1,5 @@
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
-import type { ShowResult } from '../services/supervisor/supervisor'
+import type { ShowResult } from '@wallpaperx/contracts/supervisor'
 
 // The supervisor's results, as the UI reads them
 

@@ -36,9 +36,6 @@ import { localProvider } from './local/local'
 import { steamProvider } from './steam/steam'
 import { wallhavenProvider } from './wallhaven/wallhaven'
 
-export type { IProvider } from './provider.interface'
-export type { SavedWallpaper } from './provider.sql'
-
 /**
  * The library: what every provider has on disk, kept in the database
  * (docs/adr/0005-sqlite-through-effect-sql.md), and what it holds on each

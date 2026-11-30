@@ -13,6 +13,7 @@ import {
   type RendererOption,
   type WallpaperKey,
 } from '@wallpaperx/contracts/provider'
+import type { StartResult } from '@wallpaperx/contracts/renderer'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   WALLPAPER_KINDS,
@@ -23,13 +24,9 @@ import { backendService } from '../backends/backend'
 import { providerService } from '../providers/provider'
 import { settingsService } from '../settings'
 import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
+import type { StartResult } from '@wallpaperx/contracts/renderer'
 import { awwwNamespace } from './awww/awww.utils'
-import type {
-  ProcessEntry,
-  StartResult,
-  WallpaperTool,
-  WallpaperToolCommand,
-} from './renderer.types'
+import type { ProcessEntry, WallpaperTool, WallpaperToolCommand } from './renderer.types'
 
 // ── Process helpers shared by every process-based renderer ─────────────────
 

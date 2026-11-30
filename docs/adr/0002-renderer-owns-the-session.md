@@ -38,7 +38,7 @@ export interface DebugInfo {
 ```
 
 ```ts
-// src/main/services/renderers/renderer.types.ts
+// packages/contracts/src/renderer.ts
 
 export type StartFailureReason = 'missing-backend' | 'exited-early' | 'failed'
 
@@ -58,7 +58,7 @@ export interface RenderSession {
 ```
 
 ```ts
-// src/main/services/renderers/renderer.interface.ts
+// packages/contracts/src/renderer.ts
 
 /** How wallpapers of one or more kinds are shown with one backend. */
 export interface IRenderer {

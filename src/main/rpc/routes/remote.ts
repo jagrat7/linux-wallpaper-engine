@@ -2,15 +2,14 @@ import { Effect } from 'effect'
 import { isRemoteUnavailableError, type RemoteId } from '@wallpaperx/contracts/remote'
 import { RemoteRpcs } from '../../../shared/rpc/remote'
 import { RemoteUnavailable } from '../../../shared/rpc/schema'
-import { remoteService, type IRemote } from '../../services/remotes/remote'
+import { remoteService } from '../../services/remotes/remote'
 
-const resolveRemote = (id: RemoteId): Effect.Effect<IRemote, RemoteUnavailable> => {
-  const remote = remoteService.remoteFor(id)
-  if (!remote) {
-    return Effect.fail(new RemoteUnavailable({ message: `Remote "${id}" is not available yet.` }))
-  }
-  return Effect.succeed(remote)
-}
+const resolveRemote = (id: RemoteId) =>
+  Effect.fromNullishOr(remoteService.remoteFor(id)).pipe(
+    Effect.mapError(
+      () => new RemoteUnavailable({ message: `Remote "${id}" is not available yet.` }),
+    ),
+  )
 
 const callRemote = <A>(call: () => Promise<A>): Effect.Effect<A, RemoteUnavailable> =>
   Effect.tryPromise({

@@ -5,8 +5,6 @@ import { dharmxRemote } from './index-catalog/dharmx/dharmx'
 import { steamRemote } from './steam/steam'
 import { wallhavenRemote } from './wallhaven/wallhaven'
 
-export type { IRemote } from './remote.interface'
-
 /** The remotes this version has. A static list, like providers and renderers; there is no registry. */
 export const remoteService = {
   /** Every remote. */

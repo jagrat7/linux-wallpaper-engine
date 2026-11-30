@@ -54,18 +54,13 @@ tester.run('service-file-shape', serviceFileShape, {
     },
     {
       filename: settings,
-      code: 'export type { Options } from "./settings.types"; export type * from "./x.types"; export const settingsService = {}',
-    },
-    {
-      filename: settings,
-      code: 'import { type A, type B } from "./x"; export { type A, type B }; const settingsService = {}; export { settingsService }',
+      code: 'import { type A } from "./x"; const settingsService = { get: (a: A) => a }; export { settingsService }',
     },
     {
       filename: `${services}/remotes/remote.ts`,
       code: [
         'import type { IRemote, IRemoteService } from "./remote.interface"',
         'import { steamRemote } from "./steam/steam"',
-        'export type { IRemote } from "./remote.interface"',
         'export const remoteService = {',
         '  remotes: [steamRemote],',
         '  remoteFor(id: string): IRemote | undefined { return remoteService.remotes.find((r) => r.id === id) },',
@@ -95,6 +90,26 @@ tester.run('service-file-shape', serviceFileShape, {
     },
   ],
   invalid: [
+    {
+      filename: settings,
+      code: 'export type { Options } from "./settings.types"; export const settingsService = {}',
+      errors: [{ messageId: 'typeExport' }],
+    },
+    {
+      filename: settings,
+      code: 'export type * from "./settings.types"; export const settingsService = {}',
+      errors: [{ messageId: 'typeExport' }],
+    },
+    {
+      filename: settings,
+      code: 'import type { A } from "./x"; export type { A }; export const settingsService = {}',
+      errors: [{ messageId: 'typeExport' }],
+    },
+    {
+      filename: settings,
+      code: 'import { type A } from "./x"; const settingsService = {}; export { type A, settingsService }',
+      errors: [{ messageId: 'reexport' }],
+    },
     {
       filename: steam,
       code: [

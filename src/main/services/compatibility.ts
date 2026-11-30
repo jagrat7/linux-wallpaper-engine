@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { hostCommandExists } from '../utils/host'
-import type { ProbeResult } from './renderers/renderer'
+import type { ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'

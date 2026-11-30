@@ -1,7 +1,9 @@
 import { KIND_RENDERERS, type RendererId } from '@wallpaperx/contracts/provider'
+import type { IRenderer, StartFailureReason } from '@wallpaperx/contracts/renderer'
+import type { Placement, ScreenState } from '@wallpaperx/contracts/supervisor'
 import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
-import { rendererService, type IRenderer, type StartFailureReason } from '../renderers/renderer'
-import type { PlacedItem, Placement, ScreenState } from './supervisor.types'
+import { rendererService } from '../renderers/renderer'
+import type { PlacedItem } from './supervisor.types'
 
 /** Why a command is refused once the app is quitting. */
 export const QUITTING = 'The app is quitting'
