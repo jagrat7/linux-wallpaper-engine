@@ -162,7 +162,7 @@ describe('playlistService', () => {
     })
   })
 
-  it('records a start, shuffling a random playlist but not a sequential one', async () => {
+  it('records a start and leaves the saved order alone, random or not', async () => {
     const items = Array.from({ length: 30 }, (_, index) => `steam:${index + 10}` as const)
     await saveWallpapers(...items.map((item) => item.slice('steam:'.length)))
     const sequential = await create(draft({ name: 'In order', items }))
@@ -181,8 +181,8 @@ describe('playlistService', () => {
     expect(inOrder?.items).toEqual(items)
     expect(inOrder?.lastAppliedAt).toEqual(expect.any(Number))
     const shuffled = await playlistService.getPlaylist({ id: random })
-    expect(shuffled?.items).not.toEqual(items)
-    expect(shuffled?.items.toSorted()).toEqual(items.toSorted())
+    expect(shuffled?.items).toEqual(items)
+    expect(shuffled?.lastAppliedAt).toEqual(expect.any(Number))
   })
 
   it('reads settings it does not know as the defaults, and overrides of the wrong type as none', async () => {

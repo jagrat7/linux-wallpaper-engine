@@ -1,3 +1,4 @@
+import { Effect } from 'effect'
 export type {
   ActiveWallpaperEntry,
   ApplyResult,
@@ -7,6 +8,7 @@ export type {
 import { displayService } from '../display'
 import { settingsService } from '../settings'
 import { supervisorService, type ScreenState } from '../supervisor/supervisor'
+import { rotationService, type RotationCommand } from '../rotation/rotation'
 import { debugLog, WINDOW_SCREEN } from '../renderers/renderer'
 import { PROVIDERS } from '../providers/provider'
 import { databaseService } from '../database/database'
@@ -27,6 +29,7 @@ import {
   reapplyPlacements,
   applyOutcome,
   reapplyOutcome,
+  rotationOutcome,
   sortByTitle,
   folderExists,
   withoutPlaylists,
@@ -56,9 +59,13 @@ import type {
  * What the library holds and what each screen shows. The library is answered
  * from the database, which each provider's scan reconciles in the background
  * (docs/adr/0005-sqlite-through-effect-sql.md). Turns each request into
- * a supervisor command: apply, random, playlists, reapply and restore are
- * `show`; stop, pause and resume are their own commands. The supervisor
- * restarts what shared a backend, pauses again and forgets failed screens.
+ * a supervisor command: apply and random are `show`; stop, pause and resume
+ * are their own commands. The supervisor restarts what shared a backend,
+ * pauses again and forgets failed screens. Playlists run in the rotation
+ * service: starting one is a rotation `start`, a wallpaper applied on a screen
+ * stops the screen's rotation first, stop, pause and resume act on a rotating
+ * screen through its rotation, and reapply and restore are a rotation
+ * `restore`, which places the rotating screens and asks this service for the rest.
  */
 class WallpaperService implements IWallpaperService {
   private static instance: WallpaperService | null = null
@@ -78,6 +85,11 @@ class WallpaperService implements IWallpaperService {
   private restored = false
 
   private constructor() {}
+
+  // A rotation command, from this service's promises
+  private rotate(command: RotationCommand) {
+    return Effect.runPromise(rotationService.dispatch(command))
+  }
 
   static getInstance(): WallpaperService {
     if (!WallpaperService.instance) {
@@ -121,7 +133,10 @@ class WallpaperService implements IWallpaperService {
     throw new Error('Unsupported wallpaper apply target', { cause: target satisfies never })
   }
 
-  async stop(targetScreen?: string | string[]): Promise<MutationResult> {
+  async stop(
+    targetScreen?: string | string[],
+    { exact = false }: { exact?: boolean } = {},
+  ): Promise<MutationResult> {
     const settings = await settingsService.loadSettings()
     const requested = Array.isArray(targetScreen)
       ? targetScreen
@@ -132,20 +147,37 @@ class WallpaperService implements IWallpaperService {
     const screens =
       requested.length === 0
         ? undefined
-        : settings.windowMode
+        : settings.windowMode && !exact
           ? [...requested, WINDOW_SCREEN]
           : requested
+    await this.rotate({ kind: 'stop', screens })
     const { stopped } = await this.supervisor.dispatch({ kind: 'stop', screens })
     invalidationService.emit('wallpaper.stopped')
     return { success: true, screens: stopped.length > 0 ? stopped : requested }
   }
 
   async setPaused(paused: boolean, screen?: string | string[]): Promise<MutationResult> {
-    const screens = screen === undefined ? undefined : [screen].flat()
-    const { changed, failed } = await this.supervisor.dispatch({
-      kind: paused ? 'pause' : 'resume',
-      screens,
-    })
+    const named = screen === undefined ? undefined : [screen].flat()
+    // A rotating screen pauses through its rotation, which stops its clock too
+    const rotating = new Set(rotationService.rotations().keys())
+    const rotated = [...rotating].filter((key) => !named || named.includes(key))
+    // Every screen when none are named and none rotates, as the supervisor takes it
+    const rest =
+      named?.filter((key) => !rotating.has(key)) ??
+      (rotating.size === 0
+        ? undefined
+        : [...this.supervisor.screens().keys()].filter((key) => !rotating.has(key)))
+    const kind = paused ? 'pause' : 'resume'
+    const rotation =
+      rotated.length > 0
+        ? await this.rotate({ kind, screens: rotated })
+        : { changed: [], failed: [] }
+    const supervised =
+      rest === undefined || rest.length > 0
+        ? await this.supervisor.dispatch({ kind, screens: rest })
+        : { changed: [], failed: [] }
+    const changed = [...rotation.changed, ...supervised.changed]
+    const failed = [...rotation.failed.map((failure) => failure.screen), ...supervised.failed]
     if (changed.length > 0) {
       invalidationService.emit(paused ? 'wallpaper.paused' : 'wallpaper.resumed')
     }
@@ -173,6 +205,8 @@ class WallpaperService implements IWallpaperService {
       return { success: false, error: `No provider names the wallpaper at ${options.backgroundId}` }
     }
     const item: ScreenItem = { kind: 'wallpaper-engine', wallpaperId, options }
+    // A wallpaper applied by hand ends the screen's playlist, before any switch can land
+    await this.rotate({ kind: 'stop', screens })
     const result = await this.supervisor.dispatch({
       kind: 'show',
       placements: [{ screens, item, paused: false }],
@@ -213,67 +247,37 @@ class WallpaperService implements IWallpaperService {
   }
 
   /**
-   * Start playlist `id` on `screens`, replacing whatever they showed. A playlist
-   * the user starts plays, even on a screen that was paused. The screens name it
-   * by id, so a rename leaves them playing it. The playlist runner builds its
-   * command line; in window mode it draws the one window.
+   * Start playlist `id` on `screens`, one rotation per screen, replacing
+   * whatever they showed or rotated, in one rotation `start`. A playlist the
+   * user starts plays, even on a screen that was paused. In window mode it
+   * rotates in the one window.
    */
   private async startPlaylist(
     id: string,
     screens: string[],
     stampLastApplied: boolean,
   ): Promise<MutationResult> {
-    const playlist = await playlistService.getPlaylist({ id })
-    if (!playlist) return { success: false, error: 'Playlist not found' }
-    if (playlist.items.length === 0) return { success: false, error: 'Playlist has no wallpapers' }
-
     const { windowMode } = await settingsService.loadSettings()
     const keys = windowMode ? [WINDOW_SCREEN] : screens
-    const item: ScreenItem = {
-      kind: 'wallpaper-engine',
-      wallpaperId: playlist.items[0],
-      options: {
-        backgroundId: '',
-        screen: !windowMode && screens.length === 1 ? screens[0] : undefined,
-      },
-      playlistId: playlist.id,
+    const result = await this.rotate({ kind: 'start', screens: keys, playlistId: id })
+    const outcome = rotationOutcome(result, keys)
+    if (outcome.success) {
+      if (stampLastApplied) await playlistService.stampLastApplied(id)
+      invalidationService.emit('wallpaper.applied')
     }
-    const result = await this.supervisor.dispatch({
-      kind: 'show',
-      // Inside the queue, just before the start: stamping shuffles a random
-      // playlist's saved order, which the runner writes for the backend then
-      placements: async () => {
-        if (stampLastApplied) await playlistService.stampLastApplied(id)
-        return [{ screens: keys, item: await this.withCurrentFolder(item), paused: false }]
-      },
-    })
-    const outcome = applyOutcome(result, keys)
-    if (outcome.success) invalidationService.emit('wallpaper.applied')
     return outcome
   }
 
   /**
-   * `item` with the folder it starts from as it is now. A playlist is led by its
-   * first installed wallpaper, which is where the playlist runner starts. A
-   * wallpaper whose saved folder is gone, as when the library moved while the app
-   * was closed, is found where the library has it now. When the database has no
-   * folder for it, as on the first launch after the playlist import, which saved
-   * its items before any scan, it waits for the library to be scanned and saved
-   * first. A playlist that is gone leaves the screen on its wallpaper, as the
-   * saved screens do. One with nothing installed, or a wallpaper the library
-   * cannot find, keeps its item; the start then fails and forgets the screen.
+   * `item` with the folder it starts from as it is now. A wallpaper whose saved
+   * folder is gone, as when the library moved while the app was closed, is
+   * found where the library has it now, after the library is scanned and saved.
+   * One the library cannot find keeps its item; the start then fails and
+   * forgets the screen.
    */
   private async withCurrentFolder(item: ScreenItem): Promise<ScreenItem> {
-    if (!item.playlistId) {
-      if (await folderExists(item.options.backgroundId)) return item
-      return this.ledBy(item, [item.wallpaperId], { scan: true })
-    }
-    const playlist = await playlistService.getPlaylist({ id: item.playlistId })
-    if (!playlist) {
-      const { playlistId: _gone, ...wallpaper } = item
-      return wallpaper
-    }
-    return this.ledBy(item, playlist.items, { scan: false })
+    if (await folderExists(item.options.backgroundId)) return item
+    return this.ledBy(item, [item.wallpaperId], { scan: true })
   }
 
   /**
@@ -308,44 +312,49 @@ class WallpaperService implements IWallpaperService {
   /**
    * Bring back the wallpapers saved from the last run. Main calls this once,
    * after this instance holds the single-instance lock, so a second launch
-   * never restores on top of the first. The supervisor clears backends a
-   * crashed run left behind before starting them again.
+   * never restores on top of the first. The rotation service's first restore
+   * picks each playlist up from its saved row, and the supervisor clears
+   * backends a crashed run left behind before starting them again.
    */
   private async restore(): Promise<MutationResult> {
     try {
-      // The supervisor reads the saved screens inside the queue, so they are only known there
       return await this.reapply()
     } finally {
       this.restored = true
     }
   }
 
-  /** Start every screen again with the current settings, keeping paused screens paused. */
+  /**
+   * Start every screen again with the current settings, keeping paused screens
+   * paused, in one rotation `restore`: rotating screens show their item, and
+   * the rest come from `placementsFor`.
+   */
   private async reapply(): Promise<MutationResult> {
-    const result = await this.supervisor.dispatch({
-      kind: 'show',
-      replace: true,
-      placements: async (current) => {
-        // Before grouping: the screens of a playlist that is gone each keep their own wallpaper
-        const screens = withoutPlaylists(current, await this.gonePlaylists(current))
-        const placements = reapplyPlacements(screens, await settingsService.loadSettings())
-        return Promise.all(
-          placements.map(async (placement) => ({
-            ...placement,
-            item: await this.withCurrentFolder(placement.item),
-          })),
-        )
-      },
+    const result = await this.rotate({
+      kind: 'restore',
+      others: (current) => this.placementsFor(current),
     })
     invalidationService.emit('wallpaper.applied')
-    return reapplyOutcome(result)
+    return reapplyOutcome(result.shown ?? { shown: [], failed: [], pauseFailed: [] })
   }
 
-  // The playlists screens in `current` play that are no longer saved
-  private async gonePlaylists(current: ReadonlyMap<string, ScreenState>): Promise<Set<string>> {
-    const ids = [...new Set([...current.values()].flatMap(({ item }) => item.playlistId ?? []))]
-    const found = await Promise.all(ids.map((id) => playlistService.getPlaylist({ id })))
-    return new Set(ids.filter((_, index) => found[index] === null))
+  /**
+   * What reapply puts back on screens no rotation runs on: each wallpaper with
+   * the current settings, from where its folder is now. A screen still naming a
+   * playlist, which no rotation claimed because the playlist is gone or empty,
+   * shows its own wallpaper.
+   */
+  private async placementsFor(current: ReadonlyMap<string, ScreenState>) {
+    const placements = reapplyPlacements(
+      withoutPlaylists(current),
+      await settingsService.loadSettings(),
+    )
+    return Promise.all(
+      placements.map(async (placement) => ({
+        ...placement,
+        item: await this.withCurrentFolder(placement.item),
+      })),
+    )
   }
 
   // ── Overrides ──────────────────────────────────────────────────────────

@@ -21,13 +21,7 @@ import {
   pipeOutput,
   waitForExit,
 } from '../renderer.utils'
-import {
-  engineArgs,
-  probeArgs,
-  screenPattern,
-  WINDOW_SCREEN,
-  wallpaperArgs,
-} from './wallpaper-engine.utils'
+import { engineArgs, probeArgs, screenPatterns, wallpaperArgs } from './wallpaper-engine.utils'
 
 const BACKEND = 'linux-wallpaperengine'
 
@@ -79,9 +73,10 @@ class WallpaperEngineRenderer implements IRenderer {
   }
 
   /**
-   * Start one backend for every screen in `screens`. A wallpaper that dies
-   * within a moment counts as `exited-early`; a playlist is not checked.
-   * Screen `'default'` is the window-mode screen and gets no `--screen-root`.
+   * Start one backend showing `item`'s wallpaper on every screen in `screens`.
+   * A playlist's item is one wallpaper too: the rotation service switches them.
+   * One that dies within a moment counts as `exited-early`. Screen `'default'`
+   * is the window-mode screen and gets no `--screen-root`.
    */
   async start(request: Parameters<IRenderer['start']>[0]): Promise<StartResult> {
     const { screens, item } = request
@@ -94,15 +89,9 @@ class WallpaperEngineRenderer implements IRenderer {
 
     let launch: Launch
     try {
-      if (item.playlistId) {
-        const started = await this.launchPlaylist(screens, item, onExit)
-        if (!started.ok) return started.result
-        launch = started.launch
-      } else {
-        launch = await this.launchWallpaper(screens, item, onExit)
-        if (await exitedEarly(launch.proc))
-          return this.closed ? QUITTING : { ok: false, reason: 'exited-early' }
-      }
+      launch = await this.launchWallpaper(screens, item, onExit)
+      if (await exitedEarly(launch.proc))
+        return this.closed ? QUITTING : { ok: false, reason: 'exited-early' }
     } catch (error) {
       return {
         ok: false,
@@ -124,13 +113,8 @@ class WallpaperEngineRenderer implements IRenderer {
    * same screen would die too.
    */
   async clear({ screens, item }: Parameters<IRenderer['clear']>[0]): Promise<void> {
-    // A window-mode playlist backend is found by the name it was started with
-    const playlist = item.playlistId
-      ? (await playlistService.getPlaylist({ id: item.playlistId }))?.name
-      : undefined
-    const patterns = screens.flatMap(
-      (screen) =>
-        screenPattern(screen, { playlist, backgroundId: item.options.backgroundId }) ?? [],
+    const patterns = screens.flatMap((screen) =>
+      screenPatterns(screen, { backgroundId: item.options.backgroundId }),
     )
     // Give the compositor a moment to drop the killed backend's surface
     if (await killMatching(patterns)) await sleep(REPLACE_GRACE_MS)
@@ -215,39 +199,6 @@ class WallpaperEngineRenderer implements IRenderer {
       console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
       return {}
     }
-  }
-
-  /**
-   * Spawn a backend running `item`'s playlist on `screens`. Its command line
-   * comes from the playlist runner, as for the app's own playlist starts. The
-   * runner draws in one window when window mode is on, so then only screen
-   * `'default'` can be asked for; other screens fail rather than name screens it
-   * never draws. The compatibility check watches it as the wallpaper the runner
-   * starts it on, which an edit of the playlist can have changed since `item` was saved.
-   */
-  private async launchPlaylist(
-    screens: string[],
-    { playlistId = '' }: ScreenItem,
-    onExit: (screens: readonly string[]) => void,
-  ): Promise<{ ok: true; launch: Launch } | { ok: false; result: StartResult }> {
-    let launch: Launch | undefined
-    const result = await playlistService.startProcess(
-      playlistId,
-      screens,
-      async (keys, args, _options, lead) => {
-        if (keys.join('\n') !== screens.join('\n')) {
-          throw new Error(
-            `Window mode is on, so a playlist can only start on screen '${WINDOW_SCREEN}'`,
-          )
-        }
-        launch = this.spawn(screens, args, lead, onExit)
-      },
-    )
-    if (result.success && launch) return { ok: true, launch }
-    if (launch) this.processes.kill(launch.proc)
-    const reason =
-      result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE ? 'missing-backend' : 'failed'
-    return { ok: false, result: { ok: false, reason, message: result.error } }
   }
 
   /**

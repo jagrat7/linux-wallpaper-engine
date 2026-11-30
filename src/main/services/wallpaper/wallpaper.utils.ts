@@ -1,51 +1,21 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import type { AppSettings } from '@wallpaperx/contracts/app'
-import type { ApplyWallpaperOptions, Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import {
+  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  type ApplyWallpaperOptions,
+  type Wallpaper,
+} from '@wallpaperx/contracts/wallpaper'
+import type { RotationResult } from '../rotation/rotation'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { WINDOW_SCREEN } from '../renderers/renderer'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 import type { MutationResult } from './wallpaper.types'
 
-const WINDOW_SIZE_PATTERN = /^(\d+)x(\d+)$/
+import { buildApplyOptions, parseWindowGeometry } from '../../utils/apply-options'
+import { folderExists } from '../../utils/host'
 
-export const parseWindowGeometry = (
-  size: string | null | undefined,
-): ApplyWallpaperOptions['windowed'] => {
-  const match = size?.trim().match(WINDOW_SIZE_PATTERN)
-  if (!match) return 'emit-flag'
-
-  const [, width, height] = match
-  const parsed = {
-    x: 0,
-    y: 0,
-    width: Number(width),
-    height: Number(height),
-  }
-
-  if (parsed.width <= 0 || parsed.height <= 0) return 'emit-flag'
-
-  return parsed
-}
-
-export const buildApplyOptions = (
-  settings: AppSettings,
-  input?: Partial<ApplyWallpaperOptions>,
-): ApplyWallpaperOptions => ({
-  backgroundId: input?.backgroundId ?? '',
-  screen: input?.screen,
-  scaling: input?.scaling ?? settings.defaultScaling,
-  fps: input?.fps ?? settings.fps,
-  volume: input?.volume ?? settings.volume,
-  silent: input?.silent ?? settings.silent,
-  noAutomute: input?.noAutomute ?? settings.noAutomute,
-  noAudioProcessing: input?.noAudioProcessing ?? !settings.audioProcessing,
-  disableMouse: input?.disableMouse ?? settings.disableMouse,
-  disableParallax: input?.disableParallax ?? settings.disableParallax,
-  disableParticles: input?.disableParticles ?? settings.disableParticles,
-  noFullscreenPause: input?.noFullscreenPause ?? !settings.pauseOnFullscreen,
-  windowed: settings.windowMode ? parseWindowGeometry(settings.windowGeometry) : input?.windowed,
-})
+export { buildApplyOptions, folderExists, parseWindowGeometry }
 
 // ── Placing wallpapers ─────────────────────────────────────────────────────
 
@@ -69,12 +39,12 @@ const withCurrentSettings = (
 })
 
 /**
- * What reapply and restore put back: every screen again, with the current
- * settings. A playlist restarts through its runner, which reads the settings
- * itself. Screens showing the same wallpaper share one backend.
+ * What reapply and restore put back on the screens no rotation runs on: every
+ * screen again, with the current settings. Screens showing the same wallpaper
+ * share one backend.
  *
  * In window mode everything goes into the one window: what the window showed,
- * or else the first screen's wallpaper or playlist, paused if that was. Out of window mode the
+ * or else the first screen's wallpaper, paused if that was. Out of window mode the
  * window is not placed again, so `replace` clears it; it used to get a
  * `--screen-root default` that drew nowhere.
  */
@@ -92,26 +62,21 @@ export const reapplyPlacements = (
       windowed: parseWindowGeometry(settings.windowGeometry),
     }
     // The window takes the paused mark of what it now shows, which may come from another screen
-    return [
-      { screens: [WINDOW_SCREEN], item: item.playlistId ? item : { ...item, options }, paused },
-    ]
+    return [{ screens: [WINDOW_SCREEN], item: { ...item, options }, paused }]
   }
 
-  const playlists = new Map<string, Placement>()
   const wallpapers = new Map<string, Placement>()
   for (const [screen, { item }] of current) {
     if (screen === WINDOW_SCREEN) continue
-    const groups = item.playlistId ? playlists : wallpapers
-    const key = item.playlistId ?? item.wallpaperId
-    const group = groups.get(key)
+    const group = wallpapers.get(item.wallpaperId)
     if (group) {
       group.screens.push(screen)
       continue
     }
     const options = { ...withCurrentSettings(item.options, settings), screen, windowed: undefined }
-    groups.set(key, { screens: [screen], item: item.playlistId ? item : { ...item, options } })
+    wallpapers.set(item.wallpaperId, { screens: [screen], item: { ...item, options } })
   }
-  return [...playlists.values(), ...wallpapers.values()]
+  return [...wallpapers.values()]
 }
 
 /** How a `show` of one placement on `screens` went, as an apply reports it. */
@@ -124,6 +89,26 @@ export const applyOutcome = (
   )
   if (!failure) return { success: true, screens }
   return { success: false, ...(failure.message && { error: failure.message }) }
+}
+
+/** How a rotation `start` on `screens` went, as an apply reports it. */
+export const rotationOutcome = (
+  result: Pick<RotationResult, 'failed'>,
+  screens: readonly string[],
+): MutationResult => {
+  const failure = result.failed.find((failed) => screens.includes(failed.screen))
+  if (!failure) return { success: true, screens: [...screens] }
+  return { success: false, error: failure.message ?? ROTATION_FAILURES[failure.reason] }
+}
+
+/** What the user reads when a rotation cannot start or change. */
+const ROTATION_FAILURES: Record<RotationResult['failed'][number]['reason'], string> = {
+  'not-rotating': 'No playlist is playing there',
+  'no-playlist': 'Playlist not found',
+  'empty-playlist': 'Playlist has no wallpapers',
+  'nothing-playable': 'None of the playlist’s wallpapers are installed',
+  'missing-backend': BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  failed: 'The playlist could not be started',
 }
 
 /** How a `show` of every screen went, as reapply and restore report it. */
@@ -182,24 +167,17 @@ export async function readProjectSummary(
   return { thumbnail: '' }
 }
 
-/** Whether `folder` is there on disk. */
-export const folderExists = (folder: string): Promise<boolean> =>
-  fs.access(folder).then(
-    () => true,
-    () => false,
-  )
-
 /**
- * `current` with the playlists in `gone` dropped from the screens playing them,
- * so each is shown again as the wallpaper it started on, which can differ per screen.
+ * `current` with every playlist dropped from the screens naming one, so each
+ * is shown as the wallpaper it shows now, which can differ per screen. Reapply
+ * passes the screens no rotation claimed, whose playlist is gone or empty.
  */
 export const withoutPlaylists = (
   current: ReadonlyMap<string, ScreenState>,
-  gone: ReadonlySet<string>,
 ): ReadonlyMap<string, ScreenState> =>
   new Map(
     [...current].map(([screen, state]) => {
-      if (!state.item.playlistId || !gone.has(state.item.playlistId)) return [screen, state]
+      if (!state.item.playlistId) return [screen, state]
       const { playlistId: _gone, ...item } = state.item
       return [screen, { ...state, item }]
     }),

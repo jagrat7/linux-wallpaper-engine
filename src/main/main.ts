@@ -6,6 +6,7 @@ import {
   nativeTheme,
   systemPreferences,
   BrowserWindow,
+  powerMonitor,
   screen,
 } from 'electron'
 import path from 'node:path'
@@ -18,6 +19,8 @@ import { createAppTray, type AppTray } from './utils/tray.ts'
 import { invalidationService } from './services/invalidation.ts'
 import { wallpaperService } from './services/wallpaper/wallpaper.ts'
 import { supervisorService } from './services/supervisor/supervisor.ts'
+import { closeRotation, rotationService } from './services/rotation/rotation.ts'
+import { Effect } from 'effect'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
 import { appImports, databaseService } from './services/database/database.ts'
 import { playlistService } from './services/playlists/playlist.ts'
@@ -187,6 +190,12 @@ void app.whenReady().then(() => {
   screen.on('display-added', notifyDisplayChange)
   screen.on('display-removed', notifyDisplayChange)
   screen.on('display-metrics-changed', notifyDisplayChange)
+
+  // Node's timers do not count suspended time, so each playlist waits again
+  // from its saved deadline, switching once if it passed during the suspend
+  powerMonitor.on('resume', () => {
+    if (isPrimaryInstance) void Effect.runPromise(rotationService.dispatch({ kind: 'wake' }))
+  })
 })
 
 // Dispose tray before quitting
@@ -200,7 +209,11 @@ app.on('before-quit', () => {
 // Backends die with the app; the next launch restores them from saved state.
 // Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence
 app.on('will-quit', () => {
-  if (isPrimaryInstance) supervisorService.shutdown()
+  if (isPrimaryInstance) {
+    // Playlists stop switching first, so nothing they write lands after the backends go
+    void closeRotation()
+    supervisorService.shutdown()
+  }
   void databaseService.close()
 })
 

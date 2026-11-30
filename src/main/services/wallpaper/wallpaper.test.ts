@@ -6,22 +6,62 @@ import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallp
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { ProviderId, WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
+import type { Rotation } from '@wallpaperx/contracts/playlist'
+import type { RotationCommand, RotationResult } from '../rotation/rotation'
 
 // --- Mocks ---------------------------------------------------------------
 
-const { mockPlaylistService, mockSupervisor, mockSettings, mockDisplays, mockProviders, mockEmit } =
-  vi.hoisted(() => ({
+const {
+  mockPlaylistService,
+  mockSupervisor,
+  mockRotation,
+  mockSettings,
+  mockDisplays,
+  mockProviders,
+  mockEmit,
+} = vi.hoisted(() => {
+  const supervisor = {
+    current: new Map<string, ScreenState>(),
+    dispatch: vi.fn(),
+    screens(): ReadonlyMap<string, ScreenState> {
+      return this.current
+    },
+  }
+  return {
     mockEmit: vi.fn(),
     mockPlaylistService: {
       getPlaylist: vi.fn(),
       stampLastApplied: vi.fn(),
     },
     // What each screen shows, and the commands the wallpaper service sends
-    mockSupervisor: {
-      current: new Map<string, ScreenState>(),
-      dispatch: vi.fn(),
-      screens(): ReadonlyMap<string, ScreenState> {
+    mockSupervisor: supervisor,
+    // The rotating screens, and the commands sent to them. `restore` shows
+    // through the supervisor, placing the screens no rotation runs on as the
+    // wallpaper service says
+    mockRotation: {
+      current: new Map<string, Rotation>(),
+      results: [] as RotationResult[],
+      commands: [] as RotationCommand[],
+      rotations(): ReadonlyMap<string, Rotation> {
         return this.current
+      },
+      async run(command: RotationCommand): Promise<RotationResult> {
+        this.commands.push(command)
+        if (command.kind === 'restore') {
+          const shownResult = await supervisor.dispatch({
+            kind: 'show',
+            replace: true,
+            placements: (current: ReadonlyMap<string, ScreenState>) =>
+              command.others(new Map([...current].filter(([screen]) => !this.current.has(screen)))),
+          })
+          return { changed: [], failed: [], shown: shownResult }
+        }
+        return (
+          this.results.shift() ?? {
+            changed: 'screens' in command ? (command.screens ?? []) : [],
+            failed: [],
+          }
+        )
       },
     },
     mockSettings: { windowMode: false, windowGeometry: '800x600', fps: 60, volume: 100 },
@@ -31,7 +71,8 @@ const { mockPlaylistService, mockSupervisor, mockSettings, mockDisplays, mockPro
       { descriptor: { id: 'steam' }, query: vi.fn() },
       { descriptor: { id: 'local' }, query: vi.fn() },
     ],
-  }))
+  }
+})
 
 vi.mock('../playlists/playlist', () => ({ playlistService: mockPlaylistService }))
 vi.mock('../settings', () => ({
@@ -39,6 +80,15 @@ vi.mock('../settings', () => ({
 }))
 vi.mock('../display', () => ({ displayService: mockDisplays }))
 vi.mock('../supervisor/supervisor', () => ({ supervisorService: mockSupervisor }))
+vi.mock('../rotation/rotation', async () => {
+  const { Effect } = await import('effect')
+  return {
+    rotationService: {
+      rotations: () => mockRotation.rotations(),
+      dispatch: (command: RotationCommand) => Effect.promise(() => mockRotation.run(command)),
+    },
+  }
+})
 vi.mock('../renderers/renderer', () => ({ debugLog: {}, WINDOW_SCREEN: 'default' }))
 vi.mock('../invalidation', () => ({ invalidationService: { emit: mockEmit } }))
 vi.mock('../providers/provider', () => ({ PROVIDERS: mockProviders }))
@@ -107,6 +157,9 @@ beforeEach(async () => {
   await databaseService.open({ filename: ':memory:', migrations: appMigrations(library) })
   mockSettings.windowMode = false
   mockSupervisor.current = new Map()
+  mockRotation.current = new Map()
+  mockRotation.commands.length = 0
+  mockRotation.results.length = 0
   placed.length = 0
   // Builds the placements as the supervisor does inside its queue, and shows them all
   mockSupervisor.dispatch.mockImplementation(async (command) => {
@@ -542,74 +595,25 @@ describe('wallpaperService.apply wallpaper', () => {
 const mix = (items: string[]) => ({ id: 'mix-id', name: 'Mix', items })
 
 describe('wallpaperService.apply playlist', () => {
-  beforeEach(async () => {
-    // The library's rows, which give each item its folder
-    await wallpaperService.catalog({ settled: true })
-    mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:2', 'local:3']))
-  })
-
-  it('shows the playlist playing, led by its first wallpaper, and stamps it', async () => {
+  it('starts one rotation per screen in one command, and stamps the playlist', async () => {
     const result = await wallpaperService.apply({
       kind: 'playlist',
       id: 'mix-id',
-      screens: ['eDP-1'],
+      screens: ['eDP-1', 'HDMI-1'],
       stampLastApplied: true,
     })
 
-    expect(result.success).toBe(true)
-    expect(mockSupervisor.dispatch).toHaveBeenCalledOnce()
-    expect(placed).toEqual([
-      {
-        screens: ['eDP-1'],
-        item: {
-          kind: 'wallpaper-engine',
-          wallpaperId: 'steam:2',
-          options: { backgroundId: '/library/2', screen: 'eDP-1' },
-          playlistId: 'mix-id',
-        },
-        paused: false,
-      },
+    expect(result).toEqual({ success: true, screens: ['eDP-1', 'HDMI-1'] })
+    // No stop first: the start replaces what the screens showed
+    expect(mockRotation.commands).toEqual([
+      { kind: 'start', screens: ['eDP-1', 'HDMI-1'], playlistId: 'mix-id' },
     ])
-    expect(mockPlaylistService.getPlaylist).toHaveBeenCalledWith({ id: 'mix-id' })
+    expect(mockSupervisor.dispatch).not.toHaveBeenCalled()
     expect(mockPlaylistService.stampLastApplied).toHaveBeenCalledWith('mix-id')
+    expect(mockEmit).toHaveBeenCalledWith('wallpaper.applied')
   })
 
-  it('leads with the first wallpaper whose files are there', async () => {
-    mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:9', 'local:3', 'steam:1']))
-
-    await wallpaperService.apply({
-      kind: 'playlist',
-      id: 'mix-id',
-      screens: ['eDP-1'],
-      stampLastApplied: false,
-    })
-
-    expect(placed[0].item).toMatchObject({
-      wallpaperId: 'local:3',
-      options: { backgroundId: '/library/3' },
-    })
-  })
-
-  it('writes the new order of a random playlist inside the queued command, before the backend starts', async () => {
-    // Stamping shuffles a random playlist's saved order, which the runner writes for the backend
-    mockPlaylistService.stampLastApplied.mockImplementation(async () => {
-      mockPlaylistService.getPlaylist.mockResolvedValue(mix(['local:3', 'steam:2']))
-    })
-
-    await wallpaperService.apply({
-      kind: 'playlist',
-      id: 'mix-id',
-      screens: ['eDP-1'],
-      stampLastApplied: true,
-    })
-
-    expect(mockSupervisor.dispatch.mock.invocationCallOrder[0]).toBeLessThan(
-      mockPlaylistService.stampLastApplied.mock.invocationCallOrder[0],
-    )
-    expect(placed[0].item.options.backgroundId).toBe('/library/3')
-  })
-
-  it('records the playlist on the window screen in window mode, as its runner draws one window', async () => {
+  it('rotates in the one window in window mode', async () => {
     mockSettings.windowMode = true
 
     await wallpaperService.apply({
@@ -619,22 +623,29 @@ describe('wallpaperService.apply playlist', () => {
       stampLastApplied: false,
     })
 
-    expect(placed[0].screens).toEqual(['default'])
+    expect(mockRotation.commands).toEqual([
+      { kind: 'start', screens: ['default'], playlistId: 'mix-id' },
+    ])
     expect(mockPlaylistService.stampLastApplied).not.toHaveBeenCalled()
   })
 
-  it('reports a playlist that is gone without touching the screens', async () => {
-    mockPlaylistService.getPlaylist.mockResolvedValue(null)
+  it.each([
+    ['no-playlist', 'Playlist not found'],
+    ['empty-playlist', 'Playlist has no wallpapers'],
+    ['nothing-playable', 'None of the playlist’s wallpapers are installed'],
+    ['missing-backend', BACKEND_NOT_INSTALLED_ERROR_MESSAGE],
+  ] as const)('reports a start refused as %s, and stamps nothing', async (reason, error) => {
+    mockRotation.results.push({ changed: [], failed: [{ screen: 'eDP-1', reason }] })
 
     const result = await wallpaperService.apply({
       kind: 'playlist',
-      id: 'gone-id',
+      id: 'mix-id',
       screens: ['eDP-1'],
-      stampLastApplied: false,
+      stampLastApplied: true,
     })
 
-    expect(result).toEqual({ success: false, error: 'Playlist not found' })
-    expect(mockSupervisor.dispatch).not.toHaveBeenCalled()
+    expect(result).toEqual({ success: false, error })
+    expect(mockPlaylistService.stampLastApplied).not.toHaveBeenCalled()
   })
 })
 
@@ -745,23 +756,35 @@ describe('wallpaperService.apply reapply', () => {
     expect(await wallpaperService.apply({ kind: 'reapply' })).toEqual({ success: true })
   })
 
-  it('leads a playlist with its first wallpaper as it is now, as its runner will start there', async () => {
-    await wallpaperService.catalog({ settled: true })
-    mockSupervisor.current = new Map([['eDP-1', state('/wp/removed', true, 'mix-id')]])
-    mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:2', 'local:3']))
+  it('leaves rotating screens to the rotation, and gives it the rest to place', async () => {
+    mockSupervisor.current = new Map([
+      ['eDP-1', state(wallpaperPath, true, 'mix-id')],
+      ['HDMI-1', state(wallpaperPath, true)],
+    ])
+    mockRotation.current = new Map([
+      [
+        'eDP-1',
+        {
+          screen: 'eDP-1',
+          playlistId: 'mix-id',
+          wallpaperId: 'steam:111',
+          phase: 'waiting',
+          dueAt: 1,
+          remainingMs: null,
+          position: 0,
+          length: 2,
+        },
+      ],
+    ])
 
     await wallpaperService.apply({ kind: 'reapply' })
 
-    expect(mockPlaylistService.getPlaylist).toHaveBeenCalledWith({ id: 'mix-id' })
-    expect(placed[0].item).toMatchObject({
-      wallpaperId: 'steam:2',
-      playlistId: 'mix-id',
-      options: { backgroundId: '/library/2' },
-    })
+    expect(mockRotation.commands).toEqual([{ kind: 'restore', others: expect.any(Function) }])
+    expect(placed.map((placement) => placement.screens)).toEqual([['HDMI-1']])
   })
 
-  it('puts each screen of a playlist that is gone back on its own wallpaper, with the current settings', async () => {
-    // The playlist started on a different wallpaper on each screen, then was deleted
+  it('puts each screen of a playlist no rotation runs back on its own wallpaper, with the current settings', async () => {
+    // The playlist showed a different wallpaper on each screen, then was deleted
     const other = path.join(library, 'steamapps/workshop/content/431960/222')
     fs.mkdirSync(other, { recursive: true })
     mockSupervisor.current = new Map([
@@ -803,6 +826,66 @@ describe('wallpaperService.stop and setPaused', () => {
       kind: 'stop',
       screens: ['eDP-1', 'default'],
     })
+  })
+
+  it('ends the rotation on the screens a wallpaper is applied to, before it shows', async () => {
+    await wallpaperService.catalog({ settled: true })
+
+    await wallpaperService.apply({
+      kind: 'wallpaper',
+      options: { backgroundId: '/library/1', screen: 'eDP-1' },
+    })
+
+    expect(mockRotation.commands).toEqual([{ kind: 'stop', screens: ['eDP-1'] }])
+    expect(placed.map((placement) => placement.screens)).toEqual([['eDP-1']])
+  })
+
+  it('stops exactly the screens named when asked, not the window too', async () => {
+    mockSettings.windowMode = true
+    mockSupervisor.dispatch.mockResolvedValueOnce({ stopped: ['DP-1'] })
+
+    await wallpaperService.stop(['DP-1'], { exact: true })
+
+    expect(mockRotation.commands).toEqual([{ kind: 'stop', screens: ['DP-1'] }])
+    expect(mockSupervisor.dispatch).toHaveBeenCalledWith({ kind: 'stop', screens: ['DP-1'] })
+  })
+
+  it('ends the rotation of a screen it stops', async () => {
+    mockSupervisor.dispatch.mockResolvedValueOnce({ stopped: ['eDP-1'] })
+
+    await wallpaperService.stop('eDP-1')
+
+    expect(mockRotation.commands).toEqual([{ kind: 'stop', screens: ['eDP-1'] }])
+  })
+
+  it('pauses a rotating screen through its rotation and the rest through the supervisor', async () => {
+    mockSupervisor.current = new Map([
+      ['eDP-1', state(wallpaperPath, true, 'mix-id')],
+      ['HDMI-1', state(wallpaperPath, true)],
+    ])
+    mockRotation.current = new Map([
+      [
+        'eDP-1',
+        {
+          screen: 'eDP-1',
+          playlistId: 'mix-id',
+          wallpaperId: 'steam:111',
+          phase: 'waiting',
+          dueAt: 1,
+          remainingMs: null,
+          position: 0,
+          length: 1,
+        },
+      ],
+    ])
+    mockSupervisor.dispatch.mockResolvedValueOnce({ changed: ['HDMI-1'], failed: [] })
+
+    expect(await wallpaperService.setPaused(true)).toEqual({
+      success: true,
+      screens: ['eDP-1', 'HDMI-1'],
+    })
+    expect(mockRotation.commands).toEqual([{ kind: 'pause', screens: ['eDP-1'] }])
+    expect(mockSupervisor.dispatch).toHaveBeenCalledWith({ kind: 'pause', screens: ['HDMI-1'] })
   })
 
   it('reports screens that could not be paused', async () => {

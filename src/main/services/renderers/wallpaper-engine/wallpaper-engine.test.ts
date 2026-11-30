@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -51,48 +51,32 @@ vi.mock('../../wallpaper/wallpaper', () => ({
   },
 }))
 vi.mock('../../compatibility', () => ({ compatibilityService: { monitorProcess } }))
-// The real playlist service and runner, reading a playlist that always exists,
-// whose one installed wallpaper the database names
-vi.mock('../../database/database', () => ({
-  databaseService: { run: async () => [{ id: 'steam:first', path: `/${MARKER}/playlist-first` }] },
+vi.mock('../../playlists/playlist', () => ({
+  playlistService: { resolveWallpaperEngineAssetsDir: async () => undefined },
 }))
-vi.mock('../../playlists/playlist', async () => {
-  const actual = await vi.importActual<typeof import('../../playlists/playlist')>(
-    '../../playlists/playlist',
-  )
-  const playlistService: typeof actual.playlistService = Object.assign(
-    Object.create(actual.playlistService),
-    {
-      // Named as its id, so the backend's --playlist shows which one it is
-      getPlaylist: async (ref: { id: string }) => ({
-        id: ref.id,
-        name: ref.id,
-        items: ['steam:1'],
-        settings: { overrides: {} },
-      }),
-      stampLastApplied: async () => undefined,
-      resolveWallpaperEngineAssetsDir: async () => undefined,
-    },
-  )
-  return { playlistService }
+// Clearing kills by command line with real pkill: a pattern that names any
+// playlist is narrowed to the marker, so a test never touches a real backend
+vi.mock('../renderer.utils', async () => {
+  const actual = await vi.importActual<typeof import('../renderer.utils')>('../renderer.utils')
+  return {
+    ...actual,
+    killMatching: (patterns: string[]) =>
+      actual.killMatching(
+        patterns.map((pattern) => pattern.replace('--playlist [^ ]+', `--playlist ${MARKER}[^ ]*`)),
+      ),
+  }
 })
 
 const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-fake-backend-'))
 const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-no-backend-'))
 const originalPath = process.env.PATH
-// The runner writes a playlist into Steam's config under HOME: a temporary one, never the user's
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-renderer-home-'))
-const originalHome = process.env.HOME
 
 beforeAll(() => {
-  process.env.HOME = home
   fs.writeFileSync(path.join(binDir, 'linux-wallpaperengine'), FAKE_BACKEND, { mode: 0o755 })
 })
 
 afterAll(() => {
   fs.rmSync(binDir, { recursive: true, force: true })
-  fs.rmSync(home, { recursive: true, force: true })
-  process.env.HOME = originalHome
   fs.rmSync(emptyDir, { recursive: true, force: true })
 })
 
@@ -202,15 +186,17 @@ describe('wallpaperEngineRenderer.start', () => {
     renderer.shutdown()
   })
 
-  it('watches a playlist backend as the wallpaper the runner starts it on', async () => {
+  it("starts a playlist's item as the one wallpaper it is, with no --playlist", async () => {
     const { renderer } = await loadRenderer()
-    // The screen still names the lead it had before the playlist was edited
-    const item: ScreenItem = { ...wallpaper('stale'), playlistId: `${MARKER}-mix` }
+    const item: ScreenItem = { ...wallpaper('b'), playlistId: `${MARKER}-mix` }
 
     const result = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
 
     expect(result.ok).toBe(true)
-    expect(monitorProcess).toHaveBeenCalledWith(expect.anything(), 'steam:first')
+    expect(commandLine(pidOn('FAKE-1'))).toBe(
+      `linux-wallpaperengine --screen-root FAKE-1 --bg /${MARKER}/b 600`,
+    )
+    expect(monitorProcess).toHaveBeenCalledWith(expect.anything(), 'steam:b')
     renderer.shutdown()
   })
 
@@ -271,39 +257,6 @@ describe('wallpaperEngineRenderer.start', () => {
     expect(onExit).not.toHaveBeenCalled()
   })
 
-  it('does not check a playlist for an early exit, and reports its death through onExit', async () => {
-    const { renderer } = await loadRenderer()
-    const onExit = vi.fn()
-
-    const result = await renderer.start({
-      screens: ['FAKE-1'],
-      item: { ...wallpaper(), playlistId: `${MARKER}-exit-early` },
-      onExit,
-    })
-    await vi.waitFor(() => expect(onExit).toHaveBeenCalledWith(['FAKE-1']))
-
-    expect(result.ok).toBe(true)
-  })
-
-  it('starts a playlist with the command line the playlist runner builds', async () => {
-    const { renderer } = await loadRenderer()
-
-    const result = await renderer.start({
-      screens: ['FAKE-1'],
-      item: { ...wallpaper(), playlistId: `${MARKER}-mix` },
-      onExit: vi.fn(),
-    })
-
-    expect(result.ok).toBe(true)
-    const pid = pidOn('FAKE-1')
-    await vi.waitFor(() =>
-      expect(commandLine(pid)).toBe(
-        `linux-wallpaperengine --screen-root FAKE-1 --playlist ${MARKER}-mix --fps 30 600`,
-      ),
-    )
-    renderer.shutdown()
-  })
-
   it('calls onExit with its screens when a backend dies by itself', async () => {
     const { renderer } = await loadRenderer()
     const onExit = vi.fn()
@@ -329,20 +282,6 @@ describe('wallpaperEngineRenderer.start', () => {
     )
     debugLog.clear('FAKE-1')
     expect(debugLog.read('FAKE-1')).toBeUndefined()
-    renderer.shutdown()
-  })
-
-  it('refuses a playlist on real screens while window mode draws it in one window', async () => {
-    const { renderer } = await loadRenderer()
-    settings.windowMode = true
-    const item: ScreenItem = { ...wallpaper(), playlistId: `${MARKER}-mix` }
-
-    const onScreens = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
-    const inWindow = await renderer.start({ screens: ['default'], item, onExit: vi.fn() })
-
-    expect(onScreens).toMatchObject({ ok: false, reason: 'failed' })
-    expect(inWindow).toMatchObject({ ok: true, sessions: [{ screens: ['default'] }] })
-    expect(pidsMatching(`linux-wallpaperengine --playlist ${MARKER}-mix`)).toHaveLength(1)
     renderer.shutdown()
   })
 
@@ -422,12 +361,22 @@ describe('wallpaperEngineRenderer.clear', () => {
     expect(await untilGone(pid)).toBe(true)
   })
 
-  it("finds a crashed run's playlist by its name", async () => {
-    const item: ScreenItem = { ...wallpaper(), playlistId: `${MARKER}-mix` }
-    const renderer = await leaveBehind(['FAKE-1'], item)
-    const pid = pidOn('FAKE-1')
+  it("finds an older release's windowed playlist backend under any name", async () => {
+    // Releases before native playlists started `--playlist <name>` in the one window
+    const old = spawn(
+      path.join(binDir, 'linux-wallpaperengine'),
+      ['--window', '0x0x800x600', '--playlist', `${MARKER}-renamed`, '--fps', '30'],
+      { detached: true, stdio: 'ignore' },
+    )
+    old.unref()
+    await vi.waitFor(() =>
+      expect(pidsMatching(`linux-wallpaperengine.*--playlist ${MARKER}-renamed`)).toHaveLength(1),
+    )
+    const [pid] = pidsMatching(`linux-wallpaperengine.*--playlist ${MARKER}-renamed`)
+    const { renderer } = await loadRenderer()
 
-    await renderer.clear({ screens: ['FAKE-1'], item })
+    // The screen names no playlist, as after an upgrade that could not read Steam's config
+    await renderer.clear({ screens: ['default'], item: wallpaper('other') })
 
     expect(await untilGone(pid)).toBe(true)
   })

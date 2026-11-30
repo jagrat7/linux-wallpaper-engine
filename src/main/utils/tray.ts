@@ -11,6 +11,8 @@ import {
 import { invalidationService } from '../services/invalidation'
 import { wallpaperService } from '../services/wallpaper/wallpaper'
 import { supervisorService } from '../services/supervisor/supervisor'
+import { rotationService } from '../services/rotation/rotation'
+import { Effect } from 'effect'
 import { APP_NAME } from '@wallpaperx/contracts/app'
 import { isPlaybackInvalidationKey } from '@wallpaperx/contracts/wallpaper'
 import { resolveAssetPath } from './assets'
@@ -57,8 +59,15 @@ const runTrayAction = async (
   new Notification({ title: APP_NAME, body: error ?? fallback }).show()
 }
 
-// Stops playlists too, since they run as the same tracked backend processes
+// Stops playlists too: their rotations end and their screens clear
 const stopAllWallpapers = () => wallpaperService.stop()
+
+// Every rotating screen shows its next or previous item now
+const stepPlaylists = async (kind: 'next' | 'previous') => {
+  const result = await Effect.runPromise(rotationService.dispatch({ kind }))
+  if (result.changed.length > 0) invalidationService.emit('wallpaper.applied')
+  return { success: result.failed.length === 0 }
+}
 
 /**
  * Owns the system tray: the tray icon, the live context menu
@@ -79,14 +88,15 @@ export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOption
   }
 
   // Tray menu reflects live playback state; rebuilt whenever it changes.
-  // Pause/resume/stop work for playlists too — a playlist runs as the same
-  // tracked backend process, so freezing it halts rendering and rotation.
+  // Pause/resume/stop work for playlists too: pausing a rotating screen freezes
+  // its backend and its rotation's clock. Next and previous show while one rotates.
   const buildTrayContextMenu = () => {
     // A screen kept without a backend, such as after a missing backend, is not playing
     const screens = [...supervisorService.screens().values()].filter((screen) => screen.live)
     const hasActive = screens.length > 0
     const hasPaused = screens.some((screen) => screen.paused)
     const hasUnpaused = screens.some((screen) => !screen.paused)
+    const rotating = rotationService.rotations().size > 0
 
     return Menu.buildFromTemplate([
       {
@@ -109,6 +119,20 @@ export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOption
         click: () =>
           runTrayAction(() => wallpaperService.setPaused(false), 'Failed to resume wallpapers'),
       },
+      ...(rotating
+        ? [
+            {
+              label: 'Next Wallpaper',
+              icon: trayMenuIcon('next'),
+              click: () => runTrayAction(() => stepPlaylists('next'), 'Failed to switch'),
+            },
+            {
+              label: 'Previous Wallpaper',
+              icon: trayMenuIcon('previous'),
+              click: () => runTrayAction(() => stepPlaylists('previous'), 'Failed to switch'),
+            },
+          ]
+        : []),
       {
         label: 'Random Wallpaper',
         icon: trayMenuIcon('shuffle'),

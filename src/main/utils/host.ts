@@ -1,3 +1,4 @@
+import * as fs from 'node:fs/promises'
 import { spawn, exec, execFile, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -39,3 +40,10 @@ export const hostCommandExists = async (command: string): Promise<boolean> => {
     return false
   }
 }
+
+/** Whether `folder` is there on disk. */
+export const folderExists = (folder: string): Promise<boolean> =>
+  fs.access(folder).then(
+    () => true,
+    () => false,
+  )

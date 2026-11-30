@@ -49,14 +49,4 @@ describe('playlist service Steam discovery', () => {
       process.env.HOME = originalHome
     }
   })
-
-  it('passes the service instance to the private playlist runner', async () => {
-    const getPlaylist = vi.spyOn(playlistService, 'getPlaylist').mockResolvedValueOnce(null)
-
-    await expect(playlistService.startProcess('missing-id', [], vi.fn())).resolves.toEqual({
-      success: false,
-      error: 'Playlist not found',
-    })
-    expect(getPlaylist).toHaveBeenCalledWith({ id: 'missing-id' })
-  })
 })

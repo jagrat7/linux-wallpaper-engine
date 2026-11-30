@@ -3,12 +3,7 @@ import { Effect } from 'effect'
 import type * as SqlClient from 'effect/sql/SqlClient'
 import type { Playlist, PlaylistDraft, PlaylistRef } from '@wallpaperx/contracts/playlist'
 import { databaseService } from '../database/database'
-import { startPlaylistProcess, type LaunchBackendFn } from './playlist-runner'
-import {
-  experimentalRandomizeStartItem,
-  resolveSteamLibraryPaths,
-  resolveWallpaperEngineAssetsDir,
-} from './playlist.utils'
+import { resolveSteamLibraryPaths, resolveWallpaperEngineAssetsDir } from './playlist.utils'
 import {
   PlaylistRejected,
   allPlaylists,
@@ -23,10 +18,9 @@ type WriteResult = { success: boolean; error?: string }
 /**
  * The user's playlists, saved in the `playlists` and `playlist_items` tables by
  * id, their items by wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md).
- * Until native playlists, `linux-wallpaperengine --playlist` plays them: the
- * runner writes the one playlist into Steam's `config.json` just before it
- * starts the backend. When the database cannot be opened, reads find no
- * playlists and writes fail; each failure is logged.
+ * The rotation service plays them (docs/adr/0006-playlist-rotation-on-effect-fibers.md);
+ * nothing here writes Steam's `config.json`. When the database cannot be
+ * opened, reads find no playlists and writes fail; each failure is logged.
  */
 class PlaylistService {
   private static instance: PlaylistService | null = null
@@ -36,19 +30,6 @@ class PlaylistService {
       PlaylistService.instance = new PlaylistService()
     }
     return PlaylistService.instance
-  }
-
-  /**
-   * Start a backend playing playlist `id` on `screens`. It writes the
-   * playlist's installed wallpapers into Steam's config first, as the backend
-   * reads it from there.
-   */
-  startProcess(
-    id: string,
-    screens: string[],
-    launch: LaunchBackendFn,
-  ): Promise<{ success: boolean; error?: string }> {
-    return startPlaylistProcess(this, id, screens, launch)
   }
 
   resolveSteamLibraryPaths = resolveSteamLibraryPaths
@@ -98,18 +79,10 @@ class PlaylistService {
     )
   }
 
-  /**
-   * Records that playlist `id` started now, and shuffles a random one's saved
-   * order first, so the backend that reads it next starts on a random item (see
-   * `experimentalRandomizeStartItem`). Best effort: a failure is logged.
-   */
+  /** Records that playlist `id` started now, for the "recent" sort. Best effort: a failure is logged. */
   async stampLastApplied(id: string): Promise<void> {
     try {
-      await databaseService.run(
-        stampStarted(id, Date.now(), (items, settings) =>
-          experimentalRandomizeStartItem(items, settings.order),
-        ),
-      )
+      await databaseService.run(stampStarted(id, Date.now()))
     } catch (error) {
       console.error('Recording when a playlist started failed:', error)
     }

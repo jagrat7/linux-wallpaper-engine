@@ -198,37 +198,9 @@ export const deletePlaylist = (id: string) =>
     return deleted.length > 0
   })
 
-/**
- * Records that playlist `id` started `at`, and saves its items in the order
- * `reorder` gives them, in one transaction. Leaves when it was last edited alone.
- */
-export const stampStarted = (
-  id: string,
-  at: number,
-  reorder: (items: WallpaperKey[], settings: PlaylistSettings) => WallpaperKey[],
-) =>
+/** Records that playlist `id` started `at`. Leaves when it was last edited, and its items, alone. */
+export const stampStarted = (id: string, at: number) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    const stamp = Effect.gen(function* () {
-      const playlist = yield* findPlaylist({ id })
-      if (playlist === null) return
-      const items = reorder(playlist.items, playlist.settings)
-      if (items !== playlist.items) yield* writeItems(id, items)
-      yield* sql`UPDATE playlists SET last_applied_at = ${Math.round(at)} WHERE id = ${id}`
-    })
-    yield* sql.withTransaction(stamp)
-  })
-
-/**
- * The wallpapers of playlist `id` that are on disk, by id and folder, in play
- * order. An item whose files are gone is left out, as the backend cannot play it.
- */
-export const playableFolders = (id: string) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const rows = yield* sql<{ id: string; path: string }>`
-      SELECT w.id, w.path FROM playlist_items i JOIN wallpapers w ON w.id = i.wallpaper_id
-      WHERE i.playlist_id = ${id} AND w.on_disk = 1 AND w.path IS NOT NULL
-      ORDER BY i.position`
-    return rows.flatMap((row) => (isWallpaperKey(row.id) ? [{ id: row.id, path: row.path }] : []))
+    yield* sql`UPDATE playlists SET last_applied_at = ${Math.round(at)} WHERE id = ${id}`
   })
