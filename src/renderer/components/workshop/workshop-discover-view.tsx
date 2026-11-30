@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useIntersectionObserver } from '@uidotdev/usehooks'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, Star, Store } from 'lucide-react'
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { WallpaperGridLayout } from '@/components/wallpaper/wallpaper-grid-layout'
@@ -168,10 +167,7 @@ export function WorkshopDiscoverView({
     retry: false,
   })
 
-  const [loadMoreRef, loadMoreEntry] = useIntersectionObserver({
-    threshold: 0,
-    rootMargin: '360px 0px',
-  })
+  const loadMoreRef = useRef<HTMLDivElement | null>(null)
 
   const hasMore = visibleSectionCount < orderedSections.length
   const anyLoading = sectionQueries.some((query) => query.isLoading)
@@ -189,24 +185,25 @@ export function WorkshopDiscoverView({
     ]
   })
 
+  const shouldAdvance =
+    !isFocused && !isUnavailable && !firstOverviewError && hasMore && !anyLoading
+
   useEffect(() => {
-    if (isFocused || isUnavailable || firstOverviewError || !hasMore || anyLoading) return
-    const isIntersecting = loadMoreEntry?.isIntersecting ?? false
-    if (isIntersecting || loadedSections.length === 0) {
-      setVisibleSectionCount((current) =>
-        Math.min(current + DISCOVER_SECTION_BATCH_SIZE, orderedSections.length),
-      )
-    }
-  }, [
-    isFocused,
-    isUnavailable,
-    firstOverviewError,
-    hasMore,
-    anyLoading,
-    loadMoreEntry?.isIntersecting,
-    loadedSections.length,
-    orderedSections.length,
-  ])
+    const node = loadMoreRef.current
+    if (!node || !shouldAdvance) return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        setVisibleSectionCount((current) =>
+          Math.min(current + DISCOVER_SECTION_BATCH_SIZE, orderedSections.length),
+        )
+      },
+      { rootMargin: '360px 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [shouldAdvance, orderedSections.length])
 
   const onSeeMore = (sectionId: string) => {
     setFocusedSectionId(sectionId)
