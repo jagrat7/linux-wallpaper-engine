@@ -6,6 +6,7 @@ import { AppInfoHandlers } from './routes/app'
 import { DisplayHandlers } from './routes/display'
 import { InvalidationHandlers } from './routes/invalidation'
 import { PlaylistHandlers } from './routes/playlist'
+import { RemoteHandlers } from './routes/remote'
 import { SettingsHandlers } from './routes/settings'
 import { WallpaperHandlers } from './routes/wallpaper'
 import { WindowHandlers } from './routes/window'
@@ -22,6 +23,7 @@ export const AppHandlers = Layer.mergeAll(
   DisplayHandlers,
   InvalidationHandlers,
   PlaylistHandlers,
+  RemoteHandlers,
   SettingsHandlers,
   WallpaperHandlers,
   WindowHandlers,

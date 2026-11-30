@@ -23,6 +23,7 @@ import {
   readOverrides,
   readProjectSummary,
   refreshLibrary,
+  removeWallpaper,
   saveOverrides,
   stampApplied,
 } from '../../services/providers/provider'
@@ -213,6 +214,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
       refreshLibrary()
       return success
     }),
+  'wallpaper.remove': ({ id }) => Effect.promise(() => removeWallpaper(id)),
   'wallpaper.getOverrides': ({ id }) => Effect.promise(() => readOverrides(id)),
   'wallpaper.listProperties': ({ path }) => Effect.promise(() => listProperties(path)),
   'wallpaper.setWallpaper': ({ backgroundId, screen }) =>

@@ -32,6 +32,11 @@ export const WallpaperRpcs = RpcGroup.make(
   }),
   // Start a fresh scan of every provider; the next getWallpapers waits for it
   Rpc.make('wallpaper.invalidateCache', { success: Success }),
+  // Take a wallpaper out of its provider's library (e.g. Steam unsubscribes; local deletes)
+  Rpc.make('wallpaper.remove', {
+    payload: WallpaperId,
+    success: contract<MutationResult>(),
+  }),
   Rpc.make('wallpaper.getOverrides', {
     payload: WallpaperId,
     success: contract<WallpaperOverrides>(),

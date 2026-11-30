@@ -1,5 +1,11 @@
 import type { ProviderId, WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { Wallpaper, WallpaperKind, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import { parseWallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import type {
+  MutationResult,
+  Wallpaper,
+  WallpaperKind,
+  WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
 import { databaseService } from '../database/database'
 import { invalidationService } from '../invalidation'
 import type { IProvider } from './provider.interface'
@@ -155,3 +161,15 @@ export const readOverrides = (id: WallpaperKey): Promise<WallpaperOverrides> =>
  */
 export const saveOverrides = (id: WallpaperKey, overrides: WallpaperOverrides): Promise<void> =>
   databaseService.run(tables.saveOverrides(id, overrides, Date.now()))
+
+/**
+ * Takes wallpaper `id` out of its provider's library (for example, Steam
+ * unsubscribes through the Steam remote; a local folder deletes the file).
+ */
+export async function removeWallpaper(key: WallpaperKey): Promise<MutationResult> {
+  const parsed = parseWallpaperKey(key)
+  if (!parsed) return { success: false, error: `Unknown wallpaper id: ${key}` }
+  const provider = PROVIDERS.find((candidate) => candidate.descriptor.id === parsed.provider)
+  if (!provider) return { success: false, error: `Unknown provider: ${parsed.provider}` }
+  return provider.mutate({ kind: 'remove', id: parsed.id })
+}

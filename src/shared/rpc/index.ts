@@ -4,6 +4,7 @@ import { AppInfoRpcs } from './app'
 import { DisplayRpcs } from './display'
 import { InvalidationRpcs } from './invalidation'
 import { PlaylistRpcs } from './playlist'
+import { RemoteRpcs } from './remote'
 import { SettingsRpcs } from './settings'
 import { WallpaperRpcs } from './wallpaper'
 import { WindowRpcs } from './window'
@@ -19,6 +20,7 @@ export const AppRpcs = HealthRpcs.merge(
   DisplayRpcs,
   InvalidationRpcs,
   PlaylistRpcs,
+  RemoteRpcs,
   SettingsRpcs,
   WallpaperRpcs,
   WindowRpcs,

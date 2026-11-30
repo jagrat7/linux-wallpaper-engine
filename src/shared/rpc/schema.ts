@@ -29,6 +29,12 @@ export class WorkshopUnavailable extends Schema.TaggedError<WorkshopUnavailable>
   { message: Schema.String },
 ) {}
 
+/** A remote's online catalog could not be reached or is not built yet. */
+export class RemoteUnavailable extends Schema.TaggedError<RemoteUnavailable>()(
+  'RemoteUnavailable',
+  { message: Schema.String },
+) {}
+
 /** The `screen` input of stop, pause and resume: one screen, several, or all when left out. */
 export const ScreenTarget = Schema.optional(
   Schema.Union([Schema.String, Schema.mutable(Schema.Array(Schema.String))]),
