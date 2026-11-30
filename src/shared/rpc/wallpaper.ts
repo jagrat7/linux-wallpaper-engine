@@ -33,7 +33,7 @@ export const WallpaperRpcs = RpcGroup.make(
   // Whether linux-wallpaperengine is on PATH
   Rpc.make('wallpaper.checkBackend', { success: Schema.Struct({ installed: Schema.Boolean }) }),
   Rpc.make('wallpaper.getWallpapers', {
-    success: contract<{ wallpapers: Wallpaper[]; appliedHistory: Record<string, number> }>(),
+    success: contract<{ wallpapers: Wallpaper[] }>(),
   }),
   // Drop the scan cache so the next getWallpapers scans again
   Rpc.make('wallpaper.invalidateCache', { success: Success }),

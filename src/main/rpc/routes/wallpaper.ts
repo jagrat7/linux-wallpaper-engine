@@ -61,7 +61,8 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
     Effect.sync(() => compatibilityService.getCompatibilityMap()),
   'wallpaper.scanAll': () =>
     Effect.promise(async () => {
-      const { wallpapers } = await wallpaperService.catalog()
+      // Only what is on disk now, so a wallpaper uninstalled since the last launch is not probed
+      const { wallpapers } = await wallpaperService.catalog({ settled: true })
       return compatibilityService.scanAll(wallpapers, (path) => wallpaperEngineRenderer.probe(path))
     }),
   'wallpaper.getScanProgress': () => Effect.sync(() => compatibilityService.getScanProgress()),

@@ -1,6 +1,6 @@
 # 5. App data lives in one SQLite file, reached through Effect SQL
 
-Status: accepted, 2026-11-28. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
+Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
 
 ## Context
 
@@ -34,7 +34,12 @@ export interface Database {
   run<A, E>(program: Effect<A, E, SqlClient>): Promise<A>
   close(): Promise<void>
 }
+
+/** The app's file. Main opens it at launch; a query sent before that waits for it. */
+export const databaseService: Database & { open(options: DatabaseOptions): Promise<void> }
 ```
+
+`DatabaseOptions.migrations` defaults to `appMigrations(<the database file's folder>)`, so the imports find the app's old JSON files beside `library.db`. Tests pass `appMigrations(<a temporary folder>)` with `:memory:`.
 
 Opening the file:
 
@@ -44,6 +49,8 @@ Opening the file:
 4. rejects with how to recover when the file is damaged.
 
 Each service owns its tables and writes its own SQL. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches an RPC procedure (ADR 0007) or the UI. The service interfaces keep their verbs.
+
+A service keeps its SQL in one file beside it, such as [`wallpaper.sql.ts`](../../src/main/services/wallpaper/wallpaper.sql.ts): its queries as Effect programs, the row schema that checks kinds and types, and the mapping to and from the shared type. The service runs them with `databaseService.run`. Imports are not there: each is a migration in `database.migrations.ts`, which never changes once released, so a later change to a service's queries cannot change an old import.
 
 Saved data is keyed by `<provider>:<id>`, such as `steam:3785631484`. For Steam the id is the Workshop folder name, so the old path keys convert without a library scan.
 
@@ -64,7 +71,7 @@ The first migration, [`0001_initial_schema`](../../src/main/services/database/da
 - **Screen groups are not saved.** Under ADR 0003 the renderer owns which screens share a backend.
 - **Kinds and statuses are not checked in SQL.** SQLite cannot change a check without rebuilding the table, so the service checks them when it turns rows into shared types.
 
-Nothing reads or writes the tables yet. Each later step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted.
+Each step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted. After step 2 the wallpaper service reads and writes `wallpapers`; the other tables wait for their steps.
 
 Settings stay in `electron-store`. They are one small record with defaults, read at startup. The lists of local folders and git repositories stay there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
 
@@ -74,7 +81,7 @@ Each part moves in the release that switches its service over, as a migration th
 
 | Today | Keyed by | Moves to | Step |
 | -- | -- | -- | -- |
-| `appliedHistory` in `active-wallpapers.json` | Folder path | `wallpapers.last_applied_at` | 2 |
+| `appliedHistory` in `active-wallpapers.json` | Folder path | `wallpapers.last_applied_at`, by migration `0002_import_applied_history`. Two paths to the same id keep the later time | 2 |
 | User fields in `wallpaper-overrides.json` | Folder path | `wallpaper_overrides` | 3 |
 | `compatibility`, `autoErrors`, `lastTested` in the same file | Folder path | `compatibility`: `source` is `scan` when `autoErrors` is there, otherwise `manual` | 3 |
 | `activeWallpapers`, `activePlaylists`, `pausedScreens` in `active-wallpapers.json` | Screen | `screen_state`. `screenGroups` and `activePlaylist` are dropped | 4 |
@@ -82,9 +89,9 @@ Each part moves in the release that switches its service over, as a migration th
 
 Rules for every import:
 
-- **Ids come from the path, not a scan.** `…/workshop/content/431960/3785631484` becomes `steam:3785631484`. Any wallpaper an import mentions gets a row with only its id and kind, marked not on disk, and the next scan fills in the rest.
-- **Nothing is dropped.** A wallpaper that is no longer installed keeps its overrides, history and playlist entries, so the user can reinstall it or remove it from the playlist themselves. A key that is not a Workshop folder path is logged and skipped, and the log says how many.
-- **All or nothing.** Effect's migrator runs pending migrations in one transaction, so a failed import writes nothing, records nothing, and runs again on the next launch. The file is also copied to `library.db.before-<id>.bak` first.
+- **Ids come from the path, not a scan.** `…/workshop/content/431960/3785631484` becomes `steam:3785631484`, and a Wallpaper Engine preset, `…/wallpaper_engine/assets/presets/octagonal`, becomes `steam:octagonal`, as the Steam provider names both. `steamWallpaperKey` in `src/shared/utils/wallpaper-key.ts` reads the path. Any wallpaper an import mentions gets a row with only its id, kind and the imported data, marked not on disk, and the next scan fills in the rest.
+- **Nothing is dropped.** A wallpaper that is no longer installed keeps its overrides, history and playlist entries, so the user can reinstall it or remove it from the playlist themselves. A key that is not a Steam wallpaper folder path, or an entry whose value is not what the file should hold, is logged and skipped, and the log says how many.
+- **All or nothing.** Effect's migrator runs pending migrations in one transaction, so a failed import writes nothing, records nothing, and runs again on the next launch. The file is also copied to `library.db.before-<id>.bak` first. A missing old file imports nothing; one that is not JSON, or not shaped as the app wrote it, fails the import. electron-store already refuses to start on such a file, so this adds no new way to break a launch.
 - **Safe to run twice.** Imports insert with `ON CONFLICT DO NOTHING`, so a rerun never duplicates a row.
 - **The old files stay as they were.** The imports read them and never change or delete them, Steam's `config.json` included. A later release can delete the app's own JSON once nothing reads it.
 - **Downgrading loses only new changes.** An older version still reads the untouched JSON, so it sees the data as it was at the upgrade.
@@ -123,9 +130,21 @@ Each import is tested against a copy of real JSON files: the right rows land, a 
 4. Screen state, with the new supervisor (ADR 0003).
 5. Playlists, out of Steam's config.
 
+## Library reads (step 2)
+
+`catalog()` answers from `wallpapers` where `on_disk` is 1. Each read also starts a reconcile in the background: it asks every provider for what it remembers and saves it in one transaction. A wallpaper the scan found is added or updated with `on_disk` 1; one of that provider's it no longer finds turns `on_disk` 0 and keeps its row. A provider whose scan fails keeps its saved rows. When the reconcile changed rows, it announces `wallpaper.getWallpapers` and the UI reads again.
+
+- **A read waits for the scan only when nothing is saved on disk,** as on the first launch, or after Refresh. On later launches the Installed page lists the library before the scan finishes. Refresh starts a fresh reconcile without waiting for it, and the next read waits for that one, so the page shows it is fetching while the scans run.
+- **What acts on wallpapers reads `settled`.** Random apply and the compatibility scan call `catalog({ settled: true })`, which waits for the reconcile first, so neither picks or probes a wallpaper whose files went while the app was closed. Browsing does not wait.
+- **A change on disk shows after one more read.** The provider's watcher announces the change; that read answers from the saved rows and starts the reconcile, which announces again when it saves the change. A reconcile requested while one runs gets one more after it, because the running scan may have started before the change.
+- **A scan that has not changed is not compared.** A provider answers with the same array while it remembers its scan, so the service skips it.
+- **Each wallpaper carries `lastAppliedAt`.** `catalog()` no longer returns `appliedHistory`; applying stamps `last_applied_at` on the row with that path. A Steam folder no scan has saved yet, such as one applied from Workshop right after it downloaded, gets a row with only its id, kind and time, keyed from the path as the imports are, and the next scan fills it in.
+- **The Workshop id is saved, not derived.** Only Workshop downloads have one; presets do not. Migration `0003_wallpaper_workshop_id` adds the column.
+- **Single lookups answer from the table.** `getActive()` names a screen from its row, even when the files are gone, and reads `project.json` only for a wallpaper no scan has saved.
+- **When the database cannot be opened, or the first save fails,** the scans answer as before, without history, and the error is logged.
+
 ## Open
 
 - **Playlists while the backend plays them.** `linux-wallpaperengine --playlist` reads Steam's config. Leaning towards the database as the source, with the runner writing the one playlist into Steam's config before launch, until JAG-74 removes `--playlist`.
-- **Library reads.** Leaning towards `catalog()` answering from the database at launch, with the scan reconciling in the background.
 - **Settings.** Leaning towards two files, as T3 Code does: one for what the main process reads, one for UI-only preferences. Each would save only what the user changed, as opencode does, so a new default reaches existing users.
 - **Tables nothing reads yet**, such as assets, colour stats, favourite and hidden flags, and installed providers. Each comes as a migration with the issue that reads it, not up front as JAG-77 lists.

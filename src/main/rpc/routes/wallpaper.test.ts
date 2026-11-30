@@ -96,18 +96,18 @@ describe('wallpaper handlers', () => {
   describe('getWallpapers', () => {
     it('should call the service without search input', async () => {
       const wallpapers = [makeWallpaper()]
-      mockWallpaperService.catalog.mockResolvedValue({ wallpapers, appliedHistory: {} })
+      mockWallpaperService.catalog.mockResolvedValue({ wallpapers })
 
       const result = await call('wallpaper.getWallpapers')
 
       expect(mockWallpaperService.catalog).toHaveBeenCalledWith()
-      expect(result).toEqual({ wallpapers, appliedHistory: {} })
+      expect(result).toEqual({ wallpapers })
     })
 
     it('should return an empty list when there are no wallpapers', async () => {
-      mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [], appliedHistory: {} })
+      mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [] })
       const result = await call('wallpaper.getWallpapers')
-      expect(result).toEqual({ wallpapers: [], appliedHistory: {} })
+      expect(result).toEqual({ wallpapers: [] })
     })
   })
 
@@ -267,14 +267,15 @@ describe('wallpaper handlers', () => {
   describe('scanAll', () => {
     it('should fetch wallpapers then delegate to compatibility scan with the renderer probe', async () => {
       const wallpapers = [makeWallpaper(), makeWallpaper({ id: '456' })]
-      mockWallpaperService.catalog.mockResolvedValue({ wallpapers, appliedHistory: {} })
+      mockWallpaperService.catalog.mockResolvedValue({ wallpapers })
       mockCompatibilityInstance.scanAll.mockResolvedValue({ total: 2, scanned: 2 })
       const probeResult = { status: 'perfect', errors: [] }
       mockProbe.mockResolvedValue(probeResult)
 
       const result = await call('wallpaper.scanAll')
 
-      expect(mockWallpaperService.catalog).toHaveBeenCalled()
+      // Probes only what is on disk now, not a library saved before files went
+      expect(mockWallpaperService.catalog).toHaveBeenCalledWith({ settled: true })
       expect(mockCompatibilityInstance.scanAll).toHaveBeenCalledWith(
         wallpapers,
         expect.any(Function),
@@ -308,7 +309,7 @@ describe('wallpaper handlers', () => {
         makeWallpaper({ path: '/wp/2', title: 'Ocean' }),
       ]
       mockCompatibilityInstance.getScanReport.mockReturnValue(report)
-      mockWallpaperService.catalog.mockResolvedValue({ wallpapers, appliedHistory: {} })
+      mockWallpaperService.catalog.mockResolvedValue({ wallpapers })
 
       const result = await call('wallpaper.getScanReport')
 
@@ -321,7 +322,7 @@ describe('wallpaper handlers', () => {
         { path: '/some/missing/wallpaper', status: 'unknown', errors: [], lastTested: 0 },
       ]
       mockCompatibilityInstance.getScanReport.mockReturnValue(report)
-      mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [], appliedHistory: {} })
+      mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [] })
 
       const result = await call('wallpaper.getScanReport')
 

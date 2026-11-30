@@ -1,9 +1,10 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '../../../shared/contracts/wallpaper'
 import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { ProviderId } from '../../../shared/contracts/provider'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 
 // --- Mocks ---------------------------------------------------------------
@@ -15,7 +16,9 @@ const {
   mockSettings,
   mockDisplays,
   mockProviders,
+  mockEmit,
 } = vi.hoisted(() => ({
+  mockEmit: vi.fn(),
   // The state manager reads the store on import, so it starts with no wallpapers
   mockStore: {
     get: vi.fn((key: string) =>
@@ -54,7 +57,7 @@ vi.mock('../settings', () => ({
 vi.mock('../display', () => ({ displayService: mockDisplays }))
 vi.mock('../supervisor/supervisor', () => ({ supervisorService: mockSupervisor }))
 vi.mock('../renderers/renderer', () => ({ debugLog: {}, WINDOW_SCREEN: 'default' }))
-vi.mock('../invalidation', () => ({ invalidationService: { emit: vi.fn() } }))
+vi.mock('../invalidation', () => ({ invalidationService: { emit: mockEmit } }))
 vi.mock('../providers/provider', () => ({ PROVIDERS: mockProviders }))
 
 // --- Fixture: one installed wallpaper, for getActive to read --------------
@@ -67,11 +70,12 @@ fs.writeFileSync(
   JSON.stringify({ title: 'Forest Stream', type: 'scene', preview: 'preview.jpg' }),
 )
 
+afterEach(() => databaseService.close())
 afterAll(() => fs.rmSync(library, { recursive: true, force: true }))
 
-const libraryItem = (id: string, title: string): Wallpaper => ({
+const libraryItem = (id: string, title: string, provider: ProviderId = 'steam'): Wallpaper => ({
   id,
-  provider: 'steam',
+  provider,
   kind: 'wallpaper-engine',
   title,
   author: 'Author',
@@ -85,6 +89,9 @@ const libraryItem = (id: string, title: string): Wallpaper => ({
   path: `/library/${id}`,
 })
 
+import { Effect } from 'effect'
+import * as SqlClient from 'effect/sql/SqlClient'
+import { appMigrations, databaseService } from '../database/database'
 import { wallpaperService } from './wallpaper'
 
 const state = (backgroundId: string, live: boolean, playlist?: string): ScreenState => ({
@@ -104,6 +111,8 @@ const shown = (screens: string[]): SupervisorResults['show'] => ({
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  // A new in-memory library for each test; no old JSON files to import
+  await databaseService.open({ filename: ':memory:', migrations: appMigrations(library) })
   mockSettings.windowMode = false
   mockSupervisor.current = new Map()
   placed.length = 0
@@ -118,26 +127,130 @@ beforeEach(async () => {
     return shown(placements.flatMap((placement) => placement.screens))
   })
   mockProviders[0].query.mockResolvedValue([libraryItem('2', 'river'), libraryItem('1', 'Lake')])
-  mockProviders[1].query.mockResolvedValue([libraryItem('3', 'Meadow')])
+  mockProviders[1].query.mockResolvedValue([libraryItem('3', 'Meadow', 'local')])
 })
 
 // --- Tests ---------------------------------------------------------------
 
+const libraryRows = () =>
+  databaseService.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      return yield* sql<{
+        id: string
+        on_disk: number
+        title: string
+        last_applied_at: number | null
+      }>`SELECT id, on_disk, title, last_applied_at FROM wallpapers ORDER BY id`
+    }),
+  )
+
+const titles = (wallpapers: Wallpaper[]) => wallpapers.map((w) => w.title)
+
 describe('wallpaperService catalog', () => {
-  it('merges what every provider remembers, by title', async () => {
+  it('saves what every provider found and answers by title', async () => {
     const { wallpapers } = await wallpaperService.catalog()
 
-    expect(wallpapers.map((w) => w.title)).toEqual(['Lake', 'Meadow', 'river'])
+    expect(titles(wallpapers)).toEqual(['Lake', 'Meadow', 'river'])
+    expect(wallpapers[0]).toEqual(libraryItem('1', 'Lake'))
+    expect(await libraryRows()).toEqual([
+      { id: 'local:3', on_disk: 1, title: 'Meadow', last_applied_at: null },
+      { id: 'steam:1', on_disk: 1, title: 'Lake', last_applied_at: null },
+      { id: 'steam:2', on_disk: 1, title: 'river', last_applied_at: null },
+    ])
     for (const provider of mockProviders) expect(provider.query).toHaveBeenCalledWith()
   })
 
-  it('leaves out a provider whose scan fails', async () => {
+  it('answers from the database once it lists wallpapers, then announces what the scan changed', async () => {
+    await wallpaperService.catalog()
+    mockEmit.mockClear()
+    const localScan = Promise.withResolvers<Wallpaper[]>()
+    mockProviders[1].query.mockReturnValue(localScan.promise)
+    mockProviders[0].query.mockResolvedValue([libraryItem('2', 'river'), libraryItem('1', 'Lake')])
+
+    expect(titles((await wallpaperService.catalog()).wallpapers)).toEqual([
+      'Lake',
+      'Meadow',
+      'river',
+    ])
+
+    localScan.resolve([libraryItem('3', 'Meadow', 'local'), libraryItem('4', 'Pond', 'local')])
+    await vi.waitFor(() => expect(mockEmit).toHaveBeenCalledWith('wallpaper.getWallpapers'))
+    expect(titles((await wallpaperService.catalog()).wallpapers)).toEqual([
+      'Lake',
+      'Meadow',
+      'Pond',
+      'river',
+    ])
+  })
+
+  it('announces the library when a scan changes it, and only then', async () => {
+    await wallpaperService.catalog()
+    expect(mockEmit).toHaveBeenCalledWith('wallpaper.getWallpapers')
+    mockEmit.mockClear()
+
+    await wallpaperService.diagnose({ kind: 'invalidateCache' })
+
+    expect(mockEmit).not.toHaveBeenCalled()
+  })
+
+  it('keeps a wallpaper whose files are gone off disk, with its history, until it comes back', async () => {
+    await wallpaperService.catalog()
+    await wallpaperService.apply({ kind: 'wallpaper', options: { backgroundId: '/library/2' } })
+
+    mockProviders[0].query.mockResolvedValue([libraryItem('1', 'Lake')])
+    await wallpaperService.diagnose({ kind: 'invalidateCache' })
+
+    expect(titles((await wallpaperService.catalog()).wallpapers)).toEqual(['Lake', 'Meadow'])
+    expect(await libraryRows()).toContainEqual({
+      id: 'steam:2',
+      on_disk: 0,
+      title: 'river',
+      last_applied_at: expect.any(Number),
+    })
+
+    mockProviders[0].query.mockResolvedValue([libraryItem('2', 'river'), libraryItem('1', 'Lake')])
+    await wallpaperService.diagnose({ kind: 'invalidateCache' })
+
+    const { wallpapers } = await wallpaperService.catalog()
+    expect(titles(wallpapers)).toEqual(['Lake', 'Meadow', 'river'])
+    expect(wallpapers.find((w) => w.id === '2')?.lastAppliedAt).toEqual(expect.any(Number))
+  })
+
+  it('saves a wallpaper whose project.json holds the wrong types', async () => {
+    const odd = { ...libraryItem('5', 'x'), title: 1999, tags: ['Nature', 7], dateAdded: 1.5 }
+    mockProviders[0].query.mockResolvedValue([odd])
+
+    const { wallpapers } = await wallpaperService.catalog()
+
+    expect(wallpapers.find((w) => w.id === '5')).toMatchObject({
+      title: '1999',
+      tags: ['Nature'],
+      dateAdded: 2,
+    })
+  })
+
+  it('leaves out a provider whose first scan fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mockProviders[1].query.mockRejectedValue(new Error('disk gone'))
 
     const { wallpapers } = await wallpaperService.catalog()
 
-    expect(wallpapers.map((w) => w.title)).toEqual(['Lake', 'river'])
+    expect(titles(wallpapers)).toEqual(['Lake', 'river'])
+  })
+
+  it('keeps what a provider saved when a later scan of it fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await wallpaperService.catalog()
+    mockProviders[1].query.mockRejectedValue(new Error('disk gone'))
+
+    await wallpaperService.diagnose({ kind: 'invalidateCache' })
+
+    expect(titles((await wallpaperService.catalog()).wallpapers)).toEqual([
+      'Lake',
+      'Meadow',
+      'river',
+    ])
   })
 
   it('asks every provider to scan again when the cache is invalidated', async () => {
@@ -146,6 +259,20 @@ describe('wallpaperService catalog', () => {
     for (const provider of mockProviders) {
       expect(provider.query).toHaveBeenCalledWith({ fresh: true })
     }
+    await wallpaperService.catalog()
+    expect(await libraryRows()).toHaveLength(3)
+  })
+
+  it('scans when the database cannot be opened', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await databaseService.close()
+    await databaseService
+      .open({ filename: ':memory:', migrations: { '0001_broken': Effect.fail('broken') } })
+      .catch(() => {})
+
+    const { wallpapers } = await wallpaperService.catalog()
+
+    expect(titles(wallpapers)).toEqual(['Lake', 'Meadow', 'river'])
   })
 
   it('starts the fresh scans without waiting, so the next catalog read waits on them instead', async () => {
@@ -166,18 +293,101 @@ describe('wallpaperService catalog', () => {
   })
 })
 
-describe('wallpaperService.getActive', () => {
-  it('returns what each screen shows, read from project.json without scanning the library', async () => {
-    mockSupervisor.current = new Map([
-      [
-        'eDP-1',
-        {
-          item: { kind: 'wallpaper-engine', options: { backgroundId: wallpaperPath } },
-          paused: true,
-          live: true,
-        },
-      ],
+describe('wallpaperService fixes from review', () => {
+  it('keeps a Workshop id only for wallpapers the provider gave one, not presets', async () => {
+    mockProviders[0].query.mockResolvedValue([
+      { ...libraryItem('1', 'Lake'), workshopId: '1' },
+      libraryItem('octagonal', 'Octagonal'),
     ])
+
+    const { wallpapers } = await wallpaperService.catalog()
+
+    expect(wallpapers.find((w) => w.id === '1')?.workshopId).toBe('1')
+    expect(wallpapers.find((w) => w.id === 'octagonal')).not.toHaveProperty('workshopId')
+  })
+
+  it('records an apply from Workshop before any scan saved it, and keeps it once one does', async () => {
+    const workshopPath = '/steam/steamapps/workshop/content/431960/777'
+
+    await wallpaperService.apply({ kind: 'wallpaper', options: { backgroundId: workshopPath } })
+    mockProviders[0].query.mockResolvedValue([
+      { ...libraryItem('777', 'Night Sky'), path: workshopPath },
+    ])
+
+    const { wallpapers } = await wallpaperService.catalog()
+    expect(wallpapers.find((w) => w.id === '777')?.lastAppliedAt).toBeGreaterThan(0)
+  })
+
+  it('picks a random wallpaper from what is on disk now, not from what was saved before', async () => {
+    await wallpaperService.catalog()
+    // The next launch: Lake and river were uninstalled while the app was closed
+    mockProviders[0].query.mockResolvedValue([])
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+
+    const result = await wallpaperService.apply({ kind: 'random' })
+
+    expect(result.wallpaperTitle).toBe('Meadow')
+  })
+
+  it('answers a settled catalog read with what is on disk now', async () => {
+    await wallpaperService.catalog()
+    mockProviders[0].query.mockResolvedValue([])
+
+    const { wallpapers } = await wallpaperService.catalog({ settled: true })
+
+    expect(titles(wallpapers)).toEqual(['Meadow'])
+  })
+
+  it('refreshes from the scans when the database cannot be opened', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await databaseService.close()
+    await databaseService
+      .open({ filename: ':memory:', migrations: { '0001_broken': Effect.fail('broken') } })
+      .catch(() => {})
+    mockProviders[1].query.mockResolvedValue([libraryItem('4', 'Pond', 'local')])
+
+    await expect(wallpaperService.diagnose({ kind: 'invalidateCache' })).resolves.toBeUndefined()
+
+    expect(titles((await wallpaperService.catalog()).wallpapers)).toEqual(['Lake', 'Pond', 'river'])
+  })
+
+  it('scans again when a read arrives while a scan the provider has since dropped is running', async () => {
+    await wallpaperService.catalog()
+    const stale = Promise.withResolvers<Wallpaper[]>()
+    mockProviders[0].query.mockReturnValueOnce(stale.promise)
+    await wallpaperService.catalog()
+
+    // The provider's watcher drops that scan and announces; the read it causes arrives mid-scan
+    mockProviders[0].query.mockResolvedValue([
+      libraryItem('2', 'river'),
+      libraryItem('1', 'Lake'),
+      libraryItem('5', 'Pond'),
+    ])
+    await wallpaperService.catalog()
+    stale.resolve([libraryItem('2', 'river'), libraryItem('1', 'Lake')])
+
+    await vi.waitFor(async () =>
+      expect((await libraryRows()).map((row) => row.id)).toContain('steam:5'),
+    )
+  })
+})
+
+// One screen playing `backgroundId`, paused
+const showing = (backgroundId: string) =>
+  new Map([
+    [
+      'eDP-1',
+      {
+        item: { kind: 'wallpaper-engine' as const, options: { backgroundId } },
+        paused: true,
+        live: true,
+      },
+    ],
+  ])
+
+describe('wallpaperService.getActive', () => {
+  it('reads project.json for a wallpaper no scan has saved, without scanning the library', async () => {
+    mockSupervisor.current = showing(wallpaperPath)
 
     const active = await wallpaperService.getActive()
 
@@ -193,18 +403,11 @@ describe('wallpaperService.getActive', () => {
     ])
   })
 
-  it('names a screen from the last library read', async () => {
+  it('names a screen from the database, even once its files are gone', async () => {
     await wallpaperService.catalog()
-    mockSupervisor.current = new Map([
-      [
-        'eDP-1',
-        {
-          item: { kind: 'wallpaper-engine', options: { backgroundId: '/library/3' } },
-          paused: false,
-          live: true,
-        },
-      ],
-    ])
+    mockProviders[1].query.mockResolvedValue([])
+    await wallpaperService.diagnose({ kind: 'invalidateCache' })
+    mockSupervisor.current = showing('/library/3')
 
     const [active] = await wallpaperService.getActive()
 
@@ -232,10 +435,11 @@ describe('wallpaperService.getActive', () => {
 describe('wallpaperService.apply wallpaper', () => {
   it('shows it playing on every connected screen and stamps it', async () => {
     mockDisplays.detectDisplays.mockResolvedValue([{ name: 'eDP-1' }, { name: 'HDMI-1' }])
+    await wallpaperService.catalog()
 
     const result = await wallpaperService.apply({
       kind: 'wallpaper',
-      options: { backgroundId: wallpaperPath },
+      options: { backgroundId: '/library/1' },
     })
 
     expect(result).toEqual({ success: true, screens: ['eDP-1', 'HDMI-1'] })
@@ -246,15 +450,15 @@ describe('wallpaperService.apply wallpaper', () => {
           screens: ['eDP-1', 'HDMI-1'],
           item: {
             kind: 'wallpaper-engine',
-            options: expect.objectContaining({ backgroundId: wallpaperPath, fps: 60 }),
+            options: expect.objectContaining({ backgroundId: '/library/1', fps: 60 }),
           },
           paused: false,
         },
       ],
     })
-    expect(mockStore.set).toHaveBeenCalledWith('appliedHistory', {
-      [wallpaperPath]: expect.any(Number),
-    })
+    const { wallpapers } = await wallpaperService.catalog()
+    expect(wallpapers.find((w) => w.id === '1')?.lastAppliedAt).toBeGreaterThan(0)
+    expect(wallpapers.find((w) => w.id === '2')?.lastAppliedAt).toBeUndefined()
   })
 
   it('puts it in the one window in window mode', async () => {
@@ -267,7 +471,8 @@ describe('wallpaperService.apply wallpaper', () => {
     expect(placements[0].item.options.windowed).toEqual({ x: 0, y: 0, width: 800, height: 600 })
   })
 
-  it('passes a missing backend on as the message the UI looks for', async () => {
+  it('passes a missing backend on as the message the UI looks for, without stamping', async () => {
+    await wallpaperService.catalog()
     mockSupervisor.dispatch.mockResolvedValueOnce({
       shown: [],
       failed: [
@@ -282,11 +487,11 @@ describe('wallpaperService.apply wallpaper', () => {
 
     const result = await wallpaperService.apply({
       kind: 'wallpaper',
-      options: { backgroundId: wallpaperPath, screen: 'eDP-1' },
+      options: { backgroundId: '/library/1', screen: 'eDP-1' },
     })
 
     expect(result).toEqual({ success: false, error: BACKEND_NOT_INSTALLED_ERROR_MESSAGE })
-    expect(mockStore.set).not.toHaveBeenCalledWith('appliedHistory', expect.anything())
+    expect((await libraryRows()).every((row) => row.last_applied_at === null)).toBe(true)
   })
 })
 

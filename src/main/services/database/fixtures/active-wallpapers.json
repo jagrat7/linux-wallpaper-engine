@@ -1,0 +1,39 @@
+{
+  "activeWallpapers": {
+    "DP-1": {
+      "backgroundId": "/home/user/.local/share/Steam/steamapps/workshop/content/431960/3785631484",
+      "screen": "DP-1",
+      "scaling": "fill",
+      "fps": 30,
+      "volume": 50,
+      "silent": false
+    },
+    "HDMI-A-1": {
+      "backgroundId": "/mnt/games/SteamLibrary/steamapps/workshop/content/431960/2876034520",
+      "screen": "HDMI-A-1",
+      "scaling": "default",
+      "fps": 60
+    }
+  },
+  "activePlaylists": {
+    "eDP-1": {
+      "name": "Evenings",
+      "screen": "eDP-1"
+    }
+  },
+  "activePlaylist": null,
+  "pausedScreens": ["HDMI-A-1"],
+  "screenGroups": {
+    "DP-1": ["DP-1"],
+    "HDMI-A-1": ["HDMI-A-1"]
+  },
+  "appliedHistory": {
+    "/home/user/.local/share/Steam/steamapps/workshop/content/431960/3785631484": 1764300000000,
+    "/mnt/games/SteamLibrary/steamapps/workshop/content/431960/2876034520": 1764200000000,
+    "/home/user/.local/share/Steam/steamapps/workshop/content/431960/1309433451": 1763900000000,
+    "/mnt/games/SteamLibrary/steamapps/workshop/content/431960/1309433451": 1764100000000,
+    "/home/user/.local/share/Steam/steamapps/common/wallpaper_engine/assets/presets/octagonal": 1763000000000,
+    "/home/user/Pictures/wallpapers/forest.jpg": 1762000000000,
+    "/home/user/.local/share/Steam/steamapps/workshop/content/431960/2442227839": "yesterday"
+  }
+}

@@ -69,7 +69,7 @@ export interface Wallpaper {
   tags: string[]
   installed: boolean
   path: string
-  // Last applied timestamp from the renderer-side appliedHistory merge; absent if never applied
+  /** When it was last applied, in epoch ms; absent if never applied. Drives the "recent" sort. */
   lastAppliedAt?: number
 }
 
@@ -91,7 +91,8 @@ export interface ApplyWallpaperOptions {
 }
 
 /** What a wallpaper file is. Decides which renderer shows it. */
-export type WallpaperKind = 'wallpaper-engine' | 'image' | 'video'
+export const WALLPAPER_KINDS = ['wallpaper-engine', 'image', 'video'] as const
+export type WallpaperKind = (typeof WALLPAPER_KINDS)[number]
 
 /** What one screen shows. Says what it is, never which renderer. */
 export type ScreenItem = {

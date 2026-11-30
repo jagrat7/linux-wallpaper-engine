@@ -77,7 +77,7 @@ Rules found while building the Steam provider (JAG-199):
 ## What we gave up
 
 - **A hidden link to the app's events.** A provider announces changes on the invalidation service, which the types do not show.
-- **The wallpaper service keeps no library cache of its own.** It merges what each provider remembers on every read.
+- **The wallpaper service keeps no library cache of its own.** It merged what each provider remembers on every read; since ADR 0005's step 2 it answers from the database, which those reads reconcile.
 - Each git repository is not its own entry on the Browse page. "Git" appears once, with the repositories as a filter or as home sections.
 - One status covers every folder the local provider reads. A single missing folder shows up in the message, not as its own greyed-out entry.
 - Users can add repositories and folders, but not a whole new kind of provider. That would need a plugin system.

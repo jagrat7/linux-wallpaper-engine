@@ -10,6 +10,8 @@ import { storeService } from '../store'
 import { supervisorService } from '../supervisor/supervisor'
 import { debugLog, WINDOW_SCREEN } from '../renderers/renderer'
 import { PROVIDERS } from '../providers/provider'
+import { databaseService } from '../database/database'
+import type { ProviderId } from '../../../shared/contracts/provider'
 import {
   pickScanManagedFields,
   type ApplyWallpaperOptions,
@@ -28,6 +30,7 @@ import {
   reapplyOutcome,
   sortByTitle,
 } from './wallpaper.utils'
+import { libraryOnDisk, saveScans, stampApplied, wallpapersAt } from './wallpaper.sql'
 import type { IWallpaperService } from './wallpaper.interface'
 import type {
   MutationResult,
@@ -40,7 +43,9 @@ import type {
 } from './wallpaper.types'
 
 /**
- * What the library holds and what each screen shows. Turns each request into
+ * What the library holds and what each screen shows. The library is answered
+ * from the database, which each provider's scan reconciles in the background
+ * (docs/adr/0005-sqlite-through-effect-sql.md). Turns each request into
  * a supervisor command: apply, random, playlists, reapply and restore are
  * `show`; stop, pause and resume are their own commands. The supervisor
  * restarts what shared a backend, pauses again and forgets failed screens.
@@ -48,12 +53,18 @@ import type {
 class WallpaperService implements IWallpaperService {
   private static instance: WallpaperService | null = null
 
-  // The last library read, so getActive can name what screens show without waiting on a scan
-  private lastLibrary: Wallpaper[] = []
+  // The reconcile in progress, shared by every read until it settles
+  private reconciling: Promise<void> | null = null
+  // The reconcile that runs once the current one settles, shared by every request meanwhile
+  private followUp: Promise<void> | null = null
+  // The fresh reconcile Refresh started, which the next library read waits for
+  private refreshing: Promise<void> | null = null
+  // The scan each provider last answered with, once saved. A provider answers with the
+  // same array while it remembers its scan, so an unchanged one is not compared again
+  private savedScans = new Map<ProviderId, readonly Wallpaper[]>()
   private overridesStore = storeService.wallpaperOverrides
   private reapplyTimer: ReturnType<typeof setTimeout> | null = null
   private supervisor = supervisorService
-  private activeStore = storeService.activeWallpapers
   // Until restore has run, a saved screen with no backend is about to get one
   private restored = false
 
@@ -68,12 +79,21 @@ class WallpaperService implements IWallpaperService {
 
   // ── Reads ──────────────────────────────────────────────────────────────
 
-  async catalog(): Promise<{ wallpapers: Wallpaper[]; appliedHistory: Record<string, number> }> {
-    return { wallpapers: await this.library(), appliedHistory: this.getAppliedHistory() }
+  async catalog(options: { settled?: boolean } = {}): Promise<{ wallpapers: Wallpaper[] }> {
+    return { wallpapers: await this.library(options) }
   }
 
   async getActive(): Promise<ActiveWallpaperEntry[]> {
-    return this.getActiveWithTitles(this.lastLibrary)
+    const paths = [...this.supervisor.screens().values()].map(
+      ({ item }) => item.options.backgroundId,
+    )
+    const saved = await databaseService
+      .run(wallpapersAt([...new Set(paths)]))
+      .catch((error: unknown) => {
+        console.error('Looking up what the screens show failed:', error)
+        return []
+      })
+    return this.getActiveWithTitles(saved)
   }
 
   // ── Mutations ──────────────────────────────────────────────────────────
@@ -149,7 +169,7 @@ class WallpaperService implements IWallpaperService {
     const outcome = applyOutcome(result, screens)
     if (outcome.success) {
       invalidationService.emit('wallpaper.applied')
-      this.stampApplied(options.backgroundId)
+      await this.stampApplied(options.backgroundId)
     }
     return outcome
   }
@@ -166,7 +186,8 @@ class WallpaperService implements IWallpaperService {
 
   /** Apply an installed wallpaper, preferring one that is not already showing. */
   private async applyRandom(screen?: string): Promise<ApplyResult> {
-    const wallpapers = await this.library()
+    // Only what is on disk now: a wallpaper saved before its files went cannot play
+    const wallpapers = await this.library({ settled: true })
     if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
     const activeIds = new Set(
@@ -311,17 +332,17 @@ class WallpaperService implements IWallpaperService {
     )
   }
 
-  // Last apply time per wallpaper, for the "recent" sort
-  private getAppliedHistory(): Record<string, number> {
-    return this.activeStore.get('appliedHistory') ?? {}
-  }
-
-  private stampApplied(backgroundId: string): void {
-    this.activeStore.set('appliedHistory', {
-      ...this.getAppliedHistory(),
-      [backgroundId]: Date.now(),
-    })
-    invalidationService.emit('wallpaper.getWallpapers')
+  // Last apply time, for the "recent" sort. A failure is logged, never failing the apply
+  private async stampApplied(backgroundId: string): Promise<void> {
+    try {
+      if (await databaseService.run(stampApplied(backgroundId, Date.now()))) {
+        invalidationService.emit('wallpaper.getWallpapers')
+      } else {
+        console.warn(`Not recording the apply of ${backgroundId}: no provider names it`)
+      }
+    } catch (error) {
+      console.error('Recording when a wallpaper was applied failed:', error)
+    }
   }
 
   // ── Diagnose ───────────────────────────────────────────────────────────
@@ -336,9 +357,12 @@ class WallpaperService implements IWallpaperService {
         return
 
       case 'invalidateCache':
-        // Not awaited: the next catalog read joins these scans, so the UI shows it is
-        // fetching while they run, and a failed one is logged there
-        for (const provider of PROVIDERS) provider.query({ fresh: true }).catch(() => {})
+        // Not awaited: the next catalog read waits for this refresh, so the UI shows
+        // it is fetching while the scans run, and a failed one is logged there
+        this.refreshing = this.reconcile({ fresh: true })
+        this.refreshing.catch((error: unknown) =>
+          console.error('Refreshing the library failed:', error),
+        )
         return
     }
   }
@@ -346,30 +370,91 @@ class WallpaperService implements IWallpaperService {
   // ── Private: catalog ───────────────────────────────────────────────────
 
   /**
-   * What every provider remembers, sorted by title, kept as the last library read.
-   * A provider whose scan fails is left out rather than hiding the rest of the library.
+   * The library by title, from the database. Every read starts a reconcile in the
+   * background. A read waits for it when the database lists nothing on disk, as
+   * on the first launch, and for a refresh in progress. A `settled` read always
+   * waits, so it holds only what is on disk now. When the database cannot be read,
+   * or the save it waits for fails, the scans answer, as before the database.
    */
-  private async library(): Promise<Wallpaper[]> {
-    const results = await Promise.allSettled(PROVIDERS.map((provider) => provider.query()))
-    const wallpapers = results.flatMap((result, index) => {
-      if (result.status === 'fulfilled') return result.value
-      console.error(`Reading the ${PROVIDERS[index].descriptor.id} library failed:`, result.reason)
+  private async library(options: { settled?: boolean } = {}): Promise<Wallpaper[]> {
+    const refreshing = this.refreshing
+    this.refreshing = null
+    // A provider whose fresh scan failed keeps its saved rows; diagnose logged the error
+    if (refreshing) await refreshing.catch(() => {})
+    const reconcile = this.reconcile()
+    reconcile.catch((error: unknown) => console.error('Saving the library scan failed:', error))
+    try {
+      if (options.settled) await reconcile
+      const saved = await databaseService.run(libraryOnDisk)
+      if (saved.length > 0) return sortByTitle(saved)
+      await reconcile
+      return sortByTitle(await databaseService.run(libraryOnDisk))
+    } catch (error) {
+      console.error('Reading the library from the database failed, scanning instead:', error)
+      return sortByTitle((await this.scan()).flatMap((scan) => scan.wallpapers))
+    }
+  }
+
+  /**
+   * Saves what every provider's scan found and announces `wallpaper.getWallpapers`
+   * when that changed the library. A provider whose scan fails keeps its saved rows.
+   * A request while one runs gets one more after it: the read behind it may follow
+   * a change on disk that the running scan started too early to see.
+   */
+  private reconcile(options: { fresh?: boolean } = {}): Promise<void> {
+    const running = this.reconciling
+    if (running && !options.fresh) {
+      this.followUp ??= running
+        .catch(() => {})
+        .then(() => {
+          this.followUp = null
+          return this.reconcile()
+        })
+      return this.followUp
+    }
+    const run = (async () => {
+      const scans = await this.scan(options)
+      const unsaved = scans.filter((scan) => this.savedScans.get(scan.provider) !== scan.wallpapers)
+      const changed =
+        unsaved.length > 0 ? await databaseService.run(saveScans(unsaved, Date.now())) : 0
+      for (const scan of unsaved) this.savedScans.set(scan.provider, scan.wallpapers)
+      if (changed > 0) invalidationService.emit('wallpaper.getWallpapers')
+    })().finally(() => {
+      if (this.reconciling === run) this.reconciling = null
+    })
+    this.reconciling = run
+    return run
+  }
+
+  // What every provider remembers, or a fresh scan. A provider whose scan fails is left out
+  private async scan(
+    options: { fresh?: boolean } = {},
+  ): Promise<{ provider: ProviderId; wallpapers: readonly Wallpaper[] }[]> {
+    const results = await Promise.allSettled(
+      PROVIDERS.map((provider) =>
+        options.fresh ? provider.query({ fresh: true }) : provider.query(),
+      ),
+    )
+    return results.flatMap((result, index) => {
+      const provider = PROVIDERS[index].descriptor.id
+      if (result.status === 'fulfilled') return [{ provider, wallpapers: result.value }]
+      console.error(`Reading the ${provider} library failed:`, result.reason)
       return []
     })
-    this.lastLibrary = sortByTitle(wallpapers)
-    return this.lastLibrary
   }
 
   // ── Private: active wallpaper enrichment ───────────────────────────────
 
-  private async getActiveWithTitles(allWallpapers: Wallpaper[]): Promise<ActiveWallpaperEntry[]> {
+  // Names what each screen shows from the saved wallpapers; reads project.json
+  // only for a wallpaper no scan has saved
+  private async getActiveWithTitles(saved: Wallpaper[]): Promise<ActiveWallpaperEntry[]> {
     const result: ActiveWallpaperEntry[] = []
 
     for (const [screen, { item, paused, live }] of this.supervisor.screens()) {
       // Kept for the next launch, such as after a missing backend, but not playing
       if (!live && this.restored) continue
       const { options: wallpaper, playlist } = item
-      const cached = allWallpapers.find((w) => w.path === wallpaper.backgroundId)
+      const cached = saved.find((w) => w.path === wallpaper.backgroundId)
       const project = cached ? null : await readProjectSummary(wallpaper.backgroundId)
       const title =
         cached?.title ??
