@@ -17,6 +17,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { SettingsSection } from '@/components/settings/settings-section'
+import { ProvidersSection } from '@/components/settings/providers-section'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { SliderControl } from '@/components/settings/controls/slider-control'
@@ -157,6 +158,8 @@ function SettingsPage() {
 
       <div className="columns-1 gap-6 2xl:columns-2 [&>*]:mb-6 [&>*]:break-inside-avoid">
         {/* General Section */}
+        <ProvidersSection />
+
         <SettingsSection icon={Settings} title="General" description="App behavior and startup">
           <SettingRow label="Pause on fullscreen apps">
             <Switch

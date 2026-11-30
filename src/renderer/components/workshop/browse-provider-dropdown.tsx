@@ -1,0 +1,73 @@
+import { useNavigate } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query'
+import { Check, ChevronDown } from 'lucide-react'
+import { providerDescriptor } from '@wallpaperx/contracts/provider'
+import { REMOTE_IDS, type RemoteId } from '@wallpaperx/contracts/remote'
+import { ProviderIcon } from '@/components/providers/provider-icon'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { rpcQuery } from '@/lib/rpc'
+import { cn } from '@/lib/utils'
+
+/**
+ * Which provider's online catalog the Browse page shows, one at a time. Every
+ * provider with a catalog is listed; the ones this version has no remote for
+ * yet (`remote.list`) are there but cannot be picked.
+ */
+export function BrowseProviderDropdown({ remote }: { remote: RemoteId }) {
+  const navigate = useNavigate()
+  const { data: available = [] } = useQuery(rpcQuery('remote.list'))
+  const current = providerDescriptor(remote)
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Provider: ${current.label}`}
+          className={cn(
+            'gap-2 rounded-lg px-3 font-medium',
+            'bg-secondary/50 ring-border/40 hover:bg-secondary hover:ring-border ring-1',
+          )}
+        >
+          <ProviderIcon id={remote} className="size-4" />
+          {current.label}
+          <ChevronDown className="size-3.5 opacity-50" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="border-border bg-popover/95 min-w-[200px] rounded-xl backdrop-blur-xl"
+      >
+        <DropdownMenuLabel className="text-muted-foreground/60 text-[10px] tracking-widest uppercase">
+          Provider
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator className="bg-border/50" />
+        {REMOTE_IDS.map((id) => {
+          const ready = available.includes(id)
+          return (
+            <DropdownMenuItem
+              key={id}
+              disabled={!ready}
+              onSelect={() => navigate({ to: '/workshop', search: { remote: id } })}
+              className="gap-2 rounded-lg"
+            >
+              <ProviderIcon id={id} className="size-4" />
+              <span className="flex-1">{providerDescriptor(id).label}</span>
+              {!ready && <span className="text-muted-foreground text-xs">Coming soon</span>}
+              {id === remote && <Check className="text-primary size-3.5" />}
+            </DropdownMenuItem>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
