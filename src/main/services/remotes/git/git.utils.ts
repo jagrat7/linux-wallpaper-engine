@@ -1,7 +1,10 @@
+import * as fs from 'node:fs/promises'
 import {
+  GIT_INDEX_FORMATS,
   GIT_PAGE_SIZE,
   GIT_PREVIEW_PROXY_URL,
   GIT_PREVIEW_WIDTH,
+  GITHUB_DEFAULT_BRANCH,
   GITHUB_RAW_URL,
   type GitIndexFormat,
   type GitRepository,
@@ -53,6 +56,20 @@ function titleFromFileName(path: string): string {
   const words = name.replace(/[_-]+/g, ' ').trim()
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
+
+/** Whether a file is at `file`. */
+export const fileExists = (file: string): Promise<boolean> =>
+  fs.stat(file).then(
+    (stat) => stat.isFile(),
+    () => false,
+  )
+
+/** An entry for a file no index lists, titled by its name. */
+export const untitledEntry = (path: string): GitIndexEntry => ({
+  path,
+  title: titleFromFileName(path),
+  tags: [],
+})
 
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
 
@@ -124,6 +141,8 @@ export function isSavedGitIndex(raw: unknown): raw is GitIndex {
   return (
     isRecord(raw) &&
     typeof raw.slug === 'string' &&
+    typeof raw.index === 'string' &&
+    GIT_INDEX_FORMATS.some((format) => format === raw.format) &&
     typeof raw.checkedAt === 'number' &&
     Array.isArray(raw.entries)
   )
@@ -149,11 +168,15 @@ export function parseGitItemId(id: string): { slug: string; path: string } | nul
 
 const encodePath = (path: string): string => path.split('/').map(encodeURIComponent).join('/')
 
+/** `path` in `repository` on raw.githubusercontent.com, on its branch or the default one. */
+export const gitRawUrl = (repository: GitRepository, path: string): string =>
+  `${GITHUB_RAW_URL}/${repository.slug}/${encodeURIComponent(repository.branch ?? GITHUB_DEFAULT_BRANCH)}/${encodePath(path)}`
+
 /** Where to download `path` of `repository` from. */
 export const gitFileUrl = (repository: GitRepository, path: string): string =>
   repository.mediaUrl
     ? `${repository.mediaUrl.replace(/\/+$/, '')}/${encodePath(path)}`
-    : `${GITHUB_RAW_URL}/${repository.slug}/${encodeURIComponent(repository.branch)}/${encodePath(path)}`
+    : gitRawUrl(repository, path)
 
 /**
  * The image the Browse grid shows for `entry`: the repository's own preview

@@ -8,14 +8,19 @@
 export const GIT_INDEX_FORMATS = ['walls-manifest', 'wallpapers-json'] as const
 export type GitIndexFormat = (typeof GIT_INDEX_FORMATS)[number]
 
-/** A git repository of wallpapers the user browses, saved in settings. */
+/**
+ * A git repository of wallpapers the user browses, saved in settings. One the
+ * user adds names only its slug; the git remote finds its index on first
+ * browse, from `GIT_INDEX_CANDIDATES` on its default branch.
+ */
 export interface GitRepository {
   /** `owner/name` on GitHub, such as `dharmx/walls`. Part of each wallpaper's id. */
   slug: string
-  branch: string
+  /** The branch the index and files are read from; the default branch when left out. */
+  branch?: string
   /** The index file, relative to the repository root. */
-  index: string
-  format: GitIndexFormat
+  index?: string
+  format?: GitIndexFormat
   /**
    * Where the images and their previews are served from, when they are not in
    * the repository: bjarneo/wallpapers keeps them in object storage. Without it,
@@ -48,6 +53,12 @@ export const GIT_REPOSITORY_SLUG = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/
 
 /** Raw files of a repository on GitHub. */
 export const GITHUB_RAW_URL = 'https://raw.githubusercontent.com'
+
+/** The ref raw.githubusercontent.com reads as a repository's default branch. */
+export const GITHUB_DEFAULT_BRANCH = 'HEAD'
+
+/** The folder in the git download folder that holds what the index said about each download. */
+export const GIT_META_FOLDER = '.meta'
 
 /**
  * Resizes a remote image for the Browse grid, for repositories that ship no
