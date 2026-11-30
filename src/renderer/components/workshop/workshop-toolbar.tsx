@@ -4,14 +4,18 @@ import { SearchInput } from '@/components/search-input'
 import { useWorkshopSearchQuery } from '@/contexts/workshop-search-context'
 import { WorkshopFiltersDropdown } from '@/components/workshop/workshop-filters-dropdown'
 import { WorkshopSortDropdown } from '@/components/workshop/workshop-sort-dropdown'
+import { providerDescriptor } from '@wallpaperx/contracts/provider'
+import type { RemoteId } from '@wallpaperx/contracts/remote'
 
 interface WorkshopToolbarProps {
+  remote: RemoteId
   showBrowse: boolean
   onSelectDiscover: () => void
   onSelectBrowse: () => void
 }
 
 export function WorkshopToolbar({
+  remote,
   showBrowse,
   onSelectDiscover,
   onSelectBrowse,
@@ -43,17 +47,21 @@ export function WorkshopToolbar({
         />
       </div>
       <SearchInput
-        placeholder="Search workshop..."
+        placeholder={
+          remote === 'steam'
+            ? 'Search workshop...'
+            : `Search ${providerDescriptor(remote).label}...`
+        }
         className="flex-1"
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
       />
       <div className="flex items-center gap-1.5">
         <div className="ring-foreground/10 hover:ring-foreground/30 rounded-lg ring-1">
-          <WorkshopFiltersDropdown />
+          <WorkshopFiltersDropdown remote={remote} />
         </div>
         <div className="ring-foreground/10 hover:ring-foreground/30 rounded-lg ring-1">
-          <WorkshopSortDropdown />
+          <WorkshopSortDropdown remote={remote} />
         </div>
       </div>
     </div>

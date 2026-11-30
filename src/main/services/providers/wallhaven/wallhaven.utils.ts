@@ -31,11 +31,7 @@ export async function readDownloads(folder: string): Promise<Wallpaper[]> {
   return wallpapers.filter((wallpaper) => wallpaper !== null)
 }
 
-async function readDownload(
-  folder: string,
-  name: string,
-  id: string,
-): Promise<Wallpaper | null> {
+async function readDownload(folder: string, name: string, id: string): Promise<Wallpaper | null> {
   const file = path.join(folder, name)
   const stat = await fs.stat(file).catch(() => null)
   if (!stat?.isFile()) return null

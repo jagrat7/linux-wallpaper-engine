@@ -4,6 +4,7 @@ import { useDebounce } from '@uidotdev/usehooks'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
+  browseChoicesAtom,
   workshopFilterAgeRatingAtom,
   workshopFilterResolutionAtom,
   workshopFilterTagsAtom,
@@ -11,8 +12,14 @@ import {
   workshopSearchQueryAtom,
   workshopSortByAtom,
 } from '@/contexts/atoms/workshop-atoms'
-import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
-import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
+import {
+  AGE_RATING_VALUES,
+  FILTER_TYPE_OPTIONS,
+  type AgeRating,
+  type WallpaperFilterType,
+} from '@wallpaperx/contracts/wallpaper'
+import { WORKSHOP_SORT_OPTIONS, type WorkshopSortBy } from '@wallpaperx/contracts/workshop'
+import type { FilterField, RemoteId } from '@wallpaperx/contracts/remote'
 
 export type { AgeRating, WallpaperFilterType, WorkshopSortBy }
 
@@ -259,4 +266,62 @@ export function useWorkshopRemoteFilters(): Record<string, string[]> {
     if (filterResolution.length > 0) filters.resolution = filterResolution
     return filters
   }, [filterType, filterAgeRating, filterTags, filterResolution])
+}
+
+const NO_FILTERS: Record<string, string[]> = {}
+
+const isFilterType = (value: string): value is WallpaperFilterType =>
+  FILTER_TYPE_OPTIONS.some((option) => option.value === value)
+const isAgeRating = (value: string): value is AgeRating =>
+  AGE_RATING_VALUES.some((rating) => rating === value)
+const isWorkshopSort = (value: string): value is WorkshopSortBy =>
+  WORKSHOP_SORT_OPTIONS.some((option) => option.value === value)
+
+/**
+ * The sort and filters the Browse page sends to `remote`, from the controls it
+ * draws (`remote.controls`). Steam's are saved in settings under their own
+ * keys, which are its filter keys; every other remote's last for the session.
+ */
+export function useBrowseControls(remote: RemoteId) {
+  const { data: controls } = useQuery(rpcQuery('remote.controls', { remote }))
+  const { sortBy, setSortBy } = useWorkshopSort()
+  const steamFilters = useWorkshopRemoteFilters()
+  const { setFilterType, setFilterAgeRating, setFilterTags, setFilterResolution } =
+    useWorkshopFilter()
+  const [choices, setChoices] = useAtom(browseChoicesAtom)
+
+  const isSteam = remote === 'steam'
+  const sort = isSteam ? sortBy : (choices[remote]?.sort ?? controls?.sorts[0]?.value)
+  const filters = isSteam ? steamFilters : (choices[remote]?.filters ?? NO_FILTERS)
+
+  const setFilters = (next: Record<string, string[]>) => {
+    if (isSteam) {
+      setFilterType((next.type ?? []).filter(isFilterType))
+      setFilterAgeRating((next.ageRating ?? []).filter(isAgeRating))
+      setFilterTags(next.tags ?? [])
+      setFilterResolution(next.resolution ?? [])
+      return
+    }
+    setChoices((previous) => ({ ...previous, [remote]: { ...previous[remote], filters: next } }))
+  }
+
+  const setSort = (value: string) => {
+    if (isSteam) {
+      if (isWorkshopSort(value)) setSortBy(value)
+    } else setChoices((previous) => ({ ...previous, [remote]: { filters, sort: value } }))
+  }
+
+  // A single-choice filter swaps its value, or clears it when picked again
+  const toggleFilter = (field: FilterField, value: string) => {
+    const current = filters[field.key] ?? []
+    const picked = current.includes(value)
+      ? current.filter((item) => item !== value)
+      : field.multi
+        ? [...current, value]
+        : [value]
+    const { [field.key]: _removed, ...rest } = filters
+    setFilters(picked.length > 0 ? { ...rest, [field.key]: picked } : rest)
+  }
+
+  return { controls, sort, setSort, filters, toggleFilter, clearFilters: () => setFilters({}) }
 }

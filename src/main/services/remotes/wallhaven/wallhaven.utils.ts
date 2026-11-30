@@ -19,7 +19,10 @@ import {
   type WallhavenDownloadMeta,
   type WallhavenSort,
 } from '@wallpaperx/contracts/wallhaven'
-import { decodeWorkshopCursor, encodeWorkshopCursor } from '../../../../shared/utils/workshop-cursor'
+import {
+  decodeWorkshopCursor,
+  encodeWorkshopCursor,
+} from '../../../../shared/utils/workshop-cursor'
 
 // The pure Wallhaven API client: what to ask, and what the answers mean. It
 // keeps no state; the remote holds the cache, the rate limit and the downloads.
@@ -133,9 +136,9 @@ export function wallhavenSort(query: Pick<BrowseQuery, 'sort' | 'search'>): Wall
 export function categoryBits(categories: readonly string[] | undefined): string {
   const picked = knownValues(categories, WALLHAVEN_CATEGORY_OPTIONS)
   if (picked.length === 0) return '111'
-  return WALLHAVEN_CATEGORY_OPTIONS.map((option) => (picked.includes(option.value) ? '1' : '0')).join(
-    '',
-  )
+  return WALLHAVEN_CATEGORY_OPTIONS.map((option) =>
+    picked.includes(option.value) ? '1' : '0',
+  ).join('')
 }
 
 /** The page a cursor points at. The Browse page numbers its pages with the Workshop cursor. */
@@ -151,7 +154,10 @@ export function searchUrl(query: BrowseQuery, seed?: string): string {
   const search = query.search?.trim()
   const sort = wallhavenSort(query)
   const filters = query.filters ?? {}
-  const resolution = knownValues(filters[WALLHAVEN_FILTER_KEYS.resolution], WALLHAVEN_RESOLUTION_OPTIONS)
+  const resolution = knownValues(
+    filters[WALLHAVEN_FILTER_KEYS.resolution],
+    WALLHAVEN_RESOLUTION_OPTIONS,
+  )
   const ratios = knownValues(filters[WALLHAVEN_FILTER_KEYS.ratio], WALLHAVEN_RATIO_OPTIONS)
   const color = knownValues(filters[WALLHAVEN_FILTER_KEYS.color], WALLHAVEN_COLOR_OPTIONS)
 

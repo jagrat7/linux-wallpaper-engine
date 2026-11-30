@@ -16,13 +16,7 @@
       "file_size": 1976217,
       "file_type": "image/jpeg",
       "created_at": "2022-02-27 15:52:39",
-      "colors": [
-        "#999999",
-        "#663300",
-        "#000000",
-        "#996633",
-        "#424153"
-      ],
+      "colors": ["#999999", "#663300", "#000000", "#996633", "#424153"],
       "path": "https://w.wallhaven.cc/full/g7/wallhaven-g7lzv7.jpg",
       "thumbs": {
         "large": "https://th.wallhaven.cc/lg/g7/g7lzv7.jpg",
@@ -46,13 +40,7 @@
       "file_size": 507192,
       "file_type": "image/jpeg",
       "created_at": "2014-11-04 17:03:32",
-      "colors": [
-        "#000000",
-        "#424153",
-        "#ffffff",
-        "#999999",
-        "#cccccc"
-      ],
+      "colors": ["#000000", "#424153", "#ffffff", "#999999", "#cccccc"],
       "path": "https://w.wallhaven.cc/full/45/wallhaven-45zr93.jpg",
       "thumbs": {
         "large": "https://th.wallhaven.cc/lg/45/45zr93.jpg",
@@ -76,13 +64,7 @@
       "file_size": 582737,
       "file_type": "image/jpeg",
       "created_at": "2014-09-30 13:22:59",
-      "colors": [
-        "#999999",
-        "#424153",
-        "#996633",
-        "#e7d8b1",
-        "#ffffff"
-      ],
+      "colors": ["#999999", "#424153", "#996633", "#e7d8b1", "#ffffff"],
       "path": "https://w.wallhaven.cc/full/nk/wallhaven-nk783d.jpg",
       "thumbs": {
         "large": "https://th.wallhaven.cc/lg/nk/nk783d.jpg",
@@ -106,13 +88,7 @@
       "file_size": 468382,
       "file_type": "image/jpeg",
       "created_at": "2015-03-16 03:29:02",
-      "colors": [
-        "#424153",
-        "#999999",
-        "#000000",
-        "#996633",
-        "#cccccc"
-      ],
+      "colors": ["#424153", "#999999", "#000000", "#996633", "#cccccc"],
       "path": "https://w.wallhaven.cc/full/01/wallhaven-01o6z9.jpg",
       "thumbs": {
         "large": "https://th.wallhaven.cc/lg/01/01o6z9.jpg",

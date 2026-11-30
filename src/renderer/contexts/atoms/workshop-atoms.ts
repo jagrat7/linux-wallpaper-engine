@@ -3,6 +3,7 @@ import { atomWithStorage } from 'jotai/utils'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
+import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
 
 export type WorkshopMode = 'discover' | 'browse'
 
@@ -20,6 +21,11 @@ export const workshopFilterResolutionAtom = atom<string[]>([
   ...DEFAULT_SETTINGS.workshopFilterResolution,
 ])
 export const workshopSortByAtom = atom<WorkshopSortBy>(DEFAULT_SETTINGS.workshopSortBy)
+
+// The sort and filters picked for each remote other than Steam, whose are saved in settings
+export const browseChoicesAtom = atom<
+  Partial<Record<RemoteId, Required<Pick<BrowseQuery, 'filters'>> & Pick<BrowseQuery, 'sort'>>>
+>({})
 
 export const unsubscribedWorkshopIdsAtom = atom<Set<string>>(new Set<string>())
 

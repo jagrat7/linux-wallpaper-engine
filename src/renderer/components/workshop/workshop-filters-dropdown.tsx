@@ -1,4 +1,4 @@
-import * as React from 'react'
+import type * as React from 'react'
 import { ChevronDown, SlidersHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -7,59 +7,19 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { useWorkshopFilter } from '@/contexts/workshop-search-context'
+import { useBrowseControls } from '@/contexts/workshop-search-context'
 import { FilterSection } from '@/components/wallpaper/filter-section'
-import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/wallpaper'
-import { WORKSHOP_RESOLUTION_OPTIONS, WORKSHOP_TAG_OPTIONS } from '@wallpaperx/contracts/workshop'
+import type { RemoteId } from '@wallpaperx/contracts/remote'
 
-// Steam Workshop has no still images
-const TYPE_ITEMS = FILTER_TYPE_OPTIONS.filter((o) => o.value !== 'all' && o.value !== 'image').map(
-  (o) => ({
-    key: o.value,
-    label: o.label,
-  }),
-)
+/** The filters `remote` offers (`remote.controls`), one section each, and the values picked. */
+export function WorkshopFiltersDropdown({ remote }: { remote: RemoteId }) {
+  const { controls, filters, toggleFilter, clearFilters } = useBrowseControls(remote)
 
-const AGE_RATING_ITEMS = AGE_RATING_OPTIONS.map((opt) => ({
-  key: opt.value,
-  label: opt.label,
-}))
-
-const RESOLUTION_ITEMS = WORKSHOP_RESOLUTION_OPTIONS.map((opt) => ({
-  key: opt.value,
-  label: opt.label,
-}))
-
-const TAG_ITEMS = WORKSHOP_TAG_OPTIONS.map((opt) => ({
-  key: opt.value,
-  label: opt.label,
-}))
-
-export function WorkshopFiltersDropdown() {
-  const {
-    filterType,
-    setFilterType,
-    toggleFilterType,
-    filterAgeRating,
-    setFilterAgeRating,
-    toggleFilterAgeRating,
-    filterResolution,
-    setFilterResolution,
-    toggleResolution,
-    filterTags,
-    setFilterTags,
-    toggleTag,
-  } = useWorkshopFilter()
-
-  const activeFilterCount =
-    filterType.length + filterAgeRating.length + filterResolution.length + filterTags.length
+  const activeFilterCount = Object.values(filters).reduce((sum, values) => sum + values.length, 0)
 
   const handleClearAll = (e: React.MouseEvent) => {
     e.stopPropagation()
-    setFilterType([])
-    setFilterAgeRating([])
-    setFilterResolution([])
-    setFilterTags([])
+    clearFilters()
   }
 
   return (
@@ -101,57 +61,24 @@ export function WorkshopFiltersDropdown() {
           )}
         </div>
 
-        <FilterSection
-          label="Tags"
-          items={TAG_ITEMS}
-          selected={filterTags}
-          onToggle={toggleTag}
-          multi
-          badge={
-            filterTags.length > 0 ? (
-              <span className="text-primary">{filterTags.length} selected</span>
-            ) : undefined
-          }
-        />
-
-        <FilterSection
-          label="Resolution"
-          items={RESOLUTION_ITEMS}
-          selected={filterResolution}
-          onToggle={toggleResolution}
-          multi
-          badge={
-            filterResolution.length > 0 ? (
-              <span className="text-primary">{filterResolution.length} selected</span>
-            ) : undefined
-          }
-        />
-
-        <FilterSection
-          label="Age rating"
-          items={AGE_RATING_ITEMS}
-          selected={filterAgeRating}
-          onToggle={toggleFilterAgeRating}
-          multi
-          badge={
-            filterAgeRating.length > 0 ? (
-              <span className="text-primary">{filterAgeRating.length} selected</span>
-            ) : undefined
-          }
-        />
-
-        <FilterSection
-          label="Type"
-          items={TYPE_ITEMS}
-          selected={filterType}
-          onToggle={toggleFilterType}
-          multi
-          badge={
-            filterType.length > 0 ? (
-              <span className="text-primary">{filterType.length} selected</span>
-            ) : undefined
-          }
-        />
+        {controls?.filters.map((field) => {
+          const selected = filters[field.key] ?? []
+          return (
+            <FilterSection
+              key={field.key}
+              label={field.label}
+              items={field.options.map((option) => ({ key: option.value, label: option.label }))}
+              selected={selected}
+              onToggle={(value) => toggleFilter(field, value)}
+              multi={field.multi}
+              badge={
+                selected.length > 0 ? (
+                  <span className="text-primary">{selected.length} selected</span>
+                ) : undefined
+              }
+            />
+          )
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   )

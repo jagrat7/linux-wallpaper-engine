@@ -187,7 +187,10 @@ export class WallhavenRemote implements IRemote {
         throw new WallhavenRequestError('This wallpaper needs a Wallhaven API key', 401)
       }
       if (!response.ok) {
-        throw new WallhavenRequestError(`Wallhaven answered HTTP ${response.status}`, response.status)
+        throw new WallhavenRequestError(
+          `Wallhaven answered HTTP ${response.status}`,
+          response.status,
+        )
       }
       return response.json()
     }
@@ -261,7 +264,7 @@ export class WallhavenRemote implements IRemote {
 
   private async download(id: string): Promise<MutationResult> {
     if (this.downloads.has(id)) return { success: true }
-    const folder = this.deps.folder()
+    const folder = await this.deps.folder()
     if (await this.downloadedFile(folder, id)) return { success: true }
 
     const download: WallhavenDownload = { current: 0, total: 0, abort: new AbortController() }
@@ -298,7 +301,8 @@ export class WallhavenRemote implements IRemote {
 
     try {
       const response = await this.deps.fetch(info.path, { signal })
-      if (!response.ok || !response.body) throw new Error(`The image answered HTTP ${response.status}`)
+      if (!response.ok || !response.body)
+        throw new Error(`The image answered HTTP ${response.status}`)
       download.total = Number(response.headers.get('content-length')) || info.file_size
       await this.streamTo(response.body, partFile, download)
 
@@ -342,7 +346,7 @@ export class WallhavenRemote implements IRemote {
       return { success: true }
     }
 
-    const folder = this.deps.folder()
+    const folder = await this.deps.folder()
     const file = await this.downloadedFile(folder, id)
     if (!file) return { success: false, error: 'This wallpaper is not downloaded' }
     try {

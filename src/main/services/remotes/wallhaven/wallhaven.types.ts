@@ -2,7 +2,7 @@
 export interface WallhavenRemoteDeps {
   fetch: typeof fetch
   /** The folder downloads land in, which the Wallhaven provider reads. */
-  folder: () => string
+  folder: () => string | Promise<string>
   emitStatusChange: () => void
   now: () => number
   sleep: (ms: number) => Promise<void>

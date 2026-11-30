@@ -13,6 +13,7 @@ import { localProvider } from './local/local'
 import * as tables from './provider.sql'
 import { sortByTitle } from './provider.utils'
 import { steamProvider } from './steam/steam'
+import { wallhavenProvider } from './wallhaven/wallhaven'
 
 export type { IProvider } from './provider.interface'
 export type { SavedWallpaper } from './provider.sql'
@@ -25,9 +26,10 @@ export {
   readProjectSummary,
 } from './provider.utils'
 export { steamProvider } from './steam/steam'
+export { wallhavenProvider } from './wallhaven/wallhaven'
 
 /** Every provider. A static list; there is no registry service. */
-export const PROVIDERS: readonly IProvider[] = [steamProvider, localProvider]
+export const PROVIDERS: readonly IProvider[] = [steamProvider, wallhavenProvider, localProvider]
 
 // ── The library: what every provider has on disk, kept in the database ─────
 

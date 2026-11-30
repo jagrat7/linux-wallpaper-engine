@@ -9,12 +9,11 @@ import { toWallpaper } from '@/lib/utils'
 import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
 import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 
 interface WorkshopBrowseViewProps {
   remote: RemoteId
   searchQuery: string
-  sortBy: WorkshopSortBy
+  sortBy: string | undefined
   filters: Record<string, string[]>
   selectedId: string | undefined
   onCardClick: (w: Wallpaper) => void
@@ -58,6 +57,7 @@ export function WorkshopBrowseView({
   if (isUnavailable || error) {
     return (
       <WorkshopConnectionPrompt
+        remote={remote}
         message={
           remoteStatus?.message ?? error?.message ?? 'Start Steam app to browse Workshop items.'
         }
