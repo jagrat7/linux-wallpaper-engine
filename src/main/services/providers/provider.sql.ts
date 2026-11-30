@@ -7,11 +7,12 @@ import {
   WALLPAPER_KINDS,
   WALLPAPER_TYPE_OPTIONS,
   type Wallpaper,
+  type WallpaperKind,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { steamWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 
-// ── The wallpaper service's tables ─────────────────────────────────────────
+// ── The tables every provider shares ───────────────────────────────────────
 // The library lives in `wallpapers`, and each wallpaper's overrides in
 // `wallpaper_overrides` (docs/adr/0005-sqlite-through-effect-sql.md).
 // Rows become `Wallpaper` and `WallpaperOverrides` here and never leave this file.
@@ -138,36 +139,51 @@ export const libraryOnDisk = Effect.gen(function* () {
   return yield* toWallpapers(yield* sql`SELECT * FROM wallpapers WHERE on_disk = 1`)
 })
 
-/** The wallpapers a scan has saved with these ids, files gone or not. */
-export const wallpapersWithIds = (ids: readonly WallpaperKey[]) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const found: Wallpaper[] = []
-    for (const batch of Arr.chunksOf([...new Set(ids)], BATCH)) {
-      found.push(
-        ...(yield* toWallpapers(
-          yield* sql`SELECT * FROM wallpapers WHERE title IS NOT NULL AND id IN ${sql.in(batch)}`,
-        )),
-      )
-    }
-    return found
-  })
+/** What the library holds on one wallpaper, whether a scan has filled it in or its files are gone. */
+export interface SavedWallpaper {
+  id: WallpaperKey
+  kind: WallpaperKind
+  /** The folder it was last seen in. Null when no scan or apply has saved one. */
+  folder: string | null
+  /** Whether the last scan of its provider found its files. */
+  onDisk: boolean
+  /** Null until a scan has read it. */
+  title: string | null
+  thumbnail: string | null
+}
 
 /**
- * The first of `ids`, in that order, whose wallpaper is on disk, and its
- * folder; null when none is. A playlist's backend starts on it.
+ * What the library holds on the wallpapers with these ids, in the order
+ * given, each once. Leaves out an id it has no row for, or one of a kind this
+ * version does not know. Never scans.
  */
-export const firstOnDisk = (ids: readonly WallpaperKey[]) =>
+export const savedWallpapers = (ids: readonly WallpaperKey[]) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    for (const batch of Arr.chunksOf(ids, BATCH)) {
-      const rows = yield* sql<{ id: string; path: string }>`SELECT id, path FROM wallpapers
-        WHERE on_disk = 1 AND path IS NOT NULL AND id IN ${sql.in([...new Set(batch)])}`
-      const folders = new Map(rows.map((row) => [row.id, row.path]))
-      const found = batch.find((id) => folders.has(id))
-      if (found !== undefined) return { id: found, path: folders.get(found) ?? '' }
+    const found = new Map<string, SavedWallpaper>()
+    for (const batch of Arr.chunksOf([...new Set(ids)], BATCH)) {
+      const rows = yield* sql<{
+        id: WallpaperKey
+        kind: string
+        path: string | null
+        on_disk: number
+        title: string | null
+        thumbnail: string | null
+      }>`SELECT id, kind, path, on_disk, title, thumbnail FROM wallpapers WHERE id IN ${sql.in(batch)}`
+      for (const row of rows) {
+        const kind = WALLPAPER_KINDS.find((known) => known === row.kind)
+        if (!kind) continue
+        found.set(row.id, {
+          id: row.id,
+          kind,
+          folder: row.path,
+          onDisk: row.on_disk === 1,
+          title: row.title,
+          thumbnail: row.thumbnail,
+        })
+      }
     }
-    return null
+    return [...new Set(ids)].flatMap((id) => found.get(id) ?? [])
   })
 
 /**
@@ -239,7 +255,7 @@ export const saveScans = (
  * folder no scan has saved yet, the id its path gives, as the imports key it.
  * Null when the path names no wallpaper the app can key.
  */
-export const wallpaperIdAt = (wallpaperPath: string) =>
+const wallpaperIdAt = (wallpaperPath: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const saved = yield* sql<{
@@ -249,12 +265,14 @@ export const wallpaperIdAt = (wallpaperPath: string) =>
   })
 
 /**
- * As `wallpaperIdAt`, and gives a Steam folder no scan has saved, such as one
- * applied from Workshop right after it downloaded, a row with only its id and
- * kind, not on disk, which the next scan fills in. Applying claims the row
- * before the backend starts, so what the backend shows can be recorded against it.
+ * The wallpaper at `wallpaperPath`, by id and kind. A Steam folder no scan has
+ * saved, such as one applied from Workshop right after it downloaded, gets a
+ * row with only its id, kind and folder, not on disk, which the next scan fills
+ * in. Applying claims the row before the backend starts, so the screen can be
+ * saved and what the backend shows recorded against it. Null when the path
+ * names no wallpaper the app can key.
  */
-export const claimWallpaperId = (wallpaperPath: string) =>
+export const claimWallpaper = (wallpaperPath: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const id = yield* wallpaperIdAt(wallpaperPath)
@@ -264,23 +282,20 @@ export const claimWallpaperId = (wallpaperPath: string) =>
       provider: 'steam',
       provider_item_id: id.slice('steam:'.length),
       kind: 'wallpaper-engine',
+      path: wallpaperPath,
     }
     // A saved wallpaper of any provider is already there, so only a Steam folder's row is new
     yield* sql`INSERT INTO wallpapers ${sql.insert(row)} ON CONFLICT DO NOTHING`
-    return id
+    const saved = yield* sql<{ kind: string }>`SELECT kind FROM wallpapers WHERE id = ${id}`
+    const kind = WALLPAPER_KINDS.find((known) => known === saved[0]?.kind)
+    return kind ? { id, kind } : null
   })
 
-/**
- * Records that the wallpaper at `wallpaperPath` was applied `at`. Resolves to
- * false when the path names no wallpaper the app can key.
- */
-export const stampApplied = (wallpaperPath: string, at: number) =>
+/** Records that wallpaper `wallpaperId` was applied `at`, for the "recent" sort. */
+export const stampApplied = (wallpaperId: WallpaperKey, at: number) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    const id = yield* claimWallpaperId(wallpaperPath)
-    if (id === null) return false
-    yield* sql`UPDATE wallpapers SET last_applied_at = ${at} WHERE id = ${id}`
-    return true
+    yield* sql`UPDATE wallpapers SET last_applied_at = ${at} WHERE id = ${wallpaperId}`
   })
 
 // ── Overrides ──────────────────────────────────────────────────────────────

@@ -1,9 +1,8 @@
 import * as fs from 'node:fs'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import type { ProviderStatus } from '@wallpaperx/contracts/provider'
-import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../../invalidation'
-import type { MutationResult } from '../../wallpaper/wallpaper'
 import { workshopService } from '../../workshop/workshop'
 import type { IProvider } from '../provider.interface'
 import {

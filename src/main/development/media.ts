@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import path from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { wallpaperService } from '../services/wallpaper/wallpaper.ts'
+import { readLibrary } from '../services/providers/provider.ts'
 
 const mimeTypes: Record<string, string> = {
   '.png': 'image/png',
@@ -27,7 +27,7 @@ export async function serveMedia(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(404).end()
     return
   }
-  const { wallpapers } = await wallpaperService.catalog()
+  const wallpapers = await readLibrary()
   const directories = await Promise.all(
     wallpapers.map((item) => fs.realpath(item.path).catch(() => null)),
   )

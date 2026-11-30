@@ -5,7 +5,7 @@ import type {
   RemotePage,
   RemoteStatus,
 } from '@wallpaperx/contracts/remote'
-import type { MutationResult } from '../wallpaper/wallpaper'
+import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 
 /**
  * One online catalog: search it, download from it, and take back what was

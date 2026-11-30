@@ -9,10 +9,12 @@ import {
   type NativeImage,
 } from 'electron'
 import { invalidationService } from '../services/invalidation'
-import { wallpaperService } from '../services/wallpaper/wallpaper'
 import { supervisorService } from '../services/supervisor/supervisor'
 import { APP_NAME } from '@wallpaperx/contracts/app'
 import { isPlaybackInvalidationKey } from '@wallpaperx/contracts/wallpaper'
+import { WallpaperRpcs } from '../../shared/rpc/wallpaper'
+import { inProcessCaller } from '../rpc/client'
+import { WallpaperHandlers } from '../rpc/routes/wallpaper'
 import { resolveAssetPath } from './assets'
 import { createTrayStartupRetry, type TrayStartupRetry } from './tray-startup'
 
@@ -57,8 +59,11 @@ const runTrayAction = async (
   new Notification({ title: APP_NAME, body: error ?? fallback }).show()
 }
 
+// The tray asks for what the UI asks for, through the same handlers (ADR 0007)
+const call = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+
 // Stops playlists too, since they run as the same tracked backend processes
-const stopAllWallpapers = () => wallpaperService.stop()
+const stopAllWallpapers = () => call('wallpaper.stopWalpaper', {})
 
 /**
  * Owns the system tray: the tray icon, the live context menu
@@ -99,24 +104,20 @@ export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOption
         label: 'Pause Wallpaper',
         icon: trayMenuIcon('pause'),
         enabled: hasUnpaused,
-        click: () =>
-          runTrayAction(() => wallpaperService.setPaused(true), 'Failed to pause wallpapers'),
+        click: () => runTrayAction(() => call('wallpaper.pause', {}), 'Failed to pause wallpapers'),
       },
       {
         label: 'Resume Wallpaper',
         icon: trayMenuIcon('play'),
         enabled: hasPaused,
         click: () =>
-          runTrayAction(() => wallpaperService.setPaused(false), 'Failed to resume wallpapers'),
+          runTrayAction(() => call('wallpaper.resume', {}), 'Failed to resume wallpapers'),
       },
       {
         label: 'Random Wallpaper',
         icon: trayMenuIcon('shuffle'),
         click: () =>
-          runTrayAction(
-            () => wallpaperService.apply({ kind: 'random' }),
-            'Failed to apply a random wallpaper',
-          ),
+          runTrayAction(() => call('wallpaper.random', {}), 'Failed to apply a random wallpaper'),
       },
       {
         label: 'Stop Wallpaper',

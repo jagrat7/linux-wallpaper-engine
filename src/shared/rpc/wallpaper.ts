@@ -1,6 +1,5 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import {
   COMPATIBILITY_STATUSES,
   type CompatibilityStatus,
@@ -10,16 +9,14 @@ import {
 import { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   EngineOverrides,
+  type ActiveWallpaperEntry,
+  type ApplyResult,
+  type DebugInfo,
+  type MutationResult,
   type Wallpaper,
   type WallpaperOverrides,
   type WallpaperProperty,
 } from '@wallpaperx/contracts/wallpaper'
-import type {
-  ActiveWallpaperEntry,
-  ApplyResult,
-  DebugInfo,
-  MutationResult,
-} from '../../main/services/wallpaper/wallpaper'
 import { contract, ScreenTarget } from './schema'
 
 const Success = Schema.Struct({ success: Schema.Boolean })
@@ -33,7 +30,7 @@ export const WallpaperRpcs = RpcGroup.make(
   Rpc.make('wallpaper.getWallpapers', {
     success: contract<{ wallpapers: Wallpaper[] }>(),
   }),
-  // Drop the scan cache so the next getWallpapers scans again
+  // Start a fresh scan of every provider; the next getWallpapers waits for it
   Rpc.make('wallpaper.invalidateCache', { success: Success }),
   Rpc.make('wallpaper.getOverrides', {
     payload: WallpaperId,
@@ -44,28 +41,12 @@ export const WallpaperRpcs = RpcGroup.make(
     payload: WallpaperPath,
     success: contract<WallpaperProperty[]>(),
   }),
+  // Show the wallpaper in folder `backgroundId` on one screen, or on every screen when left out.
+  // It plays with the settings and its own overrides as they are when it starts
   Rpc.make('wallpaper.setWallpaper', {
     payload: {
       backgroundId: Schema.String,
       screen: Schema.optional(Schema.String),
-      scaling: Schema.optional(Schema.Literals(SCALING_OPTIONS.map((o) => o.value))),
-      fps: Schema.optional(Schema.Number),
-      volume: Schema.optional(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
-      silent: Schema.optional(Schema.Boolean),
-      noAutomute: Schema.optional(Schema.Boolean),
-      noAudioProcessing: Schema.optional(Schema.Boolean),
-      disableMouse: Schema.optional(Schema.Boolean),
-      disableParallax: Schema.optional(Schema.Boolean),
-      disableParticles: Schema.optional(Schema.Boolean),
-      noFullscreenPause: Schema.optional(Schema.Boolean),
-      windowed: Schema.optional(
-        Schema.Struct({
-          x: Schema.Number,
-          y: Schema.Number,
-          width: Schema.Number,
-          height: Schema.Number,
-        }),
-      ),
     },
     success: contract<ApplyResult>(),
   }),

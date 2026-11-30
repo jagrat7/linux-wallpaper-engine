@@ -1,4 +1,9 @@
-import type { ApplyWallpaperOptions, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import {
+  WINDOW_SCREEN,
+  type ApplyWallpaperOptions,
+  type WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
 import { escapeRegExp } from '../../../utils/host'
 
 // ── Finding linux-wallpaperengine by command line ──────────────────────────
@@ -22,15 +27,59 @@ export const screenPattern = (
   screen: string,
   { playlist, backgroundId }: { playlist?: string; backgroundId?: string },
 ): string | null => {
-  if (screen !== 'default') return backendArgPattern('--screen-root', screen)
+  if (screen !== WINDOW_SCREEN) return backendArgPattern('--screen-root', screen)
   if (playlist) return windowedPattern('--playlist', playlist)
   return backgroundId ? windowedPattern('--bg', backgroundId) : null
 }
 
 // ── Building the command line ──────────────────────────────────────────────
 
-/** The screen key of the one window window mode draws in, rather than a real screen. */
-export const WINDOW_SCREEN = 'default'
+const WINDOW_SIZE_PATTERN = /^(\d+)x(\d+)$/
+
+/** The `--window` geometry of a window-size setting such as `800x600`; `'emit-flag'` when it names none. */
+export const parseWindowGeometry = (
+  size: string | null | undefined,
+): ApplyWallpaperOptions['windowed'] => {
+  const match = size?.trim().match(WINDOW_SIZE_PATTERN)
+  if (!match) return 'emit-flag'
+
+  const [, width, height] = match
+  const parsed = {
+    x: 0,
+    y: 0,
+    width: Number(width),
+    height: Number(height),
+  }
+
+  if (parsed.width <= 0 || parsed.height <= 0) return 'emit-flag'
+
+  return parsed
+}
+
+/**
+ * How the wallpaper in `folder` plays on `screens` with the settings as they
+ * are now. The window-mode screen draws in a window of the size the settings give.
+ */
+export const startOptions = (
+  settings: AppSettings,
+  folder: string,
+  screens: readonly string[],
+): ApplyWallpaperOptions => ({
+  backgroundId: folder,
+  scaling: settings.defaultScaling,
+  fps: settings.fps,
+  volume: settings.volume,
+  silent: settings.silent,
+  noAutomute: settings.noAutomute,
+  noAudioProcessing: !settings.audioProcessing,
+  disableMouse: settings.disableMouse,
+  disableParallax: settings.disableParallax,
+  disableParticles: settings.disableParticles,
+  noFullscreenPause: !settings.pauseOnFullscreen,
+  windowed: screens.includes(WINDOW_SCREEN)
+    ? parseWindowGeometry(settings.windowGeometry)
+    : undefined,
+})
 
 /**
  * Where the backend draws. A windowed wallpaper gets its `--window` geometry

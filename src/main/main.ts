@@ -16,7 +16,6 @@ import { setAutostart } from './utils/autostart.ts'
 import { resolveAssetPath } from './utils/assets.ts'
 import { createAppTray, type AppTray } from './utils/tray.ts'
 import { invalidationService } from './services/invalidation.ts'
-import { wallpaperService } from './services/wallpaper/wallpaper.ts'
 import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
 import { appImports, databaseService } from './services/database/database.ts'
@@ -139,8 +138,10 @@ void app.whenReady().then(() => {
     )
     .catch((error: unknown) => console.error('Opening the database failed:', error))
 
-  wallpaperService
-    .apply({ kind: 'restore' })
+  // Bring back the last run's wallpapers. Only this instance holds the
+  // single-instance lock, so a second launch never restores on top of the first
+  supervisorService
+    .dispatch({ kind: 'restart' })
     .catch((error: unknown) => console.error('Restoring saved wallpapers failed:', error))
 
   // Register protocol handler for local files

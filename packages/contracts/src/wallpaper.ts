@@ -72,7 +72,8 @@ export interface Wallpaper {
   lastAppliedAt?: number
 }
 
-// Options for applying a wallpaper via the backend
+// How the Wallpaper Engine renderer starts one wallpaper: its folder, where it draws, and the
+// settings it plays with. The renderer builds this at start; a screen item never holds it
 export interface ApplyWallpaperOptions {
   backgroundId: string
   screen?: string
@@ -93,17 +94,45 @@ export interface ApplyWallpaperOptions {
 export const WALLPAPER_KINDS = ['wallpaper-engine', 'image', 'video'] as const
 export type WallpaperKind = (typeof WALLPAPER_KINDS)[number]
 
+/** The screen key of the one window that window mode draws in, in place of a real screen. */
+export const WINDOW_SCREEN = 'default'
+
 /**
- * What one screen shows. Says what it is, never which renderer. Names its
- * wallpaper by id, even when it plays a playlist: then the wallpaper the
- * playlist started on. `options.backgroundId` is that wallpaper's folder.
+ * What one screen shows. Says what it is, never which renderer, and names its
+ * wallpaper by id only: the renderer finds the folder, the settings and the
+ * wallpaper's overrides when it starts. When it plays a playlist, the wallpaper
+ * is the one the playlist started on.
  */
 export type ScreenItem = {
   kind: 'wallpaper-engine'
   wallpaperId: WallpaperKey
-  options: ApplyWallpaperOptions
   /** The id of the playlist the screen plays, if any. */
   playlistId?: string
+}
+
+/** How a change to the screens or the library went. */
+export interface MutationResult {
+  success: boolean
+  error?: string
+  screens?: string[]
+}
+
+export type ApplyResult = MutationResult & {
+  /** The wallpaper a random apply picked */
+  wallpaperTitle?: string
+}
+
+/** One screen that is showing something, as the UI lists it. */
+export interface ActiveWallpaperEntry {
+  screen: string
+  /** The wallpaper's folder, and the scaling it is shown with */
+  wallpaper: Pick<ApplyWallpaperOptions, 'backgroundId' | 'screen' | 'scaling'>
+  title: string
+  thumbnail: string
+  /** The id of the playlist the screen runs, if any */
+  playlistId?: string
+  /** Whether the screen's backend is frozen */
+  paused: boolean
 }
 
 /** One backend run's command and output, kept per screen in debug mode. */

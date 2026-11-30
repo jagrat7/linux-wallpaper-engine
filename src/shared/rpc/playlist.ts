@@ -1,7 +1,7 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
 import { PlaylistDraft, type Playlist } from '@wallpaperx/contracts/playlist'
-import type { ApplyResult } from '../../main/services/wallpaper/wallpaper'
+import type { ApplyResult } from '@wallpaperx/contracts/wallpaper'
 import { contract, type SuccessResult } from './schema'
 
 const PlaylistId = { id: Schema.String }

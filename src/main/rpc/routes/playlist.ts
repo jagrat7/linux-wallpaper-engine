@@ -1,32 +1,76 @@
 import { Effect } from 'effect'
+import type { ApplyResult } from '@wallpaperx/contracts/wallpaper'
 import { PlaylistRpcs } from '../../../shared/rpc/playlist'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { playlistService } from '../../services/playlists/playlist'
-import { settingsService } from '../../services/settings'
-import { displayService } from '../../services/display'
-import { type ApplyResult, wallpaperService } from '../../services/wallpaper/wallpaper'
+import { findWallpapers, readLibrary } from '../../services/providers/provider'
+import { showOutcome, supervisorService } from '../../services/supervisor/supervisor'
 
-function startPlaylist(id: string, screens: string[], stampLastApplied: boolean) {
-  return wallpaperService.apply({
-    kind: 'playlist',
-    id,
-    screens,
-    stampLastApplied,
+// The wallpaper a playlist of `items` starts on: its first one on disk, which is
+// where its runner starts, or its first item when none is. When the library
+// has none of them on disk, as on the first launch after the playlist import,
+// which saved its items before any scan, the library is scanned first
+async function playlistLead(items: readonly WallpaperKey[]): Promise<WallpaperKey> {
+  const firstOnDisk = async () =>
+    (await findWallpapers(items)).find(({ onDisk, folder }) => onDisk && folder !== null)?.id
+  try {
+    return (
+      (await firstOnDisk()) ?? (await readLibrary({ settled: true }).then(firstOnDisk)) ?? items[0]
+    )
+  } catch (error) {
+    console.error('Finding where a playlist starts failed:', error)
+    return items[0]
+  }
+}
+
+// Start playlist `id` on `screens`, or on every connected screen, replacing
+// whatever they showed. A playlist the user starts plays, even on a screen that
+// was paused. The screens name it by id, so a rename leaves them playing it
+async function startPlaylist(
+  id: string,
+  screens: string[] | undefined,
+  stampLastApplied: boolean,
+): Promise<ApplyResult> {
+  const playlist = await playlistService.getPlaylist({ id })
+  if (!playlist) return { success: false, error: 'Playlist not found' }
+  if (playlist.items.length === 0) return { success: false, error: 'Playlist has no wallpapers' }
+
+  const result = await supervisorService.dispatch({
+    kind: 'show',
+    // Inside the queue, just before the start: stamping shuffles a random
+    // playlist's saved order, which the runner writes for the backend then
+    placements: async () => {
+      if (stampLastApplied) await playlistService.stampLastApplied(id)
+      // Read again: the stamp may have reordered it
+      const { items } = (await playlistService.getPlaylist({ id })) ?? playlist
+      const wallpaperId = await playlistLead(items.length > 0 ? items : playlist.items)
+      return [
+        {
+          screens,
+          item: { kind: 'wallpaper-engine', wallpaperId, playlistId: playlist.id },
+          paused: false,
+        },
+      ]
+    },
   })
+  return showOutcome(result)
 }
 
 // The playlist running on each screen that runs one, by id. A playlist that was
 // deleted is left out, even when a new one took its name
 async function activePlaylists(): Promise<{ id: string; name: string; screen: string }[]> {
-  const active = await wallpaperService.getActive()
-  const ids = [...new Set(active.flatMap(({ playlistId }) => (playlistId ? [playlistId] : [])))]
+  const active = [...supervisorService.screens()].flatMap(([screen, { item, live }]) =>
+    live && item.playlistId ? [{ screen, playlistId: item.playlistId }] : [],
+  )
+  const ids = [...new Set(active.map(({ playlistId }) => playlistId))]
   const names = new Map(
     (await Promise.all(ids.map((id) => playlistService.getPlaylist({ id })))).flatMap((playlist) =>
       playlist ? [[playlist.id, playlist.name] as const] : [],
     ),
   )
   return active.flatMap(({ screen, playlistId }) => {
-    const name = playlistId ? names.get(playlistId) : undefined
-    return playlistId && name ? [{ id: playlistId, name, screen }] : []
+    const name = names.get(playlistId)
+    return name ? [{ id: playlistId, name, screen }] : []
   })
 }
 
@@ -56,7 +100,7 @@ async function stopPlaylists(input: {
       .map((entry) => entry.screen)
     const remainingScreens = playlistScreens.filter((screen) => !targetScreenSet.has(screen))
 
-    await wallpaperService.stop(playlistScreens)
+    await supervisorService.dispatch({ kind: 'stop', screens: playlistScreens })
 
     if (remainingScreens.length > 0) {
       const result = await startPlaylist(playlistId, remainingScreens, false)
@@ -67,17 +111,9 @@ async function stopPlaylists(input: {
   return { success: true }
 }
 
-async function startOnScreens(playlistId: string, screen?: string): Promise<ApplyResult> {
-  const settings = await settingsService.loadSettings()
-  const targetScreens = screen
-    ? [screen]
-    : settings.windowMode
-      ? ['default']
-      : (await displayService.detectDisplays()).map((d) => d.name)
-
-  await wallpaperService.stop(targetScreens)
-
-  return startPlaylist(playlistId, targetScreens, true)
+// On one screen, or on every connected screen; in window mode, in the one window
+function startOnScreens(playlistId: string, screen?: string): Promise<ApplyResult> {
+  return startPlaylist(playlistId, screen ? [screen] : undefined, true)
 }
 
 export const PlaylistHandlers = PlaylistRpcs.toLayer({
