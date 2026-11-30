@@ -19,6 +19,7 @@ import { invalidationService } from './services/invalidation.ts'
 import { wallpaperService } from './services/wallpaper/wallpaper.ts'
 import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
+import { openDatabase, type Database } from './services/database/database.ts'
 import { DEV_TARGETS, type DevTarget } from '../shared/contracts/development.ts'
 import { APP_PAGE_ROUTES, type AppPage } from '../shared/contracts/app.ts'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
@@ -26,6 +27,7 @@ import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.t
 // Global ref to tray to avoid GC
 let appTray: AppTray | null = null
 let isQuitting = false
+let database: Database | null = null
 
 // `--page <name>` opens the app on that page, on a fresh start or in the running instance
 const launchPage = pageFromArgv(process.argv)
@@ -122,6 +124,12 @@ void app.whenReady().then(() => {
     .apply({ kind: 'restore' })
     .catch((error: unknown) => console.error('Restoring saved wallpapers failed:', error))
 
+  openDatabase({ filename: path.join(app.getPath('userData'), 'library.db') })
+    .then((opened) => {
+      database = opened
+    })
+    .catch((error: unknown) => console.error('Opening the database failed:', error))
+
   // Register protocol handler for local files
   protocol.handle('local-file', (request) => {
     // URL format: local-file:///path/to/file
@@ -180,6 +188,7 @@ app.on('before-quit', () => {
 // Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence
 app.on('will-quit', () => {
   if (isPrimaryInstance) supervisorService.shutdown()
+  void database?.close()
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common

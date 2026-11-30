@@ -24,6 +24,8 @@ const external = [
   'electron/common',
   'electron/renderer',
   'steamworks.js',
+  // Node 22's builtinModules leaves out modules that exist only with the node: prefix
+  'node:sqlite',
   ...builtinModules.flatMap((name) => [name, `node:${name}`]),
 ]
 
