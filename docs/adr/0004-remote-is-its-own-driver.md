@@ -145,10 +145,15 @@ Rules:
   - **Unreachable:** a network failure, a call that takes over 20 s, a 5xx or an answer that is not the JSON the API documents makes `status()` unavailable for 30 s, doubling with each failure in a row up to 5 min; a 429 that outlasts three backoffs, for a minute. When that ends, the remote announces `'remote.status'` and reads ready, so the Browse page tries again. Only a readable answer ends a run of failures. A search page shows at most 24 wallpapers, whatever Wallhaven sends.
   - **Downloads:** the remote saves the image into `downloads/wallhaven` in the app's data folder, with Wallhaven's details (tags, uploader) beside it in `.meta/<id>.json`, since a search answers no tags. The image is written to a hidden part file and moved into place last, so the provider only ever sees whole files. `remove` deletes both, or stops a download in progress.
   - **Controls:** the Browse page draws its sort and filter dropdowns from `controls`. Filter keys and sort values are each remote's own; a remote ignores a value it does not list.
+- The git remote (JAG-231) is the third, again with no new members (ADR 0012). Rules it added:
+  - **Controls that change:** its `controls` is a getter built from the indexes it has read. Reading it starts loading the rest, and the remote announces `'remote.controls'` when they arrive, so the page draws the new categories.
+  - **Cursor:** an offset into the filtered index (`{ o }`); it also reads the Browse page's page number (`{ p }`), counted in the `pageSize` it answers.
+  - **Downloads:** as Wallhaven's, under `downloads/git/<owner>/<name>/<path>`, with the index's details in `.meta/<owner>/<name>/<path>.json`.
 
 ## Build order
 
 - JAG-199: the `IRemote` interface and shared types only.
 - JAG-73 (this step): the Steam remote replacing the workshop service, `REMOTES` / `remoteFor`, `RemoteRpcs`, and the UI migrated to `remote.*` and `wallpaper.remove`.
 - JAG-230: the Wallhaven remote and provider, and the Browse page drawing its dropdowns from `controls`.
-- Follow-up: the git remote beside them, and the Browse page remote picker (JAG-229).
+- JAG-231: the git remote and provider (ADR 0012).
+- Follow-up: the Browse page remote picker (JAG-229).

@@ -45,3 +45,4 @@ Each feature file starts with an H1 title and one paragraph describing the behav
 - [Local folders](./local-folders.md): add folders of images from disk, read in place, and apply them with swaybg.
 - [Workshop](./workshop.md): discover, browse and search Steam Workshop wallpapers. Needs network and Steam.
 - [Wallhaven](./wallhaven.md): browse and search Wallhaven on the Browse page, download images into the library and apply them. Needs network.
+- [Git repositories](./git-repositories.md): browse git repositories of wallpapers such as dharmx/walls through their index files, download single images into the library and apply them. Needs network.
