@@ -34,7 +34,7 @@ export default function PageHeaderDemo() {
             size="sm"
             className="text-muted-foreground hover:text-foreground -ml-2 h-7 gap-1.5 px-2 font-normal"
           >
-            Steam Workshop
+            Steam Wallpaper Engine
             <ChevronDown className="size-3.5 opacity-50" />
           </Button>
         }

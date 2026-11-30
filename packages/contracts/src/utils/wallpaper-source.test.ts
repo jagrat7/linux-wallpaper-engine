@@ -4,7 +4,7 @@ import { wallpaperSource, workshopItemUrl } from './wallpaper-source'
 describe('wallpaperSource', () => {
   it('names a Workshop download by its item and links to its Workshop page', () => {
     expect(wallpaperSource({ provider: 'steam', workshopId: '3785631484' })).toEqual({
-      label: 'Steam Workshop',
+      label: 'Steam Wallpaper Engine',
       detail: {
         kind: 'workshop-item',
         workshopId: '3785631484',
@@ -15,7 +15,7 @@ describe('wallpaperSource', () => {
 
   it('calls a Steam wallpaper without a Workshop id a preset', () => {
     expect(wallpaperSource({ provider: 'steam' })).toEqual({
-      label: 'Steam Workshop',
+      label: 'Steam Wallpaper Engine',
       detail: { kind: 'preset' },
     })
   })
