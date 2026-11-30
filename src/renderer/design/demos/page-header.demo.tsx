@@ -1,4 +1,4 @@
-import { RefreshCw } from 'lucide-react'
+import { ChevronDown, RefreshCw } from 'lucide-react'
 
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
@@ -17,7 +17,6 @@ export default function PageHeaderDemo() {
       <PageHeader
         className="mb-0"
         title="Installed"
-        description="Browse, manage, and apply your wallpapers."
         action={
           <Button variant="outline">
             <RefreshCw />
@@ -25,10 +24,26 @@ export default function PageHeaderDemo() {
           </Button>
         }
       />
+      <PageHeader className="mb-0" title="Displays" />
       <PageHeader
         className="mb-0"
-        title="Displays"
-        description="Pick a wallpaper for each screen."
+        title="Browse"
+        titleAddon={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground hover:text-foreground -ml-2 h-7 gap-1.5 px-2 font-normal"
+          >
+            Steam Workshop
+            <ChevronDown className="size-3.5 opacity-50" />
+          </Button>
+        }
+        action={
+          <Button variant="outline">
+            <RefreshCw />
+            Refresh
+          </Button>
+        }
       />
     </Rows>
   )

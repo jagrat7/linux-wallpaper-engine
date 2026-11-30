@@ -137,7 +137,6 @@ function PlaylistsPage() {
     <div className="p-6">
       <PageHeader
         title="Playlists"
-        description="Create wallpaper rotations with custom timing"
         action={
           <Button
             size="sm"

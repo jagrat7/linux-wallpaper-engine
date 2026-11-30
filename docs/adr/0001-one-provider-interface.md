@@ -64,7 +64,7 @@ Rules found while building the Steam provider (JAG-199):
 
 ### Descriptors, and where providers show (JAG-195, 2026-11-30)
 
-- What a provider is lives in `PROVIDER_DESCRIPTORS` (`packages/contracts/src/provider.ts`), one entry per `ProviderId`, built or not: `id`, `label`, `description`, `hasRemote`, and the `kinds` it gives. A built provider's `descriptor` is its entry, so Settings, the Browse dropdown and the wallpaper cards share one label.
+- What a provider is lives in `PROVIDER_DESCRIPTORS` (`packages/contracts/src/provider.ts`), one entry per `ProviderId`, built or not: `id`, `label`, `description`, `hasRemote`, and the `kinds` it gives. A built provider's `descriptor` is its entry, so Settings, the Browse dropdown and the details panel share one label.
 - The backend each kind is drawn with is `KIND_BACKENDS` in the same file; `null` until the kind's renderer is chosen. A provider needs the backends of its kinds.
 - `wallpaper.getWallpapers` answers `{ wallpapers, providers }`. Its handler joins `readLibrary()` with a `ProviderSnapshot` per id: the status and on-disk count of the built ones, and whether each backend is on PATH (`commandsInstalled` in `src/main/utils/host.ts`, remembered a few seconds). A reconcile that changes any provider's status announces `wallpaper.getWallpapers`, as a library change does.
 - Until the app installs providers (JAG-239), a built provider counts as installed when its backends are there; `providerState` in `packages/contracts/src/utils/provider-state.ts` is the one place that decides it.

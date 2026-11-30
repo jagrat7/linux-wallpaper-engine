@@ -13,7 +13,6 @@ export function GridHeader({ onRefresh, isLoading }: GridHeaderProps) {
   return (
     <PageHeader
       title="Installed"
-      description="Wallpapers downloaded to your system"
       action={<RefreshButton onClick={onRefresh} isLoading={isLoading} />}
     >
       <div className="mx-auto flex max-w-xl items-center gap-3 py-1.5">

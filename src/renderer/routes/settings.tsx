@@ -140,7 +140,6 @@ function SettingsPage() {
     <div className="max-h-[100vh] p-6">
       <PageHeader
         title="Settings"
-        description="Configure global application preferences"
         action={
           <LoadingButton
             variant="ghost"

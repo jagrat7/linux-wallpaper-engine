@@ -14,7 +14,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { rpcQuery } from '@/lib/rpc'
-import { cn } from '@/lib/utils'
 
 /**
  * Which provider's online catalog the Browse page shows, one at a time. Every
@@ -33,10 +32,7 @@ export function BrowseProviderDropdown({ remote }: { remote: RemoteId }) {
           variant="ghost"
           size="sm"
           aria-label={`Provider: ${current.label}`}
-          className={cn(
-            'gap-2 rounded-lg px-3 font-medium',
-            'bg-secondary/50 ring-border/40 hover:bg-secondary hover:ring-border ring-1',
-          )}
+          className="text-muted-foreground hover:text-foreground -ml-2 h-7 gap-1.5 px-2 font-normal"
         >
           <ProviderIcon id={remote} className="size-4" />
           {current.label}
@@ -44,7 +40,7 @@ export function BrowseProviderDropdown({ remote }: { remote: RemoteId }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align="end"
+        align="start"
         className="border-border bg-popover/95 min-w-[200px] rounded-xl backdrop-blur-xl"
       >
         <DropdownMenuLabel className="text-muted-foreground/60 text-[10px] tracking-widest uppercase">

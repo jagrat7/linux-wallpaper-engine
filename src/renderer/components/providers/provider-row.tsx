@@ -1,85 +1,78 @@
-import { AlertTriangle, Check, CircleDashed, Clock, Layers, type LucideIcon } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
+import { useMutation } from '@tanstack/react-query'
+import { ArrowRight, ExternalLink, Layers } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
-import {
-  isInstalledState,
-  providerState,
-  type ProviderState,
-} from '@wallpaperx/contracts/utils/provider-state'
+import { isInstalledState, providerState } from '@wallpaperx/contracts/utils/provider-state'
+import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
-import { ProviderActions } from './provider-actions'
-import { ProviderBackendStatus } from './provider-backend-status'
+import { Button } from '@/components/ui/button'
+import { rpcMutation } from '@/lib/rpc'
+import { browseRoute, cn } from '@/lib/utils'
 import { ProviderIcon } from './provider-icon'
 
-const STATE_BADGES: Record<
-  ProviderState,
-  { label: string; icon: LucideIcon; variant: 'success' | 'warning' | 'outline' | 'secondary' }
-> = {
-  installed: { label: 'Installed', icon: Check, variant: 'success' },
-  unavailable: { label: 'Unavailable', icon: AlertTriangle, variant: 'warning' },
-  'needs-backend': { label: 'Not installed', icon: CircleDashed, variant: 'outline' },
-  coming: { label: 'Coming soon', icon: Clock, variant: 'secondary' },
-}
-
-/** One provider in Settings → Providers: what it is, whether it is set up here, and what to do next. */
+/** One provider in Settings → Providers: whether it is set up here, and what to do next. */
 export function ProviderRow({ snapshot }: { snapshot: ProviderSnapshot }) {
-  const descriptor = providerDescriptor(snapshot.id)
+  const navigate = useNavigate()
+  const openExternal = useMutation(rpcMutation('window.openExternal'))
+  const { label } = providerDescriptor(snapshot.id)
   const state = providerState(snapshot)
-  const badge = STATE_BADGES[state]
-  const installed = isInstalledState(state)
+  const browse = browseRoute(snapshot.id)
+  const missing = snapshot.backends.find((entry) => !entry.installed)?.backend
 
   return (
-    <article
-      aria-label={descriptor.label}
-      className={cn(
-        'flex flex-col gap-4 p-4 sm:flex-row sm:items-start',
-        !installed && 'bg-muted/20',
-        state === 'coming' && 'opacity-60',
-      )}
-    >
-      <div
-        className={cn(
-          'flex size-11 shrink-0 items-center justify-center rounded-lg',
-          installed ? 'bg-primary/10 text-primary' : 'bg-secondary text-muted-foreground',
-        )}
-      >
-        <ProviderIcon id={snapshot.id} className="size-5" />
-      </div>
-
-      <div className="min-w-0 flex-1 space-y-3">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold">{descriptor.label}</h3>
-            <Badge variant={badge.variant}>
-              <badge.icon />
-              {badge.label}
-            </Badge>
-          </div>
-          <p className="text-muted-foreground text-sm">{descriptor.description}</p>
-        </div>
-
-        {state === 'unavailable' && snapshot.built?.status.message && (
-          <p className="text-warning flex items-center gap-2 text-sm">
-            <AlertTriangle className="size-4 shrink-0" />
-            {snapshot.built.status.message}
-          </p>
-        )}
-
-        <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          {snapshot.backends.map((entry) => (
-            <ProviderBackendStatus key={entry.kind} entry={entry} />
-          ))}
-          {snapshot.built && (
-            <span className="flex items-center gap-1.5">
-              <Layers className="size-4" />
-              {snapshot.built.wallpaperCount}{' '}
-              {snapshot.built.wallpaperCount === 1 ? 'wallpaper' : 'wallpapers'}
-            </span>
+    <SettingRow
+      disabled={state === 'coming'}
+      label={
+        <span className="flex items-center gap-2">
+          <ProviderIcon id={snapshot.id} className="text-muted-foreground size-4" />
+          {label}
+          {state !== 'coming' && (
+            <span
+              role="img"
+              aria-label={state === 'installed' ? 'Installed' : 'Needs attention'}
+              className={cn(
+                'size-1.5 rounded-full',
+                state === 'installed' ? 'bg-success' : 'bg-warning',
+              )}
+            />
           )}
-        </div>
-      </div>
+        </span>
+      }
+    >
+      {state === 'coming' && <Badge variant="secondary">Coming soon</Badge>}
 
-      <ProviderActions snapshot={snapshot} state={state} />
-    </article>
+      {state === 'installed' && snapshot.built && (
+        <span
+          className="text-muted-foreground flex items-center gap-1 text-xs tabular-nums"
+          title={`${snapshot.built.wallpaperCount} wallpapers`}
+        >
+          <Layers className="size-3.5" />
+          {snapshot.built.wallpaperCount}
+        </span>
+      )}
+
+      {state === 'unavailable' && (
+        <p className="text-warning max-w-56 text-right text-xs">{snapshot.built?.status.message}</p>
+      )}
+
+      {state === 'needs-backend' && missing && (
+        <Button
+          variant="outline"
+          size="sm"
+          title={`${missing.label} is not installed`}
+          onClick={() => openExternal.mutate({ url: missing.docsUrl })}
+        >
+          Install backend
+          <ExternalLink />
+        </Button>
+      )}
+
+      {isInstalledState(state) && browse && (
+        <Button variant="outline" size="sm" onClick={() => navigate(browse)}>
+          Browse
+          <ArrowRight />
+        </Button>
+      )}
+    </SettingRow>
   )
 }

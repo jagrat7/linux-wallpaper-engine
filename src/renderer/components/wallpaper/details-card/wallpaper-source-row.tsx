@@ -1,69 +1,52 @@
-import { useNavigate } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
-import { ExternalLink, Package, Store } from 'lucide-react'
+import { ExternalLink, Store } from 'lucide-react'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { wallpaperSource } from '@wallpaperx/contracts/utils/wallpaper-source'
 import { ProviderIcon } from '@/components/providers/provider-icon'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { rpcMutation } from '@/lib/rpc'
 
-/** Where a wallpaper came from: its provider, linking to Settings → Providers, and its Workshop item or preset. */
+/** Where a wallpaper came from: its provider, opening the Workshop item when there is one, or marked as a preset. */
 export function WallpaperSourceRow({
   wallpaper,
 }: {
   wallpaper: Pick<Wallpaper, 'provider' | 'workshopId'>
 }) {
-  const navigate = useNavigate()
   const openExternal = useMutation(rpcMutation('window.openExternal'))
   const { label, detail } = wallpaperSource(wallpaper)
 
   return (
-    <>
-      <div className="flex items-center justify-between text-sm">
-        <span className="text-muted-foreground flex items-center gap-2">
-          <Store className="size-4" />
-          Source
-        </span>
+    <div className="flex items-center justify-between text-sm">
+      <span className="text-muted-foreground flex items-center gap-2">
+        <Store className="size-4" />
+        Source
+      </span>
+
+      {detail?.kind === 'workshop-item' ? (
         <Button
           variant="link"
           size="xs"
           className="h-auto p-0 text-sm has-[>svg]:px-0"
-          onClick={() => navigate({ to: '/settings' })}
+          title={`Open Workshop item ${detail.workshopId}`}
+          aria-label={`${label}, open Workshop item ${detail.workshopId}`}
+          onClick={() => openExternal.mutate({ url: detail.url })}
         >
-          <ProviderIcon id={wallpaper.provider} />
+          <ProviderIcon id={wallpaper.provider} className="size-3.5" />
           {label}
+          <ExternalLink />
         </Button>
-      </div>
-
-      {detail?.kind === 'workshop-item' && (
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-muted-foreground flex items-center gap-2">
-            <ProviderIcon id="steam" className="size-4" />
-            Workshop item
-          </span>
-          <Button
-            variant="link"
-            size="xs"
-            className="h-auto p-0 font-mono text-sm has-[>svg]:px-0"
-            aria-label={`${detail.workshopId}, open in Steam`}
-            title="Open in Steam"
-            onClick={() => openExternal.mutate({ url: detail.url })}
-          >
-            {detail.workshopId}
-            <ExternalLink />
-          </Button>
-        </div>
+      ) : (
+        <span className="flex items-center gap-1.5">
+          <ProviderIcon id={wallpaper.provider} className="size-3.5" />
+          {label}
+          {detail?.kind === 'preset' && (
+            <Badge variant="secondary" title="Ships with Wallpaper Engine">
+              Preset
+            </Badge>
+          )}
+        </span>
       )}
-
-      {detail?.kind === 'preset' && (
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-muted-foreground flex items-center gap-2">
-            <Package className="size-4" />
-            Preset
-          </span>
-          <span>Ships with Wallpaper Engine</span>
-        </div>
-      )}
-    </>
+    </div>
   )
 }

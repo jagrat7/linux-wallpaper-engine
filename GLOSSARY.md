@@ -41,7 +41,7 @@ A provider this version has whose backends are on this machine. Until the app in
 _Avoid_: Enabled provider
 
 **Providers section**:
-The part of Settings that lists every provider, installed ones first, with what each needs and whether it is set up here. Providers have no page of their own; the Browse page picks one from a dropdown.
+The part of Settings that lists every provider, installed ones first, and whether each is set up here. Providers have no page of their own; the Browse page picks one from a dropdown.
 _Avoid_: Providers page, sources page, providers screen
 
 **Browse page**:

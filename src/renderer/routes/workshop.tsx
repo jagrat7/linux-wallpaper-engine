@@ -18,7 +18,6 @@ import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
 import { invalidate, rpcCall } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 import { z } from 'zod'
-import { providerDescriptor } from '@wallpaperx/contracts/provider'
 import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
 import { BrowseProviderDropdown } from '@/components/workshop/browse-provider-dropdown'
 
@@ -71,13 +70,8 @@ function WorkshopPage() {
     <div className="flex h-full flex-col p-6">
       <PageHeader
         title="Browse"
-        description={`Wallpapers from ${providerDescriptor(remote).label}`}
-        action={
-          <div className="flex items-center gap-2">
-            <BrowseProviderDropdown remote={remote} />
-            <RefreshButton onClick={handleRefresh} isLoading={isRefreshing} />
-          </div>
-        }
+        titleAddon={<BrowseProviderDropdown remote={remote} />}
+        action={<RefreshButton onClick={handleRefresh} isLoading={isRefreshing} />}
       >
         <WorkshopToolbar
           remote={remote}

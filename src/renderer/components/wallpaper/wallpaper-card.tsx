@@ -1,7 +1,6 @@
 import { memo } from 'react'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { WallpaperSourceBadge } from './wallpaper-source-badge'
 import { WallpaperThumbnail } from './wallpaper-thumbnail'
 import { COMPATIBILITY_CONFIG, type CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
@@ -51,8 +50,6 @@ export const WallpaperCard = memo(function WallpaperCard({
             {wallpaper.title}
           </h3>
         </div>
-
-        {wallpaper.installed && <WallpaperSourceBadge wallpaper={wallpaper} />}
 
         {showCompatibilityDot && compatibilityStatus && compatibilityStatus !== 'unknown' && (
           <Tooltip>
