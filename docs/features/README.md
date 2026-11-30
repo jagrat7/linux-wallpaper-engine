@@ -44,3 +44,4 @@ Each feature file starts with an H1 title and one paragraph describing the behav
 - [Playlists](./playlists.md): create, apply, edit and delete wallpaper rotations stored in Steam's `config.json`.
 - [Local folders](./local-folders.md): add folders of images from disk, read in place, and apply them with swaybg.
 - [Workshop](./workshop.md): discover, browse and search Steam Workshop wallpapers. Needs network and Steam.
+- [Wallhaven](./wallhaven.md): browse and search Wallhaven on the Browse page, download images into the library and apply them. Needs network.
