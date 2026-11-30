@@ -96,7 +96,7 @@ export interface ISupervisorService {
 
 /** Which renderer shows this item. Only the supervisor decides. */
 export const pickRenderer = (item: ScreenItem): IRenderer | undefined =>
-  RENDERERS.find((renderer) => renderer.kinds.includes(item.kind))
+  rendererService.renderers.find((renderer) => renderer.kinds.includes(item.kind))
 ```
 
 Rules:

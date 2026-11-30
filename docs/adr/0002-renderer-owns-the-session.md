@@ -91,7 +91,7 @@ export interface IRenderer {
 ```
 
 ```ts
-// src/main/services/renderers/renderer.utils.ts
+// src/main/services/renderers/renderer.utils.ts; outside the folder, `rendererService.debugLog`
 
 /** The debug log every renderer writes to. One entry per screen; a new run replaces it. */
 export const debugLog: {
