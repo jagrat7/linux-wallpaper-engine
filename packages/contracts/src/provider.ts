@@ -169,7 +169,7 @@ export interface FolderAction {
 /**
  * What `provider.mutate` does with the git repositories the git remote browses.
  * Only the git provider has any; the list is the `gitRepositories` setting. See
- * docs/adr/0013-git-repositories-browse-their-index.md.
+ * docs/adr/0012-git-repositories-browse-their-index.md.
  */
 export const REPOSITORY_ACTION_KINDS = ['add-repository', 'remove-repository'] as const
 export interface RepositoryAction {

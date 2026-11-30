@@ -105,7 +105,9 @@ describe('GitRemote browse', () => {
     expect(preview.items).toHaveLength(2)
     expect(preview.nextCursor).toBeUndefined()
     // Both indexes were fetched once; the second and third browse read them from memory
-    expect(calls.map((call) => call.url)).toEqual([WALLS_INDEX, WALLPAPERS_INDEX])
+    expect(calls.map((call) => call.url).toSorted()).toEqual(
+      [WALLS_INDEX, WALLPAPERS_INDEX].toSorted(),
+    )
   })
 
   it('saves the index, and checks it with its ETag once it is old', async () => {

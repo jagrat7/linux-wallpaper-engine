@@ -239,9 +239,8 @@ const lower = (values: readonly string[]): Set<string> =>
 /**
  * Whether `item` matches `query`'s search and filters. Search words must all
  * appear in its title, path, category or tags. Filters: `repository`,
- * `category`, `tone`, `color`, `resolution` (at least that size), and the
- * Browse page's `tags` and `type`. Any other key is ignored, so a filter meant
- * for another remote never empties the page.
+ * `category`, `tone`, `color` and `resolution` (at least that size). Any other
+ * key is ignored, so a filter meant for another remote never empties the page.
  */
 export function matchesGitQuery(
   { repository, entry }: GitBrowseEntry,
@@ -270,14 +269,6 @@ export function matchesGitQuery(
         break
       case 'color':
         if (!entry.color || !wanted.has(entry.color.toLowerCase())) return false
-        break
-      case 'tags': {
-        const tags = lower([...entry.tags, entry.category ?? ''])
-        if (![...wanted].some((tag) => tags.has(tag))) return false
-        break
-      }
-      case 'type':
-        if (!wanted.has('image')) return false
         break
       case 'resolution': {
         const sizes = values.flatMap((value) => parseResolution(value) ?? [])

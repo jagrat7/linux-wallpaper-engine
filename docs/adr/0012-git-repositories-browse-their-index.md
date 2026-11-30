@@ -1,6 +1,6 @@
-# 13. Git repositories are browsed through the index they ship
+# 12. Git repositories are browsed through the index they ship
 
-Status: accepted, 2026-11-30. Builds on ADRs 0001, 0004 and 0010. Issues: JAG-73, JAG-231.
+Status: accepted, 2026-11-30. Builds on ADRs 0001, 0004, 0010 and 0011. Issues: JAG-73, JAG-231.
 
 ## Context
 
@@ -27,12 +27,12 @@ JAG-73 decided that wallpaperX browses git repositories of wallpapers, starting 
 
 - The git remote (`src/main/services/remotes/git/`) fetches each repository's index from raw.githubusercontent.com and parses it with the parser for its format (`walls-manifest` or `wallpapers-json`, `GIT_INDEX_FORMATS`). Each entry is cut down to `GitIndexEntry`: path, title, category, tone, colour, tags, size and the preview path. bjarneo's `theme` is its category. Only that is kept, so bjarneo's index is saved in about 1 MB.
 - The cut-down index is saved per repository in `git-indexes/` in the app's data folder, with GitHub's ETag. It is used for `GIT_INDEX_TTL_MS` (30 minutes). After that, the remote sends `If-None-Match`, which costs a 304 when nothing changed. When the check fails, the saved copy is used as it is.
-- Search, filters, sorting and paging run on the saved index. The cursor is an offset into the filtered, sorted list (`{ o }`). It also reads the page number the Browse page sends today (`{ p }`, as Steam's cursor).
+- Search, filters, sorting and paging run on the saved index. The cursor is an offset into the filtered, sorted list (`{ o }`). It also reads the page number the Browse page's numbered pages send (`{ p }`, as Steam's cursor), counted in `GIT_PAGE_SIZE`, which `browse` answers as `pageSize`.
 - An entry whose path is absolute, holds `.` or `..` segments, a backslash or a NUL is dropped, because a download writes that path under the library folder.
 
 ### What it offers
 
-- **Filters:** `repository`, `category`, `tone`, `color` and `resolution` ("at least this size"), built from what the indexes hold. A filter with no values yet is left out. The Browse page's Steam filters work as well as they can: `tags` matches the category and tags, `type` keeps images, and any other key, such as `ageRating`, is ignored rather than emptying the page.
+- **Filters:** `repository`, `category`, `tone`, `color` and `resolution` ("at least this size"), built from what the indexes hold. A filter with no values yet is left out, and an unknown key is ignored rather than emptying the page. The Browse page draws them from `controls`, as it does Wallhaven's, so Git needs no page code of its own.
 - **Sorts:** repository order, title, largest first. Any other sort keeps repository order.
 - **Home sections:** one per repository, then the twelve biggest categories. On the Browse page, Git is one entry; repositories are its sections and a filter.
 - `controls` is a getter. Reading it starts loading the indexes it lacks, and the remote announces `remote.controls` once they arrive, so the page reads the categories again. That is a new invalidation key, not an interface member.
@@ -60,7 +60,7 @@ When GitHub cannot be reached, or answers 429 or 5xx, `status()` is `unavailable
 ### The repository list
 
 - `gitRepositories` in settings holds `GitRepository` entries. Both starter repositories are in `DEFAULT_GIT_REPOSITORIES`, with their index files and bjarneo's `mediaUrl`.
-- Repositories are added and removed through `provider.mutate({ provider: 'git', action: { kind: 'add-repository' | 'remove-repository', slug } })`, beside the local provider's folder kinds (ADR 0011). A repository the user adds is saved as its slug alone. The remote then looks for `docs/manifest.json` and `wallpapers.json` on its default branch, and remembers which one it found.
+- Repositories are added and removed through `provider.mutate({ provider: 'git', action: { kind: 'add-repository' | 'remove-repository', slug } })`, beside the local provider's folder kinds (ADR 0011). The slug may also be the repository's github.com address. The other providers refuse these kinds. A repository the user adds is saved as its slug alone. The remote then looks for `docs/manifest.json` and `wallpapers.json` on its default branch, and remembers which one it found.
 - A settings reset keeps the list, as it keeps the local folders. Removing a repository keeps what was downloaded from it.
 
 ### Licences
@@ -80,7 +80,6 @@ Neither repository has a licence. The app never bundles, mirrors or hosts their 
 - **A third party for dharmx previews.** wsrv.nl sees the user's IP and which previews they load. Making previews in the app would have downloaded every full image anyway.
 - **Only two index shapes.** A repository the user adds works only when it ships one of them. Others need a parser each.
 - **bjarneo's images live outside GitHub.** If its storage moves, its `mediaUrl` default has to change.
-- **Steam's filters on the Browse page.** Until the page draws `controls.filters` (JAG-196), Git's own filters reach it only through its home sections.
 
 ## Rejected
 

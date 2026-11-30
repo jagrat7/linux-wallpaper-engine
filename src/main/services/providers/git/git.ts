@@ -33,7 +33,7 @@ const settingsRepositories: RepositoryList = {
  * the folder the app manages for it (`downloads/git` in the app's data
  * folder). A wallpaper's id is its repository and path, such as
  * `dharmx/walls/anime/foo.jpg`. See docs/adr/0001-one-provider-interface.md and
- * docs/adr/0013-git-repositories-browse-their-index.md.
+ * docs/adr/0012-git-repositories-browse-their-index.md.
  *
  * It also keeps the list of repositories the git remote browses (the
  * `gitRepositories` setting), changed through `provider.mutate`.

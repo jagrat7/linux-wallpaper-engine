@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 /**
  * The shapes of index file the git remote reads. A repository is browsed through
- * the index it ships; it is never cloned. See docs/adr/0013-git-repositories-browse-their-index.md.
+ * the index it ships; it is never cloned. See docs/adr/0012-git-repositories-browse-their-index.md.
  *
  * - `walls-manifest`: `docs/manifest.json` in dharmx/walls, `{ categories, files }`.
  * - `wallpapers-json`: `wallpapers.json` in bjarneo/wallpapers, an object keyed by image path.

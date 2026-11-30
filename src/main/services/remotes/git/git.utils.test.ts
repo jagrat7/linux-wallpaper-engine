@@ -164,12 +164,8 @@ describe('matchesGitQuery', () => {
     ])
   })
 
-  it("reads the Browse page's Steam tags and type, and ignores keys it does not know", () => {
-    expect(paths({ filters: { tags: ['Nature'] } })).toEqual([
-      'nature/a_beach_with_waves_and_cliffs.jpg',
-    ])
-    expect(paths({ filters: { type: ['scene'] } })).toEqual([])
-    expect(paths({ filters: { type: ['image'], ageRating: ['g'] } })).toHaveLength(browse.length)
+  it('ignores filter keys it does not know', () => {
+    expect(paths({ filters: { type: ['scene'], ageRating: ['g'] } })).toHaveLength(browse.length)
   })
 })
 
