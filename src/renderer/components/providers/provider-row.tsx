@@ -1,19 +1,41 @@
+import { useMutation } from '@tanstack/react-query'
 import { Layers } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
-import { providerProblem } from '@wallpaperx/contracts/utils/provider-state'
+import { providerProblem, providerSetup } from '@wallpaperx/contracts/utils/provider-state'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { Badge } from '@/components/ui/badge'
+import { invalidate, rpcMutation } from '@/lib/rpc'
 import { ProviderConfigureDialog } from './provider-configure-dialog'
 import { ProviderIcon } from './provider-icon'
+import { ProviderSetupAction } from './provider-setup-action'
 
-/** One provider in Settings → Providers: its wallpaper count, what is broken, and Configure. */
+/**
+ * One provider in Settings → Providers: its wallpaper count, what is broken, and
+ * its one button: Configure, or Install / Reinstall / Cancel while its backend needs work.
+ */
 export function ProviderRow({ snapshot }: { snapshot: ProviderSnapshot }) {
   const { label } = providerDescriptor(snapshot.id)
-  const problem = providerProblem(snapshot)
+  const setup = providerSetup(snapshot)
+  const mutation = useMutation({
+    ...rpcMutation('provider.mutate'),
+    onSettled: () => void invalidate('wallpaper.getWallpapers'),
+  })
+
+  const refused = mutation.data && !mutation.data.success ? mutation.data.error : undefined
+  // A failed attempt at what the button offers now; a broken backend after a failed install says why it is broken instead
+  const failed =
+    (setup?.kind === 'install' || setup?.kind === 'reinstall') &&
+    setup.last?.state === 'failed' &&
+    setup.last.kind === setup.kind
+      ? setup.last.error
+      : undefined
+  const problem =
+    refused ?? (setup?.kind === 'installing' ? undefined : (failed ?? providerProblem(snapshot)))
+  const reason = setup?.kind === 'manual' ? setup.reason : undefined
 
   return (
     <SettingRow
-      disabled={!snapshot.built}
+      disabled={!setup}
       label={
         <span className="flex flex-col gap-0.5">
           <span className="flex items-center gap-2">
@@ -29,14 +51,23 @@ export function ProviderRow({ snapshot }: { snapshot: ProviderSnapshot }) {
               </span>
             )}
           </span>
-          {problem && <span className="text-destructive pl-6 text-xs">{problem}</span>}
+          {problem && (
+            <span className="text-destructive pl-6 text-xs">
+              {problem}
+              {reason && <span className="text-muted-foreground"> · {reason}</span>}
+            </span>
+          )}
         </span>
       }
     >
-      {snapshot.built ? (
-        <ProviderConfigureDialog snapshot={snapshot} />
-      ) : (
-        <Badge variant="secondary">Coming soon</Badge>
+      {!setup && <Badge variant="secondary">Coming soon</Badge>}
+      {setup?.kind === 'configure' && <ProviderConfigureDialog snapshot={snapshot} />}
+      {setup && setup.kind !== 'configure' && (
+        <ProviderSetupAction
+          setup={setup}
+          pending={mutation.isPending}
+          onAction={(kind) => mutation.mutate({ provider: snapshot.id, action: { kind } })}
+        />
       )}
     </SettingRow>
   )

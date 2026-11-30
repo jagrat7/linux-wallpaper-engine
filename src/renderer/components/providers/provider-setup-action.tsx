@@ -1,0 +1,63 @@
+import { useMutation } from '@tanstack/react-query'
+import { ExternalLink, ShieldCheck } from 'lucide-react'
+import type { BackendAction } from '@wallpaperx/contracts/provider'
+import type { ProviderSetup } from '@wallpaperx/contracts/utils/provider-state'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { rpcMutation } from '@/lib/rpc'
+import { ProviderInstallProgress } from './provider-install-progress'
+
+/**
+ * The provider's one button when its backend needs work: Install or Reinstall,
+ * progress with Cancel while it installs, or the install docs when the app cannot.
+ */
+export function ProviderSetupAction({
+  setup,
+  pending,
+  onAction,
+}: {
+  setup: Exclude<ProviderSetup, { kind: 'configure' }>
+  pending: boolean
+  onAction: (kind: BackendAction['kind']) => void
+}) {
+  const openExternal = useMutation(rpcMutation('window.openExternal'))
+
+  if (setup.kind === 'installing') {
+    return (
+      <span className="flex items-center gap-3">
+        <ProviderInstallProgress install={setup.install} />
+        <Button variant="ghost" size="sm" disabled={pending} onClick={() => onAction('cancel')}>
+          Cancel
+        </Button>
+      </span>
+    )
+  }
+
+  if (setup.kind === 'manual') {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        className="bg-transparent"
+        onClick={() => openExternal.mutate({ url: setup.backend.docsUrl })}
+      >
+        How to install
+        <ExternalLink />
+      </Button>
+    )
+  }
+
+  const button = (
+    <Button size="sm" disabled={pending} onClick={() => onAction(setup.kind)}>
+      {setup.route.elevated && <ShieldCheck />}
+      {setup.kind === 'reinstall' ? 'Reinstall' : 'Install'}
+    </Button>
+  )
+  if (!setup.route.elevated) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent>You&apos;ll be asked for your password</TooltipContent>
+    </Tooltip>
+  )
+}
