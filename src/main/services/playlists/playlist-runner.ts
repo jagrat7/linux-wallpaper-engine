@@ -1,4 +1,4 @@
-import type { playlistService } from './playlist'
+import type { IPlaylistService } from './playlist.interface'
 import { settingsService } from '../settings'
 import { databaseService } from '../database/database'
 import { hostCommandExists } from '../../utils/host'
@@ -21,7 +21,7 @@ export type LaunchBackendFn = (
 ) => Promise<unknown>
 
 type PlaylistProcessService = Pick<
-  typeof playlistService,
+  IPlaylistService,
   'getPlaylist' | 'resolveWallpaperEngineAssetsDir'
 >
 

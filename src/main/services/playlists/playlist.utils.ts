@@ -5,6 +5,8 @@ import { glob } from 'glob'
 import { Predicate } from 'effect'
 import { CACHE_TTL, STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
 import type { PlaylistOrder, SteamConfig, SteamPlaylist } from '@wallpaperx/contracts/playlist'
+import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import { PlaylistRejected } from './playlist.sql'
 
 let steamLibraryPathsCache: { value: string[]; timestamp: number; key: string } | null = null
 
@@ -212,4 +214,14 @@ export function experimentalRandomizeStartItem<T>(
   if (order !== 'random') return items
   if (items.length <= 1) return items
   return shuffle(items, getRandomIndex)
+}
+
+/**
+ * The answer to a playlist write that threw: a refusal's own words, or else the
+ * error's message or `fallback`, logged with `fallback` as its label.
+ */
+export function writeFailure(error: unknown, fallback: string): MutationResult {
+  if (error instanceof PlaylistRejected) return { success: false, error: error.message }
+  console.error(`${fallback}:`, error)
+  return { success: false, error: error instanceof Error ? error.message : fallback }
 }

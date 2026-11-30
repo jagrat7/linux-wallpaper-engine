@@ -5,24 +5,11 @@ import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 // the database's `screen_state` (docs/adr/0005-sqlite-through-effect-sql.md),
 // which imports the old file once and never writes it
 
-class StoreService {
-  private static instance: StoreService | null = null
-
-  readonly settings: Store<AppSettings>
-
-  private constructor() {
-    this.settings = new Store<AppSettings>({
-      name: 'settings',
-      defaults: DEFAULT_SETTINGS,
-    })
-  }
-
-  static getInstance(): StoreService {
-    if (!StoreService.instance) {
-      StoreService.instance = new StoreService()
-    }
-    return StoreService.instance
-  }
+/** The app's electron-store files. */
+export const storeService = {
+  /** The user's settings, in `settings.json`, filled from `DEFAULT_SETTINGS`. */
+  settings: new Store<AppSettings>({
+    name: 'settings',
+    defaults: DEFAULT_SETTINGS,
+  }),
 }
-
-export const storeService = StoreService.getInstance()
