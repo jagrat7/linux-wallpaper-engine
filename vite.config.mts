@@ -178,7 +178,10 @@ export default defineConfig({
       {
         // steamworks.js declares UGCQueryType and UGCType as ambient const enums, which
         // isolatedModules can't reference, so the Steam query calls pass their numeric values
-        files: ['src/main/services/workshop/workshop.ts'],
+        files: [
+          'src/main/services/workshop/workshop.ts',
+          'src/main/services/remotes/steam/steam.ts',
+        ],
         rules: {
           'typescript/no-unsafe-enum-assignment': 'off',
         },
