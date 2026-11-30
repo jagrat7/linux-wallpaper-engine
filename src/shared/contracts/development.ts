@@ -1,4 +1,4 @@
-export const DEV_API_PATH = '/api/trpc'
+export const DEV_API_PATH = '/api/rpc'
 export const DEV_MEDIA_PATH = '/api/media'
 // Dev backend for browser tabs, started by Electron main during `bun dev` and `bun run dev:full`.
 // DEV_BACKEND_PORT in the env overrides it so a second instance (dev/verify/lwe) can run beside the user's.

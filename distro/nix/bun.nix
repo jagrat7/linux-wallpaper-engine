@@ -1097,18 +1097,6 @@
     url = "https://registry.npmjs.org/@testing-library/user-event/-/user-event-14.6.12.tgz";
     hash = "sha512-8yQV8v+eToBhsUO4oYrZY7fzhpTEMZx4IDx0/iuER/x0Xuy0NdqQOhsaaUNlvXE03N7vQ+4RCXUieKC0NJty9w==";
   };
-  "@trpc/client@11.8.1" = fetchurl {
-    url = "https://registry.npmjs.org/@trpc/client/-/client-11.8.1.tgz";
-    hash = "sha512-L/SJFGanr9xGABmuDoeXR4xAdHJmsXsiF9OuH+apecJ+8sUITzVT1EPeqp0ebqA6lBhEl5pPfg3rngVhi/h60Q==";
-  };
-  "@trpc/react-query@11.8.1" = fetchurl {
-    url = "https://registry.npmjs.org/@trpc/react-query/-/react-query-11.8.1.tgz";
-    hash = "sha512-0Vu55ld/oINb4U6nIPPi7eZMhxUop6K+4QUK90RVsfSD5r+957sM80M4c8bjh/JBZUxMFv9JOhxxlWcrgHxHow==";
-  };
-  "@trpc/server@11.8.1" = fetchurl {
-    url = "https://registry.npmjs.org/@trpc/server/-/server-11.8.1.tgz";
-    hash = "sha512-P4rzZRpEL7zDFgjxK65IdyH0e41FMFfTkQkuq0BA5tKcr7E6v9/v38DEklCpoDN6sPiB1Sigy/PUEzHENhswDA==";
-  };
   "@tsrs/darwin-arm64@7.1.0-beta.tsrs2" = fetchurl {
     url = "https://registry.npmjs.org/@tsrs/darwin-arm64/-/darwin-arm64-7.1.0-beta.tsrs2.tgz";
     hash = "sha512-VMsXBPFD0SO5p7XrXhLutPmnpHc4kMIt7uztBJoHr/5Jd6qC8eH/TomobdPGugw27U3uiW2wJDqYjqYq5fxoCA==";
@@ -1868,6 +1856,10 @@
   "eastasianwidth@0.2.0" = fetchurl {
     url = "https://registry.npmjs.org/eastasianwidth/-/eastasianwidth-0.2.0.tgz";
     hash = "sha512-I88TYZWc9XiYHRQ4/3c5rjjfgkjhLyW2luGIheGERbNQ6OY7yTybanSpDXZa8y7VUP9YmDcYa+eyq4ca7iLqWA==";
+  };
+  "effect@4.1.7" = fetchurl {
+    url = "https://registry.npmjs.org/effect/-/effect-4.1.7.tgz";
+    hash = "sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing==";
   };
   "ejs@3.1.10" = fetchurl {
     url = "https://registry.npmjs.org/ejs/-/ejs-3.1.10.tgz";
@@ -3152,10 +3144,6 @@
   "totalist@3.0.1" = fetchurl {
     url = "https://registry.npmjs.org/totalist/-/totalist-3.0.1.tgz";
     hash = "sha512-sf4i37nQ2LBx4m3wB74y+ubopq6W/dIzXg0FDGjsYnZHVa1Da8FH853wlL2gtUhg+xJXjfk3kUZS3BRoQeoQBQ==";
-  };
-  "trpc-electron@0.1.2" = fetchurl {
-    url = "https://registry.npmjs.org/trpc-electron/-/trpc-electron-0.1.2.tgz";
-    hash = "sha512-sQpWBwQWzsgrERugjzUpPqY/+/n8NxkUq6YssQ5+5rALkvGCWq45T5Dreiwm2kh91dZMFlALTyMd8PhB0vgbIg==";
   };
   "truncate-utf8-bytes@1.0.2" = fetchurl {
     url = "https://registry.npmjs.org/truncate-utf8-bytes/-/truncate-utf8-bytes-1.0.2.tgz";

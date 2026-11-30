@@ -16,7 +16,7 @@ import {
 } from '@/contexts/workshop-search-context'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
-import { trpc } from '@/lib/trpc'
+import { invalidate, useRpcStream } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 
 export const Route = createFileRoute('/workshop')({
@@ -31,7 +31,6 @@ function WorkshopPage() {
   const { filterType, filterAgeRating, filterTags, filterResolution } = useWorkshopFilter()
   const { setSelectedUrl } = useWallpaperBackground()
   const [isRefreshing, setIsRefreshing] = useState(false)
-  const utils = trpc.useUtils()
 
   const hasSearchQuery = (debouncedSearchQuery?.trim().length ?? 0) > 0
   const showBrowse = mode === 'browse' || hasSearchQuery
@@ -41,14 +40,12 @@ function WorkshopPage() {
     setSelectedUrl(selectedWallpaper?.thumbnail ?? null)
   }, [selectedWallpaper, setSelectedUrl])
 
-  trpc.workshop.onConnectionEvent.useSubscription(undefined, {
-    onData: () => {
-      if (selectedWallpaper) {
-        void utils.workshop.status.invalidate({
-          workshopId: selectedWallpaper.workshopId ?? selectedWallpaper.id,
-        })
-      }
-    },
+  useRpcStream('workshop.onConnectionEvent', undefined, () => {
+    if (selectedWallpaper) {
+      void invalidate('workshop.status', {
+        workshopId: selectedWallpaper.workshopId ?? selectedWallpaper.id,
+      })
+    }
   })
 
   const viewKey = [
@@ -63,9 +60,7 @@ function WorkshopPage() {
   const handleRefresh = async () => {
     setIsRefreshing(true)
     try {
-      await (showBrowse
-        ? utils.workshop.getItems.invalidate()
-        : utils.workshop.discover.invalidate())
+      await (showBrowse ? invalidate('workshop.getItems') : invalidate('workshop.discover'))
     } finally {
       setIsRefreshing(false)
     }

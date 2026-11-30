@@ -8,7 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { trpc } from '@/lib/trpc'
+import { useMutation } from '@tanstack/react-query'
+import { rpcMutation } from '@/lib/rpc'
 import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '../../../shared/contracts/wallpaper'
 
 interface BackendNotInstalledDialogProps {
@@ -17,7 +18,7 @@ interface BackendNotInstalledDialogProps {
 }
 
 export function BackendNotInstalledDialog({ open, onOpenChange }: BackendNotInstalledDialogProps) {
-  const openExternalMutation = trpc.window.openExternal.useMutation()
+  const openExternalMutation = useMutation(rpcMutation('window.openExternal'))
 
   const handleOpenInstallGuide = async () => {
     await openExternalMutation.mutateAsync({

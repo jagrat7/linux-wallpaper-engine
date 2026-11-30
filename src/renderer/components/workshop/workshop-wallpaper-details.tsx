@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { WallpaperDetailsShell } from '../wallpaper/details-card/wallpaper-details'
 import { WorkshopActionButtons } from './action-buttons'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
@@ -29,29 +30,28 @@ export function WorkshopWallpaperDetails({ wallpaper, onClose }: WorkshopWallpap
   const unsubscribedWorkshopIds = useAtomValue(unsubscribedWorkshopIdsAtom)
   const addUnsubscribedWorkshopId = useSetAtom(addUnsubscribedWorkshopIdAtom)
   const removeUnsubscribedWorkshopId = useSetAtom(removeUnsubscribedWorkshopIdAtom)
-  const applyMutation = trpc.wallpaper.setWallpaper.useMutation()
-  const stopMutation = trpc.wallpaper.stopWalpaper.useMutation()
-  const utils = trpc.useUtils()
+  const applyMutation = useMutation(rpcMutation('wallpaper.setWallpaper'))
+  const stopMutation = useMutation(rpcMutation('wallpaper.stopWalpaper'))
   const isUnsubscribed = unsubscribedWorkshopIds.has(workshopId)
 
-  const subscribeMutation = trpc.workshop.subscribe.useMutation({
+  const subscribeMutation = useMutation({
+    ...rpcMutation('workshop.subscribe'),
     onSuccess: () => removeUnsubscribedWorkshopId(workshopId),
   })
 
-  const { data: workshopStatus } = trpc.workshop.status.useQuery(
-    { workshopId },
+  const { data: workshopStatus } = useQuery({
+    ...rpcQuery('workshop.status', { workshopId }),
     // Stop polling once unsubscribed — Steam keeps files until app close
     // so status would still return a path, but the user already unsubscribed.
-    {
-      refetchInterval: (query) =>
-        subscribeMutation.data === true && !query.state.data?.path ? 1000 : 3000,
-      enabled: !isUnsubscribed,
-    },
-  )
+    refetchInterval: (query) =>
+      subscribeMutation.data === true && !query.state.data?.path ? 1000 : 3000,
+    enabled: !isUnsubscribed,
+  })
 
-  const unsubscribeMutation = trpc.workshop.unsubscribe.useMutation()
+  const unsubscribeMutation = useMutation(rpcMutation('workshop.unsubscribe'))
 
-  const { data: activeWallpapers = [] } = trpc.wallpaper.getActiveWallpaper.useQuery(undefined, {
+  const { data: activeWallpapers = [] } = useQuery({
+    ...rpcQuery('wallpaper.getActiveWallpaper'),
     refetchInterval: 5000,
   })
 
@@ -109,8 +109,8 @@ export function WorkshopWallpaperDetails({ wallpaper, onClose }: WorkshopWallpap
         setErrorMessage(WALLPAPER_APPLY_FAILED_MESSAGE)
       }
 
-      await utils.wallpaper.getActiveWallpaper.invalidate()
-      await utils.playlist.active.invalidate()
+      await invalidate('wallpaper.getActiveWallpaper')
+      await invalidate('playlist.active')
     } catch {
       setIsApplying(false)
       setErrorMessage(WALLPAPER_APPLY_FAILED_MESSAGE)
@@ -119,8 +119,8 @@ export function WorkshopWallpaperDetails({ wallpaper, onClose }: WorkshopWallpap
 
   const handleStop = async (screen?: string | string[]) => {
     await stopMutation.mutateAsync({ screen })
-    await utils.wallpaper.getActiveWallpaper.invalidate()
-    await utils.playlist.active.invalidate()
+    await invalidate('wallpaper.getActiveWallpaper')
+    await invalidate('playlist.active')
   }
 
   return (

@@ -1,6 +1,11 @@
 import type { ChildProcess } from 'node:child_process'
 import * as fs from 'node:fs/promises'
-export type { DebugInfo, MutationResult } from './wallpaper.types'
+export type {
+  ActiveWallpaperEntry,
+  ApplyResult,
+  DebugInfo,
+  MutationResult,
+} from './wallpaper.types'
 import * as fsSync from 'node:fs'
 import * as path from 'node:path'
 import { glob } from 'glob'
@@ -227,7 +232,7 @@ class WallpaperService implements IWallpaperService {
 
       case 'save': {
         // Scan-managed fields live in the same record but are owned by the
-        // compatibility service and stripped by the tRPC schema — carry them
+        // compatibility service and stripped by the RPC schema — carry them
         // forward so saving user overrides can't erase a wallpaper's scan results.
         all[mutation.wallpaperPath] = {
           ...mutation.overrides,

@@ -1,6 +1,7 @@
 import { RotateCcw, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, queryClient, rpcKey, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { GlobalProperties } from './property-settings/global-properties'
 import { engineFieldDefault } from './property-settings/global-prop-variants'
 import { CustomProperties } from './property-settings/custom-properties'
@@ -18,43 +19,55 @@ interface WallpaperSettingsProps {
 // Owns the per-wallpaper override state (queries + mutations) and assembles
 // the engine flag overrides and custom wallpaper properties sections.
 export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
-  const utils = trpc.useUtils()
   const queryKey = { path: wallpaper.path ?? '' }
 
-  const { data: overrides } = trpc.wallpaper.getOverrides.useQuery(queryKey, {
+  const { data: overrides } = useQuery({
+    ...rpcQuery('wallpaper.getOverrides', queryKey),
     enabled: Boolean(wallpaper.path),
   })
 
   // Global settings provide the fallback values unset fields display
-  const { data: settings } = trpc.settings.get.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
 
   // Optimistic updates: apply immediately, roll back to the snapshot if the
   // mutation fails, and refetch on settle so the cache picks up server-side
-  // merges (the scan-managed fields the tRPC schema strips from the input)
-  const saveMutation = trpc.wallpaper.saveOverrides.useMutation({
+  // merges (the scan-managed fields the RPC schema strips from the input)
+  const saveMutation = useMutation({
+    ...rpcMutation('wallpaper.saveOverrides'),
     onMutate: async ({ overrides: newOverrides }) => {
-      await utils.wallpaper.getOverrides.cancel(queryKey)
-      const previous = utils.wallpaper.getOverrides.getData(queryKey)
-      utils.wallpaper.getOverrides.setData(queryKey, newOverrides)
+      await queryClient.cancelQueries({ queryKey: rpcKey('wallpaper.getOverrides', queryKey) })
+      const previous = queryClient.getQueryData(
+        rpcQuery('wallpaper.getOverrides', queryKey).queryKey,
+      )
+      queryClient.setQueryData(rpcQuery('wallpaper.getOverrides', queryKey).queryKey, newOverrides)
       return { previous }
     },
     onError: (_error, _variables, context) => {
-      utils.wallpaper.getOverrides.setData(queryKey, context?.previous)
+      queryClient.setQueryData(
+        rpcQuery('wallpaper.getOverrides', queryKey).queryKey,
+        context?.previous,
+      )
     },
-    onSettled: () => utils.wallpaper.getOverrides.invalidate(queryKey),
+    onSettled: () => invalidate('wallpaper.getOverrides', queryKey),
   })
 
-  const resetMutation = trpc.wallpaper.resetOverrides.useMutation({
+  const resetMutation = useMutation({
+    ...rpcMutation('wallpaper.resetOverrides'),
     onMutate: async () => {
-      await utils.wallpaper.getOverrides.cancel(queryKey)
-      const previous = utils.wallpaper.getOverrides.getData(queryKey)
-      utils.wallpaper.getOverrides.setData(queryKey, {})
+      await queryClient.cancelQueries({ queryKey: rpcKey('wallpaper.getOverrides', queryKey) })
+      const previous = queryClient.getQueryData(
+        rpcQuery('wallpaper.getOverrides', queryKey).queryKey,
+      )
+      queryClient.setQueryData(rpcQuery('wallpaper.getOverrides', queryKey).queryKey, {})
       return { previous }
     },
     onError: (_error, _variables, context) => {
-      utils.wallpaper.getOverrides.setData(queryKey, context?.previous)
+      queryClient.setQueryData(
+        rpcQuery('wallpaper.getOverrides', queryKey).queryKey,
+        context?.previous,
+      )
     },
-    onSettled: () => utils.wallpaper.getOverrides.invalidate(queryKey),
+    onSettled: () => invalidate('wallpaper.getOverrides', queryKey),
   })
 
   const updateOverride = <K extends keyof WallpaperOverrides>(

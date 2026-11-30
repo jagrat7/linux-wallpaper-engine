@@ -1,13 +1,14 @@
 import { Link } from '@tanstack/react-router'
 import { ScanSearch } from 'lucide-react'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ReminderBanner, reminderBannerLinkClass } from '@/components/reminder-banner'
 
 export function ScanReminderBanner() {
-  const { data: settings } = trpc.settings.get.useQuery()
-  const utils = trpc.useUtils()
-  const updateSettings = trpc.settings.update.useMutation({
-    onSuccess: () => utils.settings.get.invalidate(),
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const updateSettings = useMutation({
+    ...rpcMutation('settings.update'),
+    onSuccess: () => invalidate('settings.get'),
   })
 
   if (!settings || settings.dismissedScanReminder) return null

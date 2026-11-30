@@ -29,12 +29,13 @@ vi.mock('../../utils/autostart', () => ({
 }))
 
 // Import router after mocks
-import { settingsRouter } from './settings'
-import { trpc } from '../trpc'
+import { SettingsHandlers } from './settings'
+import { SettingsRpcs } from '../../../shared/rpc/settings'
+import { inProcessCaller } from '../client'
 
 // --- Helpers -------------------------------------------------------------
 
-const caller = trpc.createCallerFactory(settingsRouter)({ senderId: undefined })
+const call = inProcessCaller(SettingsRpcs, SettingsHandlers)
 
 const makeSettings = (overrides: Partial<AppSettings> = {}): AppSettings => ({
   ...DEFAULT_SETTINGS,
@@ -47,13 +48,13 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
-describe('settingsRouter', () => {
+describe('settings handlers', () => {
   describe('get', () => {
     it('should return current settings', async () => {
       const settings = makeSettings({ fps: 144, theme: 'dark' })
       mockSettingsService.loadSettings.mockResolvedValue(settings)
 
-      const result = await caller.get()
+      const result = await call('settings.get')
 
       expect(mockSettingsService.loadSettings).toHaveBeenCalled()
       expect(result).toEqual(settings)
@@ -66,7 +67,7 @@ describe('settingsRouter', () => {
       mockSettingsService.saveSettings.mockResolvedValue(updated)
       mockWallpaperService.apply.mockResolvedValue({ success: true })
 
-      const result = await caller.update({ fps: 120 })
+      const result = await call('settings.update', { fps: 120 })
 
       expect(mockSettingsService.saveSettings).toHaveBeenCalledWith({ fps: 120 })
       expect(result).toEqual(updated)
@@ -103,7 +104,7 @@ describe('settingsRouter', () => {
           input[key] = 90
         }
 
-        await caller.update(input)
+        await call('settings.update', input)
 
         expect(mockWallpaperService.apply).toHaveBeenCalledWith({ kind: 'reapply' })
       })
@@ -128,7 +129,7 @@ describe('settingsRouter', () => {
           input[key] = 'dark'
         }
 
-        await caller.update(input)
+        await call('settings.update', input)
 
         expect(mockWallpaperService.apply).not.toHaveBeenCalled()
       })
@@ -138,7 +139,7 @@ describe('settingsRouter', () => {
       it('should call setAutostart when launchOnLogin is updated', async () => {
         mockSettingsService.saveSettings.mockResolvedValue(makeSettings())
 
-        await caller.update({ launchOnLogin: true })
+        await call('settings.update', { launchOnLogin: true })
 
         expect(mockSetAutostart).toHaveBeenCalledWith(true)
       })
@@ -146,7 +147,7 @@ describe('settingsRouter', () => {
       it('should NOT call setAutostart when launchOnLogin is not in input', async () => {
         mockSettingsService.saveSettings.mockResolvedValue(makeSettings())
 
-        await caller.update({ fps: 90 })
+        await call('settings.update', { fps: 90 })
 
         expect(mockSetAutostart).not.toHaveBeenCalled()
       })
@@ -166,7 +167,7 @@ describe('settingsRouter', () => {
       mockSettingsService.saveSettings.mockResolvedValue(resetResult)
       mockWallpaperService.apply.mockResolvedValue({ success: true })
 
-      await caller.reset()
+      await call('settings.reset')
 
       expect(mockSettingsService.resetSettings).toHaveBeenCalled()
       expect(mockSettingsService.saveSettings).toHaveBeenCalledWith({
@@ -181,7 +182,7 @@ describe('settingsRouter', () => {
     it('should return default settings', async () => {
       mockSettingsService.getDefaultSettings.mockReturnValue({ ...DEFAULT_SETTINGS })
 
-      const result = await caller.defaults()
+      const result = await call('settings.defaults')
       expect(result).toEqual(DEFAULT_SETTINGS)
     })
   })

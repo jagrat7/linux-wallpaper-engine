@@ -4,7 +4,8 @@ import { Sidebar } from './side-bar'
 
 import { StatusBar, STATUS_BAR_HEIGHT } from './bottom-status-bar'
 import { SidebarProvider } from '@/components/ui/sidebar'
-import { trpc } from '@/lib/trpc'
+import { useQuery } from '@tanstack/react-query'
+import { rpcQuery } from '@/lib/rpc'
 import { WallpaperBackground } from '@/components/wallpaper/wallpaper-background'
 import { UpdateReminderBanner } from '@/components/update-reminder-banner'
 import { ScanReminderBanner } from '@/components/scan-reminder-banner'
@@ -15,7 +16,7 @@ interface AppShellProps {
 }
 
 export function AppShell({ children, className }: AppShellProps) {
-  const { data: settings } = trpc.settings.get.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
 
   return (
     <SidebarProvider defaultOpen={false}>

@@ -3,7 +3,8 @@ import { Square, Volume2, VolumeX, Monitor, ListVideo, Pause, Play } from 'lucid
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 // Single source of truth for the bar height; app-shell exposes it as --status-bar-h
@@ -38,25 +39,26 @@ function buildScreensTooltip(
 }
 
 export function StatusBar({ className }: StatusBarProps) {
-  const { data: activeWallpapers = [] } = trpc.wallpaper.getActiveWallpaper.useQuery(undefined, {
+  const { data: activeWallpapers = [] } = useQuery({
+    ...rpcQuery('wallpaper.getActiveWallpaper'),
     refetchInterval: 5000,
     refetchOnMount: true,
   })
 
-  const { data: displays = [] } = trpc.display.list.useQuery()
-  const { data: settings } = trpc.settings.get.useQuery()
-  const { data: activePlaylists = [] } = trpc.playlist.active.useQuery(undefined, {
+  const { data: displays = [] } = useQuery(rpcQuery('display.list'))
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const { data: activePlaylists = [] } = useQuery({
+    ...rpcQuery('playlist.active'),
     refetchInterval: 5000,
     refetchOnMount: true,
   })
 
-  const stopMutation = trpc.wallpaper.stopWalpaper.useMutation()
-  const stopPlaylistMutation = trpc.playlist.stop.useMutation()
-  const pauseMutation = trpc.wallpaper.pause.useMutation()
-  const resumeMutation = trpc.wallpaper.resume.useMutation()
+  const stopMutation = useMutation(rpcMutation('wallpaper.stopWalpaper'))
+  const stopPlaylistMutation = useMutation(rpcMutation('playlist.stop'))
+  const pauseMutation = useMutation(rpcMutation('wallpaper.pause'))
+  const resumeMutation = useMutation(rpcMutation('wallpaper.resume'))
   const [pauseFailure, setPauseFailure] = useState<{ key: string; message: string } | null>(null)
-  const updateSettingsMutation = trpc.settings.update.useMutation()
-  const utils = trpc.useUtils()
+  const updateSettingsMutation = useMutation(rpcMutation('settings.update'))
   const navigate = useNavigate()
 
   // Get the primary display or first display
@@ -102,8 +104,8 @@ export function StatusBar({ className }: StatusBarProps) {
     } else {
       await stopMutation.mutateAsync({ screen: activeWallpaper.screen })
     }
-    void utils.wallpaper.getActiveWallpaper.invalidate()
-    void utils.playlist.active.invalidate()
+    void invalidate('wallpaper.getActiveWallpaper')
+    void invalidate('playlist.active')
   }
 
   const handleMuteToggle = async () => {
@@ -115,7 +117,7 @@ export function StatusBar({ className }: StatusBarProps) {
     })
 
     // Refresh settings to update UI
-    void utils.settings.get.invalidate()
+    void invalidate('settings.get')
   }
 
   // Active-state queries refresh from the service's paused/resumed invalidation events

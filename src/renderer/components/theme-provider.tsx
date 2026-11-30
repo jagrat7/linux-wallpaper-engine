@@ -1,7 +1,8 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import { DEFAULT_SETTINGS } from '../../shared/contracts/app'
 import { THEME_OPTIONS, type ThemeOption } from '../../shared/contracts/theme'
-import { trpc } from '../lib/trpc'
+import { useQuery } from '@tanstack/react-query'
+import { rpcQuery } from '@/lib/rpc'
 import { findOptionValue } from '@/lib/utils'
 
 /** Where the user's theme choice is kept in localStorage */
@@ -29,7 +30,8 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       findOptionValue(THEME_OPTIONS, localStorage.getItem(THEME_STORAGE_KEY) ?? '') ??
       DEFAULT_SETTINGS.theme,
   )
-  const { data: systemTheme } = trpc.settings.systemTheme.useQuery(undefined, {
+  const { data: systemTheme } = useQuery({
+    ...rpcQuery('settings.systemTheme'),
     enabled: mode === 'system',
   })
 

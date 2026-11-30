@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useForm, useStore } from '@tanstack/react-form'
 import { useState, useMemo, useCallback } from 'react'
-import { z } from 'zod'
+import { Schema } from 'effect'
 import {
   PLAYLIST_ORDER_VALUES,
   PLAYLIST_TIME_UNIT_VALUES,
@@ -10,24 +10,33 @@ import {
   type PlaylistTimeUnit,
 } from '../../shared/contracts/playlist'
 import {
-  engineOverridesSchema,
+  EngineOverrides,
   type Wallpaper,
   type WallpaperOverrides,
 } from '../../shared/contracts/wallpaper'
 import { delayToMinutes, minutesToDelay } from '@/lib/utils'
-import { trpc } from '@/lib/trpc'
+import { useMutation } from '@tanstack/react-query'
+import { invalidate, rpcMutation } from '@/lib/rpc'
 
-const playlistFormSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(50, 'Max 50 characters'),
-  delay: z.number().min(1, 'Must be at least 1'),
-  timeUnit: z.enum(PLAYLIST_TIME_UNIT_VALUES),
-  order: z.enum(PLAYLIST_ORDER_VALUES),
-  overrides: engineOverridesSchema,
+const playlistFormSchema = Schema.Struct({
+  name: Schema.String.check(
+    Schema.isMinLength(1, { message: 'Name is required' }),
+    Schema.isMaxLength(50, { message: 'Max 50 characters' }),
+  ),
+  delay: Schema.Number.check(Schema.isGreaterThanOrEqualTo(1, { message: 'Must be at least 1' })),
+  timeUnit: Schema.Literals(PLAYLIST_TIME_UNIT_VALUES),
+  order: Schema.Literals(PLAYLIST_ORDER_VALUES),
+  overrides: EngineOverrides,
 })
 
-const fullSchema = playlistFormSchema.extend({
-  wallpapers: z.array(z.string()).min(1, 'Select at least 1 wallpaper'),
-})
+const fullSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    ...playlistFormSchema.fields,
+    wallpapers: Schema.mutable(Schema.Array(Schema.String)).check(
+      Schema.isMinLength(1, { message: 'Select at least 1 wallpaper' }),
+    ),
+  }),
+)
 
 /** Build form defaults from a playlist, or fall back to factory defaults. */
 function buildDefaults(playlist?: Playlist | null) {
@@ -54,9 +63,8 @@ function buildDefaults(playlist?: Playlist | null) {
 
 export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   const navigate = useNavigate()
-  const utils = trpc.useUtils()
-  const createMutation = trpc.playlist.create.useMutation()
-  const updateMutation = trpc.playlist.update.useMutation()
+  const createMutation = useMutation(rpcMutation('playlist.create'))
+  const updateMutation = useMutation(rpcMutation('playlist.update'))
 
   const isEditing = !!editPlaylist
   const [serverError, setServerError] = useState<string | null>(null)
@@ -82,7 +90,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
           : await createMutation.mutateAsync(playlist)
 
       if (result.success) {
-        await Promise.all([utils.playlist.list.invalidate(), utils.playlist.get.invalidate()])
+        await Promise.all([invalidate('playlist.list'), invalidate('playlist.get')])
         void navigate({ to: '/playlists' })
       } else {
         setServerError(result.error ?? 'Failed to save playlist')

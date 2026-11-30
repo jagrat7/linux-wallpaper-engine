@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { useAtom, useSetAtom } from 'jotai'
 import { useDebounce } from '@uidotdev/usehooks'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
   workshopFilterAgeRatingAtom,
   workshopFilterResolutionAtom,
@@ -41,7 +42,7 @@ interface WorkshopFilterContextType {
 }
 
 export function WorkshopSearchProvider({ children }: { children: ReactNode }) {
-  const { data: settings } = trpc.settings.get.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
 
   const setFilterType = useSetAtom(workshopFilterTypeAtom)
   const setFilterAgeRating = useSetAtom(workshopFilterAgeRatingAtom)
@@ -83,7 +84,7 @@ export function useWorkshopSearchQuery() {
 
 export function useWorkshopSort() {
   const [sortBy, setSortByValue] = useAtom(workshopSortByAtom)
-  const updateSettings = trpc.settings.update.useMutation()
+  const updateSettings = useMutation(rpcMutation('settings.update'))
 
   const setSortBy = useCallback(
     (sort: WorkshopSortBy) => {
@@ -107,19 +108,18 @@ export function useWorkshopFilter() {
   const [filterAgeRating, setFilterAgeRatingValue] = useAtom(workshopFilterAgeRatingAtom)
   const [filterTags, setFilterTagsValue] = useAtom(workshopFilterTagsAtom)
   const [filterResolution, setFilterResolutionValue] = useAtom(workshopFilterResolutionAtom)
-  const updateSettings = trpc.settings.update.useMutation()
-  const utils = trpc.useUtils()
+  const updateSettings = useMutation(rpcMutation('settings.update'))
 
   const persistWorkshopFilterSettings = useCallback(
     (input: Parameters<typeof updateSettings.mutate>[0]) => {
       updateSettings.mutate(input, {
         onSuccess: () => {
-          void utils.workshop.getItems.invalidate()
-          void utils.workshop.discover.invalidate()
+          void invalidate('workshop.getItems')
+          void invalidate('workshop.discover')
         },
       })
     },
-    [updateSettings, utils],
+    [updateSettings],
   )
 
   const setFilterType = useCallback(

@@ -19,7 +19,8 @@ import { SettingsSection } from '@/components/settings/settings-section'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { SliderControl } from '@/components/settings/controls/slider-control'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { useTheme } from '@/components/theme-provider'
 import { THEME_OPTIONS } from '../../shared/contracts/theme'
 import { SCALING_OPTIONS } from '../../shared/contracts/display'
@@ -59,18 +60,19 @@ export const Route = createFileRoute('/settings')({
 })
 
 function SettingsPage() {
-  const { data: settings, isLoading, error } = trpc.settings.get.useQuery()
-  const utils = trpc.useUtils()
+  const { data: settings, isLoading, error } = useQuery(rpcQuery('settings.get'))
 
-  const updateMutation = trpc.settings.update.useMutation({
+  const updateMutation = useMutation({
+    ...rpcMutation('settings.update'),
     onSuccess: () => {
-      void utils.settings.get.invalidate()
+      void invalidate('settings.get')
     },
   })
 
-  const resetMutation = trpc.settings.reset.useMutation({
+  const resetMutation = useMutation({
+    ...rpcMutation('settings.reset'),
     onSuccess: () => {
-      void utils.settings.get.invalidate()
+      void invalidate('settings.get')
     },
   })
 
@@ -87,7 +89,7 @@ function SettingsPage() {
   })
 
   // Get max refresh rate from displays
-  const { data: maxRefreshData } = trpc.display.maxRefreshRate.useQuery()
+  const { data: maxRefreshData } = useQuery(rpcQuery('display.maxRefreshRate'))
 
   // Update a single setting immediately
   const updateSetting = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {

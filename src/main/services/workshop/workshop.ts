@@ -1,5 +1,11 @@
 import { execFile } from 'node:child_process'
-export type { DiscoverSectionConfig, WorkshopItem } from './workshop.types'
+export type {
+  DiscoverSectionConfig,
+  WorkshopDiscoverResult,
+  WorkshopItem,
+  WorkshopQueryResult,
+  WorkshopStatus,
+} from './workshop.types'
 import { EventEmitter } from 'node:events'
 import { promisify } from 'node:util'
 import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/contracts/app'

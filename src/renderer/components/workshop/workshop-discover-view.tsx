@@ -7,20 +7,21 @@ import { WorkshopDiscoverSection } from '@/components/workshop/workshop-discover
 import { WorkshopPagination } from '@/components/workshop/workshop-pagination'
 import { IconButton } from '@/components/ui/icon-button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { trpc } from '@/lib/trpc'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { invalidate, queryClient, rpcKey, rpcMutation, rpcQuery, useRpcStream } from '@/lib/rpc'
 import { cn, toWallpaper } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 import type { WorkshopSortBy } from '../../../shared/contracts/workshop'
 import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS } from '../../../shared/contracts/workshop'
-import type { RouterOutputs } from '../../../main/trpc/router'
+import type { AppRpc, RpcOutput } from '../../../shared/rpc'
 import {
   DISCOVER_SECTION_BATCH_SIZE,
   SKELETON_SECTION_COUNT,
   SKELETON_CARDS_PER_SECTION,
 } from '../../../shared/contracts/grid'
 
-type WorkshopDiscoverSectionData = RouterOutputs['workshop']['discover']['sections'][number]
+type WorkshopDiscoverSectionData = RpcOutput<AppRpc, 'workshop.discover'>['sections'][number]
 
 interface WorkshopDiscoverViewProps {
   sortBy: WorkshopSortBy
@@ -40,17 +41,17 @@ export function WorkshopDiscoverView({
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null)
   const [focusedPage, setFocusedPage] = useState(1)
   const wasIntersectingRef = useRef(false)
-  const utils = trpc.useUtils()
 
-  const { data: settings } = trpc.settings.get.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
   const favoriteSectionIds =
     settings?.favoriteDiscoverSectionIds ?? DEFAULT_FAVORITE_DISCOVER_SECTION_IDS
 
-  const updateSettings = trpc.settings.update.useMutation({
+  const updateSettings = useMutation({
+    ...rpcMutation('settings.update'),
     onMutate: async (input) => {
-      await utils.settings.get.cancel()
-      const previousSettings = utils.settings.get.getData()
-      utils.settings.get.setData(undefined, (currentSettings) => {
+      await queryClient.cancelQueries({ queryKey: rpcKey('settings.get') })
+      const previousSettings = queryClient.getQueryData(rpcQuery('settings.get').queryKey)
+      queryClient.setQueryData(rpcQuery('settings.get').queryKey, (currentSettings) => {
         if (!currentSettings) return currentSettings
         return { ...currentSettings, ...input }
       })
@@ -58,11 +59,11 @@ export function WorkshopDiscoverView({
     },
     onError: (_error, _input, context) => {
       if (context?.previousSettings) {
-        utils.settings.get.setData(undefined, context.previousSettings)
+        queryClient.setQueryData(rpcQuery('settings.get').queryKey, context.previousSettings)
       }
     },
     onSettled: () => {
-      void utils.settings.get.invalidate()
+      void invalidate('settings.get')
     },
   })
 
@@ -75,14 +76,15 @@ export function WorkshopDiscoverView({
 
   const isFocused = focusedSectionId !== null
 
-  const { data, error, isLoading, isFetching } = trpc.workshop.discover.useQuery(
-    isFocused ? { sortBy, focusedSectionId, page: focusedPage } : { sortBy },
+  const { data, error, isLoading, isFetching } = useQuery(
+    rpcQuery(
+      'workshop.discover',
+      isFocused ? { sortBy, focusedSectionId, page: focusedPage } : { sortBy },
+    ),
   )
 
-  trpc.workshop.onConnectionEvent.useSubscription(undefined, {
-    onData: () => {
-      if (error) void utils.workshop.discover.invalidate()
-    },
+  useRpcStream('workshop.onConnectionEvent', undefined, () => {
+    if (error) void invalidate('workshop.discover')
   })
 
   const [loadMoreRef, loadMoreEntry] = useIntersectionObserver({

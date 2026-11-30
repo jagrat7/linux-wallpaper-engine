@@ -4,7 +4,8 @@ import { motion } from 'framer-motion'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { GLASS_CLASS } from '@/hooks/use-glass'
-import { trpc } from '@/lib/trpc'
+import { useQuery } from '@tanstack/react-query'
+import { rpcQuery } from '@/lib/rpc'
 import { type Wallpaper } from '../wallpaper-card'
 import { WallpaperThumbnail } from '../wallpaper-thumbnail'
 import { WallpaperMetadata } from './wallpaper-metadata'
@@ -23,7 +24,7 @@ export function WallpaperDetailsShell({
   actions,
   children,
 }: WallpaperDetailsShellProps) {
-  const { data: settings } = trpc.settings.get.useQuery()
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
 
   return (
     <motion.div

@@ -1,11 +1,11 @@
 ---
 name: verify-linux-wallpaper-engine
-description: Launch and drive the Linux Wallpaper Engine Electron app (React UI over tRPC) in an isolated dev instance, then capture proof that a feature works — ARIA snapshots, screenshots, and the persisted store/config files. Use when asked to verify, test, demo, or screenshot a change to the app UI or behavior (installed library, settings, applying wallpapers, playlists, workshop), or to confirm a fix in the real app rather than unit tests.
+description: Launch and drive the Linux Wallpaper Engine Electron app (React UI over Effect RPC) in an isolated dev instance, then capture proof that a feature works — ARIA snapshots, screenshots, and the persisted store/config files. Use when asked to verify, test, demo, or screenshot a change to the app UI or behavior (installed library, settings, applying wallpapers, playlists, workshop), or to confirm a fix in the real app rather than unit tests.
 ---
 
 # Verify Linux Wallpaper Engine
 
-The app is an Electron app: `src/main` (backend services and tRPC routes), `src/renderer` (React, TanStack hash router), `src/preload`. The surface you drive is the renderer UI. Electron main runs the real backend, so it reads your real Steam library and spawns real `linux-wallpaperengine` processes.
+The app is an Electron app: `src/main` (backend services and Effect RPC handlers), `src/renderer` (React, TanStack hash router), `src/preload`. The surface you drive is the renderer UI. Electron main runs the real backend, so it reads your real Steam library and spawns real `linux-wallpaperengine` processes.
 
 Use `dev/verify/lwe` (call it `$LWE` below) to launch, health-check, and clean up the verification instance. It wraps the repo's own dev command (`node scripts/app.mjs dev` with `DEV_TARGET`, which is what `bun dev` / `bun run dev:desktop` run) and drives the UI over CDP with `playwright-core`.
 
@@ -20,7 +20,7 @@ LWE=dev/verify/lwe   # from the repo root
 | `web` (default) | `$LWE launch web` | `DEV_TARGET=web`: Electron main with no window plus the dev WS backend on `127.0.0.1`, port 5180 or the next free one. Headless Chromium opens the printed `Web preview:` URL. | Almost everything, including when the user's own `bun dev` is running. Invisible and needs no window manager. |
 | `desktop` | `$LWE launch desktop` | `DEV_TARGET=desktop`: the real Electron window with `--remote-debugging-port`. | Native-only paths: tray, window close/minimize, IPC transport. **It opens a visible window on the user's screen.** Never use it as a fallback for `web`. |
 
-Both targets render the same renderer code and call the same tRPC router. In the browser target tRPC runs over WebSocket instead of IPC (`src/main/development/gateway.ts`).
+Both targets render the same renderer code and call the same Effect RPC group (ADR 0007). The window talks to main over a MessagePort; the browser target uses a WebSocket instead (`src/main/development/gateway.ts`).
 
 ## Isolation: what is and isn't sandboxed
 
@@ -88,7 +88,7 @@ Stable handles in this app:
 Write proof into the run's artifacts dir, one folder per feature: `/tmp/lwe-verify/current/artifacts/<feature-id>/`. **Resolve the real path first** (`readlink -f /tmp/lwe-verify/current`) and record it. Cleanup removes the `current` symlink, but the run dir and its `artifacts/` and `logs/` stay.
 
 Proof standards:
-- Drive the real user path: sidebar, buttons, the keyboard. Don't call tRPC directly, and don't set store files by hand to fake state.
+- Drive the real user path: sidebar, buttons, the keyboard. Don't call RPC procedures directly, and don't set store files by hand to fake state.
 - Capture the action and the result. Take an ARIA snapshot or screenshot before, do the action, then capture after. A screenshot of the final screen alone isn't proof.
 - Verify side effects as well as the UI:
   - Settings and overrides: `$LWE store settings`, `$LWE store wallpaper-overrides`, `$LWE store active-wallpapers` (the isolated JSON).
