@@ -33,6 +33,10 @@ export interface BackendPackages {
   aur?: string
   /** The nixpkgs attribute, installed into the user's Nix profile. */
   nix?: string
+  /** In the Debian and Ubuntu archives, installed with apt-get. */
+  apt?: string
+  /** In the Fedora repositories, installed with dnf. */
+  dnf?: string
 }
 
 /**
@@ -106,14 +110,32 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
   },
 }
 
+/**
+ * Draws still images, one process per screen (`swaybg -o <screen> -i <file>`).
+ * Picked over awww and hyprpaper in docs/adr/0010-swaybg-draws-images.md: every
+ * distribution the app supports packages it, and it never touches a screen it
+ * was not given.
+ */
+export const IMAGE_BACKEND: Backend = {
+  command: 'swaybg',
+  label: 'swaybg',
+  docsUrl: 'https://github.com/swaywm/swaybg#installation',
+  packages: {
+    pacman: 'swaybg',
+    apt: 'swaybg',
+    dnf: 'swaybg',
+    nix: 'swaybg',
+  },
+}
+
 /** How the app can install a backend, in the order it tries them on Arch. */
-export const INSTALL_METHODS = ['pacman', 'aur', 'nix'] as const
+export const INSTALL_METHODS = ['pacman', 'aur', 'nix', 'apt', 'dnf'] as const
 export type InstallMethod = (typeof INSTALL_METHODS)[number]
 
 /** How the app installs a backend on this machine. */
 export interface InstallRoute {
   method: InstallMethod
-  /** The program it runs, such as `pacman`, `yay`, `paru` or `nix`. */
+  /** The program it runs, such as `pacman`, `yay`, `paru`, `nix`, `apt-get` or `dnf`. */
   tool: string
   package: string
   /** Asks for an admin password through polkit (`pkexec`). The app never sees it. */
@@ -187,7 +209,7 @@ export interface BackendState {
 /** The backend each wallpaper kind is drawn with; null until its renderer is chosen. */
 export const KIND_BACKENDS: Record<WallpaperKind, Backend | null> = {
   'wallpaper-engine': WALLPAPER_ENGINE_BACKEND,
-  image: null,
+  image: IMAGE_BACKEND,
   video: null,
 }
 

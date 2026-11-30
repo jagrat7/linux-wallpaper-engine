@@ -52,7 +52,10 @@ export const STEAM_REMOTE_CONTROLS: RemoteControls = {
       key: 'type',
       label: 'Type',
       multi: true,
-      options: FILTER_TYPE_OPTIONS.filter((option) => option.value !== 'all').map((option) => ({
+      // Steam Workshop has no still images; those come from the other providers
+      options: FILTER_TYPE_OPTIONS.filter(
+        (option) => option.value !== 'all' && option.value !== 'image',
+      ).map((option) => ({
         label: option.label,
         value: option.value,
       })),

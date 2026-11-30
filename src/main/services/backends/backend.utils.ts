@@ -32,7 +32,7 @@ export const HELP_OUTPUT_LIMIT = 64_000
 /** The elevation prompt: polkit's, so the app never sees the password. */
 export const ELEVATE = 'pkexec'
 /** The commands any install route may run, looked up on PATH to pick one. */
-export const ROUTE_TOOLS = ['pacman', 'paru', 'yay', 'nix', ELEVATE] as const
+export const ROUTE_TOOLS = ['pacman', 'paru', 'yay', 'nix', 'apt-get', 'dnf', ELEVATE] as const
 /** AUR helpers, the one the app prefers first. */
 const AUR_HELPERS = ['paru', 'yay'] as const
 
@@ -171,12 +171,14 @@ const conflictWith = (
  * - Arch and its derivatives: pacman when a configured repository has the package
  *   (such as chaotic-aur), else an AUR helper (paru, then yay), both elevated
  *   through polkit.
+ * - Debian and Ubuntu (`ID_LIKE` has `debian`): apt-get, and Fedora: dnf, both
+ *   elevated through polkit, when the backend has a package there (`apt`, `dnf`).
  * - Anywhere else with Nix: the user's Nix profile, which downloads binaries from
  *   the Nix cache.
  * A new install is refused when an installed package already holds another
  * build of the backend (`conflictWith`), such as `awww-git` or `swww` for awww.
- * Debian, Ubuntu and Fedora have no package and the upstream project publishes no
- * binaries, so they have no route without Nix; the UI links `docsUrl`.
+ * `linux-wallpaperengine` has no Debian, Ubuntu or Fedora package and the upstream
+ * project publishes no binaries, so there it has no route without Nix; the UI links `docsUrl`.
  */
 export const pickInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
   if (facts.program) return updateRoute(backend, facts, facts.program)
@@ -225,6 +227,8 @@ const newInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
     }
   }
 
+  const native = nativeRoute(backend, facts)
+  if (native) return { route: native }
   const route = nix()
   if (route) return { route }
   return {
@@ -261,6 +265,19 @@ export const readProvidedPackages = async (names: readonly string[]): Promise<st
   return found.flat()
 }
 
+// The distribution's own package manager outside Arch: apt-get on Debian and Ubuntu, dnf on Fedora
+const nativeRoute = (backend: Backend, facts: HostFacts): InstallRoute | undefined => {
+  if (!facts.commands.has(ELEVATE)) return undefined
+  const { apt, dnf } = backend.packages
+  if (apt && isLike(facts.os, 'debian') && facts.commands.has('apt-get')) {
+    return { method: 'apt', tool: 'apt-get', package: apt, elevated: true }
+  }
+  if (dnf && isLike(facts.os, 'fedora') && facts.commands.has('dnf')) {
+    return { method: 'dnf', tool: 'dnf', package: dnf, elevated: true }
+  }
+  return undefined
+}
+
 // ── Running a route ─────────────────────────────────────────────────────────
 
 /** The programs that install, or reinstall, a backend by `route`, in order. */
@@ -270,6 +287,29 @@ export const installSteps = (route: InstallRoute, kind: 'install' | 'reinstall')
     // -S reinstalls a package that is already there, so both kinds are the same
     return [
       { file: ELEVATE, args: ['pacman', '-S', '--noconfirm', '--color', 'never', route.package] },
+    ]
+  }
+  if (route.method === 'apt') {
+    // pkexec clears the environment, so apt's frontend is told to ask nothing through env
+    return [
+      {
+        file: ELEVATE,
+        args: [
+          'env',
+          'DEBIAN_FRONTEND=noninteractive',
+          'apt-get',
+          'install',
+          '-y',
+          ...(reinstall ? ['--reinstall'] : []),
+          route.package,
+        ],
+      },
+    ]
+  }
+  if (route.method === 'dnf') {
+    // dnf install leaves a package that is there alone, so a reinstall asks for one
+    return [
+      { file: ELEVATE, args: ['dnf', reinstall ? 'reinstall' : 'install', '-y', route.package] },
     ]
   }
   if (route.method === 'aur') {
@@ -317,12 +357,12 @@ const PHASES: { phase: InstallPhase; pattern: RegExp }[] = [
   {
     phase: 'resolving',
     pattern:
-      /resolving dependencies|looking for conflicting|checking dependencies|these \d+ paths? will be|evaluating/i,
+      /resolving dependencies|looking for conflicting|checking dependencies|these \d+ paths? will be|evaluating|reading package lists|building dependency tree|dependencies resolved/i,
   },
   {
     phase: 'downloading',
     pattern:
-      /retrieving|downloading|cloning|fetching|==> retrieving sources|copying path|copying \d+ paths?/i,
+      /retrieving|downloading|cloning|fetching|==> retrieving sources|copying path|copying \d+ paths?|^get:\d+ /i,
   },
   {
     phase: 'building',
@@ -331,7 +371,7 @@ const PHASES: { phase: InstallPhase; pattern: RegExp }[] = [
   {
     phase: 'installing',
     pattern:
-      /checking (keyring|package integrity|keys)|loading packages|^\(\s*\d+\/\d+\) (installing|reinstalling|upgrading)|processing package changes|installing .*\.\.\.$/i,
+      /checking (keyring|package integrity|keys)|loading packages|^\(\s*\d+\/\d+\) (installing|reinstalling|upgrading)|processing package changes|installing .*\.\.\.$|^unpacking |^setting up |running transaction/i,
   },
 ]
 
@@ -381,8 +421,13 @@ export const installFailure = (input: {
     if (step.file === ELEVATE && exit.code === 126) return 'The password prompt was dismissed.'
     if (step.file === ELEVATE && exit.code === 127) return 'Admin rights could not be obtained.'
   }
-  const tool = step.file === ELEVATE ? step.args[0] : step.file
-  const last = output.findLast((line) => /error|failed|cannot|not found/i.test(line))
+  // Under pkexec the tool is the first argument, after any `env NAME=value`
+  const tool =
+    step.file === ELEVATE
+      ? (step.args.find((arg) => arg !== 'env' && !arg.includes('=')) ?? step.args[0])
+      : step.file
+  // apt-get starts its errors with `E:`
+  const last = output.findLast((line) => /error|failed|cannot|not found|^E: /i.test(line))
   const how = exit.signal ? `was stopped (${exit.signal})` : `exited with code ${exit.code}`
   return last ? `${tool} ${how}: ${last}` : `${tool} ${how}.`
 }

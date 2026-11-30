@@ -11,6 +11,7 @@
   makeDesktopItem,
 
   linux-wallpaperengine,
+  swaybg,
   xrandr,
   wlr-randr,
   gnome-randr,
@@ -27,6 +28,7 @@
 let
   appRuntime = [
     linux-wallpaperengine
+    swaybg
     xrandr
     wlr-randr
     gnome-randr

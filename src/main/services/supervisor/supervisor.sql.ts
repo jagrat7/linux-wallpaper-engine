@@ -1,6 +1,7 @@
 import { Effect, Option, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_KINDS } from '@wallpaperx/contracts/wallpaper'
 import type { SavedScreen } from './supervisor.types'
 
 // ── The supervisor's table ─────────────────────────────────────────────────
@@ -18,13 +19,13 @@ const ScreenRow = Schema.Struct({
   wallpaper_id: WallpaperKey,
   playlist_id: Schema.NullOr(Schema.String),
   paused: Schema.Number,
-  kind: Schema.String,
+  kind: Schema.Literals(WALLPAPER_KINDS),
 })
 const decodeRow = Schema.decodeUnknownOption(ScreenRow)
 
 /**
- * Every saved screen. Logs and leaves out a row that does not decode, or whose
- * wallpaper is of a kind no screen item shows.
+ * Every saved screen. Logs and leaves out a row that does not decode, such as
+ * one whose wallpaper is of a kind this version does not know.
  */
 export const savedScreens = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
@@ -35,13 +36,13 @@ export const savedScreens = Effect.gen(function* () {
   const screens = new Map<string, SavedScreen>()
   for (const raw of rows) {
     const row = Option.getOrUndefined(decodeRow(raw))
-    if (row === undefined || row.kind !== 'wallpaper-engine') {
+    if (row === undefined) {
       yield* Effect.logWarning('Leaving out a saved screen that does not decode:', raw)
       continue
     }
     screens.set(row.screen, {
       item: {
-        kind: 'wallpaper-engine',
+        kind: row.kind,
         wallpaperId: row.wallpaper_id,
         ...(row.playlist_id !== null && { playlistId: row.playlist_id }),
       },
