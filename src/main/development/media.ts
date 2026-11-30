@@ -15,7 +15,7 @@ const mimeTypes: Record<string, string> = {
   '.webm': 'video/webm',
 }
 
-// Streams a file only if it lives inside an installed wallpaper's directory
+// Streams a file only if it is an installed wallpaper, as an image is, or lives inside one's directory
 export async function serveMedia(req: IncomingMessage, res: ServerResponse) {
   const requested = new URL(req.url ?? '', 'http://localhost').searchParams.get('path')
   if (!requested) {
@@ -31,7 +31,9 @@ export async function serveMedia(req: IncomingMessage, res: ServerResponse) {
   const directories = await Promise.all(
     wallpapers.map((item) => fs.realpath(item.path).catch(() => null)),
   )
-  const known = directories.some((directory) => directory && file.startsWith(directory + path.sep))
+  const known = directories.some(
+    (directory) => directory && (file === directory || file.startsWith(directory + path.sep)),
+  )
   if (!known) {
     res.writeHead(403).end()
     return
