@@ -9,6 +9,9 @@ import type {
   ThemeScheme,
 } from './system-theme.types'
 
+/** How long theme file changes may keep coming before the theme is read again. */
+export const WATCH_DEBOUNCE_MS = 100
+
 type TimerHandle = ReturnType<typeof setTimeout>
 type ElectronNativeTheme = typeof import('electron').nativeTheme
 type ElectronSystemPreferences = typeof import('electron').systemPreferences
