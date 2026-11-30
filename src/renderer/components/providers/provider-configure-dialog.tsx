@@ -1,3 +1,4 @@
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { AlertTriangle, Check } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
@@ -11,15 +12,33 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { GitRepositoryList } from './git-repository-list'
+import { LocalFolderList } from './local-folder-list'
 import { ProviderIcon } from './provider-icon'
 
-/** Configure, for a provider whose backends are set up: what it needs, its wallpaper count, and why it is unavailable. */
+/**
+ * Configure, for a provider whose backends are set up: what it needs, its
+ * wallpaper count, why it is unavailable, and the folders or repositories it
+ * reads. Open while Settings' `?configure=` names the provider, so other pages can link to it.
+ */
 export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapshot }) {
+  const { configure } = useSearch({ from: '/settings' })
+  const navigate = useNavigate({ from: '/settings' })
   const descriptor = providerDescriptor(snapshot.id)
-  const unavailable = snapshot.built?.status.state === 'unavailable'
+  const status = snapshot.built?.status
+  const problem = status?.state === 'unavailable' ? status.message : undefined
+  const hasList = snapshot.id === 'local' || snapshot.id === 'git'
 
   return (
-    <Dialog>
+    <Dialog
+      open={configure === snapshot.id}
+      onOpenChange={(open) =>
+        void navigate({
+          search: (search) => ({ ...search, configure: open ? snapshot.id : undefined }),
+          replace: true,
+        })
+      }
+    >
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="bg-transparent">
           Configure
@@ -34,12 +53,15 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
           <DialogDescription>{descriptor.description}</DialogDescription>
         </DialogHeader>
 
-        {unavailable && snapshot.built?.status.message && (
+        {problem && !hasList && (
           <Alert variant="destructive">
             <AlertTriangle />
-            <AlertDescription>{snapshot.built.status.message}</AlertDescription>
+            <AlertDescription>{problem}</AlertDescription>
           </Alert>
         )}
+
+        {snapshot.id === 'local' && <LocalFolderList problem={problem} />}
+        {snapshot.id === 'git' && <GitRepositoryList />}
 
         <div className="border-border divide-border divide-y rounded-lg border">
           {snapshot.backends.map(({ kind, backend }) =>

@@ -29,11 +29,11 @@ import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import { WALLPAPER_GRID_DENSITY_OPTIONS } from '@wallpaperx/contracts/grid'
 import type { WallpaperGridDensity } from '@wallpaperx/contracts/grid'
 import type { AppSettings } from '@wallpaperx/contracts/app'
+import { PROVIDER_IDS } from '@wallpaperx/contracts/provider'
 import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
 import { LicensesDialog } from '@/components/settings/licenses-dialog'
 import { ImageRendererRow } from '@/components/settings/image-renderer-row'
-import { LocalFoldersSection } from '@/components/settings/local-folders-section'
 import { LoadingButton } from '@/components/loading-button'
 import { PageHeader } from '@/components/page-header'
 import { updateCheckQuery } from '@/components/update-reminder-banner'
@@ -61,8 +61,14 @@ const DENSITY_ICONS: Record<WallpaperGridDensity, typeof Grid3x3> = {
   large: Square,
 }
 
+// The provider whose Configure dialog is open, so other pages can link straight to it
+const settingsSearchSchema = z.object({
+  configure: z.enum(PROVIDER_IDS).optional(),
+})
+
 export const Route = createFileRoute('/settings')({
   component: SettingsPage,
+  validateSearch: settingsSearchSchema,
 })
 
 function SettingsPage() {
@@ -312,8 +318,6 @@ function SettingsPage() {
             </Collapsible>
           )}
         </SettingsSection>
-
-        <LocalFoldersSection folders={settings.localFolders ?? []} />
 
         {/* Audio Section */}
         <SettingsSection icon={Volume2} title="Audio" description="Volume and audio processing">

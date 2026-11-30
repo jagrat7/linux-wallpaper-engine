@@ -94,7 +94,12 @@ export function WorkshopWallpaperDetails({
       {
         onSuccess: (result) => {
           if (!result.success) {
-            setErrorMessage(result.error ?? 'Failed to unsubscribe from wallpaper.')
+            setErrorMessage(
+              result.error ??
+                (remote === 'steam'
+                  ? 'Failed to unsubscribe from wallpaper.'
+                  : 'Failed to delete the download.'),
+            )
             return
           }
           addUnsubscribedWorkshopId(itemId)
@@ -155,6 +160,7 @@ export function WorkshopWallpaperDetails({
             onStop={handleStop}
             isApplying={isApplying}
             isUnsubscribing={isRemoving}
+            removeLabel={remote === 'steam' ? 'Unsubscribe' : 'Delete download'}
             activeScreens={activeScreens}
           />
           <ErrorMessage

@@ -15,6 +15,8 @@ interface WorkshopActionButtonsProps {
   onStop: (screen?: string | string[]) => Promise<void>
   isApplying: boolean
   isUnsubscribing?: boolean
+  /** The remove button's label, which depends on the remote. */
+  removeLabel?: string
   activeScreens?: string[]
 }
 
@@ -28,6 +30,7 @@ export function WorkshopActionButtons({
   onStop,
   isApplying,
   isUnsubscribing = false,
+  removeLabel,
   activeScreens,
 }: WorkshopActionButtonsProps) {
   const isSubscribed = wallpaperPath != null
@@ -68,7 +71,7 @@ export function WorkshopActionButtons({
         activeScreens={activeScreens}
         className="flex-1"
       />
-      <UnsubscribeButton onClick={onUnsubscribe} disabled={isUnsubscribing} />
+      <UnsubscribeButton onClick={onUnsubscribe} disabled={isUnsubscribing} label={removeLabel} />
     </div>
   )
 }
