@@ -17,7 +17,7 @@ The wallpapers a provider offers on the internet that are not on disk yet. Local
 _Avoid_: Workshop
 
 **Remote**:
-The driver for one online catalog. It searches the catalog, downloads from it and takes back downloads. It has the same id as the provider whose library its downloads land in. The workshop service is the Steam remote.
+The driver for one online catalog. It searches the catalog, downloads from it and takes back downloads. It has the same id as the provider whose library its downloads land in. The Steam remote (`src/main/services/remotes/steam/`) replaces the old workshop service.
 _Avoid_: Catalog service, `provider.remote`
 
 **Git repository**:

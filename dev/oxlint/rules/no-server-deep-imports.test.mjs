@@ -42,9 +42,9 @@ tester.run('no-server-deep-imports', noServerDeepImports, {
       code: "vi.mock('../../services/providers/provider')",
     },
     {
-      filename: filename('src/main/rpc/routes/workshop.ts'),
+      filename: filename('src/main/rpc/routes/remote.ts'),
       options,
-      code: "import { settingsService } from '../../services/settings'",
+      code: "import { remoteFor } from '../../services/remotes/remote'",
     },
     {
       filename: filename('src/main/rpc/routes/playlist.ts'),
@@ -72,9 +72,9 @@ tester.run('no-server-deep-imports', noServerDeepImports, {
       errors: [{ messageId: 'deepImport' }],
     },
     {
-      filename: filename('src/main/rpc/routes/workshop.ts'),
+      filename: filename('src/main/rpc/routes/remote.ts'),
       options,
-      code: "import { isWorkshopConnectionError } from '../../services/workshop/workshop.errors'",
+      code: "import { isRemoteUnavailableError } from '../../services/remotes/remote.utils'",
       errors: [{ messageId: 'deepImport' }],
     },
     {
