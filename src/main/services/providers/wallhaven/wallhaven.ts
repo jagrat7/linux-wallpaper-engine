@@ -1,6 +1,10 @@
 import * as fs from 'node:fs'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
-import { providerDescriptor, type ProviderStatus } from '@wallpaperx/contracts/provider'
+import {
+  providerDescriptor,
+  type FolderAction,
+  type ProviderStatus,
+} from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
@@ -10,6 +14,9 @@ import { readDownloads } from './wallhaven.utils'
 
 // How long the folder may stay quiet before a change counts as finished
 const CHANGE_DEBOUNCE_MS = 500
+
+const FOLDERS_MESSAGE =
+  'Wallhaven downloads into a folder the app manages; none can be added or removed'
 
 /**
  * The images the Wallhaven remote downloaded, read from the folder the app
@@ -66,8 +73,12 @@ export class WallhavenProvider implements IProvider {
     return scan
   }
 
-  /** Deletes the download through the Wallhaven remote (ADR 0004); the watcher sees it go. */
-  mutate(action: { kind: 'remove'; id: string }): Promise<MutationResult> {
+  /**
+   * Deletes the download through the Wallhaven remote (ADR 0004); the watcher
+   * sees it go. The app manages the folder, so folder actions are refused.
+   */
+  async mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult> {
+    if (action.kind !== 'remove') return { success: false, error: FOLDERS_MESSAGE }
     return wallhavenRemote.mutate({ kind: 'remove', id: action.id })
   }
 
