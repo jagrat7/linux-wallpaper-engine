@@ -84,6 +84,8 @@ export function minutesToDelay(minutes: number): { value: number; unit: Playlist
 export function toWallpaper(item: WorkshopItem): Wallpaper {
   return {
     id: item.id,
+    provider: 'steam',
+    kind: 'wallpaper-engine',
     workshopId: item.id,
     title: item.title,
     author: item.author,

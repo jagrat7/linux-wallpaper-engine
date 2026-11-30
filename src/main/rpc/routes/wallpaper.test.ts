@@ -54,6 +54,8 @@ const call = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
 
 const makeWallpaper = (overrides: Partial<Wallpaper> = {}): Wallpaper => ({
   id: '123',
+  provider: 'steam',
+  kind: 'wallpaper-engine',
   title: 'Test Wallpaper',
   author: 'Test Author',
   ageRating: 'g',

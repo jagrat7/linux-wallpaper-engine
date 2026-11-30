@@ -3,37 +3,46 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '../../../shared/contracts/wallpaper'
+import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 
 // --- Mocks ---------------------------------------------------------------
 
-const { mockStore, mockPlaylistService, mockSupervisor, mockSettings, mockDisplays } = vi.hoisted(
-  () => ({
-    // The state manager reads the store on import, so it starts with no wallpapers
-    mockStore: {
-      get: vi.fn((key: string) =>
-        key === 'activeWallpapers' || key === 'overrides' ? {} : undefined,
-      ),
-      set: vi.fn(),
+const {
+  mockStore,
+  mockPlaylistService,
+  mockSupervisor,
+  mockSettings,
+  mockDisplays,
+  mockProviders,
+} = vi.hoisted(() => ({
+  // The state manager reads the store on import, so it starts with no wallpapers
+  mockStore: {
+    get: vi.fn((key: string) =>
+      key === 'activeWallpapers' || key === 'overrides' ? {} : undefined,
+    ),
+    set: vi.fn(),
+  },
+  mockPlaylistService: {
+    getPlaylist: vi.fn(),
+    stampLastApplied: vi.fn(),
+  },
+  // What each screen shows, and the commands the wallpaper service sends
+  mockSupervisor: {
+    current: new Map<string, ScreenState>(),
+    dispatch: vi.fn(),
+    screens(): ReadonlyMap<string, ScreenState> {
+      return this.current
     },
-    mockPlaylistService: {
-      resolveSteamLibraryPaths: vi.fn(),
-      resolveWallpaperEngineAssetsDir: vi.fn(),
-      getPlaylist: vi.fn(),
-      stampLastApplied: vi.fn(),
-    },
-    // What each screen shows, and the commands the wallpaper service sends
-    mockSupervisor: {
-      current: new Map<string, ScreenState>(),
-      dispatch: vi.fn(),
-      screens(): ReadonlyMap<string, ScreenState> {
-        return this.current
-      },
-    },
-    mockSettings: { windowMode: false, windowGeometry: '800x600', fps: 60, volume: 100 },
-    mockDisplays: { detectDisplays: vi.fn() },
-  }),
-)
+  },
+  mockSettings: { windowMode: false, windowGeometry: '800x600', fps: 60, volume: 100 },
+  mockDisplays: { detectDisplays: vi.fn() },
+  // Two providers, each answering with what it remembers
+  mockProviders: [
+    { descriptor: { id: 'steam' }, query: vi.fn() },
+    { descriptor: { id: 'local' }, query: vi.fn() },
+  ],
+}))
 
 vi.mock('../store', () => ({
   storeService: { activeWallpapers: mockStore, wallpaperOverrides: mockStore },
@@ -46,13 +55,9 @@ vi.mock('../display', () => ({ displayService: mockDisplays }))
 vi.mock('../supervisor/supervisor', () => ({ supervisorService: mockSupervisor }))
 vi.mock('../renderers/renderer', () => ({ debugLog: {}, WINDOW_SCREEN: 'default' }))
 vi.mock('../invalidation', () => ({ invalidationService: { emit: vi.fn() } }))
-vi.mock('../../utils/host', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../utils/host')>()),
-  // `du` for sizes, `file` for resolutions; empty output is fine for these tests
-  hostExecFileAsync: vi.fn(async () => ({ stdout: '', stderr: '' })),
-}))
+vi.mock('../providers/provider', () => ({ PROVIDERS: mockProviders }))
 
-// --- Fixture: a Steam library with one installed wallpaper -----------------
+// --- Fixture: one installed wallpaper, for getActive to read --------------
 
 const library = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-library-'))
 const wallpaperPath = path.join(library, 'steamapps/workshop/content/431960/111')
@@ -63,6 +68,22 @@ fs.writeFileSync(
 )
 
 afterAll(() => fs.rmSync(library, { recursive: true, force: true }))
+
+const libraryItem = (id: string, title: string): Wallpaper => ({
+  id,
+  provider: 'steam',
+  kind: 'wallpaper-engine',
+  title,
+  author: 'Author',
+  type: 'scene',
+  thumbnail: `/thumbs/${id}.jpg`,
+  resolution: { width: 1920, height: 1080 },
+  fileSize: 0,
+  dateAdded: 0,
+  tags: [],
+  installed: true,
+  path: `/library/${id}`,
+})
 
 import { wallpaperService } from './wallpaper'
 
@@ -96,31 +117,52 @@ beforeEach(async () => {
     placed.push(...placements)
     return shown(placements.flatMap((placement) => placement.screens))
   })
-  mockPlaylistService.resolveSteamLibraryPaths.mockResolvedValue([library])
-  await wallpaperService.diagnose({ kind: 'invalidateCache' })
+  mockProviders[0].query.mockResolvedValue([libraryItem('2', 'river'), libraryItem('1', 'Lake')])
+  mockProviders[1].query.mockResolvedValue([libraryItem('3', 'Meadow')])
 })
 
 // --- Tests ---------------------------------------------------------------
 
 describe('wallpaperService catalog', () => {
-  it('shares one library scan between callers that arrive while it runs', async () => {
-    const results = await Promise.all([
-      wallpaperService.catalog(),
-      wallpaperService.catalog(),
-      wallpaperService.catalog(),
-    ])
+  it('merges what every provider remembers, by title', async () => {
+    const { wallpapers } = await wallpaperService.catalog()
 
-    expect(mockPlaylistService.resolveSteamLibraryPaths).toHaveBeenCalledOnce()
-    expect(results[0].wallpapers.map((w) => w.title)).toEqual(['Forest Stream'])
-    expect(results[2].wallpapers).toBe(results[0].wallpapers)
+    expect(wallpapers.map((w) => w.title)).toEqual(['Lake', 'Meadow', 'river'])
+    for (const provider of mockProviders) expect(provider.query).toHaveBeenCalledWith()
   })
 
-  it('scans again after the cache is invalidated', async () => {
-    await wallpaperService.catalog()
-    await wallpaperService.diagnose({ kind: 'invalidateCache' })
-    await wallpaperService.catalog()
+  it('leaves out a provider whose scan fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockProviders[1].query.mockRejectedValue(new Error('disk gone'))
 
-    expect(mockPlaylistService.resolveSteamLibraryPaths).toHaveBeenCalledTimes(2)
+    const { wallpapers } = await wallpaperService.catalog()
+
+    expect(wallpapers.map((w) => w.title)).toEqual(['Lake', 'river'])
+  })
+
+  it('asks every provider to scan again when the cache is invalidated', async () => {
+    await wallpaperService.diagnose({ kind: 'invalidateCache' })
+
+    for (const provider of mockProviders) {
+      expect(provider.query).toHaveBeenCalledWith({ fresh: true })
+    }
+  })
+
+  it('starts the fresh scans without waiting, so the next catalog read waits on them instead', async () => {
+    const scan = Promise.withResolvers<Wallpaper[]>()
+    mockProviders[0].query.mockReturnValue(scan.promise)
+
+    await wallpaperService.diagnose({ kind: 'invalidateCache' })
+
+    const read = wallpaperService.catalog()
+    scan.resolve([libraryItem('9', 'Glacier')])
+    expect((await read).wallpapers.map((w) => w.title)).toEqual(['Glacier', 'Meadow'])
+  })
+
+  it('does not fail when a fresh scan fails', async () => {
+    mockProviders[1].query.mockRejectedValue(new Error('disk gone'))
+
+    await expect(wallpaperService.diagnose({ kind: 'invalidateCache' })).resolves.toBeUndefined()
   })
 })
 
@@ -139,7 +181,7 @@ describe('wallpaperService.getActive', () => {
 
     const active = await wallpaperService.getActive()
 
-    expect(mockPlaylistService.resolveSteamLibraryPaths).not.toHaveBeenCalled()
+    for (const provider of mockProviders) expect(provider.query).not.toHaveBeenCalled()
     expect(active).toEqual([
       {
         screen: 'eDP-1',
@@ -149,6 +191,24 @@ describe('wallpaperService.getActive', () => {
         paused: true,
       },
     ])
+  })
+
+  it('names a screen from the last library read', async () => {
+    await wallpaperService.catalog()
+    mockSupervisor.current = new Map([
+      [
+        'eDP-1',
+        {
+          item: { kind: 'wallpaper-engine', options: { backgroundId: '/library/3' } },
+          paused: false,
+          live: true,
+        },
+      ],
+    ])
+
+    const [active] = await wallpaperService.getActive()
+
+    expect(active).toMatchObject({ title: 'Meadow', thumbnail: '/thumbs/3.jpg' })
   })
 
   it('leaves out screens that kept their wallpaper without a backend once restore has run', async () => {
