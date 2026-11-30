@@ -81,7 +81,7 @@ const userData = (): string =>
 /**
  * Git repositories of wallpapers, such as dharmx/walls, browsed through the
  * index file each one ships. See docs/adr/0004-remote-is-its-own-driver.md and
- * docs/adr/0011-git-repositories-browse-their-index.md.
+ * docs/adr/0013-git-repositories-browse-their-index.md.
  *
  * Nothing is cloned. The index is fetched from raw.githubusercontent.com, cut
  * down to what browsing reads and saved on disk; after `GIT_INDEX_TTL_MS` it is
