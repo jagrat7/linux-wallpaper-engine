@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useIntersectionObserver } from '@uidotdev/usehooks'
 import { ArrowDown, ArrowLeft, Star, Store } from 'lucide-react'
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
@@ -34,6 +34,17 @@ interface WorkshopDiscoverViewProps {
   columns: number
 }
 
+function shuffleSections(sections: readonly RemoteSection[]): RemoteSection[] {
+  const result = [...sections]
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const current = result[i]
+    result[i] = result[j]
+    result[j] = current
+  }
+  return result
+}
+
 function buildSectionQuery(
   section: RemoteSection,
   sortBy: WorkshopSortBy,
@@ -61,7 +72,6 @@ export function WorkshopDiscoverView({
   const [visibleSectionCount, setVisibleSectionCount] = useState(DISCOVER_SECTION_BATCH_SIZE)
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null)
   const [focusedPage, setFocusedPage] = useState(1)
-  const wasIntersectingRef = useRef(false)
 
   const { data: settings } = useQuery(rpcQuery('settings.get'))
   const favoriteSectionIds =
@@ -99,13 +109,19 @@ export function WorkshopDiscoverView({
     updateSettings.mutate({ favoriteDiscoverSectionIds: next })
   }
 
-  const orderedSections = useMemo(() => {
+  const shuffledSections = useMemo(() => {
     const all = controls?.sections ?? []
+    const pinned = all.filter((section) => section.query.sort !== undefined)
+    const curated = all.filter((section) => section.query.sort === undefined)
+    return [...pinned, ...shuffleSections(curated)]
+  }, [controls])
+
+  const orderedSections = useMemo(() => {
     const favoriteSet = new Set(favoriteSectionIds)
-    const favorites = all.filter((section) => favoriteSet.has(section.id))
-    const rest = all.filter((section) => !favoriteSet.has(section.id))
+    const favorites = shuffledSections.filter((section) => favoriteSet.has(section.id))
+    const rest = shuffledSections.filter((section) => !favoriteSet.has(section.id))
     return [...favorites, ...rest]
-  }, [controls, favoriteSectionIds])
+  }, [shuffledSections, favoriteSectionIds])
 
   const focusedSection = useMemo(
     () =>
@@ -158,17 +174,39 @@ export function WorkshopDiscoverView({
   })
 
   const hasMore = visibleSectionCount < orderedSections.length
+  const anyLoading = sectionQueries.some((query) => query.isLoading)
+  const firstOverviewError = sectionQueries.find((query) => query.error)?.error ?? null
+  const loadedSections = visibleDefs.flatMap((section, index) => {
+    const result = sectionQueries[index]?.data
+    if (!result || result.items.length === 0) return []
+    return [
+      {
+        id: section.id,
+        title: section.title,
+        wallpapers: result.items.map((item) => toWallpaper(item, remote)),
+        totalResults: result.total ?? result.items.length,
+      },
+    ]
+  })
 
   useEffect(() => {
-    if (isFocused) return
+    if (isFocused || isUnavailable || firstOverviewError || !hasMore || anyLoading) return
     const isIntersecting = loadMoreEntry?.isIntersecting ?? false
-    if (isIntersecting && !wasIntersectingRef.current && hasMore) {
+    if (isIntersecting || loadedSections.length === 0) {
       setVisibleSectionCount((current) =>
         Math.min(current + DISCOVER_SECTION_BATCH_SIZE, orderedSections.length),
       )
     }
-    wasIntersectingRef.current = isIntersecting
-  }, [loadMoreEntry?.isIntersecting, hasMore, orderedSections.length, isFocused])
+  }, [
+    isFocused,
+    isUnavailable,
+    firstOverviewError,
+    hasMore,
+    anyLoading,
+    loadMoreEntry?.isIntersecting,
+    loadedSections.length,
+    orderedSections.length,
+  ])
 
   const onSeeMore = (sectionId: string) => {
     setFocusedSectionId(sectionId)
@@ -180,7 +218,6 @@ export function WorkshopDiscoverView({
     setFocusedPage(1)
   }
 
-  const firstOverviewError = sectionQueries.find((query) => query.error)?.error ?? null
   const activeError = isFocused ? focusedError : firstOverviewError
 
   if (isUnavailable || activeError) {
@@ -277,22 +314,7 @@ export function WorkshopDiscoverView({
     )
   }
 
-  const loadedSections = visibleDefs.flatMap((section, index) => {
-    const result = sectionQueries[index]?.data
-    if (!result || result.items.length === 0) return []
-    return [
-      {
-        id: section.id,
-        title: section.title,
-        wallpapers: result.items.map((item) => toWallpaper(item, remote)),
-        totalResults: result.total ?? result.items.length,
-      },
-    ]
-  })
-
-  const anyLoading = sectionQueries.some((query) => query.isLoading)
-
-  if (!anyLoading && loadedSections.length === 0) {
+  if (!anyLoading && !hasMore && loadedSections.length === 0) {
     return (
       <WallpaperGridLayout
         wallpapers={[]}

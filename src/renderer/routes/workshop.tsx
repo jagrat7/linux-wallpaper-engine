@@ -16,7 +16,7 @@ import {
 } from '@/contexts/workshop-search-context'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
-import { invalidate } from '@/lib/rpc'
+import { invalidate, rpcCall } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 import type { RemoteId } from '@wallpaperx/contracts/remote'
 
@@ -34,6 +34,7 @@ function WorkshopPage() {
   const filters = useWorkshopRemoteFilters()
   const { setSelectedUrl } = useWallpaperBackground()
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [refreshCount, setRefreshCount] = useState(0)
 
   const hasSearchQuery = (debouncedSearchQuery?.trim().length ?? 0) > 0
   const showBrowse = mode === 'browse' || hasSearchQuery
@@ -48,7 +49,13 @@ function WorkshopPage() {
   const handleRefresh = async () => {
     setIsRefreshing(true)
     try {
-      await Promise.all([invalidate('remote.status'), invalidate('remote.browse')])
+      setRefreshCount((count) => count + 1)
+      await rpcCall('wallpaper.invalidateCache')
+      await Promise.all([
+        invalidate('remote.status'),
+        invalidate('remote.browse'),
+        invalidate('wallpaper.getWallpapers'),
+      ])
     } finally {
       setIsRefreshing(false)
     }
@@ -95,7 +102,7 @@ function WorkshopPage() {
               />
             ) : (
               <WorkshopDiscoverView
-                key={viewKey}
+                key={`${viewKey}|${refreshCount}`}
                 remote={ACTIVE_REMOTE}
                 sortBy={workshopSortBy}
                 filters={filters}
