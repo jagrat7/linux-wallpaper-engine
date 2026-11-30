@@ -119,7 +119,8 @@ export default {
         let hasInstance = false
 
         for (const { statement, node } of statements) {
-          if (statement.type === 'ImportDeclaration' || statement.type === 'EmptyStatement') continue
+          if (statement.type === 'ImportDeclaration' || statement.type === 'EmptyStatement')
+            continue
 
           if (statement.type === 'ExportDefaultDeclaration') {
             report(statement, 'defaultExport')

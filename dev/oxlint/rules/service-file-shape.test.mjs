@@ -60,6 +60,22 @@ tester.run('service-file-shape', serviceFileShape, {
       filename: settings,
       code: 'import { type A, type B } from "./x"; export { type A, type B }; const settingsService = {}; export { settingsService }',
     },
+    {
+      filename: `${services}/remotes/remote.ts`,
+      code: [
+        'import type { IRemote, IRemoteService } from "./remote.interface"',
+        'import { steamRemote } from "./steam/steam"',
+        'export type { IRemote } from "./remote.interface"',
+        'export const remoteService = {',
+        '  remotes: [steamRemote],',
+        '  remoteFor(id: string): IRemote | undefined { return remoteService.remotes.find((r) => r.id === id) },',
+        '} satisfies IRemoteService',
+      ].join('\n'),
+    },
+    {
+      filename: `${services}/providers/provider.ts`,
+      code: 'export class ProviderService { private reconciling = null } export const providerService = new ProviderService()',
+    },
     { filename: steam, code: 'export class SteamRemote { private client = null }' },
     {
       filename: steam,
