@@ -25,7 +25,8 @@ jobs:
       fail-fast: false
       matrix:
         range:
-          - { name: v0.4.12, tag: v0.4.12, target: v0.4.12, previous: v0.4.11 }
+          - { name: v0.4.15, tag: v0.4.15, target: v0.4.15, previous: v0.4.12 }
+          - { name: v0.4.11, tag: v0.4.11, target: v0.4.11, previous: v0.4.10 }
           - { name: unreleased main, tag: v0.4.16, target: main, previous: v0.4.15 }
     env:
       GH_TOKEN: ${{ github.token }}
@@ -60,7 +61,8 @@ jobs:
       fail-fast: false
       matrix:
         range:
-          - { name: v0.4.12, tag: v0.4.12 }
+          - { name: v0.4.15, tag: v0.4.15 }
+          - { name: v0.4.11, tag: v0.4.11 }
           - { name: unreleased main, tag: v0.4.16 }
     env:
       GH_TOKEN: ${{ github.token }}
