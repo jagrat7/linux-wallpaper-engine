@@ -12,7 +12,7 @@ import {
   COMPATIBILITY_CONFIG,
   type CompatibilityStatus,
   type ScanReportEntry,
-} from '../../../shared/contracts/compatibility'
+} from '@wallpaperx/contracts/compatibility'
 
 const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
   perfect: CheckCircle2,

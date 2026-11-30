@@ -10,14 +10,14 @@ import { supervisorService, type ScreenState } from '../supervisor/supervisor'
 import { debugLog, WINDOW_SCREEN } from '../renderers/renderer'
 import { PROVIDERS } from '../providers/provider'
 import { databaseService } from '../database/database'
-import type { ProviderId, WallpaperKey } from '../../../shared/contracts/provider'
-import { steamWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
+import type { ProviderId, WallpaperKey } from '@wallpaperx/contracts/provider'
+import { steamWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   type ApplyWallpaperOptions,
   type ScreenItem,
   type Wallpaper,
   type WallpaperOverrides,
-} from '../../../shared/contracts/wallpaper'
+} from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../invalidation'
 import { playlistService } from '../playlists/playlist'
 import {

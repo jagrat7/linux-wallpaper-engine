@@ -6,8 +6,8 @@ import {
   COMPATIBILITY_STATUSES,
   type CompatibilityResult,
   type CompatibilityStatus,
-} from '../../shared/contracts/compatibility'
-import { PROVIDER_IDS, type WallpaperKey } from '../../shared/contracts/provider'
+} from '@wallpaperx/contracts/compatibility'
+import { PROVIDER_IDS, type WallpaperKey } from '@wallpaperx/contracts/provider'
 
 // ── The compatibility service's table ──────────────────────────────────────
 // What each wallpaper's runs showed, or the user marked, lives in `compatibility`

@@ -3,8 +3,8 @@ import * as path from 'node:path'
 import { randomInt } from 'node:crypto'
 import { glob } from 'glob'
 import { Predicate } from 'effect'
-import { CACHE_TTL, STEAM_ROOT_PATHS } from '../../../shared/contracts/app'
-import type { PlaylistOrder, SteamConfig, SteamPlaylist } from '../../../shared/contracts/playlist'
+import { CACHE_TTL, STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
+import type { PlaylistOrder, SteamConfig, SteamPlaylist } from '@wallpaperx/contracts/playlist'
 
 let steamLibraryPathsCache: { value: string[]; timestamp: number; key: string } | null = null
 

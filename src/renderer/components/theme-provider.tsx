@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
-import { DEFAULT_SETTINGS } from '../../shared/contracts/app'
-import { THEME_OPTIONS, type ThemeOption } from '../../shared/contracts/theme'
+import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
+import { THEME_OPTIONS, type ThemeOption } from '@wallpaperx/contracts/theme'
 import { useQuery } from '@tanstack/react-query'
 import { rpcQuery } from '@/lib/rpc'
 import { findOptionValue } from '@/lib/utils'

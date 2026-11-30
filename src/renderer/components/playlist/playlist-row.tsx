@@ -18,10 +18,10 @@ import {
   CarouselButtons,
   type CarouselApi,
 } from '@/components/ui/carousel'
-import type { Playlist } from '../../../shared/contracts/playlist'
-import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { Playlist } from '@wallpaperx/contracts/playlist'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { ApplyButton } from '@/components/wallpaper/apply-button'
-import { wallpaperKey } from '../../../shared/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 
 interface PlaylistRowProps {
   playlist: Playlist

@@ -9,8 +9,8 @@ import {
 import { cn } from '@/lib/utils'
 import { useWallpaperFilter } from '@/contexts/wallpaper-search-context'
 import { FilterSection } from './filter-section'
-import { COMPATIBILITY_OPTIONS } from '../../../shared/contracts/compatibility'
-import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '../../../shared/contracts/wallpaper'
+import { COMPATIBILITY_OPTIONS } from '@wallpaperx/contracts/compatibility'
+import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/wallpaper'
 
 const TYPE_ITEMS = FILTER_TYPE_OPTIONS.filter((o) => o.value !== 'all').map((o) => ({
   key: o.value,

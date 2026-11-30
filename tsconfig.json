@@ -2,6 +2,7 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",
+    "packages/**/*.ts",
     "vite.*.config.ts",
     "vite.*.config.mts",
     "vite.config.mts",

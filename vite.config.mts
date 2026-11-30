@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
-import { devBackendPort } from './src/shared/contracts/development.ts'
+import { devBackendPort } from '@wallpaperx/contracts/development'
 
 const alias = (directory: string) => ({
   '@': path.resolve(import.meta.dirname, directory),

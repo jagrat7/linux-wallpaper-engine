@@ -1,13 +1,13 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import { WALLPAPER_ENGINE_APP_ID } from '../../../../shared/contracts/app'
+import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
 import {
   AGE_RATING_VALUES,
   AGE_RATINGS,
   type AgeRating,
   type Wallpaper,
   type WallpaperType,
-} from '../../../../shared/contracts/wallpaper'
+} from '@wallpaperx/contracts/wallpaper'
 import { playlistService } from '../../playlists/playlist'
 import { detectResolution, diskUsage } from '../provider.utils'
 

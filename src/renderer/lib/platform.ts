@@ -1,4 +1,4 @@
-import { DEV_MEDIA_PATH } from '../../shared/contracts/development'
+import { DEV_MEDIA_PATH } from '@wallpaperx/contracts/development'
 
 export const isElectronRenderer = () => Boolean(Reflect.get(globalThis, 'electronRpc'))
 

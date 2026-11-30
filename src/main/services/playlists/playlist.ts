@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import type * as SqlClient from 'effect/sql/SqlClient'
-import type { Playlist, PlaylistDraft, PlaylistRef } from '../../../shared/contracts/playlist'
+import type { Playlist, PlaylistDraft, PlaylistRef } from '@wallpaperx/contracts/playlist'
 import { databaseService } from '../database/database'
 import { startPlaylistProcess, type LaunchBackendFn } from './playlist-runner'
 import {

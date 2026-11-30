@@ -1,5 +1,5 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
-import type { UpdateCheck, UpdateDownloadStatus } from '../contracts/app'
+import type { UpdateCheck, UpdateDownloadStatus } from '@wallpaperx/contracts/app'
 import { contract } from './schema'
 
 export const AppInfoRpcs = RpcGroup.make(

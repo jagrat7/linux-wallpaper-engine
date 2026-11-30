@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vite-plus/test'
-import type { Wallpaper, WallpaperOverrides } from '../../../shared/contracts/wallpaper'
+import type { Wallpaper, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 
 // --- Mocks ---------------------------------------------------------------
 

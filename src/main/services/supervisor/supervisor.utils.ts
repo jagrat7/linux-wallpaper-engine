@@ -1,4 +1,4 @@
-import type { ScreenItem } from '../../../shared/contracts/wallpaper'
+import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { RENDERERS, type IRenderer } from '../renderers/renderer'
 import type { Placement } from './supervisor.types'
 

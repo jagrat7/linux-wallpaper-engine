@@ -1,5 +1,5 @@
-import type { WallpaperKey } from '../../../shared/contracts/provider'
-import type { ApplyWallpaperOptions, WallpaperOverrides } from '../../../shared/contracts/wallpaper'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { ApplyWallpaperOptions, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 
 // ── Result types ───────────────────────────────────────────────────────────
 
@@ -20,7 +20,7 @@ export interface ActiveWallpaperEntry {
   paused: boolean
 }
 
-export type { DebugInfo } from '../../../shared/contracts/wallpaper'
+export type { DebugInfo } from '@wallpaperx/contracts/wallpaper'
 
 // ── Overrides mutation ─────────────────────────────────────────────────────
 

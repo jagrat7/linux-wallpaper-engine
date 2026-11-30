@@ -2,7 +2,7 @@ import { X } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { WallpaperKey } from '../../../shared/contracts/provider'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 
 /** One playlist item as a chip: its wallpaper's title, or its id when it is not installed. */
 export interface SelectedChip {

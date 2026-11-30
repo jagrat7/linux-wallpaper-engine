@@ -5,10 +5,14 @@ import {
   type AgeRating,
   type Wallpaper,
   type WallpaperType,
-} from '../../../shared/contracts/wallpaper'
-import type { AppSettings } from '../../../shared/contracts/app'
-import { FIRST_PAGE, WORKSHOP_RESOLUTION_OPTIONS } from '../../../shared/contracts/workshop'
-import type { DiscoverSectionConfig, WorkshopItem } from './workshop.types'
+} from '@wallpaperx/contracts/wallpaper'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import {
+  FIRST_PAGE,
+  WORKSHOP_RESOLUTION_OPTIONS,
+  type DiscoverSectionConfig,
+  type WorkshopItem,
+} from '@wallpaperx/contracts/workshop'
 
 type WorkshopFilterSettings = Pick<
   AppSettings,

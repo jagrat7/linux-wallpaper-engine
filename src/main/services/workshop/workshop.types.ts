@@ -1,5 +1,4 @@
-import type { AgeRating, Wallpaper, WallpaperType } from '../../../shared/contracts/wallpaper'
-import type { WorkshopSortBy } from '../../../shared/contracts/workshop'
+import type { WorkshopItem, WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 
 export interface WorkshopDownloadProgress {
   current: number
@@ -13,14 +12,6 @@ export interface WorkshopStatus {
   download: WorkshopDownloadProgress | null
 }
 
-export interface DiscoverSectionConfig {
-  id: string
-  title: string
-  queryType: number
-  requiredTags?: string[]
-  rankedByTrendDays?: number
-}
-
 export interface WorkshopQueryOptions {
   search?: string
   cursor?: string
@@ -31,17 +22,6 @@ export interface WorkshopDiscoverOptions {
   sortBy?: WorkshopSortBy
   focusedSectionId?: string
   page?: number
-}
-
-export interface WorkshopItem {
-  id: string
-  title: string
-  author: string
-  ageRating?: AgeRating
-  type: WallpaperType
-  resolution: Wallpaper['resolution']
-  tags: string[]
-  previewUrl?: string
 }
 
 export interface WorkshopDiscoverSection {

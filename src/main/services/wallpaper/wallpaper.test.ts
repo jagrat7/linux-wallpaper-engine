@@ -2,9 +2,9 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '../../../shared/contracts/wallpaper'
-import type { Wallpaper } from '../../../shared/contracts/wallpaper'
-import type { ProviderId, WallpaperKey } from '../../../shared/contracts/provider'
+import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { ProviderId, WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 
 // --- Mocks ---------------------------------------------------------------

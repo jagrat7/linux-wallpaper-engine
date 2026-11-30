@@ -24,6 +24,7 @@
         "@tanstack/react-router": "^1.147.2",
         "@tanstack/react-virtual": "^3.14.2",
         "@uidotdev/usehooks": "^2.4.1",
+        "@wallpaperx/contracts": "workspace:*",
         "better-result": "^2.8.2",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
@@ -63,6 +64,13 @@
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",
         "vite-plus": "1.7.0",
         "ws": "^8.18.3",
+      },
+    },
+    "packages/contracts": {
+      "name": "@wallpaperx/contracts",
+      "version": "0.0.0",
+      "dependencies": {
+        "effect": "4.1.7",
       },
     },
   },
@@ -658,6 +666,8 @@
     "@voidzero-dev/vite-plus-win32-arm64-msvc": ["@voidzero-dev/vite-plus-win32-arm64-msvc@1.7.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-CO3txOUEnzlncFFRUIKxqBxoEH1F34sOuGhpfBhZLpwLe/Bvuypcrcky2mlpT5g98H+hw/hQHMZukyIArYm7Cg=="],
 
     "@voidzero-dev/vite-plus-win32-x64-msvc": ["@voidzero-dev/vite-plus-win32-x64-msvc@1.7.0", "", { "os": "win32", "cpu": "x64" }, "sha512-eA/Lg7eQTLwTiNhGBav9Lik6qiTSv8IPAETIziGgjNjEiTviCcFHNFlUyDOIFTY7uIWraGgMl8THY3zPnikoRg=="],
+
+    "@wallpaperx/contracts": ["@wallpaperx/contracts@workspace:packages/contracts"],
 
     "@xmldom/xmldom": ["@xmldom/xmldom@0.8.11", "", {}, "sha512-cQzWCtO6C8TQiYl1ruKNn2U6Ao4o4WBBcbL61yJl84x+j5sOWWFU9X7DpND8XZG3daDppSsigMdfAIl2upQBRw=="],
 

@@ -3,8 +3,8 @@ import { PassThrough } from 'node:stream'
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import type { Wallpaper } from '../../shared/contracts/wallpaper'
-import type { WallpaperKey } from '../../shared/contracts/provider'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 
 const { mockEmit, backendInstalled } = vi.hoisted(() => ({
   mockEmit: vi.fn(),

@@ -1,4 +1,4 @@
-import { FIRST_PAGE } from '../contracts/workshop'
+import { FIRST_PAGE } from '@wallpaperx/contracts/workshop'
 
 // Opaque cursor used as the wire format for Workshop pagination.
 // Kept isomorphic (btoa/atob) so both renderer and main encode/decode the same way,

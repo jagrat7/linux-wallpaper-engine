@@ -1,9 +1,9 @@
 import type { ChildProcess } from 'node:child_process'
 import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from './renderers/renderer'
-import type { Wallpaper } from '../../shared/contracts/wallpaper'
-import type { WallpaperKey } from '../../shared/contracts/provider'
-import { wallpaperKey } from '../../shared/utils/wallpaper-key'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   type CompatibilityResult,
   type CompatibilityStatus,
@@ -12,7 +12,7 @@ import {
   BROKEN_PATTERNS,
   MINOR_PATTERNS,
   COMPAT_IGNORE_PATTERNS,
-} from '../../shared/contracts/compatibility'
+} from '@wallpaperx/contracts/compatibility'
 import { databaseService } from './database/database'
 import { invalidationService } from './invalidation'
 import {

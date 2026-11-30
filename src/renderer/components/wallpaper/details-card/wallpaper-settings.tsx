@@ -6,11 +6,8 @@ import { GlobalProperties } from './property-settings/global-properties'
 import { engineFieldDefault } from './property-settings/global-prop-variants'
 import { CustomProperties } from './property-settings/custom-properties'
 import { type Wallpaper } from '../wallpaper-card'
-import {
-  ENGINE_OVERRIDE_FIELDS,
-  type WallpaperOverrides,
-} from '../../../../shared/contracts/wallpaper'
-import { wallpaperKey } from '../../../../shared/utils/wallpaper-key'
+import { ENGINE_OVERRIDE_FIELDS, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 
 interface WallpaperSettingsProps {
   wallpaper: Wallpaper

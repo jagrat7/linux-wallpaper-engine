@@ -4,7 +4,7 @@ import * as path from 'node:path'
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_PLAYLIST_SETTINGS, type PlaylistDraft } from '../../../shared/contracts/playlist'
+import { DEFAULT_PLAYLIST_SETTINGS, type PlaylistDraft } from '@wallpaperx/contracts/playlist'
 import { appMigrations, databaseService } from '../database/database'
 import { playlistService } from './playlist'
 

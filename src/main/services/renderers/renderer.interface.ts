@@ -1,4 +1,4 @@
-import type { ScreenItem, WallpaperKind } from '../../../shared/contracts/wallpaper'
+import type { ScreenItem, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import type { StartResult } from './renderer.types'
 
 /**

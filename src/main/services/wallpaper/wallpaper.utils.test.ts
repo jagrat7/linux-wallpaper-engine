@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
-import type { ScreenItem, Wallpaper } from '../../../shared/contracts/wallpaper'
+import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
+import type { ScreenItem, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { ScreenState } from '../supervisor/supervisor'
 import {
   applyOutcome,

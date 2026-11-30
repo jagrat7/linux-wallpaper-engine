@@ -8,7 +8,7 @@ The Settings page holds the global preferences that apply to every wallpaper (pe
 - `settings-select`: comboboxes such as `Maximum FPS`, `Default scaling` and `Theme` save at once.
 - `settings-slider`: the `Volume` slider saves.
 - `settings-grid-size`: the `Grid size` radiogroup (`Compact`/`Medium`/`Large`) changes the Installed grid density.
-- `settings-reset`: `Reset to Defaults` (no confirmation) restores `DEFAULT_SETTINGS` (`src/shared/contracts/app.ts`).
+- `settings-reset`: `Reset to Defaults` (no confirmation) restores `DEFAULT_SETTINGS` (`packages/contracts/src/app.ts`).
 - `settings-persist`: values survive a reload and a relaunch of the main process.
 - `settings-mute-statusbar`: the status bar's `Mute`/`Unmute` button flips the same `silent` setting.
 

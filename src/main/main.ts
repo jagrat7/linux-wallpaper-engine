@@ -21,8 +21,8 @@ import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
 import { appImports, databaseService } from './services/database/database.ts'
 import { playlistService } from './services/playlists/playlist.ts'
-import { DEV_TARGETS, type DevTarget } from '../shared/contracts/development.ts'
-import { APP_PAGE_ROUTES, type AppPage } from '../shared/contracts/app.ts'
+import { DEV_TARGETS, type DevTarget } from '@wallpaperx/contracts/development'
+import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
 
 // Global ref to tray to avoid GC

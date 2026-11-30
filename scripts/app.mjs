@@ -111,7 +111,7 @@ const watchBuild = async (config, onRebuild) => {
 }
 
 const dev = async () => {
-  // main.ts checks this against DEV_TARGETS (src/shared/contracts/development.ts)
+  // main.ts checks this against DEV_TARGETS (packages/contracts/src/development.ts)
   const target = process.env.DEV_TARGET ?? 'desktop'
 
   const server = await createServer({ configFile: rendererConfig, root, mode: 'development' })

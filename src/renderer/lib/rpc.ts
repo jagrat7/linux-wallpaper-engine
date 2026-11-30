@@ -21,7 +21,7 @@ import {
   type RpcOutput,
 } from '../../shared/rpc'
 import { portAsWebSocket, RPC_PORT_CHANNEL } from '../../shared/rpc/port'
-import { DEV_API_PATH } from '../../shared/contracts/development'
+import { DEV_API_PATH } from '@wallpaperx/contracts/development'
 import { isElectronRenderer } from './platform'
 
 export type RpcTag = AppRpc['_tag']

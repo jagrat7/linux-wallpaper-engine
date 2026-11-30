@@ -1,7 +1,7 @@
 import { HardDrive, Layers, Monitor } from 'lucide-react'
 import { type Wallpaper } from '../wallpaper-card'
 import { formatFileSize } from '@/lib/utils'
-import { WALLPAPER_TYPE_OPTIONS } from '../../../../shared/contracts/wallpaper'
+import { WALLPAPER_TYPE_OPTIONS } from '@wallpaperx/contracts/wallpaper'
 
 export function WallpaperMetadata({ wallpaper }: { wallpaper: Wallpaper }) {
   return (

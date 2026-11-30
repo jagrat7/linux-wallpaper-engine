@@ -29,6 +29,9 @@
     "type": "git",
     "url": "https://github.com/jagrat7/linux-wallpaper-engine.git"
   },
+  "workspaces": [
+    "packages/*"
+  ],
   "main": ".vite/build/main.js",
   "scripts": {
     "dev": "DEV_TARGET=web node scripts/app.mjs dev",
@@ -50,7 +53,7 @@
     "test:w": "vp test watch",
     "check": "bun run lint && bun run typecheck",
     "icons:tray": "node scripts/generate-tray-icons.mjs",
-    "postinstall": "bun2nix -o distro/nix/bun.nix",
+    "postinstall": "bun2nix -o distro/nix/bun.nix -c ../../",
     "sync:repos": "bun scripts/sync-reference-repos.ts"
   },
   "dependencies": {
@@ -73,6 +76,7 @@
     "@tanstack/react-router": "^1.147.2",
     "@tanstack/react-virtual": "^3.14.2",
     "@uidotdev/usehooks": "^2.4.1",
+    "@wallpaperx/contracts": "workspace:*",
     "better-result": "^2.8.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

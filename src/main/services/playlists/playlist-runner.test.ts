@@ -4,8 +4,8 @@ import * as path from 'node:path'
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
-import { DEFAULT_PLAYLIST_SETTINGS } from '../../../shared/contracts/playlist'
+import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
+import { DEFAULT_PLAYLIST_SETTINGS } from '@wallpaperx/contracts/playlist'
 
 const { mockSettingsService, mockHost, steamConfig } = vi.hoisted(() => ({
   mockSettingsService: {

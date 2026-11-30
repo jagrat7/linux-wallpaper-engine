@@ -1,20 +1,13 @@
 import { execFile } from 'node:child_process'
-export type {
-  DiscoverSectionConfig,
-  WorkshopDiscoverResult,
-  WorkshopItem,
-  WorkshopQueryResult,
-  WorkshopStatus,
-} from './workshop.types'
+export type { WorkshopDiscoverResult, WorkshopQueryResult, WorkshopStatus } from './workshop.types'
 import { EventEmitter } from 'node:events'
 import { promisify } from 'node:util'
-import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/contracts/app'
+import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
 import { settingsService } from '../settings'
 import type { IWorkshopService } from './workshop.interface'
 import type {
   WorkshopDiscoverOptions,
   WorkshopDiscoverResult,
-  WorkshopItem as AppWorkshopItem,
   WorkshopQueryOptions,
   WorkshopQueryResult,
   WorkshopStatus,
@@ -41,7 +34,8 @@ import {
   WORKSHOP_SORT_TO_QUERY_TYPE,
   WORKSHOP_TREND_DAYS,
   WORKSHOP_MAX_RESULTS,
-} from '../../../shared/contracts/workshop'
+  type WorkshopItem,
+} from '@wallpaperx/contracts/workshop'
 
 type SteamworksModule = typeof import('steamworks.js')
 type SteamClient = ReturnType<SteamworksModule['init']>
@@ -149,7 +143,7 @@ class WorkshopService implements IWorkshopService {
     const mergedRawItems = mergeWorkshopItemsBySource<
       NonNullable<WorkshopPaginatedResult['items'][number]>
     >(results.map((result: WorkshopPaginatedResult) => result.items))
-    const items: AppWorkshopItem[] = mapWorkshopItems(mergedRawItems)
+    const items: WorkshopItem[] = mapWorkshopItems(mergedRawItems)
     const totalResults = results.reduce(
       (sum: number, result: WorkshopPaginatedResult) => sum + result.totalResults,
       0,

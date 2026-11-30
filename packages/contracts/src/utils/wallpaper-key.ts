@@ -1,5 +1,5 @@
-import { WALLPAPER_ENGINE_APP_ID } from '../contracts/app'
-import { PROVIDER_IDS, type ProviderId, type WallpaperKey } from '../contracts/provider'
+import { WALLPAPER_ENGINE_APP_ID } from '../app'
+import { PROVIDER_IDS, type ProviderId, type WallpaperKey } from '../provider'
 
 /** The key of wallpaper `id` from `provider`, such as `steam:3785631484`. */
 export const wallpaperKey = (provider: ProviderId, id: string): WallpaperKey => `${provider}:${id}`

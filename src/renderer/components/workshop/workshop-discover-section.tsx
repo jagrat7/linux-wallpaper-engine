@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 import { ArrowDown, Star } from 'lucide-react'
 import { WallpaperGridLayout } from '@/components/wallpaper/wallpaper-grid-layout'
 import { IconButton } from '@/components/ui/icon-button'
-import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 interface WorkshopDiscoverSectionProps {
   id: string

@@ -1,8 +1,8 @@
 import { atom } from 'jotai'
 import { atomWithStorage } from 'jotai/utils'
-import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
-import type { WorkshopSortBy } from '../../../shared/contracts/workshop'
-import type { AgeRating, WallpaperFilterType } from '../../../shared/contracts/wallpaper'
+import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
+import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
+import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 
 export type WorkshopMode = 'discover' | 'browse'
 

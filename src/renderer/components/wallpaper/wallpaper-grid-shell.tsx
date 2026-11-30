@@ -3,7 +3,7 @@ import { AnimatePresence } from 'framer-motion'
 import { cn, columnsForWidth } from '@/lib/utils'
 import { useQuery } from '@tanstack/react-query'
 import { rpcQuery } from '@/lib/rpc'
-import { DEFAULT_WALLPAPER_GRID_DENSITY, WALLPAPER_GRID_GAP } from '../../../shared/contracts/grid'
+import { DEFAULT_WALLPAPER_GRID_DENSITY, WALLPAPER_GRID_GAP } from '@wallpaperx/contracts/grid'
 
 const WALLPAPER_DETAILS_MIN_WIDTH = 320 // matches the original Installed w-80 panel
 
