@@ -2,14 +2,14 @@ import type { ChildProcess } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-  type ApplyWallpaperOptions,
+  type ScreenItem,
   type WallpaperOverrides,
 } from '../../../../shared/contracts/wallpaper'
 import { hostCommandExists } from '../../../utils/host'
 import { compatibilityService } from '../../compatibility'
 import { playlistService } from '../../playlists/playlist'
 import { settingsService } from '../../settings'
-import { steamWallpaperKey } from '../../../../shared/utils/wallpaper-key'
+import type { WallpaperKey } from '../../../../shared/contracts/provider'
 import type { IRenderer } from '../renderer.interface'
 import type { RenderSession, StartResult } from '../renderer.types'
 import {
@@ -94,12 +94,12 @@ class WallpaperEngineRenderer implements IRenderer {
 
     let launch: Launch
     try {
-      if (item.playlist) {
-        const started = await this.launchPlaylist(screens, item.playlist, onExit)
+      if (item.playlistId) {
+        const started = await this.launchPlaylist(screens, item, onExit)
         if (!started.ok) return started.result
         launch = started.launch
       } else {
-        launch = await this.launchWallpaper(screens, item.options, onExit)
+        launch = await this.launchWallpaper(screens, item, onExit)
         if (await exitedEarly(launch.proc))
           return this.closed ? QUITTING : { ok: false, reason: 'exited-early' }
       }
@@ -124,12 +124,13 @@ class WallpaperEngineRenderer implements IRenderer {
    * same screen would die too.
    */
   async clear({ screens, item }: Parameters<IRenderer['clear']>[0]): Promise<void> {
+    // A window-mode playlist backend is found by the name it was started with
+    const playlist = item.playlistId
+      ? (await playlistService.getPlaylist({ id: item.playlistId }))?.name
+      : undefined
     const patterns = screens.flatMap(
       (screen) =>
-        screenPattern(screen, {
-          playlist: item.playlist,
-          backgroundId: item.options.backgroundId,
-        }) ?? [],
+        screenPattern(screen, { playlist, backgroundId: item.options.backgroundId }) ?? [],
     )
     // Give the compositor a moment to drop the killed backend's surface
     if (await killMatching(patterns)) await sleep(REPLACE_GRACE_MS)
@@ -187,60 +188,59 @@ class WallpaperEngineRenderer implements IRenderer {
 
   // ── Private ────────────────────────────────────────────────────────────
 
-  /** Spawn a backend showing one wallpaper on `screens`, with its overrides and the assets folder. */
+  /** Spawn a backend showing `item`'s wallpaper on `screens`, with its overrides and the assets folder. */
   private async launchWallpaper(
     screens: string[],
-    options: ApplyWallpaperOptions,
+    { wallpaperId, options }: ScreenItem,
     onExit: (screens: readonly string[]) => void,
   ): Promise<Launch> {
-    const overrides = await this.overridesOf(options.backgroundId)
+    const overrides = await this.overridesOf(wallpaperId)
     const assetsDir =
       settingsService.getSetting('assetsDir') ??
       (await playlistService.resolveWallpaperEngineAssetsDir())
     const args = wallpaperArgs(screens, options, engineArgs(options, overrides, assetsDir))
-    return this.spawn(screens, args, options.backgroundId, onExit)
+    return this.spawn(screens, args, wallpaperId, onExit)
   }
 
   /**
-   * The user's overrides of the wallpaper at `backgroundId`, from the wallpaper
-   * service. A Wallpaper Engine project comes from Steam, so its folder gives its
-   * id. None when that fails, so the wallpaper still shows.
+   * The user's overrides of wallpaper `wallpaperId`, from the wallpaper service.
+   * None when that fails, so the wallpaper still shows.
    */
-  private async overridesOf(backgroundId: string): Promise<WallpaperOverrides> {
-    const wallpaperId = steamWallpaperKey(backgroundId)
-    if (wallpaperId === null) return {}
+  private async overridesOf(wallpaperId: WallpaperKey): Promise<WallpaperOverrides> {
     try {
       // Loaded here: the wallpaper service imports the supervisor, which imports this renderer
       const { wallpaperService } = await import('../../wallpaper/wallpaper')
       return (await wallpaperService.overrides({ op: 'get', wallpaperId })) ?? {}
     } catch (error) {
-      console.error(`Reading the overrides of ${backgroundId} failed, showing it without:`, error)
+      console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
       return {}
     }
   }
 
   /**
-   * Spawn a backend running `playlist` on `screens`. Its command line comes from
-   * the playlist runner, as for the app's own playlist starts. The runner draws
-   * in one window when window mode is on, so then only screen `'default'` can
-   * be asked for; other screens fail rather than name screens it never draws.
+   * Spawn a backend running `item`'s playlist on `screens`. Its command line
+   * comes from the playlist runner, as for the app's own playlist starts. The
+   * runner draws in one window when window mode is on, so then only screen
+   * `'default'` can be asked for; other screens fail rather than name screens it
+   * never draws. The compatibility check watches it as the wallpaper the runner
+   * starts it on, which an edit of the playlist can have changed since `item` was saved.
    */
   private async launchPlaylist(
     screens: string[],
-    playlist: string,
+    { playlistId = '' }: ScreenItem,
     onExit: (screens: readonly string[]) => void,
   ): Promise<{ ok: true; launch: Launch } | { ok: false; result: StartResult }> {
     let launch: Launch | undefined
     const result = await playlistService.startProcess(
-      playlist,
+      playlistId,
       screens,
-      async (keys, args, options) => {
+      async (keys, args, _options, lead) => {
         if (keys.join('\n') !== screens.join('\n')) {
           throw new Error(
             `Window mode is on, so a playlist can only start on screen '${WINDOW_SCREEN}'`,
           )
         }
-        launch = this.spawn(screens, args, options.backgroundId, onExit)
+        launch = this.spawn(screens, args, lead, onExit)
       },
     )
     if (result.success && launch) return { ok: true, launch }
@@ -258,7 +258,7 @@ class WallpaperEngineRenderer implements IRenderer {
   private spawn(
     screens: string[],
     args: string[],
-    backgroundId: string,
+    wallpaperId: WallpaperKey,
     onExit: (screens: readonly string[]) => void,
   ): Launch {
     if (this.closed) throw new Error(QUITTING_MESSAGE)
@@ -271,7 +271,7 @@ class WallpaperEngineRenderer implements IRenderer {
         if (handedOut && !killed && !this.closed) onExit(screens)
       },
     })
-    compatibilityService.monitorProcess(proc, backgroundId)
+    compatibilityService.monitorProcess(proc, wallpaperId)
     pipeOutput(proc, addLine)
     return {
       proc,

@@ -6,11 +6,12 @@ export type {
 } from './wallpaper.types'
 import { displayService } from '../display'
 import { settingsService } from '../settings'
-import { supervisorService } from '../supervisor/supervisor'
+import { supervisorService, type ScreenState } from '../supervisor/supervisor'
 import { debugLog, WINDOW_SCREEN } from '../renderers/renderer'
 import { PROVIDERS } from '../providers/provider'
 import { databaseService } from '../database/database'
 import type { ProviderId, WallpaperKey } from '../../../shared/contracts/provider'
+import { steamWallpaperKey, wallpaperKey } from '../../../shared/utils/wallpaper-key'
 import {
   type ApplyWallpaperOptions,
   type ScreenItem,
@@ -27,6 +28,8 @@ import {
   applyOutcome,
   reapplyOutcome,
   sortByTitle,
+  folderExists,
+  withoutPlaylists,
 } from './wallpaper.utils'
 import {
   claimWallpaperId,
@@ -36,8 +39,7 @@ import {
   saveOverrides,
   saveScans,
   stampApplied,
-  wallpaperIdAt,
-  wallpapersAt,
+  wallpapersWithIds,
 } from './wallpaper.sql'
 import type { IWallpaperService } from './wallpaper.interface'
 import type {
@@ -91,15 +93,11 @@ class WallpaperService implements IWallpaperService {
   }
 
   async getActive(): Promise<ActiveWallpaperEntry[]> {
-    const paths = [...this.supervisor.screens().values()].map(
-      ({ item }) => item.options.backgroundId,
-    )
-    const saved = await databaseService
-      .run(wallpapersAt([...new Set(paths)]))
-      .catch((error: unknown) => {
-        console.error('Looking up what the screens show failed:', error)
-        return []
-      })
+    const ids = [...this.supervisor.screens().values()].map(({ item }) => item.wallpaperId)
+    const saved = await databaseService.run(wallpapersWithIds(ids)).catch((error: unknown) => {
+      console.error('Looking up what the screens show failed:', error)
+      return []
+    })
     return this.getActiveWithTitles(saved)
   }
 
@@ -114,12 +112,7 @@ class WallpaperService implements IWallpaperService {
       case 'random':
         return this.applyRandom(target.screen)
       case 'playlist':
-        return this.startPlaylist(
-          target.id,
-          target.screens,
-          target.stampLastApplied,
-          target.paused ?? false,
-        )
+        return this.startPlaylist(target.id, target.screens, target.stampLastApplied)
       case 'reapply':
         return this.reapply()
       case 'restore':
@@ -169,12 +162,17 @@ class WallpaperService implements IWallpaperService {
   /**
    * Show a wallpaper on `options.screen`, or on every connected screen. It
    * replaces what the screens showed and plays, even on a paused screen. In
-   * window mode it goes into the one window. Stamps it on success.
+   * window mode it goes into the one window. Stamps it on success. The screens
+   * name it by id: a folder no provider names cannot be shown.
    */
   private async applyWallpaper(options: ApplyWallpaperOptions): Promise<MutationResult> {
     const screens = options.windowed ? [WINDOW_SCREEN] : await this.targetScreens(options.screen)
-    await this.claimRow(options.backgroundId)
-    const item: ScreenItem = { kind: 'wallpaper-engine', options }
+    const wallpaperId =
+      (await this.claimRow(options.backgroundId)) ?? steamWallpaperKey(options.backgroundId)
+    if (wallpaperId === null) {
+      return { success: false, error: `No provider names the wallpaper at ${options.backgroundId}` }
+    }
+    const item: ScreenItem = { kind: 'wallpaper-engine', wallpaperId, options }
     const result = await this.supervisor.dispatch({
       kind: 'show',
       placements: [{ screens, item, paused: false }],
@@ -204,7 +202,7 @@ class WallpaperService implements IWallpaperService {
     if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
     const activeIds = new Set(
-      [...this.supervisor.screens().values()].map((active) => active.item.options.backgroundId),
+      [...this.supervisor.screens().values()].map((active) => active.item.wallpaperId),
     )
     const pick = pickRandomWallpaper(wallpapers, activeIds)
     const settings = await settingsService.loadSettings()
@@ -216,15 +214,14 @@ class WallpaperService implements IWallpaperService {
 
   /**
    * Start playlist `id` on `screens`, replacing whatever they showed. A playlist
-   * the user starts plays, even on a screen that was paused, unless `paused`. The screens
-   * remember it by name until screen state moves to the database. The playlist
-   * runner builds its command line; in window mode it draws the one window.
+   * the user starts plays, even on a screen that was paused. The screens name it
+   * by id, so a rename leaves them playing it. The playlist runner builds its
+   * command line; in window mode it draws the one window.
    */
   private async startPlaylist(
     id: string,
     screens: string[],
     stampLastApplied: boolean,
-    paused: boolean,
   ): Promise<MutationResult> {
     const playlist = await playlistService.getPlaylist({ id })
     if (!playlist) return { success: false, error: 'Playlist not found' }
@@ -234,11 +231,12 @@ class WallpaperService implements IWallpaperService {
     const keys = windowMode ? [WINDOW_SCREEN] : screens
     const item: ScreenItem = {
       kind: 'wallpaper-engine',
+      wallpaperId: playlist.items[0],
       options: {
         backgroundId: '',
         screen: !windowMode && screens.length === 1 ? screens[0] : undefined,
       },
-      playlist: playlist.name,
+      playlistId: playlist.id,
     }
     const result = await this.supervisor.dispatch({
       kind: 'show',
@@ -246,7 +244,7 @@ class WallpaperService implements IWallpaperService {
       // playlist's saved order, which the runner writes for the backend then
       placements: async () => {
         if (stampLastApplied) await playlistService.stampLastApplied(id)
-        return [{ screens: keys, item: await this.withCurrentLead(item), paused }]
+        return [{ screens: keys, item: await this.withCurrentFolder(item), paused: false }]
       },
     })
     const outcome = applyOutcome(result, keys)
@@ -255,28 +253,54 @@ class WallpaperService implements IWallpaperService {
   }
 
   /**
-   * `item` led by the folder of its playlist's first installed wallpaper as it
-   * is now, which is where the playlist runner starts. When none has a folder,
-   * as on the first launch after the playlist import, which saved its items
-   * before any scan, it waits for the library to be scanned and saved first.
-   * A plain wallpaper, or a playlist that is gone or has nothing installed,
-   * keeps its item; the start then fails and forgets the screen.
+   * `item` with the folder it starts from as it is now. A playlist is led by its
+   * first installed wallpaper, which is where the playlist runner starts. A
+   * wallpaper whose saved folder is gone, as when the library moved while the app
+   * was closed, is found where the library has it now. When the database has no
+   * folder for it, as on the first launch after the playlist import, which saved
+   * its items before any scan, it waits for the library to be scanned and saved
+   * first. A playlist that is gone leaves the screen on its wallpaper, as the
+   * saved screens do. One with nothing installed, or a wallpaper the library
+   * cannot find, keeps its item; the start then fails and forgets the screen.
    */
-  private async withCurrentLead(item: ScreenItem): Promise<ScreenItem> {
-    if (!item.playlist) return item
-    const playlist = await playlistService.getPlaylist({ name: item.playlist })
-    if (!playlist) return item
+  private async withCurrentFolder(item: ScreenItem): Promise<ScreenItem> {
+    if (!item.playlistId) {
+      if (await folderExists(item.options.backgroundId)) return item
+      return this.ledBy(item, [item.wallpaperId], { scan: true })
+    }
+    const playlist = await playlistService.getPlaylist({ id: item.playlistId })
+    if (!playlist) {
+      const { playlistId: _gone, ...wallpaper } = item
+      return wallpaper
+    }
+    return this.ledBy(item, playlist.items, { scan: false })
+  }
+
+  /**
+   * `item` led by the first of `ids` installed, scanning the library first when
+   * `scan`, or when the database has none of them on disk. Keeps `item` when none is.
+   */
+  private async ledBy(
+    item: ScreenItem,
+    ids: readonly WallpaperKey[],
+    { scan }: { scan: boolean },
+  ): Promise<ScreenItem> {
+    const rescan = () =>
+      this.reconcile().catch((error: unknown) =>
+        console.error('Saving the library scan failed:', error),
+      )
     try {
-      let lead = await databaseService.run(firstOnDisk(playlist.items))
-      if (!lead) {
-        await this.reconcile().catch((error: unknown) =>
-          console.error('Saving the library scan failed:', error),
-        )
-        lead = await databaseService.run(firstOnDisk(playlist.items))
+      if (scan) await rescan()
+      let lead = await databaseService.run(firstOnDisk(ids))
+      if (!lead && !scan) {
+        await rescan()
+        lead = await databaseService.run(firstOnDisk(ids))
       }
-      return lead ? { ...item, options: { ...item.options, backgroundId: lead.path } } : item
+      return lead
+        ? { ...item, wallpaperId: lead.id, options: { ...item.options, backgroundId: lead.path } }
+        : item
     } catch (error) {
-      console.error(`Finding where playlist ${playlist.name} starts failed:`, error)
+      console.error(`Finding where ${item.playlistId ?? item.wallpaperId} starts failed:`, error)
       return item
     }
   }
@@ -289,7 +313,7 @@ class WallpaperService implements IWallpaperService {
    */
   private async restore(): Promise<MutationResult> {
     try {
-      if (this.supervisor.screens().size === 0) return { success: true }
+      // The supervisor reads the saved screens inside the queue, so they are only known there
       return await this.reapply()
     } finally {
       this.restored = true
@@ -302,17 +326,26 @@ class WallpaperService implements IWallpaperService {
       kind: 'show',
       replace: true,
       placements: async (current) => {
-        const placements = reapplyPlacements(current, await settingsService.loadSettings())
+        // Before grouping: the screens of a playlist that is gone each keep their own wallpaper
+        const screens = withoutPlaylists(current, await this.gonePlaylists(current))
+        const placements = reapplyPlacements(screens, await settingsService.loadSettings())
         return Promise.all(
           placements.map(async (placement) => ({
             ...placement,
-            item: await this.withCurrentLead(placement.item),
+            item: await this.withCurrentFolder(placement.item),
           })),
         )
       },
     })
     invalidationService.emit('wallpaper.applied')
     return reapplyOutcome(result)
+  }
+
+  // The playlists screens in `current` play that are no longer saved
+  private async gonePlaylists(current: ReadonlyMap<string, ScreenState>): Promise<Set<string>> {
+    const ids = [...new Set([...current.values()].flatMap(({ item }) => item.playlistId ?? []))]
+    const found = await Promise.all(ids.map((id) => playlistService.getPlaylist({ id })))
+    return new Set(ids.filter((_, index) => found[index] === null))
   }
 
   // ── Overrides ──────────────────────────────────────────────────────────
@@ -326,36 +359,33 @@ class WallpaperService implements IWallpaperService {
         await databaseService.run(
           saveOverrides(mutation.wallpaperId, mutation.overrides, Date.now()),
         )
-        if (await this.isShowing(mutation.wallpaperId)) this.debouncedReapply()
+        if (this.isShowing(mutation.wallpaperId)) this.debouncedReapply()
         return
 
       case 'reset':
         await databaseService.run(saveOverrides(mutation.wallpaperId, {}, Date.now()))
-        if (await this.isShowing(mutation.wallpaperId)) await this.reapply()
+        if (this.isShowing(mutation.wallpaperId)) await this.reapply()
         return
     }
   }
 
   // Whether a running backend shows wallpaper `wallpaperId`
-  private async isShowing(wallpaperId: WallpaperKey): Promise<boolean> {
-    const paths = new Set(
-      [...this.supervisor.screens().values()]
-        .filter(({ live }) => live)
-        .map(({ item }) => item.options.backgroundId),
+  private isShowing(wallpaperId: WallpaperKey): boolean {
+    return [...this.supervisor.screens().values()].some(
+      ({ live, item }) => live && item.wallpaperId === wallpaperId,
     )
-    for (const backgroundId of paths) {
-      if ((await databaseService.run(wallpaperIdAt(backgroundId))) === wallpaperId) return true
-    }
-    return false
   }
 
-  // A row for a Steam folder no scan has saved, so the compatibility check can
-  // record even a failed first start. A failure is logged, never failing the apply
-  private async claimRow(backgroundId: string): Promise<void> {
+  // The id of the wallpaper at `backgroundId`, giving a Steam folder no scan has
+  // saved its row, so the compatibility check can record even a failed first
+  // start and the screen can be saved. Null when no provider names it; a
+  // failure is logged, never failing the apply
+  private async claimRow(backgroundId: string): Promise<WallpaperKey | null> {
     try {
-      await databaseService.run(claimWallpaperId(backgroundId))
+      return await databaseService.run(claimWallpaperId(backgroundId))
     } catch (error) {
       console.error(`Saving a row for ${backgroundId} failed:`, error)
+      return null
     }
   }
 
@@ -480,8 +510,8 @@ class WallpaperService implements IWallpaperService {
     for (const [screen, { item, paused, live }] of this.supervisor.screens()) {
       // Kept for the next launch, such as after a missing backend, but not playing
       if (!live && this.restored) continue
-      const { options: wallpaper, playlist } = item
-      const cached = saved.find((w) => w.path === wallpaper.backgroundId)
+      const { options: wallpaper, playlistId } = item
+      const cached = saved.find((w) => wallpaperKey(w.provider, w.id) === item.wallpaperId)
       const project = cached ? null : await readProjectSummary(wallpaper.backgroundId)
       const title =
         cached?.title ??
@@ -490,7 +520,14 @@ class WallpaperService implements IWallpaperService {
         'Unknown'
       const thumbnail = cached?.thumbnail ?? project?.thumbnail ?? ''
 
-      result.push({ screen, wallpaper, ...(playlist && { playlist }), title, thumbnail, paused })
+      result.push({
+        screen,
+        wallpaper,
+        ...(playlistId && { playlistId }),
+        title,
+        thumbnail,
+        paused,
+      })
     }
 
     return result

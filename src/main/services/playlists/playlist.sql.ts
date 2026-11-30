@@ -127,10 +127,7 @@ export const allPlaylists = Effect.gen(function* () {
 export const findPlaylist = (ref: PlaylistRef) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    const rows =
-      'id' in ref
-        ? yield* sql`SELECT * FROM playlists WHERE id = ${ref.id}`
-        : yield* sql`SELECT * FROM playlists WHERE name = ${ref.name}`
+    const rows = yield* sql`SELECT * FROM playlists WHERE id = ${ref.id}`
     return (yield* toPlaylists(rows))[0] ?? null
   })
 
@@ -223,15 +220,15 @@ export const stampStarted = (
   })
 
 /**
- * The folders of playlist `id`'s wallpapers that are on disk, in play order.
- * An item whose files are gone is left out, as the backend cannot play it.
+ * The wallpapers of playlist `id` that are on disk, by id and folder, in play
+ * order. An item whose files are gone is left out, as the backend cannot play it.
  */
 export const playableFolders = (id: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    const rows = yield* sql<{ path: string }>`
-      SELECT w.path FROM playlist_items i JOIN wallpapers w ON w.id = i.wallpaper_id
+    const rows = yield* sql<{ id: string; path: string }>`
+      SELECT w.id, w.path FROM playlist_items i JOIN wallpapers w ON w.id = i.wallpaper_id
       WHERE i.playlist_id = ${id} AND w.on_disk = 1 AND w.path IS NOT NULL
       ORDER BY i.position`
-    return rows.map((row) => row.path)
+    return rows.flatMap((row) => (isWallpaperKey(row.id) ? [{ id: row.id, path: row.path }] : []))
   })

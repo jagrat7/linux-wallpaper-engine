@@ -1,6 +1,6 @@
 # 3. The supervisor takes commands and picks the renderer
 
-Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77.
 
 ## Context
 
@@ -23,7 +23,7 @@ export interface Placement {
 export interface ScreenState {
   item: ScreenItem
   paused: boolean
-  /** False when the screen has no session: read back from disk, or kept after a missing backend. */
+  /** False when the screen has no session: read back from the database, or kept after a missing backend. */
   live: boolean
 }
 
@@ -80,7 +80,10 @@ export interface ISupervisorService {
     command: Extract<SupervisorCommand, { kind: K }>,
   ): Promise<SupervisorResults[K]>
 
-  /** What each screen shows right now. Answers at once. */
+  /**
+   * What each screen shows right now. Answers at once. The screens saved by the
+   * last run are read before the first command, so it is empty until then.
+   */
   screens(): ReadonlyMap<string, ScreenState>
 
   /** Synchronous. Refuses new work, tells every renderer to stop, and keeps the saved screens for next launch. */
@@ -98,7 +101,10 @@ export const pickRenderer = (item: ScreenItem): IRenderer | undefined =>
 
 Rules:
 
-- The saved data keeps today's shape. The supervisor converts each item when it saves.
+- The supervisor saves the screens in `screen_state` (ADR 0005), one row per screen, after every command that changed them, and when a backend dies by itself. Saves run one after another, and a command answers once its save has landed.
+- The saved screens are read inside the queue, before the first command runs, because the database answers only once it is open. Restore is a `show` with `replace` whose placements are built from the screens as the queue sees them, so it brings them back even though `screens()` was empty when it was sent.
+- A screen names its wallpaper and its playlist by id. A screen whose wallpaper has no row in `wallpapers` cannot be saved and is left out, logged; the supervisor writes no `wallpapers` row itself. A playlist that is gone is saved as none.
+- When the saved screens cannot be read, as when the database cannot be opened, screens still show, and nothing is saved for the rest of the run, so a save cannot replace what the next launch would restore.
 - If no renderer can show an item, `show` reports its screens in `failed`.
 - A screen named in two placements goes to the later one.
 - A placed screen nothing was on is cleared with its new item before it starts, for a backend a crash left there. Today's `stop` did the same by command line.

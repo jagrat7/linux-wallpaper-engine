@@ -68,8 +68,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   const saved = [makePlaylist(), makePlaylist({ id: 'other-id', name: 'Other Mix' })]
   mockPlaylistService.getPlaylist.mockImplementation(
-    async (ref: { id?: string; name?: string }) =>
-      saved.find((playlist) => playlist.id === ref.id || playlist.name === ref.name) ?? null,
+    async (ref: { id: string }) => saved.find((playlist) => playlist.id === ref.id) ?? null,
   )
   mockPlaylistService.stampLastApplied.mockResolvedValue(undefined)
   mockPlaylistService.getPlaylists.mockResolvedValue(saved)
@@ -128,8 +127,8 @@ describe('playlist handlers', () => {
   describe('stop', () => {
     it('stops only matching playlist screens', async () => {
       mockWallpaperService.getActive.mockResolvedValue([
-        { screen: 'HDMI-1', playlist: 'Random Mix' },
-        { screen: 'DP-1', playlist: 'Other Mix' },
+        { screen: 'HDMI-1', playlistId: 'mix-id' },
+        { screen: 'DP-1', playlistId: 'other-id' },
       ])
 
       await call('playlist.stop', { playlistId: 'mix-id' })
@@ -139,8 +138,8 @@ describe('playlist handlers', () => {
 
     it('restarts remaining screens when stopping one screen', async () => {
       mockWallpaperService.getActive.mockResolvedValue([
-        { screen: 'HDMI-1', playlist: 'Random Mix' },
-        { screen: 'DP-1', playlist: 'Random Mix' },
+        { screen: 'HDMI-1', playlistId: 'mix-id' },
+        { screen: 'DP-1', playlistId: 'mix-id' },
       ])
 
       await call('playlist.stop', { playlistId: 'mix-id', screen: 'HDMI-1' })
@@ -157,19 +156,32 @@ describe('playlist handlers', () => {
 
   describe('active', () => {
     it('names each playing playlist by its id, reading only those, leaving out one that is gone', async () => {
-      mockPlaylistService.getPlaylist.mockImplementation(async (ref: { name?: string }) =>
-        ref.name === 'Random Mix' ? makePlaylist() : null,
-      )
       mockWallpaperService.getActive.mockResolvedValue([
-        { screen: 'HDMI-1', playlist: 'Random Mix' },
-        { screen: 'DP-1', playlist: 'Deleted Mix' },
+        { screen: 'HDMI-1', playlistId: 'mix-id' },
+        { screen: 'DP-1', playlistId: 'deleted-id' },
         { screen: 'eDP-1' },
       ])
 
       expect(await call('playlist.active')).toEqual([
         { id: 'mix-id', name: 'Random Mix', screen: 'HDMI-1' },
       ])
+      expect(mockPlaylistService.getPlaylist.mock.calls).toEqual([
+        [{ id: 'mix-id' }],
+        [{ id: 'deleted-id' }],
+      ])
       expect(mockPlaylistService.getPlaylists).not.toHaveBeenCalled()
+    })
+
+    it('does not count a new playlist as playing because it took a deleted one’s name', async () => {
+      // A screen still plays the deleted Random Mix; a new playlist now has that name
+      mockPlaylistService.getPlaylist.mockImplementation(async (ref: { id: string }) =>
+        ref.id === 'new-id' ? makePlaylist({ id: 'new-id' }) : null,
+      )
+      mockWallpaperService.getActive.mockResolvedValue([{ screen: 'HDMI-1', playlistId: 'mix-id' }])
+
+      expect(await call('playlist.active')).toEqual([])
+      expect(await call('playlist.stop', { playlistId: 'new-id' })).toEqual({ success: true })
+      expect(mockWallpaperService.stop).not.toHaveBeenCalled()
     })
   })
 
@@ -180,11 +192,10 @@ describe('playlist handlers', () => {
       settings: makePlaylist().settings,
     }
 
-    it('starts a renamed playlist again on the screens playing it, under its new name', async () => {
+    it('renames a playing playlist without touching the screens, which name it by id', async () => {
       mockPlaylistService.updatePlaylist.mockResolvedValue({ success: true })
       mockWallpaperService.getActive.mockResolvedValue([
-        { screen: 'HDMI-1', playlist: 'Random Mix' },
-        { screen: 'DP-1', playlist: 'Other Mix' },
+        { screen: 'HDMI-1', playlistId: 'mix-id', paused: true },
       ])
 
       expect(await call('playlist.update', { id: 'mix-id', playlist: draft })).toEqual({
@@ -192,37 +203,6 @@ describe('playlist handlers', () => {
       })
 
       expect(mockPlaylistService.updatePlaylist).toHaveBeenCalledWith('mix-id', draft)
-      expect(mockWallpaperService.stop).toHaveBeenCalledWith(['HDMI-1'])
-      expect(mockWallpaperService.apply).toHaveBeenCalledWith({
-        kind: 'playlist',
-        id: 'mix-id',
-        screens: ['HDMI-1'],
-        stampLastApplied: false,
-        paused: false,
-      })
-    })
-
-    it('keeps a renamed playlist paused when it was', async () => {
-      mockPlaylistService.updatePlaylist.mockResolvedValue({ success: true })
-      mockWallpaperService.getActive.mockResolvedValue([
-        { screen: 'HDMI-1', playlist: 'Random Mix', paused: true },
-      ])
-
-      await call('playlist.update', { id: 'mix-id', playlist: draft })
-
-      expect(mockWallpaperService.apply).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'playlist', id: 'mix-id', paused: true }),
-      )
-    })
-
-    it('leaves the screens alone when the name stays', async () => {
-      mockPlaylistService.updatePlaylist.mockResolvedValue({ success: true })
-
-      await call('playlist.update', {
-        id: 'mix-id',
-        playlist: { ...draft, name: 'Random Mix' },
-      })
-
       expect(mockWallpaperService.stop).not.toHaveBeenCalled()
       expect(mockWallpaperService.apply).not.toHaveBeenCalled()
     })

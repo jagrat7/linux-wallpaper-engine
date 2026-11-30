@@ -30,7 +30,8 @@ echo "started $*" >&2
 exec -a "linux-wallpaperengine $*" sleep 600
 `
 
-const { settings, savedOverrides } = vi.hoisted(() => ({
+const { settings, savedOverrides, monitorProcess } = vi.hoisted(() => ({
+  monitorProcess: vi.fn(),
   settings: { debugMode: false, windowMode: false, assetsDir: null as string | null },
   // The overrides the wallpaper service holds, by wallpaper id
   savedOverrides: new Map<string, object>(),
@@ -49,11 +50,11 @@ vi.mock('../../wallpaper/wallpaper', () => ({
       savedOverrides.get(wallpaperId) ?? {},
   },
 }))
-vi.mock('../../compatibility', () => ({ compatibilityService: { monitorProcess: vi.fn() } }))
+vi.mock('../../compatibility', () => ({ compatibilityService: { monitorProcess } }))
 // The real playlist service and runner, reading a playlist that always exists,
 // whose one installed wallpaper the database names
 vi.mock('../../database/database', () => ({
-  databaseService: { run: async () => [`/${MARKER}/playlist-first`] },
+  databaseService: { run: async () => [{ id: 'steam:first', path: `/${MARKER}/playlist-first` }] },
 }))
 vi.mock('../../playlists/playlist', async () => {
   const actual = await vi.importActual<typeof import('../../playlists/playlist')>(
@@ -62,9 +63,10 @@ vi.mock('../../playlists/playlist', async () => {
   const playlistService: typeof actual.playlistService = Object.assign(
     Object.create(actual.playlistService),
     {
-      getPlaylist: async (ref: { name: string }) => ({
-        id: ref.name,
-        name: ref.name,
+      // Named as its id, so the backend's --playlist shows which one it is
+      getPlaylist: async (ref: { id: string }) => ({
+        id: ref.id,
+        name: ref.id,
         items: ['steam:1'],
         settings: { overrides: {} },
       }),
@@ -119,6 +121,7 @@ const loadRenderer = async () => {
 
 const wallpaper = (name = 'a', options: Partial<ApplyWallpaperOptions> = {}): ScreenItem => ({
   kind: 'wallpaper-engine',
+  wallpaperId: `steam:${name.split('/').pop()}`,
   options: { backgroundId: `/${MARKER}/${name}`, ...options },
 })
 
@@ -199,10 +202,23 @@ describe('wallpaperEngineRenderer.start', () => {
     renderer.shutdown()
   })
 
-  it('passes the overrides the wallpaper service holds for the Steam folder it shows', async () => {
+  it('watches a playlist backend as the wallpaper the runner starts it on', async () => {
+    const { renderer } = await loadRenderer()
+    // The screen still names the lead it had before the playlist was edited
+    const item: ScreenItem = { ...wallpaper('stale'), playlistId: `${MARKER}-mix` }
+
+    const result = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
+
+    expect(result.ok).toBe(true)
+    expect(monitorProcess).toHaveBeenCalledWith(expect.anything(), 'steam:first')
+    renderer.shutdown()
+  })
+
+  it('passes the overrides the wallpaper service holds for the wallpaper the screen names', async () => {
     const { renderer } = await loadRenderer()
     savedOverrides.set('steam:123', { disableParallax: true, volume: 20 })
-    const item = wallpaper('steamapps/workshop/content/431960/123')
+    // By the screen's id, not its folder, which names no Steam wallpaper here
+    const item: ScreenItem = { ...wallpaper('elsewhere'), wallpaperId: 'steam:123' }
 
     const result = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
 
@@ -210,6 +226,7 @@ describe('wallpaperEngineRenderer.start', () => {
     const args = commandLine(pidOn('FAKE-1'))
     expect(args).toContain('--disable-parallax')
     expect(args).toContain('--volume 20')
+    expect(monitorProcess).toHaveBeenCalledWith(expect.anything(), 'steam:123')
     savedOverrides.clear()
     renderer.shutdown()
   })
@@ -260,7 +277,7 @@ describe('wallpaperEngineRenderer.start', () => {
 
     const result = await renderer.start({
       screens: ['FAKE-1'],
-      item: { ...wallpaper(), playlist: `${MARKER}-exit-early` },
+      item: { ...wallpaper(), playlistId: `${MARKER}-exit-early` },
       onExit,
     })
     await vi.waitFor(() => expect(onExit).toHaveBeenCalledWith(['FAKE-1']))
@@ -273,7 +290,7 @@ describe('wallpaperEngineRenderer.start', () => {
 
     const result = await renderer.start({
       screens: ['FAKE-1'],
-      item: { ...wallpaper(), playlist: `${MARKER}-mix` },
+      item: { ...wallpaper(), playlistId: `${MARKER}-mix` },
       onExit: vi.fn(),
     })
 
@@ -318,7 +335,7 @@ describe('wallpaperEngineRenderer.start', () => {
   it('refuses a playlist on real screens while window mode draws it in one window', async () => {
     const { renderer } = await loadRenderer()
     settings.windowMode = true
-    const item: ScreenItem = { ...wallpaper(), playlist: `${MARKER}-mix` }
+    const item: ScreenItem = { ...wallpaper(), playlistId: `${MARKER}-mix` }
 
     const onScreens = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
     const inWindow = await renderer.start({ screens: ['default'], item, onExit: vi.fn() })
@@ -331,7 +348,7 @@ describe('wallpaperEngineRenderer.start', () => {
 
   it.each([
     ['wallpaper', wallpaper()],
-    ['playlist', { ...wallpaper(), playlist: `${MARKER}-mix` }],
+    ['playlist', { ...wallpaper(), playlistId: `${MARKER}-mix` }],
   ])('leaves nothing running when the app quits while a %s starts', async (_kind, item) => {
     const { renderer } = await loadRenderer()
 
@@ -406,7 +423,7 @@ describe('wallpaperEngineRenderer.clear', () => {
   })
 
   it("finds a crashed run's playlist by its name", async () => {
-    const item: ScreenItem = { ...wallpaper(), playlist: `${MARKER}-mix` }
+    const item: ScreenItem = { ...wallpaper(), playlistId: `${MARKER}-mix` }
     const renderer = await leaveBehind(['FAKE-1'], item)
     const pid = pidOn('FAKE-1')
 

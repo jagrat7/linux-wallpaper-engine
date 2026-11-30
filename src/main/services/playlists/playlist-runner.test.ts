@@ -107,13 +107,14 @@ describe('startPlaylistProcess', () => {
       ])
     })
 
-    const result = await startPlaylistProcess(service, 'Evenings', ['HDMI-1'], launch)
+    const result = await startPlaylistProcess(service, evenings, ['HDMI-1'], launch)
 
     expect(result).toEqual({ success: true })
     expect(launch).toHaveBeenCalledWith(
       ['HDMI-1'],
       ['--screen-root', 'HDMI-1', '--playlist', 'Evenings', '--assets-dir', '/assets'],
       expect.objectContaining({ backgroundId: '/library/2', screen: 'HDMI-1' }),
+      'steam:2',
     )
     expect(mockSettingsService.settingsToArgs).toHaveBeenCalledWith(
       expect.objectContaining({ volume: 20 }),
@@ -152,10 +153,10 @@ describe('startPlaylistProcess', () => {
       settings: { ...DEFAULT_PLAYLIST_SETTINGS, order: 'random' },
     })
     await playlistService.stampLastApplied(random.id ?? '')
-    const saved = (await playlistService.getPlaylist({ name: 'Random' }))?.items ?? []
+    const saved = (await playlistService.getPlaylist({ id: random.id ?? '' }))?.items ?? []
     const launch = vi.fn(async () => {})
 
-    await startPlaylistProcess(service, 'Random', ['HDMI-1'], launch)
+    await startPlaylistProcess(service, random.id ?? '', ['HDMI-1'], launch)
 
     const folders = saved.map((id) => `/library/${id.slice('steam:'.length)}`)
     expect(readSteamConfig().steamuser.general.playlists[2].items).toEqual(folders)
@@ -163,6 +164,7 @@ describe('startPlaylistProcess', () => {
       expect.anything(),
       expect.anything(),
       expect.objectContaining({ backgroundId: folders[0] }),
+      saved[0],
     )
   })
 
@@ -174,7 +176,7 @@ describe('startPlaylistProcess', () => {
     })
     await startPlaylistProcess(
       service,
-      'Renamed',
+      evenings,
       ['HDMI-1'],
       vi.fn(async () => {}),
     )
@@ -183,7 +185,7 @@ describe('startPlaylistProcess', () => {
 
     await startPlaylistProcess(
       service,
-      'Renamed',
+      evenings,
       ['HDMI-1'],
       vi.fn(async () => {}),
     )
@@ -207,7 +209,7 @@ describe('startPlaylistProcess', () => {
 
     const result = await startPlaylistProcess(
       service,
-      'Evenings',
+      evenings,
       ['HDMI-1'],
       vi.fn(async () => {}),
     )
@@ -222,7 +224,7 @@ describe('startPlaylistProcess', () => {
     mockHost.hostCommandExists.mockResolvedValue(false)
     const launch = vi.fn()
 
-    const result = await startPlaylistProcess(service, 'Evenings', ['HDMI-1'], launch)
+    const result = await startPlaylistProcess(service, evenings, ['HDMI-1'], launch)
 
     expect(result.success).toBe(false)
     expect(launch).not.toHaveBeenCalled()
@@ -233,7 +235,7 @@ describe('startPlaylistProcess', () => {
     await exec('UPDATE wallpapers SET on_disk = 0')
     const launch = vi.fn()
 
-    const result = await startPlaylistProcess(service, 'Evenings', ['HDMI-1'], launch)
+    const result = await startPlaylistProcess(service, evenings, ['HDMI-1'], launch)
 
     expect(result).toEqual({
       success: false,
@@ -244,7 +246,7 @@ describe('startPlaylistProcess', () => {
   })
 
   it('reports a playlist that is gone', async () => {
-    expect(await startPlaylistProcess(service, 'Gone', ['HDMI-1'], vi.fn())).toEqual({
+    expect(await startPlaylistProcess(service, 'gone-id', ['HDMI-1'], vi.fn())).toEqual({
       success: false,
       error: 'Playlist not found',
     })

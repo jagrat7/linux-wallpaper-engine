@@ -1,6 +1,6 @@
 # 2. The renderer starts the backend and returns a session
 
-Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199, JAG-73.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which names a screen's wallpaper and playlist by id. Issues: JAG-72, JAG-199, JAG-73, JAG-77.
 
 ## Context
 
@@ -18,9 +18,17 @@ A renderer starts its backend itself and returns a session. The session carries 
 /** What a wallpaper file is. Decides which renderer shows it. */
 export type WallpaperKind = 'wallpaper-engine' | 'image' | 'video'
 
-/** What one screen shows. Says what it is, never which renderer. */
-export type ScreenItem =
-  | { kind: 'wallpaper-engine'; options: ApplyWallpaperOptions; playlist?: string }
+/**
+ * What one screen shows. Says what it is, never which renderer. Names its
+ * wallpaper by id, even when it plays a playlist: then the wallpaper the
+ * playlist started on. `options.backgroundId` is that wallpaper's folder.
+ */
+export type ScreenItem = {
+  kind: 'wallpaper-engine'
+  wallpaperId: WallpaperKey
+  options: ApplyWallpaperOptions
+  playlistId?: string
+}
 
 /** One backend run's command and output. Moved here from wallpaper.types.ts. */
 export interface DebugInfo {

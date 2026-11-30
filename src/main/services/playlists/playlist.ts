@@ -39,16 +39,16 @@ class PlaylistService {
   }
 
   /**
-   * Start a backend playing the playlist named `playlistName` on `screens`. It
-   * writes the playlist's installed wallpapers into Steam's config first, as
-   * the backend reads it from there.
+   * Start a backend playing playlist `id` on `screens`. It writes the
+   * playlist's installed wallpapers into Steam's config first, as the backend
+   * reads it from there.
    */
   startProcess(
-    playlistName: string,
+    id: string,
     screens: string[],
     launch: LaunchBackendFn,
   ): Promise<{ success: boolean; error?: string }> {
-    return startPlaylistProcess(this, playlistName, screens, launch)
+    return startPlaylistProcess(this, id, screens, launch)
   }
 
   resolveSteamLibraryPaths = resolveSteamLibraryPaths
@@ -65,7 +65,7 @@ class PlaylistService {
     }
   }
 
-  /** The playlist `ref` names, by id or by name; null when there is none. */
+  /** The playlist `ref` names; null when there is none. */
   async getPlaylist(ref: PlaylistRef): Promise<Playlist | null> {
     try {
       return await databaseService.run(findPlaylist(ref))

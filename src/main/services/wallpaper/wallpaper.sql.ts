@@ -142,14 +142,19 @@ export const libraryOnDisk = Effect.gen(function* () {
   return yield* toWallpapers(yield* sql`SELECT * FROM wallpapers WHERE on_disk = 1`)
 })
 
-/** The wallpapers saved at `paths`, on disk or not, that a scan has filled in. */
-export const wallpapersAt = (paths: readonly string[]) =>
+/** The wallpapers a scan has saved with these ids, files gone or not. */
+export const wallpapersWithIds = (ids: readonly WallpaperKey[]) =>
   Effect.gen(function* () {
-    if (paths.length === 0) return []
     const sql = yield* SqlClient.SqlClient
-    return yield* toWallpapers(
-      yield* sql`SELECT * FROM wallpapers WHERE title IS NOT NULL AND path IN ${sql.in(paths)}`,
-    )
+    const found: Wallpaper[] = []
+    for (const batch of Arr.chunksOf([...new Set(ids)], BATCH)) {
+      found.push(
+        ...(yield* toWallpapers(
+          yield* sql`SELECT * FROM wallpapers WHERE title IS NOT NULL AND id IN ${sql.in(batch)}`,
+        )),
+      )
+    }
+    return found
   })
 
 /**

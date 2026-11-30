@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import type { AppSettings } from './app'
 import { SCALING_OPTIONS, type ScalingOption } from './display'
-import type { ProviderId } from './provider'
+import type { ProviderId, WallpaperKey } from './provider'
 
 // Single source of truth for wallpaper filter/type options
 export const FILTER_TYPE_OPTIONS = [
@@ -93,11 +93,17 @@ export interface ApplyWallpaperOptions {
 export const WALLPAPER_KINDS = ['wallpaper-engine', 'image', 'video'] as const
 export type WallpaperKind = (typeof WALLPAPER_KINDS)[number]
 
-/** What one screen shows. Says what it is, never which renderer. */
+/**
+ * What one screen shows. Says what it is, never which renderer. Names its
+ * wallpaper by id, even when it plays a playlist: then the wallpaper the
+ * playlist started on. `options.backgroundId` is that wallpaper's folder.
+ */
 export type ScreenItem = {
   kind: 'wallpaper-engine'
+  wallpaperId: WallpaperKey
   options: ApplyWallpaperOptions
-  playlist?: string
+  /** The id of the playlist the screen plays, if any. */
+  playlistId?: string
 }
 
 /** One backend run's command and output, kept per screen in debug mode. */

@@ -120,14 +120,21 @@ void app.whenReady().then(() => {
   // Write / delete autostart file from saved settings
   setAutostart(settings.getSetting('launchOnLogin'))
 
-  // Services wait for it. The old JSON files beside it, and the playlists in
-  // Steam's config, are imported once
+  // Services wait for it, the supervisor's first command too, so it is opened
+  // even when the Steam libraries cannot be found; the playlist import then
+  // stays owed. The old JSON files beside it, and the playlists in Steam's
+  // config, are imported once
+  const userData = app.getPath('userData')
   playlistService
     .resolveSteamLibraryPaths()
+    .catch((error: unknown) => {
+      console.error('Finding the Steam libraries failed; playlists are imported later:', error)
+      return null
+    })
     .then((steamLibraries) =>
       databaseService.open({
-        filename: path.join(app.getPath('userData'), 'library.db'),
-        imports: appImports(steamLibraries),
+        filename: path.join(userData, 'library.db'),
+        imports: appImports(steamLibraries, userData),
       }),
     )
     .catch((error: unknown) => console.error('Opening the database failed:', error))

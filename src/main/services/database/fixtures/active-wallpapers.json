@@ -13,19 +13,52 @@
       "screen": "HDMI-A-1",
       "scaling": "default",
       "fps": 60
-    }
+    },
+    "eDP-1": {
+      "backgroundId": "/home/user/.local/share/Steam/steamapps/common/wallpaper_engine/assets/presets/octagonal",
+      "screen": "eDP-1"
+    },
+    "DP-2": {
+      "backgroundId": "/home/user/.local/share/Steam/steamapps/workshop/content/431960/5555555555",
+      "screen": "DP-2",
+      "fps": 24
+    },
+    "default": {
+      "backgroundId": "",
+      "windowed": { "x": 0, "y": 0, "width": 1280, "height": 720 }
+    },
+    "DP-3": {
+      "backgroundId": "/home/user/Pictures/wallpapers/forest.jpg",
+      "screen": "DP-3"
+    },
+    "HDMI-A-2": "not options"
   },
   "activePlaylists": {
     "eDP-1": {
       "name": "Evenings",
       "screen": "eDP-1"
+    },
+    "DP-2": {
+      "name": "Gone",
+      "screen": "DP-2"
+    },
+    "default": {
+      "name": "Random Mix",
+      "screen": "default"
+    },
+    "DP-4": {
+      "name": "Evenings",
+      "screen": "DP-4"
     }
   },
   "activePlaylist": null,
-  "pausedScreens": ["HDMI-A-1"],
+  "pausedScreens": ["HDMI-A-1", "eDP-1", 42],
   "screenGroups": {
     "DP-1": ["DP-1"],
-    "HDMI-A-1": ["HDMI-A-1"]
+    "HDMI-A-1": ["HDMI-A-1"],
+    "eDP-1": ["eDP-1"],
+    "DP-2": ["DP-2"],
+    "default": ["default"]
   },
   "appliedHistory": {
     "/home/user/.local/share/Steam/steamapps/workshop/content/431960/3785631484": 1764300000000,

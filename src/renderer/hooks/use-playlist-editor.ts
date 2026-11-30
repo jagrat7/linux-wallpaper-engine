@@ -92,7 +92,11 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
           : await createMutation.mutateAsync(playlist)
 
       if (result.success) {
-        await Promise.all([invalidate('playlist.list'), invalidate('playlist.get')])
+        await Promise.all([
+          invalidate('playlist.list'),
+          invalidate('playlist.get'),
+          invalidate('playlist.active'),
+        ])
         void navigate({ to: '/playlists' })
       } else {
         setServerError(result.error ?? 'Failed to save playlist')

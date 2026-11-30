@@ -14,7 +14,10 @@ export interface ISupervisorService {
     command: Extract<SupervisorCommand, { kind: K }>,
   ): Promise<SupervisorResults[K]>
 
-  /** What each screen shows right now. Answers at once. */
+  /**
+   * What each screen shows right now. Answers at once. The screens saved by the
+   * last run are read before the first command, so it is empty until then.
+   */
   screens(): ReadonlyMap<string, ScreenState>
 
   /** Synchronous. Refuses new work, tells every renderer to stop, and keeps the saved screens for next launch. */

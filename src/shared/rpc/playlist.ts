@@ -17,8 +17,8 @@ export const PlaylistRpcs = RpcGroup.make(
     payload: PlaylistDraft,
     success: contract<SuccessResult & { id?: string }>(),
   }),
-  // Replace a playlist's name, settings and items. Screens remember a playlist by
-  // name, so one playing a renamed playlist starts it again under the new name
+  // Replace a playlist's name, settings and items. Screens playing it name it by
+  // id, so they keep playing it through a rename
   Rpc.make('playlist.update', {
     payload: { id: Schema.String, playlist: PlaylistDraft },
     success: contract<SuccessResult>(),

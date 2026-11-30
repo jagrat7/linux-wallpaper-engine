@@ -4,50 +4,35 @@ import * as path from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '../../../shared/contracts/wallpaper'
 import type { Wallpaper } from '../../../shared/contracts/wallpaper'
-import type { ProviderId } from '../../../shared/contracts/provider'
+import type { ProviderId, WallpaperKey } from '../../../shared/contracts/provider'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 
 // --- Mocks ---------------------------------------------------------------
 
-const {
-  mockStore,
-  mockPlaylistService,
-  mockSupervisor,
-  mockSettings,
-  mockDisplays,
-  mockProviders,
-  mockEmit,
-} = vi.hoisted(() => ({
-  mockEmit: vi.fn(),
-  // The state manager reads the store on import, so it starts with no wallpapers
-  mockStore: {
-    get: vi.fn((key: string) => (key === 'activeWallpapers' ? {} : undefined)),
-    set: vi.fn(),
-  },
-  mockPlaylistService: {
-    getPlaylist: vi.fn(),
-    stampLastApplied: vi.fn(),
-  },
-  // What each screen shows, and the commands the wallpaper service sends
-  mockSupervisor: {
-    current: new Map<string, ScreenState>(),
-    dispatch: vi.fn(),
-    screens(): ReadonlyMap<string, ScreenState> {
-      return this.current
+const { mockPlaylistService, mockSupervisor, mockSettings, mockDisplays, mockProviders, mockEmit } =
+  vi.hoisted(() => ({
+    mockEmit: vi.fn(),
+    mockPlaylistService: {
+      getPlaylist: vi.fn(),
+      stampLastApplied: vi.fn(),
     },
-  },
-  mockSettings: { windowMode: false, windowGeometry: '800x600', fps: 60, volume: 100 },
-  mockDisplays: { detectDisplays: vi.fn() },
-  // Two providers, each answering with what it remembers
-  mockProviders: [
-    { descriptor: { id: 'steam' }, query: vi.fn() },
-    { descriptor: { id: 'local' }, query: vi.fn() },
-  ],
-}))
+    // What each screen shows, and the commands the wallpaper service sends
+    mockSupervisor: {
+      current: new Map<string, ScreenState>(),
+      dispatch: vi.fn(),
+      screens(): ReadonlyMap<string, ScreenState> {
+        return this.current
+      },
+    },
+    mockSettings: { windowMode: false, windowGeometry: '800x600', fps: 60, volume: 100 },
+    mockDisplays: { detectDisplays: vi.fn() },
+    // Two providers, each answering with what it remembers
+    mockProviders: [
+      { descriptor: { id: 'steam' }, query: vi.fn() },
+      { descriptor: { id: 'local' }, query: vi.fn() },
+    ],
+  }))
 
-vi.mock('../store', () => ({
-  storeService: { activeWallpapers: mockStore },
-}))
 vi.mock('../playlists/playlist', () => ({ playlistService: mockPlaylistService }))
 vi.mock('../settings', () => ({
   settingsService: { loadSettings: vi.fn(async () => mockSettings), getSetting: vi.fn() },
@@ -92,8 +77,17 @@ import * as SqlClient from 'effect/sql/SqlClient'
 import { appMigrations, databaseService } from '../database/database'
 import { wallpaperService } from './wallpaper'
 
-const state = (backgroundId: string, live: boolean, playlist?: string): ScreenState => ({
-  item: { kind: 'wallpaper-engine', options: { backgroundId }, ...(playlist && { playlist }) },
+// The id the library gives the wallpaper at `backgroundId`: /library/3 is the local provider's
+const idAt = (backgroundId: string): WallpaperKey =>
+  backgroundId === '/library/3' ? 'local:3' : `steam:${path.basename(backgroundId)}`
+
+const state = (backgroundId: string, live: boolean, playlistId?: string): ScreenState => ({
+  item: {
+    kind: 'wallpaper-engine',
+    wallpaperId: idAt(backgroundId),
+    options: { backgroundId },
+    ...(playlistId && { playlistId }),
+  },
   paused: false,
   live,
 })
@@ -400,7 +394,11 @@ const showing = (backgroundId: string) =>
     [
       'eDP-1',
       {
-        item: { kind: 'wallpaper-engine' as const, options: { backgroundId } },
+        item: {
+          kind: 'wallpaper-engine' as const,
+          wallpaperId: idAt(backgroundId),
+          options: { backgroundId },
+        },
         paused: true,
         live: true,
       },
@@ -434,6 +432,15 @@ describe('wallpaperService.getActive', () => {
     const [active] = await wallpaperService.getActive()
 
     expect(active).toMatchObject({ title: 'Meadow', thumbnail: '/thumbs/3.jpg' })
+  })
+
+  it('names a playlist screen’s playlist by id', async () => {
+    mockSupervisor.current = new Map([['eDP-1', state('/library/2', true, 'mix-id')]])
+
+    const [active] = await wallpaperService.getActive()
+
+    expect(active).toMatchObject({ screen: 'eDP-1', playlistId: 'mix-id' })
+    expect(active).not.toHaveProperty('playlist')
   })
 
   it('leaves out screens that kept their wallpaper without a backend once restore has run', async () => {
@@ -472,6 +479,7 @@ describe('wallpaperService.apply wallpaper', () => {
           screens: ['eDP-1', 'HDMI-1'],
           item: {
             kind: 'wallpaper-engine',
+            wallpaperId: 'steam:1',
             options: expect.objectContaining({ backgroundId: '/library/1', fps: 60 }),
           },
           paused: false,
@@ -481,6 +489,19 @@ describe('wallpaperService.apply wallpaper', () => {
     const { wallpapers } = await wallpaperService.catalog()
     expect(wallpapers.find((w) => w.id === '1')?.lastAppliedAt).toBeGreaterThan(0)
     expect(wallpapers.find((w) => w.id === '2')?.lastAppliedAt).toBeUndefined()
+  })
+
+  it('refuses a folder no provider names, as a screen names its wallpaper by id', async () => {
+    const result = await wallpaperService.apply({
+      kind: 'wallpaper',
+      options: { backgroundId: '/home/user/Pictures/forest' },
+    })
+
+    expect(result).toEqual({
+      success: false,
+      error: 'No provider names the wallpaper at /home/user/Pictures/forest',
+    })
+    expect(mockSupervisor.dispatch).not.toHaveBeenCalled()
   })
 
   it('puts it in the one window in window mode', async () => {
@@ -542,8 +563,9 @@ describe('wallpaperService.apply playlist', () => {
         screens: ['eDP-1'],
         item: {
           kind: 'wallpaper-engine',
+          wallpaperId: 'steam:2',
           options: { backgroundId: '/library/2', screen: 'eDP-1' },
-          playlist: 'Mix',
+          playlistId: 'mix-id',
         },
         paused: false,
       },
@@ -562,7 +584,10 @@ describe('wallpaperService.apply playlist', () => {
       stampLastApplied: false,
     })
 
-    expect(placed[0].item.options.backgroundId).toBe('/library/3')
+    expect(placed[0].item).toMatchObject({
+      wallpaperId: 'local:3',
+      options: { backgroundId: '/library/3' },
+    })
   })
 
   it('writes the new order of a random playlist inside the queued command, before the backend starts', async () => {
@@ -582,18 +607,6 @@ describe('wallpaperService.apply playlist', () => {
       mockPlaylistService.stampLastApplied.mock.invocationCallOrder[0],
     )
     expect(placed[0].item.options.backgroundId).toBe('/library/3')
-  })
-
-  it('starts a playlist paused when asked, as a renamed one that was paused', async () => {
-    await wallpaperService.apply({
-      kind: 'playlist',
-      id: 'mix-id',
-      screens: ['eDP-1'],
-      stampLastApplied: false,
-      paused: true,
-    })
-
-    expect(placed[0].paused).toBe(true)
   })
 
   it('records the playlist on the window screen in window mode, as its runner draws one window', async () => {
@@ -625,6 +638,54 @@ describe('wallpaperService.apply playlist', () => {
   })
 })
 
+describe('wallpaperService.apply restore', () => {
+  it('asks the supervisor even before it has read the saved screens, which it does in its queue', async () => {
+    // Nothing is known yet outside the queue
+    mockSupervisor.current = new Map()
+    mockSupervisor.dispatch.mockImplementationOnce(async (command) => {
+      const saved = new Map([['eDP-1', { ...state('/library/1', false), paused: true }]])
+      placed.push(...(await command.placements(saved)))
+      return shown(['eDP-1'])
+    })
+
+    expect(await wallpaperService.apply({ kind: 'restore' })).toEqual({ success: true })
+    expect(mockSupervisor.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'show', replace: true }),
+    )
+    expect(placed).toEqual([
+      {
+        screens: ['eDP-1'],
+        item: expect.objectContaining({ wallpaperId: 'steam:1' }),
+      },
+    ])
+  })
+})
+
+describe('wallpaperService.apply restore, after the library moved', () => {
+  it('starts a wallpaper whose saved folder is gone from where the library finds it now', async () => {
+    // Saved before the library moved; no scan has saved the new folder yet
+    await exec(`INSERT INTO wallpapers (id, provider, provider_item_id, kind, path, on_disk)
+      VALUES ('steam:1', 'steam', '1', 'wallpaper-engine', '/old/library/1', 1)`)
+    mockSupervisor.current = new Map([['eDP-1', state('/old/library/1', false)]])
+
+    await wallpaperService.apply({ kind: 'restore' })
+
+    expect(placed[0].item).toMatchObject({
+      wallpaperId: 'steam:1',
+      options: { backgroundId: '/library/1' },
+    })
+  })
+
+  it('keeps a saved folder that is there, without scanning', async () => {
+    mockSupervisor.current = new Map([['eDP-1', state(wallpaperPath, false)]])
+
+    await wallpaperService.apply({ kind: 'restore' })
+
+    expect(placed[0].item.options.backgroundId).toBe(wallpaperPath)
+    for (const provider of mockProviders) expect(provider.query).not.toHaveBeenCalled()
+  })
+})
+
 describe('wallpaperService.apply restore, on the first launch with the database', () => {
   it('scans the library before leading a saved playlist, as its imported items have no folders yet', async () => {
     // The playlist import gave the item a bare row, not on disk; no read has scanned yet
@@ -634,7 +695,7 @@ describe('wallpaperService.apply restore, on the first launch with the database'
         yield* sql`INSERT INTO wallpapers (id, provider, provider_item_id, kind) VALUES ('steam:2', 'steam', '2', 'wallpaper-engine')`
       }),
     )
-    mockSupervisor.current = new Map([['eDP-1', state('/old/library/2', false, 'Mix')]])
+    mockSupervisor.current = new Map([['eDP-1', state('/old/library/2', false, 'mix-id')]])
     mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:2']))
 
     await wallpaperService.apply({ kind: 'restore' })
@@ -652,7 +713,11 @@ describe('wallpaperService.apply reapply', () => {
           [
             'eDP-1',
             {
-              item: { kind: 'wallpaper-engine', options: { backgroundId: '/wp/1', fps: 30 } },
+              item: {
+                kind: 'wallpaper-engine',
+                wallpaperId: 'steam:111',
+                options: { backgroundId: wallpaperPath, fps: 30 },
+              },
               paused: true,
               live: true,
             },
@@ -665,7 +730,12 @@ describe('wallpaperService.apply reapply', () => {
           screens: ['eDP-1'],
           item: {
             kind: 'wallpaper-engine',
-            options: expect.objectContaining({ backgroundId: '/wp/1', fps: 60, screen: 'eDP-1' }),
+            wallpaperId: 'steam:111',
+            options: expect.objectContaining({
+              backgroundId: wallpaperPath,
+              fps: 60,
+              screen: 'eDP-1',
+            }),
           },
         },
       ])
@@ -677,31 +747,49 @@ describe('wallpaperService.apply reapply', () => {
 
   it('leads a playlist with its first wallpaper as it is now, as its runner will start there', async () => {
     await wallpaperService.catalog({ settled: true })
-    mockSupervisor.current = new Map([['eDP-1', state('/wp/removed', true, 'Mix')]])
+    mockSupervisor.current = new Map([['eDP-1', state('/wp/removed', true, 'mix-id')]])
     mockPlaylistService.getPlaylist.mockResolvedValue(mix(['steam:2', 'local:3']))
 
     await wallpaperService.apply({ kind: 'reapply' })
 
-    expect(mockPlaylistService.getPlaylist).toHaveBeenCalledWith({ name: 'Mix' })
-    expect(placed[0].item.options.backgroundId).toBe('/library/2')
+    expect(mockPlaylistService.getPlaylist).toHaveBeenCalledWith({ id: 'mix-id' })
+    expect(placed[0].item).toMatchObject({
+      wallpaperId: 'steam:2',
+      playlistId: 'mix-id',
+      options: { backgroundId: '/library/2' },
+    })
   })
 
-  it('keeps the saved lead of a playlist that is gone, so its start fails and forgets it', async () => {
+  it('puts each screen of a playlist that is gone back on its own wallpaper, with the current settings', async () => {
+    // The playlist started on a different wallpaper on each screen, then was deleted
+    const other = path.join(library, 'steamapps/workshop/content/431960/222')
+    fs.mkdirSync(other, { recursive: true })
     mockSupervisor.current = new Map([
-      [
-        'eDP-1',
-        {
-          item: { kind: 'wallpaper-engine', options: { backgroundId: '/wp/1' }, playlist: 'Gone' },
-          paused: false,
-          live: true,
-        },
-      ],
+      ['eDP-1', state(wallpaperPath, true, 'gone-id')],
+      ['HDMI-1', state(other, true, 'gone-id')],
     ])
     mockPlaylistService.getPlaylist.mockResolvedValue(null)
 
     await wallpaperService.apply({ kind: 'reapply' })
 
-    expect(placed[0].item.options.backgroundId).toBe('/wp/1')
+    expect(placed).toEqual([
+      {
+        screens: ['eDP-1'],
+        item: {
+          kind: 'wallpaper-engine',
+          wallpaperId: 'steam:111',
+          options: expect.objectContaining({ backgroundId: wallpaperPath, fps: 60 }),
+        },
+      },
+      {
+        screens: ['HDMI-1'],
+        item: {
+          kind: 'wallpaper-engine',
+          wallpaperId: 'steam:222',
+          options: expect.objectContaining({ backgroundId: other, fps: 60 }),
+        },
+      },
+    ])
   })
 })
 
