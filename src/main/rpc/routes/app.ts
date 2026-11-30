@@ -13,7 +13,14 @@ const releaseUrl = (version: string) => `https://github.com/${GITHUB_REPO}/relea
 
 /** The latest GitHub release, for installs that update through their package manager */
 const checkGithubRelease = async (): Promise<UpdateCheck> => {
-  const noUpdate = { hasUpdate: false, latestVersion: null, releaseUrl: null, canAutoUpdate: false }
+  const currentVersion = app.getVersion()
+  const noUpdate = {
+    currentVersion,
+    hasUpdate: false,
+    latestVersion: null,
+    releaseUrl: null,
+    canAutoUpdate: false,
+  }
   try {
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
       headers: { 'User-Agent': 'linux-wallpaper-engine' },
@@ -22,8 +29,14 @@ const checkGithubRelease = async (): Promise<UpdateCheck> => {
 
     const release = decodeGithubRelease(await res.json())
     const latestVersion = stripVersionPrefix(release.tag_name)
-    const hasUpdate = isNewerVersion(latestVersion, app.getVersion())
-    return { hasUpdate, latestVersion, releaseUrl: release.html_url, canAutoUpdate: false }
+    const hasUpdate = isNewerVersion(latestVersion, currentVersion)
+    return {
+      currentVersion,
+      hasUpdate,
+      latestVersion,
+      releaseUrl: release.html_url,
+      canAutoUpdate: false,
+    }
   } catch {
     return noUpdate
   }
@@ -35,6 +48,7 @@ const checkUpdate = async (): Promise<UpdateCheck> => {
     try {
       const { latestVersion, hasUpdate } = await updaterService.check()
       return {
+        currentVersion: app.getVersion(),
         hasUpdate,
         latestVersion,
         releaseUrl: releaseUrl(latestVersion),

@@ -141,6 +141,8 @@ export type AppPage = keyof typeof APP_PAGE_ROUTES
 
 /** Result of checking GitHub releases for a newer version */
 export interface UpdateCheck {
+  /** The running app's version, which only main can read */
+  currentVersion: string
   hasUpdate: boolean
   latestVersion: string | null
   releaseUrl: string | null
@@ -155,6 +157,17 @@ export interface UpdateDownloadStatus {
   state: UpdateDownloadState
   /** The version being downloaded or ready to install */
   version: string | null
+}
+
+/** A package the app ships, with the license it is distributed under */
+export interface OpenSourceLicense {
+  name: string
+  version: string
+  /** SPDX expression from the package's package.json, e.g. `MIT` */
+  license: string
+  /** The package's LICENSE file, when it ships one */
+  text: string | null
+  url: string | null
 }
 
 export const CACHE_TTL = 5 * 60 * 1000 // 5 minutes
