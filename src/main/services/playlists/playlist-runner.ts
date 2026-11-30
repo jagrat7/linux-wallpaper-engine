@@ -2,12 +2,12 @@ import type { playlistService } from './playlist'
 import { settingsService } from '../settings'
 import { databaseService } from '../database/database'
 import { hostCommandExists } from '../../utils/host'
-import type { WallpaperKey } from '../../../shared/contracts/provider'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   applyOverridesToSettings,
   type ApplyWallpaperOptions,
-} from '../../../shared/contracts/wallpaper'
+} from '@wallpaperx/contracts/wallpaper'
 import { ensureSteamConfigPath, writeSteamPlaylist } from './playlist.utils'
 import { playableFolders } from './playlist.sql'
 
