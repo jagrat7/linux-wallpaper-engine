@@ -31,12 +31,12 @@ import {
 } from './steam.utils'
 
 type SteamworksModule = typeof import('steamworks.js')
-type SteamClient = ReturnType<SteamworksModule['init']>
+export type SteamClient = ReturnType<SteamworksModule['init']>
 
 export interface SteamWorkshopClient {
   workshop: Pick<
     SteamClient['workshop'],
-    'getAllItems' | 'subscribe' | 'unsubscribe' | 'download' | 'downloadInfo' | 'installInfo'
+    'getAllItems' | 'subscribe' | 'unsubscribe' | 'download' | 'downloadInfo' | 'state'
   >
 }
 
@@ -57,10 +57,47 @@ interface TrackedDownload {
 
 const execFileAsync = promisify(execFile)
 
+// Steam's ISteamUGC::CreateQueryAllUGCRequest returns up to 50 items per numbered page
+const STEAM_PAGE_SIZE = 50
+// Steam EItemState bit flags from ISteamUGC::GetItemState
+const STEAM_ITEM_STATE_INSTALLED = 4
+const STEAM_ITEM_STATE_DOWNLOADING = 16
+const STEAM_ITEM_STATE_DOWNLOAD_PENDING = 32
+
 const AUTO_CONNECT_INTERVAL_MS = 3000
 const DOWNLOAD_POLL_INTERVAL_MS = 1000
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000
 const STEAM_NOT_RUNNING_MESSAGE = 'Start Steam app to browse Workshop items.'
+const STEAM_DISCONNECTED_MESSAGE =
+  'Steam disconnected. Start Steam and reopen the app to browse Workshop items.'
+
+// steamworks.js@0.4.0 keeps one process-wide native client and starts a 30 Hz runCallbacks
+// interval on the first successful init; a throwing second init drops the native client while
+// leaving that interval running, causing a native panic. Share one owner for the process.
+let processSteamClient: SteamClient | null = null
+let processSteamInit: Promise<SteamClient> | null = null
+
+/**
+ * Returns the process-wide `steamworks.js` client, initializing it at most once per process
+ * so concurrent callers never trigger a second native `init`.
+ */
+export function initSteamworksClient(): Promise<SteamClient> {
+  if (processSteamClient) return Promise.resolve(processSteamClient)
+  if (processSteamInit) return processSteamInit
+
+  const pending = import('steamworks.js')
+    .then((steamworksModule: SteamworksModule) => {
+      const client = steamworksModule.init(WALLPAPER_ENGINE_APP_ID)
+      processSteamClient = client
+      return client
+    })
+    .finally(() => {
+      if (processSteamInit === pending) processSteamInit = null
+    })
+
+  processSteamInit = pending
+  return pending
+}
 
 async function defaultIsSteamRunning(): Promise<boolean> {
   for (const name of ['steam', 'steamwebhelper']) {
@@ -74,19 +111,17 @@ async function defaultIsSteamRunning(): Promise<boolean> {
   return false
 }
 
-async function defaultInitClient(): Promise<SteamWorkshopClient> {
-  const steamworksModule: SteamworksModule = await import('steamworks.js')
-  return steamworksModule.init(WALLPAPER_ENGINE_APP_ID)
-}
-
 /**
  * The Steam Workshop online catalog, built on `steamworks.js`.
  * See docs/adr/0004-remote-is-its-own-driver.md.
  *
  * Starts idle and connects lazily on the first read or mutation. When Steam is
- * unreachable, polls for the Steam process until it connects and announces
- * `remote.status` on the invalidation service. While downloads are active, polls
- * Steam for byte progress and announces `remote.status` whenever progress changes.
+ * unreachable before the first connection, polls for the Steam process until it
+ * connects and announces `remote.status` on the invalidation service. After a
+ * connection succeeds, monitors Steam liveness so a later exit announces
+ * `remote.status` without risking a second native `init`. While downloads are
+ * active, polls Steam for byte progress and announces `remote.status` whenever
+ * progress changes.
  */
 export class SteamRemote implements IRemote {
   readonly id = 'steam' as const
@@ -95,15 +130,17 @@ export class SteamRemote implements IRemote {
   private readonly deps: SteamRemoteDeps
   private client: SteamWorkshopClient | null = null
   private connectPromise: Promise<SteamWorkshopClient | null> | null = null
+  private hasInitialized = false
   private connectionState: 'unknown' | 'ready' | 'unavailable' = 'unknown'
   private unavailableMessage = STEAM_NOT_RUNNING_MESSAGE
   private reconnectTimer: ReturnType<typeof setInterval> | null = null
+  private livenessTimer: ReturnType<typeof setInterval> | null = null
   private downloadTimer: ReturnType<typeof setInterval> | null = null
   private trackedDownloads = new Map<string, TrackedDownload>()
 
   constructor(deps: Partial<SteamRemoteDeps> = {}) {
     this.deps = {
-      initClient: deps.initClient ?? defaultInitClient,
+      initClient: deps.initClient ?? initSteamworksClient,
       isSteamRunning: deps.isSteamRunning ?? defaultIsSteamRunning,
       emitStatusChange: deps.emitStatusChange ?? (() => invalidationService.emit('remote.status')),
       reconnectIntervalMs: deps.reconnectIntervalMs ?? AUTO_CONNECT_INTERVAL_MS,
@@ -169,7 +206,9 @@ export class SteamRemote implements IRemote {
       )
     } catch (error) {
       if (!(await this.deps.isSteamRunning())) {
-        this.markUnavailable(STEAM_NOT_RUNNING_MESSAGE)
+        this.markUnavailable(
+          this.hasInitialized ? STEAM_DISCONNECTED_MESSAGE : STEAM_NOT_RUNNING_MESSAGE,
+        )
         throw new RemoteUnavailableError(this.unavailableMessage)
       }
       throw error
@@ -185,17 +224,16 @@ export class SteamRemote implements IRemote {
       results.reduce((sum, result) => sum + result.totalResults, 0),
       WORKSHOP_MAX_RESULTS,
     )
-    const pageSize = Math.max(
-      results.reduce((sum, result) => sum + result.returnedResults, 0),
-      1,
-    )
+    const pageSize = Math.max(results.length * STEAM_PAGE_SIZE, 1)
     const hasNextPage = results.some(
-      (result) => page * result.returnedResults < result.totalResults,
+      (result) =>
+        result.returnedResults > 0 &&
+        page * STEAM_PAGE_SIZE < Math.min(result.totalResults, WORKSHOP_MAX_RESULTS),
     )
 
     return {
       items,
-      nextCursor: hasNextPage ? encodeWorkshopCursor(page + 1) : undefined,
+      nextCursor: query.limit == null && hasNextPage ? encodeWorkshopCursor(page + 1) : undefined,
       total,
       pageSize,
     }
@@ -241,15 +279,17 @@ export class SteamRemote implements IRemote {
     }
   }
 
-  /** Stops background reconnect and download timers. Called on app quit and in tests. */
+  /** Stops background reconnect, liveness, and download timers. Called on app quit and in tests. */
   dispose(): void {
     this.stopReconnectPolling()
+    this.stopLivenessPolling()
     this.stopDownloadPolling()
     this.trackedDownloads.clear()
   }
 
   private async ensureClient(): Promise<SteamWorkshopClient> {
     if (this.client) return this.client
+    if (this.hasInitialized) throw new RemoteUnavailableError(this.unavailableMessage)
     const client = await this.attemptConnect()
     if (!client) throw new RemoteUnavailableError(this.unavailableMessage)
     return client
@@ -257,15 +297,18 @@ export class SteamRemote implements IRemote {
 
   private attemptConnect(): Promise<SteamWorkshopClient | null> {
     if (this.client) return Promise.resolve(this.client)
+    if (this.hasInitialized) return Promise.resolve(null)
     if (this.connectPromise) return this.connectPromise
 
     const pending = this.deps
       .initClient()
-      .then((client) => {
+      .then(async (client) => {
         const wasUnavailable = this.connectionState === 'unavailable'
         this.client = client
+        this.hasInitialized = true
         this.connectionState = 'ready'
         this.stopReconnectPolling()
+        if (await this.deps.isSteamRunning()) this.startLivenessPolling()
         if (wasUnavailable) this.deps.emitStatusChange()
         return client
       })
@@ -288,15 +331,16 @@ export class SteamRemote implements IRemote {
     this.connectionState = 'unavailable'
     this.unavailableMessage = message
     this.trackedDownloads.clear()
+    this.stopLivenessPolling()
     this.stopDownloadPolling()
-    this.startReconnectPolling()
+    if (!this.hasInitialized) this.startReconnectPolling()
     if (!wasUnavailable || hadDownloads) this.deps.emitStatusChange()
   }
 
   private startReconnectPolling(): void {
-    if (this.reconnectTimer) return
+    if (this.reconnectTimer || this.hasInitialized) return
     this.reconnectTimer = setInterval(() => {
-      if (this.client || this.connectPromise) return
+      if (this.client || this.connectPromise || this.hasInitialized) return
       void this.deps.isSteamRunning().then((running) => {
         if (running) void this.attemptConnect()
       })
@@ -307,6 +351,25 @@ export class SteamRemote implements IRemote {
     if (!this.reconnectTimer) return
     clearInterval(this.reconnectTimer)
     this.reconnectTimer = null
+  }
+
+  private startLivenessPolling(): void {
+    if (this.livenessTimer) return
+    this.livenessTimer = setInterval(() => {
+      if (!this.client) {
+        this.stopLivenessPolling()
+        return
+      }
+      void this.deps.isSteamRunning().then((running) => {
+        if (!running && this.client) this.markUnavailable(STEAM_DISCONNECTED_MESSAGE)
+      })
+    }, this.deps.reconnectIntervalMs)
+  }
+
+  private stopLivenessPolling(): void {
+    if (!this.livenessTimer) return
+    clearInterval(this.livenessTimer)
+    this.livenessTimer = null
   }
 
   private trackDownload(id: string, client: SteamWorkshopClient, itemId: bigint): void {
@@ -351,7 +414,6 @@ export class SteamRemote implements IRemote {
       }
 
       const downloadInfo = this.client.workshop.downloadInfo(itemId)
-      const installInfo = this.client.workshop.installInfo(itemId)
       const activeDownload =
         downloadInfo && downloadInfo.total > 0n && downloadInfo.current < downloadInfo.total
 
@@ -365,7 +427,12 @@ export class SteamRemote implements IRemote {
         continue
       }
 
-      if (installInfo?.folder || now - entry.lastProgressAt >= this.deps.downloadIdleTimeoutMs) {
+      const itemState = this.client.workshop.state(itemId)
+      const isInstalledAndIdle =
+        (itemState & STEAM_ITEM_STATE_INSTALLED) !== 0 &&
+        (itemState & (STEAM_ITEM_STATE_DOWNLOADING | STEAM_ITEM_STATE_DOWNLOAD_PENDING)) === 0
+
+      if (isInstalledAndIdle || now - entry.lastProgressAt >= this.deps.downloadIdleTimeoutMs) {
         this.trackedDownloads.delete(id)
         changed = true
       }

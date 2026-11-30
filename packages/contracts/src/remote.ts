@@ -41,7 +41,7 @@ export interface BrowseQuery {
   filters?: Record<string, string[]>
   /** Whatever the last page handed back. */
   cursor?: string
-  /** Maximum number of items to return for this page (e.g. home section previews). */
+  /** Maximum number of items to return for a one-shot preview; limited queries omit `nextCursor`. */
   limit?: number
 }
 

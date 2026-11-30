@@ -3,6 +3,7 @@ export type { WorkshopDiscoverResult, WorkshopQueryResult, WorkshopStatus } from
 import { EventEmitter } from 'node:events'
 import { promisify } from 'node:util'
 import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
+import { initSteamworksClient } from '../remotes/remote'
 import { settingsService } from '../settings'
 import type { IWorkshopService } from './workshop.interface'
 import type {
@@ -361,9 +362,8 @@ class WorkshopService implements IWorkshopService {
       return this.clientPromise
     }
 
-    this.clientPromise = import('steamworks.js')
-      .then((steamworksModule) => {
-        const client = steamworksModule.init(WALLPAPER_ENGINE_APP_ID)
+    this.clientPromise = initSteamworksClient()
+      .then((client) => {
         this.client = client
         this.connectionEmitter.emit('connection', 'connected')
         return client

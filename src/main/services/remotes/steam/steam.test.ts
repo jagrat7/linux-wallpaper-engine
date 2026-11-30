@@ -19,7 +19,7 @@ function makeFakeClient() {
     unsubscribe: vi.fn<WorkshopApi['unsubscribe']>(async () => undefined),
     download: vi.fn<WorkshopApi['download']>(() => true),
     downloadInfo: vi.fn<WorkshopApi['downloadInfo']>(() => null),
-    installInfo: vi.fn<WorkshopApi['installInfo']>(() => null),
+    state: vi.fn<WorkshopApi['state']>(() => 0),
   }
   const client: SteamWorkshopClient = { workshop }
   return { client, workshop }
@@ -112,13 +112,48 @@ describe('SteamRemote.browse', () => {
     )
     expect(page.nextCursor).toBe(encodeWorkshopCursor(2))
     expect(page.total).toBe(200)
-    expect(page.pageSize).toBe(2)
+    expect(page.pageSize).toBe(100)
   })
 
-  it('respects limit for compact section previews', async () => {
+  it('omits nextCursor on a short final page and handles branches finishing on different pages', async () => {
+    const { client, workshop } = makeFakeClient()
+    const remote = track(
+      new SteamRemote({
+        initClient: async () => client,
+        isSteamRunning: async () => true,
+        emitStatusChange: vi.fn(),
+      }),
+    )
+
+    // Short final page: 53 total items, page 2 returns the final 3 -> exhausted
+    workshop.getAllItems.mockResolvedValueOnce(
+      makePageResult([makeRawItem(51n), makeRawItem(52n), makeRawItem(53n)], 53, 3),
+    )
+    const finalPage = await remote.browse({ cursor: encodeWorkshopCursor(2) })
+    expect(finalPage.nextCursor).toBeUndefined()
+    expect(finalPage.pageSize).toBe(50)
+
+    // Two branches: branch A finishes on page 1 (20 total), branch B has 80 total
+    workshop.getAllItems
+      .mockResolvedValueOnce(makePageResult([makeRawItem(1n)], 20, 20))
+      .mockResolvedValueOnce(makePageResult([makeRawItem(2n)], 80, 50))
+    const page1 = await remote.browse({ filters: { tags: ['Nature', 'Anime'] } })
+    expect(page1.nextCursor).toBe(encodeWorkshopCursor(2))
+
+    workshop.getAllItems
+      .mockResolvedValueOnce(makePageResult([], 20, 0))
+      .mockResolvedValueOnce(makePageResult([makeRawItem(3n)], 80, 30))
+    const page2 = await remote.browse({
+      filters: { tags: ['Nature', 'Anime'] },
+      cursor: page1.nextCursor,
+    })
+    expect(page2.nextCursor).toBeUndefined()
+  })
+
+  it('respects limit for one-shot previews and omits nextCursor so pages are never skipped', async () => {
     const { client, workshop } = makeFakeClient()
     workshop.getAllItems.mockResolvedValueOnce(
-      makePageResult([makeRawItem(1n), makeRawItem(2n), makeRawItem(3n)], 50, 3),
+      makePageResult([makeRawItem(1n), makeRawItem(2n), makeRawItem(3n)], 120, 50),
     )
 
     const remote = track(
@@ -133,6 +168,7 @@ describe('SteamRemote.browse', () => {
 
     expect(page.items).toHaveLength(2)
     expect(page.items.map((item) => item.id)).toEqual(['1', '2'])
+    expect(page.nextCursor).toBeUndefined()
   })
 
   it('rejects with RemoteUnavailableError when Steam cannot be reached, then recovers when Steam starts', async () => {
@@ -180,10 +216,43 @@ describe('SteamRemote.browse', () => {
     const page = await remote.browse({})
     expect(page.items.map((item) => item.id)).toEqual(['42'])
   })
+
+  it('detects Steam exiting after connect without a browse call and never re-initializes steamworks', async () => {
+    const { client } = makeFakeClient()
+    let steamRunning = true
+    const emitStatusChange = vi.fn()
+    const initClient = vi.fn(async () => client)
+
+    const remote = track(
+      new SteamRemote({
+        initClient,
+        isSteamRunning: async () => steamRunning,
+        emitStatusChange,
+        reconnectIntervalMs: 1000,
+      }),
+    )
+
+    // Trigger initial status check and let connection settle
+    expect(remote.status()).toEqual({ state: 'ready', downloads: [] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(initClient).toHaveBeenCalledTimes(1)
+
+    // Steam exits without any browse call: liveness poll marks unavailable and emits status change
+    steamRunning = false
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(remote.status().state).toBe('unavailable')
+    expect(emitStatusChange).toHaveBeenCalledTimes(1)
+
+    // Even if Steam starts again later, we never invoke a second native init in the same process
+    steamRunning = true
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(initClient).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('SteamRemote.mutate and download progress', () => {
-  it('subscribes, polls Steam download progress, emits status updates, and clears on install', async () => {
+  it('subscribes, polls Steam download progress, emits status updates, and clears on installed state', async () => {
     const { client, workshop } = makeFakeClient()
     const emitStatusChange = vi.fn()
 
@@ -191,11 +260,11 @@ describe('SteamRemote.mutate and download progress', () => {
     workshop.downloadInfo.mockImplementation(() =>
       phase === 'downloading' ? { current: 500n, total: 1000n } : null,
     )
-    workshop.installInfo.mockImplementation(() =>
-      phase === 'installed'
-        ? { folder: '/steam/431960/123', sizeOnDisk: 1000n, timestamp: 1 }
-        : null,
-    )
+    workshop.state.mockImplementation(() => {
+      if (phase === 'downloading') return 1 | 16
+      if (phase === 'installed') return 1 | 4
+      return 1 | 32
+    })
 
     const remote = track(
       new SteamRemote({
