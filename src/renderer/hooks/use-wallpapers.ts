@@ -4,6 +4,7 @@ import { rpcMutation, rpcQuery } from '@/lib/rpc'
 import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '../../shared/contracts/wallpaper'
 import type { CompatibilityStatus } from '../../shared/contracts/compatibility'
+import { wallpaperKey } from '../../shared/utils/wallpaper-key'
 import type { SortBy, SortOrder } from '../../shared/contracts/sort'
 
 export interface FilterSortOptions {
@@ -82,7 +83,7 @@ export function filterAndSortWallpapers(
         return false
 
       if (compatSet && compatibilityMap) {
-        const status = compatibilityMap[w.path ?? ''] ?? 'unknown'
+        const status = compatibilityMap[wallpaperKey(w.provider, w.id)] ?? 'unknown'
         if (!compatSet.has(status)) return false
       }
       return true

@@ -3,12 +3,13 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   type ApplyWallpaperOptions,
+  type WallpaperOverrides,
 } from '../../../../shared/contracts/wallpaper'
 import { hostCommandExists } from '../../../utils/host'
 import { compatibilityService } from '../../compatibility'
 import { playlistService } from '../../playlists/playlist'
 import { settingsService } from '../../settings'
-import { storeService } from '../../store'
+import { steamWallpaperKey } from '../../../../shared/utils/wallpaper-key'
 import type { IRenderer } from '../renderer.interface'
 import type { RenderSession, StartResult } from '../renderer.types'
 import {
@@ -192,12 +193,30 @@ class WallpaperEngineRenderer implements IRenderer {
     options: ApplyWallpaperOptions,
     onExit: (screens: readonly string[]) => void,
   ): Promise<Launch> {
-    const overrides = storeService.wallpaperOverrides.get('overrides')[options.backgroundId] ?? {}
+    const overrides = await this.overridesOf(options.backgroundId)
     const assetsDir =
       settingsService.getSetting('assetsDir') ??
       (await playlistService.resolveWallpaperEngineAssetsDir())
     const args = wallpaperArgs(screens, options, engineArgs(options, overrides, assetsDir))
     return this.spawn(screens, args, options.backgroundId, onExit)
+  }
+
+  /**
+   * The user's overrides of the wallpaper at `backgroundId`, from the wallpaper
+   * service. A Wallpaper Engine project comes from Steam, so its folder gives its
+   * id. None when that fails, so the wallpaper still shows.
+   */
+  private async overridesOf(backgroundId: string): Promise<WallpaperOverrides> {
+    const wallpaperId = steamWallpaperKey(backgroundId)
+    if (wallpaperId === null) return {}
+    try {
+      // Loaded here: the wallpaper service imports the supervisor, which imports this renderer
+      const { wallpaperService } = await import('../../wallpaper/wallpaper')
+      return (await wallpaperService.overrides({ op: 'get', wallpaperId })) ?? {}
+    } catch (error) {
+      console.error(`Reading the overrides of ${backgroundId} failed, showing it without:`, error)
+      return {}
+    }
   }
 
   /**

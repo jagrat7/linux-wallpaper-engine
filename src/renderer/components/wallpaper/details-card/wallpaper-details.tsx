@@ -7,6 +7,7 @@ import { ApplyButton } from '../apply-button'
 import { DebugLogDialog } from '../debug-log-dialog'
 import { WallpaperDetailsShell } from './wallpaper-details-shell'
 import { CompatibilitySection } from './compatibility-section'
+import { wallpaperKey } from '../../../../shared/utils/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
 import { UnsubscribeButton } from '@/components/workshop/unsubscribe-button'
 import { useSetAtom } from 'jotai'
@@ -150,7 +151,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
       )}
       <BackendNotInstalledDialog open={showBackendDialog} onOpenChange={setShowBackendDialog} />
 
-      <CompatibilitySection wallpaperPath={wallpaper.path ?? ''} />
+      <CompatibilitySection wallpaperId={wallpaperKey(wallpaper.provider, wallpaper.id)} />
       <WallpaperSettings wallpaper={wallpaper} />
     </WallpaperDetailsShell>
   )

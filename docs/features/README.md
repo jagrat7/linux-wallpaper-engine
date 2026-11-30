@@ -23,7 +23,7 @@ This directory is the maintained source for verifying what users can do in Linux
 
 - Save artifacts to `<run dir>/artifacts/<feature-id>/`, using the resolved path from `readlink -f /tmp/lwe-verify/current`.
 - UI proof is an ARIA snapshot (`.aria.txt`) plus a screenshot, taken before and after the action.
-- Mutation proof also needs a second view: reload or navigate away and back, plus the backing file. That is `$LWE store <name>` for settings, overrides and active wallpapers, `$LWE steam-config diff` for playlists, and `pgrep -af linux-wallpaperengine` for processes.
+- Mutation proof also needs a second view: reload or navigate away and back, plus the backing file. That is `$LWE store <name>` for settings and active wallpapers, `$LWE db "<sql>"` for the library, overrides and compatibility in `library.db`, `$LWE steam-config diff` for playlists, and `pgrep -af linux-wallpaperengine` for processes.
 - Record the feature ID and entry point with every artifact.
 - Report an unreachable path, such as Workshop without Steam, with the command you tried and the precondition that wasn't met. Don't report a skipped entry point as verified through a different one.
 

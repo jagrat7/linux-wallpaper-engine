@@ -1,3 +1,4 @@
+import type { WallpaperKey } from '../../../shared/contracts/provider'
 import type { ApplyWallpaperOptions, WallpaperOverrides } from '../../../shared/contracts/wallpaper'
 
 // ── Result types ───────────────────────────────────────────────────────────
@@ -23,10 +24,11 @@ export type { DebugInfo } from '../../../shared/contracts/wallpaper'
 
 // ── Overrides mutation ─────────────────────────────────────────────────────
 
+// By the wallpaper's id, so they survive a move of its folder
 export type OverrideMutation =
-  | { op: 'get'; wallpaperPath: string }
-  | { op: 'save'; wallpaperPath: string; overrides: WallpaperOverrides }
-  | { op: 'reset'; wallpaperPath: string }
+  | { op: 'get'; wallpaperId: WallpaperKey }
+  | { op: 'save'; wallpaperId: WallpaperKey; overrides: WallpaperOverrides }
+  | { op: 'reset'; wallpaperId: WallpaperKey }
 
 // ── Service  action ─────────────────────────────────────────────────────────
 

@@ -37,7 +37,10 @@ export interface IWallpaperService {
   /** Freeze (SIGSTOP) or resume (SIGCONT) one screen, several, or all of them. */
   setPaused(paused: boolean, screen?: string | string[]): Promise<MutationResult>
 
-  /** Read, save or reset one wallpaper's overrides. */
+  /**
+   * Read, save or reset one wallpaper's overrides, by its id. A screen showing it
+   * starts again with them. Its compatibility is separate and stays as it was.
+   */
   overrides(mutation: OverrideMutation): Promise<WallpaperOverrides | void>
 
   /** Debug logs, cache invalidation and cleanup. */

@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import {
   COMPATIBILITY_CONFIG,
   type CompatibilityStatus,
+  type ScanReportEntry,
 } from '../../../shared/contracts/compatibility'
 
 const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
@@ -19,14 +20,6 @@ const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
   major: AlertTriangle,
   broken: XCircle,
   unknown: HelpCircle,
-}
-
-interface ScanReportEntry {
-  path: string
-  title: string
-  status: CompatibilityStatus
-  errors: string[]
-  lastTested: number
 }
 
 export function ScanReportTable({ entries }: { entries: ScanReportEntry[] }) {
@@ -45,7 +38,7 @@ export function ScanReportTable({ entries }: { entries: ScanReportEntry[] }) {
             const config = COMPATIBILITY_CONFIG[entry.status]
             const Icon = STATUS_ICONS[entry.status]
             return (
-              <TableRow key={entry.path}>
+              <TableRow key={entry.wallpaperId}>
                 <TableCell className="max-w-0">
                   <p className="truncate text-xs font-medium" title={entry.title}>
                     {entry.title}

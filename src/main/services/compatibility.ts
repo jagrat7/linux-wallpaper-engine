@@ -1,22 +1,35 @@
 import type { ChildProcess } from 'node:child_process'
 import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from './renderers/renderer'
-import type { WallpaperOverrides } from '../../shared/contracts/wallpaper'
+import type { Wallpaper } from '../../shared/contracts/wallpaper'
+import type { WallpaperKey } from '../../shared/contracts/provider'
+import { wallpaperKey } from '../../shared/utils/wallpaper-key'
 import {
+  type CompatibilityResult,
   type CompatibilityStatus,
   type ScanProgress,
   DEFAULT_SCAN_PROGRESS,
   BROKEN_PATTERNS,
   MINOR_PATTERNS,
   COMPAT_IGNORE_PATTERNS,
-  COMPATIBILITY_CONFIG,
 } from '../../shared/contracts/compatibility'
-import { storeService } from './store'
+import { databaseService } from './database/database'
 import { invalidationService } from './invalidation'
+import {
+  compatibilityResults,
+  isUntestedAt,
+  markCompatibility,
+  recordScan,
+} from './compatibility.sql'
 
+/**
+ * How each wallpaper runs on this machine: what a probe or a running backend
+ * wrote, or the user's own mark, saved in the `compatibility` table by
+ * wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md). A scan never
+ * replaces the user's mark.
+ */
 class CompatibilityService {
   private static instance: CompatibilityService | null = null
-  private overridesStore = storeService.wallpaperOverrides
   private scanProgress: ScanProgress = { ...DEFAULT_SCAN_PROGRESS }
 
   static getInstance(): CompatibilityService {
@@ -66,111 +79,94 @@ class CompatibilityService {
     return { status: 'perfect', errors: [] }
   }
 
+  /**
+   * Watches a backend showing the wallpaper at `wallpaperPath` and records what
+   * its output says, unless the wallpaper already has a result. Output is kept
+   * while that is being checked; a wallpaper with a result is let go then, so
+   * its output is not kept. Never throws: a database error is logged.
+   */
   monitorProcess(proc: ChildProcess, wallpaperPath: string): void {
-    const overrides = this.getOverrides(wallpaperPath)
-    if (overrides.compatibility) return
-
     let stderrData = ''
+    // Undefined while the database is asked whether to record this wallpaper
+    let recording: boolean | undefined
+    // Whether the backend died while that was asked
+    let diedEarly = false
 
     const classify = (exitedEarly: boolean) => {
+      if (recording === undefined) {
+        diedEarly ||= exitedEarly
+        return
+      }
       const { status, errors } = this.parseStderrToStatus(stderrData, exitedEarly)
-      this.updateAutoCompatibility(wallpaperPath, status, errors)
+      void this.record(wallpaperPath, status, errors)
     }
-
-    if (proc.stderr) {
-      proc.stderr.on('data', (chunk: Buffer) => {
-        stderrData += chunk.toString()
-        classify(false)
-      })
+    const onData = (chunk: Buffer) => {
+      stderrData += chunk.toString()
+      classify(false)
     }
-
-    proc.on('exit', (_code, signal) => {
-      if (signal) return
-      classify(true)
-    })
-
-    proc.on('error', (error) => {
+    const onExit = (_code: number | null, signal: NodeJS.Signals | null) => {
+      if (!signal) classify(true)
+    }
+    const onError = (error: Error) => {
       stderrData += error.message
       classify(true)
-    })
+    }
+
+    proc.stderr?.on('data', onData)
+    proc.on('exit', onExit)
+    proc.on('error', onError)
+
+    void databaseService
+      .run(isUntestedAt(wallpaperPath))
+      .catch((error: unknown) => {
+        console.error(`Checking the compatibility of ${wallpaperPath} failed:`, error)
+        return false
+      })
+      .then((untested) => {
+        recording = untested
+        if (!untested) {
+          stderrData = ''
+          proc.stderr?.off('data', onData)
+          proc.off('exit', onExit)
+          proc.off('error', onError)
+          return
+        }
+        if (stderrData !== '' || diedEarly) classify(diedEarly)
+      })
   }
 
-  private updateAutoCompatibility(
+  // Saves a scan's result and announces it when it changed. A failure is logged
+  private async record(
     wallpaperPath: string,
     status: CompatibilityStatus,
     errors: string[],
-  ): void {
-    const all = this.overridesStore.get('overrides')
-    const existing = all[wallpaperPath] ?? {}
-    const existingCompatibility = existing.compatibility
-    const hasAutoResult = existing.autoErrors !== undefined
-    const shouldUpdate =
-      !existingCompatibility ||
-      (hasAutoResult &&
-        COMPATIBILITY_CONFIG[status].severity >
-          COMPATIBILITY_CONFIG[existingCompatibility].severity)
-
-    if (!shouldUpdate) return
-
-    all[wallpaperPath] = {
-      ...existing,
-      compatibility: status,
-      autoErrors: errors,
-      lastTested: Date.now(),
-    }
-    this.overridesStore.set('overrides', all)
-    invalidationService.emit('wallpaper.getCompatibilityMap')
-  }
-
-  setCompatibility(wallpaperPath: string, status: CompatibilityStatus): void {
-    const all = this.overridesStore.get('overrides')
-    const existing = all[wallpaperPath] ?? {}
-    const manualOverrides = { ...existing }
-    delete manualOverrides.autoErrors
-
-    all[wallpaperPath] = {
-      ...manualOverrides,
-      compatibility: status,
-      lastTested: Date.now(),
-    }
-    this.overridesStore.set('overrides', all)
-  }
-
-  getCompatibilityMap(): Record<string, CompatibilityStatus> {
-    const all = this.overridesStore.get('overrides')
-    const map: Record<string, CompatibilityStatus> = {}
-    for (const [key, value] of Object.entries(all)) {
-      if (value.compatibility) {
-        map[key] = value.compatibility
+  ): Promise<void> {
+    try {
+      if (await databaseService.run(recordScan(wallpaperPath, status, errors, Date.now()))) {
+        invalidationService.emit('wallpaper.getCompatibilityMap')
       }
+    } catch (error) {
+      console.error(`Recording the compatibility of ${wallpaperPath} failed:`, error)
     }
-    return map
   }
 
-  getScanReport(): {
-    path: string
-    status: CompatibilityStatus
-    errors: string[]
-    lastTested: number
-  }[] {
-    const all = this.overridesStore.get('overrides')
-    const results: {
-      path: string
-      status: CompatibilityStatus
-      errors: string[]
-      lastTested: number
-    }[] = []
-    for (const [path, value] of Object.entries(all)) {
-      if (value.compatibility && value.lastTested) {
-        results.push({
-          path,
-          status: value.compatibility,
-          errors: value.autoErrors ?? [],
-          lastTested: value.lastTested,
-        })
-      }
-    }
-    return results.toSorted((a, b) => b.lastTested - a.lastTested)
+  /** Saves the user's mark on a wallpaper. A scan never replaces it. */
+  async setCompatibility(wallpaperId: WallpaperKey, status: CompatibilityStatus): Promise<void> {
+    await databaseService.run(markCompatibility(wallpaperId, status, Date.now()))
+  }
+
+  /** Each tested wallpaper's status by wallpaper id. Empty, and logged, when the database cannot be read. */
+  async getCompatibilityMap(): Promise<Record<string, CompatibilityStatus>> {
+    const results = await this.getScanReport().catch((error: unknown) => {
+      console.error('Reading compatibility results failed:', error)
+      return []
+    })
+    return Object.fromEntries(results.map((result) => [result.wallpaperId, result.status]))
+  }
+
+  /** Every result, from scans and the user, most recently tested first. */
+  getScanReport(): Promise<CompatibilityResult[]> {
+    return databaseService.run(compatibilityResults)
   }
 
   getScanProgress(): ScanProgress {
@@ -187,7 +183,7 @@ class CompatibilityService {
    * handed in by the caller because that renderer imports this service.
    */
   async scanAll(
-    wallpapers: { title: string; path: string }[],
+    wallpapers: Pick<Wallpaper, 'id' | 'provider' | 'title' | 'path'>[],
     probe: (wallpaperPath: string) => Promise<ProbeResult | undefined>,
   ): Promise<{ total: number; scanned: number }> {
     if (this.scanProgress.running) {
@@ -199,8 +195,8 @@ class CompatibilityService {
       return { total: 0, scanned: 0 }
     }
 
-    const overrides = this.overridesStore.get('overrides')
-    const toScan = wallpapers.filter((w) => !overrides[w.path]?.compatibility)
+    const tested = await this.getCompatibilityMap()
+    const toScan = wallpapers.filter((w) => !tested[wallpaperKey(w.provider, w.id)])
 
     this.scanProgress = {
       running: true,
@@ -222,7 +218,7 @@ class CompatibilityService {
       if (!result) return
 
       const { status, errors } = this.parseStderrToStatus(result.stderr, result.exitedEarly)
-      this.updateAutoCompatibility(wallpaper.path, status, errors)
+      await this.record(wallpaper.path, status, errors)
       this.scanProgress.scanned++
     }
 
@@ -239,11 +235,6 @@ class CompatibilityService {
     const result = { total: this.scanProgress.total, scanned: this.scanProgress.scanned }
     this.scanProgress = { ...DEFAULT_SCAN_PROGRESS }
     return result
-  }
-
-  private getOverrides(wallpaperPath: string): WallpaperOverrides {
-    const all = this.overridesStore.get('overrides')
-    return all[wallpaperPath] ?? {}
   }
 }
 

@@ -1,6 +1,6 @@
 # 5. App data lives in one SQLite file, reached through Effect SQL
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
+Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library, and by step 3, overrides and compatibility. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
 
 ## Context
 
@@ -48,7 +48,7 @@ Opening the file:
 3. runs the pending migrations, each once, in id order,
 4. rejects with how to recover when the file is damaged.
 
-Each service owns its tables and writes its own SQL. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches an RPC procedure (ADR 0007) or the UI. The service interfaces keep their verbs.
+Each service owns its tables and writes its own SQL. Another service may read a table it does not own, such as finding a wallpaper's id from its folder in `wallpapers`, but writes only its own. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches an RPC procedure (ADR 0007) or the UI. The service interfaces keep their verbs.
 
 A service keeps its SQL in one file beside it, such as [`wallpaper.sql.ts`](../../src/main/services/wallpaper/wallpaper.sql.ts): its queries as Effect programs, the row schema that checks kinds and types, and the mapping to and from the shared type. The service runs them with `databaseService.run`. Imports are not there: each is a migration in `database.migrations.ts`, which never changes once released, so a later change to a service's queries cannot change an old import.
 
@@ -71,7 +71,7 @@ The first migration, [`0001_initial_schema`](../../src/main/services/database/da
 - **Screen groups are not saved.** Under ADR 0003 the renderer owns which screens share a backend.
 - **Kinds and statuses are not checked in SQL.** SQLite cannot change a check without rebuilding the table, so the service checks them when it turns rows into shared types.
 
-Each step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted. After step 2 the wallpaper service reads and writes `wallpapers`; the other tables wait for their steps.
+Each step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted. After step 2 the wallpaper service reads and writes `wallpapers`. After step 3 it also owns `wallpaper_overrides`, and the compatibility service owns `compatibility`. The other tables wait for their steps.
 
 Settings stay in `electron-store`. They are one small record with defaults, read at startup. The lists of local folders and git repositories stay there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
 
@@ -82,8 +82,8 @@ Each part moves in the release that switches its service over, as a migration th
 | Today | Keyed by | Moves to | Step |
 | -- | -- | -- | -- |
 | `appliedHistory` in `active-wallpapers.json` | Folder path | `wallpapers.last_applied_at`, by migration `0002_import_applied_history`. Two paths to the same id keep the later time | 2 |
-| User fields in `wallpaper-overrides.json` | Folder path | `wallpaper_overrides` | 3 |
-| `compatibility`, `autoErrors`, `lastTested` in the same file | Folder path | `compatibility`: `source` is `scan` when `autoErrors` is there, otherwise `manual` | 3 |
+| User fields in `wallpaper-overrides.json` | Folder path | `wallpaper_overrides`, by migration `0004_import_wallpaper_overrides`, as one JSON object of the fields that are set. Two paths to the same id keep the later entry, even when it has no overrides | 3 |
+| `compatibility`, `autoErrors`, `lastTested` in the same file | Folder path | `compatibility`, by the same migration: `source` is `scan` when `autoErrors` is there, otherwise `manual`. An entry with no `lastTested` gets `tested_at` 0. Two paths to the same id keep the later test | 3 |
 | `activeWallpapers`, `activePlaylists`, `pausedScreens` in `active-wallpapers.json` | Screen | `screen_state`. `screenGroups` and `activePlaylist` are dropped | 4 |
 | Playlists in Steam's `config.json` | Name; items by folder path | `playlists` with a new id, and `playlist_items` in the same order | 5 |
 
@@ -126,7 +126,7 @@ Each import is tested against a copy of real JSON files: the right rows land, a 
 
 1. The database module and `0001_initial_schema` (this ADR). The app opens `library.db` at launch and closes it on quit; nothing reads or writes it yet.
 2. The library: scans land in `wallpapers`, and applied history moves in.
-3. Overrides and compatibility, for the wallpaper and compatibility services.
+3. Overrides and compatibility, for the wallpaper and compatibility services, and their import.
 4. Screen state, with the new supervisor (ADR 0003).
 5. Playlists, out of Steam's config.
 
@@ -142,6 +142,18 @@ Each import is tested against a copy of real JSON files: the right rows land, a 
 - **The Workshop id is saved, not derived.** Only Workshop downloads have one; presets do not. Migration `0003_wallpaper_workshop_id` adds the column.
 - **Single lookups answer from the table.** `getActive()` names a screen from its row, even when the files are gone, and reads `project.json` only for a wallpaper no scan has saved.
 - **When the database cannot be opened, or the first save fails,** the scans answer as before, without history, and the error is logged.
+
+## Overrides and compatibility (step 3)
+
+The wallpaper service reads and writes `wallpaper_overrides`, and the compatibility service `compatibility`. Both are keyed by wallpaper id, so the RPC procedures (ADR 0007) and the UI pass the id, such as `steam:3785631484`, where they passed the folder path.
+
+- **Overrides hold only the user's fields.** `WallpaperOverrides` loses `compatibility`, `autoErrors` and `lastTested`. Saving overrides replaces the row and saving none deletes it; neither touches `compatibility`. A row with a field of the wrong type reads as no overrides, so the backend never gets it.
+- **Compatibility is a `CompatibilityResult`** in `src/shared/contracts/compatibility.ts`: status, source, errors and when tested. `getCompatibilityMap` is keyed by wallpaper id, and the details panel reads a wallpaper's status from it instead of from its overrides.
+- **A scan never replaces the user's mark.** A scan replaces an earlier scan only with a worse status, so a backend that fails after a clean start counts as failing. A running backend is not watched when its wallpaper already has a result.
+- **The backend finds a wallpaper's data from its folder.** Screens still name a folder until step 4. The Wallpaper Engine renderer asks the wallpaper service for the overrides of the id the Steam folder gives; it loads that service when it starts a backend, because the wallpaper service imports the supervisor, which imports the renderer. The compatibility service finds the id from the row saved at that path, or from the Steam folder. Only Steam has Wallpaper Engine projects today; step 4 gives screens the id itself.
+- **The wallpaper service gives a wallpaper its row before its backend starts.** The compatibility service does not write `wallpapers`, so it can record a verdict only for a wallpaper with a row. Applying a Steam folder no scan has saved, such as a Workshop download, first gives it a row with only its id and kind, so even a failed first start is recorded.
+- **A wallpaper with a result is let go.** The running backend's output is kept only while the compatibility service checks whether the wallpaper has a result; when it has one, the service stops listening.
+- **When the database cannot be opened,** the backend starts without overrides, the compatibility map is empty and the scan probes everything, and saving overrides or a mark fails, which the UI rolls back. Each failure is logged.
 
 ## Open
 

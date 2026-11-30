@@ -256,3 +256,251 @@ describe('0002_import_applied_history', () => {
     expect(await wallpaperRows(fixed)).toHaveLength(imported.length + 1)
   })
 })
+
+const overrideRows = (db: Database) =>
+  db.run(exec('SELECT wallpaper_id, overrides FROM wallpaper_overrides ORDER BY wallpaper_id'))
+const compatibilityRows = (db: Database) =>
+  db.run(exec('SELECT * FROM compatibility ORDER BY wallpaper_id'))
+const overridesImportRecord = (db: Database) =>
+  db.run(exec(`SELECT name FROM effect_sql_migrations WHERE migration_id = 4`))
+
+// The app's migrations before `id`, as a database a release before it left
+const migrationsBefore = (folder: string, id: string): Migrations =>
+  Object.fromEntries(Object.entries(appMigrations(folder)).filter(([name]) => name < id))
+
+describe('0004_import_wallpaper_overrides', () => {
+  const fixture = path.join(__dirname, 'fixtures', 'wallpaper-overrides.json')
+  let dir: string
+  let filename: string
+  let oldFile: string
+  const opened: Database[] = []
+
+  const open = async (migrations = appMigrations(dir)) => {
+    const db = await openDatabase({ filename, migrations })
+    opened.push(db)
+    return db
+  }
+  const close = (db: Database) => {
+    opened.splice(opened.indexOf(db), 1)
+    return db.close()
+  }
+  beforeEach(() => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-import-'))
+    filename = path.join(dir, 'library.db')
+    oldFile = path.join(dir, 'wallpaper-overrides.json')
+    fs.copyFileSync(fixture, oldFile)
+  })
+
+  afterEach(async () => {
+    await Promise.all(opened.splice(0).map((db) => db.close()))
+    fs.rmSync(dir, { recursive: true, force: true })
+    vi.restoreAllMocks()
+  })
+
+  const importedOverrides = [
+    {
+      wallpaper_id: 'steam:1111111111',
+      overrides: '{"disableMouse":true}',
+    },
+    {
+      wallpaper_id: 'steam:1309433451',
+      overrides:
+        '{"audioProcessing":false,"scaling":"fit","customProperties":{"schemecolor":"0.1 0.2 0.3","showclock":"false"}}',
+    },
+    {
+      // Two paths name it; the later entry wins
+      wallpaper_id: 'steam:3785631484',
+      overrides: '{"scaling":"stretch"}',
+    },
+  ]
+
+  const importedCompatibility = [
+    {
+      wallpaper_id: 'steam:1111111111',
+      status: 'unknown',
+      source: 'manual',
+      errors: '[]',
+      tested_at: 1764400000001,
+    },
+    {
+      wallpaper_id: 'steam:1309433451',
+      status: 'broken',
+      source: 'manual',
+      errors: '[]',
+      tested_at: 1764200000000,
+    },
+    {
+      wallpaper_id: 'steam:2876034520',
+      status: 'minor',
+      source: 'scan',
+      errors: '["Missing texture materials/clouds.png","Missing shader effects/blur"]',
+      tested_at: 1764100000000,
+    },
+    {
+      wallpaper_id: 'steam:3785631484',
+      status: 'major',
+      source: 'manual',
+      errors: '[]',
+      tested_at: 1764300000000,
+    },
+    {
+      wallpaper_id: 'steam:octagonal',
+      status: 'perfect',
+      source: 'scan',
+      errors: '[]',
+      tested_at: 1763000000000,
+    },
+  ]
+
+  it('moves user fields to wallpaper_overrides and scan fields to compatibility, by id', async () => {
+    const db = await open()
+
+    expect(await overrideRows(db)).toEqual(importedOverrides)
+    expect(await compatibilityRows(db)).toEqual(importedCompatibility)
+    expect(await wallpaperRows(db)).toEqual(
+      [
+        'steam:1111111111',
+        'steam:1309433451',
+        'steam:2876034520',
+        'steam:3785631484',
+        'steam:octagonal',
+      ].map((id) => ({
+        id,
+        provider: 'steam',
+        provider_item_id: id.slice('steam:'.length),
+        kind: 'wallpaper-engine',
+        on_disk: 0,
+        title: null,
+        last_applied_at: null,
+      })),
+    )
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('WARN'),
+      `Skipped 2 wallpaper override entries in ${oldFile}`,
+      expect.anything(),
+    )
+  })
+
+  it('keeps the later of two entries for one id, even when it has no overrides', async () => {
+    const workshop = 'steamapps/workshop/content/431960/5'
+    fs.writeFileSync(
+      oldFile,
+      JSON.stringify({
+        overrides: {
+          [`/old/library/${workshop}`]: { volume: 10 },
+          [`/new/library/${workshop}`]: { compatibility: 'minor', autoErrors: [], lastTested: 1 },
+        },
+      }),
+    )
+
+    const db = await open()
+
+    expect(await overrideRows(db)).toEqual([])
+    expect((await compatibilityRows(db)).map((row) => row.wallpaper_id)).toEqual(['steam:5'])
+  })
+
+  it('keeps the row of a wallpaper the library already saved', async () => {
+    const before = await open(migrationsBefore(dir, '0004'))
+    await before.run(
+      exec(
+        `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
+         VALUES ('steam:3785631484', 'steam', '3785631484', 'wallpaper-engine', 'Neon City', '/lib/3785631484', 1)`,
+      ),
+    )
+    await close(before)
+
+    const db = await open()
+
+    expect(
+      await db.run(exec(`SELECT title, on_disk FROM wallpapers WHERE id = 'steam:3785631484'`)),
+    ).toEqual([{ title: 'Neon City', on_disk: 1 }])
+    expect(await overrideRows(db)).toEqual(importedOverrides)
+  })
+
+  it('leaves the old file as it was', async () => {
+    const before = fs.statSync(oldFile)
+
+    await open()
+
+    expect(fs.readFileSync(oldFile)).toEqual(fs.readFileSync(fixture))
+    expect(fs.statSync(oldFile).mtimeMs).toBe(before.mtimeMs)
+  })
+
+  it('changes nothing when it runs again', async () => {
+    const first = await open()
+    await first.run(
+      exec(
+        `UPDATE wallpaper_overrides SET overrides = '{"volume":5}' WHERE wallpaper_id = 'steam:3785631484'`,
+      ),
+    )
+    await first.run(
+      exec(`UPDATE compatibility SET status = 'perfect' WHERE wallpaper_id = 'steam:2876034520'`),
+    )
+    await first.run(exec('DELETE FROM effect_sql_migrations WHERE migration_id = 4'))
+    await close(first)
+
+    const second = await open()
+
+    const overrides = await overrideRows(second)
+    expect(overrides).toHaveLength(importedOverrides.length)
+    expect(overrides.find((row) => row.wallpaper_id === 'steam:3785631484')?.overrides).toBe(
+      '{"volume":5}',
+    )
+    const compatibility = await compatibilityRows(second)
+    expect(compatibility).toHaveLength(importedCompatibility.length)
+    expect(compatibility.find((row) => row.wallpaper_id === 'steam:2876034520')?.status).toBe(
+      'perfect',
+    )
+  })
+
+  it('imports nothing when there is no old file', async () => {
+    fs.rmSync(oldFile)
+
+    const db = await open()
+
+    expect(await overrideRows(db)).toEqual([])
+    expect(await compatibilityRows(db)).toEqual([])
+    expect(await overridesImportRecord(db)).toEqual([{ name: 'import_wallpaper_overrides' }])
+  })
+
+  it('leaves the database as it was when the old file is broken, and runs on the next launch', async () => {
+    const before = await open(migrationsBefore(dir, '0004'))
+    await before.run(insertWallpaper('steam:1'))
+    await close(before)
+    fs.writeFileSync(oldFile, '{"overrides": {')
+
+    await expect(open()).rejects.toThrow()
+
+    const after = await open(migrationsBefore(dir, '0004'))
+    expect((await wallpaperRows(after)).map((row) => row.id)).toEqual(['steam:1'])
+    expect(await overrideRows(after)).toEqual([])
+    expect(await compatibilityRows(after)).toEqual([])
+    expect(await overridesImportRecord(after)).toEqual([])
+    await close(after)
+
+    fs.copyFileSync(fixture, oldFile)
+    const fixed = await open()
+    expect(await overrideRows(fixed)).toEqual(importedOverrides)
+  })
+
+  it('imports a library larger than one statement can hold', async () => {
+    const workshop = '/home/user/.local/share/Steam/steamapps/workshop/content/431960'
+    const entries = Array.from({ length: 1200 }, (_, index) => [
+      `${workshop}/${index + 1}`,
+      { volume: 50, compatibility: 'perfect', autoErrors: [], lastTested: index },
+    ])
+    fs.writeFileSync(oldFile, JSON.stringify({ overrides: Object.fromEntries(entries) }))
+
+    const db = await open()
+
+    expect(await overrideRows(db)).toHaveLength(1200)
+    expect(await compatibilityRows(db)).toHaveLength(1200)
+  })
+
+  it('fails on a file not shaped as the app wrote it', async () => {
+    fs.writeFileSync(oldFile, '{"overrides": []}')
+
+    await expect(open()).rejects.toThrow()
+  })
+})

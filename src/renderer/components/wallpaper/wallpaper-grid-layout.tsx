@@ -5,6 +5,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/empty-state'
 import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 import type { CompatibilityStatus } from '../../../shared/contracts/compatibility'
+import { wallpaperKey } from '../../../shared/utils/wallpaper-key'
 import { WALLPAPER_GRID_SKELETON_COUNT } from '../../../shared/contracts/grid'
 import { useGlass } from '@/hooks/use-glass'
 import { WallpaperGridCardItem } from './wallpaper-grid-card-item'
@@ -64,7 +65,7 @@ export function WallpaperGridLayout({
           wallpaper={wallpaper}
           selected={isSelected?.(wallpaper) ?? selectedId === wallpaper.id}
           onClick={onCardClick}
-          compatibilityStatus={compatibilityMap?.[wallpaper.path ?? '']}
+          compatibilityStatus={compatibilityMap?.[wallpaperKey(wallpaper.provider, wallpaper.id)]}
           showCompatibilityDot={showCompatibilityDot}
           glassClassName={glass}
           overlay={renderCardOverlay?.(wallpaper)}

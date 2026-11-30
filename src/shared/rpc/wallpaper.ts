@@ -5,7 +5,9 @@ import {
   COMPATIBILITY_STATUSES,
   type CompatibilityStatus,
   type ScanProgress,
+  type ScanReportEntry,
 } from '../contracts/compatibility'
+import { WallpaperKey } from '../contracts/provider'
 import {
   EngineOverrides,
   type Wallpaper,
@@ -18,16 +20,12 @@ import type {
   DebugInfo,
   MutationResult,
 } from '../../main/services/wallpaper/wallpaper'
-import type { compatibilityService } from '../../main/services/compatibility'
 import { contract, ScreenTarget } from './schema'
 
 const Success = Schema.Struct({ success: Schema.Boolean })
 const WallpaperPath = { path: Schema.String }
+const WallpaperId = { id: WallpaperKey }
 const Screen = { screen: Schema.String }
-
-type ScanReportEntry = ReturnType<typeof compatibilityService.getScanReport>[number] & {
-  title: string
-}
 
 export const WallpaperRpcs = RpcGroup.make(
   // Whether linux-wallpaperengine is on PATH
@@ -38,7 +36,7 @@ export const WallpaperRpcs = RpcGroup.make(
   // Drop the scan cache so the next getWallpapers scans again
   Rpc.make('wallpaper.invalidateCache', { success: Success }),
   Rpc.make('wallpaper.getOverrides', {
-    payload: WallpaperPath,
+    payload: WallpaperId,
     success: contract<WallpaperOverrides>(),
   }),
   // A wallpaper's customizable properties, read from its project.json
@@ -92,7 +90,7 @@ export const WallpaperRpcs = RpcGroup.make(
   Rpc.make('wallpaper.getActiveWallpaper', { success: contract<ActiveWallpaperEntry[]>() }),
   Rpc.make('wallpaper.saveOverrides', {
     payload: {
-      path: Schema.String,
+      id: WallpaperKey,
       overrides: Schema.Struct({
         ...EngineOverrides.fields,
         customProperties: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -100,12 +98,13 @@ export const WallpaperRpcs = RpcGroup.make(
     },
     success: Success,
   }),
-  Rpc.make('wallpaper.resetOverrides', { payload: WallpaperPath, success: Success }),
+  Rpc.make('wallpaper.resetOverrides', { payload: WallpaperId, success: Success }),
   // The user's own compatibility tag for a wallpaper
   Rpc.make('wallpaper.setCompatibility', {
-    payload: { path: Schema.String, status: Schema.Literals(COMPATIBILITY_STATUSES) },
+    payload: { ...WallpaperId, status: Schema.Literals(COMPATIBILITY_STATUSES) },
     success: Success,
   }),
+  // Each tested wallpaper's compatibility, by wallpaper id
   Rpc.make('wallpaper.getCompatibilityMap', {
     success: contract<Record<string, CompatibilityStatus>>(),
   }),

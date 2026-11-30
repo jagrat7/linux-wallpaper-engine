@@ -6,14 +6,12 @@ export type {
 } from './wallpaper.types'
 import { displayService } from '../display'
 import { settingsService } from '../settings'
-import { storeService } from '../store'
 import { supervisorService } from '../supervisor/supervisor'
 import { debugLog, WINDOW_SCREEN } from '../renderers/renderer'
 import { PROVIDERS } from '../providers/provider'
 import { databaseService } from '../database/database'
-import type { ProviderId } from '../../../shared/contracts/provider'
+import type { ProviderId, WallpaperKey } from '../../../shared/contracts/provider'
 import {
-  pickScanManagedFields,
   type ApplyWallpaperOptions,
   type ScreenItem,
   type Wallpaper,
@@ -30,7 +28,16 @@ import {
   reapplyOutcome,
   sortByTitle,
 } from './wallpaper.utils'
-import { libraryOnDisk, saveScans, stampApplied, wallpapersAt } from './wallpaper.sql'
+import {
+  claimWallpaperId,
+  libraryOnDisk,
+  readOverrides,
+  saveOverrides,
+  saveScans,
+  stampApplied,
+  wallpaperIdAt,
+  wallpapersAt,
+} from './wallpaper.sql'
 import type { IWallpaperService } from './wallpaper.interface'
 import type {
   MutationResult,
@@ -62,7 +69,6 @@ class WallpaperService implements IWallpaperService {
   // The scan each provider last answered with, once saved. A provider answers with the
   // same array while it remembers its scan, so an unchanged one is not compared again
   private savedScans = new Map<ProviderId, readonly Wallpaper[]>()
-  private overridesStore = storeService.wallpaperOverrides
   private reapplyTimer: ReturnType<typeof setTimeout> | null = null
   private supervisor = supervisorService
   // Until restore has run, a saved screen with no backend is about to get one
@@ -161,6 +167,7 @@ class WallpaperService implements IWallpaperService {
    */
   private async applyWallpaper(options: ApplyWallpaperOptions): Promise<MutationResult> {
     const screens = options.windowed ? [WINDOW_SCREEN] : await this.targetScreens(options.screen)
+    await this.claimRow(options.backgroundId)
     const item: ScreenItem = { kind: 'wallpaper-engine', options }
     const result = await this.supervisor.dispatch({
       kind: 'show',
@@ -287,49 +294,45 @@ class WallpaperService implements IWallpaperService {
   // ── Overrides ──────────────────────────────────────────────────────────
 
   async overrides(mutation: OverrideMutation): Promise<WallpaperOverrides | void> {
-    const all = this.overridesStore.get('overrides')
-
     switch (mutation.op) {
       case 'get':
-        return all[mutation.wallpaperPath] ?? {}
+        return databaseService.run(readOverrides(mutation.wallpaperId))
 
-      case 'save': {
-        // Scan-managed fields live in the same record but are owned by the
-        // compatibility service and stripped by the RPC schema — carry them
-        // forward so saving user overrides can't erase a wallpaper's scan results.
-        all[mutation.wallpaperPath] = {
-          ...mutation.overrides,
-          ...pickScanManagedFields(all[mutation.wallpaperPath]),
-        }
-        this.overridesStore.set('overrides', all)
-        if (this.isShowing(mutation.wallpaperPath)) {
-          this.debouncedReapply()
-        }
+      case 'save':
+        await databaseService.run(
+          saveOverrides(mutation.wallpaperId, mutation.overrides, Date.now()),
+        )
+        if (await this.isShowing(mutation.wallpaperId)) this.debouncedReapply()
         return
-      }
 
-      case 'reset': {
-        // Reset only clears user overrides; scan results survive like in save
-        const scanFields = pickScanManagedFields(all[mutation.wallpaperPath])
-        if (Object.keys(scanFields).length > 0) {
-          all[mutation.wallpaperPath] = scanFields
-        } else {
-          delete all[mutation.wallpaperPath]
-        }
-        this.overridesStore.set('overrides', all)
-        if (this.isShowing(mutation.wallpaperPath)) {
-          await this.reapply()
-        }
+      case 'reset':
+        await databaseService.run(saveOverrides(mutation.wallpaperId, {}, Date.now()))
+        if (await this.isShowing(mutation.wallpaperId)) await this.reapply()
         return
-      }
     }
   }
 
-  // Whether a running backend shows `backgroundId`
-  private isShowing(backgroundId: string): boolean {
-    return [...this.supervisor.screens().values()].some(
-      ({ item, live }) => live && item.options.backgroundId === backgroundId,
+  // Whether a running backend shows wallpaper `wallpaperId`
+  private async isShowing(wallpaperId: WallpaperKey): Promise<boolean> {
+    const paths = new Set(
+      [...this.supervisor.screens().values()]
+        .filter(({ live }) => live)
+        .map(({ item }) => item.options.backgroundId),
     )
+    for (const backgroundId of paths) {
+      if ((await databaseService.run(wallpaperIdAt(backgroundId))) === wallpaperId) return true
+    }
+    return false
+  }
+
+  // A row for a Steam folder no scan has saved, so the compatibility check can
+  // record even a failed first start. A failure is logged, never failing the apply
+  private async claimRow(backgroundId: string): Promise<void> {
+    try {
+      await databaseService.run(claimWallpaperId(backgroundId))
+    } catch (error) {
+      console.error(`Saving a row for ${backgroundId} failed:`, error)
+    }
   }
 
   // Last apply time, for the "recent" sort. A failure is logged, never failing the apply

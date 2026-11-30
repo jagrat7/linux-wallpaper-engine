@@ -1,6 +1,6 @@
 import Store from 'electron-store'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/contracts/app'
-import type { ApplyWallpaperOptions, WallpaperOverrides } from '../../shared/contracts/wallpaper'
+import type { ApplyWallpaperOptions } from '../../shared/contracts/wallpaper'
 
 // Store schemas
 export interface ActivePlaylistInfo {
@@ -20,16 +20,11 @@ export interface ActiveWallpapersSchema {
   appliedHistory: Record<string, number>
 }
 
-export interface WallpaperOverridesSchema {
-  overrides: Record<string, WallpaperOverrides>
-}
-
 class StoreService {
   private static instance: StoreService | null = null
 
   readonly settings: Store<AppSettings>
   readonly activeWallpapers: Store<ActiveWallpapersSchema>
-  readonly wallpaperOverrides: Store<WallpaperOverridesSchema>
 
   private constructor() {
     this.settings = new Store<AppSettings>({
@@ -46,13 +41,6 @@ class StoreService {
         pausedScreens: [],
         screenGroups: {},
         appliedHistory: {},
-      },
-    })
-
-    this.wallpaperOverrides = new Store<WallpaperOverridesSchema>({
-      name: 'wallpaper-overrides',
-      defaults: {
-        overrides: {},
       },
     })
   }

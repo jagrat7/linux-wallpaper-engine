@@ -121,15 +121,15 @@ describe('wallpaper handlers', () => {
   })
 
   describe('getOverrides', () => {
-    it('should return overrides for the given path', async () => {
+    it('should return overrides for the given wallpaper id', async () => {
       const overrides: WallpaperOverrides = { volume: 50, scaling: 'fill' }
       mockWallpaperService.overrides.mockResolvedValue(overrides)
 
-      const result = await call('wallpaper.getOverrides', { path: '/path/to/wp' })
+      const result = await call('wallpaper.getOverrides', { id: 'steam:123' })
 
       expect(mockWallpaperService.overrides).toHaveBeenCalledWith({
         op: 'get',
-        wallpaperPath: '/path/to/wp',
+        wallpaperId: 'steam:123',
       })
       expect(result).toEqual(overrides)
     })
@@ -223,11 +223,11 @@ describe('wallpaper handlers', () => {
       mockWallpaperService.overrides.mockResolvedValue(undefined)
 
       const overrides: WallpaperOverrides = { volume: 75, scaling: 'fit' }
-      const result = await call('wallpaper.saveOverrides', { path: '/wp/1', overrides })
+      const result = await call('wallpaper.saveOverrides', { id: 'steam:1', overrides })
 
       expect(mockWallpaperService.overrides).toHaveBeenCalledWith({
         op: 'save',
-        wallpaperPath: '/wp/1',
+        wallpaperId: 'steam:1',
         overrides,
       })
       expect(result).toEqual({ success: true })
@@ -237,10 +237,10 @@ describe('wallpaper handlers', () => {
   describe('resetOverrides', () => {
     it('should reset overrides and return success', async () => {
       mockWallpaperService.overrides.mockResolvedValue(undefined)
-      const result = await call('wallpaper.resetOverrides', { path: '/wp/1' })
+      const result = await call('wallpaper.resetOverrides', { id: 'steam:1' })
       expect(mockWallpaperService.overrides).toHaveBeenCalledWith({
         op: 'reset',
-        wallpaperPath: '/wp/1',
+        wallpaperId: 'steam:1',
       })
       expect(result).toEqual({ success: true })
     })
@@ -248,16 +248,25 @@ describe('wallpaper handlers', () => {
 
   describe('setCompatibility', () => {
     it('should set compatibility status', async () => {
-      const result = await call('wallpaper.setCompatibility', { path: '/wp/1', status: 'broken' })
-      expect(mockCompatibilityInstance.setCompatibility).toHaveBeenCalledWith('/wp/1', 'broken')
+      mockCompatibilityInstance.setCompatibility.mockResolvedValue(undefined)
+      const result = await call('wallpaper.setCompatibility', { id: 'steam:1', status: 'broken' })
+      expect(mockCompatibilityInstance.setCompatibility).toHaveBeenCalledWith('steam:1', 'broken')
       expect(result).toEqual({ success: true })
+    })
+
+    it('refuses an id that names no provider', async () => {
+      await expect(
+        // @ts-expect-error a folder path where the id belongs, as the UI sent before ids
+        call('wallpaper.setCompatibility', { id: '/wp/1', status: 'broken' }),
+      ).rejects.toThrow()
+      expect(mockCompatibilityInstance.setCompatibility).not.toHaveBeenCalled()
     })
   })
 
   describe('getCompatibilityMap', () => {
     it('should return the compatibility map', async () => {
-      const map = { '/wp/1': 'perfect', '/wp/2': 'broken' }
-      mockCompatibilityInstance.getCompatibilityMap.mockReturnValue(map)
+      const map = { 'steam:1': 'perfect', 'steam:2': 'broken' }
+      mockCompatibilityInstance.getCompatibilityMap.mockResolvedValue(map)
 
       const result = await call('wallpaper.getCompatibilityMap')
       expect(result).toEqual(map)
@@ -299,16 +308,34 @@ describe('wallpaper handlers', () => {
   })
 
   describe('getScanReport', () => {
+    it('reads the library while the results are still being read', async () => {
+      const results = Promise.withResolvers<[]>()
+      mockCompatibilityInstance.getScanReport.mockReturnValue(results.promise)
+      mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [] })
+
+      const report = call('wallpaper.getScanReport')
+      await vi.waitFor(() => expect(mockWallpaperService.catalog).toHaveBeenCalled())
+      results.resolve([])
+
+      expect(await report).toEqual([])
+    })
+
     it('should join scan report with wallpaper titles', async () => {
       const report = [
-        { path: '/wp/1', status: 'perfect', errors: [], lastTested: 100 },
-        { path: '/wp/2', status: 'broken', errors: ['segfault'], lastTested: 200 },
+        { wallpaperId: 'steam:1', status: 'perfect', source: 'scan', errors: [], testedAt: 100 },
+        {
+          wallpaperId: 'steam:2',
+          status: 'broken',
+          source: 'scan',
+          errors: ['segfault'],
+          testedAt: 200,
+        },
       ]
       const wallpapers = [
-        makeWallpaper({ path: '/wp/1', title: 'Forest' }),
-        makeWallpaper({ path: '/wp/2', title: 'Ocean' }),
+        makeWallpaper({ id: '1', title: 'Forest' }),
+        makeWallpaper({ id: '2', title: 'Ocean' }),
       ]
-      mockCompatibilityInstance.getScanReport.mockReturnValue(report)
+      mockCompatibilityInstance.getScanReport.mockResolvedValue(report)
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers })
 
       const result = await call('wallpaper.getScanReport')
@@ -317,16 +344,22 @@ describe('wallpaper handlers', () => {
       expect(result[1].title).toBe('Ocean')
     })
 
-    it('should fallback to folder name when title not found', async () => {
+    it("falls back to the provider's id when the wallpaper is not on disk", async () => {
       const report = [
-        { path: '/some/missing/wallpaper', status: 'unknown', errors: [], lastTested: 0 },
+        {
+          wallpaperId: 'steam:3785631484',
+          status: 'unknown',
+          source: 'manual',
+          errors: [],
+          testedAt: 0,
+        },
       ]
-      mockCompatibilityInstance.getScanReport.mockReturnValue(report)
+      mockCompatibilityInstance.getScanReport.mockResolvedValue(report)
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers: [] })
 
       const result = await call('wallpaper.getScanReport')
 
-      expect(result[0].title).toBe('wallpaper')
+      expect(result[0].title).toBe('3785631484')
     })
   })
 

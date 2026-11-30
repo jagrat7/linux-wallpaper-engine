@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/empty-state'
 import { WallpaperCard } from './wallpaper-card'
 import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 import type { CompatibilityStatus } from '../../../shared/contracts/compatibility'
+import { wallpaperKey } from '../../../shared/utils/wallpaper-key'
 import type { WallpaperGridDensity } from '../../../shared/contracts/grid'
 import { WALLPAPER_GRID_GAP, WALLPAPER_GRID_SKELETON_COUNT } from '../../../shared/contracts/grid'
 import { findScrollParent, columnsForWidth } from '@/lib/utils'
@@ -166,7 +167,9 @@ export function VirtualizedWallpaperGrid({
               wallpaper={wallpaper}
               selected={isSelected?.(wallpaper) ?? selectedId === wallpaper.id}
               onClick={onCardClick}
-              compatibilityStatus={compatibilityMap?.[wallpaper.path ?? '']}
+              compatibilityStatus={
+                compatibilityMap?.[wallpaperKey(wallpaper.provider, wallpaper.id)]
+              }
               showCompatibilityDot={showCompatibilityDot}
               glassClassName={glass}
             />
