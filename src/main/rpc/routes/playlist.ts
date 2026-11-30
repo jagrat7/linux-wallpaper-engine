@@ -3,8 +3,9 @@ import type { ApplyResult } from '@wallpaperx/contracts/wallpaper'
 import { PlaylistRpcs } from '../../../shared/rpc/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { playlistService } from '../../services/playlists/playlist'
-import { findWallpapers, readLibrary } from '../../services/providers/provider'
-import { showOutcome, supervisorService } from '../../services/supervisor/supervisor'
+import { providerService } from '../../services/providers/provider'
+import { supervisorService } from '../../services/supervisor/supervisor'
+import { showOutcome } from '../../utils/supervisor'
 
 // The wallpaper a playlist of `items` starts on: its first one on disk, which is
 // where its runner starts, or its first item when none is. When the library
@@ -12,10 +13,14 @@ import { showOutcome, supervisorService } from '../../services/supervisor/superv
 // which saved its items before any scan, the library is scanned first
 async function playlistLead(items: readonly WallpaperKey[]): Promise<WallpaperKey> {
   const firstOnDisk = async () =>
-    (await findWallpapers(items)).find(({ onDisk, folder }) => onDisk && folder !== null)?.id
+    (await providerService.findWallpapers(items)).find(
+      ({ onDisk, folder }) => onDisk && folder !== null,
+    )?.id
   try {
     return (
-      (await firstOnDisk()) ?? (await readLibrary({ settled: true }).then(firstOnDisk)) ?? items[0]
+      (await firstOnDisk()) ??
+      (await providerService.readLibrary({ settled: true }).then(firstOnDisk)) ??
+      items[0]
     )
   } catch (error) {
     console.error('Finding where a playlist starts failed:', error)

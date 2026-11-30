@@ -28,3 +28,15 @@ export interface IRemote {
   /** Download an item, or take back a download. Steam subscribes and unsubscribes. */
   mutate(action: RemoteAction): Promise<MutationResult>
 }
+
+/** The remotes this version has. A static list, like providers and renderers; there is no registry. */
+export interface IRemoteService {
+  /** Every remote. */
+  readonly remotes: readonly IRemote[]
+
+  /** The remote for `id`, or undefined when this version does not have one. */
+  remoteFor(id: RemoteId): IRemote | undefined
+
+  /** Stops background timers held by remotes. Called when the app quits. */
+  disposeRemotes(): void
+}

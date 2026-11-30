@@ -9,51 +9,33 @@ import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contrac
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { compatibilityService } from '../../compatibility'
 import { playlistService } from '../../playlists/playlist'
-import { findWallpapers, folderExists, readLibrary, readOverrides } from '../../providers/provider'
+import { providerService } from '../../providers/provider'
 import { settingsService } from '../../settings'
 import type { IRenderer } from '../renderer.interface'
-import type { RenderSession, StartResult } from '../renderer.types'
+import type { Launch, ProbeResult, RenderSession, StartResult } from '../renderer.types'
 import {
   BackendProcesses,
   REPLACE_GRACE_MS,
   checkBackend,
   debugLog,
+  folderExists,
   exitedEarly,
   killMatching,
   pipeOutput,
   waitForExit,
 } from '../renderer.utils'
 import {
+  BACKEND,
+  PROBE_DRAIN_MS,
+  PROBE_TIMEOUT_MS,
+  QUITTING,
+  QUITTING_MESSAGE,
   engineArgs,
   probeArgs,
   screenPattern,
   startOptions,
   wallpaperArgs,
 } from './wallpaper-engine.utils'
-
-const BACKEND = WALLPAPER_ENGINE_BACKEND.command
-
-// How long a compatibility probe runs before what it wrote counts as its verdict
-const PROBE_TIMEOUT_MS = 5000
-
-// How long a probe that died waits for the rest of its output, which can still be in the pipe
-const PROBE_DRAIN_MS = 1000
-
-const QUITTING_MESSAGE = 'The app is quitting'
-const QUITTING: StartResult = { ok: false, reason: 'failed', message: QUITTING_MESSAGE }
-
-/** What a compatibility probe saw: everything the backend wrote to stderr, and whether it died by itself. */
-export interface ProbeResult {
-  stderr: string
-  exitedEarly: boolean
-}
-
-// A backend that has been spawned but not yet handed out in a session
-interface Launch {
-  proc: ChildProcess
-  /** Call once `start` hands the session out; exits before that are `start`'s to report. */
-  handOut(): void
-}
 
 /**
  * Shows Wallpaper Engine projects with `linux-wallpaperengine`, one process per
@@ -230,7 +212,7 @@ class WallpaperEngineRenderer implements IRenderer {
     const saved = await this.savedFolder(wallpaperId)
     if (saved !== null && (await folderExists(saved))) return saved
     // Answers from the scans when the database cannot be read, so a wallpaper still shows then
-    const library = await readLibrary({ settled: true }).catch((error: unknown) => {
+    const library = await providerService.readLibrary({ settled: true }).catch((error: unknown) => {
       console.error(`Scanning the library for ${wallpaperId} failed:`, error)
       return []
     })
@@ -241,7 +223,7 @@ class WallpaperEngineRenderer implements IRenderer {
   /** The folder the library saved for `wallpaperId`. Null when it has none or cannot be read. */
   private async savedFolder(wallpaperId: WallpaperKey): Promise<string | null> {
     try {
-      return (await findWallpapers([wallpaperId]))[0]?.folder ?? null
+      return (await providerService.findWallpapers([wallpaperId]))[0]?.folder ?? null
     } catch (error) {
       console.error(`Finding the folder of ${wallpaperId} failed:`, error)
       return null
@@ -251,7 +233,7 @@ class WallpaperEngineRenderer implements IRenderer {
   /** The user's overrides of wallpaper `wallpaperId`. None when that fails, so the wallpaper still shows. */
   private async overridesOf(wallpaperId: WallpaperKey): Promise<WallpaperOverrides> {
     try {
-      return await readOverrides(wallpaperId)
+      return await providerService.readOverrides(wallpaperId)
     } catch (error) {
       console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
       return {}

@@ -1,11 +1,12 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type {
-  BrowseQuery,
-  RemoteAction,
-  RemotePage,
-  RemoteStatus,
+import {
+  type BrowseQuery,
+  type RemoteAction,
+  type RemotePage,
+  type RemoteStatus,
+  RemoteUnavailableError,
 } from '@wallpaperx/contracts/remote'
 import {
   WALLHAVEN_CACHE_TTL_MS,
@@ -19,7 +20,6 @@ import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
 import type { IRemote } from '../remote.interface'
-import { RemoteUnavailableError } from '../remote.utils'
 import type { WallhavenDownload, WallhavenOutage, WallhavenRemoteDeps } from './wallhaven.types'
 import {
   WALLHAVEN_REMOTE_CONTROLS,

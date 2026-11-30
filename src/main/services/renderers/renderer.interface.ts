@@ -1,5 +1,6 @@
-import type { ScreenItem, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
-import type { StartResult } from './renderer.types'
+import type { KindRenderers, RendererId } from '@wallpaperx/contracts/provider'
+import type { DebugInfo, ScreenItem, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
+import type { ProbeResult, StartResult } from './renderer.types'
 
 /**
  * How wallpapers of one or more kinds are shown with one backend. The renderer
@@ -32,4 +33,34 @@ export interface IRenderer {
 
   /** Synchronous. Stops everything this renderer started. For app quit. */
   shutdown(): void
+}
+
+/** The renderers this version has. A static list, like providers and remotes; there is no registry. */
+export interface IRendererService {
+  /**
+   * Every renderer, by id. `KIND_RENDERERS` says which draw each kind, best
+   * first; `pickRenderer` in the supervisor takes the one `detect` makes active.
+   */
+  readonly renderers: Readonly<Record<RendererId, IRenderer>>
+
+  /** The command and output of each screen's last start, kept in debug mode, for the debug panel. */
+  readonly debugLog: {
+    read(screen: string): DebugInfo | undefined
+    clear(screen: string): void
+  }
+
+  /**
+   * The compatibility scan's way in: runs the Wallpaper Engine wallpaper in
+   * `wallpaperPath` in a 1×1 window for up to five seconds and hands back what
+   * it wrote to stderr. Resolves `undefined` when the app quits during the probe.
+   */
+  probe(wallpaperPath: string): Promise<ProbeResult | undefined>
+
+  /**
+   * Every kind with more than one renderer, each renderer with whether it works
+   * on this machine, and the one that draws the kind (`active`). Reads the
+   * settings, the backend service and the session's environment;
+   * `wallpaperEngineShowing` adds awww's warning.
+   */
+  detect(options?: { wallpaperEngineShowing?: boolean }): Promise<KindRenderers[]>
 }

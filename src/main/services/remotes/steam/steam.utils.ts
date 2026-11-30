@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import type { RemoteControls, RemoteItem } from '@wallpaperx/contracts/remote'
 import {
   AGE_RATING_OPTIONS,
@@ -23,6 +25,35 @@ import {
   WORKSHOP_TREND_DAYS,
   type WorkshopSortBy,
 } from '@wallpaperx/contracts/workshop'
+
+const execFileAsync = promisify(execFile)
+
+// Steam's ISteamUGC::CreateQueryAllUGCRequest returns up to 50 items per numbered page
+export const STEAM_PAGE_SIZE = 50
+// Steam EItemState bit flags from ISteamUGC::GetItemState
+export const STEAM_ITEM_STATE_INSTALLED = 4
+export const STEAM_ITEM_STATE_DOWNLOADING = 16
+export const STEAM_ITEM_STATE_DOWNLOAD_PENDING = 32
+
+export const AUTO_CONNECT_INTERVAL_MS = 3000
+export const DOWNLOAD_POLL_INTERVAL_MS = 1000
+export const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000
+export const STEAM_NOT_RUNNING_MESSAGE = 'Start Steam app to browse Workshop items.'
+export const STEAM_DISCONNECTED_MESSAGE =
+  'Steam disconnected. Start Steam and reopen the app to browse Workshop items.'
+
+/** Whether a Steam process (`steam` or `steamwebhelper`) is running, by `pgrep`. */
+export async function defaultIsSteamRunning(): Promise<boolean> {
+  for (const name of ['steam', 'steamwebhelper']) {
+    try {
+      const { stdout } = await execFileAsync('pgrep', ['-x', name])
+      if (stdout.trim().length > 0) return true
+    } catch {
+      continue
+    }
+  }
+  return false
+}
 
 export const STEAM_REMOTE_CONTROLS: RemoteControls = {
   sorts: WORKSHOP_SORT_OPTIONS.map((option) => ({ label: option.label, value: option.value })),

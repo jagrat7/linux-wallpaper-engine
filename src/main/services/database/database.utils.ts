@@ -1,3 +1,13 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { Clock, Effect, Layer, ManagedRuntime } from 'effect'
+import * as SqlClient from 'effect/sql/SqlClient'
+import * as Migrator from 'effect/sql/Migrator'
+import * as SqliteClient from '@effect/sql-sqlite-node/SqliteClient'
+import * as SqliteMigrator from '@effect/sql-sqlite-node/SqliteMigrator'
+import { appImports, appMigrations } from './database.migrations'
+import type { Database, DatabaseOptions, Imports } from './database.types'
+
 const SQLITE_CORRUPT = 11
 const SQLITE_NOTADB = 26
 const DAMAGED_SQLITE_CODES = new Set([SQLITE_CORRUPT, SQLITE_NOTADB])
@@ -35,4 +45,106 @@ export function isDamagedDatabase(error: unknown): boolean {
     queue.push(cause, reason)
   }
   return false
+}
+
+const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024
+const MIGRATIONS_TABLE = 'effect_sql_migrations'
+// The imports that are done, by name; the database's own record, like the migrations table
+const IMPORTS_TABLE = 'completed_imports'
+
+const appliedMigrationId = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  const tables =
+    yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ${MIGRATIONS_TABLE}`
+  if (tables.length === 0) return 0
+  const rows = yield* sql<{
+    id: number | null
+  }>`SELECT max(migration_id) AS id FROM ${sql(MIGRATIONS_TABLE)}`
+  return rows[0]?.id ?? 0
+})
+
+const backUpBeforeMigrating = (filename: string, latest: number) =>
+  Effect.gen(function* () {
+    if (filename === ':memory:') return
+    const applied = yield* appliedMigrationId
+    if (applied === 0 || applied >= latest) return
+    const destination = backupPath(filename, latest)
+    yield* Effect.sync(() => fs.rmSync(destination, { force: true }))
+    yield* (yield* SqliteClient.SqliteClient).backup(destination)
+  })
+
+/** Runs each of `imports` not yet done, recording it as done in the same transaction. Never fails. */
+const runOwedImports = (imports: Imports) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`CREATE TABLE IF NOT EXISTS ${sql(IMPORTS_TABLE)} (
+      name TEXT PRIMARY KEY,
+      completed_at INTEGER NOT NULL
+    ) STRICT`
+    const done = new Set(
+      (yield* sql<{ name: string }>`SELECT name FROM ${sql(IMPORTS_TABLE)}`).map((row) => row.name),
+    )
+    for (const [name, run] of Object.entries(imports)) {
+      if (done.has(name)) continue
+      const record = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        yield* sql`INSERT INTO ${sql(IMPORTS_TABLE)} ${sql.insert({ name, completed_at: now })}`
+      })
+      yield* sql.withTransaction(Effect.andThen(run, record)).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError(`Import ${name} failed; it runs again on the next launch`, cause),
+        ),
+        Effect.annotateLogs({ import: name }),
+      )
+    }
+  })
+
+/**
+ * The database as an Effect layer: opens the file, turns on foreign keys, backs
+ * the file up when migrations are pending, runs them, then runs the imports
+ * not yet done. Provides `SqlClient`.
+ */
+export const layer = ({
+  filename,
+  oldFilesFolder = path.dirname(filename),
+  steamLibraries,
+  migrations = appMigrations(oldFilesFolder),
+  imports = steamLibraries === undefined ? {} : appImports(steamLibraries, oldFilesFolder),
+}: DatabaseOptions) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`PRAGMA foreign_keys = ON`
+      yield* sql.unsafe(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`)
+      yield* backUpBeforeMigrating(filename, latestMigrationId(Object.keys(migrations)))
+      yield* SqliteMigrator.run({
+        loader: Migrator.fromRecord(migrations),
+        table: MIGRATIONS_TABLE,
+      })
+      yield* runOwedImports(imports)
+    }),
+  ).pipe(Layer.provideMerge(SqliteClient.layer({ filename })))
+
+/**
+ * Opens the database and brings its schema up to date before resolving.
+ * Rejects with a message the user can act on when the file is damaged.
+ */
+export async function openDatabase(options: DatabaseOptions): Promise<Database> {
+  const runtime = ManagedRuntime.make(layer(options))
+  try {
+    await runtime.runPromise(Effect.void)
+  } catch (error) {
+    await runtime.dispose()
+    if (!isDamagedDatabase(error)) throw error
+    throw new Error(
+      `The database at ${options.filename} is damaged or is not a SQLite database. ` +
+        'Quit the app, move that file and any -wal and -shm files next to it out of the folder, ' +
+        'then start the app again to create a new one.',
+      { cause: error },
+    )
+  }
+  return {
+    run: (program) => runtime.runPromise(program),
+    close: () => runtime.dispose(),
+  }
 }

@@ -11,6 +11,13 @@ import {
 import { playlistService } from '../../playlists/playlist'
 import { detectResolution, diskUsage } from '../provider.utils'
 
+// How long the folders may stay quiet before a change counts as finished
+export const CHANGE_DEBOUNCE_MS = 500
+
+export const NO_LIBRARY_MESSAGE = 'No Steam library with Wallpaper Engine wallpapers was found'
+export const FOLDERS_MESSAGE = 'Steam finds its own library folders; none can be added or removed'
+export const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be removed'
+
 // Inside a Steam library: what the Workshop downloaded, and the presets Wallpaper Engine ships
 const WORKSHOP_CONTENT = path.join('steamapps/workshop/content', String(WALLPAPER_ENGINE_APP_ID))
 const PRESETS = 'steamapps/common/wallpaper_engine/assets/presets'

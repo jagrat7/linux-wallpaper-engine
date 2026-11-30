@@ -10,18 +10,18 @@ import {
   INDEX_CATALOG_TTL_MS,
 } from '@wallpaperx/contracts/index-catalog'
 import { providerDescriptor } from '@wallpaperx/contracts/provider'
-import type {
-  BrowseQuery,
-  RemoteAction,
-  RemoteControls,
-  RemotePage,
-  RemoteStatus,
+import {
+  type BrowseQuery,
+  type RemoteAction,
+  type RemoteControls,
+  type RemotePage,
+  type RemoteStatus,
+  RemoteUnavailableError,
 } from '@wallpaperx/contracts/remote'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
 import type { IRemote } from '../remote.interface'
-import { RemoteUnavailableError } from '../remote.utils'
 import type {
   CatalogDownload,
   CatalogOutage,

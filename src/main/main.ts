@@ -16,10 +16,10 @@ import { setAutostart } from './utils/autostart.ts'
 import { resolveAssetPath } from './utils/assets.ts'
 import { createAppTray, type AppTray } from './utils/tray.ts'
 import { invalidationService } from './services/invalidation.ts'
-import { disposeRemotes } from './services/remotes/remote.ts'
+import { remoteService } from './services/remotes/remote.ts'
 import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
-import { appImports, databaseService } from './services/database/database.ts'
+import { databaseService } from './services/database/database.ts'
 import { playlistService } from './services/playlists/playlist.ts'
 import { DEV_TARGETS, type DevTarget } from '@wallpaperx/contracts/development'
 import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
@@ -134,7 +134,7 @@ void app.whenReady().then(() => {
     .then((steamLibraries) =>
       databaseService.open({
         filename: path.join(userData, 'library.db'),
-        imports: appImports(steamLibraries, userData),
+        steamLibraries,
       }),
     )
     .catch((error: unknown) => console.error('Opening the database failed:', error))
@@ -194,7 +194,7 @@ void app.whenReady().then(() => {
 // Dispose tray before quitting
 app.on('before-quit', () => {
   systemThemeService.stopWatching()
-  disposeRemotes()
+  remoteService.disposeRemotes()
   isQuitting = true
   appTray?.dispose()
   appTray = null

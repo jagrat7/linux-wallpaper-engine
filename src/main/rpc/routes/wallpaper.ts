@@ -10,37 +10,19 @@ import {
   KIND_CAPABILITIES,
   type ActiveWallpaperEntry,
   type ApplyResult,
-  type Catalog,
   type MutationResult,
+  type Wallpaper,
   type WallpaperKind,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
-import { backendService } from '../../services/backends/backend'
 import { compatibilityService } from '../../services/compatibility'
-import {
-  claimWallpaper,
-  PROVIDERS,
-  providerSnapshots,
-  findWallpapers,
-  pickRandomWallpaper,
-  readLibrary,
-  readOverrides,
-  readProjectSummary,
-  refreshLibrary,
-  removeWallpaper,
-  rendererBackends,
-  saveOverrides,
-  stampApplied,
-} from '../../services/providers/provider'
-import {
-  debugLog,
-  detectRenderers,
-  wallpaperEngineRenderer,
-} from '../../services/renderers/renderer'
+import { providerService } from '../../services/providers/provider'
+import { rendererService } from '../../services/renderers/renderer'
 import { settingsService } from '../../services/settings'
-import { showOutcome, supervisorService } from '../../services/supervisor/supervisor'
-import { listProperties } from '../../utils/wallpaper-properties'
+import { supervisorService } from '../../services/supervisor/supervisor'
+import { showOutcome } from '../../utils/supervisor'
+import { listProperties, readProjectSummary } from '../../utils/wallpaper-properties'
 
 const success = { success: true }
 
@@ -48,35 +30,15 @@ const success = { success: true }
 const RESTART_DEBOUNCE_MS = 500
 let restartTimer: ReturnType<typeof setTimeout> | null = null
 
-// The library, every provider with its status, wallpaper count and backends, and the
-// renderers to pick from. A provider's backend for a kind is the renderer that draws it now
-async function readCatalog(): Promise<Catalog> {
-  const wallpaperEngineShowing = [...supervisorService.screens().values()].some(
-    ({ live, item }) => live && item.kind === 'wallpaper-engine',
-  )
-  const [wallpapers, backends, renderers] = await Promise.all([
-    readLibrary(),
-    backendService.query(rendererBackends()),
-    detectRenderers({ wallpaperEngineShowing }),
-  ])
-  const built = PROVIDERS.map((provider) => ({
-    id: provider.descriptor.id,
-    status: provider.status(),
-  }))
-  return {
-    wallpapers,
-    providers: providerSnapshots({ built, wallpapers, backends, renderers }),
-    renderers,
-  }
-}
-
 // ── Showing wallpapers: the library names it, the supervisor shows it ──────
 
 // Last apply time, for the "recent" sort. A failure is logged, never failing the apply
 const stamp = (wallpaperId: WallpaperKey): Promise<void> =>
-  stampApplied(wallpaperId).catch((error: unknown) =>
-    console.error('Recording when a wallpaper was applied failed:', error),
-  )
+  providerService
+    .stampApplied(wallpaperId)
+    .catch((error: unknown) =>
+      console.error('Recording when a wallpaper was applied failed:', error),
+    )
 
 // Show a wallpaper on `screen`, or on every connected screen. It replaces what
 // the screens showed and plays, even on a paused screen. Stamps it on success
@@ -105,7 +67,7 @@ async function applyFolder(backgroundId: string, screen?: string): Promise<Mutat
     const id = steamWallpaperKey(backgroundId)
     return id === null ? null : { id, kind: 'wallpaper-engine' }
   }
-  const wallpaper = await claimWallpaper(backgroundId).catch((error: unknown) => {
+  const wallpaper = await providerService.claimWallpaper(backgroundId).catch((error: unknown) => {
     console.error(`Saving a row for ${backgroundId} failed:`, error)
     return fromPath()
   })
@@ -115,10 +77,22 @@ async function applyFolder(backgroundId: string, screen?: string): Promise<Mutat
   return showWallpaper(wallpaper.id, wallpaper.kind, screen)
 }
 
+// A wallpaper from `wallpapers`, preferring one whose id is not in `activeIds`
+const pickRandomWallpaper = (
+  wallpapers: Wallpaper[],
+  activeIds: ReadonlySet<string>,
+): Wallpaper => {
+  const unused = wallpapers.filter(
+    (wallpaper) => !activeIds.has(wallpaperKey(wallpaper.provider, wallpaper.id)),
+  )
+  const pool = unused.length > 0 ? unused : wallpapers
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
 // An installed wallpaper, preferring one that is not already showing. Only what
 // is on disk now: a wallpaper saved before its files went cannot play
 async function applyRandom(screen?: string): Promise<ApplyResult> {
-  const wallpapers = await readLibrary({ settled: true })
+  const wallpapers = await providerService.readLibrary({ settled: true })
   if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
   const showing = new Set(
@@ -156,12 +130,12 @@ async function setPaused(paused: boolean, screen?: string | string[]): Promise<M
 async function activeWallpapers(): Promise<ActiveWallpaperEntry[]> {
   const live = [...supervisorService.screens()].filter(([, state]) => state.live)
   if (live.length === 0) return []
-  const saved = await findWallpapers(live.map(([, { item }]) => item.wallpaperId)).catch(
-    (error: unknown) => {
+  const saved = await providerService
+    .findWallpapers(live.map(([, { item }]) => item.wallpaperId))
+    .catch((error: unknown) => {
       console.error('Looking up what the screens show failed:', error)
       return []
-    },
-  )
+    })
   const { defaultScaling } = await settingsService.loadSettings()
 
   const result: ActiveWallpaperEntry[] = []
@@ -201,7 +175,7 @@ async function saveWallpaperOverrides(
   wallpaperId: WallpaperKey,
   overrides: WallpaperOverrides,
 ): Promise<void> {
-  await saveOverrides(wallpaperId, overrides)
+  await providerService.saveOverrides(wallpaperId, overrides)
   if (!isShowing(wallpaperId)) return
   if (restartTimer) clearTimeout(restartTimer)
   restartTimer = setTimeout(() => {
@@ -210,7 +184,7 @@ async function saveWallpaperOverrides(
 }
 
 async function resetWallpaperOverrides(wallpaperId: WallpaperKey): Promise<void> {
-  await saveOverrides(wallpaperId, {})
+  await providerService.saveOverrides(wallpaperId, {})
   if (isShowing(wallpaperId)) await restart()
 }
 
@@ -219,7 +193,7 @@ async function resetWallpaperOverrides(wallpaperId: WallpaperKey): Promise<void>
 async function scanReport(): Promise<ScanReportEntry[]> {
   const [report, wallpapers] = await Promise.all([
     compatibilityService.getScanReport(),
-    readLibrary(),
+    providerService.readLibrary(),
   ])
   const titleMap = new Map(wallpapers.map((w) => [wallpaperKey(w.provider, w.id), w.title]))
   return report.map((entry) => ({
@@ -233,14 +207,14 @@ async function scanReport(): Promise<ScanReportEntry[]> {
 }
 
 export const WallpaperHandlers = WallpaperRpcs.toLayer({
-  'wallpaper.getWallpapers': () => Effect.promise(readCatalog),
+  'wallpaper.getWallpapers': () => Effect.promise(() => providerService.readCatalog()),
   'wallpaper.invalidateCache': () =>
     Effect.sync(() => {
-      refreshLibrary()
+      providerService.refreshLibrary()
       return success
     }),
-  'wallpaper.remove': ({ id }) => Effect.promise(() => removeWallpaper(id)),
-  'wallpaper.getOverrides': ({ id }) => Effect.promise(() => readOverrides(id)),
+  'wallpaper.remove': ({ id }) => Effect.promise(() => providerService.removeWallpaper(id)),
+  'wallpaper.getOverrides': ({ id }) => Effect.promise(() => providerService.readOverrides(id)),
   'wallpaper.listProperties': ({ path }) => Effect.promise(() => listProperties(path)),
   'wallpaper.setWallpaper': ({ backgroundId, screen }) =>
     Effect.promise(() => applyFolder(backgroundId, screen)),
@@ -262,10 +236,10 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
   'wallpaper.scanAll': () =>
     Effect.promise(async () => {
       // Only what is on disk now, so a wallpaper uninstalled since the last launch is not probed
-      const wallpapers = await readLibrary({ settled: true })
+      const wallpapers = await providerService.readLibrary({ settled: true })
       // A still image has no Wallpaper Engine backend to probe
       const probed = wallpapers.filter(({ kind }) => KIND_CAPABILITIES[kind].compatibility)
-      return compatibilityService.scanAll(probed, (path) => wallpaperEngineRenderer.probe(path))
+      return compatibilityService.scanAll(probed, (path) => rendererService.probe(path))
     }),
   'wallpaper.getScanProgress': () => Effect.sync(() => compatibilityService.getScanProgress()),
   'wallpaper.getScanReport': () => Effect.promise(scanReport),
@@ -275,10 +249,10 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
       return success
     }),
   'wallpaper.getDebugLogs': ({ screen }) =>
-    Effect.sync(() => debugLog.read(screen) ?? { command: '', logs: [] }),
+    Effect.sync(() => rendererService.debugLog.read(screen) ?? { command: '', logs: [] }),
   'wallpaper.clearDebugLogs': ({ screen }) =>
     Effect.sync(() => {
-      debugLog.clear(screen)
+      rendererService.debugLog.clear(screen)
       return success
     }),
 })

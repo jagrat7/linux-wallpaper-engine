@@ -91,3 +91,11 @@ export interface ScreenEntry {
 
 /** What is saved of one screen in `screen_state`, so the next launch can restore it. */
 export type SavedScreen = Pick<ScreenEntry, 'item' | 'paused'>
+
+/** A start the supervisor makes: screens that should end up in one or more sessions. */
+export interface Start {
+  screens: string[]
+  item: ScreenItem
+  /** Left out keeps each screen's paused mark */
+  paused?: boolean
+}

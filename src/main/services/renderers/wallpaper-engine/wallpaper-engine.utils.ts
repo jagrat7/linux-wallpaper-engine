@@ -4,7 +4,21 @@ import {
   type ApplyWallpaperOptions,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
+import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { escapeRegExp } from '../../../utils/host'
+import type { StartResult } from '../renderer.types'
+
+/** The command the renderer runs. */
+export const BACKEND = WALLPAPER_ENGINE_BACKEND.command
+
+// How long a compatibility probe runs before what it wrote counts as its verdict
+export const PROBE_TIMEOUT_MS = 5000
+
+// How long a probe that died waits for the rest of its output, which can still be in the pipe
+export const PROBE_DRAIN_MS = 1000
+
+export const QUITTING_MESSAGE = 'The app is quitting'
+export const QUITTING: StartResult = { ok: false, reason: 'failed', message: QUITTING_MESSAGE }
 
 // ── Finding linux-wallpaperengine by command line ──────────────────────────
 

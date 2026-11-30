@@ -1,3 +1,5 @@
+import type { ChildProcess } from 'node:child_process'
+
 /**
  * Why a start failed:
  * - `missing-backend`: its program is not on PATH. The UI offers Install.
@@ -53,4 +55,17 @@ export interface WallpaperTool {
   owner?: 'omarchy'
   /** How the UI names it, such as "Omarchy's swaybg". */
   label: string
+}
+
+/** What a compatibility probe saw: everything the backend wrote to stderr, and whether it died by itself. */
+export interface ProbeResult {
+  stderr: string
+  exitedEarly: boolean
+}
+
+/** A backend that has been spawned but not yet handed out in a session. */
+export interface Launch {
+  proc: ChildProcess
+  /** Call once `start` hands the session out; exits before that are `start`'s to report. */
+  handOut(): void
 }

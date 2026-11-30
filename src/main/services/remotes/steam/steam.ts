@@ -1,12 +1,11 @@
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
-import type {
-  BrowseQuery,
-  RemoteAction,
-  RemoteDownload,
-  RemotePage,
-  RemoteStatus,
+import {
+  RemoteUnavailableError,
+  type BrowseQuery,
+  type RemoteAction,
+  type RemoteDownload,
+  type RemotePage,
+  type RemoteStatus,
 } from '@wallpaperx/contracts/remote'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { UGC_TYPE_ITEMS_READY_TO_USE, WORKSHOP_MAX_RESULTS } from '@wallpaperx/contracts/workshop'
@@ -16,100 +15,35 @@ import {
 } from '../../../../shared/utils/workshop-cursor'
 import { invalidationService } from '../../invalidation'
 import type { IRemote } from '../remote.interface'
-import { RemoteUnavailableError } from '../remote.utils'
+import type {
+  SteamClient,
+  SteamRemoteDeps,
+  SteamworksModule,
+  SteamWorkshopClient,
+  TrackedDownload,
+} from './steam.types'
 import {
+  AUTO_CONNECT_INTERVAL_MS,
   buildSteamFilterCombinations,
+  defaultIsSteamRunning,
+  DOWNLOAD_IDLE_TIMEOUT_MS,
+  DOWNLOAD_POLL_INTERVAL_MS,
   mapSteamItems,
   mergeSteamItemsBySource,
   parseSteamWorkshopId,
   resolveSteamQueryType,
   settleSteamPageResults,
+  STEAM_DISCONNECTED_MESSAGE,
+  STEAM_ITEM_STATE_DOWNLOAD_PENDING,
+  STEAM_ITEM_STATE_DOWNLOADING,
+  STEAM_ITEM_STATE_INSTALLED,
+  STEAM_NOT_RUNNING_MESSAGE,
+  STEAM_PAGE_SIZE,
   STEAM_REMOTE_CONTROLS,
   toSafeNumber,
   type SteamPaginatedResultLike,
   type SteamSourceItem,
 } from './steam.utils'
-
-type SteamworksModule = typeof import('steamworks.js')
-export type SteamClient = ReturnType<SteamworksModule['init']>
-
-export interface SteamWorkshopClient {
-  workshop: Pick<
-    SteamClient['workshop'],
-    'getAllItems' | 'subscribe' | 'unsubscribe' | 'download' | 'downloadInfo' | 'state'
-  >
-}
-
-export interface SteamRemoteDeps {
-  initClient: () => Promise<SteamWorkshopClient>
-  isSteamRunning: () => Promise<boolean>
-  emitStatusChange: () => void
-  reconnectIntervalMs: number
-  downloadPollIntervalMs: number
-  downloadIdleTimeoutMs: number
-}
-
-interface TrackedDownload {
-  current: number
-  total: number
-  lastProgressAt: number
-}
-
-const execFileAsync = promisify(execFile)
-
-// Steam's ISteamUGC::CreateQueryAllUGCRequest returns up to 50 items per numbered page
-const STEAM_PAGE_SIZE = 50
-// Steam EItemState bit flags from ISteamUGC::GetItemState
-const STEAM_ITEM_STATE_INSTALLED = 4
-const STEAM_ITEM_STATE_DOWNLOADING = 16
-const STEAM_ITEM_STATE_DOWNLOAD_PENDING = 32
-
-const AUTO_CONNECT_INTERVAL_MS = 3000
-const DOWNLOAD_POLL_INTERVAL_MS = 1000
-const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000
-const STEAM_NOT_RUNNING_MESSAGE = 'Start Steam app to browse Workshop items.'
-const STEAM_DISCONNECTED_MESSAGE =
-  'Steam disconnected. Start Steam and reopen the app to browse Workshop items.'
-
-// steamworks.js@0.4.0 keeps one process-wide native client and starts a 30 Hz runCallbacks
-// interval on the first successful init; a throwing second init drops the native client while
-// leaving that interval running, causing a native panic. Share one owner for the process.
-let processSteamClient: SteamClient | null = null
-let processSteamInit: Promise<SteamClient> | null = null
-
-/**
- * Returns the process-wide `steamworks.js` client, initializing it at most once per process
- * so concurrent callers never trigger a second native `init`.
- */
-export function initSteamworksClient(): Promise<SteamClient> {
-  if (processSteamClient) return Promise.resolve(processSteamClient)
-  if (processSteamInit) return processSteamInit
-
-  const pending = import('steamworks.js')
-    .then((steamworksModule: SteamworksModule) => {
-      const client = steamworksModule.init(WALLPAPER_ENGINE_APP_ID)
-      processSteamClient = client
-      return client
-    })
-    .finally(() => {
-      if (processSteamInit === pending) processSteamInit = null
-    })
-
-  processSteamInit = pending
-  return pending
-}
-
-async function defaultIsSteamRunning(): Promise<boolean> {
-  for (const name of ['steam', 'steamwebhelper']) {
-    try {
-      const { stdout } = await execFileAsync('pgrep', ['-x', name])
-      if (stdout.trim().length > 0) return true
-    } catch {
-      continue
-    }
-  }
-  return false
-}
 
 /**
  * The Steam Workshop online catalog, built on `steamworks.js`.
@@ -124,6 +58,12 @@ async function defaultIsSteamRunning(): Promise<boolean> {
  * progress changes.
  */
 export class SteamRemote implements IRemote {
+  // steamworks.js@0.4.0 keeps one process-wide native client and starts a 30 Hz runCallbacks
+  // interval on the first successful init; a throwing second init drops the native client while
+  // leaving that interval running, causing a native panic. Share one owner for the process.
+  private static processSteamClient: SteamClient | null = null
+  private static processSteamInit: Promise<SteamClient> | null = null
+
   readonly id = 'steam' as const
   readonly controls = STEAM_REMOTE_CONTROLS
 
@@ -140,13 +80,35 @@ export class SteamRemote implements IRemote {
 
   constructor(deps: Partial<SteamRemoteDeps> = {}) {
     this.deps = {
-      initClient: deps.initClient ?? initSteamworksClient,
+      initClient: deps.initClient ?? (() => SteamRemote.initSteamworksClient()),
       isSteamRunning: deps.isSteamRunning ?? defaultIsSteamRunning,
       emitStatusChange: deps.emitStatusChange ?? (() => invalidationService.emit('remote.status')),
       reconnectIntervalMs: deps.reconnectIntervalMs ?? AUTO_CONNECT_INTERVAL_MS,
       downloadPollIntervalMs: deps.downloadPollIntervalMs ?? DOWNLOAD_POLL_INTERVAL_MS,
       downloadIdleTimeoutMs: deps.downloadIdleTimeoutMs ?? DOWNLOAD_IDLE_TIMEOUT_MS,
     }
+  }
+
+  /**
+   * Returns the process-wide `steamworks.js` client, initializing it at most once per process
+   * so concurrent callers never trigger a second native `init`.
+   */
+  private static initSteamworksClient(): Promise<SteamClient> {
+    if (SteamRemote.processSteamClient) return Promise.resolve(SteamRemote.processSteamClient)
+    if (SteamRemote.processSteamInit) return SteamRemote.processSteamInit
+
+    const pending = import('steamworks.js')
+      .then((steamworksModule: SteamworksModule) => {
+        const client = steamworksModule.init(WALLPAPER_ENGINE_APP_ID)
+        SteamRemote.processSteamClient = client
+        return client
+      })
+      .finally(() => {
+        if (SteamRemote.processSteamInit === pending) SteamRemote.processSteamInit = null
+      })
+
+    SteamRemote.processSteamInit = pending
+    return pending
   }
 
   /**
