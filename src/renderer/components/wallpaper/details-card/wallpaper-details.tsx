@@ -39,7 +39,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
   const addUnsubscribedWorkshopId = useSetAtom(addUnsubscribedWorkshopIdAtom)
   const applyMutation = useMutation(rpcMutation('wallpaper.setWallpaper'))
   const stopMutation = useMutation(rpcMutation('wallpaper.stopWalpaper'))
-  const unsubscribeMutation = useMutation(rpcMutation('workshop.unsubscribe'))
+  const removeMutation = useMutation(rpcMutation('wallpaper.remove'))
 
   const backgroundId = wallpaper.path ?? wallpaper.id
   const { data: settings } = useQuery(rpcQuery('settings.get'))
@@ -99,10 +99,14 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
     setIsUnsubscribing(true)
     setErrorMessage(null)
     try {
-      const didUnsubscribe = await unsubscribeMutation.mutateAsync({ workshopId })
+      const result = await removeMutation.mutateAsync({
+        id: wallpaperKey(wallpaper.provider, wallpaper.id),
+      })
 
-      if (!didUnsubscribe) {
-        setErrorMessage('Steam is not connected. Start Steam and log in, then try again.')
+      if (!result.success) {
+        setErrorMessage(
+          result.error ?? 'Steam is not connected. Start Steam and log in, then try again.',
+        )
         return
       }
 

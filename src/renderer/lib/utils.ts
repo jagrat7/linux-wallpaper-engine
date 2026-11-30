@@ -13,7 +13,8 @@ import {
   type PlaylistSettings,
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
-import type { WorkshopItem } from '@wallpaperx/contracts/workshop'
+import type { ProviderId } from '@wallpaperx/contracts/provider'
+import type { RemoteItem } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 export function cn(...inputs: ClassValue[]) {
@@ -102,12 +103,12 @@ export function editedPlaylistSettings(
   return { ...DEFAULT_PLAYLIST_SETTINGS, ...settings, ...changes }
 }
 
-export function toWallpaper(item: WorkshopItem): Wallpaper {
+export function toWallpaper(item: RemoteItem, provider: ProviderId = 'steam'): Wallpaper {
   return {
     id: item.id,
-    provider: 'steam',
-    kind: 'wallpaper-engine',
-    workshopId: item.id,
+    provider,
+    kind: item.kind,
+    ...(provider === 'steam' && { workshopId: item.id }),
     title: item.title,
     author: item.author,
     ageRating: item.ageRating,
