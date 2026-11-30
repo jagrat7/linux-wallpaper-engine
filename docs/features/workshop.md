@@ -21,9 +21,9 @@ Preconditions:
 - `$LWE doctor` is healthy.
 - Steam is running and logged in (`pgrep -x steam` or `pgrep -f steamwebhelper`), and there is network access. If not, report every `workshop-*` sub-feature as **unverified: Steam not running**. Don't substitute anything else.
 
-- **Open.** Run `$LWE drive click --role button --name "Steam Workshop"`, then `$LWE drive wait --role heading --name Workshop --exact`. `button "Discover" [pressed]` and `button "Browse"` are visible.
+- **Open.** Run `$LWE drive click --role button --name Browse --exact --within "[data-slot=sidebar]"`, then `$LWE drive wait --role heading --name Browse --exact`. `button "Provider: Steam Workshop"`, `button "Discover" [pressed]` and `button "Browse"` are visible.
 - **Discover loads.** Run `$LWE drive wait --text "See more"`. Once data arrives, the `Add to favorites` buttons become enabled (they are `[disabled]` while loading). Capture `$LWE drive snapshot --css main --path $A/discover.aria.txt`.
-- **Browse.** Run `$LWE drive click --role button --name Browse`. Workshop item cards appear. Capture a snapshot and a screenshot.
+- **Browse.** Run `$LWE drive click --role button --name Browse --exact --within main`. Workshop item cards appear. Capture a snapshot and a screenshot.
 - **Search.** Run `$LWE drive fill --role textbox --name "Search workshop..." --value "nature"` and wait for the results to change. The result titles relate to the query.
 - **Sort.** Run `$LWE drive click --role button --name Trending`, then pick another `menuitem`. The button label changes, and `$LWE store settings | jq .workshopSortBy` matches it.
 - **Subscribe (only with the user's consent: it changes their real Steam subscriptions and downloads files).** Open an item's details and subscribe. The item then appears in Installed after `Refresh`. Unsubscribe afterwards.

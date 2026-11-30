@@ -141,7 +141,7 @@ Rules a caller can rely on:
 - **Killing leftovers inside `start`.** It misses screens that are not started again, and a windowed backend can only be found by its old item.
 - **Output and exit events passed up to the supervisor.** The supervisor only forwarded them.
 - **`debug(screen)` on the renderer.** Each renderer would repeat the log, and one renderer's old log could hide another's.
-- **`id`, `label` and `binaries` on the renderer.** Nothing reads them yet.
+- **`id`, `label` and `binaries` on the renderer.** Nothing reads them yet. When Settings → Providers (JAG-195) needed the backend a provider requires, it went to `KIND_BACKENDS` in the shared contracts instead, so it can name a backend before its renderer exists; the Wallpaper Engine renderer reads its command from there too.
 
 ## Still open
 
