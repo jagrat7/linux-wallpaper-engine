@@ -27,6 +27,13 @@ export interface AppSettings {
   // Paths (backend supported)
   assetsDir: string | null
 
+  /**
+   * The folders the local provider reads, in place, as absolute paths. Changed
+   * through `provider.mutate` (`add-folder`, `remove-folder`), never `settings.update`,
+   * and kept by a settings reset.
+   */
+  localFolders: string[]
+
   // App settings (not backend, managed by our app)
   theme: ThemeOption
   launchOnLogin: boolean
@@ -85,6 +92,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   // Paths
   assetsDir: null,
+  localFolders: [],
 
   // App
   theme: 'system',

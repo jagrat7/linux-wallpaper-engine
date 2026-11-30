@@ -42,11 +42,13 @@ async function updateSettings(input: Partial<AppSettings>): Promise<AppSettings>
 
 async function resetSettings(): Promise<AppSettings> {
   const current = await settingsService.loadSettings()
-  const reset = await settingsService.resetSettings()
+  await settingsService.resetSettings()
 
-  await settingsService.saveSettings({
+  // What the user dismissed survives a reset, and so do the local folders: they are the library
+  const reset = await settingsService.saveSettings({
     dismissedScanReminder: current.dismissedScanReminder,
     dismissedUpdateVersion: current.dismissedUpdateVersion,
+    localFolders: current.localFolders,
   })
 
   // Start the screens again with the default settings

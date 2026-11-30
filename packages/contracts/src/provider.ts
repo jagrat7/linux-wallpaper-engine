@@ -154,6 +154,25 @@ export interface BackendAction {
   kind: (typeof BACKEND_ACTION_KINDS)[number]
 }
 
+/**
+ * What `provider.mutate` does with the folders a provider reads. Only the local
+ * provider has any; the list is the `localFolders` setting. Adding a file adds
+ * the folder it is in. See docs/adr/0011-local-folders-are-read-in-place.md.
+ */
+export const FOLDER_ACTION_KINDS = ['add-folder', 'remove-folder'] as const
+export interface FolderAction {
+  kind: (typeof FOLDER_ACTION_KINDS)[number]
+  /** An absolute path, or one that starts with `~`. */
+  path: string
+}
+
+/** Everything `provider.mutate` does with a provider as a whole. */
+export type ProviderAction = BackendAction | FolderAction
+
+/** Whether `action` changes the folders a provider reads, rather than its backends. */
+export const isFolderAction = (action: ProviderAction): action is FolderAction =>
+  FOLDER_ACTION_KINDS.some((kind) => kind === action.kind)
+
 /** The step an install is on, read from what the package manager writes. */
 export type InstallPhase =
   | 'starting'

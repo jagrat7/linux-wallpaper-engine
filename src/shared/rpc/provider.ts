@@ -1,6 +1,10 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import { BACKEND_ACTION_KINDS, PROVIDER_IDS } from '@wallpaperx/contracts/provider'
+import {
+  BACKEND_ACTION_KINDS,
+  FOLDER_ACTION_KINDS,
+  PROVIDER_IDS,
+} from '@wallpaperx/contracts/provider'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { contract } from './schema'
 
@@ -10,11 +14,18 @@ import { contract } from './schema'
  */
 export const ProviderRpcs = RpcGroup.make(
   // Install a provider's missing backend, reinstall a broken one, or cancel the install.
-  // Answers once it has started; progress is in getWallpapers' providers, announced as it moves
+  // Answers once it has started; progress is in getWallpapers' providers, announced as it moves.
+  // Or add or remove a folder the local provider reads; the list is settings.get's localFolders
   Rpc.make('provider.mutate', {
     payload: {
       provider: Schema.Literals(PROVIDER_IDS),
-      action: Schema.Struct({ kind: Schema.Literals(BACKEND_ACTION_KINDS) }),
+      action: Schema.Union([
+        Schema.Struct({ kind: Schema.Literals(BACKEND_ACTION_KINDS) }),
+        Schema.Struct({
+          kind: Schema.Literals(FOLDER_ACTION_KINDS),
+          path: Schema.String.check(Schema.isNonEmpty()),
+        }),
+      ]),
     },
     success: contract<MutationResult>(),
   }),

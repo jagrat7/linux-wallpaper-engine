@@ -1,6 +1,10 @@
 import * as fs from 'node:fs'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
-import { providerDescriptor, type ProviderStatus } from '@wallpaperx/contracts/provider'
+import {
+  providerDescriptor,
+  type FolderAction,
+  type ProviderStatus,
+} from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../../invalidation'
 import { steamRemote } from '../../remotes/remote'
@@ -16,6 +20,7 @@ import {
 const CHANGE_DEBOUNCE_MS = 500
 
 const NO_LIBRARY_MESSAGE = 'No Steam library with Wallpaper Engine wallpapers was found'
+const FOLDERS_MESSAGE = 'Steam finds its own library folders; none can be added or removed'
 const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be removed'
 
 /**
@@ -75,9 +80,11 @@ export class SteamProvider implements IProvider {
   /**
    * Unsubscribes through the Steam remote (ADR 0004). Steam then deletes the
    * folder and the watcher sees it go. A preset in the library has no Workshop
-   * item, so it is refused without asking Steam.
+   * item, so it is refused without asking Steam. Steam finds its own folders, so
+   * folder actions are refused.
    */
-  async mutate(action: { kind: 'remove'; id: string }): Promise<MutationResult> {
+  async mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult> {
+    if (action.kind !== 'remove') return { success: false, error: FOLDERS_MESSAGE }
     const wallpaper = (await this.query()).find(({ id }) => id === action.id)
     if (wallpaper && !wallpaper.workshopId) return { success: false, error: PRESET_REMOVE_MESSAGE }
 
