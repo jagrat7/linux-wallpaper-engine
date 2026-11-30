@@ -9,11 +9,11 @@ import {
 import { cn } from '@/lib/utils'
 import { useWorkshopFilter } from '@/contexts/workshop-search-context'
 import { FilterSection } from '@/components/wallpaper/filter-section'
-import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '../../../shared/constants/wallpaper'
+import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '../../../shared/contracts/wallpaper'
 import {
   WORKSHOP_RESOLUTION_OPTIONS,
   WORKSHOP_TAG_OPTIONS,
-} from '../../../shared/constants/workshop'
+} from '../../../shared/contracts/workshop'
 
 const TYPE_ITEMS = FILTER_TYPE_OPTIONS.filter((o) => o.value !== 'all').map((o) => ({
   key: o.value,

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { app } from 'electron'
 import { trpc } from '../trpc'
-import { GITHUB_REPO, type UpdateCheck } from '../../../shared/constants/app'
+import { GITHUB_REPO, type UpdateCheck } from '../../../shared/contracts/app'
 import { updaterService } from '../../services/updater'
 import { isNewerVersion, stripVersionPrefix } from '../../utils/version'
 

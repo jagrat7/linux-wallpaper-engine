@@ -1,4 +1,4 @@
-import type { ApplyWallpaperOptions, WallpaperOverrides } from '../../../shared/constants/wallpaper'
+import type { ApplyWallpaperOptions, WallpaperOverrides } from '../../../shared/contracts/wallpaper'
 
 // ── Result types ───────────────────────────────────────────────────────────
 

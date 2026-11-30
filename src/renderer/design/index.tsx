@@ -13,7 +13,7 @@
 import { useCallback, useState, type MouseEvent } from 'react'
 
 import { THEME_STORAGE_KEY } from '@/components/theme-provider'
-import { DEFAULT_SETTINGS } from '../../shared/constants/app'
+import { DEFAULT_SETTINGS } from '../../shared/contracts/app'
 import DesignPage from './page'
 import { sources } from './sources'
 

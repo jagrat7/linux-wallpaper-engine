@@ -11,8 +11,8 @@ import {
 import { invalidationService } from '../services/invalidation'
 import { wallpaperService } from '../services/wallpaper/wallpaper'
 import { supervisorService } from '../services/supervisor/supervisor'
-import { APP_NAME } from '../../shared/constants/app'
-import { isPlaybackInvalidationKey } from '../../shared/constants/wallpaper'
+import { APP_NAME } from '../../shared/contracts/app'
+import { isPlaybackInvalidationKey } from '../../shared/contracts/wallpaper'
 import { resolveAssetPath } from './assets'
 import { createTrayStartupRetry, type TrayStartupRetry } from './tray-startup'
 

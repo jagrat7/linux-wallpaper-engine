@@ -1,6 +1,6 @@
 import Store from 'electron-store'
-import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/constants/app'
-import type { ApplyWallpaperOptions, WallpaperOverrides } from '../../shared/constants/wallpaper'
+import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/contracts/app'
+import type { ApplyWallpaperOptions, WallpaperOverrides } from '../../shared/contracts/wallpaper'
 
 // Store schemas
 export interface ActivePlaylistInfo {

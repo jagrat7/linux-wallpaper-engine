@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { useWallpaperSort } from '@/contexts/wallpaper-search-context'
-import { SORT_OPTIONS } from '../../../shared/constants/sort'
+import { SORT_OPTIONS } from '../../../shared/contracts/sort'
 
 export function SortDropdown() {
   const { sortBy, setSortBy, sortOrder, setSortOrder } = useWallpaperSort()

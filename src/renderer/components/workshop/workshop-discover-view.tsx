@@ -10,15 +10,15 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { trpc } from '@/lib/trpc'
 import { cn, toWallpaper } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
-import type { Wallpaper } from '../../../shared/constants/wallpaper'
-import type { WorkshopSortBy } from '../../../shared/constants/workshop'
-import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS } from '../../../shared/constants/workshop'
+import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { WorkshopSortBy } from '../../../shared/contracts/workshop'
+import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS } from '../../../shared/contracts/workshop'
 import type { RouterOutputs } from '../../../main/trpc/router'
 import {
   DISCOVER_SECTION_BATCH_SIZE,
   SKELETON_SECTION_COUNT,
   SKELETON_CARDS_PER_SECTION,
-} from '../../../shared/constants/grid'
+} from '../../../shared/contracts/grid'
 
 type WorkshopDiscoverSectionData = RouterOutputs['workshop']['discover']['sections'][number]
 

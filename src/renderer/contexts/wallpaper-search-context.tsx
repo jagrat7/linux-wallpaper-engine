@@ -14,9 +14,9 @@ import {
   sortByAtom,
   sortOrderAtom,
 } from '@/contexts/atoms/search-atoms'
-import type { CompatibilityStatus } from '../../shared/constants/compatibility'
-import type { AgeRating, WallpaperFilterType } from '../../shared/constants/wallpaper'
-import type { SortBy, SortOrder } from '../../shared/constants/sort'
+import type { CompatibilityStatus } from '../../shared/contracts/compatibility'
+import type { AgeRating, WallpaperFilterType } from '../../shared/contracts/wallpaper'
+import type { SortBy, SortOrder } from '../../shared/contracts/sort'
 
 export type { AgeRating, WallpaperFilterType, SortBy, SortOrder }
 

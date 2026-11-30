@@ -6,9 +6,6 @@ const execFilePromise = promisify(execFile)
 
 export const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-export const backendArgPattern = (flag: string, value: string): string =>
-  `linux-wallpaperengine.*${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
-
 /**
  * Spawn a command. Kept as a wrapper so services share one spawn seam that tests can mock.
  */

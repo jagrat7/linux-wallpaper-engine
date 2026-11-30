@@ -1,32 +1,18 @@
 import { ChildProcess } from 'node:child_process'
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { backendArgPattern } from '../../utils/host'
-import type { ScreenRecords } from './supervisor.types'
+import { describe, expect, it } from 'vite-plus/test'
+import type { ScreenRecordsOld } from './supervisor-old.types'
 import {
-  BACKEND_PROCESS_PATTERN,
   leaveGroup,
-  listBackendProcesses,
   processesOf,
   recordsFromSaved,
-  screenPattern,
   screensDrivenBy,
-  signalBackend,
   toSavedScreens,
 } from './supervisor.utils'
-
-const { mockHostExecFileAsync } = vi.hoisted(() => ({
-  mockHostExecFileAsync: vi.fn(),
-}))
-
-vi.mock('../../utils/host', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../utils/host')>()),
-  hostExecFileAsync: mockHostExecFileAsync,
-}))
 
 // An unspawned handle: only its identity matters here
 const makeProc = () => new ChildProcess()
 
-const sharedRecords = (proc: ChildProcess): ScreenRecords => {
+const sharedRecords = (proc: ChildProcess): ScreenRecordsOld => {
   const group = ['eDP-1', 'HDMI-1']
   return new Map([
     ['eDP-1', { options: { backgroundId: '/wp/1' }, group, paused: false, proc }],
@@ -96,159 +82,5 @@ describe('saved screens', () => {
       group: ['eDP-1'],
       paused: false,
     })
-  })
-})
-
-describe('screenPattern', () => {
-  it('finds a real screen by its --screen-root', () => {
-    expect(screenPattern('DP-1', { backgroundId: '/wp/a' })).toBe(
-      backendArgPattern('--screen-root', 'DP-1'),
-    )
-  })
-
-  it('finds the window-mode screen by its playlist, then by its wallpaper', () => {
-    const playlist = new RegExp(
-      screenPattern('default', { playlist: 'Mix', backgroundId: '/wp/a' }) ?? '^$',
-    )
-    const wallpaper = new RegExp(screenPattern('default', { backgroundId: '/wp/a' }) ?? '^$')
-
-    expect(playlist.test('linux-wallpaperengine --playlist Mix --fps 30')).toBe(true)
-    expect(wallpaper.test('linux-wallpaperengine --bg /wp/a --fps 30')).toBe(true)
-    expect(wallpaper.test('linux-wallpaperengine --window 0x0x800x600 --bg /wp/a')).toBe(true)
-    expect(wallpaper.test('/nix/store/x/bin/.linux-wallpaperengine-wrapped --bg /wp/a')).toBe(true)
-    expect(wallpaper.test('linux-wallpaperengine --bg /wp/ab')).toBe(false)
-    expect(screenPattern('default', {})).toBeNull()
-  })
-
-  it('never matches a per-screen backend running the same wallpaper or playlist', () => {
-    const playlist = new RegExp(screenPattern('default', { playlist: 'Mix' }) ?? '^$')
-    const wallpaper = new RegExp(screenPattern('default', { backgroundId: '/wp/a' }) ?? '^$')
-
-    expect(wallpaper.test('linux-wallpaperengine --screen-root eDP-1 --bg /wp/a')).toBe(false)
-    expect(playlist.test('linux-wallpaperengine --screen-root eDP-1 --playlist Mix')).toBe(false)
-  })
-})
-
-const withKill = (kill: ReturnType<typeof vi.fn>) => Object.assign(new ChildProcess(), { kill })
-
-describe('signalBackend', () => {
-  beforeEach(() => {
-    mockHostExecFileAsync.mockReset()
-  })
-
-  it('signals the tracked process handle and skips the host fallback', async () => {
-    const kill = vi.fn().mockReturnValue(true)
-
-    const delivered = await signalBackend(
-      'SIGSTOP',
-      withKill(kill),
-      'linux-wallpaperengine.*--screen-root.*eDP-1',
-    )
-
-    expect(delivered).toBe(true)
-    expect(kill).toHaveBeenCalledWith('SIGSTOP')
-    expect(mockHostExecFileAsync).not.toHaveBeenCalled()
-  })
-
-  it('reports failure when kill returns false without throwing', async () => {
-    const kill = vi.fn().mockReturnValue(false)
-
-    const delivered = await signalBackend(
-      'SIGCONT',
-      withKill(kill),
-      'linux-wallpaperengine.*--screen-root.*eDP-1',
-    )
-
-    expect(delivered).toBe(false)
-    expect(mockHostExecFileAsync).not.toHaveBeenCalled()
-  })
-
-  it('reports failure when kill throws', async () => {
-    const kill = vi.fn().mockImplementation(() => {
-      throw new Error('ESRCH')
-    })
-
-    const delivered = await signalBackend(
-      'SIGSTOP',
-      withKill(kill),
-      'linux-wallpaperengine.*--screen-root.*eDP-1',
-    )
-
-    expect(delivered).toBe(false)
-  })
-
-  it('refuses to signal by bare executable name when no scoped pattern exists', async () => {
-    const delivered = await signalBackend('SIGSTOP', undefined, null)
-
-    expect(delivered).toBe(false)
-    expect(mockHostExecFileAsync).not.toHaveBeenCalled()
-  })
-
-  it('sends SIGCONT via pkill when resuming without a handle', async () => {
-    mockHostExecFileAsync.mockResolvedValue({ stdout: '', stderr: '' })
-
-    const delivered = await signalBackend(
-      'SIGCONT',
-      undefined,
-      'linux-wallpaperengine.*--screen-root.*eDP-1',
-    )
-
-    expect(delivered).toBe(true)
-    expect(mockHostExecFileAsync).toHaveBeenCalledWith('pkill', [
-      '-CONT',
-      '-f',
-      'linux-wallpaperengine.*--screen-root.*eDP-1',
-    ])
-  })
-
-  it('reports failure when the host fallback rejects', async () => {
-    mockHostExecFileAsync.mockRejectedValue(new Error('no process matched'))
-
-    const delivered = await signalBackend(
-      'SIGSTOP',
-      undefined,
-      'linux-wallpaperengine.*--screen-root.*eDP-1',
-    )
-
-    expect(delivered).toBe(false)
-  })
-})
-
-describe('listBackendProcesses', () => {
-  beforeEach(() => {
-    mockHostExecFileAsync.mockReset()
-  })
-
-  it('matches full command lines, since the backend name exceeds the 15-char comm', async () => {
-    mockHostExecFileAsync.mockResolvedValue({
-      stdout: '101 linux-wallpaperengine --screen-root DP-1 --bg /wp/a\n',
-      stderr: '',
-    })
-
-    await expect(listBackendProcesses()).resolves.toEqual([
-      '101 linux-wallpaperengine --screen-root DP-1 --bg /wp/a',
-    ])
-    expect(mockHostExecFileAsync).toHaveBeenCalledWith('pgrep', ['-af', BACKEND_PROCESS_PATTERN])
-  })
-
-  it('returns no processes when pgrep finds no match', async () => {
-    mockHostExecFileAsync.mockRejectedValue(new Error('exit code 1'))
-
-    await expect(listBackendProcesses()).resolves.toEqual([])
-  })
-})
-
-describe('BACKEND_PROCESS_PATTERN', () => {
-  const pattern = new RegExp(BACKEND_PROCESS_PATTERN)
-
-  it('matches plain, absolute, and Nix-wrapped executables', () => {
-    expect(pattern.test('linux-wallpaperengine --bg /wp')).toBe(true)
-    expect(pattern.test('/usr/bin/linux-wallpaperengine --bg /wp')).toBe(true)
-    expect(pattern.test('/nix/store/x/bin/.linux-wallpaperengine-wrapped --bg /wp')).toBe(true)
-  })
-
-  it('ignores processes that only mention the backend in their arguments', () => {
-    expect(pattern.test('flatpak-spawn --host linux-wallpaperengine --bg /wp')).toBe(false)
-    expect(pattern.test('vim linux-wallpaperengine.log')).toBe(false)
   })
 })

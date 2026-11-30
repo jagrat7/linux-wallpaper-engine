@@ -1,8 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import type { ApplyWallpaperOptions } from '../../../shared/constants/wallpaper'
-import { backendArgPattern } from '../../utils/host'
-import { BACKEND_PROCESS_PATTERN, screenPattern } from './supervisor.utils'
+import type { ApplyWallpaperOptions } from '../../../shared/contracts/wallpaper'
+import { BACKEND_PROCESS_PATTERN, backendArgPattern, screenPattern } from '../renderers/renderer'
 
 // Store contents the supervisor reads on construction: saved screens from the last run
 type Saved = { activeWallpapers?: Record<string, ApplyWallpaperOptions> } & Record<string, unknown>

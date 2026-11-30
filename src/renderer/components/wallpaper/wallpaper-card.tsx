@@ -5,8 +5,8 @@ import { WallpaperThumbnail } from './wallpaper-thumbnail'
 import {
   COMPATIBILITY_CONFIG,
   type CompatibilityStatus,
-} from '../../../shared/constants/compatibility'
-import type { Wallpaper } from '../../../shared/constants/wallpaper'
+} from '../../../shared/contracts/compatibility'
+import type { Wallpaper } from '../../../shared/contracts/wallpaper'
 
 export type { Wallpaper }
 

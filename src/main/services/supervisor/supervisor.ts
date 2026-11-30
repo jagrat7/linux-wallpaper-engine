@@ -1,26 +1,24 @@
 import type { ChildProcess } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
-export type { RemainingScreen, ScreenRecord } from './supervisor.types'
+export type { RemainingScreenOld, ScreenRecordOld } from './supervisor-old.types'
 import { storeService } from '../store'
 import { hostExecFileAsync, hostSpawn } from '../../utils/host'
-import type { ISupervisorService } from './supervisor.interface'
+import type { ISupervisorServiceOld } from './supervisor-old.interface'
 import type {
-  PauseResult,
-  RemainingScreen,
-  ScreenRecord,
-  ScreenRecords,
-  StartOptions,
-  StopOptions,
-  StopResult,
-} from './supervisor.types'
+  PauseResultOld,
+  RemainingScreenOld,
+  ScreenRecordOld,
+  ScreenRecordsOld,
+  StartOptionsOld,
+  StopOptionsOld,
+  StopResultOld,
+} from './supervisor-old.types'
+import { listBackendProcesses, screenPattern, signalBackend } from '../renderers/renderer'
 import {
   leaveGroup,
-  listBackendProcesses,
   processesOf,
   recordsFromSaved,
-  screenPattern,
   screensDrivenBy,
-  signalBackend,
   toSavedScreens,
 } from './supervisor.utils'
 
@@ -38,14 +36,14 @@ const REPLACE_GRACE_MS = 100
  * Callers put kill → spawn work through `run`, one task at a time, so two
  * callers never interleave on the same screen.
  */
-class SupervisorService implements ISupervisorService {
+class SupervisorService implements ISupervisorServiceOld {
   private static instance: SupervisorService | null = null
 
   // Every backend still running, including compatibility scans and stopped ones not yet exited
   private live = new Set<ChildProcess>()
   // Backends currently held with SIGSTOP
   private frozen = new WeakSet<ChildProcess>()
-  private records: ScreenRecords
+  private records: ScreenRecordsOld
   private store = storeService.activeWallpapers
   private queue: Promise<unknown> = Promise.resolve()
   private stopping = false
@@ -89,7 +87,7 @@ class SupervisorService implements ISupervisorService {
 
   // ── Backends ───────────────────────────────────────────────────────────
 
-  async start(args: string[], options: StartOptions): Promise<ChildProcess> {
+  async start(args: string[], options: StartOptionsOld): Promise<ChildProcess> {
     this.assertRunning()
     if (options.screens) {
       await this.stop({ screens: options.screens, keep: true })
@@ -131,12 +129,12 @@ class SupervisorService implements ISupervisorService {
     return proc
   }
 
-  async stop({ screens, keep = false }: StopOptions = {}): Promise<StopResult> {
+  async stop({ screens, keep = false }: StopOptionsOld = {}): Promise<StopResultOld> {
     const targets = new Set(screens ?? this.records.keys())
     // Read before the records change: the window-mode screen is found through its record
     const patterns = [...targets].flatMap((screen) => this.patternFor(screen) ?? [])
     const stopped = [...targets].filter((screen) => this.records.has(screen))
-    const remaining: RemainingScreen[] = []
+    const remaining: RemainingScreenOld[] = []
 
     for (const proc of processesOf(this.records, targets)) {
       for (const [screen, record] of this.records) {
@@ -165,7 +163,7 @@ class SupervisorService implements ISupervisorService {
     return { stopped, remaining }
   }
 
-  async setPaused(screens: string[], paused: boolean): Promise<PauseResult> {
+  async setPaused(screens: string[], paused: boolean): Promise<PauseResultOld> {
     const changed: string[] = []
     const failed: string[] = []
     for (const screen of screens) {
@@ -227,7 +225,7 @@ class SupervisorService implements ISupervisorService {
 
   // ── Screens ────────────────────────────────────────────────────────────
 
-  screens(): ReadonlyMap<string, Readonly<ScreenRecord>> {
+  screens(): ReadonlyMap<string, Readonly<ScreenRecordOld>> {
     return this.records
   }
 

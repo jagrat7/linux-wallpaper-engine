@@ -25,7 +25,7 @@ import { cn } from '@/lib/utils'
 import {
   COMPATIBILITY_CONFIG,
   type CompatibilityStatus,
-} from '../../../shared/constants/compatibility'
+} from '../../../shared/contracts/compatibility'
 import { ScanReportTable } from './scan-report-table'
 
 const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {

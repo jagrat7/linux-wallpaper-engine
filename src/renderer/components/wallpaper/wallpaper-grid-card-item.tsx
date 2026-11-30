@@ -1,7 +1,7 @@
 import { memo, type ReactNode } from 'react'
 import { WallpaperCard } from './wallpaper-card'
-import type { Wallpaper } from '../../../shared/constants/wallpaper'
-import type { CompatibilityStatus } from '../../../shared/constants/compatibility'
+import type { Wallpaper } from '../../../shared/contracts/wallpaper'
+import type { CompatibilityStatus } from '../../../shared/contracts/compatibility'
 
 interface WallpaperGridCardItemProps {
   wallpaper: Wallpaper

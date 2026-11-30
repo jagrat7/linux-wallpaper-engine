@@ -1,16 +1,16 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
-import { BASE_FPS_OPTIONS } from '../../shared/constants/display'
+import { BASE_FPS_OPTIONS } from '../../shared/contracts/display'
 import {
   DEFAULT_WALLPAPER_GRID_DENSITY,
   WALLPAPER_GRID_GAP,
   MAX_WALLPAPER_GRID_COLUMNS,
   WALLPAPER_GRID_MIN_CARD_WIDTH,
   type WallpaperGridDensity,
-} from '../../shared/constants/grid'
-import type { PlaylistTimeUnit } from '../../shared/constants/playlist'
+} from '../../shared/contracts/grid'
+import type { PlaylistTimeUnit } from '../../shared/contracts/playlist'
 import type { WorkshopItem } from '../../main/services/workshop/workshop'
-import type { Wallpaper } from '../../shared/constants/wallpaper'
+import type { Wallpaper } from '../../shared/contracts/wallpaper'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))

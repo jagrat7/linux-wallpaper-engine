@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import type { PlaybackInvalidationKey } from '../../shared/constants/wallpaper'
+import type { PlaybackInvalidationKey } from '../../shared/contracts/wallpaper'
 
 export type InvalidationKey =
   | 'wallpaper.getWallpapers'

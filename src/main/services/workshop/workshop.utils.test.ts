@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { WORKSHOP_RESOLUTION_OPTIONS } from '../../../shared/constants/workshop'
+import { WORKSHOP_RESOLUTION_OPTIONS } from '../../../shared/contracts/workshop'
 import {
   buildFilterCombinations,
   mapWorkshopItems,

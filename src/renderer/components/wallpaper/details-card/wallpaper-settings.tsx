@@ -9,7 +9,7 @@ import {
   ENGINE_OVERRIDE_FIELDS,
   isScanManagedKey,
   type WallpaperOverrides,
-} from '../../../../shared/constants/wallpaper'
+} from '../../../../shared/contracts/wallpaper'
 
 interface WallpaperSettingsProps {
   wallpaper: Wallpaper

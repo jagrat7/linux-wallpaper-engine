@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 export type { DiscoverSectionConfig, WorkshopItem } from './workshop.types'
 import { EventEmitter } from 'node:events'
 import { promisify } from 'node:util'
-import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/constants/app'
+import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/contracts/app'
 import { settingsService } from '../settings'
 import type { IWorkshopService } from './workshop.interface'
 import type {
@@ -35,7 +35,7 @@ import {
   WORKSHOP_SORT_TO_QUERY_TYPE,
   WORKSHOP_TREND_DAYS,
   WORKSHOP_MAX_RESULTS,
-} from '../../../shared/constants/workshop'
+} from '../../../shared/contracts/workshop'
 
 type SteamworksModule = typeof import('steamworks.js')
 type SteamClient = ReturnType<SteamworksModule['init']>

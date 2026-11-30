@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import * as fs from 'node:fs/promises'
-export type { DebugInfo } from './wallpaper.types'
+export type { DebugInfo, MutationResult } from './wallpaper.types'
 import * as fsSync from 'node:fs'
 import * as path from 'node:path'
 import { glob } from 'glob'
@@ -8,15 +8,15 @@ import { displayService } from '../display'
 import { settingsService, type AppSettings } from '../settings'
 import { storeService } from '../store'
 import { hostExecFileAsync, hostCommandExists } from '../../utils/host'
-import { supervisorService, type RemainingScreen } from '../supervisor/supervisor'
-import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/constants/app'
+import { supervisorService, type RemainingScreenOld } from '../supervisor/supervisor'
+import { WALLPAPER_ENGINE_APP_ID } from '../../../shared/contracts/app'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   pickScanManagedFields,
   type ApplyWallpaperOptions,
   type Wallpaper,
   type WallpaperOverrides,
-} from '../../../shared/constants/wallpaper'
+} from '../../../shared/contracts/wallpaper'
 import { invalidationService } from '../invalidation'
 import { compatibilityService } from '../compatibility'
 import { playlistService } from '../playlists/playlist'
@@ -682,14 +682,14 @@ class WallpaperService implements IWallpaperService {
   }
 
   /** Respawn screens left over from a released shared process, keeping paused ones frozen. */
-  private async respawnGrouped(remaining: RemainingScreen[]): Promise<void> {
+  private async respawnGrouped(remaining: RemainingScreenOld[]): Promise<void> {
     if (remaining.length === 0) return
     await this.respawnScreens(remaining)
     const paused = remaining.filter((entry) => entry.paused).map((entry) => entry.screen)
     await this.pauseScreens(paused, true)
   }
 
-  private async respawnScreens(remaining: RemainingScreen[]): Promise<void> {
+  private async respawnScreens(remaining: RemainingScreenOld[]): Promise<void> {
     const settings = await settingsService.loadSettings()
 
     // Screens that were part of a playlist restart their playlist process —

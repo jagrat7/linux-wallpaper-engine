@@ -1,9 +1,9 @@
 import { mediaUrl } from '@/lib/platform'
 import { trpc } from '@/lib/trpc'
 import { useMemo } from 'react'
-import type { AgeRating, Wallpaper, WallpaperFilterType } from '../../shared/constants/wallpaper'
-import type { CompatibilityStatus } from '../../shared/constants/compatibility'
-import type { SortBy, SortOrder } from '../../shared/constants/sort'
+import type { AgeRating, Wallpaper, WallpaperFilterType } from '../../shared/contracts/wallpaper'
+import type { CompatibilityStatus } from '../../shared/contracts/compatibility'
+import type { SortBy, SortOrder } from '../../shared/contracts/sort'
 
 export interface FilterSortOptions {
   searchQuery: string
