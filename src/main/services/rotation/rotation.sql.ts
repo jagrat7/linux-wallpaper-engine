@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { PROVIDER_IDS, type WallpaperKey } from '../../../shared/contracts/provider'
+import { PROVIDER_IDS, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { RotationState } from './rotation.types'
 
 // ── The rotation service's table ───────────────────────────────────────────

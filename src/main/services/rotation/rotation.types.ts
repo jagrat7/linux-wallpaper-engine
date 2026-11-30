@@ -1,5 +1,5 @@
-import type { RotationPhase } from '../../../shared/contracts/playlist'
-import type { WallpaperKey } from '../../../shared/contracts/provider'
+import type { RotationPhase } from '@wallpaperx/contracts/playlist'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
 
 export type RotationCommand =

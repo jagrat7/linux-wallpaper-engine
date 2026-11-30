@@ -1,5 +1,5 @@
-import type { AppSettings } from '../../shared/contracts/app'
-import type { ApplyWallpaperOptions } from '../../shared/contracts/wallpaper'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import type { ApplyWallpaperOptions } from '@wallpaperx/contracts/wallpaper'
 
 const WINDOW_SIZE_PATTERN = /^(\d+)x(\d+)$/
 

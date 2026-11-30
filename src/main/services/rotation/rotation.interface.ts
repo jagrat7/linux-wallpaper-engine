@@ -1,5 +1,5 @@
 import type { Effect } from 'effect'
-import type { Rotation } from '../../../shared/contracts/playlist'
+import type { Rotation } from '@wallpaperx/contracts/playlist'
 import type { RotationCommand, RotationResult } from './rotation.types'
 
 /**

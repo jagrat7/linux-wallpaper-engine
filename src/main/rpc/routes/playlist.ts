@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { PlaylistRpcs } from '../../../shared/rpc/playlist'
-import type { ActivePlaylist } from '../../../shared/contracts/playlist'
+import type { ActivePlaylist } from '@wallpaperx/contracts/playlist'
 import { playlistService } from '../../services/playlists/playlist'
 import { displayService } from '../../services/display'
 import { invalidationService } from '../../services/invalidation'

@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '../../../shared/contracts/app'
-import type { ScreenItem } from '../../../shared/contracts/wallpaper'
+import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
+import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import {
   DEFAULT_PLAYLIST_SETTINGS,
   PLAYLIST_TIME_UNIT_VALUES,
   type Playlist,
   type PlaylistSettings,
-} from '../../../shared/contracts/playlist'
-import type { WallpaperKey } from '../../../shared/contracts/provider'
+} from '@wallpaperx/contracts/playlist'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   MIN_DELAY_MS,
   delayMs,

@@ -6,7 +6,7 @@ import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallp
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { ProviderId, WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
-import type { Rotation } from '../../../shared/contracts/playlist'
+import type { Rotation } from '@wallpaperx/contracts/playlist'
 import type { RotationCommand, RotationResult } from '../rotation/rotation'
 
 // --- Mocks ---------------------------------------------------------------
