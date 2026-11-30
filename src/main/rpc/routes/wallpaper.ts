@@ -4,6 +4,7 @@ import { wallpaperService, type DebugInfo } from '../../services/wallpaper/wallp
 import { listProperties } from '../../utils/wallpaper-properties'
 import { hostCommandExists } from '../../utils/host'
 import { compatibilityService } from '../../services/compatibility'
+import { wallpaperEngineRenderer } from '../../services/renderers/renderer'
 const success = { success: true }
 
 async function scanReport() {
@@ -59,9 +60,10 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
   'wallpaper.getCompatibilityMap': () =>
     Effect.sync(() => compatibilityService.getCompatibilityMap()),
   'wallpaper.scanAll': () =>
-    Effect.promise(async () =>
-      compatibilityService.scanAll((await wallpaperService.catalog()).wallpapers),
-    ),
+    Effect.promise(async () => {
+      const { wallpapers } = await wallpaperService.catalog()
+      return compatibilityService.scanAll(wallpapers, (path) => wallpaperEngineRenderer.probe(path))
+    }),
   'wallpaper.getScanProgress': () => Effect.sync(() => compatibilityService.getScanProgress()),
   'wallpaper.getScanReport': () => Effect.promise(scanReport),
   'wallpaper.abortScan': () =>

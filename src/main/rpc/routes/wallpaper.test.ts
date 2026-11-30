@@ -3,8 +3,8 @@ import type { Wallpaper, WallpaperOverrides } from '../../../shared/contracts/wa
 
 // --- Mocks ---------------------------------------------------------------
 
-const { mockWallpaperService, mockHostCommandExists, mockCompatibilityInstance } = vi.hoisted(
-  () => ({
+const { mockWallpaperService, mockHostCommandExists, mockCompatibilityInstance, mockProbe } =
+  vi.hoisted(() => ({
     mockWallpaperService: {
       catalog: vi.fn(),
       getActive: vi.fn(),
@@ -23,8 +23,8 @@ const { mockWallpaperService, mockHostCommandExists, mockCompatibilityInstance }
       getScanReport: vi.fn(),
       abortScan: vi.fn(),
     },
-  }),
-)
+    mockProbe: vi.fn(),
+  }))
 
 vi.mock('../../services/wallpaper/wallpaper', () => ({
   wallpaperService: mockWallpaperService,
@@ -37,6 +37,10 @@ vi.mock('../../services/compatibility', () => ({
   CompatibilityService: {
     getInstance: () => mockCompatibilityInstance,
   },
+}))
+
+vi.mock('../../services/renderers/renderer', () => ({
+  wallpaperEngineRenderer: { probe: mockProbe },
 }))
 
 // Import router after mocks
@@ -259,16 +263,25 @@ describe('wallpaper handlers', () => {
   })
 
   describe('scanAll', () => {
-    it('should fetch wallpapers then delegate to compatibility scan', async () => {
+    it('should fetch wallpapers then delegate to compatibility scan with the renderer probe', async () => {
       const wallpapers = [makeWallpaper(), makeWallpaper({ id: '456' })]
       mockWallpaperService.catalog.mockResolvedValue({ wallpapers, appliedHistory: {} })
       mockCompatibilityInstance.scanAll.mockResolvedValue({ total: 2, scanned: 2 })
+      const probeResult = { status: 'perfect', errors: [] }
+      mockProbe.mockResolvedValue(probeResult)
 
       const result = await call('wallpaper.scanAll')
 
       expect(mockWallpaperService.catalog).toHaveBeenCalled()
-      expect(mockCompatibilityInstance.scanAll).toHaveBeenCalledWith(wallpapers)
+      expect(mockCompatibilityInstance.scanAll).toHaveBeenCalledWith(
+        wallpapers,
+        expect.any(Function),
+      )
       expect(result).toEqual({ total: 2, scanned: 2 })
+
+      const probe = mockCompatibilityInstance.scanAll.mock.calls[0][1]
+      await expect(probe('/wp/456')).resolves.toBe(probeResult)
+      expect(mockProbe).toHaveBeenCalledExactlyOnceWith('/wp/456')
     })
   })
 

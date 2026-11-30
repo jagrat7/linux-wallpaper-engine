@@ -22,7 +22,7 @@ export type WallpaperKind = 'wallpaper-engine' | 'image' | 'video'
 export type ScreenItem =
   | { kind: 'wallpaper-engine'; options: ApplyWallpaperOptions; playlist?: string }
 
-/** Exists today, in wallpaper.types.ts. One backend run's command and output. */
+/** One backend run's command and output. Moved here from wallpaper.types.ts. */
 export interface DebugInfo {
   command: string
   logs: string[]
@@ -41,7 +41,7 @@ export type StartResult =
 /** One running backend, with the functions that control it. */
 export interface RenderSession {
   readonly screens: readonly string[]
-  /** Stops the backend. `onExit` is never called for it afterwards. */
+  /** Stops the backend and resolves once it has exited, or after a bounded wait if it lingers. `onExit` is never called for it afterwards. */
   stop(): Promise<void>
   /** Both missing when the backend cannot pause. False if it could not be reached. */
   pause?(): Promise<boolean>
@@ -87,8 +87,8 @@ export interface IRenderer {
 
 /** The debug log every renderer writes to. One entry per screen; a new run replaces it. */
 export const debugLog: {
-  /** Begin a run's entry, in debug mode only. Returns the function that adds a line. */
-  open(screen: string, command: string): (line: string) => void
+  /** Begin a run's entry, in debug mode only. Returns the function that adds a line, or nothing outside debug mode. */
+  open(screen: string, command: string): ((line: string) => void) | undefined
   read(screen: string): DebugInfo | undefined
   clear(screen: string): void
 }
@@ -99,6 +99,9 @@ Rules a caller can rely on:
 - A renderer says what it can show in `kinds`. It never chooses itself; the supervisor picks (see ADR 0003).
 - A renderer only receives items of the kinds it lists.
 - `start` does not kill leftovers. The supervisor calls `clear` first, with the screen's old item.
+- `clear` is only for screens no session of that renderer draws. The Wallpaper Engine renderer finds a backend by its command line, so it would kill a live one on the same screen too.
+- `stop()` resolves once the backend has exited, so a new session can take its screens at once. A process that SIGKILL has not ended within two seconds, such as one stuck in the kernel, is waited on no longer, so one stuck backend cannot hold up every command behind it. `clear` waits a moment after killing anything.
+- Screen `'default'` is the one window that window mode draws in. The Wallpaper Engine renderer gives it no `--screen-root`.
 - `shutdown()` finishes before it returns.
 - In JAG-199 only wallpapers get the early-exit check, not playlists, as today.
 
@@ -116,7 +119,8 @@ Rules a caller can rely on:
 - **Thin functions for process backends.** `stop`, `pause` and `resume` are one signal each for a process. They exist so a backend with no process can be controlled the same way.
 - **The process code moves.** Freezing, killing and crash clean-up leave the supervisor for one shared helper that every process-based renderer uses.
 - **A renderer can now leak a process.** Each renderer must stop its own in `shutdown()`.
-- **The compatibility scan is a second way in.** It calls a function on the Wallpaper Engine renderer that is not on `IRenderer`, since only that backend can be scanned.
+- **The compatibility scan is a second way in.** It calls `probe` on the Wallpaper Engine renderer, which is not on `IRenderer`, since only that backend can be scanned. The renderer imports the compatibility service to check running backends, so the scan cannot import the renderer back: the `wallpaper.scanAll` handler hands `probe` to `scanAll`. `probe` resolves nothing when the app quits mid-probe, so a quit marks nothing broken.
+- **A playlist's command line still comes from the playlist runner.** The renderer starts a playlist item through `playlistService.startProcess`, as the app does today, so it depends on the playlist service until app-owned playlists replace `--playlist`.
 - **The debug log is shared state in a utils file.**
 
 ## Rejected
