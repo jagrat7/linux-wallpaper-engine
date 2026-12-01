@@ -35,6 +35,22 @@ export interface BackendPackages {
   nix?: string
 }
 
+/**
+ * What the app needs from a backend's program, read from its help. The help
+ * run is also the one that tells whether the program starts, so it runs once.
+ * See docs/adr/0014-check-the-programs-users-already-have.md.
+ */
+export interface BackendRequirements {
+  /** The arguments that print the help, such as `['img', '--help']`. `['--help']` when not set. */
+  helpArgs?: readonly string[]
+  /** Long flags the help must list. A version without one is `unusable`. */
+  flags: readonly string[]
+  /** Long flags the app passes only where the help lists them, reported in `accepts`. */
+  optional?: readonly string[]
+  /** The first release that lists every flag, for the message, such as `0.12.0`. */
+  since: string
+}
+
 /** An outside program that draws wallpapers on a screen, such as `linux-wallpaperengine`. */
 export interface Backend {
   /** The command looked up on PATH. */
@@ -44,6 +60,8 @@ export interface Backend {
   docsUrl: string
   /** Where the app can install it from. */
   packages: BackendPackages
+  /** What its help must list for the app to drive it. Without it, any version is used. */
+  requires?: BackendRequirements
 }
 
 export const WALLPAPER_ENGINE_BACKEND: Backend = {
@@ -56,6 +74,29 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
     pacman: 'linux-wallpaperengine-git',
     aur: 'linux-wallpaperengine-git',
     nix: 'linux-wallpaperengine',
+  },
+  // Every flag the renderer, the playlist runner and the settings pass. Upstream
+  // added --playlist on 2025-12-09 and --disable-particles on 2025-12-10
+  requires: {
+    flags: [
+      '--screen-root',
+      '--window',
+      '--bg',
+      '--playlist',
+      '--scaling',
+      '--fps',
+      '--no-fullscreen-pause',
+      '--volume',
+      '--silent',
+      '--noautomute',
+      '--no-audio-processing',
+      '--assets-dir',
+      '--disable-mouse',
+      '--disable-parallax',
+      '--disable-particles',
+      '--set-property',
+    ],
+    since: 'built on 2025-12-10',
   },
 }
 
@@ -103,15 +144,35 @@ export interface BackendInstall {
   startedAt: number
 }
 
+/**
+ * Where the program on PATH came from:
+ * - `pacman`: a package from a pacman repository, such as extra or chaotic-aur.
+ * - `aur`: a package no repository has, so it was built here, usually from the AUR, such as `awww-git`.
+ * - `nix`: a package in the Nix store, by its store name.
+ * - `path`: a file no package manager owns, such as a build copied to `/usr/local/bin`.
+ */
+export type BackendSource = { kind: 'pacman' | 'aur' | 'nix'; package: string } | { kind: 'path' }
+
 /** Where a backend stands on this machine. */
 export interface BackendState {
   /** On PATH and runnable. */
   installed: boolean
+  /** Where the program on PATH came from. Set when it is installed. */
+  source?: BackendSource
+  /** Its version, from the package that holds it. Missing for a file no package owns. */
+  version?: string
   /** Why it does not start, when it is installed but broken, such as a missing library. Reinstall fixes it. */
   broken?: string
-  /** How the app would install it here; set when it is missing or broken and the app can. */
+  /**
+   * Why the app cannot drive this version: its help lacks a flag in `requires`.
+   * The renderer refuses to start it (`unusable-backend`). Updating fixes it.
+   */
+  unusable?: string
+  /** The flags in `requires.optional` its help lists. Set when it is installed and its help was read. */
+  accepts?: string[]
+  /** How the app would install it here; set when it is missing, broken or unusable and the app can. */
   route?: InstallRoute
-  /** Why the app cannot install it here, when it is missing or broken and has no route. Link `docsUrl`. */
+  /** Why the app cannot install it here, when it is missing, broken or unusable and has no route. Link `docsUrl`. */
   unsupported?: string
   /** The install running for it, or the last one that failed or was cancelled. */
   install?: BackendInstall

@@ -7,7 +7,6 @@ import {
 } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
-import { hostCommandExists } from '../../../utils/host'
 import { compatibilityService } from '../../compatibility'
 import { playlistService } from '../../playlists/playlist'
 import { findWallpapers, folderExists, readLibrary, readOverrides } from '../../providers/provider'
@@ -17,6 +16,7 @@ import type { RenderSession, StartResult } from '../renderer.types'
 import {
   BackendProcesses,
   REPLACE_GRACE_MS,
+  checkBackend,
   debugLog,
   exitedEarly,
   killMatching,
@@ -83,7 +83,9 @@ class WallpaperEngineRenderer implements IRenderer {
   }
 
   /**
-   * Start one backend for every screen in `screens`. A wallpaper that dies
+   * Start one backend for every screen in `screens`. A linux-wallpaperengine
+   * that is missing, or too old to take every flag the app passes, is refused
+   * first (`missing-backend`, `unusable-backend`). A wallpaper that dies
    * within a moment counts as `exited-early`; a playlist is not checked.
    * Screen `'default'` is the window-mode screen and gets no `--screen-root`.
    * A playlist that is gone shows the wallpaper it started on.
@@ -93,9 +95,8 @@ class WallpaperEngineRenderer implements IRenderer {
     const onExit = (lost: readonly string[]) => request.onExit(lost)
     if (this.closed) return QUITTING
     if (screens.length === 0) return { ok: false, reason: 'failed', message: 'No screens given' }
-    if (!(await hostCommandExists(BACKEND))) {
-      return { ok: false, reason: 'missing-backend', message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE }
-    }
+    const { refusal } = await checkBackend(WALLPAPER_ENGINE_BACKEND)
+    if (refusal) return refusal
 
     let launch: Launch
     try {

@@ -1,11 +1,19 @@
 import type {
   Backend,
   BackendInstall,
+  BackendSource,
   InstallPhase,
   InstallRoute,
 } from '@wallpaperx/contracts/provider'
-import { hostSpawn } from '../../utils/host'
-import type { HealthRun, HostFacts, InstallStep, OsRelease, StepExit } from './backend.types'
+import { escapeRegExp, hostExecFileAsync, hostSpawn } from '../../utils/host'
+import type {
+  HealthRun,
+  HostFacts,
+  InstallStep,
+  OsRelease,
+  ProgramFacts,
+  StepExit,
+} from './backend.types'
 
 /** How long a PATH lookup of a backend is trusted, so a backend installed by hand shows up soon. */
 export const LOOKUP_TTL_MS = 5000
@@ -17,6 +25,8 @@ export const HEALTH_TIMEOUT_MS = 5000
 export const ANNOUNCE_INTERVAL_MS = 1000
 /** How many of the package manager's last lines an install keeps. */
 export const OUTPUT_LINES = 12
+/** How much of a backend's help is kept to look for flags in. */
+export const HELP_OUTPUT_LIMIT = 64_000
 
 /** The elevation prompt: polkit's, so the app never sees the password. */
 export const ELEVATE = 'pkexec'
@@ -263,25 +273,159 @@ export const brokenReason = (run: HealthRun): string | undefined => {
   return undefined
 }
 
-/** One `--help` run of the backend at `path`, to tell whether it starts (`brokenReason`). */
-export const runHelp = (path: string): Promise<HealthRun> =>
+/** The arguments that print `backend`'s help: its `requires.helpArgs`, or `--help`. */
+export const helpArgs = (backend: Backend): string[] => [
+  ...(backend.requires?.helpArgs ?? ['--help']),
+]
+
+/**
+ * One help run of the backend at `path`, with `args` (`helpArgs`). It tells
+ * whether the backend starts (`brokenReason`) and which flags it takes
+ * (`unusableReason`), so it is the only time the app runs it to look.
+ */
+export const runHelp = (path: string, args: readonly string[] = ['--help']): Promise<HealthRun> =>
   new Promise((resolve) => {
+    let stdout = ''
     let stderr = ''
     let timedOut = false
     let errorCode: string | undefined
-    const child = hostSpawn(path, ['--help'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = hostSpawn(path, [...args], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, LC_ALL: 'C', NO_COLOR: '1' },
+    })
     const timer = setTimeout(() => {
       timedOut = true
       child.kill('SIGKILL')
     }, HEALTH_TIMEOUT_MS)
+    child.stdout?.on('data', (chunk: Buffer) => {
+      stdout = (stdout + chunk.toString()).slice(-HELP_OUTPUT_LIMIT)
+    })
     child.stderr?.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-4000)
+      stderr = (stderr + chunk.toString()).slice(-HELP_OUTPUT_LIMIT)
     })
     child.on('error', (error: NodeJS.ErrnoException) => {
       errorCode = error.code ?? error.message
     })
     child.on('close', (code, signal) => {
       clearTimeout(timer)
-      resolve({ code, signal, timedOut, stderr, ...(errorCode && { errorCode }) })
+      resolve({ code, signal, timedOut, stdout, stderr, ...(errorCode && { errorCode }) })
     })
   })
+
+// ── Versions ────────────────────────────────────────────────────────────────
+
+/**
+ * Whether `help` lists long flag `flag` as an option: after the start of a
+ * line, a space, a comma or a bracket, and before a space, a comma, `=`, `<`,
+ * a bracket or the end. So `--screen` is not found in `--screen-root`.
+ */
+export const helpListsFlag = (help: string, flag: string): boolean =>
+  new RegExp(`(^|[\\s,\\[(|])${escapeRegExp(flag)}(?=[\\s,=<\\[\\])|]|$)`, 'm').test(help)
+
+/** The flags in `flags` that `help` does not list. */
+export const missingFlags = (help: string, flags: readonly string[]): string[] =>
+  flags.filter((flag) => !helpListsFlag(help, flag))
+
+// A help run that never got to print its help: it did not start, or it did not stop
+const unreadable = (run: HealthRun): boolean =>
+  Boolean(run.errorCode) || run.timedOut || brokenReason(run) !== undefined
+
+/**
+ * Why the app cannot drive the `backend` that printed `run`: its help lacks a
+ * flag in `requires.flags`. Undefined when it lists them all, when the backend
+ * requires nothing, or when the help could not be read, as then the run says
+ * nothing about the flags.
+ */
+export const unusableReason = (backend: Backend, run: HealthRun): string | undefined => {
+  const { requires } = backend
+  if (!requires || unreadable(run)) return undefined
+  const missing = missingFlags(`${run.stdout}\n${run.stderr}`, requires.flags)
+  if (missing.length === 0) return undefined
+  const command = [backend.command, ...helpArgs(backend).filter((arg) => arg !== '--help')].join(
+    ' ',
+  )
+  return `This version of ${backend.label} cannot be used: \`${command}\` has no ${missing.join(', ')}. ${backend.label} ${requires.since} or later is needed.`
+}
+
+/**
+ * The flags in `backend.requires.optional` that the help in `run` lists.
+ * Undefined when the backend has none, or the help could not be read.
+ */
+export const acceptedFlags = (backend: Backend, run: HealthRun): string[] | undefined => {
+  const optional = backend.requires?.optional
+  if (!optional || unreadable(run)) return undefined
+  const help = `${run.stdout}\n${run.stderr}`
+  return optional.filter((flag) => helpListsFlag(help, flag))
+}
+
+/**
+ * The package and version in `pacman -Qo` output, `<file> is owned by <package> <version>`.
+ * The version drops pacman's release number: `0.12.1-2` is `0.12.1`.
+ */
+export const parsePacmanOwner = (
+  stdout: string,
+): { package: string; version: string } | undefined => {
+  const match = / is owned by (\S+) (\S+)\s*$/m.exec(stdout)
+  return match ? { package: match[1], version: match[2].replace(/-[^-]+$/, '') } : undefined
+}
+
+/**
+ * The package and version of a file in the Nix store, from its store name
+ * `/nix/store/<hash>-<name>-<version>/...`. The version starts at the first
+ * `-` followed by a digit, as Nix's `parseDrvName` reads it.
+ */
+export const parseNixStorePath = (
+  file: string,
+): { package: string; version?: string } | undefined => {
+  const match = /^\/nix\/store\/[0-9a-z]{32}-([^/]+)/.exec(file)
+  if (!match) return undefined
+  const name = match[1]
+  const split = /-(?=\d)/.exec(name)
+  if (!split) return { package: name }
+  return { package: name.slice(0, split.index), version: name.slice(split.index + 1) }
+}
+
+/** Where the program at `file`, with its links followed, came from, and its version when a package says. */
+export const readSource = async (
+  file: string,
+): Promise<{ source: BackendSource; version?: string }> => {
+  const nix = parseNixStorePath(file)
+  if (nix) {
+    return {
+      source: { kind: 'nix', package: nix.package },
+      ...(nix.version && { version: nix.version }),
+    }
+  }
+  // Reading pacman's local database needs no root; it fails where there is no pacman
+  const owner = await hostExecFileAsync('pacman', ['-Qo', file]).then(
+    ({ stdout }) => parsePacmanOwner(stdout),
+    () => undefined,
+  )
+  if (!owner) return { source: { kind: 'path' } }
+  // -Qm lists the package only when no repository has it: built here, usually from the AUR
+  const foreign = await hostExecFileAsync('pacman', ['-Qmq', owner.package]).then(
+    () => true,
+    () => false,
+  )
+  return {
+    source: { kind: foreign ? 'aur' : 'pacman', package: owner.package },
+    version: owner.version,
+  }
+}
+
+/** What one help run and a look at its package say about the program at `file`. */
+export const programFacts = (
+  backend: Backend,
+  run: HealthRun,
+  origin: { source: BackendSource; version?: string },
+): ProgramFacts => {
+  const broken = brokenReason(run)
+  const unusable = unusableReason(backend, run)
+  const accepts = acceptedFlags(backend, run)
+  return {
+    ...origin,
+    ...(broken && { broken }),
+    ...(unusable && { unusable }),
+    ...(accepts && { accepts }),
+  }
+}

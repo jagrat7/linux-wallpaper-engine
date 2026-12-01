@@ -15,33 +15,43 @@ import {
 } from '../../utils/host'
 import { invalidationService } from '../invalidation'
 import type { IBackendService } from './backend.interface'
-import type { HostFacts, InstallStep, InstallJob, RouteChoice, StepExit } from './backend.types'
+import type {
+  HostFacts,
+  InstallStep,
+  InstallJob,
+  ProgramFacts,
+  RouteChoice,
+  StepExit,
+} from './backend.types'
 import {
   ANNOUNCE_INTERVAL_MS,
-  brokenReason,
+  helpArgs,
   installFailure,
   installSteps,
   LOOKUP_TTL_MS,
   outputLines,
   parseOsRelease,
   pickInstallRoute,
+  programFacts,
   readInstallLine,
+  readSource,
   runHelp,
   ROUTE_TOOLS,
   ROUTE_TTL_MS,
 } from './backend.utils'
 
 /**
- * Finds backends on PATH, tells a broken one from a working one, and installs
- * them through the system package manager. A class: it keeps the running
- * install and its lookups, and tests construct it with their own os-release
- * file and announcer.
+ * Finds backends on PATH, says where each came from and which version it is,
+ * tells a broken or unusable one from a working one, and installs them through
+ * the system package manager. A class: it keeps the running install and its
+ * lookups, and tests construct it with their own os-release file and announcer.
  */
 export class BackendService implements IBackendService {
   // PATH lookups by command, trusted for LOOKUP_TTL_MS
   private readonly lookups = new Map<string, { at: number; path: Promise<string | undefined> }>()
-  // `--help` verdicts by file, size and modification time, so a file is run again only once it changes
-  private readonly health = new Map<string, Promise<string | undefined>>()
+  // What one help run and a package lookup found, by help command, file, size and
+  // modification time, so a file is run again only once it changes
+  private readonly facts = new Map<string, Promise<ProgramFacts | undefined>>()
   // The route picked for each command, trusted for ROUTE_TTL_MS
   private readonly routes = new Map<string, { at: number; choice: Promise<RouteChoice> }>()
   // The install running, or the last that failed or was cancelled, by command
@@ -88,7 +98,7 @@ export class BackendService implements IBackendService {
     this.forget(backend.command)
     const state = await this.stateOf(backend)
     const refusal =
-      action.kind === 'install' && state.installed && !state.broken
+      action.kind === 'install' && state.installed && !state.broken && !state.unusable
         ? `${backend.label} is already installed.`
         : !state.route
           ? (state.unsupported ?? `${backend.label} cannot be installed.`)
@@ -118,9 +128,10 @@ export class BackendService implements IBackendService {
     const state: BackendState = { installed: path !== undefined, ...(install && { install }) }
     // The files change under a running install, so it is not run until the install ends
     const running = install?.state === 'running'
-    const broken = path && !running ? await this.brokenReason(path) : undefined
-    if (broken) state.broken = broken
-    if (!state.installed || broken || running) {
+    // Its source, version, and what its help run said; fields it does not know are left out
+    const facts = path && !running ? await this.inspect(backend, path) : undefined
+    if (facts) Object.assign(state, facts)
+    if (!state.installed || state.broken || state.unusable || running) {
       const choice = await this.route(backend)
       if ('route' in choice) state.route = choice.route
       else state.unsupported = choice.unsupported
@@ -138,20 +149,25 @@ export class BackendService implements IBackendService {
     return entry.path
   }
 
-  private async brokenReason(path: string): Promise<string | undefined> {
+  // One help run and one package lookup for the file at `path`, until it changes
+  private async inspect(backend: Backend, path: string): Promise<ProgramFacts | undefined> {
     let key: string
+    let file: string
     try {
-      const stat = await fs.stat(path)
-      key = `${path}:${stat.size}:${stat.mtimeMs}`
+      file = await fs.realpath(path)
+      const stat = await fs.stat(file)
+      key = `${helpArgs(backend).join(' ')}:${file}:${stat.size}:${stat.mtimeMs}`
     } catch {
       return undefined
     }
-    let verdict = this.health.get(key)
-    if (!verdict) {
-      verdict = runHelp(path).then(brokenReason)
-      this.health.set(key, verdict)
+    let facts = this.facts.get(key)
+    if (!facts) {
+      facts = Promise.all([runHelp(path, helpArgs(backend)), readSource(file)]).then(
+        ([run, origin]) => programFacts(backend, run, origin),
+      )
+      this.facts.set(key, facts)
     }
-    return verdict
+    return facts
   }
 
   private route(backend: Backend): Promise<RouteChoice> {
@@ -252,7 +268,8 @@ export class BackendService implements IBackendService {
     this.announce(true)
     this.forget(command)
     const path = await this.lookup(command)
-    const broken = path ? await this.brokenReason(path) : undefined
+    const facts = path ? await this.inspect(job.backend, path) : undefined
+    const broken = facts?.broken
     if (!path) {
       this.update(command, (install) => ({
         ...install,
@@ -264,6 +281,12 @@ export class BackendService implements IBackendService {
         ...install,
         state: 'failed',
         error: `${command} was installed, but it does not start: ${broken}`,
+      }))
+    } else if (facts?.unusable) {
+      this.update(command, (install) => ({
+        ...install,
+        state: 'failed',
+        error: `${command} was installed, but the app cannot use it. ${facts.unusable}`,
       }))
     } else {
       this.installs.delete(command)

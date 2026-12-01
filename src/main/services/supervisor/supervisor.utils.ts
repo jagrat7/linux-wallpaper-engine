@@ -3,7 +3,7 @@ import {
   type MutationResult,
   type ScreenItem,
 } from '@wallpaperx/contracts/wallpaper'
-import { RENDERERS, type IRenderer } from '../renderers/renderer'
+import { RENDERERS, type IRenderer, type StartFailureReason } from '../renderers/renderer'
 import type { PlacedItem, Placement, ScreenState, ShowResult } from './supervisor.types'
 
 // ── Placements ─────────────────────────────────────────────────────────────
@@ -67,6 +67,14 @@ export const restartPlacements = (
 }
 
 // ── Results, as the UI reads them ──────────────────────────────────────────
+
+/**
+ * Whether a start that failed for `reason` keeps what its screens showed,
+ * saved and not live, so the next start brings it back once the backend is
+ * installed or updated. Any other failure forgets the screens.
+ */
+export const keepsScreens = (reason: StartFailureReason): boolean =>
+  reason === 'missing-backend' || reason === 'unusable-backend'
 
 /** How a `show` of one placement went: the screens it now shows on, or why it failed. */
 export const showOutcome = (result: ShowResult): MutationResult => {
