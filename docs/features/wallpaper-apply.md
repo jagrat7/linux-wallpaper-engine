@@ -45,6 +45,16 @@ Preconditions:
 
 To apply an image without touching the desktop, put a fake `swaybg` first on PATH for the launch: a script that logs its argv and `exec -a "swaybg $*" sleep 600`. After Apply, `pgrep -af '^swaybg '` shows one process per screen named, and `screen_state` has the image's `local:`/`wallhaven:`/`git:` id. Applying a Wallpaper Engine project to one screen and an image to another leaves both processes running; switching either screen kills only that screen's process.
 
+### The image renderer, with a fake awww
+
+Settings → Display → `Image renderer` picks what draws images: `Automatic`, `swaybg` or `awww`. Each option says `(not installed)`, `(does not start)` or `(cannot run here)` when it cannot draw, and the line below says which one draws, why it fell back, and awww's warning while a screen plays Wallpaper Engine (docs/adr/0013-pick-the-image-renderer.md).
+
+- **Preconditions.** As for images above, plus a fake `awww-daemon` (`exec -a "awww-daemon $*" sleep 600`) and a fake `awww` that logs its argv and, for `query`, exits 0 only while `pgrep -f '^awww-daemon --namespace wallpaperx '` finds the daemon. Both answer `--help` with exit 0, as the backend service's health check runs it. A fake `linux-wallpaperengine` and a fake Steam library under the temporary `HOME` give a Wallpaper Engine screen beside the image one.
+- **Switch.** `$LWE drive click --row "Image renderer" --role combobox`, then `$LWE drive click --role option --name awww --exact`. `$LWE store settings` has `"imageRenderer": "awww"`. The image screen's swaybg is gone, one `awww-daemon --namespace wallpaperx --no-cache` runs, and the fake's log has `awww img --namespace wallpaperx --outputs <screen> --no-cache --resize crop --transition-type fade <file>`. A `linux-wallpaperengine` on another screen keeps its pid.
+- **Apply through awww.** Apply another image to the same screen: one more `awww img` line, the same daemon pid, and no `awww clear`.
+- **Switch back.** Pick `swaybg`: the daemon stops and swaybg draws the screen; the Wallpaper Engine pid is still the same. `$LWE drive reload` keeps the choice.
+- **Fallback.** Move the fake `awww` off PATH, wait 5 s for the lookup cache, reload, and pick `awww (not installed)`. The line says `awww is not installed, so swaybg draws still images.`, and `logs/dev.log` has `[supervisor] awww is not installed, …`.
+
 ## Gotchas
 
 - **Destructive to the user's desktop.** Apply in screen-root mode replaces whatever runs on that screen. Stop in window mode and the tray's `Stop Wallpaper` kill every `linux-wallpaperengine` on the machine. Always check `$LWE backends` first.
@@ -53,3 +63,4 @@ To apply an image without touching the desktop, put a fake `swaybg` first on PAT
 - The details-panel Apply button's name changes: `Apply`, then `Apply · DP-1` once a screen has been remembered, then the stop label while active. Match with `starts-with` or re-snapshot.
 - The tray can't be driven over CDP. Verify the tray only in the desktop target, by asking the user or with a desktop automation tool, and report it as such.
 - Cleanup kills backends this run spawned even if you forgot to Stop, but Stop through the UI is part of the proof.
+- **Never pick awww without a fake `awww-daemon` first on `PATH`** when awww is installed: the real daemon puts a surface on every real screen.
