@@ -20,12 +20,12 @@ import { wallhavenProvider } from './wallhaven/wallhaven'
 export type { IProvider } from './provider.interface'
 export type { SavedWallpaper } from './provider.sql'
 export {
-  chosenBackends,
   folderExists,
   pickRandomWallpaper,
   providerBackends,
   providerSnapshots,
   readProjectSummary,
+  rendererBackends,
 } from './provider.utils'
 export { steamProvider } from './steam/steam'
 export { wallhavenProvider } from './wallhaven/wallhaven'

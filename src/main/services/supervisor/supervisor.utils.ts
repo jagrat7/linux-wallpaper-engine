@@ -1,7 +1,9 @@
+import { KIND_RENDERERS, type RendererId } from '@wallpaperx/contracts/provider'
 import {
   WINDOW_SCREEN,
   type MutationResult,
   type ScreenItem,
+  type WallpaperKind,
 } from '@wallpaperx/contracts/wallpaper'
 import { RENDERERS, type IRenderer, type StartFailureReason } from '../renderers/renderer'
 import type { PlacedItem, Placement, ScreenState, ShowResult } from './supervisor.types'
@@ -97,6 +99,18 @@ export const restartOutcome = (result: ShowResult): MutationResult => {
 
 // ── Picking a renderer ─────────────────────────────────────────────────────
 
-/** Which renderer shows this item. Only the supervisor decides. */
-export const pickRenderer = (item: ScreenItem): IRenderer | undefined =>
-  RENDERERS.find((renderer) => renderer.kinds.includes(item.kind))
+/**
+ * Which renderer shows this item: renderer `id`, as `chooseRenderer` names it
+ * for the item's kind, when it draws that kind. Only the supervisor decides.
+ */
+export const pickRenderer = (
+  item: ScreenItem,
+  id: RendererId | undefined,
+): IRenderer | undefined => {
+  const renderer = id === undefined ? undefined : RENDERERS[id]
+  return renderer?.kinds.includes(item.kind) ? renderer : undefined
+}
+
+/** Every renderer that can draw `kind`, whichever is chosen, so what any of them left can be cleared. */
+export const renderersFor = (kind: WallpaperKind): IRenderer[] =>
+  KIND_RENDERERS[kind].map((id) => RENDERERS[id])

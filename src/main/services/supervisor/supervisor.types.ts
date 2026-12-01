@@ -1,4 +1,4 @@
-import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import type { ScreenItem, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import type { RenderSession, StartFailureReason } from '../renderers/renderer'
 
 export interface Placement {
@@ -43,8 +43,12 @@ export type SupervisorCommand =
    * share one start. A paused screen stays paused. In window mode everything goes into the one window:
    * what the window showed, or else the first screen's item; out of it, the
    * window is cleared.
+   *
+   * With `kinds`, only the screens showing those kinds start again, and the
+   * rest are left alone, as a change of the image renderer needs: it is a
+   * `show` without `replace`.
    */
-  | { kind: 'restart' }
+  | { kind: 'restart'; kinds?: WallpaperKind[] }
   /**
    * Clear screens. All screens when `screens` is left out; in window mode the
    * window goes with any screen named.

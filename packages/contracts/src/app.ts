@@ -5,6 +5,7 @@ import type { ThemeOption } from './theme'
 import { DEFAULT_WALLPAPER_GRID_DENSITY, type WallpaperGridDensity } from './grid'
 import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS, type WorkshopSortBy } from './workshop'
 import type { AgeRating, WallpaperFilterType } from './wallpaper'
+import type { ImageRendererId } from './provider'
 
 export interface AppSettings {
   // Performance settings (backend supported)
@@ -26,6 +27,13 @@ export interface AppSettings {
 
   // Paths (backend supported)
   assetsDir: string | null
+
+  /**
+   * The renderer that draws still images. Null picks the first of
+   * `IMAGE_RENDERER_IDS` that works here. A choice that stops working falls back
+   * to one that does; the catalog's `renderers` says which draws and why.
+   */
+  imageRenderer: ImageRendererId | null
 
   /**
    * The folders the local provider reads, in place, as absolute paths. Changed
@@ -92,6 +100,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   // Paths
   assetsDir: null,
+  imageRenderer: null,
   localFolders: [],
 
   // App

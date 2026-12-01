@@ -1,8 +1,8 @@
-import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import { databaseService } from '../database/database'
 import { displayService } from '../display'
 import { invalidationService } from '../invalidation'
-import { RENDERERS, type RenderSession } from '../renderers/renderer'
+import { chooseRenderer, RENDERERS, type RenderSession } from '../renderers/renderer'
 import { settingsService } from '../settings'
 import type { ISupervisorService } from './supervisor.interface'
 import type {
@@ -18,6 +18,7 @@ import {
   keepsScreens,
   onScreens,
   pickRenderer,
+  renderersFor,
   restartPlacements,
 } from './supervisor.utils'
 import { saveScreens, savedScreens } from './supervisor.sql'
@@ -69,7 +70,7 @@ class SupervisorService implements ISupervisorService {
     ) => Promise<SupervisorResults[K]>
   } = {
     show: ({ placements, replace }) => this.show(placements, replace ?? false),
-    restart: () => this.restart(),
+    restart: ({ kinds }) => this.restart(kinds),
     stop: ({ screens }) => this.stop(screens),
     pause: ({ screens }) => this.setPaused(screens, true),
     resume: ({ screens }) => this.setPaused(screens, false),
@@ -102,7 +103,7 @@ class SupervisorService implements ISupervisorService {
 
   shutdown(): void {
     this.closed = true
-    for (const renderer of RENDERERS) renderer.shutdown()
+    for (const renderer of Object.values(RENDERERS)) renderer.shutdown()
   }
 
   // ── Commands ───────────────────────────────────────────────────────────
@@ -149,9 +150,13 @@ class SupervisorService implements ISupervisorService {
     return result
   }
 
-  private async restart(): Promise<ShowResult> {
+  private async restart(kinds?: readonly WallpaperKind[]): Promise<ShowResult> {
     const windowMode = await this.windowMode()
-    return this.show(async (current) => restartPlacements(current, windowMode), true)
+    const placements = async (current: ReadonlyMap<string, ScreenState>) =>
+      restartPlacements(current, windowMode).filter(
+        (placement) => !kinds || kinds.includes(placement.item.kind),
+      )
+    return this.show(placements, !kinds)
   }
 
   private async stop(screens?: string[]): Promise<SupervisorResults['stop']> {
@@ -236,7 +241,11 @@ class SupervisorService implements ISupervisorService {
 
     for (const screen of idle) {
       const item = this.entries.get(screen)?.item ?? fallback.get(screen)
-      if (item) await pickRenderer(item)?.clear({ screens: [screen], item })
+      if (!item) continue
+      // Whichever renderer drew it, as the choice may have changed since
+      for (const renderer of renderersFor(item.kind)) {
+        await renderer.clear({ screens: [screen], item })
+      }
     }
     return rest
   }
@@ -248,7 +257,9 @@ class SupervisorService implements ISupervisorService {
    * whether it started.
    */
   private async start({ screens, item, paused }: Start, result: ShowResult): Promise<boolean> {
-    const renderer = pickRenderer(item)
+    const choice = await chooseRenderer(item.kind)
+    if (choice.fallback) console.warn(`[supervisor] ${choice.fallback}`)
+    const renderer = pickRenderer(item, choice.id)
     if (!renderer) {
       result.failed.push({ screens, reason: 'failed', message: 'No renderer can show this item' })
       for (const screen of screens) this.entries.delete(screen)

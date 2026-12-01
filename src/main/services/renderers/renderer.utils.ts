@@ -1,10 +1,27 @@
 import type { ChildProcess, StdioOptions } from 'node:child_process'
 import * as path from 'node:path'
-import type { Backend, BackendState } from '@wallpaperx/contracts/provider'
-import type { DebugInfo } from '@wallpaperx/contracts/wallpaper'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import type { ScalingOption } from '@wallpaperx/contracts/display'
+import {
+  KIND_RENDERERS,
+  RENDERER_BACKENDS,
+  type Backend,
+  type BackendState,
+  type KindRenderers,
+  type RendererId,
+  type RendererOption,
+  type WallpaperKey,
+} from '@wallpaperx/contracts/provider'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import {
+  WALLPAPER_KINDS,
+  type DebugInfo,
+  type WallpaperKind,
+} from '@wallpaperx/contracts/wallpaper'
 import { backendService } from '../backends/backend'
+import { findWallpapers, folderExists, readLibrary, readOverrides } from '../providers/provider'
 import { settingsService } from '../settings'
-import { hostExecFileAsync, hostSpawn } from '../../utils/host'
+import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
 import type {
   ProcessEntry,
   StartResult,
@@ -363,4 +380,205 @@ export const debugLog = {
   clear(screen: string): void {
     debugEntries.delete(screen)
   },
+}
+
+// ── Still images: the file and overrides a renderer shows ───────────────────
+
+/** The file the library saved for `wallpaperId`. Null when it has none or cannot be read. */
+export const savedImageFile = async (wallpaperId: WallpaperKey): Promise<string | null> => {
+  try {
+    return (await findWallpapers([wallpaperId]))[0]?.folder ?? null
+  } catch (error) {
+    console.error(`Finding the file of ${wallpaperId} failed:`, error)
+    return null
+  }
+}
+
+/**
+ * The file wallpaper `wallpaperId` is. When the library has none for it, or the
+ * saved one is gone, the library is scanned first. Null when it still has none.
+ */
+export const imageFileOf = async (wallpaperId: WallpaperKey): Promise<string | null> => {
+  const saved = await savedImageFile(wallpaperId)
+  if (saved !== null && (await folderExists(saved))) return saved
+  const library = await readLibrary({ settled: true }).catch((error: unknown) => {
+    console.error(`Scanning the library for ${wallpaperId} failed:`, error)
+    return []
+  })
+  const scanned = library.find(({ provider, id }) => wallpaperKey(provider, id) === wallpaperId)
+  return scanned?.path ?? saved
+}
+
+/** The scaling `wallpaperId` shows with: its override, else the setting. The setting alone when the overrides cannot be read. */
+export const imageScalingOf = async (wallpaperId: WallpaperKey): Promise<ScalingOption> => {
+  const settings = await settingsService.loadSettings()
+  try {
+    return (await readOverrides(wallpaperId)).scaling ?? settings.defaultScaling
+  } catch (error) {
+    console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
+    return settings.defaultScaling
+  }
+}
+
+// ── Picking the renderer for a kind ────────────────────────────────────────
+
+/** Desktops, as `XDG_CURRENT_DESKTOP` names them in lower case, whose compositor has no wlr-layer-shell. */
+const NO_LAYER_SHELL_DESKTOPS: Record<string, string> = {
+  gnome: 'GNOME',
+  pantheon: 'Pantheon',
+}
+
+/** The renderers that draw on a layer-shell surface, so cannot work without one. */
+const LAYER_SHELL_RENDERERS: ReadonlySet<RendererId> = new Set(['swaybg', 'awww'])
+
+/** What choosing awww says while a screen plays Wallpaper Engine. See docs/adr/0013-pick-the-image-renderer.md. */
+export const AWWW_BESIDE_WALLPAPER_ENGINE_WARNING =
+  'awww-daemon opens a surface on every screen. The app keeps it empty on screens it does not draw, ' +
+  'but this has not been checked on every desktop: if a Wallpaper Engine screen goes blank, pick swaybg.'
+
+/**
+ * Why this session has no wlr-layer-shell, which swaybg and awww draw with.
+ * Undefined when it should have one: a Wayland session on a desktop other than GNOME.
+ */
+export const layerShellProblem = (env: NodeJS.ProcessEnv): string | undefined => {
+  if (!env.WAYLAND_DISPLAY) {
+    return 'This is not a Wayland session, and still images are drawn on Wayland only.'
+  }
+  const desktops = [env.XDG_CURRENT_DESKTOP, env.XDG_SESSION_DESKTOP]
+    .flatMap((value) => (value ?? '').split(':'))
+    .map((desktop) => desktop.trim().toLowerCase())
+  const desktop = desktops.find((name) => name in NO_LAYER_SHELL_DESKTOPS)
+  return desktop
+    ? `${NO_LAYER_SHELL_DESKTOPS[desktop]} has no layer shell, which still images are drawn with.`
+    : undefined
+}
+
+/** What the app knows about this machine when it says whether each renderer works. */
+export interface RendererFacts {
+  /** Where each backend stands, by command, from the backend service. */
+  states: ReadonlyMap<string, BackendState>
+  /** Daemons (`Backend.daemon`) that are not on PATH. */
+  missingDaemons: ReadonlySet<string>
+  /** Why there is no layer shell, from `layerShellProblem`. */
+  layerShell?: string
+  /** A screen plays Wallpaper Engine now. */
+  wallpaperEngineShowing: boolean
+}
+
+/** Whether renderer `id` can work here, and why not. */
+export const rendererOption = (id: RendererId, facts: RendererFacts): RendererOption => {
+  const backend = RENDERER_BACKENDS[id]
+  const state = facts.states.get(backend.command) ?? { installed: false }
+  const daemonMissing =
+    state.installed && backend.daemon !== undefined && facts.missingDaemons.has(backend.daemon)
+  const broken = state.broken ?? (daemonMissing ? `${backend.daemon} is not on PATH` : undefined)
+  const blocked = LAYER_SHELL_RENDERERS.has(id) ? facts.layerShell : undefined
+  const works = state.installed && !broken && !blocked
+  const warning =
+    id === 'awww' && works && facts.wallpaperEngineShowing
+      ? AWWW_BESIDE_WALLPAPER_ENGINE_WARNING
+      : undefined
+  return {
+    id,
+    backend,
+    ...state,
+    ...(broken && { broken }),
+    works,
+    ...(blocked && { blocked }),
+    ...(warning && { warning }),
+  }
+}
+
+// Why an option does not work, as the end of "awww …"
+const whyNot = (option: RendererOption): string =>
+  option.blocked
+    ? `cannot draw here (${option.blocked})`
+    : option.broken
+      ? 'does not start'
+      : 'is not installed'
+
+/**
+ * The renderers for `kind`, each with whether it works, and the one that draws
+ * it: `chosen` when it works, else the first that works, else `chosen` or the
+ * first, so a start says what is missing. Says why when it is not `chosen`.
+ */
+export const kindRenderers = (
+  kind: WallpaperKind,
+  chosen: RendererId | null,
+  facts: RendererFacts,
+): KindRenderers => {
+  const options = KIND_RENDERERS[kind].map((id) => rendererOption(id, facts))
+  const pick = options.find((option) => option.id === chosen)
+  const working = options.find((option) => option.works)
+  const active = (pick?.works ? pick : (working ?? pick ?? options[0])).id
+  const fallback =
+    pick && active !== pick.id
+      ? `${pick.backend.label} ${whyNot(pick)}, so ${RENDERER_BACKENDS[active].label} draws ${KIND_NOUNS[kind]}.`
+      : undefined
+  return { kind, options, chosen: pick?.id ?? null, active, ...(fallback && { fallback }) }
+}
+
+const KIND_NOUNS: Record<WallpaperKind, string> = {
+  'wallpaper-engine': 'Wallpaper Engine wallpapers',
+  image: 'still images',
+  video: 'videos',
+}
+
+/** The setting that picks the renderer for `kind`; null for a kind with no choice. */
+export const chosenRenderer = (kind: WallpaperKind, settings: AppSettings): RendererId | null =>
+  kind === 'image' ? settings.imageRenderer : null
+
+/** The kinds the user can pick a renderer for: those with more than one. */
+export const CHOOSABLE_KINDS = WALLPAPER_KINDS.filter((kind) => KIND_RENDERERS[kind].length > 1)
+
+/**
+ * Every kind with more than one renderer, each renderer with whether it works
+ * on this machine, and the one that draws the kind. Reads the settings, the
+ * backend service and the session's environment; `wallpaperEngineShowing` adds
+ * awww's warning.
+ */
+export const detectRenderers = async (
+  options: { wallpaperEngineShowing?: boolean; env?: NodeJS.ProcessEnv } = {},
+): Promise<KindRenderers[]> => {
+  const backends = [
+    ...new Map(
+      CHOOSABLE_KINDS.flatMap((kind) => KIND_RENDERERS[kind]).map((id) => {
+        const backend = RENDERER_BACKENDS[id]
+        return [backend.command, backend] as const
+      }),
+    ).values(),
+  ]
+  const daemons = backends.flatMap((backend) => backend.daemon ?? [])
+  const [states, settings, found] = await Promise.all([
+    backendService.query(backends),
+    settingsService.loadSettings(),
+    Promise.all(daemons.map(async (daemon) => [daemon, await hostCommandExists(daemon)] as const)),
+  ])
+  const facts: RendererFacts = {
+    states,
+    missingDaemons: new Set(found.filter(([, exists]) => !exists).map(([daemon]) => daemon)),
+    layerShell: layerShellProblem(options.env ?? process.env),
+    wallpaperEngineShowing: options.wallpaperEngineShowing ?? false,
+  }
+  return CHOOSABLE_KINDS.map((kind) => kindRenderers(kind, chosenRenderer(kind, settings), facts))
+}
+
+/**
+ * The renderer that draws `kind` now, as `detectRenderers` picks it, and why it
+ * is not the chosen one. The first renderer for the kind when detection fails.
+ */
+export const chooseRenderer = async (
+  kind: WallpaperKind,
+): Promise<{ id: RendererId | undefined; fallback?: string }> => {
+  const [first] = KIND_RENDERERS[kind]
+  if (!CHOOSABLE_KINDS.includes(kind)) return { id: first }
+  try {
+    const found = (await detectRenderers()).find((renderers) => renderers.kind === kind)
+    return found
+      ? { id: found.active, ...(found.fallback && { fallback: found.fallback }) }
+      : { id: first }
+  } catch (error) {
+    console.error(`Picking the renderer for ${kind} failed, using ${first}:`, error)
+    return { id: first }
+  }
 }

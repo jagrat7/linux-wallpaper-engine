@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import type { AppSettings } from './app'
 import { SCALING_OPTIONS, type ScalingOption } from './display'
-import type { ProviderId, ProviderSnapshot, WallpaperKey } from './provider'
+import type { KindRenderers, ProviderId, ProviderSnapshot, WallpaperKey } from './provider'
 
 // Single source of truth for wallpaper filter/type options
 export const FILTER_TYPE_OPTIONS = [
@@ -73,10 +73,12 @@ export interface Wallpaper {
   lastAppliedAt?: number
 }
 
-/** The library, and every provider it could come from. */
+/** The library, every provider it could come from, and the renderers to pick from. */
 export interface Catalog {
   wallpapers: Wallpaper[]
   providers: ProviderSnapshot[]
+  /** Each kind with more than one renderer: whether each works here, and which one draws. */
+  renderers: KindRenderers[]
 }
 
 // How the Wallpaper Engine renderer starts one wallpaper: its folder, where it draws, and the
@@ -100,7 +102,8 @@ export interface ApplyWallpaperOptions {
 /**
  * The image files the local provider lists, by extension, lower case: what
  * swaybg draws through gdk-pixbuf's default loaders (docs/adr/0010-swaybg-draws-images.md).
- * WebP needs a loader most systems lack, so it is left out. A GIF shows its first frame.
+ * WebP needs a loader most systems lack, so it is left out. A GIF shows its first
+ * frame with swaybg and plays with awww (docs/adr/0013-pick-the-image-renderer.md).
  */
 export const IMAGE_FILE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.bmp', '.gif'] as const
 

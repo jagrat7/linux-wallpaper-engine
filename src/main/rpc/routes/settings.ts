@@ -35,6 +35,9 @@ async function updateSettings(input: Partial<AppSettings>): Promise<AppSettings>
   const needsRestart = Object.keys(input).some((key) => BACKEND_KEYS.has(key))
   if (needsRestart) {
     await supervisorService.dispatch({ kind: 'restart' })
+  } else if (input.imageRenderer !== undefined) {
+    // Only the screens showing images change renderer; Wallpaper Engine screens are left alone
+    await supervisorService.dispatch({ kind: 'restart', kinds: ['image'] })
   }
 
   return updated

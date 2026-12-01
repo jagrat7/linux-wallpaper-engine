@@ -1,9 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import { IMAGE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
-import { WINDOW_SCREEN, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
-import { findWallpapers, folderExists, readLibrary, readOverrides } from '../../providers/provider'
-import { settingsService } from '../../settings'
+import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
+import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import type { IRenderer } from '../renderer.interface'
 import type { RenderSession, StartResult } from '../renderer.types'
 import type { ImageLaunch } from './image.types'
@@ -13,8 +10,11 @@ import {
   checkBackend,
   debugLog,
   exitedEarly,
+  imageFileOf,
+  imageScalingOf,
   killMatching,
   pipeOutput,
+  savedImageFile,
   waitForExit,
 } from '../renderer.utils'
 import {
@@ -68,13 +68,11 @@ class ImageRenderer implements IRenderer {
     const { refusal } = await checkBackend(IMAGE_BACKEND)
     if (refusal) return refusal
 
-    const file = await this.fileOf(item.wallpaperId)
+    const file = await imageFileOf(item.wallpaperId)
     if (file === null) {
       return { ok: false, reason: 'failed', message: 'This image is not in the library' }
     }
-    const settings = await settingsService.loadSettings()
-    const overrides = await this.overridesOf(item.wallpaperId)
-    const mode = swaybgMode(overrides.scaling ?? settings.defaultScaling)
+    const mode = swaybgMode(await imageScalingOf(item.wallpaperId))
 
     const onExit = (lost: readonly string[]) => request.onExit(lost)
     let launches: ImageLaunch[]
@@ -107,7 +105,7 @@ class ImageRenderer implements IRenderer {
    * a swaybg the compositor runs for its own background is never killed.
    */
   async clear({ screens, item }: Parameters<IRenderer['clear']>[0]): Promise<void> {
-    const file = await this.savedFile(item.wallpaperId)
+    const file = await savedImageFile(item.wallpaperId)
     if (file === null) return
     const patterns = screens
       .filter((screen) => screen !== WINDOW_SCREEN)
@@ -123,41 +121,6 @@ class ImageRenderer implements IRenderer {
   }
 
   // ── Private ────────────────────────────────────────────────────────────
-
-  /**
-   * The file wallpaper `wallpaperId` is. When the library has none for it, or the
-   * saved one is gone, the library is scanned first. Null when it still has none.
-   */
-  private async fileOf(wallpaperId: WallpaperKey): Promise<string | null> {
-    const saved = await this.savedFile(wallpaperId)
-    if (saved !== null && (await folderExists(saved))) return saved
-    const library = await readLibrary({ settled: true }).catch((error: unknown) => {
-      console.error(`Scanning the library for ${wallpaperId} failed:`, error)
-      return []
-    })
-    const scanned = library.find(({ provider, id }) => wallpaperKey(provider, id) === wallpaperId)
-    return scanned?.path ?? saved
-  }
-
-  /** The file the library saved for `wallpaperId`. Null when it has none or cannot be read. */
-  private async savedFile(wallpaperId: WallpaperKey): Promise<string | null> {
-    try {
-      return (await findWallpapers([wallpaperId]))[0]?.folder ?? null
-    } catch (error) {
-      console.error(`Finding the file of ${wallpaperId} failed:`, error)
-      return null
-    }
-  }
-
-  /** The user's overrides of `wallpaperId`. None when that fails, so the image still shows. */
-  private async overridesOf(wallpaperId: WallpaperKey): Promise<WallpaperOverrides> {
-    try {
-      return await readOverrides(wallpaperId)
-    } catch (error) {
-      console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
-      return {}
-    }
-  }
 
   /** Spawn swaybg drawing `file` on `screen`, and hold back `onExit` until `start` hands it out. */
   private spawn(
