@@ -51,8 +51,12 @@ The part that knows how to show wallpapers of one or more kinds using one backen
 _Avoid_: Player, engine
 
 **Backend**:
-The outside program that draws a wallpaper on a screen, such as `linux-wallpaperengine` or swaybg.
+The outside program that draws a wallpaper on a screen, such as `linux-wallpaperengine`, swaybg or awww.
 _Avoid_: Engine, daemon (as a general word)
+
+**Renderer choice**:
+The renderer the user picks for a wallpaper kind that has more than one, such as swaybg or awww for images. When it cannot work on the machine, another one that can draws the kind instead.
+_Avoid_: Backend setting, image engine
 
 **Session**:
 One running backend and the screens it draws, together with the means to stop, pause and resume it.

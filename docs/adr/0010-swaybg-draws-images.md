@@ -59,4 +59,4 @@ The image renderer (`src/main/services/renderers/image/`) runs **swaybg**, one p
 
 ## Still open
 
-- A second image backend, such as awww for transitions, would be another renderer for `image`, picked by a setting. `pickRenderer` takes the first renderer for a kind today.
+- ~~A second image backend, such as awww for transitions, would be another renderer for `image`, picked by a setting.~~ Done in ADR 0013: awww is the second renderer, picked by the `imageRenderer` setting against what works on the machine. Its source shows the daemon leaves a screen empty until told to draw it, so the "draws every screen" row above holds only for its cache restore, which ADR 0013 keeps off.
