@@ -82,8 +82,12 @@ export const keepsScreens = (reason: StartFailureReason): boolean =>
 export const showOutcome = (result: ShowResult): MutationResult => {
   if (result.shown.length > 0) return { success: true, screens: result.shown }
   // The placement starts last, after the rest of any session it stopped
-  const message = result.failed.at(-1)?.message
-  return { success: false, ...(message && { error: message }) }
+  const last = result.failed.at(-1)
+  return {
+    success: false,
+    ...(last?.message && { error: last.message }),
+    ...(last?.reason === 'missing-backend' && { missingBackend: true }),
+  }
 }
 
 /** How a `restart` went: every start that failed and every screen that could not be paused again. */

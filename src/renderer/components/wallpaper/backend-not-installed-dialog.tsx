@@ -1,4 +1,22 @@
-import { AlertTriangle, ExternalLink } from 'lucide-react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { AlertTriangle, Check } from 'lucide-react'
+import {
+  WALLPAPER_ENGINE_BACKEND,
+  type ProviderId,
+  type RendererId,
+} from '@wallpaperx/contracts/provider'
+import {
+  providerProblem,
+  providerSetup,
+  type ProviderSetup,
+} from '@wallpaperx/contracts/utils/provider-state'
+import {
+  rendererProblem,
+  rendererSetup,
+  type RendererSetup,
+} from '@wallpaperx/contracts/utils/renderer-setup'
+import type { Catalog, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
+import { ProviderSetupAction } from '@/components/providers/provider-setup-action'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -8,22 +26,83 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useMutation } from '@tanstack/react-query'
-import { rpcMutation } from '@/lib/rpc'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
-import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
+import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
 
 interface BackendNotInstalledDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** The kind that failed to start, which decides the backend: Wallpaper Engine's, or the image renderer in use. */
+  kind: WallpaperKind
 }
 
-export function BackendNotInstalledDialog({ open, onOpenChange }: BackendNotInstalledDialogProps) {
-  const openExternalMutation = useMutation(rpcMutation('window.openExternal'))
+type Setup = ProviderSetup | RendererSetup
 
-  const handleOpenInstallGuide = async () => {
-    await openExternalMutation.mutateAsync({ url: WALLPAPER_ENGINE_BACKEND.docsUrl })
+interface BackendTarget {
+  label: string
+  setup?: Setup
+  problem?: string
+  /** The provider whose `mutate` installs it, and the renderer to name when it is not the one in use. */
+  provider: ProviderId
+  renderer?: RendererId
+}
+
+// The backend `kind` draws with now, where it stands, and how to install it
+const backendFor = (
+  catalog: Catalog | undefined,
+  kind: WallpaperKind,
+): BackendTarget | undefined => {
+  if (kind === 'image') {
+    const image = catalog?.renderers.find((renderers) => renderers.kind === 'image')
+    const option = image?.options.find((candidate) => candidate.id === image.active)
+    if (!option) return undefined
+    return {
+      label: option.backend.label,
+      setup: rendererSetup(option),
+      problem: rendererProblem(option),
+      provider: 'local',
+      renderer: option.id,
+    }
   }
+  const steam = catalog?.providers.find((snapshot) => snapshot.id === 'steam')
+  return {
+    label: WALLPAPER_ENGINE_BACKEND.label,
+    setup: steam ? providerSetup(steam) : undefined,
+    problem: steam ? providerProblem(steam) : undefined,
+    provider: 'steam',
+  }
+}
+
+/** Apply found the backend missing: say which, and install it from here when the app can. */
+export function BackendNotInstalledDialog({
+  open,
+  onOpenChange,
+  kind,
+}: BackendNotInstalledDialogProps) {
+  const { data: catalog } = useQuery({ ...rpcQuery('wallpaper.getWallpapers'), enabled: open })
+  const mutation = useMutation({
+    ...rpcMutation('provider.mutate'),
+    onSettled: () => void invalidate('wallpaper.getWallpapers'),
+  })
+  const target = backendFor(catalog, kind)
+  const setup = target?.setup
+  const ready = setup?.kind === 'configure' || setup?.kind === 'ready'
+  const label = target?.label ?? 'The backend'
+  const title = ready
+    ? `${label} is installed`
+    : setup?.kind === 'reinstall'
+      ? `${label} does not start`
+      : setup?.kind === 'blocked'
+        ? `${label} cannot run here`
+        : `${label} is missing`
+  const description = ready
+    ? 'It is installed now. Apply the wallpaper again.'
+    : setup?.kind === 'reinstall'
+      ? target?.problem
+      : setup?.kind === 'blocked'
+        ? setup.reason
+        : setup?.kind === 'manual' && setup.reason
+          ? setup.reason
+          : 'Install it, then apply the wallpaper again.'
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -33,22 +112,32 @@ export function BackendNotInstalledDialog({ open, onOpenChange }: BackendNotInst
             <AlertTriangle className="size-5" />
           </div>
           <div className="grid gap-2">
-            <DialogTitle>linux-wallpaperengine is missing</DialogTitle>
-            <DialogDescription className="leading-6">
-              {BACKEND_NOT_INSTALLED_ERROR_MESSAGE}. Install it, and/or copy the binary to your PATH
-              (e.g., ~/bin), then try applying the wallpaper again.
-            </DialogDescription>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription className="leading-6">{description}</DialogDescription>
           </div>
         </DialogHeader>
 
-        <DialogFooter>
+        <DialogFooter className="items-center">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Dismiss
+            {ready ? 'Close' : 'Dismiss'}
           </Button>
-          <Button onClick={handleOpenInstallGuide}>
-            <ExternalLink className="size-4" />
-            Docs
-          </Button>
+          {ready && <Check className="text-success size-4" aria-label="Installed" />}
+          {target &&
+            setup &&
+            setup.kind !== 'configure' &&
+            setup.kind !== 'ready' &&
+            setup.kind !== 'blocked' && (
+              <ProviderSetupAction
+                setup={setup}
+                pending={mutation.isPending}
+                onAction={(action) =>
+                  mutation.mutate({
+                    provider: target.provider,
+                    action: { kind: action, ...(target.renderer && { renderer: target.renderer }) },
+                  })
+                }
+              />
+            )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

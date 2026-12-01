@@ -33,7 +33,7 @@ import { PROVIDER_IDS } from '@wallpaperx/contracts/provider'
 import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
 import { LicensesDialog } from '@/components/settings/licenses-dialog'
-import { ImageRendererRow } from '@/components/settings/image-renderer-row'
+import { ImageRendererSection } from '@/components/settings/image-renderer-section'
 import { LoadingButton } from '@/components/loading-button'
 import { PageHeader } from '@/components/page-header'
 import { updateCheckQuery } from '@/components/update-reminder-banner'
@@ -164,6 +164,7 @@ function SettingsPage() {
       <div className="columns-1 gap-6 2xl:columns-2 [&>*]:mb-6 [&>*]:break-inside-avoid">
         {/* General Section */}
         <ProvidersSection />
+        <ImageRendererSection />
 
         <SettingsSection icon={Settings} title="General" description="App behavior and startup">
           <SettingRow label="Pause on fullscreen apps">
@@ -373,10 +374,6 @@ function SettingsPage() {
               triggerClassName="w-28"
             />
           </SettingRow>
-          <ImageRendererRow
-            value={settings.imageRenderer ?? null}
-            onChange={(value) => updateSetting('imageRenderer', value)}
-          />
           <SettingRow label="Disable mouse interaction">
             <Switch
               checked={settings.disableMouse}

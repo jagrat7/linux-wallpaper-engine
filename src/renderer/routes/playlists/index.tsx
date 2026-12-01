@@ -68,7 +68,8 @@ function PlaylistsPage() {
       const result = await applyMutation.mutateAsync({ playlistId, screen })
       if (!result.success) {
         const error = 'error' in result ? result.error : undefined
-        if (error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
+        const missing = 'missingBackend' in result && result.missingBackend
+        if (missing || error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
           setShowBackendDialog(true)
         }
         return
@@ -229,7 +230,11 @@ function PlaylistsPage() {
           screen={debugScreen}
         />
       )}
-      <BackendNotInstalledDialog open={showBackendDialog} onOpenChange={setShowBackendDialog} />
+      <BackendNotInstalledDialog
+        open={showBackendDialog}
+        onOpenChange={setShowBackendDialog}
+        kind={'wallpaper-engine'}
+      />
     </div>
   )
 }

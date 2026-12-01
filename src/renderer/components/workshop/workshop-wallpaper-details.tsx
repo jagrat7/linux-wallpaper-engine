@@ -123,7 +123,7 @@ export function WorkshopWallpaperDetails({
       })
       setIsApplying(false)
       if (!result.success) {
-        if (result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
+        if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
           setShowBackendDialog(true)
           return
         }
@@ -171,7 +171,11 @@ export function WorkshopWallpaperDetails({
         </>
       }
     >
-      <BackendNotInstalledDialog open={showBackendDialog} onOpenChange={setShowBackendDialog} />
+      <BackendNotInstalledDialog
+        open={showBackendDialog}
+        onOpenChange={setShowBackendDialog}
+        kind={wallpaper.kind}
+      />
     </WallpaperDetailsShell>
   )
 }

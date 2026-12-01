@@ -12,6 +12,8 @@ Each provider is one row like any other setting. The left side shows the icon, n
 
 The Browse page picks one provider at a time from a dropdown under its title. The details panel has one Source row: the provider name opens the Workshop item in Steam, and a preset gets a Preset badge.
 
+The **Image renderer** section under Providers picks what draws still images: Automatic, swaybg or awww. It uses the same row states and buttons; see `wallpaper-apply.md` ("The image renderer, with a fake awww"). The image provider rows' Install follows the renderer in use. A failed Apply with that backend missing names it and offers Install.
+
 ## Sub-features
 
 - `providers.settings`: Settings → Providers lists every provider, installed ones first.

@@ -69,7 +69,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
       // button and error message stay in sync.
       setIsApplying(false)
       if (!result.success) {
-        if (result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
+        if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
           setShowBackendDialog(true)
           return
         }
@@ -160,7 +160,11 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
           screen={debugScreen}
         />
       )}
-      <BackendNotInstalledDialog open={showBackendDialog} onOpenChange={setShowBackendDialog} />
+      <BackendNotInstalledDialog
+        open={showBackendDialog}
+        onOpenChange={setShowBackendDialog}
+        kind={wallpaper.kind}
+      />
 
       {capabilities.compatibility && (
         <CompatibilitySection wallpaperId={wallpaperKey(wallpaper.provider, wallpaper.id)} />
