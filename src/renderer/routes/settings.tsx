@@ -31,6 +31,7 @@ import type { AppSettings } from '@wallpaperx/contracts/app'
 import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
 import { LicensesDialog } from '@/components/settings/licenses-dialog'
+import { ImageRendererRow } from '@/components/settings/image-renderer-row'
 import { LocalFoldersSection } from '@/components/settings/local-folders-section'
 import { LoadingButton } from '@/components/loading-button'
 import { PageHeader } from '@/components/page-header'
@@ -366,6 +367,10 @@ function SettingsPage() {
               triggerClassName="w-28"
             />
           </SettingRow>
+          <ImageRendererRow
+            value={settings.imageRenderer ?? null}
+            onChange={(value) => updateSetting('imageRenderer', value)}
+          />
           <SettingRow label="Disable mouse interaction">
             <Switch
               checked={settings.disableMouse}
