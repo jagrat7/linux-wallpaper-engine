@@ -138,9 +138,18 @@ export class BackendProcesses {
    */
   spawn(
     args: string[],
-    options: { stdio: StdioOptions; onExit?: (exit: { killed: boolean }) => void },
+    options: {
+      stdio: StdioOptions
+      /** The environment it runs with; this process's own when left out. */
+      env?: NodeJS.ProcessEnv
+      onExit?: (exit: { killed: boolean }) => void
+    },
   ): ChildProcess {
-    const proc = hostSpawn(this.command, args, { detached: true, stdio: options.stdio })
+    const proc = hostSpawn(this.command, args, {
+      detached: true,
+      stdio: options.stdio,
+      ...(options.env && { env: options.env }),
+    })
     // Quit kills backends explicitly, so the event loop never has to wait on them
     proc.unref()
     this.live.add(proc)

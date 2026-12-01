@@ -1,3 +1,4 @@
+import * as fs from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { hostCommandExists, hostSpawn } from '../../../utils/host'
@@ -24,10 +25,14 @@ import {
   AWWW_READY_TIMEOUT_MS,
   AWWW_RELEASE_GRACE_MS,
   AWWW_WINDOW_MODE_MESSAGE,
+  awwwCacheDir,
   awwwClearArgs,
   awwwDaemonArgs,
   awwwDaemonPattern,
+  awwwEnv,
   awwwImgArgs,
+  awwwImgHelpArgs,
+  awwwImgTakesNoCache,
   awwwQueryArgs,
   awwwResize,
   screensByCallback,
@@ -40,10 +45,11 @@ import {
  * screens waiting to be cleared.
  *
  * The daemon puts a surface on every screen when it starts, but it stays empty
- * until the client draws on it. The daemon runs in the app's own namespace with
- * no cache, so it never brings back an image by itself, and a screen it stops
- * drawing is cleared to transparent, so a `linux-wallpaperengine` or swaybg on
- * that screen shows. It is started with the first screen and stopped a moment
+ * until the client draws on it. The daemon runs in the app's own namespace,
+ * with `--no-cache` and its own cache folder that is emptied before it starts,
+ * so it never brings back an image by itself. A screen it stops drawing is
+ * cleared to transparent, so a `linux-wallpaperengine` or swaybg on that screen
+ * shows. It is started with the first screen and stopped a moment
  * after the last one goes, and on quit. Each screen is its own session.
  * See docs/adr/0013-pick-the-image-renderer.md.
  */
@@ -109,7 +115,7 @@ class AwwwRenderer implements IRenderer {
 
       const drawn: string[] = []
       for (const screen of screens) {
-        const args = awwwImgArgs(screen, file, resize)
+        const args = awwwImgArgs(screen, file, resize, launched.daemon.noCache)
         const addLine = debugLog.open(screen, `${AWWW_COMMAND} ${args.join(' ')}`)
         const run = await this.runClient(args, addLine)
         if (this.closed) return this.quitting()
@@ -172,11 +178,19 @@ class AwwwRenderer implements IRenderer {
   /**
    * Start the daemon and wait until it answers on its socket. A daemon in the
    * app's namespace that a crashed run left is stopped first: what it shows is
-   * no longer known.
+   * no longer known. The app's awww cache is emptied, so the daemon finds
+   * nothing to bring back, and `awww img --help` says whether `img` takes
+   * `--no-cache`, which awww 0.12.1 refuses.
    */
   private async launch(): Promise<DaemonStart> {
     await this.stopping
     if (await killMatching([awwwDaemonPattern()])) await sleep(REPLACE_GRACE_MS)
+    if (this.closed) return { ok: false, message: AWWW_QUITTING_MESSAGE }
+    await fs.rm(awwwCacheDir(), { recursive: true, force: true }).catch((error: unknown) => {
+      console.warn(`[awww] emptying ${awwwCacheDir()} failed: ${String(error)}`)
+    })
+    const help = await this.runClient(awwwImgHelpArgs())
+    const noCache = help.ok && awwwImgTakesNoCache(help.stdout ?? '')
     if (this.closed) return { ok: false, message: AWWW_QUITTING_MESSAGE }
 
     // Set when the daemon ends, which the wait below watches
@@ -184,12 +198,13 @@ class AwwwRenderer implements IRenderer {
     let daemon: AwwwDaemon | undefined
     const proc = this.processes.spawn(awwwDaemonArgs(), {
       stdio: ['ignore', 'ignore', 'pipe'],
+      env: awwwEnv(),
       onExit: ({ killed }) => {
         exit.ended = true
         if (daemon) this.lose(daemon, killed)
       },
     })
-    daemon = { proc, screens: new Map(), output: [] }
+    daemon = { proc, screens: new Map(), output: [], noCache }
     const { output } = daemon
     proc.stderr?.on('data', (chunk: Buffer) => {
       const lines = chunk
@@ -278,15 +293,23 @@ class AwwwRenderer implements IRenderer {
 
   // ── The client ───────────────────────────────────────────────────────────
 
-  /** Run `awww` once, never through a shell, and say how it went. Killed after a bounded wait. */
+  /**
+   * Run `awww` once, never through a shell, with the app's cache folder, and
+   * say how it went. Killed after a bounded wait.
+   */
   private runClient(args: string[], addLine?: (line: string) => void): Promise<ClientRun> {
     return new Promise((resolve) => {
-      const child = hostSpawn(AWWW_COMMAND, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = hostSpawn(AWWW_COMMAND, args, {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: awwwEnv(),
+      })
+      const stdout: string[] = []
       const stderr: string[] = []
       const read = (stream: string) => (chunk: Buffer) => {
         for (const line of chunk.toString().split('\n')) {
           if (!line.trim()) continue
-          if (stream === 'stderr') stderr.push(line)
+          const lines = stream === 'stderr' ? stderr : stdout
+          lines.push(line)
           addLine?.(`[${stream}] ${line}`)
         }
       }
@@ -302,7 +325,7 @@ class AwwwRenderer implements IRenderer {
         addLine?.(`[process] Exited with code ${code}${signal ? ` (signal: ${signal})` : ''}`)
         resolve(
           code === 0
-            ? { ok: true }
+            ? { ok: true, stdout: stdout.join('\n') }
             : { ok: false, message: stderr.join('\n') || `awww exited with ${signal ?? code}` },
         )
       })

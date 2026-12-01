@@ -1,3 +1,5 @@
+import * as os from 'node:os'
+import * as path from 'node:path'
 import { AWWW_BACKEND } from '@wallpaperx/contracts/provider'
 import type { ScalingOption } from '@wallpaperx/contracts/display'
 import { escapeRegExp } from '../../../utils/host'
@@ -10,10 +12,27 @@ export const AWWW_DAEMON_COMMAND = AWWW_BACKEND.daemon ?? 'awww-daemon'
 
 /**
  * The daemon's namespace. It gets its own socket, so a daemon the user runs
- * for their own wallpaper is never reached, and its own cache entries, which
- * the app never writes, so nothing comes back from the cache after a restart.
+ * for their own wallpaper is never reached.
  */
 export const AWWW_NAMESPACE = 'wallpaperx'
+
+/**
+ * The `XDG_CACHE_HOME` the app's daemon and client run with, so awww keeps its
+ * cache in `<it>/awww/` and never reads or writes the user's own. That folder
+ * is emptied before each daemon starts, so the daemon has nothing to bring back.
+ */
+export const awwwCacheHome = (env: NodeJS.ProcessEnv = process.env): string =>
+  path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'linux-wallpaper-engine')
+
+/** The folder awww keeps its cache in under `awwwCacheHome`, emptied before each daemon starts. */
+export const awwwCacheDir = (env: NodeJS.ProcessEnv = process.env): string =>
+  path.join(awwwCacheHome(env), 'awww')
+
+/** The environment the app's daemon and client run with: the app's own cache home. */
+export const awwwEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => ({
+  ...env,
+  XDG_CACHE_HOME: awwwCacheHome(env),
+})
 
 /** What a start answers when awww or its daemon is not on PATH. */
 export const AWWW_MISSING_MESSAGE = `${AWWW_BACKEND.label} is not installed or is not available on PATH`
@@ -64,14 +83,31 @@ export const awwwResize = (scaling: ScalingOption | undefined): string => {
  */
 export const awwwDaemonArgs = (): string[] => ['--namespace', AWWW_NAMESPACE, '--no-cache']
 
-/** The client's arguments to draw `file` on `screen` only, with a fade, without writing awww's cache. */
-export const awwwImgArgs = (screen: string, file: string, resize: string): string[] => [
+/** The client's arguments to list what `awww img` accepts. */
+export const awwwImgHelpArgs = (): string[] => ['img', '--help']
+
+/**
+ * Whether `awww img` takes `--no-cache`, from its `--help`. awww 0.12.1, the
+ * packaged release, does not and refuses it; later builds take it.
+ */
+export const awwwImgTakesNoCache = (help: string): boolean => /(^|\s)--no-cache\b/m.test(help)
+
+/**
+ * The client's arguments to draw `file` on `screen` only, with a fade. With
+ * `noCache`, for an awww that takes it, the client writes no cache entry.
+ */
+export const awwwImgArgs = (
+  screen: string,
+  file: string,
+  resize: string,
+  noCache: boolean,
+): string[] => [
   'img',
   '--namespace',
   AWWW_NAMESPACE,
   '--outputs',
   screen,
-  '--no-cache',
+  ...(noCache ? ['--no-cache'] : []),
   '--resize',
   resize,
   '--transition-type',

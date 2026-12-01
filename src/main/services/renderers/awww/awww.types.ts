@@ -7,6 +7,8 @@ export interface AwwwDaemon {
   screens: Map<string, (screens: readonly string[]) => void>
   /** Its last lines on stderr, for a failed start. */
   output: string[]
+  /** Whether this awww's `img` takes `--no-cache`. */
+  noCache: boolean
 }
 
 /** How starting the daemon went. */
@@ -17,4 +19,6 @@ export interface ClientRun {
   ok: boolean
   /** What it wrote on stderr when it failed. */
   message?: string
+  /** What it wrote on stdout. */
+  stdout?: string
 }

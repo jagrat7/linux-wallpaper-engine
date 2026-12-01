@@ -20,14 +20,17 @@ import { AWWW_RELEASE_GRACE_MS } from './awww.utils'
 // The renderer runs a fake awww and awww-daemon put first on PATH. The daemon
 // is a bash script that keeps its arguments in its command line, so it is found
 // by the same pattern as the real one; the client writes each call to a log and
-// answers `query` only while the fake daemon runs. Screens are FAKE-*, and every
-// image path holds MARKER, so nothing here can touch a real daemon or the desktop.
+// answers `query` only while the fake daemon runs. With FAKE_AWWW_0_12_1 set it
+// acts as awww 0.12.1: `img --help` lists no --no-cache and `img` refuses it with
+// the real message. Screens are FAKE-*, and every image path holds MARKER, so
+// nothing here can touch a real daemon or the desktop.
 
 const MARKER = 'awww-renderer-test'
 const NAMESPACE_PATTERN = '^awww-daemon --namespace wallpaperx '
 
 const FAKE_DAEMON = `#!/usr/bin/env bash
 echo "daemon $*" >> "$FAKE_AWWW_LOG"
+echo "$XDG_CACHE_HOME" > "$FAKE_AWWW_LOG.cache-home"
 if [ -n "$FAKE_AWWW_NO_LAYER_SHELL" ]; then
   echo "your compositor does not support the layer shell protocol" >&2
   exit 1
@@ -36,10 +39,21 @@ exec -a "awww-daemon $*" sleep 600
 `
 
 const FAKE_CLIENT = `#!/usr/bin/env bash
+if [ "$1 $2" = "img --help" ]; then
+  echo "Usage: awww img [OPTIONS] <IMAGE>"
+  echo "  -o, --outputs <OUTPUTS>"
+  [ -z "$FAKE_AWWW_0_12_1" ] && echo "      --no-cache  Do not update the cache"
+  echo "      --resize <RESIZE>"
+  exit 0
+fi
 echo "$*" >> "$FAKE_AWWW_LOG"
+echo "$XDG_CACHE_HOME" > "$FAKE_AWWW_LOG.cache-home"
 case "$1" in
   query) pgrep -f "${NAMESPACE_PATTERN}" > /dev/null || { echo "Socket file not found" >&2; exit 1; } ;;
-  img) case " $* " in *broken*) echo "failed to decode image" >&2; exit 1;; esac ;;
+  img)
+    case " $* " in *broken*) echo "failed to decode image" >&2; exit 1;; esac
+    case " $* " in *" --no-cache "*) [ -n "$FAKE_AWWW_0_12_1" ] && { echo "error: unexpected argument '--no-cache' found" >&2; exit 2; } ;; esac
+    ;;
 esac
 exit 0
 `
@@ -69,7 +83,9 @@ const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-fake-bin-'))
 const daemonOnlyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-daemon-only-'))
 const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-none-'))
 const logFile = path.join(binDir, 'calls.log')
+const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-cache-home-'))
 const originalPath = process.env.PATH
+const originalCacheHome = process.env.XDG_CACHE_HOME
 // Another screen's `linux-wallpaperengine`, which nothing here may touch
 let neighbour: ChildProcess | null = null
 
@@ -80,7 +96,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-  for (const dir of [binDir, daemonOnlyDir, emptyDir]) {
+  for (const dir of [binDir, daemonOnlyDir, emptyDir, cacheHome]) {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
@@ -88,7 +104,9 @@ afterAll(() => {
 beforeEach(() => {
   process.env.PATH = `${binDir}:${originalPath}`
   process.env.FAKE_AWWW_LOG = logFile
+  process.env.XDG_CACHE_HOME = cacheHome
   delete process.env.FAKE_AWWW_NO_LAYER_SHELL
+  delete process.env.FAKE_AWWW_0_12_1
   fs.writeFileSync(logFile, '')
   settings.debugMode = false
   settings.defaultScaling = 'default'
@@ -97,6 +115,8 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env.PATH = originalPath
+  if (originalCacheHome === undefined) delete process.env.XDG_CACHE_HOME
+  else process.env.XDG_CACHE_HOME = originalCacheHome
   neighbour?.kill('SIGKILL')
   neighbour = null
   try {
@@ -132,8 +152,10 @@ const loadRenderer = async () => {
 
 const image = (name = 'a'): ScreenItem => ({ kind: 'image', wallpaperId: `local:${name}` })
 const file = (name = 'a') => `/${MARKER}/${name}.png`
-const img = (screen: string, name = 'a', resize = 'crop') =>
-  `img --namespace wallpaperx --outputs ${screen} --no-cache --resize ${resize} --transition-type fade ${file(name)}`
+const img = (screen: string, name = 'a', resize = 'crop', noCache = true) =>
+  `img --namespace wallpaperx --outputs ${screen}${noCache ? ' --no-cache' : ''} --resize ${resize} --transition-type fade ${file(name)}`
+// The XDG_CACHE_HOME the last awww call ran with
+const lastCacheHome = () => fs.readFileSync(`${logFile}.cache-home`, 'utf8').trim()
 const noExit = () => {}
 
 describe('awwwRenderer', () => {
@@ -152,6 +174,31 @@ describe('awwwRenderer', () => {
     expect(daemonStarts()).toEqual(['daemon --namespace wallpaperx --no-cache'])
     expect(draws()).toEqual([img('FAKE-1'), img('FAKE-2')])
     expect(daemons()).toHaveLength(1)
+    renderer.shutdown()
+  })
+
+  it('leaves out --no-cache for awww 0.12.1, whose img refuses it', async () => {
+    process.env.FAKE_AWWW_0_12_1 = '1'
+    const renderer = await loadRenderer()
+
+    const result = await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
+
+    expect(result.ok).toBe(true)
+    expect(daemonStarts()).toEqual(['daemon --namespace wallpaperx --no-cache'])
+    expect(draws()).toEqual([img('FAKE-1', 'a', 'crop', false)])
+    renderer.shutdown()
+  })
+
+  it("keeps awww's cache in the app's own folder, emptied before the daemon starts", async () => {
+    const appCache = path.join(cacheHome, 'linux-wallpaper-engine', 'awww', '0.12.1')
+    fs.mkdirSync(appCache, { recursive: true })
+    fs.writeFileSync(path.join(appCache, 'FAKE-2'), 'stale entry from an earlier run')
+    const renderer = await loadRenderer()
+
+    await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
+
+    expect(fs.existsSync(path.join(cacheHome, 'linux-wallpaper-engine', 'awww'))).toBe(false)
+    expect(lastCacheHome()).toBe(path.join(cacheHome, 'linux-wallpaper-engine'))
     renderer.shutdown()
   })
 
