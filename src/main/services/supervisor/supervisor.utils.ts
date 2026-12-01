@@ -113,7 +113,7 @@ export const chooseRenderer = async (
   const [first, ...others] = KIND_RENDERERS[kind]
   if (others.length === 0) return { id: first }
   try {
-    const found = (await rendererService.detect()).find((renderers) => renderers.kind === kind)
+    const found = (await rendererService.detect()).find((entry) => entry.kind === kind)
     return found
       ? { id: found.active, ...(found.fallback && { fallback: found.fallback }) }
       : { id: first }

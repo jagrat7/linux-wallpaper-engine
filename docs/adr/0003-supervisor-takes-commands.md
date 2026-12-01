@@ -94,9 +94,8 @@ export interface ISupervisorService {
 ```ts
 // src/main/services/supervisor/supervisor.utils.ts
 
-/** Which renderer shows this item. Only the supervisor decides. */
-export const pickRenderer = (item: ScreenItem): IRenderer | undefined =>
-  rendererService.renderers.find((renderer) => renderer.kinds.includes(item.kind))
+/** Which renderer shows this item: renderer `id`, when it draws the item's kind. Only the supervisor decides. */
+export const pickRenderer = (item: ScreenItem, id: RendererId | undefined): IRenderer | undefined
 ```
 
 Rules:
