@@ -30,7 +30,8 @@ From awww 0.12.1's source (`daemon/src/main.rs`, `daemon/src/wallpaper.rs`, `com
 
 - The awww renderer starts **one `awww-daemon`** with the first screen it draws, as `awww-daemon --namespace wallpaperx --no-cache`, and waits until `awww query` answers.
 - The daemon and every client call run with `XDG_CACHE_HOME=$XDG_CACHE_HOME/linux-wallpaper-engine` (or `~/.cache/linux-wallpaper-engine`), so awww's cache is the app's own, and its `awww/` folder is emptied before each daemon starts. The user's `~/.cache/awww` is never read or written.
-- Before each daemon start, `awww img --help` says whether `img` takes `--no-cache`.
+- Before each daemon start, `awww img --help` says whether `img` takes `--no-cache`. If it lacks `--namespace`, `--outputs`, `--resize` or `--transition-type`, the start fails with "This version of awww is not supported", and no daemon starts.
+- The daemon and client never get the user's `AWWW_*` variables or `INVERT_Y`, which `awww img` reads for its transition, or `NOTIFY_SOCKET`, which the daemon would answer as the app's systemd service. A user's own awww setup cannot change or break the app's draws.
 - It draws each screen on its own: `awww img --namespace wallpaperx --outputs <screen> [--no-cache] --resize <crop|fit|stretch> --transition-type fade <file>`, with `--no-cache` only where `img` takes it. The app's `default` and `fill` map to `crop`.
 - Every screen is its own session. Stopping one **releases** the screen: after 300 ms it is cleared to transparent, or, if it was the last screen, the daemon is stopped. A new image on the same screen within that time draws over the old one with the fade, and reuses the daemon.
 - The daemon is stopped on quit with the other backends. A daemon in the app's namespace that this run did not start is one a crashed run left. It is killed before a new one starts, and when the supervisor clears a screen nothing is live on.
@@ -73,6 +74,10 @@ The Providers screen (#186) builds the picker from these:
 - **What draws now:** `KindRenderers.active`, and `fallback` when it is not the chosen one. Each image provider's `backends[0].backend` is the active renderer's backend too.
 - **Changing it:** `settings.update({ imageRenderer: 'awww' | 'swaybg' | null })`. It restarts the image screens and announces `wallpaper.getWallpapers`, so the catalog is read again.
 - **Install awww:** `provider.mutate({ provider: <any image provider>, action: { kind: 'install', renderer: 'awww' } })`, and `reinstall` or `cancel` the same way. Show it when the option has a `route`; link `backend.docsUrl` when it has `unsupported`; offer nothing when it is `blocked`. Progress is in the option's `install`, announced on `wallpaper.getWallpapers` as for any backend.
+
+### Versions
+
+The app supports awww **0.12.0 and later**, the releases named awww; before that it was swww, whose `swww` binaries the app does not look for. Every flag the app passes is in 0.12.0, 0.12.1 and `main` with the same values. Between them the CLI only gains things (`toggle` and `unpause` in 0.12.1; `about` and `img --no-cache` on `main`), and `img --no-cache` is the one the app uses, so it is the one it asks `--help` about. A future awww that drops a flag the app needs is refused with a message instead of failing each draw.
 
 ## Why
 

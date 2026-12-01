@@ -22,7 +22,8 @@ import { AWWW_RELEASE_GRACE_MS } from './awww.utils'
 // by the same pattern as the real one; the client writes each call to a log and
 // answers `query` only while the fake daemon runs. With FAKE_AWWW_0_12_1 set it
 // acts as awww 0.12.1: `img --help` lists no --no-cache and `img` refuses it with
-// the real message. Screens are FAKE-*, and every image path holds MARKER, so
+// the real message; with FAKE_AWWW_NO_RESIZE its help lists no --resize. Each
+// call records the AWWW_*, INVERT_Y and NOTIFY_SOCKET it was given. Screens are FAKE-*, and every image path holds MARKER, so
 // nothing here can touch a real daemon or the desktop.
 
 const MARKER = 'awww-renderer-test'
@@ -31,6 +32,7 @@ const NAMESPACE_PATTERN = '^awww-daemon --namespace wallpaperx '
 const FAKE_DAEMON = `#!/usr/bin/env bash
 echo "daemon $*" >> "$FAKE_AWWW_LOG"
 echo "$XDG_CACHE_HOME" > "$FAKE_AWWW_LOG.cache-home"
+env | grep -E '^(AWWW_|INVERT_Y=|NOTIFY_SOCKET=)' >> "$FAKE_AWWW_LOG.env"
 if [ -n "$FAKE_AWWW_NO_LAYER_SHELL" ]; then
   echo "your compositor does not support the layer shell protocol" >&2
   exit 1
@@ -42,12 +44,15 @@ const FAKE_CLIENT = `#!/usr/bin/env bash
 if [ "$1 $2" = "img --help" ]; then
   echo "Usage: awww img [OPTIONS] <IMAGE>"
   echo "  -o, --outputs <OUTPUTS>"
+  echo "  -n, --namespace <NAMESPACE>"
   [ -z "$FAKE_AWWW_0_12_1" ] && echo "      --no-cache  Do not update the cache"
-  echo "      --resize <RESIZE>"
+  [ -z "$FAKE_AWWW_NO_RESIZE" ] && echo "      --resize <RESIZE>"
+  echo "  -t, --transition-type <TRANSITION_TYPE>"
   exit 0
 fi
 echo "$*" >> "$FAKE_AWWW_LOG"
 echo "$XDG_CACHE_HOME" > "$FAKE_AWWW_LOG.cache-home"
+env | grep -E '^(AWWW_|INVERT_Y=|NOTIFY_SOCKET=)' >> "$FAKE_AWWW_LOG.env"
 case "$1" in
   query) pgrep -f "${NAMESPACE_PATTERN}" > /dev/null || { echo "Socket file not found" >&2; exit 1; } ;;
   img)
@@ -107,6 +112,9 @@ beforeEach(() => {
   process.env.XDG_CACHE_HOME = cacheHome
   delete process.env.FAKE_AWWW_NO_LAYER_SHELL
   delete process.env.FAKE_AWWW_0_12_1
+  delete process.env.FAKE_AWWW_NO_RESIZE
+  for (const name of ['AWWW_TRANSITION_STEP', 'INVERT_Y', 'NOTIFY_SOCKET']) delete process.env[name]
+  fs.writeFileSync(`${logFile}.env`, '')
   fs.writeFileSync(logFile, '')
   settings.debugMode = false
   settings.defaultScaling = 'default'
@@ -186,6 +194,37 @@ describe('awwwRenderer', () => {
     expect(result.ok).toBe(true)
     expect(daemonStarts()).toEqual(['daemon --namespace wallpaperx --no-cache'])
     expect(draws()).toEqual([img('FAKE-1', 'a', 'crop', false)])
+    renderer.shutdown()
+  })
+
+  it('refuses an awww whose img lacks a flag it needs, before starting the daemon', async () => {
+    process.env.FAKE_AWWW_NO_RESIZE = '1'
+    const renderer = await loadRenderer()
+
+    const result = await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
+
+    expect(result).toEqual({
+      ok: false,
+      reason: 'exited-early',
+      message:
+        'This version of awww is not supported: `awww img` has no --resize. The app needs awww 0.12.0 or later.',
+    })
+    expect(daemonStarts()).toEqual([])
+    expect(draws()).toEqual([])
+    renderer.shutdown()
+  })
+
+  it("gives awww none of the user's transition variables or the app's systemd socket", async () => {
+    process.env.AWWW_TRANSITION_STEP = 'not-a-number'
+    process.env.INVERT_Y = 'true'
+    process.env.NOTIFY_SOCKET = '/run/user/1000/systemd/notify'
+    const renderer = await loadRenderer()
+
+    const result = await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
+
+    expect(result.ok).toBe(true)
+    expect(draws()).toEqual([img('FAKE-1')])
+    expect(fs.readFileSync(`${logFile}.env`, 'utf8')).toBe('')
     renderer.shutdown()
   })
 

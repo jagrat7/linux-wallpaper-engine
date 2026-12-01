@@ -33,6 +33,8 @@ import {
   awwwImgArgs,
   awwwImgHelpArgs,
   awwwImgTakesNoCache,
+  awwwUnsupportedMessage,
+  missingImgFlags,
   awwwQueryArgs,
   awwwResize,
   screensByCallback,
@@ -179,8 +181,9 @@ class AwwwRenderer implements IRenderer {
    * Start the daemon and wait until it answers on its socket. A daemon in the
    * app's namespace that a crashed run left is stopped first: what it shows is
    * no longer known. The app's awww cache is emptied, so the daemon finds
-   * nothing to bring back, and `awww img --help` says whether `img` takes
-   * `--no-cache`, which awww 0.12.1 refuses.
+   * nothing to bring back. `awww img --help` says whether `img` takes
+   * `--no-cache`, which awww 0.12.1 refuses, and an awww whose `img` lacks a
+   * flag the app needs is refused before its daemon starts.
    */
   private async launch(): Promise<DaemonStart> {
     await this.stopping
@@ -190,6 +193,8 @@ class AwwwRenderer implements IRenderer {
       console.warn(`[awww] emptying ${awwwCacheDir()} failed: ${String(error)}`)
     })
     const help = await this.runClient(awwwImgHelpArgs())
+    const missing = help.ok ? missingImgFlags(help.stdout ?? '') : []
+    if (missing.length > 0) return { ok: false, message: awwwUnsupportedMessage(missing) }
     const noCache = help.ok && awwwImgTakesNoCache(help.stdout ?? '')
     if (this.closed) return { ok: false, message: AWWW_QUITTING_MESSAGE }
 

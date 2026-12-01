@@ -28,9 +28,21 @@ export const awwwCacheHome = (env: NodeJS.ProcessEnv = process.env): string =>
 export const awwwCacheDir = (env: NodeJS.ProcessEnv = process.env): string =>
   path.join(awwwCacheHome(env), 'awww')
 
-/** The environment the app's daemon and client run with: the app's own cache home. */
+/**
+ * Variables awww reads that would change how the app draws: `AWWW_TRANSITION*`
+ * and `INVERT_Y` for `img`'s transition, which a user may set for their own
+ * awww, and `NOTIFY_SOCKET`, which the daemon would answer as if it were the
+ * app's systemd service.
+ */
+const isUserAwwwVariable = (name: string): boolean =>
+  name.startsWith('AWWW_') || name === 'INVERT_Y' || name === 'NOTIFY_SOCKET'
+
+/**
+ * The environment the app's daemon and client run with: this one without the
+ * user's awww variables, and with the app's own cache home.
+ */
 export const awwwEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => ({
-  ...env,
+  ...Object.fromEntries(Object.entries(env).filter(([name]) => !isUserAwwwVariable(name))),
   XDG_CACHE_HOME: awwwCacheHome(env),
 })
 
@@ -91,6 +103,17 @@ export const awwwImgHelpArgs = (): string[] => ['img', '--help']
  * packaged release, does not and refuses it; later builds take it.
  */
 export const awwwImgTakesNoCache = (help: string): boolean => /(^|\s)--no-cache\b/m.test(help)
+
+/** The `img` flags every awww since 0.12.0 takes, which the app cannot draw without. */
+export const AWWW_IMG_FLAGS = ['--namespace', '--outputs', '--resize', '--transition-type'] as const
+
+/** The flags in `AWWW_IMG_FLAGS` that `awww img --help` does not list. */
+export const missingImgFlags = (help: string): string[] =>
+  AWWW_IMG_FLAGS.filter((flag) => !new RegExp(`(^|\\s)${flag}\\b`, 'm').test(help))
+
+/** What a start answers for an awww whose `img` lacks flags the app needs. */
+export const awwwUnsupportedMessage = (missing: readonly string[]): string =>
+  `This version of awww is not supported: \`awww img\` has no ${missing.join(', ')}. The app needs awww 0.12.0 or later.`
 
 /**
  * The client's arguments to draw `file` on `screen` only, with a fade. With
