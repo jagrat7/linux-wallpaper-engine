@@ -66,7 +66,7 @@ The Providers screen (#186) builds the picker from these:
 - **The renderers and whether each works:** `wallpaper.getWallpapers` → `catalog.renderers`, a `KindRenderers[]` with one entry for `kind: 'image'`. Each of its `options` (swaybg first, then awww) is a `RendererOption`: `works`, `blocked`, `warning`, and the backend state (`installed`, `broken`, `route`, `unsupported`, `install`) as for a provider's backend.
 - **The current choice:** `KindRenderers.chosen` (also `settings.get().imageRenderer`). Null shows as "Automatic".
 - **What draws now:** `KindRenderers.active`, and `fallback` when it is not the chosen one. Each image provider's `backends[0].backend` is the active renderer's backend too.
-- **Changing it:** `settings.update({ imageRenderer: 'awww' | 'swaybg' | null })`. It restarts the image screens. Read `getWallpapers` again afterwards; the settings change is not announced on its own.
+- **Changing it:** `settings.update({ imageRenderer: 'awww' | 'swaybg' | null })`. It restarts the image screens and announces `wallpaper.getWallpapers`, so the catalog is read again.
 - **Install awww:** `provider.mutate({ provider: <any image provider>, action: { kind: 'install', renderer: 'awww' } })`, and `reinstall` or `cancel` the same way. Show it when the option has a `route`; link `backend.docsUrl` when it has `unsupported`; offer nothing when it is `blocked`. Progress is in the option's `install`, announced on `wallpaper.getWallpapers` as for any backend.
 
 ## Why
