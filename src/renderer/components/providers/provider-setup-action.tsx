@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { ExternalLink, ShieldCheck } from 'lucide-react'
+import { Download, ExternalLink, RotateCw } from 'lucide-react'
 import type { BackendAction } from '@wallpaperx/contracts/provider'
 import type { ProviderSetup } from '@wallpaperx/contracts/utils/provider-state'
 import { Button } from '@/components/ui/button'
@@ -49,7 +49,7 @@ export function ProviderSetupAction({
 
   const button = (
     <Button size="sm" disabled={pending} onClick={() => onAction(setup.kind)}>
-      {setup.route.elevated && <ShieldCheck />}
+      {setup.kind === 'reinstall' ? <RotateCw /> : <Download />}
       {setup.kind === 'reinstall' ? 'Reinstall' : 'Install'}
     </Button>
   )

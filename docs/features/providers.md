@@ -4,15 +4,15 @@ Settings has a Providers section listing every provider the app knows: Steam Wal
 
 Each provider is one row like any other setting. The left side shows the icon, name and wallpaper count, with anything broken next to them in red, cut off with an ellipsis when long (hover for the full text). The right side has one button, chosen by `providerSetup` (ADR 0009):
 
-- **Configure** when the provider's backends are set up. It opens a dialog with the backends, the wallpaper count, and why the provider is unavailable; Local folders adds its folder list and Git repositories its repository list. `#/settings?configure=<provider>` opens it directly.
-- **Install** or **Reinstall** when a backend is missing or broken. The button shows a shield, and a tooltip says you'll be asked for your password, when the install goes through polkit.
+- **Configure** (settings icon) when the provider's backends are set up. It opens a dialog with the backends, the wallpaper count, and why the provider is unavailable; Local folders adds its folder list and Git repositories its repository list. `#/settings?configure=<provider>` opens it directly.
+- **Install** (download icon) or **Reinstall** (rotate icon) when a backend is missing or broken. A tooltip says you'll be asked for your password when the install goes through polkit.
 - **Progress and Cancel** while an install runs.
 - **How to install** when the app cannot install here; the reason sits next to the problem.
 - **Coming soon** for a provider not in this version (none today).
 
 The Browse page picks one provider at a time from a dropdown under its title. The details panel has one Source row: the provider name opens the Workshop item in Steam, and a preset gets a Preset badge.
 
-The last row, **Image renderer**, picks what draws still images from a dropdown: Automatic, swaybg or awww. Its line and button follow the chosen renderer, with the same states as a provider row; see `wallpaper-apply.md` ("The image renderer, with a fake awww"). The image provider rows' Install follows the renderer in use. A failed Apply with that backend missing names it and offers Install.
+The Configure dialog of Wallhaven, Git repositories and Local folders has a **Renderer** row in place of their image backend, since the three share it: a dropdown with Automatic, swaybg or awww. Its line and button follow the chosen renderer, with the same states as a provider row; see `wallpaper-apply.md` ("The image renderer, with a fake awww"). The image provider rows' Install follows the renderer in use. A failed Apply with that backend missing names it and offers Install.
 
 ## Sub-features
 

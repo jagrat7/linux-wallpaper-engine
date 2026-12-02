@@ -1,5 +1,4 @@
 import { useMutation } from '@tanstack/react-query'
-import { Brush } from 'lucide-react'
 import {
   IMAGE_RENDERER_IDS,
   type KindRenderers,
@@ -28,9 +27,10 @@ const optionNote = (option: RendererOption) => {
 }
 
 /**
- * The last row of Settings → Providers: which renderer draws the image providers'
- * wallpapers (Automatic, swaybg or awww), what is wrong with it, and Install,
- * Reinstall or Cancel while its backend needs work. See docs/adr/0013-pick-the-image-renderer.md.
+ * The renderer row in the Configure dialog of Wallhaven, Git repositories and Local
+ * folders, which share it: which renderer draws their wallpapers (Automatic, swaybg
+ * or awww), what is wrong with it, and Install, Reinstall or Cancel while its backend
+ * needs work. See docs/adr/0013-pick-the-image-renderer.md.
  */
 export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
   const { options, chosen, active, fallback } = renderers
@@ -58,19 +58,12 @@ export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
 
   return (
     <SettingRow
-      className="gap-4 py-1.5"
+      className="gap-4"
       label={
-        <span className="flex min-w-0 items-center gap-2">
-          <Brush className="text-muted-foreground size-4 shrink-0" aria-hidden />
-          <span className="shrink-0">Image renderer</span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span>Renderer</span>
           {line && (
-            <span
-              className={cn(
-                'min-w-0 truncate text-xs',
-                line === problem ? 'text-destructive' : 'text-warning',
-              )}
-              title={reason ? `${line} · ${reason}` : line}
-            >
+            <span className={cn('text-xs', line === problem ? 'text-destructive' : 'text-warning')}>
               {line}
               {reason && <span className="text-muted-foreground"> · {reason}</span>}
             </span>

@@ -1,5 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { AlertTriangle, Check } from 'lucide-react'
+import { AlertTriangle, Check, Settings2 } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -12,18 +13,22 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { rpcQuery } from '@/lib/rpc'
 import { GitRepositoryList } from './git-repository-list'
+import { ImageRendererRow } from './image-renderer-row'
 import { LocalFolderList } from './local-folder-list'
 import { ProviderIcon } from './provider-icon'
 
 /**
  * Configure, for a provider whose backends are set up: what it needs, its
  * wallpaper count, why it is unavailable, and the folders or repositories it
- * reads. Open while Settings' `?configure=` names the provider, so other pages can link to it.
+ * reads, and for image providers the renderer they share. Open while Settings' `?configure=` names the provider, so other pages can link to it.
  */
 export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapshot }) {
   const { configure } = useSearch({ from: '/settings' })
   const navigate = useNavigate({ from: '/settings' })
+  const { data } = useQuery(rpcQuery('wallpaper.getWallpapers'))
+  const image = data?.renderers.find((renderers) => renderers.kind === 'image')
   const descriptor = providerDescriptor(snapshot.id)
   const status = snapshot.built?.status
   const problem = status?.state === 'unavailable' ? status.message : undefined
@@ -41,6 +46,7 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
     >
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="bg-transparent">
+          <Settings2 />
           Configure
         </Button>
       </DialogTrigger>
@@ -65,7 +71,9 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
 
         <div className="border-border divide-border divide-y rounded-lg border">
           {snapshot.backends.map(({ kind, backend }) =>
-            backend ? (
+            kind === 'image' && image ? (
+              <ImageRendererRow key={kind} renderers={image} />
+            ) : backend ? (
               <SettingRow
                 key={kind}
                 label={<code className="font-mono text-xs">{backend.label}</code>}
