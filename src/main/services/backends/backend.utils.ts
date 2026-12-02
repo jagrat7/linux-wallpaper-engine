@@ -92,6 +92,7 @@ const listed = (names: readonly string[]): string =>
  * never by installing another build beside it:
  * - a pacman package: `pacman -S` of that package, which takes the repository's build;
  * - an AUR package, such as a `-git` build: the AUR helper rebuilds that package;
+ * - a Debian, Ubuntu or Fedora package: apt-get or dnf reinstalls that package;
  * - a Nix package in the user's own profile: removed and installed again from nixpkgs.
  * A file no package owns, or a Nix package from a NixOS or Home Manager
  * configuration, has no route.
@@ -115,6 +116,13 @@ const updateRoute = (
       return { unsupported: `${source.package} is a pacman package, but pacman is not on PATH.` }
     if (!has(ELEVATE)) return { unsupported: noElevation }
     return { route: { method: 'pacman', tool: 'pacman', package: source.package, elevated: true } }
+  }
+  if (source.kind === 'apt' || source.kind === 'dnf') {
+    const tool = source.kind === 'apt' ? 'apt-get' : 'dnf'
+    if (!has(tool))
+      return { unsupported: `${source.package} is a ${tool} package, but ${tool} is not on PATH.` }
+    if (!has(ELEVATE)) return { unsupported: noElevation }
+    return { route: { method: source.kind, tool, package: source.package, elevated: true } }
   }
   if (source.kind === 'aur') {
     const helper = AUR_HELPERS.find(has)
@@ -584,6 +592,7 @@ export const parseNixStorePath = (
 /** Where the program at `file`, with its links followed, came from, and its version when a package says. */
 export const readSource = async (
   file: string,
+  backend: Backend,
 ): Promise<{ source: BackendSource; version?: string }> => {
   const nix = parseNixStorePath(file)
   if (nix) {
@@ -597,7 +606,7 @@ export const readSource = async (
     ({ stdout }) => parsePacmanOwner(stdout),
     () => undefined,
   )
-  if (!owner) return { source: { kind: 'path' } }
+  if (!owner) return readNativeSource(file, backend)
   // -Qm lists the package only when no repository has it: built here, usually from the AUR
   const foreign = await hostExecFileAsync('pacman', ['-Qmq', owner.package]).then(
     () => true,
@@ -607,6 +616,49 @@ export const readSource = async (
     source: { kind: foreign ? 'aur' : 'pacman', package: owner.package },
     version: owner.version,
   }
+}
+
+/** The package and version in `rpm -qf --queryformat '%{NAME} %{VERSION}\n'` output. */
+export const parseRpmOwner = (stdout: string): { package: string; version: string } | undefined => {
+  const match = /^(\S+) (\S+)\s*$/m.exec(stdout)
+  return match ? { package: match[1], version: match[2] } : undefined
+}
+
+/**
+ * Who owns `file` on Debian, Ubuntu (dpkg) or Fedora (rpm); a file on PATH when
+ * neither does. dpkg is asked only about the backend's own `apt` package
+ * (`dpkg-query -L`), as searching every package for a file (`dpkg-query -S`)
+ * takes seconds on a large system.
+ */
+const readNativeSource = async (
+  file: string,
+  backend: Backend,
+): Promise<{ source: BackendSource; version?: string }> => {
+  const { apt } = backend.packages
+  const owned = apt
+    ? await hostExecFileAsync('dpkg-query', ['-L', apt]).then(
+        ({ stdout }) => stdout.split('\n').some((line) => line.trim() === file),
+        () => false,
+      )
+    : false
+  if (apt && owned) {
+    const version = await hostExecFileAsync('dpkg-query', ['-W', '-f=${Version}', apt]).then(
+      ({ stdout }) => stdout.trim() || undefined,
+      () => undefined,
+    )
+    return { source: { kind: 'apt', package: apt }, ...(version && { version }) }
+  }
+  const rpm = await hostExecFileAsync('rpm', [
+    '-qf',
+    '--queryformat',
+    '%{NAME} %{VERSION}\n',
+    file,
+  ]).then(
+    ({ stdout }) => parseRpmOwner(stdout),
+    () => undefined,
+  )
+  if (rpm) return { source: { kind: 'dnf', package: rpm.package }, version: rpm.version }
+  return { source: { kind: 'path' } }
 }
 
 /** What one help run and a look at its package say about the program at `file`. */

@@ -170,7 +170,7 @@ export class BackendService implements IBackendService {
     }
     let facts = this.facts.get(key)
     if (!facts) {
-      facts = Promise.all([runHelp(path, helpArgs(backend)), readSource(file)]).then(
+      facts = Promise.all([runHelp(path, helpArgs(backend)), readSource(file, backend)]).then(
         ([run, origin]) => programFacts(backend, run, origin),
       )
       this.facts.set(key, facts)

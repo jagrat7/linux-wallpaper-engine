@@ -176,10 +176,13 @@ export interface BackendInstall {
  * Where the program on PATH came from:
  * - `pacman`: a package from a pacman repository, such as extra or chaotic-aur.
  * - `aur`: a package no repository has, so it was built here, usually from the AUR, such as `awww-git`.
+ * - `apt`, `dnf`: a Debian or Ubuntu package (dpkg), or a Fedora one (rpm).
  * - `nix`: a package in the Nix store, by its store name.
  * - `path`: a file no package manager owns, such as a build copied to `/usr/local/bin`.
  */
-export type BackendSource = { kind: 'pacman' | 'aur' | 'nix'; package: string } | { kind: 'path' }
+export type BackendSource =
+  | { kind: 'pacman' | 'aur' | 'apt' | 'dnf' | 'nix'; package: string }
+  | { kind: 'path' }
 
 /** Where a backend stands on this machine. */
 export interface BackendState {
