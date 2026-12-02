@@ -36,8 +36,8 @@ export const distinctPlacements = (placements: readonly PlacedItem[]): PlacedIte
 
 /**
  * What a restart puts back: every screen again with its own item. Screens
- * playing the same playlist, or showing the same wallpaper, share one placement
- * and so one start; each keeps its paused mark.
+ * playing the same playlist, or showing the same wallpaper, with the same
+ * paused mark share one placement and so one start; each keeps its paused mark.
  *
  * In window mode everything goes into the one window: what the window showed,
  * or else the first screen's item, paused if that was. Out of window mode the
@@ -55,10 +55,10 @@ export const restartPlacements = (
 
   const playlists = new Map<string, PlacedItem>()
   const wallpapers = new Map<string, PlacedItem>()
-  for (const [screen, { item }] of current) {
+  for (const [screen, { item, paused }] of current) {
     if (screen === WINDOW_SCREEN) continue
     const groups = item.playlistId ? playlists : wallpapers
-    const key = item.playlistId ?? item.wallpaperId
+    const key = `${item.playlistId ?? item.wallpaperId}/${paused}`
     const group = groups.get(key)
     if (group) group.screens.push(screen)
     else groups.set(key, { screens: [screen], item })
