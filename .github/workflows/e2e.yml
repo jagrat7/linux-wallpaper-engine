@@ -1,0 +1,80 @@
+name: E2E
+
+# The core e2e suite (e2e/, docs/testing.md) against the packaged app, under Xvfb.
+# Only for changes that can reach the app or the suite: docs, lint config, unit
+# tests and the dev-only design page don't trigger it.
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'packages/**'
+      - 'assets/**'
+      - 'index.html'
+      - 'electron-builder.yml'
+      - 'package.json'
+      - 'bun.lock'
+      - 'vite.config.mts'
+      - 'scripts/app.mjs'
+      - 'e2e/**'
+      - 'e2e.config.ts'
+      - 'test/helpers/**'
+      - '.github/workflows/e2e.yml'
+      - '!**/*.test.ts'
+      - '!src/renderer/design/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # @e2e-dev/github posts the run as one pull request comment, edited on reruns
+  pull-requests: write
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Core e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      # bun's packages, and the Electron download electron-builder makes
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: packaging-${{ hashFiles('bun.lock') }}
+          restore-keys: packaging-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Package the app
+        run: bun run package
+
+      - name: Run the e2e suite
+        run: xvfb-run -a bun run test:e2e
+        env:
+          E2E_TELEMETRY_DISABLED: '1'
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-attempt-${{ github.run_attempt }}
+          path: .e2e
+          if-no-files-found: ignore

@@ -37,7 +37,8 @@ export default defineConfig({
   resolve: { alias: alias('./src/renderer') },
   test: {
     globals: true,
-    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**'],
+    // e2e/ is layer 2: the packaged app, through `bun run test:e2e` only (docs/testing.md)
+    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**', 'e2e/**'],
     // Logs of passing tests stay quiet; a failing test still prints its own (docs/testing.md)
     silent: 'passed-only',
     // Main-process code runs outside Electron in tests: `electron` is a stub whose
@@ -75,6 +76,7 @@ export default defineConfig({
       '.codex/**',
       '.devin/**',
       '.repos/**',
+      '.e2e/**',
       '.github/ISSUE_TEMPLATE/**',
       'docs/**',
       '.impeccable.md',
@@ -119,6 +121,7 @@ export default defineConfig({
       '.codex/**',
       '.devin/**',
       '.repos/**',
+      '.e2e/**',
       '**/*.gen.ts',
       '**/*.d.ts',
     ],

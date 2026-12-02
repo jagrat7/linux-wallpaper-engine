@@ -3,13 +3,19 @@
 # integration, launches it as a normal user under Xvfb, and drives it with
 # smoke-app.mjs. No GPU and no linux-wallpaperengine: this proves the package
 # installs and the app starts, not that wallpapers render.
+#   1. install the package; the desktop entry's Exec= and Icon= resolve
+#   2. a plain launch, with Chromium's sandbox on, loads the UI
+#   3. the autostart entry the app writes starts the installed app
+#   4. the core e2e suite (e2e/, docs/testing.md) runs against the installed app,
+#      with the fake backend and monitors of test/helpers
 #
 # Usage: distro-smoke.sh <debian|fedora|arch|appimage> <release dir> <output dir>
 #   debian    the .deb on Debian 12
 #   fedora    the .rpm on Fedora 42
 #   arch      the AUR PKGBUILD (distro/aur), built from the release .zip
 #   appimage  the .AppImage on Debian 12, the oldest glibc of the three
-# Needs docker, node, and `dev/verify/lwe setup` (playwright-core).
+# Needs docker, node, `dev/verify/lwe setup` (playwright-core), and `bun install`
+# (the e2e runner in node_modules). The e2e results land in <output dir>/e2e.
 set -euo pipefail
 
 usage() {
@@ -35,6 +41,12 @@ out_dir="$(realpath "$out_dir")"
 version="$(node -p "require('$repo/package.json').version")"
 port="${SMOKE_CDP_PORT:-9444}"
 name="lwe-smoke-$distro-$$"
+# The host's Node runs the e2e runner: Debian 12's own is too old
+node_home="$(dirname "$(dirname "$(node -p process.execPath)")")"
+[[ -f "$repo/node_modules/e2e/dist/cli/bin.js" ]] || {
+  echo "node_modules/e2e is missing: run bun install first" >&2
+  exit 2
+}
 
 container_ok=0
 cleanup() {
@@ -61,6 +73,7 @@ log "$distro: starting $image"
 docker run -d --name "$name" --network host --shm-size=1g \
   --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
   -v "$release_dir:/release:ro" -v "$repo/distro/aur:/aur:ro" -v "$repo/LICENSE:/LICENSE:ro" \
+  -v "$repo:/repo" -v "$node_home:/opt/node:ro" \
   "$image" sleep infinity >/dev/null
 container_ok=1
 
@@ -102,7 +115,10 @@ case "$distro" in
         libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libuuid1 libsecret-1-0 libasound2 libgbm1 >/dev/null'
     ;;
 esac
-in_root 'useradd -m tester'
+# The host's UID, so the e2e run can write its results into the mounted repo. An
+# image that already has a user with that UID (Arch's builder) shares it (-o).
+uid="$(id -u)"
+if ((uid == 0)); then in_root 'useradd -m tester'; else in_root "useradd -m -o -u $uid tester"; fi
 
 if [[ "$distro" == appimage ]]; then
   launch='~/Applications/app.AppImage'
@@ -136,6 +152,40 @@ in_user "cd ~ && $launch_env setsid nohup xvfb-run -n $port -s '-screen 0 1280x8
 
 node "$repo/scripts/ci/smoke-app.mjs" "$port" "$out_dir"
 
+log "$distro: checking that Chromium's sandbox is on"
+# With the sandbox on, the renderers (forked from the sandboxed zygote, whose
+# command line they keep) run in a PID namespace of their own under a seccomp-bpf
+# filter. With --no-sandbox every process shares the main one's namespace and none
+# is filtered. /proc/<pid>/status stays readable for processes Chromium makes non-dumpable.
+in_user '
+  main="" sandboxed=""
+  nspid() { awk "/^NSpid:/ { print NF - 1 }" "/proc/$1/status" 2>/dev/null; }
+  seccomp() { awk "/^Seccomp:/ { print \$2 }" "/proc/$1/status" 2>/dev/null; }
+  pids=()
+  for dir in /proc/[0-9]*; do
+    argv0=$(tr "\0" "\n" <"$dir/cmdline" 2>/dev/null | head -1) || continue
+    [[ "${argv0##*/}" == linux-wallpaper-engine ]] || continue
+    pids+=("${dir#/proc/}")
+    grep -qz -- "^--type=" "$dir/cmdline" 2>/dev/null || main=${dir#/proc/}
+  done
+  [[ -n "$main" ]] || { echo "the app is not running" >&2; exit 1; }
+  echo "main $main: $(tr "\0" " " <"/proc/$main/cmdline")"
+  for pid in "${pids[@]}"; do
+    depth=$(nspid "$pid") filter=$(seccomp "$pid")
+    [[ -n "$depth" ]] || continue
+    echo "$pid: PID namespace depth $depth, seccomp $filter"
+    if ((depth > $(nspid "$main"))) && [[ "$filter" == 2 ]]; then sandboxed=$pid; fi
+  done
+  if grep -qzx -- --no-sandbox "/proc/$main/cmdline"; then
+    echo "the app was started with --no-sandbox" >&2; exit 1
+  fi
+  [[ -n "$sandboxed" ]] || {
+    echo "no process runs in a PID namespace of its own under seccomp-bpf: the sandbox is off" >&2
+    exit 1
+  }
+  echo "process $sandboxed is sandboxed"
+' | tee "$out_dir/sandbox.txt"
+
 log "$distro: checking the autostart entry the app wrote"
 in_user "$exec_command"'
   entry=$(ls ~/.config/autostart/*.desktop)
@@ -151,4 +201,29 @@ in_user "$exec_command"'
 ' | tee "$out_dir/autostart.txt"
 
 in_root 'pkill -u tester || true'
+
+# The installed app's own binary: a symlink or Exec= name resolved to the file
+if [[ "$distro" == appimage ]]; then
+  # Extracted, not run through AppRun or with APPIMAGE set, so the updater stays off
+  in_user 'cd ~ && ~/Applications/app.AppImage --appimage-extract >/dev/null'
+  exe=/home/tester/squashfs-root/linux-wallpaper-engine
+else
+  exe="$(in_root "readlink -f \"\$(command -v $launch)\"")"
+fi
+
+log "$distro: running the e2e suite against $exe"
+# The runner's output folder is fresh, so a rerun never reports old results
+rm -rf "$repo/.e2e/$distro"
+e2e_status=0
+in_user "cd /repo && CI=1 E2E_TELEMETRY_DISABLED=1 LWE_E2E_EXECUTABLE=$(printf '%q' "$exe") \
+  LWE_E2E_OUTPUT=.e2e/$distro LWE_E2E_KEY=$distro \
+  xvfb-run -n $((port + 1)) -s '-screen 0 1280x800x24' \
+  /opt/node/bin/node node_modules/e2e/dist/cli/bin.js run" || e2e_status=$?
+rm -rf "$out_dir/e2e"
+cp -r "$repo/.e2e/$distro" "$out_dir/e2e" 2>/dev/null || true
+if ((e2e_status != 0)); then
+  echo "$distro: the e2e suite failed (exit $e2e_status); results in $out_dir/e2e" >&2
+  exit "$e2e_status"
+fi
+
 log "$distro: passed"

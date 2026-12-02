@@ -10,7 +10,8 @@ Each test sits next to the code it covers, as `<module>.test.ts`. Plain unit tes
 | --- | --- | --- |
 | `bun run test` | Every `*.test.ts`, in a few seconds. Services run against the fake programs below. | Pull requests (`Checks`) and every release |
 | `bun run test:backend` | `wallpaper-engine.backend.test.ts` against the real `linux-wallpaperengine`, on a virtual X display with software OpenGL. Skipped without `LWE_REAL_BACKEND`. | Release only (`Backend tests`), or by hand on a branch |
-| `Distro tests` | Builds each package and installs and launches it on Debian, Fedora, Arch and the AppImage. | Release only, or by hand on a branch |
+| `bun run test:e2e` | The e2e suite in `e2e/*.e2e.ts`: the packaged app, driven through its window, on the same throwaway machine. Needs `bun run package` first. `bun run test` never runs it. | Release only (`E2E tests`), or by hand on a branch |
+| `Distro tests` | Builds each package, then installs, launches and checks it on Debian, Fedora, Arch and the AppImage, and runs the e2e suite against the installed app. | Release only, or by hand on a branch |
 
 To run a release-only workflow on a branch, open it in the Actions tab and choose "Run workflow".
 
@@ -76,6 +77,65 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 
 The unit tests of pure code have generated-input properties next to their examples: wallpaper keys, versions, `project.json` properties, `--page`, the RPC transport over a real `MessagePort`, and the `SettingsUpdate` and `ScreenTarget` schemas.
 
+## The e2e suite: `e2e/`
+
+Eight tests of the paths a user can't do without, against the packaged app, through [e2e](https://e2e.com) and `@e2e-dev/electron`. Every step uses a locator or `expect`: no test asks a model (`agent.act`, `agent.assert`), so a run is deterministic and needs no API key. Telemetry is off everywhere (`E2E_TELEMETRY_DISABLED=1` in the script, the workflows and `distro-smoke.sh`).
+
+### Running it
+
+```bash
+bun run package     # builds release/linux-unpacked/linux-wallpaper-engine
+bun run test:e2e    # the whole suite, about 20 s
+bun run test:e2e e2e/playlists.e2e.ts
+```
+
+It needs an X display. CI runs it under `xvfb-run -a`. On a desktop it opens the app's window on your screen, one test at a time: run it under `DISPLAY=:0` (XWayland on a Wayland session). The app is started with `--ozone-platform=x11` either way. Nothing touches your config, screens or wallpapers: each test gets its own machine and user-data folder.
+
+`LWE_E2E_EXECUTABLE` points the suite at another build, such as an installed package. `LWE_E2E_OUTPUT` moves the results folder from `.e2e/`: `junit.xml`, and a `trace.md` for each failed test, with every step and the window's accessibility tree.
+
+### The tests
+
+| File | Covers |
+| --- | --- |
+| `library.e2e.ts` | The sample wallpapers are listed, the search narrows them, and a card opens the details panel with its tags and the custom properties of its `project.json`. |
+| `apply.e2e.ts` | A property override is saved to `wallpaper_overrides`. Apply to screen A spawns one backend whose argv is exactly `--screen-root`, `--bg`, the default settings' flags, `--assets-dir` and `--set-property`. The status bar shows the title, and `screen_state` and `last_applied_at` record it. |
+| `stop.e2e.ts` | With backends on A and B, and decoys on a lookalike screen, in a window and in another program naming A, Stop in the status bar kills only A's backend. |
+| `pause-mute.e2e.ts` | Pause sends SIGSTOP and saves `paused`, Resume sends SIGCONT. Mute restarts the backend with `--silent` and saves `silent`; Unmute takes it out again. |
+| `restart.e2e.ts` | B's backend is killed: the app forgets B at once. A backend left on A from outside the app is cleared by `app.restart()`, which starts A once with the same argv and doesn't bring B back. |
+| `playlists.e2e.ts` | Create a playlist in the editor (`playlists`, `playlist_items`), keep it across a relaunch, apply it (`--playlist <name>`, written into Steam's `config.json` with the wallpapers' folders), stop it, delete it. |
+| `settings.e2e.ts` | Launch on startup, Maximum FPS and Default scaling are saved, survive a relaunch, and reach the next backend (`--fps 30 --scaling fit`). The autostart entry's `Exec=` starts this binary, and turning the setting off removes it. |
+| `missing-backend.e2e.ts` | With no `linux-wallpaperengine` on PATH, Apply opens the install dialog. Dismissing it leaves no backend, no saved screen and a working app. |
+
+### The fixture: `e2e/fixture.ts`
+
+`test` from `e2e/fixture.ts` runs every test on a `machine`, an `auto` fixture:
+
+- `createTestEnv` builds the throwaway machine with `SAMPLE_WALLPAPERS` and two monitors. The runner's own `process.env` is left as it was; only the app gets `env.vars` (and `BROWSER=true`), through `electron.launch({ env })`. `@e2e-dev/electron` starts the app with only a few of the runner's variables and an empty `--user-data-dir`, so `library.db` and `settings.json` are in `machine.userData`.
+- `machine.sql()` reads `library.db` with `node:sqlite`, `machine.settings()` reads `settings.json`, `machine.backends()` and `machine.backendsOn(screen)` list the live fake backends with their argv.
+- After the test it closes the window, so the app quits as it does for a user and its backends die with it, then `dispose()` kills every process of the run by its marker and deletes the folders.
+- `machineTest(options)` makes a `test` on another machine, such as `{ noBackend: true }`.
+- `openDetails`, `applyFromDetails`, `applyWallpaper` and `settingRow` are the shared steps. A settings row is a `<div><span>Label</span>control</div>` whose control has no accessible name, so `settingRow` finds it by its label.
+
+### Rules for an e2e test
+
+- Assert what the user sees with roles and names, and what the app did from outside: the backend's argv and state, rows in `library.db`, files.
+- Never call `electron.evaluate()`. The packaged app is built with the `EnableNodeCliInspectArguments` fuse off, so it has no main-process inspector. Don't pass `--user-data-dir`, `--inspect*` or `--remote-debugging-*`: the engine owns them.
+- Wait with `expect` and `expect.poll`, never a fixed sleep.
+- Name sidebar pages only by `Installed`, `Playlists`, `Displays` and `Settings`. The Workshop page is renamed (`Browse`, #186), so no test names it.
+- Leave the system tray and minimize-on-close off at the end of a test, so closing the window quits the app.
+- A test stays under a few seconds. Add one only for a path whose failure a user would hit at once; edge cases belong in the `*.test.ts` next to the code.
+
+### In CI
+
+`E2E tests` (`e2e.yml`) runs `bun run package`, then `xvfb-run -a bun run test:e2e`, and uploads the `.e2e` folder. `Distro tests` runs the same suite inside each distro's container. Both run only from the Release workflow, which waits for them before publishing, or by hand on a branch.
+
+`scripts/ci/distro-smoke.sh <distro> <release dir> <output dir>` takes four steps in a clean container:
+
+1. It installs the package and checks that the desktop entry's `Exec=` and `Icon=` resolve.
+2. It launches the app as an unprivileged user under Xvfb, without `--no-sandbox`, and `smoke-app.mjs` drives it. It then checks that Chromium's sandbox is on: the main process has no `--no-sandbox`, and the renderer runs in a PID namespace of its own under a seccomp-bpf filter (`sandbox.txt`).
+3. It checks that the autostart entry the app wrote starts the installed app, or the `.AppImage` file.
+4. It runs the e2e suite against the installed binary, as the `tester` user (the host's UID), under `xvfb-run`, with the host's Node mounted at `/opt/node` and the checkout at `/repo`. The AppImage is extracted with `--appimage-extract` and run without `APPIMAGE`, so its updater stays off. The results are copied to `<output dir>/e2e`, which CI uploads with the distro's artifact.
+
 ## Writing a test
 
 - Put it next to the code, in `<module>.test.ts`, and import from `vite-plus/test`.
@@ -106,6 +166,10 @@ When rebasing onto this PR:
    An unanswered call fails with exit code 127, so a missing stub shows up as a failure and never as a real lookup. `pkexec` and `sudo` are guarded the same way.
 4. **Backends**: use `env.spawn(commandLine)` for leftovers and decoys, and `env.screen()` for every screen name. Do not add a cleanup that matches by name.
 5. **Fixtures** go next to the code that uses them, in a `fixtures/` folder.
+6. **The e2e suite** goes through the window only, so a PR that removes `WallpaperService` or `WorkshopService` (#187, #190) should pass it unchanged. Run `bun run package && bun run test:e2e` before pushing; `bun run test` doesn't run it.
+   - **A UI handle changed** (a button's name, a heading, a menu item): update its locator in `e2e/`, and the shared steps in `e2e/fixture.ts`.
+   - **A new core path** (a new way to apply, stop or restore): add one test to the file of that area, or a new `e2e/<area>.e2e.ts`, through `test` from `e2e/fixture.ts`. Don't add an e2e test for an edge case a property already covers.
+   - **A new host program the app runs**: give it a fake in `test/helpers/fake-commands.ts`, or add it to `GUARDED_COMMANDS`, so no test reaches the real one.
 
 ### Mocked tests replaced by this PR
 

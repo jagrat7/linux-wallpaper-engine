@@ -8,7 +8,9 @@
     "vite.config.mts",
     "scripts/**/*.ts",
     "dev/**/*.ts",
-    "test/**/*.ts"
+    "test/**/*.ts",
+    "e2e/**/*.ts",
+    "e2e.config.ts"
   ],
   "compilerOptions": {
     "target": "ESNext",
