@@ -32,13 +32,16 @@ const IMAGE_FILES = ['sea.png', 'a b+(1).jpg', 'ünïcode.webp', 'exit-early.png
 fs.mkdirSync(PICTURES, { recursive: true })
 for (const file of IMAGE_FILES) fs.writeFileSync(file, 'not really an image')
 
-/** What a screen can show: two Wallpaper Engine projects, then two still images. */
+/** What a screen can show: two Wallpaper Engine projects, then three still images. */
 const ITEMS: ScreenItem[] = [
   ...WALLPAPERS.map((id): ScreenItem => ({ kind: 'wallpaper-engine', wallpaperId: `steam:${id}` })),
-  ...['sea', 'odd'].map((id): ScreenItem => ({ kind: 'image', wallpaperId: `local:${id}` })),
+  ...['sea', 'odd', 'unicode'].map((id): ScreenItem => ({
+    kind: 'image',
+    wallpaperId: `local:${id}`,
+  })),
 ]
 const EXIT_EARLY: ScreenItem = { kind: 'image', wallpaperId: 'local:exit-early' }
-const SHOWN_ITEMS = [0, 1, 2, 3] as const
+const SHOWN_ITEMS = [0, 1, 2, 3, 4] as const
 const isImage = (item: number) => ITEMS[item].kind === 'image'
 const targetOf = (item: number) =>
   isImage(item)
@@ -476,7 +479,7 @@ describe('swaybg', () => {
       await fc.assert(
         fc.asyncProperty(
           someScreens,
-          fc.constantFrom(2, 3),
+          fc.constantFrom(2, 3, 4),
           scaling,
           fc.option(scaling, { nil: undefined }),
           fc.boolean(),
