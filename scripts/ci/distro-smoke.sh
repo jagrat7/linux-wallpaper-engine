@@ -78,14 +78,18 @@ docker run -d --name "$name" --network host --shm-size=1g \
 container_ok=1
 
 log "$distro: installing"
+# Besides the package: Xvfb, procps (pkill, which the app stops backends with) and the
+# libraries the host's Node links against (libatomic, libstdc++) for the e2e runner.
+# Arch's base has procps-ng, and gcc-libs holds both libraries.
 case "$distro" in
   debian)
     in_root 'apt-get update -qq
-      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /release/*.deb xvfb xauth procps >/dev/null'
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /release/*.deb xvfb xauth procps libatomic1 libstdc++6 >/dev/null'
     pkg_files='dpkg -L linux-wallpaper-engine'
     ;;
   fedora)
-    in_root 'dnf install -y -q /release/*.rpm xorg-x11-server-Xvfb xorg-x11-xauth procps-ng shadow-utils >/dev/null'
+    in_root 'dnf install -y -q /release/*.rpm xorg-x11-server-Xvfb xorg-x11-xauth procps-ng shadow-utils \
+      libatomic libstdc++ >/dev/null'
     pkg_files='rpm -ql linux-wallpaper-engine'
     ;;
   arch)
@@ -94,7 +98,7 @@ case "$distro" in
     # fails here; only linux-wallpaperengine, itself an AUR package, is assumed.
     # pkgver can't hold a hyphen, so a pre-release like 0.5.0-beta.1 becomes 0.5.0_beta.1.
     pkgver="${version//-/_}"
-    in_root "pacman -Syu --noconfirm --needed -q xorg-server-xvfb xorg-xauth >/dev/null
+    in_root "pacman -Syu --noconfirm --needed -q xorg-server-xvfb xorg-xauth procps-ng gcc-libs >/dev/null
       useradd -m builder
       install -d -o builder /home/builder/pkg
       cd /home/builder/pkg
@@ -111,7 +115,7 @@ case "$distro" in
     # The libraries the .deb depends on; the AppImage bundles everything else.
     # Containers have no FUSE, so the AppImage extracts itself and runs instead of mounting.
     in_root 'apt-get update -qq
-      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth procps libgtk-3-0 libnotify4 \
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xauth procps libatomic1 libstdc++6 libgtk-3-0 libnotify4 \
         libnss3 libxss1 libxtst6 xdg-utils libatspi2.0-0 libuuid1 libsecret-1-0 libasound2 libgbm1 >/dev/null'
     ;;
 esac
@@ -158,19 +162,34 @@ log "$distro: checking that Chromium's sandbox is on"
 # filter. With --no-sandbox every process shares the main one's namespace and none
 # is filtered. /proc/<pid>/status stays readable for processes Chromium makes non-dumpable.
 in_user '
-  main="" sandboxed=""
+  sandboxed="" mains=() pids=()
   nspid() { awk "/^NSpid:/ { print NF - 1 }" "/proc/$1/status" 2>/dev/null; }
   seccomp() { awk "/^Seccomp:/ { print \$2 }" "/proc/$1/status" 2>/dev/null; }
-  pids=()
+  # Whether process $1 is process $2 or one of its descendants
+  descends() {
+    local pid=$1
+    while ((pid > 1)); do
+      ((pid == $2)) && return 0
+      pid=$(awk "/^PPid:/ { print \$2 }" "/proc/$pid/status" 2>/dev/null) || return 1
+      [[ -n "$pid" ]] || return 1
+    done
+    return 1
+  }
   for dir in /proc/[0-9]*; do
-    argv0=$(tr "\0" "\n" <"$dir/cmdline" 2>/dev/null | head -1) || continue
-    [[ "${argv0##*/}" == linux-wallpaper-engine ]] || continue
+    # The main process is known by its exe link: its argv0 is the name it was started
+    # by, such as the /usr/bin/wallpaperx symlink on Arch. The others, the sandboxed
+    # ones included, start from the binary path, and their exe link is not readable
+    argv0=$(tr "\0" "\n" 2>/dev/null <"$dir/cmdline" | head -1) || continue
+    exe=$(readlink "$dir/exe" 2>/dev/null) || exe=""
+    [[ "${argv0##*/}" == linux-wallpaper-engine || "${exe##*/}" == linux-wallpaper-engine ]] || continue
     pids+=("${dir#/proc/}")
-    grep -qz -- "^--type=" "$dir/cmdline" 2>/dev/null || main=${dir#/proc/}
+    grep -qz -- "^--type=" "$dir/cmdline" 2>/dev/null || mains+=("${dir#/proc/}")
   done
-  [[ -n "$main" ]] || { echo "the app is not running" >&2; exit 1; }
+  ((${#mains[@]} == 1)) || { echo "expected one running app, found ${#mains[@]}: ${mains[*]}" >&2; exit 1; }
+  main=${mains[0]}
   echo "main $main: $(tr "\0" " " <"/proc/$main/cmdline")"
   for pid in "${pids[@]}"; do
+    descends "$pid" "$main" || continue
     depth=$(nspid "$pid") filter=$(seccomp "$pid")
     [[ -n "$depth" ]] || continue
     echo "$pid: PID namespace depth $depth, seccomp $filter"
@@ -180,7 +199,7 @@ in_user '
     echo "the app was started with --no-sandbox" >&2; exit 1
   fi
   [[ -n "$sandboxed" ]] || {
-    echo "no process runs in a PID namespace of its own under seccomp-bpf: the sandbox is off" >&2
+    echo "no process of the app runs in a PID namespace of its own under seccomp-bpf: the sandbox is off" >&2
     exit 1
   }
   echo "process $sandboxed is sandboxed"
@@ -210,6 +229,9 @@ if [[ "$distro" == appimage ]]; then
 else
   exe="$(in_root "readlink -f \"\$(command -v $launch)\"")"
 fi
+
+in_user '/opt/node/bin/node --version >/dev/null' ||
+  { echo "the host's Node does not run in the $image container" >&2; exit 1; }
 
 log "$distro: running the e2e suite against $exe"
 # The runner's output folder is fresh, so a rerun never reports old results
