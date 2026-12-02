@@ -47,6 +47,7 @@
         "zod": "^4.3.5",
       },
       "devDependencies": {
+        "@antithesishq/bombadil": "0.8.0",
         "@e2e-dev/electron": "0.1.0",
         "@tailwindcss/vite": "^4.1.18",
         "@tanstack/router-plugin": "^1.147.2",
@@ -83,6 +84,8 @@
   },
   "packages": {
     "@ai-sdk/provider": ["@ai-sdk/provider@4.0.39", "", { "dependencies": { "json-schema": "^0.4.0" } }, "sha512-jRvAhvW23+TeMGVCME2WGejP/TjzyDg7TplUep3t8HcEYnC2/8zqhCy9RRrjjVs1ljcygABZ8pQ21MbCRdF01w=="],
+
+    "@antithesishq/bombadil": ["@antithesishq/bombadil@0.8.0", "", { "bin": { "bombadil": "bin/bombadil.js" } }, "sha512-BVMjC4vDR2wOhSS0uWMiS3KqVWb8Y9BdN+KiJwBSXi7+vZ5HkLkBfTCk83Dal5E0Evb3wSOT46SFxLgNCGXbmQ=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.27.1", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.27.1", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-cjQ7ZlQ0Mv3b47hABuTevyTuYN4i+loJKGeV9flcCgIK37cCXRh+L1bd3iBHlynerhQ7BhCkn2BPbQUL+rGqFg=="],
 

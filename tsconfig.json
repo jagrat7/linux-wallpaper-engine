@@ -10,6 +10,7 @@
     "dev/**/*.ts",
     "test/**/*.ts",
     "e2e/**/*.ts",
+    "bombadil/**/*.ts",
     "e2e.config.ts"
   ],
   "compilerOptions": {

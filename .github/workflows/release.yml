@@ -145,9 +145,18 @@ jobs:
     with:
       ref: ${{ github.sha }}
 
+  # Bombadil explores the packaged app's window
+  bombadil:
+    name: UI checks
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/bombadil.yml
+    with:
+      ref: ${{ github.sha }}
+
   release:
     name: GitHub release
-    needs: [version, checks, packages, backend, e2e]
+    needs: [version, checks, packages, backend, e2e, bombadil]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

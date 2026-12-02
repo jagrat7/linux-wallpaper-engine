@@ -12,6 +12,7 @@ Each test sits next to the code it covers, as `<module>.test.ts`. Plain unit tes
 | `bun run test:backend` | `wallpaper-engine.backend.test.ts` against the real `linux-wallpaperengine`, on a virtual X display with software OpenGL. Skipped without `LWE_REAL_BACKEND`. | Release only (`Backend tests`), or by hand on a branch |
 | `bun run test:e2e` | The e2e suite in `e2e/*.e2e.ts`: the packaged app, driven through its window, on the same throwaway machine. Needs `bun run package` first. `bun run test` never runs it. | Pull requests that change the app or the suite (`E2E tests`), every release, and by hand |
 | `Distro tests` | Builds each package, then installs, launches and checks it on Debian, Fedora, Arch and the AppImage, and runs the e2e suite against the installed app. | Release only, or by hand on a branch |
+| `bun run test:bombadil` | The UI checks in `bombadil/ui.bombadil.ts`: [Bombadil](https://github.com/antithesishq/bombadil) clicks, types and navigates at random in the packaged app's window, on the same throwaway machine, for 90 s. Needs `bun run package` first. `bun run test` never runs it (`bombadil/**` is excluded in `vite.config.mts`). | Pull requests that change what the window shows (`UI checks`), every release, and by hand |
 
 To run a release-only workflow on a branch, open it in the Actions tab and choose "Run workflow".
 
@@ -33,9 +34,9 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 
 | File | What it gives |
 | --- | --- |
-| `test-env.ts` | `createTestEnv(options)` builds a machine in a temporary folder:<br>• HOME and the four `XDG_*_HOME` folders<br>• the app's userData folder and `library.db` path<br>• a Steam library<br>• a `bin` folder that is the **only** entry on PATH<br>It sets these in `process.env` until `dispose()`. `env.vars` holds the same variables for a child process. |
+| `test-env.ts` | `createTestEnv(options)` builds a machine in a temporary folder:<br>• HOME and the four `XDG_*_HOME` folders<br>• the app's userData folder and `library.db` path<br>• a Steam library<br>• a `bin` folder that is the **only** entry on PATH<br>It sets these in `process.env` until `dispose()`. `env.vars` holds the same variables for a child process.<br>`createChildTestEnv(options)` builds the same machine and leaves `process.env` alone, for the packaged app in the e2e suite and the UI checks. |
 | `fake-commands.ts` | The programs in `bin`:<br>• a fake `linux-wallpaperengine` that records its argv and stays alive (`exec -a … sleep`), so SIGTERM, SIGSTOP and SIGCONT behave as they do for the real one. A wallpaper folder can make it write stderr (`backend-stderr.txt`) and die (`backend-exits`).<br>• `xrandr` and `hyprctl` with the monitors you choose<br>• the `gdbus` portal<br>• `writeStub` for any other command<br>Also `liveBackends`, `waitFor`, `spawnRunProcess` and `killRunProcesses`. |
-| `steam-library.ts` | `createSteamLibrary(root, wallpapers)` writes Workshop folders, presets, the assets folder, Wallpaper Engine's `config.json` and `libraryfolders.vdf`. A wallpaper's `project.json` can be valid, missing or corrupt. |
+| `steam-library.ts` | `createSteamLibrary(root, wallpapers)` writes Workshop folders, presets, the assets folder, Wallpaper Engine's `config.json` and `libraryfolders.vdf`. A wallpaper's `project.json` can be valid, missing or corrupt. `SAMPLE_WALLPAPERS` are the three wallpapers of the e2e suite and the UI checks. |
 | `app.ts` | `bootApp(env)` loads fresh copies of the main-process modules (`vi.resetModules()`) and opens the database as main does at launch. `app.load('supervisor')` returns that module. `app.sql` runs raw SQL, `app.seedLibrary` saves wallpaper rows, and `app.quit()` shuts down as the app does. Booting again is a relaunch. |
 | `electron.ts` | The `electron` module in tests (a `test.alias` in `vite.config.mts`), because `electron-store` will not load outside Electron. `app.getPath('userData')` is the machine's userData folder. |
 | `arbitraries.ts` | `params`, `timeout` and the shared generators: `workshopId`, `anyTitle`, `wallpaperOverrides`, `hex6`. |
@@ -110,7 +111,7 @@ It needs an X display. CI runs it under `xvfb-run -a`. On a desktop it opens the
 
 `test` from `e2e/fixture.ts` runs every test on a `machine`, an `auto` fixture:
 
-- `createTestEnv` builds the throwaway machine with `SAMPLE_WALLPAPERS` and two monitors. The runner's own `process.env` is left as it was; only the app gets `env.vars` (and `BROWSER=true`), through `electron.launch({ env })`. `@e2e-dev/electron` starts the app with only a few of the runner's variables and an empty `--user-data-dir`, so `library.db` and `settings.json` are in `machine.userData`.
+- `createChildTestEnv` builds the throwaway machine with `SAMPLE_WALLPAPERS` and two monitors. The runner's own `process.env` is left as it was; only the app gets `env.vars` (and `BROWSER=true`), through `electron.launch({ env })`. `@e2e-dev/electron` starts the app with only a few of the runner's variables and an empty `--user-data-dir`, so `library.db` and `settings.json` are in `machine.userData`.
 - `machine.sql()` reads `library.db` with `node:sqlite`, `machine.settings()` reads `settings.json`, `machine.backends()` and `machine.backendsOn(screen)` list the live fake backends with their argv.
 - After the test it closes the window, so the app quits as it does for a user and its backends die with it, then `dispose()` kills every process of the run by its marker and deletes the folders.
 - `machineTest(options)` makes a `test` on another machine, such as `{ noBackend: true }`.
@@ -135,6 +136,86 @@ It needs an X display. CI runs it under `xvfb-run -a`. On a desktop it opens the
 2. It launches the app as an unprivileged user under Xvfb, without `--no-sandbox`, and `smoke-app.mjs` drives it. It then checks that Chromium's sandbox is on: the main process has no `--no-sandbox`, and the renderer runs in a PID namespace of its own under a seccomp-bpf filter (`sandbox.txt`).
 3. It checks that the autostart entry the app wrote starts the installed app, or the `.AppImage` file.
 4. It runs the e2e suite against the installed binary, as the `tester` user (the host's UID), under `xvfb-run`, with the host's Node mounted at `/opt/node` and the checkout at `/repo`. The AppImage is extracted with `--appimage-extract` and run without `APPIMAGE`, so its updater stays off. The results are copied to `<output dir>/e2e`, which CI uploads with the distro's artifact.
+
+## The UI checks: `bombadil/`
+
+Bombadil explores the packaged app's window on its own. It picks an action from the page as it is (a click, a double click, typing, a key, a scroll, Back, Forward, Reload or a wait), takes it, and checks every exported property against the new state. A run is bounded by time only; Bombadil 0.8 has no seed or step limit. No step asks a model.
+
+### Running them
+
+```bash
+bun run package                                          # builds release/linux-unpacked/linux-wallpaper-engine
+xvfb-run -a bun run test:bombadil                        # 90 s on a virtual display
+BOMBADIL_TIME_LIMIT=30s xvfb-run -a bun run test:bombadil
+```
+
+Run it under `xvfb-run` rather than on your own display: Bombadil clicks for minutes, and the window would take focus.
+
+`bun run test:bombadil` runs `scripts/ci/bombadil.ts` with Bun. It:
+
+1. builds a machine with `createChildTestEnv`: `SAMPLE_WALLPAPERS`, two fake monitors, the fake `linux-wallpaperengine` and the hermetic PATH, plus a Steam `config.json` holding the playlist "Evening rotation", which the app imports on first launch;
+2. starts the app with `--remote-debugging-port=<free port>`, `--user-data-dir=<machine>/user-data`, `--lang=en-US` and `--ozone-platform=x11`, with only `env.vars`, `BROWSER=true`, `DISPLAY` and `XAUTHORITY`. It adds `--no-sandbox` only when `LWE_BOMBADIL_NO_SANDBOX=1`, or when AppArmor blocks unprivileged user namespaces;
+3. reads the `index.html` page target from `/json/list` and runs `bombadil browser test-external` against it, without `--create-target`, with `--exit-on-violation` and `--chrome-grant-permissions ''` (Bombadil's default grants `local-network`, which Electron 39 rejects);
+4. on every exit, a failure or Ctrl-C included, kills the app and Bombadil by process group, then every process carrying the run's marker, and deletes the machine.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `BOMBADIL_TIME_LIMIT` | `90s` | How long to explore: `s`, `m`, `h` or `d`. |
+| `BOMBADIL_OUTPUT` | `bombadil-output` | `trace.bin` (every state, with screenshots), `bombadil.log` (every action) and `app.log` (the app's stdout and stderr). Ignored by git. |
+| `LWE_BOMBADIL_EXECUTABLE` | `release/linux-unpacked/linux-wallpaper-engine` | Another build, such as an installed package. |
+| `LWE_BOMBADIL_PORT` | a free port | The app's remote debugging port. |
+| `LWE_BOMBADIL_NO_SANDBOX` | unset | `1` starts the app with `--no-sandbox`. |
+
+The exit code is Bombadil's: `0` when the time ran out with no violation, `2` when a property was violated, `1` when Bombadil or the app failed.
+
+### The spec: `bombadil/ui.bombadil.ts`
+
+Bombadil bundles the spec itself, so it imports only from `@antithesishq/bombadil`, never Node, Bun or the app. One `extract` cell reads the window after every step.
+
+| Export | Holds when |
+| --- | --- |
+| `noUncaughtExceptions`, `noUnhandledPromiseRejections`, `noConsoleErrors` | Bombadil's defaults. The window logs no error at all on the throwaway machine, so no filter is needed. |
+| `shellRendersAfterEveryAction` | `always(eventually(shellOk).within(10, 'seconds'))`: five `[data-sidebar="menu-button"]` buttons, among them `Installed`, `Playlists`, `Displays` and `Settings`, and a `<main>`. |
+| `routeIsKnown` | The hash route is `/`, `/workshop`, `/playlists`, `/playlists/`, `/playlists/editor`, `/displays` or `/settings`. |
+| `sidebarHighlightsCurrentPage` | At most one sidebar button is active, and on `/`, `/playlists`, `/displays` and `/settings` it is that page's. |
+| `atMostOneHeading` | `<main>` holds at most one `<h1>`. |
+| `noRouterErrorScreen` | No TanStack Router error screen ("Something went wrong!") or not-found screen ("Not Found"), and `#root` is never emptied by a render crash. |
+| `explore` | Bombadil's `defaultActions`, without clicks on buttons that leave the machine: the updater (`Update now`, `Restart to update`, `Try again`, `View release`), installers (`Install`, `Reinstall`, `Uninstall`, `Update`), Steam (`Download`, `Unsubscribe`, `Open in Steam`) and `Copy`, which writes the X clipboard. |
+
+### A failure
+
+Bombadil prints the property and the extracted state that broke it, for example:
+
+```
+routeIsKnown was violated:
+
+as of 00:00.000, it should always be the case that () => …, however at 00:01.448:
+
+ui =
+  route: /design
+  …
+```
+
+The runner then prints the last five states of the trace and how to replay it. To look at it step by step, with a screenshot of each state:
+
+```bash
+bunx bombadil browser inspect bombadil-output/trace.bin            # opens Bombadil Inspect
+bunx bombadil trace bombadil-output/trace.bin --state 40..50       # the states around the failure
+bunx bombadil trace bombadil-output/trace.bin --json --screenshots shots/
+```
+
+In CI, download the `bombadil-attempt-<n>` artifact and run the same commands on its `trace.bin`.
+
+### Rules for a property
+
+- Assert what holds on every page and after every action, and only through roles, `data-*` attributes and the four stable sidebar names. Never name the second sidebar page (`Workshop`, `Browse` from #186).
+- Bound every `eventually` with `.within(…)`, so a run can end on a violation.
+- A new button that reaches outside the machine (a download, an installer, an external link, the clipboard) goes into `LEAVES_THE_MACHINE` in the same PR.
+- Filter console noise only after a run shows it, and only by its exact text.
+
+### In CI
+
+`UI checks` (`bombadil.yml`) runs `bun run package`, allows the unprivileged user namespaces Chromium's sandbox needs, then `xvfb-run -a bun run test:bombadil` for 90 s, and uploads the `bombadil-output` folder. It runs on pull requests that change `src/renderer/**`, `src/shared/**`, `src/preload/**`, `packages/contracts/**`, `index.html`, `bombadil/**`, `scripts/ci/bombadil.*`, `test/helpers/**` or the workflow, apart from `*.test.ts` and `src/renderer/design/**`. A pull request that changes only main-process code, docs, lint config, unit tests or the design page skips it. The Release workflow runs it too and waits for it before publishing.
 
 ## Writing a test
 
@@ -170,6 +251,13 @@ When rebasing onto this PR:
    - **A UI handle changed** (a button's name, a heading, a menu item): update its locator in `e2e/`, and the shared steps in `e2e/fixture.ts`.
    - **A new core path** (a new way to apply, stop or restore): add one test to the file of that area, or a new `e2e/<area>.e2e.ts`, through `test` from `e2e/fixture.ts`. Don't add an e2e test for an edge case a property already covers.
    - **A new host program the app runs**: give it a fake in `test/helpers/fake-commands.ts`, or add it to `GUARDED_COMMANDS`, so no test reaches the real one.
+   - **A conflict in `e2e/fixture.ts`**: `SAMPLE_WALLPAPERS` lives in `test/helpers/steam-library.ts` (the fixture re-exports it), and the fixture's `createMachineEnv` is `createChildTestEnv` in `test/helpers/test-env.ts`. Keep both there.
+7. **The UI checks** run on the same window. A pull request that changes the renderer runs them in CI. To run them before pushing: `bun run package && BOMBADIL_TIME_LIMIT=60s xvfb-run -a bun run test:bombadil`.
+   - **The Workshop page becomes Browse (#186)**: nothing to change. No property names the second sidebar page, and its route stays `/workshop`.
+   - **A new button that leaves the machine** (#186 and #193 add `Install`, `Reinstall`, `Update` and `Copy`; all four are already blocked): add its name to `LEAVES_THE_MACHINE` in `bombadil/ui.bombadil.ts`.
+   - **A new page**: add its hash route to `ROUTES`. If it gets a sidebar button, change `SIDEBAR_PAGES` and, for a stable name, `PAGE_OF_ROUTE`.
+   - **A new console error or rejection**: fix it in the app. Filter it in the spec only if it comes from outside the app on the throwaway machine, by its exact text, and say why in the PR.
+   - **A violation**: replay `trace.bin` (see [A failure](#a-failure)). A real bug is fixed in the PR that made it. Loosen a property only when the rule it states is no longer the app's.
 
 ### Mocked tests replaced by this PR
 

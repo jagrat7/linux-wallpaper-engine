@@ -1,0 +1,85 @@
+name: UI checks
+
+# Bombadil (bombadil/, docs/testing.md) explores the packaged app's window under
+# Xvfb for 90 seconds. Pull requests run it when they change what the window shows;
+# the release workflow also calls it before publishing.
+on:
+  pull_request:
+    paths:
+      - 'src/renderer/**'
+      - 'src/shared/**'
+      - 'src/preload/**'
+      - 'packages/contracts/**'
+      - 'index.html'
+      - 'bombadil/**'
+      - 'scripts/ci/bombadil.*'
+      - 'test/helpers/**'
+      - '.github/workflows/bombadil.yml'
+      - '!**/*.test.ts'
+      - '!src/renderer/design/**'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to test, such as a release commit
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# A new push replaces a pull request's run; a release run always finishes
+concurrency:
+  group: bombadil-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bombadil:
+    name: UI checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      # bun's packages, and the Electron download electron-builder makes
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: packaging-${{ hashFiles('bun.lock') }}
+          restore-keys: packaging-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Package the app
+        run: bun run package
+
+      # Ubuntu 24.04 blocks the unprivileged user namespaces Chromium's sandbox needs
+      - name: Allow the Chromium sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Run Bombadil
+        run: xvfb-run -a bun run test:bombadil
+        env:
+          BOMBADIL_TIME_LIMIT: 90s
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bombadil-attempt-${{ github.run_attempt }}
+          path: bombadil-output
+          if-no-files-found: ignore

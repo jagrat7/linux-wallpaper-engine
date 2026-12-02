@@ -17,6 +17,10 @@
     url = "https://registry.npmjs.org/@ai-sdk/provider/-/provider-4.0.39.tgz";
     hash = "sha512-jRvAhvW23+TeMGVCME2WGejP/TjzyDg7TplUep3t8HcEYnC2/8zqhCy9RRrjjVs1ljcygABZ8pQ21MbCRdF01w==";
   };
+  "@antithesishq/bombadil@0.8.0" = fetchurl {
+    url = "https://registry.npmjs.org/@antithesishq/bombadil/-/bombadil-0.8.0.tgz";
+    hash = "sha512-BVMjC4vDR2wOhSS0uWMiS3KqVWb8Y9BdN+KiJwBSXi7+vZ5HkLkBfTCk83Dal5E0Evb3wSOT46SFxLgNCGXbmQ==";
+  };
   "@babel/code-frame@7.27.1" = fetchurl {
     url = "https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.27.1.tgz";
     hash = "sha512-cjQ7ZlQ0Mv3b47hABuTevyTuYN4i+loJKGeV9flcCgIK37cCXRh+L1bd3iBHlynerhQ7BhCkn2BPbQUL+rGqFg==";
