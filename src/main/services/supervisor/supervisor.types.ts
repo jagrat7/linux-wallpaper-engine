@@ -39,8 +39,8 @@ export type SupervisorCommand =
    * Start every screen again with what it shows, as a `show` with `replace`.
    * The launch uses it to bring back the last run's screens, and a change of
    * settings or of a wallpaper's overrides to apply it: the renderer reads both
-   * when it starts. Screens showing the same thing share one start. A paused
-   * screen stays paused. In window mode everything goes into the one window:
+   * when it starts. Screens showing the same thing with the same paused mark
+   * share one start. A paused screen stays paused. In window mode everything goes into the one window:
    * what the window showed, or else the first screen's item; out of it, the
    * window is cleared.
    */

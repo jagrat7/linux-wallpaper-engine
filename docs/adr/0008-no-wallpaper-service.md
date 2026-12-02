@@ -59,7 +59,7 @@ saveOverrides(id: WallpaperKey, overrides: WallpaperOverrides): Promise<void>
 
 Still `dispatch`, `screens` and `shutdown`. Three things were added:
 
-- **`restart`**, a new command kind: start every screen again with what it shows, as a `show` with `replace`. The launch uses it to bring back the last run's screens. A change of settings or overrides uses it to apply them. Screens showing the same thing share one start, and a paused screen stays paused.
+- **`restart`**, a new command kind: start every screen again with what it shows, as a `show` with `replace`. The launch uses it to bring back the last run's screens. A change of settings or overrides uses it to apply them. Screens showing the same thing with the same paused mark share one start, so each screen keeps its pause.
 - **It works out which screens a command means.** A placement that names no screens goes on every connected screen. In window mode the one window (`WINDOW_SCREEN`, now in the contracts) stands in for whatever is named, in `show` and in `stop`; `restart` moves everything into the window, and clears it when window mode is off.
 - **It announces every change**: `wallpaper.applied` after `show` and `restart`, `wallpaper.stopped`, `wallpaper.paused` and `wallpaper.resumed`. It already announced a backend that died.
 
