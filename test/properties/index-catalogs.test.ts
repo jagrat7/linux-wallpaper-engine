@@ -501,8 +501,13 @@ describe('the Browse page', () => {
             )
             expect(seen.map(withoutPreview)).toEqual(want)
 
-            // The page number the Browse page's numbered pages send
+            // The page number the Browse page's numbered pages send; a cursor it can't read is the first page
             const pages = Math.max(1, Math.ceil(want.length / INDEX_CATALOG_PAGE_SIZE))
+            const junk = await remote('remote.browse', {
+              remote: id,
+              query: { ...query, cursor: 'not a cursor' },
+            })
+            expect(junk.items.map(withoutPreview)).toEqual(want.slice(0, INDEX_CATALOG_PAGE_SIZE))
             for (const page of [1, pages, pages + 1]) {
               const answer = await remote('remote.browse', {
                 remote: id,
@@ -1222,6 +1227,23 @@ describe('downloads', () => {
     },
     timeout(30_000),
   )
+
+  it('is unavailable, saying why, when its download folder cannot be made', async () => {
+    forgetEverything()
+    fs.mkdirSync(path.dirname(DOWNLOADS('bjarneo')), { recursive: true })
+    fs.writeFileSync(DOWNLOADS('bjarneo'), 'a file in the way')
+    try {
+      const s = await launchApp()
+      expect(await s.library('bjarneo')).toEqual([])
+      const { providers } = await s.wallpaper('wallpaper.getWallpapers')
+      const status = (id: IndexCatalogId) =>
+        providers.find((provider) => provider.id === id)?.built?.status
+      expect(status('bjarneo')).toEqual({ state: 'unavailable', message: expect.any(String) })
+      expect(status('dharmx')).toEqual({ state: 'ready' })
+    } finally {
+      fs.rmSync(DOWNLOADS('bjarneo'), { force: true })
+    }
+  })
 
   it('lists an image put in the folder by hand by its name and its own size, and skips hidden files', async () => {
     forgetEverything()
