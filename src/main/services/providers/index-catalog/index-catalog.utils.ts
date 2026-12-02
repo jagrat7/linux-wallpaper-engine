@@ -24,31 +24,39 @@ const isImageFile = (name: string): boolean =>
  * count: hidden files, such as part files and the `.meta` folder, are skipped.
  * The details the remote saved give the title, category and tags; an image
  * without them is still listed, by its file name. Answers none when the folder
- * is not there yet.
+ * is not there yet. Every folder it read, `folder` and below, comes back in
+ * `read`, for the provider to watch.
  */
 export async function readCatalogDownloads(
   folder: string,
   id: IndexCatalogId,
   label: string,
-): Promise<Wallpaper[]> {
+): Promise<{ wallpapers: Wallpaper[]; read: string[] }> {
   const files: string[] = []
-  await collectImages(folder, [], files)
+  const read: string[] = []
+  await collectImages(folder, [], files, read)
   const wallpapers = await Promise.all(
     files.map((file) => readDownload(folder, file, { id, label })),
   )
-  return wallpapers.filter((wallpaper) => wallpaper !== null)
+  return { wallpapers: wallpapers.filter((wallpaper) => wallpaper !== null), read }
 }
 
-// Adds the paths of the images under `folder`/`segments` to `files`
-async function collectImages(folder: string, segments: string[], files: string[]): Promise<void> {
-  const entries = await fs
-    .readdir(path.join(folder, ...segments), { withFileTypes: true })
-    .catch(() => [])
+// Adds the paths of the images under `folder`/`segments` to `files`, and each folder read to `read`
+async function collectImages(
+  folder: string,
+  segments: string[],
+  files: string[],
+  read: string[],
+): Promise<void> {
+  const here = path.join(folder, ...segments)
+  const entries = await fs.readdir(here, { withFileTypes: true }).catch(() => null)
+  if (!entries) return
+  read.push(here)
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue
     const next = [...segments, entry.name]
     if (entry.isDirectory()) {
-      if (next.length < MAX_DEPTH) await collectImages(folder, next, files)
+      if (next.length < MAX_DEPTH) await collectImages(folder, next, files, read)
     } else if (entry.isFile() && isImageFile(entry.name)) {
       files.push(next.join('/'))
     }

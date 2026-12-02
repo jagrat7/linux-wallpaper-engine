@@ -1228,22 +1228,60 @@ describe('downloads', () => {
     timeout(30_000),
   )
 
-  it('is unavailable, saying why, when its download folder cannot be made', async () => {
-    forgetEverything()
-    fs.mkdirSync(path.dirname(DOWNLOADS('bjarneo')), { recursive: true })
-    fs.writeFileSync(DOWNLOADS('bjarneo'), 'a file in the way')
-    try {
+  it(
+    'is unavailable, saying why, while a file stands where its download folder goes, and watches the folder again once it is made',
+    async () => {
+      forgetEverything()
+      const file: FakeCatalogFile = {
+        path: 'dark/blue/after the rain.jpg',
+        category: 'abstract',
+        pixels: { width: 1920, height: 1080 },
+        size: 4_000,
+      }
+      fake.bjarneo.files = [file]
+      const [entry] = listed('bjarneo', [file])
       const s = await launchApp()
       expect(await s.library('bjarneo')).toEqual([])
-      const { providers } = await s.wallpaper('wallpaper.getWallpapers')
-      const status = (id: IndexCatalogId) =>
-        providers.find((provider) => provider.id === id)?.built?.status
-      expect(status('bjarneo')).toEqual({ state: 'unavailable', message: expect.any(String) })
-      expect(status('dharmx')).toEqual({ state: 'ready' })
-    } finally {
+      const announcements = () =>
+        s.announced.filter((key) => key === 'wallpaper.getWallpapers').length
+      const status = async (id: IndexCatalogId) => {
+        const { providers } = await s.wallpaper('wallpaper.getWallpapers')
+        return providers.find((provider) => provider.id === id)?.built?.status
+      }
+
+      // The folder is swapped for a file while the provider watches it
+      const before = announcements()
+      fs.rmSync(DOWNLOADS('bjarneo'), { recursive: true, force: true })
+      fs.writeFileSync(DOWNLOADS('bjarneo'), 'a file in the way')
+      await waitFor(announcements, (count) => count > before)
+      expect(await s.library('bjarneo')).toEqual([])
+      expect(await status('bjarneo')).toEqual({
+        state: 'unavailable',
+        message: expect.stringContaining('Cannot make the download folder'),
+      })
+      expect(await status('dharmx')).toEqual({ state: 'ready' })
+
+      // Once the file goes, the next scan makes the folder again and watches it
       fs.rmSync(DOWNLOADS('bjarneo'), { force: true })
-    }
-  })
+      expect(await s.library('bjarneo')).toEqual([])
+      expect(await status('bjarneo')).toEqual({ state: 'ready' })
+      await s.remote('remote.browse', { remote: 'bjarneo', query: {} })
+      expect(
+        await s.remote('remote.mutate', {
+          remote: 'bjarneo',
+          action: { kind: 'download', id: file.path },
+        }),
+      ).toEqual({ success: true })
+      // No refresh: the watcher on the new folder drops the scan
+      await waitFor(
+        () => s.library('bjarneo', false),
+        (library) => library.length === 1,
+        { timeoutMs: 5000 },
+      )
+      expect(await s.library('bjarneo', false)).toEqual([libraryWallpaper('bjarneo', entry)])
+    },
+    timeout(20_000),
+  )
 
   it('lists an image put in the folder by hand by its name and its own size, and skips hidden files', async () => {
     forgetEverything()

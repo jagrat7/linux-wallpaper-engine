@@ -26,8 +26,8 @@ const CHANGE_DEBOUNCE_MS = 500
  * docs/adr/0012-index-catalogs-are-searched-in-the-app.md.
  *
  * It remembers its last scan for `CACHE_TTL`, and callers that arrive during a
- * scan share it. It watches the folder and below it: when a download lands or
- * a file goes, it drops the remembered scan and announces `wallpaper.getWallpapers`.
+ * scan share it. It watches every folder it read: when a download lands or a
+ * file goes, it drops the remembered scan and announces `wallpaper.getWallpapers`.
  */
 export class IndexCatalogProvider implements IProvider {
   readonly descriptor: ProviderDescriptor
@@ -37,7 +37,7 @@ export class IndexCatalogProvider implements IProvider {
   private scan: Promise<Wallpaper[]> | null = null
   // Why the last scan could not make the folder; null when it could
   private problem: string | null = null
-  private watcher: fs.FSWatcher | null = null
+  private watchers: fs.FSWatcher[] = []
   private changeTimer: ReturnType<typeof setTimeout> | undefined
 
   /** `remote` deletes downloads, and `folder` is where they land; tests pass their own. */
@@ -106,8 +106,8 @@ export class IndexCatalogProvider implements IProvider {
       }`
       return []
     }
-    const wallpapers = await readCatalogDownloads(folder, this.id, this.descriptor.label)
-    this.watch(folder)
+    const { wallpapers, read } = await readCatalogDownloads(folder, this.id, this.descriptor.label)
+    this.watch(read)
     return wallpapers
   }
 
@@ -117,18 +117,23 @@ export class IndexCatalogProvider implements IProvider {
     this.scan = null
   }
 
-  /** Watch the folder and everything below it, once. */
-  private watch(folder: string): void {
-    if (this.watcher) return
-    try {
-      const watcher = fs.watch(folder, { recursive: true }, () => this.changed())
-      watcher.on('error', () => {
-        watcher.close()
-        if (this.watcher === watcher) this.watcher = null
-      })
-      this.watcher = watcher
-    } catch {
-      /* the folder may have gone since the scan; the next scan watches again */
+  /**
+   * Watch each of `folders` on its own, not recursively: on Linux Node's
+   * recursive watch throws past the watcher's `error` handler when the folder
+   * is swapped for a file. A change rescans, which watches a new folder, and
+   * makes the download folder again when it went.
+   */
+  private watch(folders: string[]): void {
+    for (const watcher of this.watchers) watcher.close()
+    this.watchers = []
+    for (const folder of folders) {
+      try {
+        const watcher = fs.watch(folder, () => this.changed())
+        watcher.on('error', () => watcher.close())
+        this.watchers.push(watcher)
+      } catch {
+        /* the folder may have gone since the scan */
+      }
     }
   }
 
