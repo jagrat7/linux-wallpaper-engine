@@ -99,10 +99,13 @@ describe('provider.mutate and the catalog', () => {
         expect(
           await provider('provider.mutate', { provider: 'wallhaven', action: { kind: 'install' } }),
         ).toEqual({ success: false, error: 'Wallhaven is not in this version yet.' })
-        // Wallhaven, git and local are listed, though this version does not have them
+        // Wallhaven and git are listed, though this version does not have them yet
         const { providers } = await wallpaper('wallpaper.getWallpapers')
         expect(providers.map((entry) => entry.id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
-        expect(providers.slice(1).every((entry) => entry.built === undefined)).toBe(true)
+        expect(providers.filter((entry) => entry.built === undefined).map(({ id }) => id)).toEqual([
+          'wallhaven',
+          'git',
+        ])
       } finally {
         await app.quit()
       }

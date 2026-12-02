@@ -1,3 +1,4 @@
+import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
@@ -18,7 +19,18 @@ export const app = {
 
 export const ipcMain = { on: () => ipcMain, handle: () => undefined }
 
-export const shell = { openPath: async () => '' }
+/** The machine's trash, `$XDG_DATA_HOME/Trash/files`, where `shell.trashItem` moves a file. */
+export const trashFolder = () =>
+  path.join(process.env.XDG_DATA_HOME ?? os.tmpdir(), 'Trash', 'files')
+
+export const shell = {
+  openPath: async () => '',
+  // Moves the file into the test machine's trash, as the desktop's trash does
+  trashItem: async (file: string) => {
+    fs.mkdirSync(trashFolder(), { recursive: true })
+    fs.renameSync(file, path.join(trashFolder(), `${Date.now()}-${path.basename(file)}`))
+  },
+}
 
 export const nativeTheme = {
   shouldUseDarkColors: true,
