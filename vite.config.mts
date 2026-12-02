@@ -49,6 +49,7 @@ export default defineConfig({
       electron: path.resolve(import.meta.dirname, 'test/helpers/electron.ts'),
       // The shared test machine (docs/testing.md), for tests next to the code they cover
       '#test': path.resolve(import.meta.dirname, 'test'),
+      'steamworks.js': path.resolve(import.meta.dirname, 'test/helpers/steamworks.ts'),
     },
     server: { deps: { inline: ['electron-store'] } },
   },
