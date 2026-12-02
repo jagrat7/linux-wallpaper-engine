@@ -45,11 +45,15 @@ const fixture = (name: string) =>
  * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
  * `linux-wallpaperengine --help` as argparse prints it, from upstream's
  * `ApplicationContext.cpp` (read 2026-10-28), listing every flag the renderer
- * passes; and `awww img --help` as clap prints it, from awww 0.12.1.
+ * passes; `awww img --help` as clap prints it, from awww 0.12.1; and `swaybg --help`
+ * on stdout, from the `usage` string of swaybg's `main.c`: `swaybg` as 1.0 to 1.2.0
+ * print it, and `swaybgArgNames` as 1.2.1 and 1.2.2 do, with argument names.
  */
 export const BACKEND_HELP = {
   engine: fixture('linux-wallpaperengine-help.txt'),
   awwwImg: fixture('awww-img-help.txt'),
+  swaybg: fixture('swaybg-help-1.0.txt'),
+  swaybgArgNames: fixture('swaybg-help-1.2.2.txt'),
 } as const
 
 /** Bash that prints `text` exactly, for a fake's help. */
@@ -90,6 +94,25 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
             'exec -a "linux-wallpaperengine $*" sleep 600',
           ]
         : [`exec -a linux-wallpaperengine ${quote(real)} "$@"`]),
+    ].join('\n'),
+  )
+
+/**
+ * A fake `swaybg`, in place of the guarded stub. Like the fake
+ * `linux-wallpaperengine`, it records its argv to `backend.<pid>.args`, so
+ * `liveBackends` lists it with its command line `swaybg <args>`, and stays alive
+ * under that name. An `--image` path holding `exit-early` dies at once, as swaybg
+ * does with an image it cannot read. `--help` prints `help` on stdout and exits.
+ */
+export const writeFakeSwaybg = (bin: FakeBin, help: string = BACKEND_HELP.swaybg): string =>
+  writeScript(
+    bin,
+    'swaybg',
+    [
+      `if [ "$*" = --help ]; then ${printText(help)}\nexit 0; fi`,
+      `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
+      'case " $* " in *exit-early*) echo "Failed to load image" >&2; exit 1;; esac',
+      'exec -a "swaybg $*" sleep 600',
     ].join('\n'),
   )
 
@@ -211,6 +234,7 @@ export const GUARDED_COMMANDS = [
   'yay',
   'paru',
   'dpkg',
+  'dpkg-query',
   'apt',
   'apt-get',
   'rpm',
