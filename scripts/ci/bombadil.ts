@@ -2,11 +2,13 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as net from 'node:net'
 import * as path from 'node:path'
+import { blockNetwork, type NetworkBlock } from '../../test/helpers/network.ts'
 import { createChildTestEnv } from '../../test/helpers/test-env.ts'
 import { SAMPLE_WALLPAPERS } from '../../test/helpers/steam-library.ts'
 
 // The UI checks of docs/testing.md: Bombadil explores the packaged app's window on a
-// throwaway machine. Run `bun run package` first, and give it an X display.
+// throwaway machine, with every request off the machine refused by a local proxy
+// (test/helpers/network.ts). Run `bun run package` first, and give it an X display.
 //
 //   BOMBADIL_TIME_LIMIT      how long to explore (default 90s)
 //   BOMBADIL_OUTPUT          where trace.bin, bombadil.log and app.log go (default bombadil-output)
@@ -125,6 +127,7 @@ env.steam.writeConfig({
 })
 
 const children: ChildProcess[] = []
+let network: NetworkBlock | undefined
 let cleanedUp = false
 /** Kills the app and Bombadil by process group, then every process carrying the run's marker, and deletes the machine. */
 const cleanUp = () => {
@@ -139,6 +142,7 @@ const cleanUp = () => {
     }
   }
   env.dispose()
+  void network?.close()
 }
 process.on('exit', cleanUp)
 const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const
@@ -153,6 +157,7 @@ for (const [signal, exitCode] of Object.entries(SIGNAL_EXIT_CODES)) {
 const run = async (): Promise<number> => {
   const port = Number(process.env.LWE_BOMBADIL_PORT ?? (await freePort()))
   const noSandbox = process.env.LWE_BOMBADIL_NO_SANDBOX === '1' || userNamespacesRestricted()
+  network = await blockNetwork()
   const appLog = fs.openSync(path.join(outDir, 'app.log'), 'w')
   const app = spawn(
     executable,
@@ -168,6 +173,7 @@ const run = async (): Promise<number> => {
       stdio: ['ignore', appLog, appLog],
       env: {
         ...env.vars,
+        ...network.vars,
         BROWSER: 'true',
         LANG: 'en_US.UTF-8',
         ...(process.env.DISPLAY && { DISPLAY: process.env.DISPLAY }),
@@ -216,6 +222,12 @@ const run = async (): Promise<number> => {
   bombadilLog.end()
 
   if (fs.existsSync(tracePath)) printLastStates()
+  const refused = [...new Set(network.attempts())]
+  log(
+    refused.length === 0
+      ? 'the app asked for nothing off the machine'
+      : `refused the app's requests to ${refused.join(', ')}`,
+  )
   if (code === 0) log('no property was violated')
   else if (code === 2) log('a property was violated; the output above names it')
   else log(`Bombadil failed with exit code ${code}; see bombadil.log and app.log`)

@@ -1,4 +1,4 @@
-import { always, eventually } from '@antithesishq/bombadil'
+import { always, eventually, next } from '@antithesishq/bombadil'
 import { isAction } from '@antithesishq/bombadil/actions'
 import { extract, type ActionTemplate } from '@antithesishq/bombadil/browser'
 import { defaultActions } from '@antithesishq/bombadil/browser/defaults'
@@ -12,9 +12,12 @@ export {
   noConsoleErrors,
 } from '@antithesishq/bombadil/browser/defaults'
 
-// The second sidebar page is renamed Browse in #186, so only these four are named
-const STABLE_PAGES = ['Installed', 'Playlists', 'Displays', 'Settings']
+const STABLE_PAGES = ['Installed', 'Browse', 'Playlists', 'Displays', 'Settings']
 const SIDEBAR_PAGES = 5
+
+// Browse's sources, in the order its menu lists them, and the providers in Settings
+const SOURCES = ['Steam Wallpaper Engine', 'Wallhaven', 'dharmx', 'bjarneo']
+const PROVIDERS = 5
 
 const ROUTES = [
   '/',
@@ -27,7 +30,7 @@ const ROUTES = [
 ]
 
 const LEAVES_THE_MACHINE =
-  /^(update now|restart to update|try again|view release|install|reinstall|uninstall|update|unsubscribe|download|open in steam|copy)\b/i
+  /^(update now|restart to update|try again|view release|install|reinstall|uninstall|update|unsubscribe|download|open in steam|copy|how to install)\b/i
 
 const ui = extract((state) => {
   const doc = state.document
@@ -42,6 +45,13 @@ const ui = extract((state) => {
   const active = buttons
     .filter((button) => button.getAttribute('data-active') === 'true')
     .map((button) => button.textContent?.trim() ?? '')
+  // Browse's source, from its menu button, and its search box, which render together
+  const sourceButton = doc.querySelector('main button[aria-label^="Provider: "]')
+  const search = doc.querySelector<HTMLInputElement>('main input[placeholder^="Search "]')
+  const menuItems = [...doc.querySelectorAll('[role="menu"] [role="menuitem"]')].map(
+    (item) => item.textContent?.trim() ?? '',
+  )
+  const providerRows = [...doc.querySelectorAll('#providers div.justify-between')]
   return {
     mounted: buttons.length > 0,
     active,
@@ -51,6 +61,13 @@ const ui = extract((state) => {
     hasMain: doc.querySelector('main') !== null,
     h1s: doc.querySelectorAll('main h1').length,
     crashed: routerErrorScreen || reactUnmounted,
+    source: sourceButton?.getAttribute('aria-label')?.slice('Provider: '.length) ?? null,
+    search: sourceButton ? (search?.value ?? null) : null,
+    // The open menu's items when it is Browse's source menu
+    sourceMenu: menuItems.includes(SOURCES[0]) && menuItems.includes(SOURCES[1]) ? menuItems : null,
+    providerRows: providerRows.length,
+    // The buttons in each provider row: Configure, Install, Update, Cancel and the rest
+    rowButtons: providerRows.map((row) => row.querySelectorAll(':scope > div button').length),
   }
 })
 
@@ -65,6 +82,7 @@ export const routeIsKnown = always(() => !ui.current.mounted || ROUTES.includes(
 
 const PAGE_OF_ROUTE: Record<string, string> = {
   '/': 'Installed',
+  '/workshop': 'Browse',
   '/playlists': 'Playlists',
   '/displays': 'Displays',
   '/settings': 'Settings',
@@ -83,11 +101,39 @@ export const atMostOneHeading = always(() => ui.current.h1s <= 1)
 /** No router error or not-found screen, and React never unmounts the whole app. */
 export const noRouterErrorScreen = always(() => !ui.current.crashed)
 
+/** Browse's source menu lists its four sources, in order, and only them. */
+export const browseListsItsSources = always(
+  () => ui.current.sourceMenu === null || ui.current.sourceMenu.join('|') === SOURCES.join('|'),
+)
+
+/**
+ * A search typed on one source is never shown on another: right after Browse
+ * shows a different source, by its menu, the sidebar or Back, the box is empty.
+ */
+export const newSourceStartsWithNoSearch = always(() => {
+  const before = ui.current.source
+  return next(() => {
+    const { source, search } = ui.current
+    return before === null || source === null || source === before || search === ''
+  })
+})
+
+/** Settings lists every provider once it has loaded them, each with one button. */
+export const providersHaveOneButtonEach = always(
+  () =>
+    (ui.current.providerRows === 0 || ui.current.providerRows === PROVIDERS) &&
+    ui.current.rowButtons.every((count) => count === 1),
+)
+
 const label = (action: ActionTemplate): string => {
   if (!isAction(action, 'Click') && !isAction(action, 'DoubleClick')) return ''
   const { fingerprint } = 'Click' in action ? action.Click : action.DoubleClick
   return (fingerprint.accessibleName ?? fingerprint.textContent ?? '').trim()
 }
 
-/** Bombadil's default clicks, typing, scrolling and navigation, without the updater, Steam, installers or the clipboard. */
+/**
+ * Bombadil's default clicks, typing, scrolling and navigation, without the updater,
+ * Steam, installers, install docs or the clipboard. Wallhaven, dharmx and bjarneo stay
+ * clickable: the runner refuses every request off the machine, so they can't be reached.
+ */
 export const explore = defaultActions.filter((action) => !LEAVES_THE_MACHINE.test(label(action)))

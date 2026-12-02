@@ -7,13 +7,15 @@ import type { AppSettings } from '@wallpaperx/contracts/app'
 import { createChildTestEnv, type TestEnv, type TestEnvOptions } from '../test/helpers/test-env.ts'
 import { SAMPLE_WALLPAPERS } from '../test/helpers/steam-library.ts'
 import type { RunProcess } from '../test/helpers/fake-commands.ts'
+import { blockNetwork } from '../test/helpers/network.ts'
 
 // The packaged app on a throwaway machine (test/helpers/test-env.ts): its own
 // HOME and XDG folders, a Steam library holding SAMPLE_WALLPAPERS, two fake
 // monitors and a PATH that holds only fakes, so no test reaches the user's
 // files, screens or wallpapers. The app gets `machine.vars` and its own empty
 // user-data folder from the engine, which is where `library.db` and
-// `settings.json` live.
+// `settings.json` live. Every request it makes off the machine goes to a proxy
+// that refuses it (test/helpers/network.ts), so no test reaches the internet.
 
 export { SAMPLE_WALLPAPERS }
 
@@ -37,6 +39,8 @@ export interface Machine {
   backendsOn(screen: string): RunProcess[]
   /** The folder of a sample wallpaper, which the app passes as `--bg`. */
   folderOf(wallpaper: SampleWallpaper): string
+  /** Each `host:port` the app tried to reach off the machine, which the proxy refused. */
+  refused(): string[]
 }
 
 /** The value after `flag` in `args`, or undefined. */
@@ -56,7 +60,7 @@ export const isAlive = (pid: number): boolean => {
   }
 }
 
-const openMachine = (env: TestEnv, userData: string): Machine => {
+const openMachine = (env: TestEnv, userData: string, refused: () => string[]): Machine => {
   const [screenA, screenB] = [env.screen('DP-1'), env.screen('HDMI-A-1')]
   return {
     env,
@@ -83,6 +87,7 @@ const openMachine = (env: TestEnv, userData: string): Machine => {
     backendsOn: (screen) =>
       env.liveBackends().filter(({ args }) => flagValue(args, '--screen-root') === screen),
     folderOf: (wallpaper) => env.steam.folderOf(wallpaper),
+    refused,
   }
 }
 
@@ -90,16 +95,24 @@ const openMachine = (env: TestEnv, userData: string): Machine => {
  * `test` with a `machine`: the app launched on a fresh throwaway machine. After
  * the test the window is closed, the app quits as a user's would, and every
  * process of the run is killed before the machine's folders are deleted.
+ * `prepare` puts fakes in place before the launch, and may return more variables for the app.
  */
-export const machineTest = (options: TestEnvOptions = {}) =>
+export const machineTest = (
+  options: TestEnvOptions = {},
+  prepare?: (env: TestEnv) => Record<string, string> | void,
+) =>
   base.extend<{ machine: Machine }>({
     // Every test runs on a machine, whether or not it reads it
     machine: [
       async ({ electron }, use) => {
         const env = createChildTestEnv({ wallpapers: SAMPLE_WALLPAPERS, ...options })
+        const network = await blockNetwork()
         try {
-          await electron.launch({ env: { ...env.vars, BROWSER: 'true' } })
-          await use(openMachine(env, electron.userDataDir))
+          const extra = prepare?.(env) ?? {}
+          await electron.launch({
+            env: { ...env.vars, ...extra, ...network.vars, BROWSER: 'true' },
+          })
+          await use(openMachine(env, electron.userDataDir, network.attempts))
           // Quit through the app's own path, so its backends die with it as they would for a user
           const window = electron.windows().find((candidate) => !candidate.isClosed())
           await window?.close().catch(() => undefined)
@@ -109,6 +122,7 @@ export const machineTest = (options: TestEnvOptions = {}) =>
           }
         } finally {
           env.dispose()
+          await network.close()
         }
       },
       { auto: true },

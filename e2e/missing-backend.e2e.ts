@@ -14,7 +14,8 @@ test('explains how to install a missing backend', async ({ screen, electron, mac
 
   const dialog = screen.getByRole('dialog')
   await expect(dialog.getByRole('heading', 'linux-wallpaperengine is missing')).toBeVisible()
-  await expect(dialog.getByRole('button', 'Docs')).toBeVisible()
+  // Install where this host has a route (#186), else the install docs; never pressed here
+  await expect(dialog.getByRole('button', /^(Install|How to install)$/)).toBeVisible()
   await dialog.getByRole('button', 'Dismiss').tap()
   await expect(dialog).toBeHidden()
 
