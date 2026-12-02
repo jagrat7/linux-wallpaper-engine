@@ -335,7 +335,8 @@ class Relaunch implements Command {
   check = () => true
   async run(model: Model, real: Real) {
     await real.app.quit()
-    expect(env.liveBackends()).toEqual([])
+    // The backends got SIGTERM; give each a moment to exit
+    await waitFor(env.liveBackends, (left) => left.length === 0)
 
     const saved = knownScreens(model)
     const left = saved.filter((_, index) => this.leftovers[index % this.leftovers.length])
@@ -418,7 +419,8 @@ it(
       params(5),
     )
     await real?.app.quit()
-    expect(env.liveBackends()).toEqual([])
+    // The backends got SIGTERM; give each a moment to exit
+    await waitFor(env.liveBackends, (left) => left.length === 0)
   },
   timeout(30_000),
 )
