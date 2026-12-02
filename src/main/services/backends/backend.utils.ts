@@ -120,7 +120,9 @@ const updateRoute = (
   if (source.kind === 'apt' || source.kind === 'dnf') {
     const tool = source.kind === 'apt' ? 'apt-get' : 'dnf'
     if (!has(tool))
-      return { unsupported: `${source.package} is a ${tool} package, but ${tool} is not on PATH.` }
+      return {
+        unsupported: `${source.package} was installed with ${tool}, but ${tool} is not on PATH.`,
+      }
     if (!has(ELEVATE)) return { unsupported: noElevation }
     return { route: { method: source.kind, tool, package: source.package, elevated: true } }
   }
