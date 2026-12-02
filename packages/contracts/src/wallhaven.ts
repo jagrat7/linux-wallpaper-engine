@@ -11,6 +11,9 @@ export const WALLHAVEN_PAGE_SIZE = 24
 /** Wallhaven allows 45 API calls a minute, and answers 429 past that. Image downloads do not count. */
 export const WALLHAVEN_RATE_LIMIT = { calls: 45, windowMs: 60_000 } as const
 
+/** How long an API call may take, answer included, before Wallhaven counts as unreachable. */
+export const WALLHAVEN_REQUEST_TIMEOUT_MS = 20_000
+
 /** How long a search answer is reused before Wallhaven is asked again. */
 export const WALLHAVEN_CACHE_TTL_MS = 10 * 60 * 1000
 

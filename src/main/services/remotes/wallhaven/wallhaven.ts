@@ -12,6 +12,7 @@ import {
   WALLHAVEN_ID_PATTERN,
   WALLHAVEN_META_FOLDER,
   WALLHAVEN_RATE_LIMIT,
+  WALLHAVEN_REQUEST_TIMEOUT_MS,
   parseWallhavenFileName,
 } from '@wallpaperx/contracts/wallhaven'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
@@ -46,6 +47,7 @@ const PROGRESS_INTERVAL_MS = 250
 
 const OFFLINE_MESSAGE = "Wallhaven can't be reached. Check your internet connection."
 const RATE_LIMITED_MESSAGE = 'Wallhaven is limiting requests. Trying again in a minute.'
+const UNREADABLE_MESSAGE = "Wallhaven sent an answer this app can't read. Trying again shortly."
 const serverDownMessage = (status: number) =>
   `Wallhaven is not answering right now (HTTP ${status}). Trying again shortly.`
 
@@ -97,6 +99,7 @@ export class WallhavenRemote implements IRemote {
       emitStatusChange: deps.emitStatusChange ?? (() => invalidationService.emit('remote.status')),
       now: deps.now ?? Date.now,
       sleep: deps.sleep ?? ((ms) => sleep(ms)),
+      timeoutMs: deps.timeoutMs ?? WALLHAVEN_REQUEST_TIMEOUT_MS,
     }
   }
 
@@ -114,7 +117,7 @@ export class WallhavenRemote implements IRemote {
 
   /** One page of SFW wallpapers matching `query`. Rejects with `RemoteUnavailableError` during an outage. */
   async browse(query: BrowseQuery): Promise<RemotePage> {
-    const answer = decodeSearchAnswer(await this.request(searchUrl(query, this.randomSeed())))
+    const answer = await this.request(searchUrl(query, this.randomSeed()), decodeSearchAnswer)
     return toRemotePage(answer, query)
   }
 
@@ -139,19 +142,25 @@ export class WallhavenRemote implements IRemote {
 
   // ── Requests ───────────────────────────────────────────────────────────
 
-  /** The JSON at `url`: remembered, shared while in flight, or fetched within the rate limit. */
-  private request(url: string): Promise<unknown> {
+  /**
+   * The answer at `url`, checked by `decode`: remembered, shared while in
+   * flight, or fetched within the rate limit. An answer that is not JSON, or not
+   * what `decode` expects, starts an outage like a server error.
+   */
+  private request<A>(url: string, decode: (input: unknown) => A): Promise<A> {
     const outage = this.currentOutage()
     if (outage) return Promise.reject(new RemoteUnavailableError(outage.message))
 
     const remembered = this.answers.get(url)
     if (remembered && this.deps.now() - remembered.at < WALLHAVEN_CACHE_TTL_MS) {
-      return Promise.resolve(remembered.value)
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- remembered under the URL `decode` checked it for
+      return Promise.resolve(remembered.value as A)
     }
     const pending = this.inFlight.get(url)
-    if (pending) return pending
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shared under the URL `decode` checks it for
+    if (pending) return pending as Promise<A>
 
-    const request = this.fetchJson(url)
+    const request = this.fetchAnswer(url, decode)
       .then((value) => {
         this.answers.set(url, { at: this.deps.now(), value })
         this.forgetStaleAnswers()
@@ -162,12 +171,21 @@ export class WallhavenRemote implements IRemote {
     return request
   }
 
-  private async fetchJson(url: string): Promise<unknown> {
+  /**
+   * Asks Wallhaven within the rate limit, backing off on 429. Any outage ends
+   * only once Wallhaven answered something readable, so an unreadable answer
+   * after one lengthens the next.
+   */
+  private async fetchAnswer<A>(url: string, decode: (input: unknown) => A): Promise<A> {
     for (let attempt = 1; ; attempt += 1) {
       await this.waitForSlot()
+      // The answer's body counts against the timeout too: a stalled one fails like no answer
+      const signal = AbortSignal.timeout(this.deps.timeoutMs)
       let response: Response
+      let body: string
       try {
-        response = await this.deps.fetch(url, { headers: { Accept: 'application/json' } })
+        response = await this.deps.fetch(url, { headers: { Accept: 'application/json' }, signal })
+        body = await response.text()
       } catch {
         throw this.fail(OFFLINE_MESSAGE)
       }
@@ -178,21 +196,19 @@ export class WallhavenRemote implements IRemote {
         continue
       }
       if (response.status >= 500) throw this.fail(serverDownMessage(response.status))
-
-      this.recover()
-      if (response.status === 404) {
-        throw new WallhavenRequestError('Wallhaven has no wallpaper with this id', 404)
-      }
-      if (response.status === 401) {
-        throw new WallhavenRequestError('This wallpaper needs a Wallhaven API key', 401)
-      }
       if (!response.ok) {
-        throw new WallhavenRequestError(
-          `Wallhaven answered HTTP ${response.status}`,
-          response.status,
-        )
+        this.recover()
+        throw requestError(response.status)
       }
-      return response.json()
+
+      let value: A
+      try {
+        value = decode(JSON.parse(body))
+      } catch {
+        throw this.fail(UNREADABLE_MESSAGE)
+      }
+      this.recover()
+      return value
     }
   }
 
@@ -271,7 +287,7 @@ export class WallhavenRemote implements IRemote {
     this.downloads.set(id, download)
     this.deps.emitStatusChange()
     try {
-      const info = decodeInfoAnswer(await this.request(infoUrl(id)))
+      const info = await this.request(infoUrl(id), decodeInfoAnswer)
       await this.saveImage(folder, info, download)
       return { success: true }
     } catch (error) {
@@ -369,6 +385,15 @@ export class WallhavenRemote implements IRemote {
     const names = await fs.readdir(folder).catch(() => [])
     return names.find((name) => parseWallhavenFileName(name) === id) ?? null
   }
+}
+
+/** What a 4xx answer means, other than 429. */
+function requestError(status: number): WallhavenRequestError {
+  if (status === 404)
+    return new WallhavenRequestError('Wallhaven has no wallpaper with this id', 404)
+  if (status === 401)
+    return new WallhavenRequestError('This wallpaper needs a Wallhaven API key', 401)
+  return new WallhavenRequestError(`Wallhaven answered HTTP ${status}`, status)
 }
 
 function downloadError(error: unknown): string {

@@ -6,6 +6,8 @@ export interface WallhavenRemoteDeps {
   emitStatusChange: () => void
   now: () => number
   sleep: (ms: number) => Promise<void>
+  /** How long an API call may take, answer included. */
+  timeoutMs: number
 }
 
 /** A download in progress. */

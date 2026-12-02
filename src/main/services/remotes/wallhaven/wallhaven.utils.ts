@@ -11,6 +11,7 @@ import {
   WALLHAVEN_CATEGORY_OPTIONS,
   WALLHAVEN_COLOR_OPTIONS,
   WALLHAVEN_FILTER_KEYS,
+  WALLHAVEN_PAGE_SIZE,
   WALLHAVEN_RATIO_OPTIONS,
   WALLHAVEN_RESOLUTION_OPTIONS,
   WALLHAVEN_SECTIONS,
@@ -211,11 +212,12 @@ export function toRemoteItem(listing: WallhavenListing): RemoteItem {
 }
 
 /**
- * One page for the Browse page. A `limit`ed query is a home section's preview,
- * cut to the limit and with no next page.
+ * One page for the Browse page, at most `WALLHAVEN_PAGE_SIZE` items however many
+ * Wallhaven sent. A `limit`ed query is a home section's preview, cut to the limit
+ * and with no next page.
  */
 export function toRemotePage(answer: WallhavenSearchAnswer, query: BrowseQuery): RemotePage {
-  const items = answer.data.map(toRemoteItem)
+  const items = answer.data.slice(0, WALLHAVEN_PAGE_SIZE).map(toRemoteItem)
   const { current_page: page, last_page: lastPage, per_page: perPage, total } = answer.meta
   if (query.limit != null) {
     return { items: items.slice(0, query.limit), total, pageSize: perPage }
