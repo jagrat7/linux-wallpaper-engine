@@ -99,7 +99,6 @@ class WallpaperEngineRenderer implements IRenderer {
 
     let launch: Launch
     try {
-      const folder = await this.folderOf(item.wallpaperId)
       const playlist = item.playlistId
         ? await playlistService.getPlaylist({ id: item.playlistId })
         : null
@@ -108,6 +107,7 @@ class WallpaperEngineRenderer implements IRenderer {
         if (!started.ok) return started.result
         launch = started.launch
       } else {
+        const folder = await this.folderOf(item.wallpaperId)
         if (folder === null) {
           return { ok: false, reason: 'failed', message: 'This wallpaper is not in the library' }
         }
