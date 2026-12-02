@@ -1,8 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { IMAGE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { WINDOW_SCREEN, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
-import { hostCommandExists } from '../../../utils/host'
 import { findWallpapers, folderExists, readLibrary, readOverrides } from '../../providers/provider'
 import { settingsService } from '../../settings'
 import type { IRenderer } from '../renderer.interface'
@@ -11,6 +10,7 @@ import type { ImageLaunch } from './image.types'
 import {
   BackendProcesses,
   REPLACE_GRACE_MS,
+  checkBackend,
   debugLog,
   exitedEarly,
   killMatching,
@@ -18,7 +18,6 @@ import {
   waitForExit,
 } from '../renderer.utils'
 import {
-  IMAGE_BACKEND_MISSING_MESSAGE,
   IMAGE_COMMAND,
   IMAGE_QUITTING_MESSAGE,
   IMAGE_START_GRACE_MS,
@@ -65,9 +64,9 @@ class ImageRenderer implements IRenderer {
     if (screens.includes(WINDOW_SCREEN)) {
       return { ok: false, reason: 'failed', message: IMAGE_WINDOW_MODE_MESSAGE }
     }
-    if (!(await hostCommandExists(IMAGE_COMMAND))) {
-      return { ok: false, reason: 'missing-backend', message: IMAGE_BACKEND_MISSING_MESSAGE }
-    }
+    // Not on PATH, or a swaybg whose help lacks a flag the renderer passes
+    const { refusal } = await checkBackend(IMAGE_BACKEND)
+    if (refusal) return refusal
 
     const file = await this.fileOf(item.wallpaperId)
     if (file === null) {

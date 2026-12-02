@@ -5,9 +5,6 @@ import { escapeRegExp } from '../../../utils/host'
 /** The program that draws still images. */
 export const IMAGE_COMMAND = IMAGE_BACKEND.command
 
-/** What a start answers when swaybg is not on PATH. */
-export const IMAGE_BACKEND_MISSING_MESSAGE = `${IMAGE_BACKEND.label} is not installed or is not available on PATH`
-
 /** What a start answers once the app is quitting. */
 export const IMAGE_QUITTING_MESSAGE = 'The app is quitting'
 

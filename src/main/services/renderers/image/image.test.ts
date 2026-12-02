@@ -23,7 +23,15 @@ import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 
 const MARKER = 'image-renderer-test'
 
+// Its --help is swaybg 1.2.2's, or with IMAGE_FAKE_OLD set, one without --output
 const FAKE_SWAYBG = `#!/usr/bin/env bash
+if [ "$*" = "--help" ]; then
+  echo "Usage: swaybg <options...>"
+  echo "  -i, --image <path>     Set the image to display."
+  echo "  -m, --mode <mode>      Set the mode to use for the image."
+  [ -n "$IMAGE_FAKE_OLD" ] || echo "  -o, --output <name>    Set the output to operate on or * for all."
+  exit 0
+fi
 case " $* " in *broken*) echo "Failed to load image" >&2; exit 1;; esac
 echo "drawing $*" >&2
 exec -a "swaybg $*" sleep 600
@@ -174,6 +182,22 @@ describe('imageRenderer', () => {
       reason: 'missing-backend',
       message: 'swaybg is not installed or is not available on PATH',
     })
+  })
+
+  it('refuses a swaybg whose help lacks a flag it passes, with why, before starting anything', async () => {
+    const { renderer } = await loadRenderer()
+    process.env.IMAGE_FAKE_OLD = '1'
+    try {
+      expect(await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })).toEqual({
+        ok: false,
+        reason: 'unusable-backend',
+        message:
+          'This version of swaybg cannot be used: `swaybg` has no --output. swaybg 1.0 or later is needed.',
+      })
+      expect(running()).toEqual([])
+    } finally {
+      delete process.env.IMAGE_FAKE_OLD
+    }
   })
 
   it('refuses window mode, since swaybg has no window', async () => {

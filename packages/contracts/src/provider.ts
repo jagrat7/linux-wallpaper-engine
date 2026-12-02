@@ -126,6 +126,12 @@ export const IMAGE_BACKEND: Backend = {
     dnf: 'swaybg',
     nix: 'swaybg',
   },
+  // Every flag the image renderer passes. swaybg's help has listed all three since
+  // 1.0 (2019-04-26), its first release apart from sway; read from its main.c at each tag
+  requires: {
+    flags: ['--output', '--image', '--mode'],
+    since: '1.0',
+  },
 }
 
 /** How the app can install a backend, in the order it tries them on Arch. */

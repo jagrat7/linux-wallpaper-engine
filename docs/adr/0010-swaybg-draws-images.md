@@ -1,6 +1,6 @@
 # 10. swaybg draws still images, one process per screen
 
-Status: accepted, 2026-11-30. Builds on ADRs 0002, 0008 and 0009. Issues: JAG-73, JAG-227.
+Status: accepted, 2026-11-30. Builds on ADRs 0002, 0008 and 0009; checks its program as ADR 0014 says. Issues: JAG-73, JAG-227.
 
 ## Context
 
@@ -32,6 +32,7 @@ The image renderer (`src/main/services/renderers/image/`) runs **swaybg**, one p
 - A still image has nothing to pause. Pause and resume succeed and send no signal.
 - Window mode is refused with a message: swaybg has no window.
 - A swaybg a crashed run left is found by its screen and its image together, so a swaybg the compositor runs for its own background, as Sway does, is never killed.
+- A start first runs `checkBackend(IMAGE_BACKEND)` (ADR 0014). `IMAGE_BACKEND.requires` lists the three flags the renderer passes, `--output`, `--image` and `--mode`, so a swaybg whose help lacks one is refused as `unusable-backend` and the screen keeps what it showed. swaybg's help has listed all three since 1.0 (2019-04-26), its first release apart from sway, so in practice only a broken or unrelated `swaybg` on PATH is refused.
 - `IMAGE_BACKEND` in `packages/contracts/src/provider.ts` names the `swaybg` package for pacman, apt, dnf and Nix, and `KIND_BACKENDS.image` points at it, so every image provider shows Install, progress and Reinstall like Steam.
 - ADR 0009's routes gain apt-get on Debian and Ubuntu and dnf on Fedora, elevated through `pkexec`, used only for a backend that names a package there. `linux-wallpaperengine` names none, so its routes do not change.
 - `KIND_CAPABILITIES` in `packages/contracts/src/wallpaper.ts` says what the UI offers per kind. An image offers its scaling only, so the details panel hides the audio, mouse, parallax and particle overrides, project properties and the compatibility check.
