@@ -3,6 +3,7 @@ import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   parseWallpaperKey,
+  pickRandomWallpaper,
   steamWallpaperKey,
   wallpaperKey,
 } from '@wallpaperx/contracts/utils/wallpaper-key'
@@ -11,7 +12,6 @@ import {
   type ActiveWallpaperEntry,
   type ApplyResult,
   type MutationResult,
-  type Wallpaper,
   type WallpaperKind,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
@@ -75,18 +75,6 @@ async function applyFolder(backgroundId: string, screen?: string): Promise<Mutat
     return { success: false, error: `No provider names the wallpaper at ${backgroundId}` }
   }
   return showWallpaper(wallpaper.id, wallpaper.kind, screen)
-}
-
-// A wallpaper from `wallpapers`, preferring one whose id is not in `activeIds`
-const pickRandomWallpaper = (
-  wallpapers: Wallpaper[],
-  activeIds: ReadonlySet<string>,
-): Wallpaper => {
-  const unused = wallpapers.filter(
-    (wallpaper) => !activeIds.has(wallpaperKey(wallpaper.provider, wallpaper.id)),
-  )
-  const pool = unused.length > 0 ? unused : wallpapers
-  return pool[Math.floor(Math.random() * pool.length)]
 }
 
 // An installed wallpaper, preferring one that is not already showing. Only what

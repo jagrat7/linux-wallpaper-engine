@@ -1,5 +1,6 @@
 import { WALLPAPER_ENGINE_APP_ID } from '../app'
 import { PROVIDER_IDS, type ProviderId, type WallpaperKey } from '../provider'
+import type { Wallpaper } from '../wallpaper'
 
 /** The key of wallpaper `id` from `provider`, such as `steam:3785631484`. */
 export const wallpaperKey = (provider: ProviderId, id: string): WallpaperKey => `${provider}:${id}`
@@ -37,4 +38,16 @@ export const steamWallpaperKey = (folderPath: string): WallpaperKey | null => {
   return id && STEAM_WALLPAPER_PARENTS.some((known) => parent.endsWith(`/${known}`))
     ? wallpaperKey('steam', id)
     : null
+}
+
+/** A wallpaper from `wallpapers`, preferring one whose key is not in `activeIds`. */
+export const pickRandomWallpaper = (
+  wallpapers: readonly Wallpaper[],
+  activeIds: ReadonlySet<string>,
+): Wallpaper => {
+  const unused = wallpapers.filter(
+    (wallpaper) => !activeIds.has(wallpaperKey(wallpaper.provider, wallpaper.id)),
+  )
+  const pool = unused.length > 0 ? unused : wallpapers
+  return pool[Math.floor(Math.random() * pool.length)]
 }

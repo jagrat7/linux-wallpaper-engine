@@ -43,7 +43,6 @@ import {
   RATE_LIMITED_MESSAGE,
   UNREADABLE_MESSAGE,
   serverDownMessage,
-  WallhavenRequestError,
   requestError,
   downloadError,
 } from './wallhaven.utils'

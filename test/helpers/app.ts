@@ -1,7 +1,6 @@
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { vi } from 'vite-plus/test'
-import type { Imports } from '../../src/main/services/database/database'
 import type { TestEnv } from './test-env'
 
 // The app's real main-process services on a test machine. Services are module
@@ -51,7 +50,7 @@ export interface TestApp {
  * Load fresh app modules and open the database at `env.dbPath`, migrating it and
  * importing the old JSON files from `env.userData`, as main does at launch.
  */
-export const bootApp = async (env: TestEnv, imports: Imports = {}): Promise<TestApp> => {
+export const bootApp = async (env: TestEnv): Promise<TestApp> => {
   vi.resetModules()
   const loaded = new Map<keyof Modules, Promise<unknown>>()
   const load = <K extends keyof Modules>(name: K): Promise<Loaded<K>> => {
@@ -59,12 +58,8 @@ export const bootApp = async (env: TestEnv, imports: Imports = {}): Promise<Test
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     return loaded.get(name) as Promise<Loaded<K>>
   }
-  const { databaseService, appMigrations } = await load('database')
-  await databaseService.open({
-    filename: env.dbPath,
-    migrations: appMigrations(env.userData),
-    imports,
-  })
+  const { databaseService } = await load('database')
+  await databaseService.open({ filename: env.dbPath, oldFilesFolder: env.userData })
 
   const sql = <A extends object = Record<string, unknown>>(
     statement: string,
@@ -99,7 +94,9 @@ export const bootApp = async (env: TestEnv, imports: Imports = {}): Promise<Test
     },
     async quit() {
       if (loaded.has('supervisor')) (await load('supervisor')).supervisorService.shutdown()
-      else if (loaded.has('renderer')) (await load('renderer')).wallpaperEngineRenderer.shutdown()
+      else if (loaded.has('renderer')) {
+        ;(await load('renderer')).rendererService.renderers['linux-wallpaperengine'].shutdown()
+      }
       await databaseService.close()
     },
   }

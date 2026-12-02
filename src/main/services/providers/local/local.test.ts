@@ -54,7 +54,7 @@ const boot = async () => {
   const { SettingsHandlers } = await import('../../../rpc/routes/settings')
   return {
     app,
-    providers: await app.load('providers'),
+    providers: (await app.load('providers')).providerService,
     provider: inProcessCaller(ProviderRpcs, ProviderHandlers),
     wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers),
     settings: inProcessCaller(SettingsRpcs, SettingsHandlers),

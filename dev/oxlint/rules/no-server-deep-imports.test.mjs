@@ -51,8 +51,30 @@ tester.run('no-server-deep-imports', noServerDeepImports, {
       options,
       code: "import { playlistService } from '../../services/playlists/playlist'",
     },
+    {
+      filename: filename('test/properties/wallhaven.test.ts'),
+      options,
+      code: "import { WallhavenRemote } from '../../src/main/services/remotes/wallhaven/wallhaven'",
+    },
+    {
+      filename: filename('src/main/services/providers/index-catalog/dharmx/dharmx.ts'),
+      options,
+      code: "import { dharmxRemote } from '../../../remotes/index-catalog/dharmx/dharmx'",
+    },
   ],
   invalid: [
+    {
+      filename: filename('test/properties/wallhaven.test.ts'),
+      options,
+      code: "import { readDownloads } from '../../src/main/services/remotes/wallhaven/wallhaven.utils'",
+      errors: [{ messageId: 'deepImport' }],
+    },
+    {
+      filename: filename('test/properties/database-migrations.test.ts'),
+      options,
+      code: "import { appMigrations } from '../../src/main/services/database/database.migrations'",
+      errors: [{ messageId: 'deepImport' }],
+    },
     {
       filename: filename('src/main/rpc/routes/wallpaper.ts'),
       options,
