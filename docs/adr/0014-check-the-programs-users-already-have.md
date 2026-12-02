@@ -125,4 +125,4 @@ The app only reads the process list. It never stops these programs.
 
 ## Tests
 
-`test/properties/backend-versions.test.ts` checks the version check, the source and the routes through `BackendService`, on generated help, owners and machines. `test/properties/renderer-checks.test.ts` checks the refusal through the supervisor, and the wallpaper tools on generated process tables and on decoys the test starts. `docs/testing.md` lists what each covers.
+The tests sit next to the code. `backends/backend.utils.test.ts` has examples of the flag matching, sources and routes. `backends/backend.test.ts` checks the version check, the source and the routes through `BackendService`, on generated help, owners and machines. `renderers/wallpaper-engine/wallpaper-engine.test.ts` checks the refusal through the supervisor, and `renderers/renderer.utils.test.ts` the refusal itself and the wallpaper tools, on generated process tables and on decoys the test starts. `docs/testing.md` lists what each covers.
