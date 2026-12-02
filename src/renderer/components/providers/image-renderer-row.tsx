@@ -58,16 +58,18 @@ export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
 
   return (
     <SettingRow
-      className="gap-4"
+      className="gap-4 py-1.5"
       label={
-        <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex items-center gap-2">
-            <Brush className="text-muted-foreground size-4" aria-hidden />
-            Image renderer
-          </span>
+        <span className="flex min-w-0 items-center gap-2">
+          <Brush className="text-muted-foreground size-4 shrink-0" aria-hidden />
+          <span className="shrink-0">Image renderer</span>
           {line && (
             <span
-              className={cn('pl-6 text-xs', line === problem ? 'text-destructive' : 'text-warning')}
+              className={cn(
+                'min-w-0 truncate text-xs',
+                line === problem ? 'text-destructive' : 'text-warning',
+              )}
+              title={reason ? `${line} · ${reason}` : line}
             >
               {line}
               {reason && <span className="text-muted-foreground"> · {reason}</span>}
@@ -92,7 +94,7 @@ export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
           choose.mutate({ imageRenderer: IMAGE_RENDERER_IDS.find((id) => id === value) ?? null })
         }
       >
-        <SelectTrigger aria-label="Image renderer" className="max-w-48">
+        <SelectTrigger size="sm" aria-label="Image renderer" className="max-w-48">
           <span className="min-w-0 truncate">
             <SelectValue>{chosen ? label(chosen) : `Automatic · ${label(active)}`}</SelectValue>
           </span>

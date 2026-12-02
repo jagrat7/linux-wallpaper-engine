@@ -36,23 +36,25 @@ export function ProviderRow({ snapshot }: { snapshot: ProviderSnapshot }) {
   return (
     <SettingRow
       disabled={!setup}
+      className="gap-4 py-1.5"
       label={
-        <span className="flex flex-col gap-0.5">
-          <span className="flex items-center gap-2">
-            <ProviderIcon id={snapshot.id} className="text-muted-foreground size-4" />
-            {label}
-            {snapshot.built && (
-              <span
-                className="text-muted-foreground flex items-center gap-1 text-xs tabular-nums"
-                title={`${snapshot.built.wallpaperCount} wallpapers`}
-              >
-                <Layers className="size-3.5" />
-                {snapshot.built.wallpaperCount}
-              </span>
-            )}
-          </span>
+        <span className="flex min-w-0 items-center gap-2">
+          <ProviderIcon id={snapshot.id} className="text-muted-foreground size-4 shrink-0" />
+          <span className="shrink-0">{label}</span>
+          {snapshot.built && (
+            <span
+              className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs tabular-nums"
+              title={`${snapshot.built.wallpaperCount} wallpapers`}
+            >
+              <Layers className="size-3.5" />
+              {snapshot.built.wallpaperCount}
+            </span>
+          )}
           {problem && (
-            <span className="text-destructive pl-6 text-xs">
+            <span
+              className="text-destructive min-w-0 truncate text-xs"
+              title={reason ? `${problem} · ${reason}` : problem}
+            >
               {problem}
               {reason && <span className="text-muted-foreground"> · {reason}</span>}
             </span>
