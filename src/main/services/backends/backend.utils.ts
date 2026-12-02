@@ -232,6 +232,18 @@ export const installFailure = (input: {
 
 // ── Health ──────────────────────────────────────────────────────────────────
 
+// Signals a program raises on itself when it crashes. Others, such as SIGTERM or
+// SIGKILL, come from outside, as from the app's own `pkill`, and say nothing about it
+const CRASH_SIGNALS = new Set<NodeJS.Signals>([
+  'SIGSEGV',
+  'SIGBUS',
+  'SIGILL',
+  'SIGFPE',
+  'SIGABRT',
+  'SIGSYS',
+  'SIGTRAP',
+])
+
 const LOADER_ERROR =
   /error while loading shared libraries[^\n]*|symbol lookup error[^\n]*|version `[^`']+' not found[^\n]*|cannot open shared object file[^\n]*/i
 
@@ -239,14 +251,14 @@ const LOADER_ERROR =
  * Why an installed backend does not start, from one `--help` run, or undefined
  * when it starts. Only a run that never reached its own code counts: the loader
  * failing on a library, a crash, or a file the kernel cannot run. An exit code
- * of its own, or running too long, means it started.
+ * of its own, running too long, or being stopped from outside means it started.
  */
 export const brokenReason = (run: HealthRun): string | undefined => {
   if (run.errorCode) return `it cannot be run (${run.errorCode})`
   if (run.timedOut) return undefined
   const loader = LOADER_ERROR.exec(run.stderr)
   if (loader) return loader[0].trim()
-  if (run.signal) return `it crashed (${run.signal})`
+  if (run.signal && CRASH_SIGNALS.has(run.signal)) return `it crashed (${run.signal})`
   if (run.code === 127) return 'it exits with code 127'
   return undefined
 }
