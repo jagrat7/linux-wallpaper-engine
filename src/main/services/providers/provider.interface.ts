@@ -76,7 +76,7 @@ export interface IProviderService {
 
   /**
    * `remove` takes a wallpaper out of its provider's library; any other kind
-   * acts on provider `provider` as a whole: its backends, folders or repositories.
+   * acts on provider `provider` as a whole: its backends or folders.
    */
   mutate(action: LibraryAction): Promise<MutationResult>
 }
