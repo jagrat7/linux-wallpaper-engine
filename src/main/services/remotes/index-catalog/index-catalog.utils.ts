@@ -51,8 +51,7 @@ export function isSafeCatalogPath(path: string): boolean {
 
 /**
  * Whether `path` is an image the app can show, by its extension: the same files
- * the local provider lists. dharmx's MP4s wait for a video renderer, and its
- * WebP files for a loader swaybg can count on.
+ * the local provider lists. dharmx's MP4s wait for a video renderer.
  */
 export const isCatalogImagePath = (path: string): boolean =>
   IMAGE_FILE_EXTENSIONS.some((extension) => extension === extensionOf(path))

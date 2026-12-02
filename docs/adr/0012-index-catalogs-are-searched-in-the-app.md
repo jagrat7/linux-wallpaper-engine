@@ -61,7 +61,7 @@ dharmx and bjarneo are **index catalogs**: online catalogs read from the one ind
 ### What is shown
 
 - MP4s are left out. There is no video renderer yet (`KIND_BACKENDS.video` is null).
-- The remote lists the same image files as the local provider (`IMAGE_FILE_EXTENSIONS`). GIFs are listed and show their first frame, as ADR 0010 accepted. WebP is left out, because swaybg cannot read it without a loader most systems lack.
+- The remote lists the same image files as the local provider (`IMAGE_FILE_EXTENSIONS`). GIFs are listed and show their first frame, as ADR 0010 accepted. WebP is listed too: ADR 0013 says what swaybg needs to draw it.
 
 ### Reachability
 

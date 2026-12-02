@@ -21,8 +21,10 @@ import {
   IMAGE_COMMAND,
   IMAGE_QUITTING_MESSAGE,
   IMAGE_START_GRACE_MS,
+  IMAGE_WEBP_MESSAGE,
   IMAGE_WINDOW_MODE_MESSAGE,
   imageScreenPattern,
+  isWebpFile,
   swaybgArgs,
   swaybgMode,
 } from './image.utils'
@@ -55,7 +57,8 @@ class ImageRenderer implements IRenderer {
   /**
    * Start one swaybg for each screen in `screens`, all or none. An image swaybg
    * cannot read, or a compositor without a layer shell, makes it die at once,
-   * which counts as `exited-early`. Window mode is refused: swaybg has no window.
+   * which counts as `exited-early`; for a WebP image, the message says which
+   * loader is missing. Window mode is refused: swaybg has no window.
    */
   async start(request: Parameters<IRenderer['start']>[0]): Promise<StartResult> {
     const { screens, item } = request
@@ -92,7 +95,9 @@ class ImageRenderer implements IRenderer {
     if (this.closed) return this.quitting()
     if (died.some(Boolean)) {
       for (const launch of launches) this.processes.kill(launch.proc)
-      return { ok: false, reason: 'exited-early' }
+      return isWebpFile(file)
+        ? { ok: false, reason: 'exited-early', message: IMAGE_WEBP_MESSAGE }
+        : { ok: false, reason: 'exited-early' }
     }
 
     for (const launch of launches) launch.handOut()

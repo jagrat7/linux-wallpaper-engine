@@ -104,6 +104,6 @@ The app supports awww **0.12.0 and later**, the releases named awww; before that
 - **Checking the setting when it is saved.** `settings.update` has no failure channel, and a refused choice could not be made before awww is installed.
 - **hyprpaper**, for the reasons in ADR 0010.
 
-## GIFs
+## GIFs and WebP
 
-`IMAGE_FILE_EXTENSIONS` already lists `.gif` for the local and git providers, so a GIF shows its first frame with swaybg and plays with awww. Nothing changes per renderer, so the library does not shift when the choice changes. WebP stays out: swaybg's gdk-pixbuf usually cannot read it, and the library is the same whichever renderer draws.
+`IMAGE_FILE_EXTENSIONS` lists `.gif` and `.webp` for the local, dharmx and bjarneo providers. A GIF shows its first frame with swaybg and plays with awww. awww reads WebP itself. swaybg reads it only when gdk-pixbuf's WebP loader is installed (`webp-pixbuf-loader` on Arch), which most systems lack, so swaybg dies at once on a WebP image there. The start then says so: install the loader, or pick awww in Settings. The library is the same whichever renderer draws, so it does not shift when the choice changes.
