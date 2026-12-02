@@ -1,13 +1,15 @@
 import fc from 'fast-check'
 import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
-import type { ApplyWallpaperOptions, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
+import type { WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 
 // The command lines the Wallpaper Engine renderer builds for linux-wallpaperengine,
-// read from the fake backend's argv, for generated options and saved overrides.
+// read from the fake backend's argv, for generated settings and saved overrides,
+// which it reads each time it starts.
 
 const env = createTestEnv({ wallpapers: [{ id: '500000001' }, { id: 'exit-early' }] })
 const KEY = 'steam:500000001' as const
@@ -28,26 +30,24 @@ afterAll(async () => {
 
 const SCREENS = [env.screen('DP-1'), env.screen('HDMI-A-1'), 'default']
 
-const options = fc.record(
+const backendSettings = fc.record(
   {
     silent: fc.boolean(),
     volume: fc.integer({ min: 0, max: 100 }),
     noAutomute: fc.boolean(),
-    noAudioProcessing: fc.boolean(),
+    audioProcessing: fc.boolean(),
     fps: fc.integer({ min: 0, max: 240 }),
     disableMouse: fc.boolean(),
     disableParallax: fc.boolean(),
     disableParticles: fc.boolean(),
-    noFullscreenPause: fc.boolean(),
-    scaling: fc.constantFrom('default', 'fill', 'fit', 'stretch'),
-    windowed: fc.oneof(
-      fc.constant('emit-flag' as const),
-      fc.record({
-        x: fc.nat(4000),
-        y: fc.nat(4000),
-        width: fc.integer({ min: 1, max: 4000 }),
-        height: fc.integer({ min: 1, max: 4000 }),
-      }),
+    pauseOnFullscreen: fc.boolean(),
+    defaultScaling: fc.constantFrom('default', 'fill', 'fit', 'stretch'),
+    windowGeometry: fc.oneof(
+      fc.constant(null),
+      fc.constantFrom('', 'big', '0x600', '800x0', '-1x5', '12x34x56'),
+      fc
+        .tuple(fc.integer({ min: 1, max: 4000 }), fc.integer({ min: 1, max: 4000 }))
+        .map(([width, height]) => `${width}x${height}`),
     ),
   },
   { requiredKeys: [] },
@@ -56,36 +56,33 @@ const options = fc.record(
 /** The command line the renderer's documented rules give: placement, wallpaper, then how it plays, overrides first. */
 const expectedArgs = (
   screens: string[],
-  opts: Omit<ApplyWallpaperOptions, 'backgroundId'>,
+  settings: AppSettings,
   overrides: WallpaperOverrides,
   assetsDir: string,
 ) => {
-  const placement = opts.windowed
-    ? opts.windowed === 'emit-flag'
-      ? []
-      : [
-          '--window',
-          `${opts.windowed.x}x${opts.windowed.y}x${opts.windowed.width}x${opts.windowed.height}`,
-        ]
-    : screens
-        .filter((screen) => screen !== 'default')
-        .flatMap((screen) => ['--screen-root', screen])
-  const volume = overrides.volume ?? opts.volume
-  const noAudioProcessing =
-    overrides.audioProcessing === undefined ? opts.noAudioProcessing : !overrides.audioProcessing
-  const scaling = overrides.scaling ?? opts.scaling
+  const size = /^(\d+)x(\d+)$/.exec(settings.windowGeometry?.trim() ?? '')
+  const window =
+    size && Number(size[1]) > 0 && Number(size[2]) > 0
+      ? ['--window', `0x0x${Number(size[1])}x${Number(size[2])}`]
+      : []
+  const placement = screens.includes('default')
+    ? window
+    : screens.flatMap((screen) => ['--screen-root', screen])
+  const volume = overrides.volume ?? settings.volume
+  const audioProcessing = overrides.audioProcessing ?? settings.audioProcessing
+  const scaling = overrides.scaling ?? settings.defaultScaling
   return [
     ...placement,
     '--bg',
     FOLDER,
-    ...(opts.silent ? ['--silent'] : volume === undefined ? [] : ['--volume', String(volume)]),
-    ...(opts.noAutomute ? ['--noautomute'] : []),
-    ...(noAudioProcessing ? ['--no-audio-processing'] : []),
-    ...(opts.fps ? ['--fps', String(opts.fps)] : []),
-    ...((overrides.disableMouse ?? opts.disableMouse) ? ['--disable-mouse'] : []),
-    ...((overrides.disableParallax ?? opts.disableParallax) ? ['--disable-parallax'] : []),
-    ...((overrides.disableParticles ?? opts.disableParticles) ? ['--disable-particles'] : []),
-    ...(opts.noFullscreenPause ? ['--no-fullscreen-pause'] : []),
+    ...(settings.silent ? ['--silent'] : ['--volume', String(volume)]),
+    ...(settings.noAutomute ? ['--noautomute'] : []),
+    ...(audioProcessing ? [] : ['--no-audio-processing']),
+    ...(settings.fps ? ['--fps', String(settings.fps)] : []),
+    ...((overrides.disableMouse ?? settings.disableMouse) ? ['--disable-mouse'] : []),
+    ...((overrides.disableParallax ?? settings.disableParallax) ? ['--disable-parallax'] : []),
+    ...((overrides.disableParticles ?? settings.disableParticles) ? ['--disable-particles'] : []),
+    ...(settings.pauseOnFullscreen ? [] : ['--no-fullscreen-pause']),
     ...(scaling && scaling !== 'default' ? ['--scaling', scaling] : []),
     '--assets-dir',
     assetsDir,
@@ -97,7 +94,7 @@ const expectedArgs = (
 }
 
 it(
-  'starts the backend with the command line its options and saved overrides give',
+  'starts the backend with the command line the settings and saved overrides give',
   async () => {
     const { wallpaperEngineRenderer, debugLog } = await app.load('renderer')
     const { settingsService } = await app.load('settings')
@@ -105,11 +102,11 @@ it(
     await fc.assert(
       fc.asyncProperty(
         fc.subarray(SCREENS, { minLength: 1 }),
-        options,
+        backendSettings,
         fc.option(wallpaperOverrides, { nil: undefined }),
         fc.option(fc.constant('/opt/we-assets'), { nil: null }),
         fc.boolean(),
-        async (screens, opts, overrides, assetsDir, debugMode) => {
+        async (screens, changed, overrides, assetsDir, debugMode) => {
           await app.sql('DELETE FROM wallpaper_overrides')
           if (overrides) {
             await app.sql(
@@ -117,23 +114,23 @@ it(
               [KEY, JSON.stringify(overrides)],
             )
           }
-          settingsService.setSetting('assetsDir', assetsDir)
-          settingsService.setSetting('debugMode', debugMode)
+          const settings = await settingsService.saveSettings({
+            ...DEFAULT_SETTINGS,
+            ...changed,
+            assetsDir,
+            debugMode,
+          })
 
           const started = await wallpaperEngineRenderer.start({
             screens,
-            item: {
-              kind: 'wallpaper-engine',
-              wallpaperId: KEY,
-              options: { ...opts, backgroundId: FOLDER },
-            },
+            item: { kind: 'wallpaper-engine', wallpaperId: KEY },
             onExit: () => {},
           })
           expect(started.ok).toBe(true)
 
           const args = expectedArgs(
             screens,
-            opts,
+            settings,
             overrides ?? {},
             assetsDir ?? env.steam.assetsDir,
           )
@@ -150,8 +147,7 @@ it(
       ),
       params(10),
     )
-    settingsService.setSetting('assetsDir', null)
-    settingsService.setSetting('debugMode', false)
+    await settingsService.resetSettings()
   },
   timeout(20_000),
 )
@@ -162,11 +158,7 @@ it('reports a backend that dies at once, and records the wallpaper as broken', a
 
   const started = await wallpaperEngineRenderer.start({
     screens: [env.screen('DP-1')],
-    item: {
-      kind: 'wallpaper-engine',
-      wallpaperId: 'steam:exit-early',
-      options: { backgroundId: env.steam.folderOf({ id: 'exit-early' }) },
-    },
+    item: { kind: 'wallpaper-engine', wallpaperId: 'steam:exit-early' },
     onExit: () => {
       throw new Error('onExit is never called for a start that failed')
     },

@@ -266,7 +266,6 @@ describe('the playlist runner', () => {
               item: {
                 kind: 'wallpaper-engine',
                 wallpaperId: playlist.items[0] ?? LIBRARY[0].key,
-                options: { backgroundId: '' },
                 playlistId: created.id,
               },
               onExit: () => {},
@@ -289,7 +288,7 @@ describe('the playlist runner', () => {
               expect(env.steam.readConfig()).toEqual(config)
               return
             }
-            expect(started.ok).toBe(true)
+            expect(started).toEqual({ ok: true, sessions: expect.anything() })
             if (!started.ok) return
 
             // The command line: the screens, the playlist by name, the global settings with its overrides
@@ -355,7 +354,6 @@ describe('the playlist runner', () => {
               item: {
                 kind: 'wallpaper-engine',
                 wallpaperId: LIBRARY[0].key,
-                options: { backgroundId: '' },
                 playlistId: created.id,
               },
               onExit: () => {},
