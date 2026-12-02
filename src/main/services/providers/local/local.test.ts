@@ -529,22 +529,44 @@ describe('the local provider, by example', () => {
   })
 
   it('says which folder it cannot read, and is unavailable when it can read none', async () => {
-    await reset()
-    await addFolder(folderPath('a'))
-    await addFolder(folderPath('b'))
-    fs.rmSync(folderPath('b'), { recursive: true })
-    await localLibrary()
-    expect(await localStatus()).toEqual({
-      state: 'ready',
-      message: `Cannot read ${folderPath('b')}`,
-    })
+    const { invalidationService } = await app.load('invalidation')
+    const announced: string[] = []
+    const unsubscribe = invalidationService.subscribe((key) => announced.push(key))
+    // The folders hold no images, so only the status changes, and Settings still hears of it
+    const scanAnnounces = async (announces: boolean) => {
+      announced.length = 0
+      await localLibrary()
+      expect(announced.includes('wallpaper.getWallpapers')).toBe(announces)
+    }
+    try {
+      await reset()
+      await addFolder(folderPath('a'))
+      await addFolder(folderPath('b'))
+      // Adding the folders made it ready; a scan with nothing new says nothing
+      await localLibrary()
+      await scanAnnounces(false)
+      fs.rmSync(folderPath('b'), { recursive: true })
+      await scanAnnounces(true)
+      expect(await localStatus()).toEqual({
+        state: 'ready',
+        message: `Cannot read ${folderPath('b')}`,
+      })
+      await scanAnnounces(false)
 
-    fs.rmSync(folderPath('a'), { recursive: true })
-    await localLibrary()
-    expect(await localStatus()).toEqual({
-      state: 'unavailable',
-      message: `Cannot read ${folderPath('a')}, ${folderPath('b')}`,
-    })
+      fs.rmSync(folderPath('a'), { recursive: true })
+      await scanAnnounces(true)
+      expect(await localStatus()).toEqual({
+        state: 'unavailable',
+        message: `Cannot read ${folderPath('a')}, ${folderPath('b')}`,
+      })
+
+      fs.mkdirSync(folderPath('a'), { recursive: true })
+      fs.mkdirSync(folderPath('b'), { recursive: true })
+      await scanAnnounces(true)
+      expect(await localStatus()).toEqual({ state: 'ready' })
+    } finally {
+      unsubscribe()
+    }
   })
 
   it(
