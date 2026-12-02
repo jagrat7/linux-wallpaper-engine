@@ -5,7 +5,7 @@ The words for where wallpapers come from, how they are shown, and what runs them
 ## Sources
 
 **Provider**:
-A place wallpapers come from, such as Steam Workshop, Wallhaven, git repositories or local folders. It knows which of its wallpapers are on disk. Browsing and downloading belong to its remote.
+A place wallpapers come from, such as Steam Workshop, Wallhaven, dharmx, bjarneo or local folders. It knows which of its wallpapers are on disk. Browsing and downloading belong to its remote.
 _Avoid_: Source, driver, workshop (as a general word)
 
 **Library**:
@@ -20,9 +20,13 @@ _Avoid_: Workshop
 The driver for one online catalog. It searches the catalog, downloads from it and takes back downloads. It has the same id as the provider whose library its downloads land in. The Steam remote (`src/main/services/remotes/steam/`) replaces the old workshop service.
 _Avoid_: Catalog service, `provider.remote`
 
-**Git repository**:
-A repository of wallpapers the user adds, such as dharmx/walls. The repository is never cloned. The git remote browses it online through the index file it ships, and downloads each wallpaper the user picks, one file at a time, into the app's library folder, as Wallhaven does. The git provider reads those downloads.
-_Avoid_: Collection, cloned repo, git provider (for the repository)
+**API catalog**:
+An online catalog its own server searches, such as Steam Workshop or Wallhaven.
+_Avoid_: Live provider
+
+**Index catalog**:
+An online catalog published as one list file, its index, which the app reads whole and searches itself, such as dharmx's or bjarneo's. Each one is a provider of its own.
+_Avoid_: Git repository, git provider, non-API provider, collection
 
 **Local folder**:
 A folder on disk the user adds. The local provider reads its files where they are; nothing is downloaded or copied. It has no online catalog.
