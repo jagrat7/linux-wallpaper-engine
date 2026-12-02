@@ -34,34 +34,43 @@ export async function folderToAdd(input: string): Promise<{ folder: string } | {
 /**
  * Every image in `folders` and the folders below them, each once, as library
  * wallpapers. A folder or file whose name starts with a dot is skipped, as is a
- * link to a folder. The folders it could not read come back in `missing`.
+ * link to a folder. The folders it could not read come back in `missing`, and
+ * every folder it did read, added or below one, in `read`.
  */
 export async function readFolders(
   folders: readonly string[],
-): Promise<{ wallpapers: Wallpaper[]; missing: string[] }> {
+): Promise<{ wallpapers: Wallpaper[]; missing: string[]; read: string[] }> {
   const files = new Set<string>()
   const missing: string[] = []
+  const read = new Set<string>()
   for (const folder of folders) {
-    if (!(await collectImages(folder, 0, files))) missing.push(folder)
+    if (!(await collectImages(folder, 0, files, read))) missing.push(folder)
   }
   const wallpapers: Wallpaper[] = []
   const queue = [...files]
   for (let start = 0; start < queue.length; start += READ_BATCH) {
-    const read = await Promise.all(queue.slice(start, start + READ_BATCH).map(readImage))
-    for (const wallpaper of read) if (wallpaper) wallpapers.push(wallpaper)
+    const batch = await Promise.all(queue.slice(start, start + READ_BATCH).map(readImage))
+    for (const wallpaper of batch) if (wallpaper) wallpapers.push(wallpaper)
   }
-  return { wallpapers, missing }
+  return { wallpapers, missing, read: [...read] }
 }
 
-// Adds the images in `folder` and below to `files`. False when `folder` cannot be read
-async function collectImages(folder: string, depth: number, files: Set<string>): Promise<boolean> {
+// Adds the images in `folder` and below to `files`, and each folder read to `read`.
+// False when `folder` cannot be read
+async function collectImages(
+  folder: string,
+  depth: number,
+  files: Set<string>,
+  read: Set<string>,
+): Promise<boolean> {
   const entries = await fs.readdir(folder, { withFileTypes: true }).catch(() => null)
   if (!entries) return false
+  read.add(folder)
   for (const entry of entries) {
     if (entry.name.startsWith('.')) continue
     const entryPath = path.join(folder, entry.name)
     if (entry.isDirectory()) {
-      if (depth < MAX_DEPTH) await collectImages(entryPath, depth + 1, files)
+      if (depth < MAX_DEPTH) await collectImages(entryPath, depth + 1, files, read)
     } else if ((entry.isFile() || entry.isSymbolicLink()) && isImageFile(entry.name)) {
       files.add(entryPath)
     }
@@ -71,11 +80,19 @@ async function collectImages(folder: string, depth: number, files: Set<string>):
 
 /**
  * One image as a library wallpaper. Its id is its absolute path, so the id says
- * which folder it came from. Null when it is not a file, such as a broken link.
+ * which folder it came from. Null when it is not a file, such as a broken link,
+ * or the user cannot read it, since nothing could show it.
  */
 async function readImage(file: string): Promise<Wallpaper | null> {
   const stat = await fs.stat(file).catch(() => null)
   if (!stat?.isFile()) return null
+  if (
+    !(await fs.access(file, fs.constants.R_OK).then(
+      () => true,
+      () => false,
+    ))
+  )
+    return null
   return {
     id: file,
     provider: 'local',

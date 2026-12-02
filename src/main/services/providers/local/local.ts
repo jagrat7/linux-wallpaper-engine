@@ -35,9 +35,9 @@ const settingsFolders: FolderList = {
  * from. See docs/adr/0011-local-folders-are-read-in-place.md.
  *
  * It remembers its last scan for `CACHE_TTL`, and callers that arrive during a
- * scan share it. It watches the folders it read, and below them: when one
- * changes, or a folder is added or removed, it drops the remembered scan and
- * announces `wallpaper.getWallpapers`.
+ * scan share it. It watches every folder it read: when one changes, or a
+ * folder is added or removed, it drops the remembered scan and announces
+ * `wallpaper.getWallpapers`.
  */
 export class LocalProvider implements IProvider {
   readonly descriptor = providerDescriptor('local')
@@ -146,12 +146,12 @@ export class LocalProvider implements IProvider {
     return { success: true }
   }
 
-  /** Scan every folder in the list, then watch the ones it could read. */
+  /** Scan every folder in the list, then watch every folder it read. */
   private async read(): Promise<Wallpaper[]> {
     const folders = this.folders.read()
-    const { wallpapers, missing } = await readFolders(folders)
+    const { wallpapers, missing, read } = await readFolders(folders)
     this.missing = missing
-    this.watch(folders.filter((folder) => !missing.includes(folder)))
+    this.watch(read)
     return wallpapers
   }
 
@@ -161,13 +161,17 @@ export class LocalProvider implements IProvider {
     this.scan = null
   }
 
-  /** Watch `folders` and everything below them, and only those. */
+  /**
+   * Watch each of `folders` on its own, not recursively: on Linux Node's recursive
+   * watch also watches every file, and throws past the watcher's `error` handler
+   * on a file the user cannot read. A change rescans, which watches a new folder.
+   */
   private watch(folders: string[]): void {
     for (const watcher of this.watchers) watcher.close()
     this.watchers = []
     for (const folder of folders) {
       try {
-        const watcher = fs.watch(folder, { recursive: true }, () => this.changed())
+        const watcher = fs.watch(folder, () => this.changed())
         watcher.on('error', () => watcher.close())
         this.watchers.push(watcher)
       } catch {
