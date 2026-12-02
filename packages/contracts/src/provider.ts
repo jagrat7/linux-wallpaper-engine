@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import type { WallpaperKind } from './wallpaper'
 
 /** Where the wallpapers in the library come from. See docs/adr/0001-one-provider-interface.md. */
-export const PROVIDER_IDS = ['steam', 'wallhaven', 'git', 'local'] as const
+export const PROVIDER_IDS = ['steam', 'wallhaven', 'dharmx', 'bjarneo', 'local'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
 export interface ProviderStatus {
@@ -166,28 +166,12 @@ export interface FolderAction {
   path: string
 }
 
-/**
- * What `provider.mutate` does with the git repositories the git remote browses.
- * Only the git provider has any; the list is the `gitRepositories` setting. See
- * docs/adr/0012-git-repositories-browse-their-index.md.
- */
-export const REPOSITORY_ACTION_KINDS = ['add-repository', 'remove-repository'] as const
-export interface RepositoryAction {
-  kind: (typeof REPOSITORY_ACTION_KINDS)[number]
-  /** `owner/name` on GitHub, or the repository's github.com address. */
-  slug: string
-}
-
 /** Everything `provider.mutate` does with a provider as a whole. */
-export type ProviderAction = BackendAction | FolderAction | RepositoryAction
+export type ProviderAction = BackendAction | FolderAction
 
 /** Whether `action` changes the folders a provider reads, rather than its backends. */
 export const isFolderAction = (action: ProviderAction): action is FolderAction =>
   FOLDER_ACTION_KINDS.some((kind) => kind === action.kind)
-
-/** Whether `action` changes the repositories a provider reads, rather than its backends. */
-export const isRepositoryAction = (action: ProviderAction): action is RepositoryAction =>
-  REPOSITORY_ACTION_KINDS.some((kind) => kind === action.kind)
 
 /** The step an install is on, read from what the package manager writes. */
 export type InstallPhase =
@@ -284,11 +268,18 @@ const DESCRIPTORS: { [Id in ProviderId]: ProviderDescriptor & { id: Id } } = {
     hasRemote: true,
     kinds: ['image'],
   },
-  git: {
-    id: 'git',
-    label: 'Git repositories',
+  dharmx: {
+    id: 'dharmx',
+    label: 'dharmx',
+    description: "Browse dharmx's wallpaper collection on GitHub and download the ones you pick.",
+    hasRemote: true,
+    kinds: ['image'],
+  },
+  bjarneo: {
+    id: 'bjarneo',
+    label: 'bjarneo',
     description:
-      'Browse wallpaper repositories such as dharmx/walls and download the ones you pick.',
+      "Browse bjarneo's wallpapers, sorted by tone and colour, and download the ones you pick.",
     hasRemote: true,
     kinds: ['image'],
   },

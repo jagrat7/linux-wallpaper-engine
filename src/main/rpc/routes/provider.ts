@@ -1,7 +1,6 @@
 import { Effect } from 'effect'
 import {
   isFolderAction,
-  isRepositoryAction,
   providerDescriptor,
   type BackendAction,
   type ProviderAction,
@@ -12,15 +11,13 @@ import { ProviderRpcs } from '../../../shared/rpc/provider'
 import { backendService } from '../../services/backends/backend'
 import { PROVIDERS, providerBackends } from '../../services/providers/provider'
 
-// A folder or repository action goes to the provider; a backend action to its backend
+// A folder action goes to the provider; a backend action to its backend
 async function mutateProvider(id: ProviderId, action: ProviderAction): Promise<MutationResult> {
   const provider = PROVIDERS.find((candidate) => candidate.descriptor.id === id)
   if (!provider) {
     return { success: false, error: `${providerDescriptor(id).label} is not in this version yet.` }
   }
-  return isFolderAction(action) || isRepositoryAction(action)
-    ? provider.mutate(action)
-    : mutateBackend(id, action)
+  return isFolderAction(action) ? provider.mutate(action) : mutateBackend(id, action)
 }
 
 // The backend an action is for: the one installing for cancel; else the first missing or

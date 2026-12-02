@@ -5,7 +5,6 @@ import type { ThemeOption } from './theme'
 import { DEFAULT_WALLPAPER_GRID_DENSITY, type WallpaperGridDensity } from './grid'
 import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS, type WorkshopSortBy } from './workshop'
 import type { AgeRating, WallpaperFilterType } from './wallpaper'
-import { DEFAULT_GIT_REPOSITORIES, type GitRepository } from './git'
 
 export interface AppSettings {
   // Performance settings (backend supported)
@@ -34,12 +33,6 @@ export interface AppSettings {
    * and kept by a settings reset.
    */
   localFolders: string[]
-
-  /**
-   * The git repositories the git remote browses. Changed through `provider.mutate`
-   * (`add-repository`, `remove-repository`), never `settings.update`, and kept by a settings reset.
-   */
-  gitRepositories: GitRepository[]
 
   // App settings (not backend, managed by our app)
   theme: ThemeOption
@@ -100,7 +93,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // Paths
   assetsDir: null,
   localFolders: [],
-  gitRepositories: [...DEFAULT_GIT_REPOSITORIES],
 
   // App
   theme: 'system',

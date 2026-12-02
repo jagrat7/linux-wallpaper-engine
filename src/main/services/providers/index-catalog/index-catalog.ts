@@ -1,49 +1,36 @@
 import * as fs from 'node:fs'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
+import type { IndexCatalogId } from '@wallpaperx/contracts/index-catalog'
 import {
   providerDescriptor,
   type FolderAction,
+  type ProviderDescriptor,
   type ProviderStatus,
-  type RepositoryAction,
 } from '@wallpaperx/contracts/provider'
+import type { RemoteAction } from '@wallpaperx/contracts/remote'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
-import { gitRemote } from '../../remotes/remote'
-import { settingsService } from '../../settings'
 import type { IProvider } from '../provider.interface'
-import type { RepositoryList } from './git.types'
-import { normalizeRepositorySlug, readGitDownloads, sameSlug } from './git.utils'
+import { readCatalogDownloads } from './index-catalog.utils'
 
 // How long the folder may stay quiet before a change counts as finished
 const CHANGE_DEBOUNCE_MS = 500
 
-const FOLDERS_MESSAGE = 'Git repositories are added by name, such as dharmx/walls, not as folders'
-const slugMessage = (input: string) =>
-  `Use owner/name or a github.com address, such as dharmx/walls: ${input}`
-
-/** The `gitRepositories` setting. */
-const settingsRepositories: RepositoryList = {
-  read: () => settingsService.getSetting('gitRepositories') ?? [],
-  write: (repositories) => settingsService.setSetting('gitRepositories', repositories),
-}
-
 /**
- * The images the git remote downloaded from every git repository, read from
- * the folder the app manages for it (`downloads/git` in the app's data
- * folder). A wallpaper's id is its repository and path, such as
- * `dharmx/walls/anime/foo.jpg`. See docs/adr/0001-one-provider-interface.md and
- * docs/adr/0012-git-repositories-browse-their-index.md.
- *
- * It also keeps the list of repositories the git remote browses (the
- * `gitRepositories` setting), changed through `provider.mutate`.
+ * The images an index catalog's remote downloaded, such as dharmx's, read from
+ * the folder the app manages for it (`downloads/<id>` in the app's data
+ * folder). A wallpaper's id is its path in the catalog, such as
+ * `anime/foo.jpg`, the same id the remote uses. Each catalog is a subclass that
+ * names its id and remote, so it is a service of its own. See docs/adr/0001-one-provider-interface.md and
+ * docs/adr/0012-index-catalogs-are-searched-in-the-app.md.
  *
  * It remembers its last scan for `CACHE_TTL`, and callers that arrive during a
  * scan share it. It watches the folder and below it: when a download lands or
  * a file goes, it drops the remembered scan and announces `wallpaper.getWallpapers`.
  */
-export class GitProvider implements IProvider {
-  readonly descriptor = providerDescriptor('git')
+export class IndexCatalogProvider implements IProvider {
+  readonly descriptor: ProviderDescriptor
 
   private remembered: { wallpapers: Wallpaper[]; at: number } | null = null
   // The scan in progress, shared by every caller until it settles
@@ -53,11 +40,14 @@ export class GitProvider implements IProvider {
   private watcher: fs.FSWatcher | null = null
   private changeTimer: ReturnType<typeof setTimeout> | undefined
 
-  /** `folder` is where downloads land and `repositories` holds the list; tests pass their own. */
+  /** `remote` deletes downloads, and `folder` is where they land; tests pass their own. */
   constructor(
-    private readonly folder: () => Promise<string> = () => downloadFolder('git'),
-    private readonly repositories: RepositoryList = settingsRepositories,
-  ) {}
+    private readonly id: IndexCatalogId,
+    private readonly remote: { mutate(action: RemoteAction): Promise<MutationResult> },
+    private readonly folder: () => Promise<string> = () => downloadFolder(id),
+  ) {
+    this.descriptor = providerDescriptor(id)
+  }
 
   /** Ready, unless the last scan could not make the download folder. */
   status(): ProviderStatus {
@@ -90,56 +80,17 @@ export class GitProvider implements IProvider {
   }
 
   /**
-   * - `remove`: deletes the download through the git remote (ADR 0004); the watcher sees it go.
-   * - `add-repository`: adds a repository by its slug or github.com address. The
-   *   git remote finds its index on the next browse. Adding one already in the
-   *   list succeeds and changes nothing.
-   * - `remove-repository`: stops browsing a repository. What was downloaded from it stays.
-   *
-   * Folder actions are refused.
+   * `remove` deletes the download through the catalog's remote (ADR 0004); the
+   * watcher sees it go. Folder actions are refused: the app manages the folder.
    */
-  async mutate(
-    action: { kind: 'remove'; id: string } | FolderAction | RepositoryAction,
-  ): Promise<MutationResult> {
-    switch (action.kind) {
-      case 'remove':
-        return gitRemote.mutate({ kind: 'remove', id: action.id })
-      case 'add-repository':
-        return this.addRepository(action.slug)
-      case 'remove-repository':
-        return this.removeRepository(action.slug)
-      default:
-        return { success: false, error: FOLDERS_MESSAGE }
+  async mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult> {
+    if (action.kind !== 'remove') {
+      return {
+        success: false,
+        error: `${this.descriptor.label} downloads into a folder the app manages; none can be added or removed`,
+      }
     }
-  }
-
-  private addRepository(input: string): MutationResult {
-    const slug = normalizeRepositorySlug(input)
-    if (!slug) return { success: false, error: slugMessage(input) }
-    const repositories = this.repositories.read()
-    if (repositories.some((known) => sameSlug(known.slug, slug))) return { success: true }
-    this.repositories.write([...repositories, { slug }])
-    this.repositoriesChanged()
-    return { success: true }
-  }
-
-  private removeRepository(input: string): MutationResult {
-    const slug = normalizeRepositorySlug(input)
-    if (!slug) return { success: false, error: slugMessage(input) }
-    const repositories = this.repositories.read()
-    const kept = repositories.filter((known) => !sameSlug(known.slug, slug))
-    if (kept.length === repositories.length) {
-      return { success: false, error: `${slug} is not one of your git repositories` }
-    }
-    this.repositories.write(kept)
-    this.repositoriesChanged()
-    return { success: true }
-  }
-
-  /** The Browse page reads the git remote's sections, filters and status again. */
-  private repositoriesChanged(): void {
-    invalidationService.emit('remote.controls')
-    invalidationService.emit('remote.status')
+    return this.remote.mutate({ kind: 'remove', id: action.id })
   }
 
   /** Make the folder when it is not there yet, so it can be watched, then read it. */
@@ -155,7 +106,7 @@ export class GitProvider implements IProvider {
       }`
       return []
     }
-    const wallpapers = await readGitDownloads(folder)
+    const wallpapers = await readCatalogDownloads(folder, this.id, this.descriptor.label)
     this.watch(folder)
     return wallpapers
   }
@@ -190,6 +141,3 @@ export class GitProvider implements IProvider {
     }, CHANGE_DEBOUNCE_MS)
   }
 }
-
-/** The one git provider. */
-export const gitProvider = new GitProvider()

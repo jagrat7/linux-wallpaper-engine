@@ -3,10 +3,12 @@ import type { WallpaperKind } from './wallpaper'
 import type { WorkshopItem } from './workshop'
 
 /** Every online catalog id. A remote shares the id of the provider whose library its downloads land in. See docs/adr/0004-remote-is-its-own-driver.md. */
-export const REMOTE_IDS = ['steam', 'wallhaven', 'git'] as const satisfies readonly Exclude<
-  ProviderId,
-  'local'
->[]
+export const REMOTE_IDS = [
+  'steam',
+  'wallhaven',
+  'dharmx',
+  'bjarneo',
+] as const satisfies readonly Exclude<ProviderId, 'local'>[]
 export type RemoteId = (typeof REMOTE_IDS)[number]
 
 /** The folder in the app's data folder that remotes download into, one folder per remote, such as `downloads/wallhaven`. */

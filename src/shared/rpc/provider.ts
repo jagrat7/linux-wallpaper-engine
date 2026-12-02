@@ -4,7 +4,6 @@ import {
   BACKEND_ACTION_KINDS,
   FOLDER_ACTION_KINDS,
   PROVIDER_IDS,
-  REPOSITORY_ACTION_KINDS,
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { contract } from './schema'
@@ -16,8 +15,7 @@ import { contract } from './schema'
 export const ProviderRpcs = RpcGroup.make(
   // Install a provider's missing backend, reinstall a broken one, or cancel the install.
   // Answers once it has started; progress is in getWallpapers' providers, announced as it moves.
-  // Or add or remove a folder the local provider reads; the list is settings.get's localFolders.
-  // Or add or remove a repository the git remote browses; the list is settings.get's gitRepositories
+  // Or add or remove a folder the local provider reads; the list is settings.get's localFolders
   Rpc.make('provider.mutate', {
     payload: {
       provider: Schema.Literals(PROVIDER_IDS),
@@ -26,10 +24,6 @@ export const ProviderRpcs = RpcGroup.make(
         Schema.Struct({
           kind: Schema.Literals(FOLDER_ACTION_KINDS),
           path: Schema.String.check(Schema.isNonEmpty()),
-        }),
-        Schema.Struct({
-          kind: Schema.Literals(REPOSITORY_ACTION_KINDS),
-          slug: Schema.String.check(Schema.isNonEmpty()),
         }),
       ]),
     },
