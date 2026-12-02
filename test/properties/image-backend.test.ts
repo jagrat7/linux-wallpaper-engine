@@ -2,8 +2,14 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeEach, describe, expect, it } from 'vite-plus/test'
-import { IMAGE_BACKEND, type BackendState, type InstallRoute } from '@wallpaperx/contracts/provider'
+import {
+  IMAGE_BACKEND,
+  WALLPAPER_ENGINE_BACKEND,
+  type BackendState,
+  type InstallRoute,
+} from '@wallpaperx/contracts/provider'
 import { BackendService } from '../../src/main/services/backends/backend'
+import { bootApp } from '../helpers/app'
 import { params, timeout } from '../helpers/arbitraries'
 import { BACKEND_HELP, printText, waitFor, type StubAnswer } from '../helpers/fake-commands'
 import { createTestEnv } from '../helpers/test-env'
@@ -430,5 +436,62 @@ describe('a swaybg already on PATH', () => {
       )
     },
     timeout(30_000),
+  )
+})
+
+// ── What the catalog says ───────────────────────────────────────────────────
+
+describe('the catalog', () => {
+  it(
+    'gives Wallhaven, git and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
+    async () => {
+      const app = await bootApp(env)
+      const { inProcessCaller } = await import('../../src/main/rpc/client')
+      const { WallpaperRpcs } = await import('../../src/shared/rpc/wallpaper')
+      const { WallpaperHandlers } = await import('../../src/main/rpc/routes/wallpaper')
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      try {
+        await fc.assert(
+          fc.asyncProperty(fc.constantFrom('missing', 'healthy', 'broken'), async (swaybg) => {
+            setTools({ dnf: [], pkexec: [], 'dpkg-query': [], rpm: rpmOwns('1.2.1') })
+            writeSwaybg(swaybg === 'missing' ? null : swaybg === 'healthy' ? HEALTHY : BROKEN)
+
+            // The backend service trusts a lookup for a few seconds, so wait for this one
+            const providers = await waitFor(
+              async () => (await wallpaper('wallpaper.getWallpapers')).providers,
+              (read) =>
+                read.every(({ backends }) =>
+                  backends.every(
+                    ({ backend, installed }) =>
+                      backend?.command !== 'swaybg' || installed === (swaybg !== 'missing'),
+                  ),
+                ),
+              { timeoutMs: timeout(10_000), intervalMs: 200 },
+            )
+
+            expect(providers.map(({ id }) => id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
+            expect(providers[0].backends.map(({ backend }) => backend)).toEqual([
+              WALLPAPER_ENGINE_BACKEND,
+            ])
+            for (const { backends } of providers.slice(1)) {
+              expect(backends).toHaveLength(1)
+              expect(backends[0]).toMatchObject({
+                kind: 'image',
+                backend: IMAGE_BACKEND,
+                installed: swaybg !== 'missing',
+              })
+              // The app reads this host's os-release, so the route is whatever this host gives
+              const { route, unsupported } = backends[0]
+              if (swaybg === 'healthy') expect({ route, unsupported }).toEqual({})
+              else expect(route ?? unsupported).toBeDefined()
+            }
+          }),
+          params(4),
+        )
+      } finally {
+        await app.quit()
+      }
+    },
+    timeout(60_000),
   )
 })
