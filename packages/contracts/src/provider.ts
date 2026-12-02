@@ -150,6 +150,17 @@ export const AWWW_BACKEND: Backend = {
     pacman: 'awww',
     nix: 'awww',
   },
+  // Every flag the awww renderer passes to `awww img`. All are in 0.12.0, the first
+  // release named awww; `--no-cache` came after 0.12.1, so it is passed only where
+  // listed. Read from its client/src/cli.rs at v0.12.0, v0.12.1 and main
+  requires: {
+    helpArgs: ['img', '--help'],
+    flags: ['--namespace', '--outputs', '--resize', '--transition-type'],
+    optional: ['--no-cache'],
+    since: '0.12.0',
+  },
+  // awww was swww until 0.12.0, and the app does not drive swww; it never installs awww over it
+  conflicts: ['swww'],
   daemon: 'awww-daemon',
 }
 

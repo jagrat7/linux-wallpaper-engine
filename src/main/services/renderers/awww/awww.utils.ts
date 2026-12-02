@@ -46,9 +46,6 @@ export const awwwEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
   XDG_CACHE_HOME: awwwCacheHome(env),
 })
 
-/** What a start answers when awww or its daemon is not on PATH. */
-export const AWWW_MISSING_MESSAGE = `${AWWW_BACKEND.label} is not installed or is not available on PATH`
-
 /** What a start answers once the app is quitting. */
 export const AWWW_QUITTING_MESSAGE = 'The app is quitting'
 
@@ -95,29 +92,10 @@ export const awwwResize = (scaling: ScalingOption | undefined): string => {
  */
 export const awwwDaemonArgs = (): string[] => ['--namespace', AWWW_NAMESPACE, '--no-cache']
 
-/** The client's arguments to list what `awww img` accepts. */
-export const awwwImgHelpArgs = (): string[] => ['img', '--help']
-
-/**
- * Whether `awww img` takes `--no-cache`, from its `--help`. awww 0.12.1, the
- * packaged release, does not and refuses it; later builds take it.
- */
-export const awwwImgTakesNoCache = (help: string): boolean => /(^|\s)--no-cache\b/m.test(help)
-
-/** The `img` flags every awww since 0.12.0 takes, which the app cannot draw without. */
-export const AWWW_IMG_FLAGS = ['--namespace', '--outputs', '--resize', '--transition-type'] as const
-
-/** The flags in `AWWW_IMG_FLAGS` that `awww img --help` does not list. */
-export const missingImgFlags = (help: string): string[] =>
-  AWWW_IMG_FLAGS.filter((flag) => !new RegExp(`(^|\\s)${flag}\\b`, 'm').test(help))
-
-/** What a start answers for an awww whose `img` lacks flags the app needs. */
-export const awwwUnsupportedMessage = (missing: readonly string[]): string =>
-  `This version of awww is not supported: \`awww img\` has no ${missing.join(', ')}. The app needs awww 0.12.0 or later.`
-
 /**
  * The client's arguments to draw `file` on `screen` only, with a fade. With
- * `noCache`, for an awww that takes it, the client writes no cache entry.
+ * `noCache`, for an awww whose help lists it (`BackendState.accepts`), the
+ * client writes no cache entry. awww 0.12.1 refuses it.
  */
 export const awwwImgArgs = (
   screen: string,

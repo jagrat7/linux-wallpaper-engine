@@ -30,7 +30,7 @@ From awww 0.12.1's source (`daemon/src/main.rs`, `daemon/src/wallpaper.rs`, `com
 
 - The awww renderer starts **one `awww-daemon`** with the first screen it draws, as `awww-daemon --namespace wallpaperx --no-cache`, and waits until `awww query` answers.
 - The daemon and every client call run with `XDG_CACHE_HOME=$XDG_CACHE_HOME/linux-wallpaper-engine` (or `~/.cache/linux-wallpaper-engine`), so awww's cache is the app's own, and its `awww/` folder is emptied before each daemon starts. The user's `~/.cache/awww` is never read or written.
-- Before each daemon start, `awww img --help` says whether `img` takes `--no-cache`. If it lacks `--namespace`, `--outputs`, `--resize` or `--transition-type`, the start fails with "This version of awww is not supported", and no daemon starts.
+- Each start begins with `checkBackend(AWWW_BACKEND)` (ADR 0014). `AWWW_BACKEND.requires` has the backend service read `awww img --help` once per build: an awww whose `img` lacks `--namespace`, `--outputs`, `--resize` or `--transition-type` is `unusable`, and the start fails as `unusable-backend` before any daemon starts. `--no-cache` is passed only when `BackendState.accepts` lists it.
 - The daemon and client never get the user's `AWWW_*` variables or `INVERT_Y`, which `awww img` reads for its transition, or `NOTIFY_SOCKET`, which the daemon would answer as the app's systemd service. A user's own awww setup cannot change or break the app's draws.
 - It draws each screen on its own: `awww img --namespace wallpaperx --outputs <screen> [--no-cache] --resize <crop|fit|stretch> --transition-type fade <file>`, with `--no-cache` only where `img` takes it. The app's `default` and `fill` map to `crop`.
 - Every screen is its own session. Stopping one **releases** the screen: after 300 ms it is cleared to transparent, or, if it was the last screen, the daemon is stopped. A new image on the same screen within that time draws over the old one with the fade, and reuses the daemon.
@@ -49,8 +49,10 @@ So the daemon never draws a screen the supervisor did not give it. It starts wit
 | Missing, and the app can install it here (ADR 0009's routes) | `installed: false, route`, `works: false` |
 | Missing, and the app cannot install it here (awww on Debian, Ubuntu, Fedora) | `installed: false, unsupported`, `works: false`. Link `docsUrl` |
 | Installed but does not start, or `awww-daemon` is not on PATH | `broken`, `works: false`. Reinstall fixes it |
+| Installed, but a version the app cannot drive (ADR 0014) | `unusable`, `works: false`, with an install `route` that updates it |
 | No layer shell: not a Wayland session, or GNOME or Pantheon | `blocked`, `works: false`. Installing does not help |
 | awww while a screen plays Wallpaper Engine | `warning`, still `works: true` |
+| Another background program runs: swaybg, hyprpaper, swww-daemon, awww-daemon, mpvpaper or Omarchy's background, not started by the app (`runningWallpaperTools`, ADR 0014) | `warning` on swaybg and awww, after awww's own; still `works: true`. The app's own `wallpaperx` daemon is never listed, even one a crashed run left |
 
 The layer shell is read from `WAYLAND_DISPLAY` and `XDG_CURRENT_DESKTOP`/`XDG_SESSION_DESKTOP`. That is a heuristic: a compositor is not asked for its globals.
 
@@ -77,7 +79,9 @@ The Providers screen (#186) builds the picker from these:
 
 ### Versions
 
-The app supports awww **0.12.0 and later**, the releases named awww; before that it was swww, whose `swww` binaries the app does not look for. Every flag the app passes is in 0.12.0, 0.12.1 and `main` with the same values. Between them the CLI only gains things (`toggle` and `unpause` in 0.12.1; `about` and `img --no-cache` on `main`), and `img --no-cache` is the one the app uses, so it is the one it asks `--help` about. A future awww that drops a flag the app needs is refused with a message instead of failing each draw.
+The app supports awww **0.12.0 and later**, the releases named awww. Every flag the app passes is in 0.12.0, 0.12.1 and `main` with the same values. Between them the CLI only gains things (`toggle` and `unpause` in 0.12.1; `about` and `img --no-cache` on `main`). `AWWW_BACKEND.requires` lists the four it needs and `--no-cache` as optional, so a future awww that drops one is `unusable` and refused with a message instead of failing each draw.
+
+**swww is not supported.** swww is awww's name before 0.12.0. The app does not look for `swww` or drive it, so a machine with only swww shows awww as not installed, and the Settings row says swww is not supported. `AWWW_BACKEND.conflicts` is `['swww']`, so the app refuses to install awww while swww is installed (ADR 0014): remove swww first, or install awww yourself. A running `swww-daemon` is named in the warning above.
 
 ## Why
 

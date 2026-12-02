@@ -20,10 +20,11 @@ import { AWWW_RELEASE_GRACE_MS } from './awww.utils'
 // The renderer runs a fake awww and awww-daemon put first on PATH. The daemon
 // is a bash script that keeps its arguments in its command line, so it is found
 // by the same pattern as the real one; the client writes each call to a log and
-// answers `query` only while the fake daemon runs. With FAKE_AWWW_0_12_1 set it
-// acts as awww 0.12.1: `img --help` lists no --no-cache and `img` refuses it with
-// the real message; with FAKE_AWWW_NO_RESIZE its help lists no --resize. Each
-// call records the AWWW_*, INVERT_Y and NOTIFY_SOCKET it was given. Screens are FAKE-*, and every image path holds MARKER, so
+// answers `query` only while the fake daemon runs. With FAKE_AWWW_0_12_1 set its
+// `img` refuses --no-cache with awww 0.12.1's real message. Each call records the
+// AWWW_*, INVERT_Y and NOTIFY_SOCKET it was given, and a help run is logged apart.
+// The backend service is a stand-in: awww is installed when the fake is on PATH,
+// with the `accepts` and `unusable` a test sets. Screens are FAKE-*, and every image path holds MARKER, so
 // nothing here can touch a real daemon or the desktop.
 
 const MARKER = 'awww-renderer-test'
@@ -41,15 +42,7 @@ exec -a "awww-daemon $*" sleep 600
 `
 
 const FAKE_CLIENT = `#!/usr/bin/env bash
-if [ "$1 $2" = "img --help" ]; then
-  echo "Usage: awww img [OPTIONS] <IMAGE>"
-  echo "  -o, --outputs <OUTPUTS>"
-  echo "  -n, --namespace <NAMESPACE>"
-  [ -z "$FAKE_AWWW_0_12_1" ] && echo "      --no-cache  Do not update the cache"
-  [ -z "$FAKE_AWWW_NO_RESIZE" ] && echo "      --resize <RESIZE>"
-  echo "  -t, --transition-type <TRANSITION_TYPE>"
-  exit 0
-fi
+case " $* " in *" --help "*) echo "$*" >> "$FAKE_AWWW_LOG.help"; exit 0;; esac
 echo "$*" >> "$FAKE_AWWW_LOG"
 echo "$XDG_CACHE_HOME" > "$FAKE_AWWW_LOG.cache-home"
 env | grep -E '^(AWWW_|INVERT_Y=|NOTIFY_SOCKET=)' >> "$FAKE_AWWW_LOG.env"
@@ -63,9 +56,11 @@ esac
 exit 0
 `
 
-const { settings, savedOverrides } = vi.hoisted(() => ({
+const { settings, savedOverrides, awwwState } = vi.hoisted(() => ({
   settings: { debugMode: false, defaultScaling: 'default' },
   savedOverrides: new Map<string, object>(),
+  // What the backend service read from `awww img --help`, beyond whether awww is on PATH
+  awwwState: { accepts: ['--no-cache'] as string[], unusable: undefined as string | undefined },
 }))
 
 vi.mock('../../settings', () => ({
@@ -82,10 +77,26 @@ vi.mock('../../providers/provider', () => ({
   readLibrary: async () => [],
   readOverrides: async (wallpaperId: string) => savedOverrides.get(wallpaperId) ?? {},
 }))
-vi.mock('../../backends/backend', () => ({ backendService: {} }))
+vi.mock('../../backends/backend', () => ({
+  backendService: {
+    query: async () => {
+      const { hostCommandExists } = await import('../../../utils/host')
+      const installed = await hostCommandExists('awww')
+      const state = installed
+        ? {
+            installed,
+            accepts: awwwState.accepts,
+            ...(awwwState.unusable && { unusable: awwwState.unusable }),
+          }
+        : { installed }
+      return new Map([['awww', state]])
+    },
+  },
+}))
 
 const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-fake-bin-'))
 const daemonOnlyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-daemon-only-'))
+const clientOnlyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-client-only-'))
 const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-none-'))
 const logFile = path.join(binDir, 'calls.log')
 const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'awww-cache-home-'))
@@ -98,10 +109,11 @@ beforeAll(() => {
   fs.writeFileSync(path.join(binDir, 'awww-daemon'), FAKE_DAEMON, { mode: 0o755 })
   fs.writeFileSync(path.join(binDir, 'awww'), FAKE_CLIENT, { mode: 0o755 })
   fs.writeFileSync(path.join(daemonOnlyDir, 'awww-daemon'), FAKE_DAEMON, { mode: 0o755 })
+  fs.writeFileSync(path.join(clientOnlyDir, 'awww'), FAKE_CLIENT, { mode: 0o755 })
 })
 
 afterAll(() => {
-  for (const dir of [binDir, daemonOnlyDir, emptyDir, cacheHome]) {
+  for (const dir of [binDir, daemonOnlyDir, clientOnlyDir, emptyDir, cacheHome]) {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
@@ -112,7 +124,9 @@ beforeEach(() => {
   process.env.XDG_CACHE_HOME = cacheHome
   delete process.env.FAKE_AWWW_NO_LAYER_SHELL
   delete process.env.FAKE_AWWW_0_12_1
-  delete process.env.FAKE_AWWW_NO_RESIZE
+  awwwState.accepts = ['--no-cache']
+  awwwState.unusable = undefined
+  fs.writeFileSync(`${logFile}.help`, '')
   for (const name of ['AWWW_TRANSITION_STEP', 'INVERT_Y', 'NOTIFY_SOCKET']) delete process.env[name]
   fs.writeFileSync(`${logFile}.env`, '')
   fs.writeFileSync(logFile, '')
@@ -185,8 +199,9 @@ describe('awwwRenderer', () => {
     renderer.shutdown()
   })
 
-  it('leaves out --no-cache for awww 0.12.1, whose img refuses it', async () => {
+  it('leaves out --no-cache for awww 0.12.1, whose help the backend service read without it', async () => {
     process.env.FAKE_AWWW_0_12_1 = '1'
+    awwwState.accepts = []
     const renderer = await loadRenderer()
 
     const result = await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
@@ -197,18 +212,25 @@ describe('awwwRenderer', () => {
     renderer.shutdown()
   })
 
-  it('refuses an awww whose img lacks a flag it needs, before starting the daemon', async () => {
-    process.env.FAKE_AWWW_NO_RESIZE = '1'
+  it('reads what awww takes from the backend service, and never runs its help itself', async () => {
+    const renderer = await loadRenderer()
+
+    await renderer.start({ screens: ['FAKE-1'], item: image('a'), onExit: noExit })
+    await renderer.start({ screens: ['FAKE-2'], item: image('b'), onExit: noExit })
+
+    expect(draws()).toEqual([img('FAKE-1', 'a'), img('FAKE-2', 'b')])
+    expect(fs.readFileSync(`${logFile}.help`, 'utf8')).toBe('')
+    renderer.shutdown()
+  })
+
+  it('refuses an awww the backend service found unusable, before starting the daemon', async () => {
+    awwwState.unusable =
+      'This version of awww cannot be used: `awww img` has no --resize. awww 0.12.0 or later is needed.'
     const renderer = await loadRenderer()
 
     const result = await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
 
-    expect(result).toEqual({
-      ok: false,
-      reason: 'exited-early',
-      message:
-        'This version of awww is not supported: `awww img` has no --resize. The app needs awww 0.12.0 or later.',
-    })
+    expect(result).toEqual({ ok: false, reason: 'unusable-backend', message: awwwState.unusable })
     expect(daemonStarts()).toEqual([])
     expect(draws()).toEqual([])
     renderer.shutdown()
@@ -274,8 +296,10 @@ describe('awwwRenderer', () => {
     const none = await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
     process.env.PATH = daemonOnlyDir
     const noClient = await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
+    process.env.PATH = clientOnlyDir
+    const noDaemon = await renderer.start({ screens: ['FAKE-1'], item: image(), onExit: noExit })
 
-    for (const result of [none, noClient]) {
+    for (const result of [none, noClient, noDaemon]) {
       expect(result).toEqual({
         ok: false,
         reason: 'missing-backend',

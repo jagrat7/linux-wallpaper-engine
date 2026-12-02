@@ -1,12 +1,15 @@
 import * as fs from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import { AWWW_BACKEND } from '@wallpaperx/contracts/provider'
 import { hostCommandExists, hostSpawn } from '../../../utils/host'
 import type { IRenderer } from '../renderer.interface'
 import type { RenderSession, StartResult } from '../renderer.types'
 import {
   BackendProcesses,
   REPLACE_GRACE_MS,
+  backendMissingMessage,
+  checkBackend,
   debugLog,
   imageFileOf,
   imageScalingOf,
@@ -18,7 +21,6 @@ import {
   AWWW_CLIENT_TIMEOUT_MS,
   AWWW_COMMAND,
   AWWW_DAEMON_COMMAND,
-  AWWW_MISSING_MESSAGE,
   AWWW_OUTPUT_LINES,
   AWWW_QUITTING_MESSAGE,
   AWWW_READY_POLL_MS,
@@ -31,10 +33,6 @@ import {
   awwwDaemonPattern,
   awwwEnv,
   awwwImgArgs,
-  awwwImgHelpArgs,
-  awwwImgTakesNoCache,
-  awwwUnsupportedMessage,
-  missingImgFlags,
   awwwQueryArgs,
   awwwResize,
   screensByCallback,
@@ -94,10 +92,13 @@ class AwwwRenderer implements IRenderer {
     if (screens.includes(WINDOW_SCREEN)) {
       return { ok: false, reason: 'failed', message: AWWW_WINDOW_MODE_MESSAGE }
     }
-    const installed = await Promise.all([AWWW_COMMAND, AWWW_DAEMON_COMMAND].map(hostCommandExists))
-    if (!installed.every(Boolean)) {
-      return { ok: false, reason: 'missing-backend', message: AWWW_MISSING_MESSAGE }
+    // Not on PATH, or an awww whose `img --help` lacks a flag the renderer passes
+    const { state, refusal } = await checkBackend(AWWW_BACKEND)
+    if (refusal) return refusal
+    if (!(await hostCommandExists(AWWW_DAEMON_COMMAND))) {
+      return { ok: false, reason: 'missing-backend', message: backendMissingMessage(AWWW_BACKEND) }
     }
+    const noCache = state?.accepts?.includes('--no-cache') ?? false
 
     const file = await imageFileOf(item.wallpaperId)
     if (file === null) {
@@ -117,7 +118,7 @@ class AwwwRenderer implements IRenderer {
 
       const drawn: string[] = []
       for (const screen of screens) {
-        const args = awwwImgArgs(screen, file, resize, launched.daemon.noCache)
+        const args = awwwImgArgs(screen, file, resize, noCache)
         const addLine = debugLog.open(screen, `${AWWW_COMMAND} ${args.join(' ')}`)
         const run = await this.runClient(args, addLine)
         if (this.closed) return this.quitting()
@@ -181,9 +182,7 @@ class AwwwRenderer implements IRenderer {
    * Start the daemon and wait until it answers on its socket. A daemon in the
    * app's namespace that a crashed run left is stopped first: what it shows is
    * no longer known. The app's awww cache is emptied, so the daemon finds
-   * nothing to bring back. `awww img --help` says whether `img` takes
-   * `--no-cache`, which awww 0.12.1 refuses, and an awww whose `img` lacks a
-   * flag the app needs is refused before its daemon starts.
+   * nothing to bring back.
    */
   private async launch(): Promise<DaemonStart> {
     await this.stopping
@@ -192,11 +191,6 @@ class AwwwRenderer implements IRenderer {
     await fs.rm(awwwCacheDir(), { recursive: true, force: true }).catch((error: unknown) => {
       console.warn(`[awww] emptying ${awwwCacheDir()} failed: ${String(error)}`)
     })
-    const help = await this.runClient(awwwImgHelpArgs())
-    const missing = help.ok ? missingImgFlags(help.stdout ?? '') : []
-    if (missing.length > 0) return { ok: false, message: awwwUnsupportedMessage(missing) }
-    const noCache = help.ok && awwwImgTakesNoCache(help.stdout ?? '')
-    if (this.closed) return { ok: false, message: AWWW_QUITTING_MESSAGE }
 
     // Set when the daemon ends, which the wait below watches
     const exit = { ended: false }
@@ -209,7 +203,7 @@ class AwwwRenderer implements IRenderer {
         if (daemon) this.lose(daemon, killed)
       },
     })
-    daemon = { proc, screens: new Map(), output: [], noCache }
+    daemon = { proc, screens: new Map(), output: [] }
     const { output } = daemon
     proc.stderr?.on('data', (chunk: Buffer) => {
       const lines = chunk
@@ -308,13 +302,11 @@ class AwwwRenderer implements IRenderer {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: awwwEnv(),
       })
-      const stdout: string[] = []
       const stderr: string[] = []
       const read = (stream: string) => (chunk: Buffer) => {
         for (const line of chunk.toString().split('\n')) {
           if (!line.trim()) continue
-          const lines = stream === 'stderr' ? stderr : stdout
-          lines.push(line)
+          if (stream === 'stderr') stderr.push(line)
           addLine?.(`[${stream}] ${line}`)
         }
       }
@@ -330,7 +322,7 @@ class AwwwRenderer implements IRenderer {
         addLine?.(`[process] Exited with code ${code}${signal ? ` (signal: ${signal})` : ''}`)
         resolve(
           code === 0
-            ? { ok: true, stdout: stdout.join('\n') }
+            ? { ok: true }
             : { ok: false, message: stderr.join('\n') || `awww exited with ${signal ?? code}` },
         )
       })

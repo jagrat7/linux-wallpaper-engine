@@ -1,12 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import {
-  IMAGE_RENDERER_IDS,
-  type ImageRendererId,
-  type RendererOption,
-} from '@wallpaperx/contracts/provider'
+import { IMAGE_RENDERER_IDS, type ImageRendererId } from '@wallpaperx/contracts/provider'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { rpcQuery } from '@/lib/rpc'
+import { imageRendererNotes, optionLabel } from '@/components/settings/image-renderer.utils'
 
 const AUTOMATIC = 'auto'
 type Choice = ImageRendererId | typeof AUTOMATIC
@@ -17,23 +14,10 @@ interface ImageRendererRowProps {
   onChange: (value: ImageRendererId | null) => void
 }
 
-// Why an option cannot draw, as a short suffix on its name
-const whyNot = (option: RendererOption): string | null => {
-  if (option.works) return null
-  if (option.blocked) return 'cannot run here'
-  if (option.broken) return 'does not start'
-  return 'not installed'
-}
-
-// Its name, and why it cannot draw when it cannot
-const optionLabel = (option: RendererOption): string => {
-  const reason = whyNot(option)
-  return reason ? `${option.backend.label} (${reason})` : option.backend.label
-}
-
 /**
  * Which renderer draws still images, swaybg or awww, each marked when it cannot
- * work here, and which one draws now. A stopgap until the Providers screen's
+ * work here (missing, broken, a version the app cannot use, or no layer shell),
+ * which one draws now, and other background programs that are running. A stopgap until the Providers screen's
  * picker (#186), which also offers Install. See docs/adr/0013-pick-the-image-renderer.md.
  */
 export function ImageRendererRow({ value, onChange }: ImageRendererRowProps) {
@@ -46,11 +30,7 @@ export function ImageRendererRow({ value, onChange }: ImageRendererRowProps) {
       return id ? [{ label: optionLabel(option), value: id }] : []
     }),
   ]
-  const notes = [
-    image && `Drawing with ${image.active}.`,
-    image?.fallback,
-    image?.options.find((option) => option.id === image.active)?.warning,
-  ].filter(Boolean)
+  const notes = imageRendererNotes(image)
 
   return (
     <div className="flex flex-col">

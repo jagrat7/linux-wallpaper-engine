@@ -22,6 +22,7 @@ import { backendService } from '../backends/backend'
 import { findWallpapers, folderExists, readLibrary, readOverrides } from '../providers/provider'
 import { settingsService } from '../settings'
 import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
+import { AWWW_NAMESPACE } from './awww/awww.utils'
 import type {
   ProcessEntry,
   StartResult,
@@ -302,6 +303,9 @@ const descendsFrom = (
   return false
 }
 
+// The awww daemon the app runs, in its own namespace (`awww-daemon --namespace wallpaperx`)
+const APP_AWWW_DAEMON = new RegExp(`(^|\\s)(-n|--namespace)[\\s=]${AWWW_NAMESPACE}(\\s|$)`)
+
 // The tool a process is, from its command line, or undefined when it draws no background
 const toolOf = (entry: ProcessEntry): Omit<WallpaperTool, 'pid'> | undefined => {
   const program = path.basename(entry.args.split(/\s/, 1)[0] ?? '')
@@ -310,6 +314,8 @@ const toolOf = (entry: ProcessEntry): Omit<WallpaperTool, 'pid'> | undefined => 
   }
   const command = WALLPAPER_TOOL_COMMANDS.find((name) => name === program)
   if (!command) return undefined
+  // The app's own, even one a crashed run left: the awww renderer replaces it
+  if (command === 'awww-daemon' && APP_AWWW_DAEMON.test(entry.args)) return undefined
   return command === 'swaybg' && OMARCHY_BACKGROUND.test(entry.args)
     ? { command, owner: 'omarchy', label: "Omarchy's swaybg" }
     : { command, label: command }
@@ -319,7 +325,8 @@ const toolOf = (entry: ProcessEntry): Omit<WallpaperTool, 'pid'> | undefined => 
  * The programs in `processes` that draw the desktop background and that the
  * app did not start: not process `self` nor anything under it. One that a
  * crashed run of the app left behind is listed too, until the supervisor
- * clears it. Omarchy's own background is named as such.
+ * clears it, except an awww daemon in the app's namespace, which the awww
+ * renderer replaces. Omarchy's own background is named as such.
  */
 export const findWallpaperTools = (
   processes: readonly ProcessEntry[],
@@ -472,6 +479,8 @@ export interface RendererFacts {
   layerShell?: string
   /** A screen plays Wallpaper Engine now. */
   wallpaperEngineShowing: boolean
+  /** What other background programs are running, from `wallpaperToolsWarning`. */
+  toolsWarning?: string
 }
 
 /** Whether renderer `id` can work here, and why not. */
@@ -481,12 +490,18 @@ export const rendererOption = (id: RendererId, facts: RendererFacts): RendererOp
   const daemonMissing =
     state.installed && backend.daemon !== undefined && facts.missingDaemons.has(backend.daemon)
   const broken = state.broken ?? (daemonMissing ? `${backend.daemon} is not on PATH` : undefined)
-  const blocked = LAYER_SHELL_RENDERERS.has(id) ? facts.layerShell : undefined
-  const works = state.installed && !broken && !blocked
+  const layerShell = LAYER_SHELL_RENDERERS.has(id)
+  const blocked = layerShell ? facts.layerShell : undefined
+  const works = state.installed && !broken && !state.unusable && !blocked
   const warning =
-    id === 'awww' && works && facts.wallpaperEngineShowing
-      ? AWWW_BESIDE_WALLPAPER_ENGINE_WARNING
-      : undefined
+    [
+      id === 'awww' && works && facts.wallpaperEngineShowing
+        ? AWWW_BESIDE_WALLPAPER_ENGINE_WARNING
+        : undefined,
+      layerShell ? facts.toolsWarning : undefined,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined
   return {
     id,
     backend,
@@ -504,7 +519,9 @@ const whyNot = (option: RendererOption): string =>
     ? `cannot draw here (${option.blocked})`
     : option.broken
       ? 'does not start'
-      : 'is not installed'
+      : option.installed && option.unusable
+        ? 'is a version the app cannot use'
+        : 'is not installed'
 
 /**
  * The renderers for `kind`, each with whether it works, and the one that draws
@@ -543,8 +560,9 @@ export const CHOOSABLE_KINDS = WALLPAPER_KINDS.filter((kind) => KIND_RENDERERS[k
 /**
  * Every kind with more than one renderer, each renderer with whether it works
  * on this machine, and the one that draws the kind. Reads the settings, the
- * backend service and the session's environment; `wallpaperEngineShowing` adds
- * awww's warning.
+ * backend service, the session's environment and the running processes.
+ * `wallpaperEngineShowing` adds awww's warning, and other background programs
+ * running (`runningWallpaperTools`) add theirs to swaybg's and awww's.
  */
 export const detectRenderers = async (
   options: { wallpaperEngineShowing?: boolean; env?: NodeJS.ProcessEnv } = {},
@@ -558,16 +576,19 @@ export const detectRenderers = async (
     ).values(),
   ]
   const daemons = backends.flatMap((backend) => backend.daemon ?? [])
-  const [states, settings, found] = await Promise.all([
+  const [states, settings, found, tools] = await Promise.all([
     backendService.query(backends),
     settingsService.loadSettings(),
     Promise.all(daemons.map(async (daemon) => [daemon, await hostCommandExists(daemon)] as const)),
+    runningWallpaperTools(),
   ])
+  const toolsWarning = wallpaperToolsWarning(tools)
   const facts: RendererFacts = {
     states,
     missingDaemons: new Set(found.filter(([, exists]) => !exists).map(([daemon]) => daemon)),
     layerShell: layerShellProblem(options.env ?? process.env),
     wallpaperEngineShowing: options.wallpaperEngineShowing ?? false,
+    ...(toolsWarning && { toolsWarning }),
   }
   return CHOOSABLE_KINDS.map((kind) => kindRenderers(kind, chosenRenderer(kind, settings), facts))
 }
