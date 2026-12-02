@@ -163,7 +163,8 @@ const importAppliedHistory = (file: string) =>
         skipped++
         continue
       }
-      latest.set(key, Math.max(latest.get(key) ?? 0, appliedAt))
+      // STRICT INTEGER columns take whole numbers only
+      latest.set(key, Math.max(latest.get(key) ?? 0, Math.round(appliedAt)))
     }
 
     const rows = [...latest].map(([key, appliedAt]) => ({
