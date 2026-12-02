@@ -44,9 +44,9 @@ The Wallpaper Engine backend requires all 16 flags that the renderer, the playli
 | `unusable` | Why the app cannot drive this version: the missing flags, and `since`. It also gets an install `route`, as a broken backend does, and `install` is allowed for it. |
 | `accepts` | The `optional` flags the help lists. Present only for a backend that has `optional` flags. |
 
-Programs are found with links followed. A file under `/nix/store/<hash>-<name>-<version>/` is from Nix. Otherwise `pacman -Qo <file>` names its package, and `pacman -Qmq <package>` tells an AUR build from a repository package. Both read pacman's local database and need no root. Without pacman, the source is `path`.
+Programs are found with links followed. A file under `/nix/store/<hash>-<name>-<version>/` is from Nix (the store is `NIX_STORE_DIR` when it is set, as Nix reads it). Otherwise `pacman -Qo <file>` names its package, and `pacman -Qmq <package>` tells an AUR build from a repository package. Both read pacman's local database and need no root. Without pacman, the source is `path`.
 
-The help run does not say anything about flags when it timed out, could not start, or the program is broken. In those cases `unusable` is not set, and `broken` says why.
+The help run does not say anything about flags when it timed out, could not start, was ended by a signal (as when it is stopped from outside), or the program is broken. In those cases `unusable` is not set, and `broken` says why when it is broken. A run ended by a signal is kept like any other, so the flags are checked again only once the file changes or the app restarts.
 
 After an install, a program that is still unusable fails the install with the reason.
 
@@ -58,8 +58,8 @@ The install `route` for a backend that is broken or unusable updates the package
 | -- | -- |
 | A pacman repository package, such as chaotic-aur's `awww-git` | `pacman -S` of that package |
 | An AUR package, such as `linux-wallpaperengine-git` | The AUR helper rebuilds that package (`--rebuild`) |
-| A Nix package in the user's own profile (`~/.nix-profile`, `~/.local/state/nix/profile`) | Removed and installed again from nixpkgs, when it is the backend's `nix` package |
-| A Nix package from NixOS or Home Manager | None: `unsupported` says to update it in that configuration |
+| A Nix package in the user's own profile (`~/.nix-profile`, `~/.local/state/nix/profile`), on NixOS too, where the app installs it there | Removed and installed again from nixpkgs, when it is the backend's `nix` package |
+| A Nix package from a NixOS system or Home Manager configuration (`/run/current-system/sw`, `/etc/profiles/per-user`) | None: `unsupported` says to update it in that configuration |
 | A file no package owns | None: a package would land behind it on PATH, so `unsupported` says to update or remove it |
 
 An `install` of a program already on PATH runs as a `reinstall`, so an AUR build is rebuilt rather than skipped.
@@ -122,3 +122,7 @@ The app only reads the process list. It never stops these programs.
 - **A `check()` or `version()` member on `IRenderer` or the backend service.** The owner ruled out new members, and `query` already returns per-backend state.
 - **Running `--version`.** It would be a second run, and the programs here either lack it or report a version that does not match their flags.
 - **Stopping a conflicting tool, or Omarchy's background.** They are the user's. The app warns and leaves them running.
+
+## Tests
+
+`test/properties/backend-versions.test.ts` checks the version check, the source and the routes through `BackendService`, on generated help, owners and machines. `test/properties/renderer-checks.test.ts` checks the refusal through the supervisor, and the wallpaper tools on generated process tables and on decoys the test starts. `docs/testing.md` lists what each covers.

@@ -126,7 +126,8 @@ const updateRoute = (
     if (!has(ELEVATE)) return { unsupported: noElevation }
     return { route: { method: 'aur', tool: helper, package: source.package, elevated: true } }
   }
-  if (!program.inNixProfile || facts.os.id === 'nixos') {
+  // On NixOS too: the user's own profile is where the app installs, so it updates there as well
+  if (!program.inNixProfile) {
     return {
       unsupported: `${label} comes from the Nix package ${source.package} in your system or Home Manager configuration. Update it there.`,
     }
@@ -472,9 +473,10 @@ export const helpListsFlag = (help: string, flag: string): boolean =>
 export const missingFlags = (help: string, flags: readonly string[]): string[] =>
   flags.filter((flag) => !helpListsFlag(help, flag))
 
-// A help run that never got to print its help: it did not start, or it did not stop
+// A help run that never got to print all of its help: it did not start, it did not
+// stop, or a signal ended it, as when it is stopped from outside
 const unreadable = (run: HealthRun): boolean =>
-  Boolean(run.errorCode) || run.timedOut || brokenReason(run) !== undefined
+  Boolean(run.errorCode) || run.timedOut || run.signal !== null || brokenReason(run) !== undefined
 
 /**
  * Why the app cannot drive the `backend` that printed `run`: its help lacks a
@@ -518,12 +520,15 @@ export const parsePacmanOwner = (
 /**
  * The package and version of a file in the Nix store, from its store name
  * `/nix/store/<hash>-<name>-<version>/...`. The version starts at the first
- * `-` followed by a digit, as Nix's `parseDrvName` reads it.
+ * `-` followed by a digit, as Nix's `parseDrvName` reads it. The store is
+ * `NIX_STORE_DIR` when it is set, as Nix reads it.
  */
 export const parseNixStorePath = (
   file: string,
+  store: string = process.env.NIX_STORE_DIR || '/nix/store',
 ): { package: string; version?: string } | undefined => {
-  const match = /^\/nix\/store\/[0-9a-z]{32}-([^/]+)/.exec(file)
+  const folder = store.replace(/\/+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const match = new RegExp(`^${folder}/[0-9a-z]{32}-([^/]+)`).exec(file)
   if (!match) return undefined
   const name = match[1]
   const split = /-(?=\d)/.exec(name)
