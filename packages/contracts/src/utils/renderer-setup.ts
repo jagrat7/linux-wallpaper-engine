@@ -1,5 +1,5 @@
 import type { RendererOption } from '../provider'
-import type { ProviderSetup } from './provider-state'
+import { backendProblem, needsUpdate, type ProviderSetup } from './provider-state'
 
 /**
  * What a renderer option in the picker offers, like `providerSetup` for a provider row:
@@ -22,19 +22,17 @@ export const rendererSetup = (option: RendererOption): RendererSetup => {
       kind: option.installed ? 'reinstall' : 'install',
       backend,
       route: option.route,
+      ...(needsUpdate(option) && { update: true }),
       ...(install && { last: install }),
     }
   }
   return { kind: 'manual', backend, reason: option.unsupported }
 }
 
-/** Why a renderer option cannot draw, if it cannot: blocked, broken, missing, or its last install failing. */
+/** Why a renderer option cannot draw, if it cannot: blocked, its last install failing, broken, too old, or missing. */
 export const rendererProblem = (option: RendererOption): string | undefined => {
   if (option.works) return undefined
   if (option.blocked) return option.blocked
   if (option.install?.state === 'failed' && option.install.error) return option.install.error
-  if (option.installed && option.broken) {
-    return `${option.backend.label} does not start: ${option.broken}`
-  }
-  return `${option.backend.label} is not installed`
+  return backendProblem(option.backend, option)
 }

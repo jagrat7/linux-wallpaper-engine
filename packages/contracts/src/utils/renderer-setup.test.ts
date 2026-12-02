@@ -36,6 +36,12 @@ describe('rendererSetup', () => {
     })
   })
 
+  it('offers Update for an installed renderer too old for the app', () => {
+    expect(
+      rendererSetup(awww({ installed: true, unusable: 'awww has no --namespace', route })),
+    ).toEqual({ kind: 'reinstall', backend: AWWW_BACKEND, route, update: true })
+  })
+
   it('shows the running install, ahead of anything else', () => {
     const install: BackendInstall = {
       kind: 'install',
@@ -71,6 +77,12 @@ describe('rendererSetup', () => {
 describe('rendererProblem', () => {
   it('is nothing for a renderer that works', () => {
     expect(rendererProblem(awww({ installed: true, works: true }))).toBeUndefined()
+  })
+
+  it('says why a version is too old for the app', () => {
+    expect(rendererProblem(awww({ installed: true, unusable: 'awww has no --namespace' }))).toBe(
+      'awww has no --namespace',
+    )
   })
 
   it('says why it cannot draw: blocked, a failed install, broken, or missing', () => {

@@ -1,6 +1,7 @@
 import type {
   Backend,
   BackendInstall,
+  BackendState,
   InstallRoute,
   ProviderBackend,
   ProviderSnapshot,
@@ -15,8 +16,9 @@ import type {
  */
 export type ProviderState = 'installed' | 'unavailable' | 'needs-backend' | 'coming'
 
-// A backend the provider cannot run with: missing, or there but broken
-const needsWork = (entry: ProviderBackend): boolean => !entry.installed || Boolean(entry.broken)
+// A backend the provider cannot run with: missing, there but broken, or a version the app cannot drive
+const needsWork = (entry: ProviderBackend): boolean =>
+  !entry.installed || Boolean(entry.broken) || Boolean(entry.unusable)
 
 export const providerState = (snapshot: ProviderSnapshot): ProviderState => {
   if (!snapshot.built) return 'coming'
@@ -28,13 +30,11 @@ export const providerState = (snapshot: ProviderSnapshot): ProviderState => {
 export const isInstalledState = (state: ProviderState): boolean =>
   state === 'installed' || state === 'unavailable'
 
-/** What is broken with a provider, if anything: a missing or broken backend, or why it is unavailable. */
+/** What is broken with a provider, if anything: a missing, broken or unusable backend, or why it is unavailable. */
 export const providerProblem = (snapshot: ProviderSnapshot): string | undefined => {
   const entry = snapshot.backends.find(needsWork)
   if (entry?.backend) {
-    return entry.installed
-      ? `${entry.backend.label} does not start: ${entry.broken}`
-      : `${entry.backend.label} is not installed`
+    return backendProblem(entry.backend, entry)
   }
   if (snapshot.built?.status.state === 'unavailable') {
     return snapshot.built.status.message ?? 'Unavailable'
@@ -45,10 +45,11 @@ export const providerProblem = (snapshot: ProviderSnapshot): string | undefined 
 /**
  * What the provider's one button in Settings does:
  * - `configure`: nothing to install; open its settings.
- * - `install` / `reinstall`: a backend is missing or broken and the app can install it
- *   (`provider.mutate`). `last` is the install that failed or was cancelled, if any.
+ * - `install` / `reinstall`: a backend is missing, broken or unusable and the app can install it
+ *   (`provider.mutate`). `update` when it only needs a newer version (`unusable`), so the
+ *   button says Update. `last` is the install that failed or was cancelled, if any.
  * - `installing`: an install is running; show its progress, with Cancel.
- * - `manual`: a backend is missing or broken and the app cannot install it here;
+ * - `manual`: a backend is missing, broken or unusable and the app cannot install it here;
  *   link `backend.docsUrl`, and say `reason`.
  *
  * Undefined for a provider this version does not have.
@@ -59,6 +60,7 @@ export type ProviderSetup =
       kind: 'install' | 'reinstall'
       backend: Backend
       route: InstallRoute
+      update?: boolean
       last?: BackendInstall
     }
   | { kind: 'installing'; backend: Backend; install: BackendInstall }
@@ -77,6 +79,37 @@ export const providerSetup = (snapshot: ProviderSnapshot): ProviderSetup | undef
     kind: entry.installed ? 'reinstall' : 'install',
     backend: entry.backend,
     route: entry.route,
+    ...(needsUpdate(entry) && { update: true }),
     ...(entry.install && { last: entry.install }),
   }
+}
+
+const SOURCE_LABELS = { pacman: 'pacman', apt: 'apt', dnf: 'dnf', nix: 'Nix' } as const
+
+/**
+ * Where an installed backend came from and its version, as Settings shows it:
+ * "1.11 · pacman", "0.12.1 · AUR awww-git", or "not from a package" for a file
+ * on PATH no package owns. Undefined when it is not installed or was not looked up.
+ */
+export const backendOrigin = (state: BackendState): string | undefined => {
+  const { source, version } = state
+  if (!state.installed || !source) return undefined
+  const from =
+    source.kind === 'path'
+      ? 'not from a package'
+      : source.kind === 'aur'
+        ? `AUR ${source.package}`
+        : SOURCE_LABELS[source.kind]
+  return version ? `${version} · ${from}` : from
+}
+
+/** Installed and starts, but too old for the app: a newer version fixes it. */
+export const needsUpdate = (state: BackendState): boolean =>
+  state.installed && !state.broken && Boolean(state.unusable)
+
+/** Why a backend that needs work cannot be used: it does not start, is a version the app cannot drive, or is missing. */
+export const backendProblem = (backend: Backend, state: BackendState): string => {
+  if (state.installed && state.broken) return `${backend.label} does not start: ${state.broken}`
+  if (state.installed && state.unusable) return state.unusable
+  return `${backend.label} is not installed`
 }

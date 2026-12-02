@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Download, ExternalLink, RotateCw } from 'lucide-react'
+import { CircleArrowUp, Download, ExternalLink, RotateCw } from 'lucide-react'
 import type { BackendAction } from '@wallpaperx/contracts/provider'
 import type { ProviderSetup } from '@wallpaperx/contracts/utils/provider-state'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,7 @@ import { rpcMutation } from '@/lib/rpc'
 import { ProviderInstallProgress } from './provider-install-progress'
 
 /**
- * The provider's one button when its backend needs work: Install or Reinstall,
+ * The provider's one button when its backend needs work: Install, Reinstall or Update,
  * progress with Cancel while it installs, or the install docs when the app cannot.
  */
 export function ProviderSetupAction({
@@ -49,8 +49,8 @@ export function ProviderSetupAction({
 
   const button = (
     <Button size="sm" disabled={pending} onClick={() => onAction(setup.kind)}>
-      {setup.kind === 'reinstall' ? <RotateCw /> : <Download />}
-      {setup.kind === 'reinstall' ? 'Reinstall' : 'Install'}
+      {setup.update ? <CircleArrowUp /> : setup.kind === 'reinstall' ? <RotateCw /> : <Download />}
+      {setup.update ? 'Update' : setup.kind === 'reinstall' ? 'Reinstall' : 'Install'}
     </Button>
   )
   if (!setup.route.elevated) return button

@@ -4,6 +4,7 @@ import {
   type KindRenderers,
   type RendererOption,
 } from '@wallpaperx/contracts/provider'
+import { backendOrigin } from '@wallpaperx/contracts/utils/provider-state'
 import { rendererProblem, rendererSetup } from '@wallpaperx/contracts/utils/renderer-setup'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import {
@@ -19,18 +20,20 @@ import { ProviderSetupAction } from './provider-setup-action'
 
 const AUTOMATIC = 'auto'
 
-/** A word on why an option in the menu cannot draw, if it cannot. */
-const optionNote = (option: RendererOption) => {
-  if (option.works) return undefined
+/** Where each option in the menu stands: its version and source when it works, else a word on why not. */
+const optionState = (option: RendererOption) => {
+  if (option.works) return backendOrigin(option)
   if (option.blocked) return "can't run here"
-  return option.installed ? 'broken' : 'not installed'
+  if (option.installed && option.broken) return 'broken'
+  if (option.installed && option.unusable) return 'too old'
+  return 'not installed'
 }
 
 /**
- * The renderer row in the Configure dialog of Wallhaven, Git repositories and Local
+ * The renderer row in the Configure dialog of Wallhaven, dharmx, bjarneo and Local
  * folders, which share it: which renderer draws their wallpapers (Automatic, swaybg
- * or awww), what is wrong with it, and Install, Reinstall or Cancel while its backend
- * needs work. See docs/adr/0013-pick-the-image-renderer.md.
+ * or awww), each one's version and source, what is wrong, what else draws the
+ * background, and Install, Reinstall, Update or Cancel while its backend needs work. See docs/adr/0013-pick-the-image-renderer.md.
  */
 export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
   const { options, chosen, active, fallback } = renderers
@@ -53,7 +56,8 @@ export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
   const refused = install.data && !install.data.success ? install.data.error : undefined
   const problem =
     refused ?? (setup?.kind === 'installing' ? undefined : shown && rendererProblem(shown))
-  const line = fallback ?? problem ?? shown?.warning
+  const line = fallback ?? problem
+  const warning = options.find((option) => option.id === active)?.warning
   const reason = setup?.kind === 'manual' ? setup.reason : undefined
 
   return (
@@ -68,6 +72,7 @@ export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
               {reason && <span className="text-muted-foreground"> · {reason}</span>}
             </span>
           )}
+          {warning && <span className="text-warning text-xs">{warning}</span>}
         </span>
       }
     >
@@ -95,7 +100,7 @@ export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
         <SelectContent position="popper" align="end">
           <SelectItem value={AUTOMATIC}>Automatic</SelectItem>
           {options.map((option) => {
-            const note = optionNote(option)
+            const note = optionState(option)
             return (
               <SelectItem key={option.id} value={option.id}>
                 <span>

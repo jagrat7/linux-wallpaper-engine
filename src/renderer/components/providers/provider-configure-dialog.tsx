@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { AlertTriangle, Check, Settings2 } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
+import { backendOrigin } from '@wallpaperx/contracts/utils/provider-state'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -75,6 +76,7 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
                 key={entry.kind}
                 label={<code className="font-mono text-xs">{entry.backend.label}</code>}
               >
+                <span className="text-muted-foreground text-xs">{backendOrigin(entry)}</span>
                 <Check className="text-success size-4" aria-label="Installed" />
               </SettingRow>
             ) : null,
