@@ -39,13 +39,14 @@ export const capitalize = (value: string): string => value.charAt(0).toUpperCase
 const extensionOf = (path: string): string => path.slice(path.lastIndexOf('.')).toLowerCase()
 
 /**
- * Whether `path` from an index is a plain relative path: no `.` or `..`
- * segment, no backslash or NUL. A download writes it under the library folder,
- * so anything else could write outside it.
+ * Whether `path` from an index is a plain relative path: no hidden, `.` or
+ * `..` segment, no backslash or NUL. A download writes it under the library
+ * folder, so anything else could write outside it, or into the hidden
+ * `.meta` folder and part files the provider skips.
  */
 export function isSafeCatalogPath(path: string): boolean {
   if (path === '' || path.startsWith('/') || /[\\\0]/.test(path)) return false
-  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
+  return path.split('/').every((segment) => segment !== '' && !segment.startsWith('.'))
 }
 
 /**
@@ -83,12 +84,58 @@ export function isSavedIndex(raw: unknown): raw is SavedIndex {
   )
 }
 
+/** `entries` with each path once, the first time it appears: a page must never list an id twice. */
+export function uniqueEntries(entries: readonly IndexEntry[]): IndexEntry[] {
+  const seen = new Set<string>()
+  return entries.filter((entry) => !seen.has(entry.path) && seen.add(entry.path))
+}
+
 /** Whether a file is at `file`. */
 export const fileExists = (file: string): Promise<boolean> =>
   fs.stat(file).then(
     (stat) => stat.isFile(),
     () => false,
   )
+
+// ── Requests ────────────────────────────────────────────────────────────
+
+/**
+ * A request's watchdog: `signal` aborts once `ms` pass without `touch()`, and
+ * whenever `cancel` aborts. `idle` says which of the two it was. `stop()` ends
+ * it once the answer is whole.
+ */
+export function idleWatch(ms: number, cancel?: AbortSignal) {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const touch = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(), ms)
+  }
+  touch()
+  return {
+    signal: cancel ? AbortSignal.any([cancel, controller.signal]) : controller.signal,
+    touch,
+    stop: () => clearTimeout(timer),
+    get idle() {
+      return controller.signal.aborted
+    },
+  }
+}
+
+/** `body` read whole as UTF-8 text, calling `onChunk` as each part arrives. */
+export async function readText(
+  body: ReadableStream<Uint8Array> | null,
+  onChunk: () => void,
+): Promise<string> {
+  if (!body) return ''
+  const decoder = new TextDecoder()
+  let read = ''
+  for await (const chunk of body) {
+    onChunk()
+    read += decoder.decode(chunk, { stream: true })
+  }
+  return read + decoder.decode()
+}
 
 // ── URLs ────────────────────────────────────────────────────────────────
 

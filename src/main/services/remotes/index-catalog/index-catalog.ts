@@ -4,6 +4,7 @@ import {
   type IndexCatalogDownloadMeta,
   type IndexCatalogId,
   type IndexCatalogSource,
+  INDEX_CATALOG_IDLE_TIMEOUT_MS,
   INDEX_CATALOG_META_FOLDER,
   INDEX_CATALOG_PAGE_SIZE,
   INDEX_CATALOG_TTL_MS,
@@ -34,12 +35,15 @@ import {
   encodeCursor,
   fileExists,
   fileUrl,
+  idleWatch,
   isListablePath,
   isSavedIndex,
   matchesQuery,
   rawUrl,
+  readText,
   sortEntries,
   toRemoteItem,
+  uniqueEntries,
   untitledEntry,
 } from './index-catalog.utils'
 
@@ -67,9 +71,12 @@ const savedIndexFolder = async (): Promise<string> =>
  * down to what browsing reads and saved on disk; after `INDEX_CATALOG_TTL_MS`
  * it is checked again with its ETag, which costs a 304 when nothing changed.
  * Search, filters, sorting and paging run on the saved index, and the cursor is
- * an offset into it. When the catalog cannot be reached, `status()` says so for
- * a while that grows with each failure in a row, then reads ready again and
- * announces `remote.status`, so the Browse page tries again.
+ * an offset into it. A request that receives nothing for
+ * `INDEX_CATALOG_IDLE_TIMEOUT_MS` fails. When the catalog cannot be reached, or
+ * its index cannot be read, it is in an outage for a while that grows with each
+ * failure in a row; when that ends, `remote.status` is announced so the Browse
+ * page tries again. A saved index is browsed through an outage, so `status()`
+ * is unavailable only when there is none.
  *
  * A download fetches the one file into the catalog's download folder, with what
  * the index said about it beside it. The catalog's provider watches that
@@ -83,8 +90,6 @@ export abstract class IndexCatalogRemote implements IRemote {
   // The index in memory, and the load in flight, which callers share
   private saved: SavedIndex | null = null
   private loading: Promise<SavedIndex> | null = null
-  // Why the index could not be read
-  private problem: string | null = null
   private outage: CatalogOutage | null = null
   private outageTimer: ReturnType<typeof setTimeout> | undefined
   private downloads = new Map<string, CatalogDownload>()
@@ -103,6 +108,7 @@ export abstract class IndexCatalogRemote implements IRemote {
       emitControlsChange:
         deps.emitControlsChange ?? (() => invalidationService.emit('remote.controls')),
       now: deps.now ?? Date.now,
+      timeoutMs: deps.timeoutMs ?? INDEX_CATALOG_IDLE_TIMEOUT_MS,
     }
   }
 
@@ -119,7 +125,7 @@ export abstract class IndexCatalogRemote implements IRemote {
     return catalogControls(this.saved?.entries ?? [])
   }
 
-  /** Unavailable while the catalog cannot be reached or its index cannot be read. */
+  /** Unavailable while the catalog cannot be reached, or its index read, and no saved index is in memory. */
   status(): RemoteStatus {
     const downloads = Array.from(this.downloads, ([id, { current, total }]) => ({
       id,
@@ -127,20 +133,17 @@ export abstract class IndexCatalogRemote implements IRemote {
       total,
     }))
     const outage = this.currentOutage()
-    if (outage) return { state: 'unavailable', message: outage.message, downloads }
-    if (this.problem) return { state: 'unavailable', message: this.problem, downloads }
+    if (outage && !this.saved) return { state: 'unavailable', message: outage.message, downloads }
     return { state: 'ready', downloads }
   }
 
   /**
    * One page of the catalog's images matching `query`, searched and filtered on
    * the saved index. A `limit` answers a preview with no next page. Rejects with
-   * `RemoteUnavailableError` while the catalog cannot be reached or its index
-   * cannot be read.
+   * `RemoteUnavailableError` when there is no saved index and the catalog cannot
+   * be reached or its index cannot be read.
    */
   async browse(query: BrowseQuery): Promise<RemotePage> {
-    const outage = this.currentOutage()
-    if (outage) throw new RemoteUnavailableError(outage.message)
     const { entries } = await this.load()
 
     const matching = sortEntries(
@@ -186,14 +189,17 @@ export abstract class IndexCatalogRemote implements IRemote {
 
   /**
    * The index: the one in memory or on disk while it is younger than
-   * `INDEX_CATALOG_TTL_MS`, else fetched or confirmed with its ETag. When the
-   * check fails, a saved one is used as it is. Callers share a load in flight.
+   * `INDEX_CATALOG_TTL_MS` or the catalog is in an outage, else fetched or
+   * confirmed with its ETag. When the check fails, a saved one is used as it
+   * is. Callers share a load in flight. Rejects only with
+   * `RemoteUnavailableError`.
    */
   private load(): Promise<SavedIndex> {
     if (this.loading) return this.loading
     const load = (async () => {
       const known = this.saved ?? (await this.readSavedIndex())
-      if (known && this.deps.now() - known.checkedAt < INDEX_CATALOG_TTL_MS) return known
+      const fresh = known && this.deps.now() - known.checkedAt < INDEX_CATALOG_TTL_MS
+      if (known && (fresh || this.currentOutage())) return known
       try {
         const index = await this.fetchIndex(known)
         await this.saveIndex(index).catch((error: unknown) =>
@@ -208,14 +214,13 @@ export abstract class IndexCatalogRemote implements IRemote {
     })()
       .then(
         (index) => {
-          const first = this.saved === null
+          const changed = index.entries !== this.saved?.entries
           this.saved = index
-          this.setProblem(null)
-          if (first) this.deps.emitControlsChange()
+          // New categories for the home view and the filters
+          if (changed) this.deps.emitControlsChange()
           return index
         },
         (error: unknown) => {
-          if (!(error instanceof RemoteUnavailableError)) this.setProblem(errorMessage(error))
           throw error instanceof RemoteUnavailableError
             ? error
             : new RemoteUnavailableError(errorMessage(error))
@@ -228,30 +233,50 @@ export abstract class IndexCatalogRemote implements IRemote {
     return load
   }
 
-  /** Records why the index cannot be read, and announces `remote.status` when that changes. */
-  private setProblem(problem: string | null): void {
-    if (this.problem === problem) return
-    this.problem = problem
-    this.deps.emitStatusChange()
-  }
-
-  /** Fetches the index, or confirms `known` with its ETag. */
+  /**
+   * Fetches the index, or confirms `known` with its ETag. Anything but a
+   * readable index, or a 304 for `known`, starts an outage, so a broken index
+   * is not fetched again on every browse.
+   */
   private async fetchIndex(known: SavedIndex | null): Promise<SavedIndex> {
-    const headers: Record<string, string> = known?.etag ? { 'If-None-Match': known.etag } : {}
-    const response = await this.send(rawUrl(this.source, this.source.index), { headers })
-    if (response.status === 304 && known) return { ...known, checkedAt: this.deps.now() }
-    if (!response.ok) {
-      throw new Error(`${this.label}'s wallpaper list answered HTTP ${response.status}.`)
-    }
-    const entries = this.parse(await response.json().catch(() => null))
-    if (entries.length === 0) {
-      throw new Error(`${this.label}'s wallpaper list has no images the app can read.`)
-    }
-    return {
-      index: this.source.index,
-      entries,
-      checkedAt: this.deps.now(),
-      etag: response.headers.get('etag') ?? undefined,
+    const watch = idleWatch(this.deps.timeoutMs)
+    try {
+      const headers: Record<string, string> = known?.etag ? { 'If-None-Match': known.etag } : {}
+      const response = await this.send(rawUrl(this.source, this.source.index), {
+        headers,
+        signal: watch.signal,
+      })
+      if (response.status === 304 && known) {
+        this.recover()
+        return { ...known, checkedAt: this.deps.now() }
+      }
+      if (!response.ok) {
+        throw this.fail(`${this.label}'s wallpaper list answered HTTP ${response.status}.`)
+      }
+      let body: string
+      try {
+        body = await readText(response.body, watch.touch)
+      } catch {
+        throw this.fail(this.unreachableMessage())
+      }
+      let entries: IndexEntry[] = []
+      try {
+        entries = uniqueEntries(this.parse(JSON.parse(body)))
+      } catch {
+        /* not JSON: no images */
+      }
+      if (entries.length === 0) {
+        throw this.fail(`${this.label}'s wallpaper list has no images the app can read.`)
+      }
+      this.recover()
+      return {
+        index: this.source.index,
+        entries,
+        checkedAt: this.deps.now(),
+        etag: response.headers.get('etag') ?? undefined,
+      }
+    } finally {
+      watch.stop()
     }
   }
 
@@ -280,26 +305,30 @@ export abstract class IndexCatalogRemote implements IRemote {
 
   /**
    * Fetches `url`. Rejects with `RemoteUnavailableError` during an outage, and
-   * starts one when the server cannot be reached or answers 429 or 5xx. Any
-   * other answer ends an outage.
+   * starts one when the server cannot be reached or answers 429 or 5xx. A
+   * request `cancel`led by the app rejects with its own error. The caller ends
+   * an outage once the answer is readable.
    */
-  private async send(url: string, init: RequestInit = {}): Promise<Response> {
+  private async send(url: string, init: RequestInit, cancel?: AbortSignal): Promise<Response> {
     const outage = this.currentOutage()
     if (outage) throw new RemoteUnavailableError(outage.message)
     let response: Response
     try {
       response = await this.deps.fetch(url, init)
     } catch (error) {
-      if (init.signal?.aborted) throw error
-      throw this.fail(`${this.label} can't be reached. Check your internet connection.`)
+      if (cancel?.aborted) throw error
+      throw this.fail(this.unreachableMessage())
     }
     if (response.status === 429 || response.status >= 500) {
       throw this.fail(
         `${this.label} is not answering right now (HTTP ${response.status}). Trying again shortly.`,
       )
     }
-    this.recover()
     return response
+  }
+
+  private unreachableMessage(): string {
+    return `${this.label} can't be reached. Check your internet connection.`
   }
 
   private currentOutage(): CatalogOutage | null {
@@ -324,7 +353,7 @@ export abstract class IndexCatalogRemote implements IRemote {
     return new RemoteUnavailableError(message)
   }
 
-  /** The server answered: any outage is over. */
+  /** The catalog answered something readable: any outage is over. */
   private recover(): void {
     if (!this.outage) return
     this.outage = null
@@ -366,7 +395,11 @@ export abstract class IndexCatalogRemote implements IRemote {
       return { success: true }
     } catch (error) {
       if (download.abort.signal.aborted) return { success: true }
-      return { success: false, error: errorMessage(error) }
+      if (error instanceof RemoteUnavailableError) return { success: false, error: error.message }
+      return {
+        success: false,
+        error: `Downloading from ${this.label} failed: ${errorMessage(error)}`,
+      }
     } finally {
       this.downloads.delete(file)
       this.deps.emitStatusChange()
@@ -376,7 +409,8 @@ export abstract class IndexCatalogRemote implements IRemote {
   /**
    * Streams the image into a hidden part file beside it, saves what the index
    * says about it, then moves the image into place: the provider sees it only
-   * once it is whole and its details are there.
+   * once it is whole and its details are there. Fails when the server sends
+   * nothing for `timeoutMs`, before the answer or during it.
    */
   private async saveImage(
     url: string,
@@ -385,14 +419,23 @@ export abstract class IndexCatalogRemote implements IRemote {
     download: CatalogDownload,
   ): Promise<void> {
     const partFile = path.join(path.dirname(target.image), `.${path.basename(target.image)}.part`)
-    await fs.mkdir(path.dirname(target.image), { recursive: true })
+    const watch = idleWatch(this.deps.timeoutMs, download.abort.signal)
     try {
-      const response = await this.send(url, { signal: download.abort.signal })
+      await fs.mkdir(path.dirname(target.image), { recursive: true })
+      const response = await this.send(url, { signal: watch.signal }, download.abort.signal)
+      // Any answer for the image means the catalog is reachable
+      this.recover()
       if (!response.ok || !response.body) {
-        throw new Error(`The image answered HTTP ${response.status}`)
+        throw new Error(`the server answered HTTP ${response.status}`)
       }
       download.total = Number(response.headers.get('content-length')) || download.total
-      await this.streamTo(response.body, partFile, download)
+      try {
+        await this.streamTo(response.body, partFile, download, watch.touch)
+      } catch (error) {
+        throw watch.idle && !download.abort.signal.aborted
+          ? new Error('it stopped sending the image')
+          : error
+      }
 
       const meta: IndexCatalogDownloadMeta = {
         title: entry.title,
@@ -407,6 +450,8 @@ export abstract class IndexCatalogRemote implements IRemote {
     } catch (error) {
       await fs.rm(partFile, { force: true })
       throw error
+    } finally {
+      watch.stop()
     }
   }
 
@@ -414,11 +459,13 @@ export abstract class IndexCatalogRemote implements IRemote {
     body: ReadableStream<Uint8Array>,
     file: string,
     download: CatalogDownload,
+    onChunk: () => void,
   ): Promise<void> {
     const handle = await fs.open(file, 'w')
     let announcedAt = 0
     try {
       for await (const chunk of body) {
+        onChunk()
         await handle.write(chunk)
         download.current += chunk.byteLength
         const now = this.deps.now()

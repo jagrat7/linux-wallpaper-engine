@@ -78,3 +78,10 @@ export const INDEX_CATALOG_PAGE_SIZE = 48
 
 /** How long a saved index is used before it is checked again (the check is a 304 when unchanged). */
 export const INDEX_CATALOG_TTL_MS = 30 * 60 * 1000
+
+/**
+ * How long a request may go without receiving anything before it fails: no
+ * answer, or an answer that stops half way. A slow answer that keeps arriving
+ * never times out, so bjarneo's 4.7 MB index loads on a slow connection.
+ */
+export const INDEX_CATALOG_IDLE_TIMEOUT_MS = 20_000

@@ -10,7 +10,7 @@ dharmx (dharmx/walls) and bjarneo (bjarneo/wallpapers) are index catalogs: each 
 - `catalog-download`: Download in the details panel saves the image and what the index says about it; the button becomes Apply, and the image shows in Installed with its title and tags.
 - `catalog-apply`: Apply shows the image with swaybg.
 - `catalog-remove`: the trash button in the Browse details panel deletes the download; the library marks it gone.
-- `catalog-unreachable`: offline, the page says `dharmx can't be reached` (or bjarneo) and tries again later.
+- `catalog-unreachable`: offline with no saved index, the page says `dharmx can't be reached` (or bjarneo) and tries again later. With a saved index, browsing goes on from it, and a download says the catalog can't be reached.
 
 ## How to get to it (user POV)
 

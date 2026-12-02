@@ -36,9 +36,9 @@ dharmx and bjarneo are **index catalogs**: online catalogs read from the one ind
 ### Reading the index
 
 - The remote fetches its index from raw.githubusercontent.com and cuts each entry down to `IndexEntry`: path, title, category, tone, colour, tags, size and the preview path. bjarneo's `theme` is its category. Only that is kept, so bjarneo's index is saved in about 1.2 MB.
-- The cut-down index is saved in `catalog-indexes/<id>.json` in the app's data folder, with GitHub's ETag. It is used for `INDEX_CATALOG_TTL_MS` (30 minutes). After that, the remote sends `If-None-Match`, which costs a 304 when nothing changed. When the check fails, the saved copy is used as it is.
+- The cut-down index is saved in `catalog-indexes/<id>.json` in the app's data folder, with GitHub's ETag. It is used for `INDEX_CATALOG_TTL_MS` (30 minutes). After that, the remote sends `If-None-Match`, which costs a 304 when nothing changed. When the check fails, the saved copy is used as it is, and is not checked again until the outage is over. A changed index announces `remote.controls` again, for its new categories.
 - Search, filters, sorting and paging run on the saved index. The cursor is an offset into the filtered, sorted list (`{ o }`). It also reads the page number the Browse page's numbered pages send (`{ p }`, as Steam's cursor), counted in `INDEX_CATALOG_PAGE_SIZE`, which `browse` answers as `pageSize`.
-- An entry whose path is absolute, holds `.` or `..` segments, a backslash or a NUL is dropped, because a download writes that path under the library folder.
+- An entry whose path is absolute, holds an empty or hidden segment (`.`, `..`, `.meta`), a backslash or a NUL is dropped, because a download writes that path under the library folder, beside the hidden details and part files. A path listed twice is listed once, the first time.
 
 ### What it offers
 
@@ -65,7 +65,11 @@ dharmx and bjarneo are **index catalogs**: online catalogs read from the one ind
 
 ### Reachability
 
-When a catalog cannot be reached, or answers 429 or 5xx, its `status()` is `unavailable` with "dharmx can't be reached" (or bjarneo), and `browse` rejects. The outage lasts 30 seconds, doubling with each one in a row up to 5 minutes. When it ends, `remote.status` is announced and the Browse page tries again, as the Wallhaven remote does. An index that is missing or unreadable makes the catalog unavailable with the reason; the other catalog is unaffected.
+A request that receives nothing for `INDEX_CATALOG_IDLE_TIMEOUT_MS` (20 seconds) fails, whether no answer came or the answer stopped half way. A slow answer that keeps arriving never times out, so bjarneo's index loads on a slow connection.
+
+When a catalog cannot be reached, answers 429 or 5xx, or sends an index that is missing or unreadable, it starts an outage, with "dharmx can't be reached" (or bjarneo, or the reason). The outage lasts 30 seconds, doubling with each one in a row up to 5 minutes; only a readable index or image ends the run. When it ends, `remote.status` is announced and the Browse page tries again, as the Wallhaven remote does. The other catalog is unaffected.
+
+During an outage, a catalog with a saved index is still browsed from it, and its `status()` stays `ready`; downloads fail with the outage's message. Without one, `status()` is `unavailable` with the message and `browse` rejects.
 
 ### Licences
 

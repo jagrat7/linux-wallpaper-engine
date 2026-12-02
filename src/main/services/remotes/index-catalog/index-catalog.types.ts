@@ -43,6 +43,8 @@ export interface IndexCatalogDeps {
   /** Announces that `controls` changed, once the index brings categories. */
   emitControlsChange: () => void
   now: () => number
+  /** How long a request may go without receiving anything. */
+  timeoutMs: number
 }
 
 /** A download in progress. */
