@@ -3,7 +3,7 @@ import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 /**
- * A list a provider reads from, such as local folders or git repositories: one
+ * A list a provider reads from, such as Local folders' folders: one
  * row per entry with a remove button, then the control that adds one, and what went wrong.
  */
 export function ProviderEntryList({

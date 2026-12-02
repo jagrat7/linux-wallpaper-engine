@@ -6,7 +6,8 @@ import { SteamIcon } from '@/components/icons/steam'
 const PROVIDER_ICONS: Record<ProviderId, LucideIcon | ComponentType<SVGProps<SVGSVGElement>>> = {
   steam: SteamIcon,
   wallhaven: Image,
-  git: GitBranch,
+  dharmx: GitBranch,
+  bjarneo: GitBranch,
   local: Folder,
 }
 

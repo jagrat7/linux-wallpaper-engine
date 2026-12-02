@@ -4,12 +4,14 @@ import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
+import type { BrowseSearch } from '@/components/workshop/browse-source.utils'
 
 export type WorkshopMode = 'discover' | 'browse'
 
 export const workshopModeAtom = atomWithStorage<WorkshopMode>('workshop-mode', 'discover')
 
-export const workshopSearchQueryAtom = atom('')
+// The Browse search, with the source it was typed for
+export const workshopSearchQueryAtom = atom<BrowseSearch>({ remote: 'steam', query: '' })
 export const workshopFilterTypeAtom = atom<WallpaperFilterType[]>([
   ...DEFAULT_SETTINGS.workshopFilterType,
 ])

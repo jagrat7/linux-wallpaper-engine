@@ -20,6 +20,7 @@ import {
 } from '@wallpaperx/contracts/wallpaper'
 import { WORKSHOP_SORT_OPTIONS, type WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 import type { FilterField, RemoteId } from '@wallpaperx/contracts/remote'
+import { searchOn } from '@/components/workshop/browse-source.utils'
 
 export type { AgeRating, WallpaperFilterType, WorkshopSortBy }
 
@@ -77,15 +78,16 @@ export function WorkshopSearchProvider({ children }: { children: ReactNode }) {
   return children
 }
 
-export function useWorkshopSearchQuery() {
-  const [searchQuery, setSearchQuery] = useAtom(workshopSearchQueryAtom)
+/** The Browse search on `remote`. A search typed for another source reads as empty. */
+export function useWorkshopSearchQuery(remote: RemoteId) {
+  const [search, setSearch] = useAtom(workshopSearchQueryAtom)
 
   return useMemo<WorkshopSearchQueryContextType>(
     () => ({
-      searchQuery,
-      setSearchQuery,
+      searchQuery: searchOn(search, remote),
+      setSearchQuery: (query: string) => setSearch({ remote, query }),
     }),
-    [searchQuery, setSearchQuery],
+    [search, setSearch, remote],
   )
 }
 
@@ -236,16 +238,8 @@ export function useWorkshopFilter() {
   )
 }
 
-export function useWorkshopSearch() {
-  return {
-    ...useWorkshopSearchQuery(),
-    ...useWorkshopSort(),
-    ...useWorkshopFilter(),
-  }
-}
-
-export function useDebouncedWorkshopSearchQuery(delay = 300) {
-  const { searchQuery, setSearchQuery } = useWorkshopSearchQuery()
+export function useDebouncedWorkshopSearchQuery(remote: RemoteId, delay = 300) {
+  const { searchQuery, setSearchQuery } = useWorkshopSearchQuery(remote)
   const debouncedSearchQuery = useDebounce(searchQuery, delay)
 
   return {

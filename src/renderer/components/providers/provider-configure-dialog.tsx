@@ -14,15 +14,13 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { rpcQuery } from '@/lib/rpc'
-import { GitRepositoryList } from './git-repository-list'
 import { ImageRendererRow } from './image-renderer-row'
 import { LocalFolderList } from './local-folder-list'
 import { ProviderIcon } from './provider-icon'
 
 /**
  * Configure, for a provider whose backends are set up: what it needs, its
- * wallpaper count, why it is unavailable, and the folders or repositories it
- * reads, and for image providers the renderer they share. Open while Settings' `?configure=` names the provider, so other pages can link to it.
+ * wallpaper count, why it is unavailable, the folders Local folders reads, and for image providers the renderer they share. Open while Settings' `?configure=` names the provider, so other pages can link to it.
  */
 export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapshot }) {
   const { configure } = useSearch({ from: '/settings' })
@@ -32,7 +30,7 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
   const descriptor = providerDescriptor(snapshot.id)
   const status = snapshot.built?.status
   const problem = status?.state === 'unavailable' ? status.message : undefined
-  const hasList = snapshot.id === 'local' || snapshot.id === 'git'
+  const hasList = snapshot.id === 'local'
 
   return (
     <Dialog
@@ -67,16 +65,15 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
         )}
 
         {snapshot.id === 'local' && <LocalFolderList problem={problem} />}
-        {snapshot.id === 'git' && <GitRepositoryList />}
 
         <div className="border-border divide-border divide-y rounded-lg border">
-          {snapshot.backends.map(({ kind, backend }) =>
-            kind === 'image' && image ? (
-              <ImageRendererRow key={kind} renderers={image} />
-            ) : backend ? (
+          {snapshot.backends.map((entry) =>
+            entry.kind === 'image' && image ? (
+              <ImageRendererRow key={entry.kind} renderers={image} />
+            ) : entry.backend ? (
               <SettingRow
-                key={kind}
-                label={<code className="font-mono text-xs">{backend.label}</code>}
+                key={entry.kind}
+                label={<code className="font-mono text-xs">{entry.backend.label}</code>}
               >
                 <Check className="text-success size-4" aria-label="Installed" />
               </SettingRow>

@@ -1,5 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
+import { useSetAtom } from 'jotai'
 import { Check, ChevronDown } from 'lucide-react'
 import { providerDescriptor } from '@wallpaperx/contracts/provider'
 import { REMOTE_IDS, type RemoteId } from '@wallpaperx/contracts/remote'
@@ -13,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { workshopSearchQueryAtom } from '@/contexts/atoms/workshop-atoms'
 import { rpcQuery } from '@/lib/rpc'
 
 /**
@@ -22,6 +24,7 @@ import { rpcQuery } from '@/lib/rpc'
  */
 export function BrowseProviderDropdown({ remote }: { remote: RemoteId }) {
   const navigate = useNavigate()
+  const setSearch = useSetAtom(workshopSearchQueryAtom)
   const { data: available = [] } = useQuery(rpcQuery('remote.list'))
   const current = providerDescriptor(remote)
 
@@ -53,7 +56,11 @@ export function BrowseProviderDropdown({ remote }: { remote: RemoteId }) {
             <DropdownMenuItem
               key={id}
               disabled={!ready}
-              onSelect={() => navigate({ to: '/workshop', search: { remote: id } })}
+              onSelect={() => {
+                // A new source starts with no search, even one typed there before
+                setSearch({ remote: id, query: '' })
+                void navigate({ to: '/workshop', search: { remote: id } })
+              }}
               className="gap-2 rounded-lg"
             >
               <ProviderIcon id={id} className="size-4" />
