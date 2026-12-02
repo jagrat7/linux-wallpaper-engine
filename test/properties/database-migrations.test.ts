@@ -111,14 +111,14 @@ const imported = async (db: Database) =>
 
 // ── The checked-in fixtures ────────────────────────────────────────────────
 
-describe('the legacy JSON fixtures', () => {
-  const copyFixtures = (machine: ReturnType<typeof newMachine>) => {
-    for (const file of ['active-wallpapers.json', 'wallpaper-overrides.json']) {
-      fs.copyFileSync(path.join(FIXTURES, file), path.join(machine.dir, file))
-    }
-    fs.copyFileSync(path.join(FIXTURES, 'steam-config.json'), machine.steamConfig)
+const copyFixtures = (machine: ReturnType<typeof newMachine>) => {
+  for (const file of ['active-wallpapers.json', 'wallpaper-overrides.json']) {
+    fs.copyFileSync(path.join(FIXTURES, file), path.join(machine.dir, file))
   }
+  fs.copyFileSync(path.join(FIXTURES, 'steam-config.json'), machine.steamConfig)
+}
 
+describe('the legacy JSON fixtures', () => {
   it('import every file by wallpaper id, keep the files as they were, and change nothing on the next launch', async () => {
     const machine = newMachine()
     copyFixtures(machine)
@@ -281,7 +281,8 @@ const time = fc.oneof(
   fc.double({ min: 1_500_000_000_000, max: 1_800_000_000_000, noNaN: true }),
 )
 
-const notJsonClean = <T>(value: T) => JSON.parse(JSON.stringify(value)) as T
+/** `value` as it reads back from JSON. */
+const jsonCopy = (value: unknown): unknown => JSON.parse(JSON.stringify(value))
 
 // `wallpaper-overrides.json`: entries the app wrote, and some it never could
 const USER_FIELDS = {
@@ -309,7 +310,7 @@ const overrideEntry = fc.oneof(
         },
         { requiredKeys: [] },
       )
-      .map((entry) => ({ entry: entry as Record<string, unknown>, valid: true })),
+      .map((entry): { entry: unknown; valid: boolean } => ({ entry, valid: true })),
   },
   {
     weight: 1,
@@ -502,6 +503,11 @@ const steamRow = (id: string) => ({
   on_disk: 0,
 })
 
+const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 /** The tables the documented import rules give for `files`, on a new database. */
 const expectedTables = (files: LegacyFiles) => {
   // 0002: the latest time of each key
@@ -512,15 +518,15 @@ const expectedTables = (files: LegacyFiles) => {
   }
 
   // 0004: the later entry's user fields; the latest test, the later on a tie
-  const overrides = new Map<string, Record<string, unknown>>()
+  const overrides = new Map<string, unknown>()
   const compatibility = new Map<string, Record<string, unknown>>()
   for (const [ref, { entry, valid }] of lastPerPath(files.overrides)) {
-    if (ref.key === null || !valid) continue
-    const fields = entry as Record<string, unknown>
+    if (ref.key === null || !valid || !isRecord(entry)) continue
+    const fields = entry
     const user = Object.fromEntries(
       USER_FIELD_ORDER.flatMap((field) => (field in fields ? [[field, fields[field]]] : [])),
     )
-    if (Object.keys(user).length > 0) overrides.set(ref.key, notJsonClean(user))
+    if (Object.keys(user).length > 0) overrides.set(ref.key, jsonCopy(user))
     else overrides.delete(ref.key)
     if (fields.compatibility === undefined) continue
     const testedAt = Math.round(Number(fields.lastTested ?? 0))
@@ -601,7 +607,6 @@ const expectedTables = (files: LegacyFiles) => {
     ...[...playlists.values()].flatMap(({ items }) => items),
     ...screens.map((row) => String(row.wallpaper_id)),
   ])
-  const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
   return {
     wallpapers: [...keys]
       .toSorted(byKey)

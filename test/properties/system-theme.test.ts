@@ -27,13 +27,13 @@ afterAll(async () => {
 })
 
 const at = (relative: string) => path.join(env.home, relative)
-const FILES = {
-  omarchyColors: at('.local/state/omarchy/current/theme/colors.toml'),
-  omarchyColorsOld: at('.config/omarchy/current/theme/colors.toml'),
-  omarchyLua: at('.local/state/omarchy/current/theme/hyprland.lua'),
-  hyprlandLua: at('.config/hypr/hyprland.lua'),
-  hyprlandConf: at('.config/hypr/hyprland.conf'),
-}
+const FILES = new Map([
+  ['omarchyColors', at('.local/state/omarchy/current/theme/colors.toml')],
+  ['omarchyColorsOld', at('.config/omarchy/current/theme/colors.toml')],
+  ['omarchyLua', at('.local/state/omarchy/current/theme/hyprland.lua')],
+  ['hyprlandLua', at('.config/hypr/hyprland.lua')],
+  ['hyprlandConf', at('.config/hypr/hyprland.conf')],
+])
 
 /** Writes `files` and removes every other theme file. */
 const writeThemeFiles = (files: Partial<Record<string, string>>) => {
@@ -42,7 +42,7 @@ const writeThemeFiles = (files: Partial<Record<string, string>>) => {
   fs.rmSync(at('.config/hypr'), { recursive: true, force: true })
   for (const [name, text] of Object.entries(files)) {
     if (text === undefined) continue
-    const file = name in FILES ? FILES[name as keyof typeof FILES] : at(name)
+    const file = FILES.get(name) ?? at(name)
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, text)
   }
@@ -79,13 +79,9 @@ const OMARCHY_KEYS = [
 ] as const
 type OmarchyColors = Partial<Record<(typeof OMARCHY_KEYS)[number], string>>
 
-const omarchyColors: fc.Arbitrary<OmarchyColors> = fc.record(
-  Object.fromEntries(OMARCHY_KEYS.map((key) => [key, hex6.map((hex) => `#${hex}`)])) as Record<
-    (typeof OMARCHY_KEYS)[number],
-    fc.Arbitrary<string>
-  >,
-  { requiredKeys: [] },
-)
+const omarchyColors: fc.Arbitrary<OmarchyColors> = fc
+  .uniqueArray(fc.tuple(fc.constantFrom(...OMARCHY_KEYS), hex6), { selector: ([key]) => key })
+  .map((entries) => Object.fromEntries(entries.map(([key, hex]) => [key, `#${hex}`])))
 
 /** A colors.toml with `colors`, formatted as people write them, among lines that must be ignored. */
 const omarchyToml = (colors: OmarchyColors) =>
@@ -137,10 +133,21 @@ const pick = (palette: Record<string, string> | null, keys: readonly string[]) =
         keys.flatMap((key) => (palette[key] === undefined ? [] : [[key, palette[key]]])),
       )
 
-const definedOnly = (palette: Record<string, string | undefined> | null) =>
+const definedOnly = (
+  palette: Record<string, string | undefined> | null,
+): Record<string, string> | null =>
   palette === null
     ? null
-    : Object.fromEntries(Object.entries(palette).filter(([, value]) => value !== undefined))
+    : Object.fromEntries(
+        Object.entries(palette).flatMap(([key, value]) =>
+          value === undefined ? [] : [[key, value] as const],
+        ),
+      )
+
+const lower = (palette: Record<string, string> | null) =>
+  palette && Object.fromEntries(Object.entries(palette).map(([k, v]) => [k, v.toLowerCase()]))
+
+const hash = (value: string | undefined) => (value === undefined ? undefined : `#${value}`)
 
 it(
   "reads an Omarchy theme's colors.toml into the palette",
@@ -153,12 +160,8 @@ it(
           writeThemeFiles({ [old ? 'omarchyColorsOld' : 'omarchyColors']: toml })
           const theme = await service.getTheme()
           const expected = omarchyPalette(colors)
-          const lower = (palette: Record<string, string> | null) =>
-            palette &&
-            Object.fromEntries(Object.entries(palette).map(([k, v]) => [k, v.toLowerCase()]))
-
           expect(lower(pick(theme.palette, Object.keys(expected ?? { background: '' })))).toEqual(
-            lower(expected === null ? null : (definedOnly(expected) as Record<string, string>)),
+            lower(definedOnly(expected)),
           )
           expect(theme.scheme).toBe(expected ? schemeOf(expected.background) : 'dark')
         },
@@ -179,14 +182,9 @@ const hyprColor = (hex: string) =>
   fc.constantFrom(`rgba(${hex}ff)`, `rgb(${hex})`, `#${hex}`, `"${hex}"`)
 
 const hyprConfig = fc
-  .record(
-    Object.fromEntries(HYPR_KEYS.map((key) => [key, hex6])) as Record<
-      (typeof HYPR_KEYS)[number],
-      fc.Arbitrary<string>
-    >,
-    { requiredKeys: [] },
-  )
-  .chain((colors: HyprColors) =>
+  .uniqueArray(fc.tuple(fc.constantFrom(...HYPR_KEYS), hex6), { selector: ([key]) => key })
+  .map((entries): HyprColors => Object.fromEntries(entries))
+  .chain((colors) =>
     fc
       .tuple(
         fc.tuple(...HYPR_KEYS.map((key) => hyprColor(colors[key] ?? '000000'))),
@@ -224,7 +222,6 @@ it(
       fc.asyncProperty(hyprConfig, async ({ colors, files }) => {
         writeThemeFiles(files)
         const theme = await service.getTheme()
-        const hex = (value: string | undefined) => (value === undefined ? undefined : `#${value}`)
         const named = Object.values(colors).some((value) => value !== undefined)
 
         expect(
@@ -232,11 +229,11 @@ it(
         ).toEqual(
           named
             ? definedOnly({
-                background: hex(colors.background),
-                foreground: hex(colors.foreground),
-                primary: hex(colors.accent),
-                border: hex(colors.border),
-                card: hex(colors.background),
+                background: hash(colors.background),
+                foreground: hash(colors.foreground),
+                primary: hash(colors.accent),
+                border: hash(colors.border),
+                card: hash(colors.background),
               })
             : null,
         )
@@ -266,10 +263,7 @@ it(
                 scheme: fc.constantFrom('dark' as const, 'light' as const),
                 accent: fc
                   .tuple(fc.nat(10), fc.nat(10), fc.nat(10))
-                  .map(
-                    (channels) =>
-                      channels.map((channel) => channel / 10) as [number, number, number],
-                  ),
+                  .map(([r, g, b]): [number, number, number] => [r / 10, g / 10, b / 10]),
               },
               { requiredKeys: ['scheme'] },
             ),

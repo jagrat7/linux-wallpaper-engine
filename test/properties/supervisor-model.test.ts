@@ -126,6 +126,9 @@ const liveSessions = () =>
     })
   })
 
+const silentIn = (options: unknown) =>
+  typeof options === 'object' && options !== null && 'silent' in options && options.silent === true
+
 const savedRows = (app: TestApp) =>
   app.sql<{ screen: string; wallpaper_id: string; options: string; paused: number }>(
     'SELECT screen, wallpaper_id, options, paused FROM screen_state ORDER BY screen',
@@ -159,8 +162,14 @@ const checkAgainst = async (model: Model, real: Real) => {
     expectedRows(model).map((row) => ({ ...row, live: true, named: row.screen })),
   )
 
-  // Exactly the model's backends run, each with its screens, wallpaper, sound and pause
-  expect(liveSessions().toSorted()).toEqual(model.sessions.map(describeSession).toSorted())
+  // Exactly the model's backends run, each with its screens, wallpaper, sound and pause. A
+  // backend on a loaded machine can still be writing its argv, so give it a moment
+  const sessions = model.sessions.map(describeSession).toSorted()
+  const sameSessions = (live: string[]) => JSON.stringify(live) === JSON.stringify(sessions)
+  const live = await waitFor(() => liveSessions().toSorted(), sameSessions, {
+    timeoutMs: 1000,
+  }).catch(() => liveSessions().toSorted())
+  expect(live).toEqual(sessions)
 
   // Every decoy is alive
   for (const decoy of decoys)
@@ -180,7 +189,7 @@ const checkAgainst = async (model: Model, real: Real) => {
     (await savedRows(real.app)).map((row) => ({
       screen: row.screen,
       wallpaperId: row.wallpaper_id,
-      silent: (JSON.parse(row.options) as { silent?: boolean }).silent ?? false,
+      silent: silentIn(JSON.parse(row.options)),
       paused: row.paused === 1,
     }))
   await waitFor(read, (rows) => JSON.stringify(rows) === JSON.stringify(want), { timeoutMs: 1000 })
@@ -393,18 +402,16 @@ it(
           if (real) await real.app.quit()
           fs.rmSync(env.dbPath, { force: true })
           respawnDecoys()
-          real = await launch({ stopped: 0 })
-          await real.app.seedLibrary(
+          const launched = await launch({ stopped: 0 })
+          real = launched
+          await launched.app.seedLibrary(
             WALLPAPERS.map((id, index) => ({ id: `steam:${id}`, path: folderOf(index) })),
           )
           const sequence = function* () {
             yield first
             yield* cmds
           }
-          await fc.asyncModelRun(
-            () => ({ model: { sessions: [] }, real: real as Real }),
-            sequence(),
-          )
+          await fc.asyncModelRun(() => ({ model: { sessions: [] }, real: launched }), sequence())
         },
       ),
       params(5),

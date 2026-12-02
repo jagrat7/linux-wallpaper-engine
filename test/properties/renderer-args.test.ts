@@ -201,7 +201,7 @@ const settings: fc.Arbitrary<AppSettings> = fc
     },
     { requiredKeys: [] },
   )
-  .map((changed) => ({ ...DEFAULT_SETTINGS, ...changed }) as AppSettings)
+  .map((changed): AppSettings => ({ ...DEFAULT_SETTINGS, ...changed }))
 
 it('turns every global setting into the documented backend flags', async () => {
   const { settingsService } = await app.load('settings')

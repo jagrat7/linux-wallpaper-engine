@@ -24,7 +24,15 @@ interface Entry {
 
 const TestRpcs = RpcGroup.make(
   Rpc.make('echo', { payload: { text: Schema.String }, success: Schema.String }),
-  Rpc.make('entry', { payload: { json: Schema.String }, success: contract<Entry>() }),
+  Rpc.make('entry', {
+    payload: {
+      screen: Schema.String,
+      playlist: Schema.optional(Schema.String),
+      paused: Schema.optional(Schema.Boolean),
+      undefinedKeys: Schema.Array(Schema.Literals(['playlist', 'paused'])),
+    },
+    success: contract<Entry>(),
+  }),
   Rpc.make('refuse', { payload: { message: Schema.String }, error: Refused }),
   Rpc.make('crash'),
   Rpc.make('count', { payload: { to: Schema.Number }, success: Schema.Number, stream: true }),
@@ -33,13 +41,10 @@ const TestRpcs = RpcGroup.make(
 const TestHandlers = TestRpcs.toLayer({
   echo: ({ text }) => Effect.succeed(text),
   // The handler builds the value itself, with fields set to undefined, as main does
-  entry: ({ json }) => {
-    const parsed = JSON.parse(json) as Entry & { undefinedKeys: string[] }
-    const { undefinedKeys, ...value } = parsed
-    return Effect.succeed({
-      ...value,
-      ...Object.fromEntries(undefinedKeys.map((key) => [key, undefined])),
-    } as Entry)
+  entry: ({ undefinedKeys, ...value }) => {
+    const entry: Entry = { ...value }
+    for (const key of undefinedKeys) entry[key] = undefined
+    return Effect.succeed(entry)
   },
   refuse: ({ message }) => Effect.fail(new Refused({ message })),
   crash: () => Effect.die(new Error('handler threw')),
@@ -114,13 +119,10 @@ describe('RPC over a MessagePort', () => {
               case 'echo':
                 return client.echo({ text: step.text })
               case 'entry': {
-                const { screen, ...optional } = step.entry
-                const undefinedKeys = Object.keys(optional).filter(
-                  (key) => optional[key as keyof typeof optional] === undefined,
+                const undefinedKeys = (['playlist', 'paused'] as const).filter(
+                  (key) => step.entry[key] === undefined,
                 )
-                return client.entry({
-                  json: JSON.stringify({ screen, ...optional, undefinedKeys }),
-                })
+                return client.entry({ ...step.entry, undefinedKeys })
               }
               case 'refuse':
                 return Effect.flip(client.refuse({ message: step.message })).pipe(
@@ -133,7 +135,7 @@ describe('RPC over a MessagePort', () => {
                 return Effect.exit(client.crash()).pipe(
                   Effect.map((result) => ({ crashed: Exit.isFailure(result) })),
                 )
-              case 'count':
+              default:
                 return Stream.runCollect(client.count({ to: step.to })).pipe(
                   Effect.map((all) => [...all]),
                 )
@@ -153,7 +155,7 @@ describe('RPC over a MessagePort', () => {
                   return { refused: true, message: step.message }
                 case 'crash':
                   return { crashed: true }
-                case 'count':
+                default:
                   return Array.from({ length: step.to }, (_, index) => index + 1)
               }
             }),

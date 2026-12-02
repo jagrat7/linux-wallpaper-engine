@@ -5,7 +5,7 @@ import { AGE_RATINGS, AGE_RATING_VALUES } from '@wallpaperx/contracts/wallpaper'
 import type { PlaylistDraft, PlaylistSettings } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { bootApp, type TestApp } from '../helpers/app'
-import { anyTitle, params, timeout, workshopId } from '../helpers/arbitraries'
+import { anyTitle, params, timeout, workshopId as anyWorkshopId } from '../helpers/arbitraries'
 import { waitFor } from '../helpers/fake-commands'
 import type { FakeWallpaper } from '../helpers/steam-library'
 import { createTestEnv } from '../helpers/test-env'
@@ -36,7 +36,7 @@ const presetName = fc
 
 const fakeWallpaper: fc.Arbitrary<FakeWallpaper> = fc.record({
   preset: fc.boolean(),
-  id: fc.oneof(workshopId, presetName),
+  id: fc.oneof(anyWorkshopId, presetName),
   title: anyTitle,
   type: fc.constantFrom('scene', 'Video', 'WEB', 'application', 'hologram'),
   tags: fc.array(fc.string({ maxLength: 6 }), { maxLength: 3 }),
@@ -189,7 +189,7 @@ const settings: fc.Arbitrary<PlaylistSettings> = fc.record(
 )
 
 const NAMES = ['Evenings', 'Random Mix', 'Ünïcødé ✨', '日本語 🎌', `a"b'c`]
-const draft = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistDraft> =>
+const playlistDraft = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistDraft> =>
   fc.record({
     name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
     items: fc.array(keys, { maxLength: 6 }),
@@ -307,9 +307,11 @@ describe('playlists', () => {
         fc.asyncProperty(
           fc.commands(
             [
-              draft(anyKey).map((next) => new Create(next)),
-              draft(anyKey).map((next) => new Create(next)),
-              fc.tuple(fc.nat(4), draft(anyKey)).map(([pick, next]) => new Update(pick, next)),
+              playlistDraft(anyKey).map((next) => new Create(next)),
+              playlistDraft(anyKey).map((next) => new Create(next)),
+              fc
+                .tuple(fc.nat(4), playlistDraft(anyKey))
+                .map(([pick, next]) => new Update(pick, next)),
               fc.nat(4).map((pick) => new Delete(pick)),
               fc.constant(new Relaunch()),
             ],
@@ -359,7 +361,7 @@ describe('the playlist runner', () => {
 
       await fc.assert(
         fc.asyncProperty(
-          draft(knownKey),
+          playlistDraft(knownKey),
           fc.array(steamEntry, { maxLength: 4 }),
           async (playlist, others) => {
             // A failed run leaves its backend; the next one starts without it
@@ -375,7 +377,7 @@ describe('the playlist runner', () => {
                 wallpaperconfig: { selectedwallpapers: {} },
               },
             }
-            env.steam.writeConfig(config as never)
+            env.steam.writeConfig(JSON.stringify(config, null, 2))
 
             const started = await wallpaperEngineRenderer.start({
               screens,
@@ -440,14 +442,20 @@ describe('the playlist runner', () => {
                 'name' in entry &&
                 entry.name === playlist.name,
             )
-            const before = others[index] as { settings?: object } | undefined
-            const playlists = before
-              ? others.with(index, {
-                  ...before,
-                  ...ours,
-                  settings: { ...before.settings, ...ours.settings },
-                })
-              : [...others, { name: playlist.name, ...ours }]
+            const before: unknown = others[index]
+            const playlists =
+              typeof before === 'object' && before !== null
+                ? others.with(index, {
+                    ...before,
+                    ...ours,
+                    settings: {
+                      ...('settings' in before && typeof before.settings === 'object'
+                        ? before.settings
+                        : {}),
+                      ...ours.settings,
+                    },
+                  })
+                : [...others, { name: playlist.name, ...ours }]
             const written = env.steam.readConfig()
             expect(written).toEqual({
               ...config,

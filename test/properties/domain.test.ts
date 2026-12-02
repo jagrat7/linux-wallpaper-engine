@@ -244,7 +244,9 @@ describe('wallpaper properties', () => {
 
 // ── Opening a page from the command line ───────────────────────────────────
 
-const PAGES = Object.keys(APP_PAGE_ROUTES) as (keyof typeof APP_PAGE_ROUTES)[]
+const PAGES = Object.keys(APP_PAGE_ROUTES).filter(
+  (page): page is keyof typeof APP_PAGE_ROUTES => page in APP_PAGE_ROUTES,
+)
 const otherArg = fc.oneof(
   fc.constantFrom(
     '--no-sandbox',

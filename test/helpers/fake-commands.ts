@@ -36,8 +36,8 @@ const writeScript = (bin: FakeBin, name: string, body: string) => {
 }
 
 /**
- * The fake `linux-wallpaperengine`. It writes its argv, NUL separated, to
- * `backend.<pid>.args`, then `exec`s `sleep` under the command line
+ * The fake `linux-wallpaperengine`. It writes its argv, NUL separated and ended
+ * by a record separator, to `backend.<pid>.args`, then `exec`s `sleep` under the command line
  * `linux-wallpaperengine <args>`, so the app finds it by the same patterns as the
  * real backend and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg` or
  * `--playlist` value holding `exit-early` dies at once, as a backend that cannot
@@ -48,7 +48,7 @@ export const writeFakeBackend = (bin: FakeBin): string =>
     bin,
     'linux-wallpaperengine',
     [
-      `printf '%s\\0' "$@" > ${quote(bin.logDir)}/backend.$$.args`,
+      `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       'case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac',
       'exec -a "linux-wallpaperengine $*" sleep 600',
     ].join('\n'),
@@ -233,9 +233,20 @@ const isAlive = (pid: number) => {
   return state !== null && state !== 'Z' && state !== 'X'
 }
 
+// The argv a backend recorded, or null while it is still writing it: the shell
+// creates the file empty before printf fills it, so a reader can catch it part way
+const recordedArgs = (bin: FakeBin, pid: number): string[] | null => {
+  const recorded = fs.readFileSync(path.join(bin.logDir, `backend.${pid}.args`), 'utf8')
+  const end = `${CALL_END}\0`
+  if (!recorded.endsWith(end)) return null
+  const args = recorded.slice(0, -end.length)
+  return args === '' ? [] : args.slice(0, -1).split('\0')
+}
+
 /**
- * Every fake backend of this run still alive, by the pids it recorded. A pid the
- * system reused for another process is left out, as it no longer carries the marker.
+ * Every fake backend of this run still alive that has finished recording its argv,
+ * by the pids it recorded. A pid the system reused for another process is left
+ * out, as it no longer carries the marker.
  */
 export const liveBackends = (bin: FakeBin): RunProcess[] =>
   fs
@@ -243,14 +254,17 @@ export const liveBackends = (bin: FakeBin): RunProcess[] =>
     .flatMap((file) => /^backend\.(\d+)\.args$/.exec(file)?.[1] ?? [])
     .map(Number)
     .filter((pid) => isAlive(pid) && carriesMarker(pid, bin.runId))
-    .map((pid) => {
-      const recorded = fs.readFileSync(path.join(bin.logDir, `backend.${pid}.args`), 'utf8')
-      return {
-        pid,
-        args: recorded === '' ? [] : recorded.slice(0, -1).split('\0'),
-        commandLine: (readProc(pid, 'cmdline') ?? '').split('\0').join(' ').trim(),
-        stopped: stateOf(pid) === 'T',
-      }
+    .flatMap((pid) => {
+      const args = recordedArgs(bin, pid)
+      if (args === null) return []
+      return [
+        {
+          pid,
+          args,
+          commandLine: (readProc(pid, 'cmdline') ?? '').split('\0').join(' ').trim(),
+          stopped: stateOf(pid) === 'T',
+        },
+      ]
     })
     .toSorted((a, b) => a.pid - b.pid)
 
