@@ -25,7 +25,9 @@ import type {
 } from './backend.types'
 import {
   ANNOUNCE_INTERVAL_MS,
+  backendPackageNames,
   helpArgs,
+  inNixProfile,
   installFailure,
   installSteps,
   LOOKUP_TTL_MS,
@@ -33,7 +35,9 @@ import {
   parseOsRelease,
   pickInstallRoute,
   programFacts,
+  readInstalledPackages,
   readInstallLine,
+  readProvidedPackages,
   readSource,
   runHelp,
   ROUTE_TOOLS,
@@ -52,7 +56,7 @@ export class BackendService implements IBackendService {
   // What one help run and a package lookup found, by help command, file, size and
   // modification time, so a file is run again only once it changes
   private readonly facts = new Map<string, Promise<ProgramFacts | undefined>>()
-  // The route picked for each command, trusted for ROUTE_TTL_MS
+  // The route picked for each command and the program on PATH, trusted for ROUTE_TTL_MS
   private readonly routes = new Map<string, { at: number; choice: Promise<RouteChoice> }>()
   // The install running, or the last that failed or was cancelled, by command
   private readonly installs = new Map<string, BackendInstall>()
@@ -107,7 +111,8 @@ export class BackendService implements IBackendService {
       this.job = null
       return { success: false, error: refusal }
     }
-    this.run(job, action.kind, state.route)
+    // An install of a program already on PATH updates its package, which is a reinstall
+    this.run(job, state.installed ? 'reinstall' : action.kind, state.route)
       .catch((error: unknown) => {
         this.update(backend.command, (install) => ({
           ...install,
@@ -132,7 +137,10 @@ export class BackendService implements IBackendService {
     const facts = path && !running ? await this.inspect(backend, path) : undefined
     if (facts) Object.assign(state, facts)
     if (!state.installed || state.broken || state.unusable || running) {
-      const choice = await this.route(backend)
+      // A program on PATH is updated through its own package, never replaced by another build
+      const program =
+        path && facts ? { source: facts.source, inNixProfile: inNixProfile(path) } : undefined
+      const choice = await this.route(backend, program)
       if ('route' in choice) state.route = choice.route
       else state.unsupported = choice.unsupported
     }
@@ -170,20 +178,21 @@ export class BackendService implements IBackendService {
     return facts
   }
 
-  private route(backend: Backend): Promise<RouteChoice> {
+  private route(backend: Backend, program?: HostFacts['program']): Promise<RouteChoice> {
     const now = Date.now()
-    let entry = this.routes.get(backend.command)
+    const key = `${backend.command}\0${JSON.stringify(program ?? null)}`
+    let entry = this.routes.get(key)
     if (!entry || now - entry.at > ROUTE_TTL_MS) {
       entry = {
         at: now,
-        choice: this.hostFacts(backend).then((facts) => pickInstallRoute(backend, facts)),
+        choice: this.hostFacts(backend, program).then((facts) => pickInstallRoute(backend, facts)),
       }
-      this.routes.set(backend.command, entry)
+      this.routes.set(key, entry)
     }
     return entry.choice
   }
 
-  private async hostFacts(backend: Backend): Promise<HostFacts> {
+  private async hostFacts(backend: Backend, program?: HostFacts['program']): Promise<HostFacts> {
     let text = ''
     for (const file of this.osReleaseFiles) {
       text = await fs.readFile(file, 'utf8').catch(() => '')
@@ -193,21 +202,40 @@ export class BackendService implements IBackendService {
       ROUTE_TOOLS.map(async (tool) => ((await hostCommandExists(tool)) ? [tool] : [])),
     )
     const commands = new Set<string>(found.flat())
-    // Reading pacman's sync database needs no root
-    const pacmanHasPackage =
-      commands.has('pacman') && backend.packages.pacman
-        ? await hostExecFileAsync('pacman', ['-Si', backend.packages.pacman]).then(
+    const pacman = commands.has('pacman')
+    // Reading pacman's sync and local databases needs no root
+    const [pacmanHasPackage, installedPackages, provided] = await Promise.all([
+      pacman && backend.packages.pacman
+        ? hostExecFileAsync('pacman', ['-Si', backend.packages.pacman]).then(
             () => true,
             () => false,
           )
-        : false
-    return { os: parseOsRelease(text), commands, pacmanHasPackage }
+        : false,
+      pacman ? readInstalledPackages(backendPackageNames(backend)) : [],
+      pacman
+        ? readProvidedPackages(
+            [...new Set([backend.packages.pacman, backend.packages.aur])].filter(
+              (name): name is string => Boolean(name),
+            ),
+          )
+        : [],
+    ])
+    return {
+      os: parseOsRelease(text),
+      commands,
+      pacmanHasPackage,
+      installedPackages,
+      provided,
+      ...(program && { program }),
+    }
   }
 
   // Drops what is remembered about a command, so the next read looks again
   private forget(command: string): void {
     this.lookups.delete(command)
-    this.routes.delete(command)
+    for (const key of this.routes.keys()) {
+      if (key.startsWith(`${command}\0`)) this.routes.delete(key)
+    }
   }
 
   private cancel(backend: Backend): MutationResult {

@@ -62,6 +62,12 @@ export interface Backend {
   packages: BackendPackages
   /** What its help must list for the app to drive it. Without it, any version is used. */
   requires?: BackendRequirements
+  /**
+   * Packages that hold another build of the program, or the program it
+   * replaced, beyond the `-git` and `-bin` builds of its own packages, such as
+   * `swww` for awww. The app does not install over them.
+   */
+  conflicts?: readonly string[]
 }
 
 export const WALLPAPER_ENGINE_BACKEND: Backend = {

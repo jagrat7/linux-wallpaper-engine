@@ -12,6 +12,7 @@ import type {
   InstallStep,
   OsRelease,
   ProgramFacts,
+  RouteChoice,
   StepExit,
 } from './backend.types'
 
@@ -54,21 +55,137 @@ export const parseOsRelease = (text: string): OsRelease => {
 const isLike = (os: OsRelease, family: string): boolean =>
   os.id === family || os.like.includes(family)
 
+/** `name` and its `-git` and `-bin` builds, such as `awww`, `awww-git` and `awww-bin`. */
+export const packageBuilds = (name: string): string[] => {
+  const base = name.replace(/-(git|bin)$/, '')
+  return [base, `${base}-git`, `${base}-bin`]
+}
+
 /**
- * How the app installs `backend` on this machine, or why it cannot:
+ * Every package that could hold a build of `backend` on an Arch machine: its
+ * pacman and AUR packages, their `-git` and `-bin` builds, and its `conflicts`.
+ * The app looks for these before it offers an install.
+ */
+export const backendPackageNames = (backend: Backend): string[] => [
+  ...new Set([
+    ...[backend.packages.pacman, backend.packages.aur].flatMap((name) =>
+      name ? packageBuilds(name) : [],
+    ),
+    ...(backend.conflicts ?? []),
+  ]),
+]
+
+/** Whether `path`, as found on PATH, is in the user's own Nix profile rather than a system or Home Manager one. */
+export const inNixProfile = (path: string, env: NodeJS.ProcessEnv = process.env): boolean => {
+  const home = env.HOME ?? ''
+  const state = env.XDG_STATE_HOME || `${home}/.local/state`
+  return [`${home}/.nix-profile/`, `${state}/nix/profile/`, `${state}/nix/profiles/`].some(
+    (folder) => home !== '' && path.startsWith(folder),
+  )
+}
+
+const listed = (names: readonly string[]): string =>
+  names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+
+/**
+ * How the app updates the program on PATH through the package that holds it,
+ * never by installing another build beside it:
+ * - a pacman package: `pacman -S` of that package, which takes the repository's build;
+ * - an AUR package, such as a `-git` build: the AUR helper rebuilds that package;
+ * - a Nix package in the user's own profile: removed and installed again from nixpkgs.
+ * A file no package owns, or a Nix package from a NixOS or Home Manager
+ * configuration, has no route.
+ */
+const updateRoute = (
+  backend: Backend,
+  facts: HostFacts,
+  program: NonNullable<HostFacts['program']>,
+): RouteChoice => {
+  const has = (command: string) => facts.commands.has(command)
+  const { source } = program
+  const { label } = backend
+  if (source.kind === 'path') {
+    return {
+      unsupported: `The ${label} on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install ${label}.`,
+    }
+  }
+  const noElevation = `polkit's pkexec is not installed, so the app cannot ask for your password to update ${source.package}.`
+  if (source.kind === 'pacman') {
+    if (!has('pacman'))
+      return { unsupported: `${source.package} is a pacman package, but pacman is not on PATH.` }
+    if (!has(ELEVATE)) return { unsupported: noElevation }
+    return { route: { method: 'pacman', tool: 'pacman', package: source.package, elevated: true } }
+  }
+  if (source.kind === 'aur') {
+    const helper = AUR_HELPERS.find(has)
+    if (!helper) {
+      return {
+        unsupported: `${source.package} was built from the AUR. Install paru or yay, or update ${source.package} yourself.`,
+      }
+    }
+    if (!has(ELEVATE)) return { unsupported: noElevation }
+    return { route: { method: 'aur', tool: helper, package: source.package, elevated: true } }
+  }
+  if (!program.inNixProfile || facts.os.id === 'nixos') {
+    return {
+      unsupported: `${label} comes from the Nix package ${source.package} in your system or Home Manager configuration. Update it there.`,
+    }
+  }
+  if (!has('nix') || source.package !== backend.packages.nix) {
+    return {
+      unsupported: `${label} comes from the Nix package ${source.package} in your profile. Update it with \`nix profile upgrade\`.`,
+    }
+  }
+  return { route: { method: 'nix', tool: 'nix', package: source.package, elevated: false } }
+}
+
+/** Why installing by `route` would clash with a build of the backend already installed, if it would. */
+const conflictWith = (
+  backend: Backend,
+  facts: HostFacts,
+  route: InstallRoute,
+): string | undefined => {
+  // pacman and the AUR replace their own package; Nix would add a second build beside any of them
+  const own = (name: string) => route.method !== 'nix' && name === route.package
+  const others = facts.installedPackages.filter((name) => !own(name))
+  if (others.length > 0) {
+    const one = others.length === 1
+    return `${listed(others)} ${one ? 'is' : 'are'} installed and ${one ? 'holds' : 'hold'} another build of ${backend.label}, so the app will not install ${route.package} over ${one ? 'it' : 'them'}. Remove ${listed(others)} first, or install ${backend.label} yourself.`
+  }
+  if (
+    route.method !== 'nix' &&
+    facts.provided.includes(route.package) &&
+    !facts.installedPackages.includes(route.package)
+  ) {
+    return `An installed package already provides ${route.package}, so the app will not install ${route.package} over it. Remove that package first, or install ${backend.label} yourself.`
+  }
+  return undefined
+}
+
+/**
+ * How the app installs `backend` on this machine, or why it cannot. A program
+ * already on PATH (`facts.program`), broken or too old, is updated through the
+ * package that holds it (`updateRoute`). Otherwise:
  * - NixOS: the user's Nix profile.
  * - Arch and its derivatives: pacman when a configured repository has the package
  *   (such as chaotic-aur), else an AUR helper (paru, then yay), both elevated
  *   through polkit.
  * - Anywhere else with Nix: the user's Nix profile, which downloads binaries from
  *   the Nix cache.
+ * A new install is refused when an installed package already holds another
+ * build of the backend (`conflictWith`), such as `awww-git` or `swww` for awww.
  * Debian, Ubuntu and Fedora have no package and the upstream project publishes no
  * binaries, so they have no route without Nix; the UI links `docsUrl`.
  */
-export const pickInstallRoute = (
-  backend: Backend,
-  facts: HostFacts,
-): { route: InstallRoute } | { unsupported: string } => {
+export const pickInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
+  if (facts.program) return updateRoute(backend, facts, facts.program)
+  const choice = newInstallRoute(backend, facts)
+  if (!('route' in choice)) return choice
+  const conflict = conflictWith(backend, facts, choice.route)
+  return conflict ? { unsupported: conflict } : choice
+}
+
+const newInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
   const { packages } = backend
   const has = (command: string) => facts.commands.has(command)
   const nix = (): InstallRoute | undefined =>
@@ -112,6 +229,35 @@ export const pickInstallRoute = (
   return {
     unsupported: `${backend.label} has no package for ${facts.os.name}. Build it from source, or install Nix and try again.`,
   }
+}
+
+/**
+ * The packages in `names` installed here, from `pacman -Qq`, which lists those
+ * it finds even when it fails for the rest. Empty without pacman.
+ */
+export const readInstalledPackages = async (names: readonly string[]): Promise<string[]> => {
+  if (names.length === 0) return []
+  const stdout = await hostExecFileAsync('pacman', ['-Qq', ...names]).then(
+    (result) => result.stdout,
+    (error: { stdout?: string }) => error.stdout ?? '',
+  )
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((name) => names.includes(name))
+}
+
+/** The packages in `names` that some installed package provides, from `pacman -T`, which exits 0 when one does. */
+export const readProvidedPackages = async (names: readonly string[]): Promise<string[]> => {
+  const found = await Promise.all(
+    names.map((name) =>
+      hostExecFileAsync('pacman', ['-T', name]).then(
+        () => [name],
+        () => [],
+      ),
+    ),
+  )
+  return found.flat()
 }
 
 // ── Running a route ─────────────────────────────────────────────────────────

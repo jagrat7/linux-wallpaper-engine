@@ -18,6 +18,19 @@ export interface HostFacts {
   commands: ReadonlySet<string>
   /** Whether pacman's repositories have the backend's `pacman` package. */
   pacmanHasPackage: boolean
+  /** The program on PATH, when there is one: an install then updates it instead of adding another. */
+  program?: {
+    source: BackendSource
+    /** It is in the user's own Nix profile (`nix profile`), not a NixOS or Home Manager configuration. */
+    inNixProfile: boolean
+  }
+  /**
+   * The packages installed here that hold a build of the backend: its own
+   * packages, their `-git` and `-bin` builds, and its `conflicts` (`backendPackageNames`).
+   */
+  installedPackages: readonly string[]
+  /** The backend's pacman and AUR packages that an installed package provides, as `pacman -T` finds them. */
+  provided: readonly string[]
 }
 
 /** One program an install runs, with its argv. Never through a shell. */

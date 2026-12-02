@@ -50,6 +50,27 @@ The help run does not say anything about flags when it timed out, could not star
 
 After an install, a program that is still unusable fails the install with the reason.
 
+### An install never adds a second build
+
+The install `route` for a backend that is broken or unusable updates the package that holds the program on PATH, never a different one (`pickInstallRoute`):
+
+| The program on PATH came from | Route |
+| -- | -- |
+| A pacman repository package, such as chaotic-aur's `awww-git` | `pacman -S` of that package |
+| An AUR package, such as `linux-wallpaperengine-git` | The AUR helper rebuilds that package (`--rebuild`) |
+| A Nix package in the user's own profile (`~/.nix-profile`, `~/.local/state/nix/profile`) | Removed and installed again from nixpkgs, when it is the backend's `nix` package |
+| A Nix package from NixOS or Home Manager | None: `unsupported` says to update it in that configuration |
+| A file no package owns | None: a package would land behind it on PATH, so `unsupported` says to update or remove it |
+
+An `install` of a program already on PATH runs as a `reinstall`, so an AUR build is rebuilt rather than skipped.
+
+When the backend is missing, a new install is refused with `unsupported` if pacman shows another build installed:
+
+- one of `backendPackageNames(backend)`: its pacman and AUR packages, their `-git` and `-bin` builds (`packageBuilds`), and `Backend.conflicts`, such as `swww` for awww (read with `pacman -Qq`); or
+- a package that provides the one the route would install (`pacman -T`).
+
+The route's own package being installed is not a conflict. A Nix route is refused next to any of them, as it would add a second build. So the app never offers `awww` while `awww-git` or `swww` is installed, nor `linux-wallpaperengine` over `linux-wallpaperengine-git`.
+
 ### `start()` refuses a program it cannot drive
 
 `StartFailureReason` gains `'unusable-backend'`. A renderer's `start()` begins with `checkBackend(backend)` (`renderers/renderer.utils.ts`). It reads `backendService.query` and returns:
@@ -76,8 +97,8 @@ The app only reads the process list. It never stops these programs.
 ### How the other PRs use it
 
 - **swaybg (#196):** set `IMAGE_BACKEND.requires` (`--output`, `--image`, `--mode`), start with `checkBackend`, and put `wallpaperToolsWarning(await runningWallpaperTools())` in `RendererOption.warning` in `detectRenderers`. A `RendererOption` with `unusable` does not work.
-- **awww (#201):** move `AWWW_IMG_FLAGS` and `awwwImgTakesNoCache` onto `AWWW_BACKEND.requires` (`helpArgs: ['img', '--help']`, `optional: ['--no-cache']`, `since: '0.12.0'`). Read `accepts?.includes('--no-cache')` instead of running `img --help` at each daemon start. Leave out the app's own namespace daemon when it joins the warning.
-- **Backend installs (#193):** read `source.package` before offering an install, so `awww` is not offered over `awww-git`.
+- **awww (#201):** set `AWWW_BACKEND.conflicts: ['swww']`, since awww replaces swww. Move `AWWW_IMG_FLAGS` and `awwwImgTakesNoCache` onto `AWWW_BACKEND.requires` (`helpArgs: ['img', '--help']`, `optional: ['--no-cache']`, `since: '0.12.0'`). Read `accepts?.includes('--no-cache')` instead of running `img --help` at each daemon start. Leave out the app's own namespace daemon when it joins the warning.
+- **Backend installs (#193):** nothing more. The routes here already update the installed package and refuse an install over another build. #193 sits below this PR, so it cannot read `source` itself.
 - **Providers UI (#186):** show `version` and `source`, `unusable` with the install route, and the renderer option's `warning`.
 
 ## Why
@@ -91,6 +112,7 @@ The app only reads the process list. It never stops these programs.
 
 - **A flag in the help's prose counts.** A help that mentions `--screen-root` only in another option's description passes. No real help found does this.
 - **Requiring every flag refuses older builds outright.** A Wallpaper Engine build from before 2025-12-10 cannot be used even with particles left on. Refusing every start is clearer than failing only when a setting is changed.
+- **Conflicts are found through pacman only.** Elsewhere only Nix installs, and the app does not look for another build in the Nix profile.
 - **The source is pacman or Nix only.** A program from apt, dnf, Flatpak or a Home Manager wrapper outside the store shows as `path`, with no version.
 - **The tool list is fixed.** A background program not on it (such as wpaperd or GNOME's own background) gives no warning.
 - **A program the app started is listed once it no longer runs under the app**, as after a crash. It is listed until the supervisor clears it.
