@@ -256,9 +256,14 @@ const remoteItem = (listing: FakeListing): RemoteItem => ({
 })
 
 describe('the Browse page', () => {
-  it('lists Wallhaven beside Steam, with its own sorts, filters and home sections, and ready', async () => {
+  it('lists Wallhaven after Steam, with its own sorts, filters and home sections, and ready', async () => {
     const { remote } = await launchRemotes()
-    expect(await remote('remote.list', undefined)).toEqual(['steam', 'wallhaven'])
+    expect(await remote('remote.list', undefined)).toEqual([
+      'steam',
+      'wallhaven',
+      'dharmx',
+      'bjarneo',
+    ])
     const controls = await remote('remote.controls', { remote: 'wallhaven' })
     expect(controls.sorts.map((sort) => sort.value)).toEqual(
       WALLHAVEN_SORT_OPTIONS.map((sort) => sort.value),
