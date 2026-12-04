@@ -1,9 +1,27 @@
 name: E2E tests
 
 # The core e2e suite (e2e/, docs/testing.md) against the packaged app, under Xvfb.
-# It is slow, so pull requests skip it: the release workflow calls this before
-# publishing, and it can be run on a branch by hand.
+# Pull requests run it when they change something that can reach the app or the
+# suite: docs, lint config, unit tests and the dev-only design page don't. The
+# release workflow also calls it before publishing.
 on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'packages/**'
+      - 'assets/**'
+      - 'index.html'
+      - 'electron-builder.yml'
+      - 'package.json'
+      - 'bun.lock'
+      - 'vite.config.mts'
+      - 'scripts/app.mjs'
+      - 'e2e/**'
+      - 'e2e.config.ts'
+      - 'test/helpers/**'
+      - '.github/workflows/e2e.yml'
+      - '!**/*.test.ts'
+      - '!src/renderer/design/**'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -14,6 +32,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push replaces a pull request's run; a release run always finishes
+concurrency:
+  group: e2e-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   e2e:

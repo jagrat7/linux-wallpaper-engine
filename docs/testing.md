@@ -10,7 +10,7 @@ Each test sits next to the code it covers, as `<module>.test.ts`. Plain unit tes
 | --- | --- | --- |
 | `bun run test` | Every `*.test.ts`, in a few seconds. Services run against the fake programs below. | Pull requests (`Checks`) and every release |
 | `bun run test:backend` | `wallpaper-engine.backend.test.ts` against the real `linux-wallpaperengine`, on a virtual X display with software OpenGL. Skipped without `LWE_REAL_BACKEND`. | Release only (`Backend tests`), or by hand on a branch |
-| `bun run test:e2e` | The e2e suite in `e2e/*.e2e.ts`: the packaged app, driven through its window, on the same throwaway machine. Needs `bun run package` first. `bun run test` never runs it. | Release only (`E2E tests`), or by hand on a branch |
+| `bun run test:e2e` | The e2e suite in `e2e/*.e2e.ts`: the packaged app, driven through its window, on the same throwaway machine. Needs `bun run package` first. `bun run test` never runs it. | Pull requests that change the app or the suite (`E2E tests`), every release, and by hand |
 | `Distro tests` | Builds each package, then installs, launches and checks it on Debian, Fedora, Arch and the AppImage, and runs the e2e suite against the installed app. | Release only, or by hand on a branch |
 
 To run a release-only workflow on a branch, open it in the Actions tab and choose "Run workflow".
@@ -127,7 +127,7 @@ It needs an X display. CI runs it under `xvfb-run -a`. On a desktop it opens the
 
 ### In CI
 
-`E2E tests` (`e2e.yml`) runs `bun run package`, then `xvfb-run -a bun run test:e2e`, and uploads the `.e2e` folder. `Distro tests` runs the same suite inside each distro's container. Both run only from the Release workflow, which waits for them before publishing, or by hand on a branch.
+`E2E tests` (`e2e.yml`) runs `bun run package`, then `xvfb-run -a bun run test:e2e`, and uploads the `.e2e` folder. `Distro tests` runs the same suite inside each distro's container. `E2E tests` runs on pull requests that change `src/**`, `packages/**`, `assets/**`, `index.html`, `electron-builder.yml`, `package.json`, `bun.lock`, `vite.config.mts`, `scripts/app.mjs`, `e2e/**`, `e2e.config.ts`, `test/helpers/**` or the workflow, apart from `*.test.ts` and `src/renderer/design/**`. A pull request that changes only docs, lint config, unit tests or the design page skips it. `Distro tests` runs only from the Release workflow or by hand. The Release workflow runs both and waits for them before publishing.
 
 `scripts/ci/distro-smoke.sh <distro> <release dir> <output dir>` takes four steps in a clean container:
 
