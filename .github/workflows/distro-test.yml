@@ -5,8 +5,6 @@ name: Distro tests
 # workflow calls this before publishing. They are slow, so pull requests skip them;
 # run them on a branch by hand when needed.
 on:
-  # Temporary: proves the workflow on this PR, removed after one green run
-  pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:

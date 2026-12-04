@@ -4,8 +4,6 @@ name: E2E tests
 # It is slow, so pull requests skip it: the release workflow calls this before
 # publishing, and it can be run on a branch by hand.
 on:
-  # Temporary: proves the workflow on this PR, removed after one green run
-  pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
