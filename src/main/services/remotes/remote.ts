@@ -7,8 +7,8 @@ import { wallhavenRemote } from './wallhaven/wallhaven'
 
 export type { IRemote } from './remote.interface'
 export { isRemoteUnavailableError, RemoteUnavailableError } from './remote.utils'
-export { BjarneoRemote, bjarneoRemote } from './index-catalog/bjarneo/bjarneo'
-export { DharmxRemote, dharmxRemote } from './index-catalog/dharmx/dharmx'
+export { bjarneoRemote } from './index-catalog/bjarneo/bjarneo'
+export { dharmxRemote } from './index-catalog/dharmx/dharmx'
 export { steamRemote } from './steam/steam'
 export { wallhavenRemote } from './wallhaven/wallhaven'
 

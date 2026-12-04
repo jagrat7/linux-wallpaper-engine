@@ -12,10 +12,10 @@ import {
 } from '@wallpaperx/contracts/index-catalog'
 import type { BrowseQuery, RemoteControls, RemoteItem } from '@wallpaperx/contracts/remote'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { encodeWorkshopCursor } from '../../src/shared/utils/workshop-cursor'
-import { bootApp, type TestApp } from '../helpers/app'
-import { params, timeout } from '../helpers/arbitraries'
-import { waitFor, writeFakeSwaybg } from '../helpers/fake-commands'
+import { encodeWorkshopCursor } from '../../../../shared/utils/workshop-cursor'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import {
   fakeFiles,
   startFakeCatalogs,
@@ -24,8 +24,8 @@ import {
   type FakeCatalogs,
   type FakeImageFailure,
   type FakeTrouble,
-} from '../helpers/index-catalogs'
-import { createTestEnv } from '../helpers/test-env'
+} from '#test/helpers/index-catalogs'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // The index catalogs, dharmx and bjarneo (JAG-231, ADR 0012), against the fake
 // catalogs in test/helpers/index-catalogs.ts: a server on 127.0.0.1 that `fetch`
@@ -80,11 +80,11 @@ const catalogId = fc.constantFrom(...INDEX_CATALOG_IDS)
 const launchRemotes = async () => {
   await quitPrevious()
   vi.resetModules()
-  const { inProcessCaller } = await import('../../src/main/rpc/client')
-  const { RemoteRpcs } = await import('../../src/shared/rpc/remote')
-  const { RemoteHandlers } = await import('../../src/main/rpc/routes/remote')
-  const { disposeRemotes } = await import('../../src/main/services/remotes/remote')
-  const { invalidationService } = await import('../../src/main/services/invalidation')
+  const { inProcessCaller } = await import('../../../rpc/client')
+  const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
+  const { RemoteHandlers } = await import('../../../rpc/routes/remote')
+  const { disposeRemotes } = await import('../remote')
+  const { invalidationService } = await import('../../invalidation')
   const announced: string[] = []
   invalidationService.subscribe((key) => announced.push(key))
   disposers.push(disposeRemotes)
@@ -96,14 +96,14 @@ const launchApp = async () => {
   await quitPrevious()
   const app: TestApp = await bootApp(env)
   disposers.push(() => app.quit())
-  const { inProcessCaller } = await import('../../src/main/rpc/client')
-  const { RemoteRpcs } = await import('../../src/shared/rpc/remote')
-  const { ProviderRpcs } = await import('../../src/shared/rpc/provider')
-  const { WallpaperRpcs } = await import('../../src/shared/rpc/wallpaper')
-  const { RemoteHandlers } = await import('../../src/main/rpc/routes/remote')
-  const { ProviderHandlers } = await import('../../src/main/rpc/routes/provider')
-  const { WallpaperHandlers } = await import('../../src/main/rpc/routes/wallpaper')
-  const { disposeRemotes } = await import('../../src/main/services/remotes/remote')
+  const { inProcessCaller } = await import('../../../rpc/client')
+  const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
+  const { ProviderRpcs } = await import('../../../../shared/rpc/provider')
+  const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
+  const { RemoteHandlers } = await import('../../../rpc/routes/remote')
+  const { ProviderHandlers } = await import('../../../rpc/routes/provider')
+  const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
+  const { disposeRemotes } = await import('../remote')
   disposers.push(disposeRemotes)
   const { invalidationService } = await app.load('invalidation')
   const announced: string[] = []
@@ -138,7 +138,8 @@ const clockedRemote = async (
   id: IndexCatalogId,
   { timeoutMs = 5000, indexes = path.join(env.root, 'clocked-indexes'), now = 1_000_000 } = {},
 ) => {
-  const { DharmxRemote, BjarneoRemote } = await import('../../src/main/services/remotes/remote')
+  const { DharmxRemote } = await import('./dharmx/dharmx')
+  const { BjarneoRemote } = await import('./bjarneo/bjarneo')
   const clock = { now, statusAnnounced: 0, controlsAnnounced: 0 }
   const Remote = id === 'dharmx' ? DharmxRemote : BjarneoRemote
   const remote = new Remote({
