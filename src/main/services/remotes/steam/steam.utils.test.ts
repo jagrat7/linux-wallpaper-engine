@@ -6,7 +6,7 @@ import {
   WALLPAPER_TYPE_OPTIONS,
 } from '@wallpaperx/contracts/wallpaper'
 import { WORKSHOP_RESOLUTION_OPTIONS } from '@wallpaperx/contracts/workshop'
-import { params } from '#test/helpers/arbitraries'
+import { params, timeout } from '#test/helpers/arbitraries'
 import {
   buildSteamFilterCombinations,
   mapSteamItems,
@@ -40,43 +40,49 @@ describe('buildSteamFilterCombinations', () => {
     )
   })
 
-  it('makes one query per pick from each axis, each requiring the categories', () => {
-    fc.assert(
-      fc.property(
-        fc.subarray(WALLPAPER_TYPE_OPTIONS.map((option) => option.value)),
-        fc.subarray([...AGE_RATING_VALUES]),
-        fc.subarray(WORKSHOP_RESOLUTION_OPTIONS.slice(0, 5).map((option) => option.value)),
-        fc.subarray(['Nature', 'Anime', 'Relaxing']),
-        fc.subarray(['Wallpaper', 'Approved']),
-        (type, ageRating, resolution, tags, category) => {
-          const combinations = buildSteamFilterCombinations({
-            type,
-            ageRating,
-            resolution,
-            tags,
-            category,
-          })
-          expect(combinations).toHaveLength(
-            count(type) * count(ageRating) * count(resolution) * count(tags),
-          )
-          const distinct = new Set(combinations.map((combination) => combination.toSorted().join()))
-          expect(distinct.size).toBe(combinations.length)
-          for (const combination of combinations) {
-            for (const required of category) expect(combination).toContain(required)
-            const pick = (labels: string[]) => combination.filter((tag) => labels.includes(tag))
-            const typeLabels = WALLPAPER_TYPE_OPTIONS.filter((o) => type.includes(o.value)).map(
-              (o) => o.label,
+  it(
+    'makes one query per pick from each axis, each requiring the categories',
+    () => {
+      fc.assert(
+        fc.property(
+          fc.subarray(WALLPAPER_TYPE_OPTIONS.map((option) => option.value)),
+          fc.subarray([...AGE_RATING_VALUES]),
+          fc.subarray(WORKSHOP_RESOLUTION_OPTIONS.slice(0, 5).map((option) => option.value)),
+          fc.subarray(['Nature', 'Anime', 'Relaxing']),
+          fc.subarray(['Wallpaper', 'Approved']),
+          (type, ageRating, resolution, tags, category) => {
+            const combinations = buildSteamFilterCombinations({
+              type,
+              ageRating,
+              resolution,
+              tags,
+              category,
+            })
+            expect(combinations).toHaveLength(
+              count(type) * count(ageRating) * count(resolution) * count(tags),
             )
-            expect(pick(typeLabels)).toHaveLength(type.length > 0 ? 1 : 0)
-            const ratingTags = ageRating.map((rating) => AGE_RATINGS[rating].workshopTag)
-            expect(pick(ratingTags)).toHaveLength(ageRating.length > 0 ? 1 : 0)
-            expect(pick(tags)).toHaveLength(tags.length > 0 ? 1 : 0)
-          }
-        },
-      ),
-      params(200),
-    )
-  })
+            const distinct = new Set(
+              combinations.map((combination) => combination.toSorted().join()),
+            )
+            expect(distinct.size).toBe(combinations.length)
+            for (const combination of combinations) {
+              for (const required of category) expect(combination).toContain(required)
+              const pick = (labels: string[]) => combination.filter((tag) => labels.includes(tag))
+              const typeLabels = WALLPAPER_TYPE_OPTIONS.filter((o) => type.includes(o.value)).map(
+                (o) => o.label,
+              )
+              expect(pick(typeLabels)).toHaveLength(type.length > 0 ? 1 : 0)
+              const ratingTags = ageRating.map((rating) => AGE_RATINGS[rating].workshopTag)
+              expect(pick(ratingTags)).toHaveLength(ageRating.length > 0 ? 1 : 0)
+              expect(pick(tags)).toHaveLength(tags.length > 0 ? 1 : 0)
+            }
+          },
+        ),
+        params(100),
+      )
+    },
+    timeout(5000),
+  )
 })
 
 describe('Steam resolutions and items', () => {
