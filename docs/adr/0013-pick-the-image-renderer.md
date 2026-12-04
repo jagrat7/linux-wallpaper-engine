@@ -28,11 +28,11 @@ From awww 0.12.1's source (`daemon/src/main.rs`, `daemon/src/wallpaper.rs`, `com
 
 ### How awww shares the screens
 
-- The awww renderer starts **one `awww-daemon`** with the first screen it draws, as `awww-daemon --namespace wallpaperx --no-cache`, and waits until `awww query` answers.
+- The awww renderer starts **one `awww-daemon`** with the first screen it draws, as `awww-daemon --namespace wallpaperx-<hash> --no-cache`, and waits until `awww query` answers. `<hash>` is the first 8 hex digits of the SHA-256 of its cache folder (below), so each copy of the app, each dev instance and each test run has its own namespace, and one never kills another's daemon as a leftover.
 - The daemon and every client call run with `XDG_CACHE_HOME=$XDG_CACHE_HOME/linux-wallpaper-engine` (or `~/.cache/linux-wallpaper-engine`), so awww's cache is the app's own, and its `awww/` folder is emptied before each daemon starts. The user's `~/.cache/awww` is never read or written.
 - Each start begins with `checkBackend(AWWW_BACKEND)` (ADR 0014). `AWWW_BACKEND.requires` has the backend service read `awww img --help` once per build: an awww whose `img` lacks `--namespace`, `--outputs`, `--resize` or `--transition-type` is `unusable`, and the start fails as `unusable-backend` before any daemon starts. `--no-cache` is passed only when `BackendState.accepts` lists it.
 - The daemon and client never get the user's `AWWW_*` variables or `INVERT_Y`, which `awww img` reads for its transition, or `NOTIFY_SOCKET`, which the daemon would answer as the app's systemd service. A user's own awww setup cannot change or break the app's draws.
-- It draws each screen on its own: `awww img --namespace wallpaperx --outputs <screen> [--no-cache] --resize <crop|fit|stretch> --transition-type fade <file>`, with `--no-cache` only where `img` takes it. The app's `default` and `fill` map to `crop`.
+- It draws each screen on its own: `awww img --namespace wallpaperx-<hash> --outputs <screen> [--no-cache] --resize <crop|fit|stretch> --transition-type fade <file>`, with `--no-cache` only where `img` takes it. The app's `default` and `fill` map to `crop`.
 - Every screen is its own session. Stopping one **releases** the screen: after 300 ms it is cleared to transparent, or, if it was the last screen, the daemon is stopped. A new image on the same screen within that time draws over the old one with the fade, and reuses the daemon.
 - The daemon is stopped on quit with the other backends. A daemon in the app's namespace that this run did not start is one a crashed run left. It is killed before a new one starts, and when the supervisor clears a screen nothing is live on.
 - Pause and resume succeed and do nothing, as for swaybg. Window mode is refused.

@@ -45,13 +45,16 @@ const fixture = (name: string) =>
  * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
  * `linux-wallpaperengine --help` as argparse prints it, from upstream's
  * `ApplicationContext.cpp` (read 2026-10-28), listing every flag the renderer
- * passes; `awww img --help` as clap prints it, from awww 0.12.1; and `swaybg --help`
+ * passes; `awww img --help` as clap prints it, from awww 0.12.1, and
+ * `awwwImgNoCache` as later builds (awww's `main` since 2bc35c9) print it, with
+ * `--no-cache`; and `swaybg --help`
  * on stdout, from the `usage` string of swaybg's `main.c`: `swaybg` as 1.0 to 1.2.0
  * print it, and `swaybgArgNames` as 1.2.1 and 1.2.2 do, with argument names.
  */
 export const BACKEND_HELP = {
   engine: fixture('linux-wallpaperengine-help.txt'),
   awwwImg: fixture('awww-img-help.txt'),
+  awwwImgNoCache: fixture('awww-img-help-no-cache.txt'),
   swaybg: fixture('swaybg-help-1.0.txt'),
   swaybgArgNames: fixture('swaybg-help-1.2.2.txt'),
 } as const
@@ -115,6 +118,118 @@ export const writeFakeSwaybg = (bin: FakeBin, help: string = BACKEND_HELP.swaybg
       'exec -a "swaybg $*" sleep 600',
     ].join('\n'),
   )
+
+/** The variables a fake awww records from its environment: the cache home, and those the app must not pass on. */
+const AWWW_RECORDED_VARS = '${!AWWW_@} INVERT_Y NOTIFY_SOCKET XDG_CACHE_HOME'
+
+// Appends one line of `name=value ` for each recorded variable that is set to `file`
+const recordAwwwEnv = (file: string) =>
+  `for name in ${AWWW_RECORDED_VARS}; do [ -n "\${!name+set}" ] && printf '%s=%s ' "$name" "\${!name}"; done >> ${file}; echo >> ${file}`
+
+// Reads `--namespace <n>`, `--namespace=<n>` or `-n <n>` from the arguments into $namespace
+const AWWW_NAMESPACE_OF_ARGS = [
+  'namespace=""',
+  'args=("$@")',
+  'for ((i = 0; i < ${#args[@]}; i++)); do',
+  '  case "${args[i]}" in --namespace|-n) namespace="${args[i+1]}";; --namespace=*) namespace="${args[i]#--namespace=}";; esac',
+  'done',
+].join('\n')
+
+/**
+ * A fake awww: `awww-daemon` and the `awww` client, in place of the guarded stub.
+ *
+ * `awww-daemon` records its argv to `backend.<pid>.args`, so `liveBackends`
+ * lists it as `awww-daemon <args>`, records its environment to
+ * `awww-daemon.<pid>.env`, writes its pid to `awww-daemon.<namespace>.pid` as
+ * the socket it listens on, and stays alive under that name. While
+ * `awww-daemon.fail` is in the log folder, it prints that file and exits at
+ * once, as the real one does without a layer shell.
+ *
+ * `awww` records each call (`callsOf(bin, 'awww')`) and its environment
+ * (`awww.env`, one line a call). `img --help` prints `help`. Every other command
+ * needs the daemon of its `--namespace` alive, or fails as the real one does
+ * ("Socket file not found"). `img` refuses `--no-cache` when `help` lacks it,
+ * with awww 0.12.1's message, and fails on an image path holding `exit-early`.
+ * What each daemon shows is kept in `awww-daemon.<pid>.shown`, one
+ * `<screen>\t<image>` line a draw and `<screen>\t-` a clear: read it with `awwwShown`.
+ */
+export const writeFakeAwww = (bin: FakeBin, help: string = BACKEND_HELP.awwwImgNoCache): void => {
+  const log = quote(bin.logDir)
+  writeScript(
+    bin,
+    'awww-daemon',
+    [
+      // Without a layer shell the real daemon exits at once, saying why
+      `if [ -e ${log}/awww-daemon.fail ]; then cat ${log}/awww-daemon.fail >&2; exit 1; fi`,
+      `printf '%s\\0' "$@" $'\\x1e' > ${log}/backend.$$.args`,
+      recordAwwwEnv(`${log}/awww-daemon.$$.env`),
+      AWWW_NAMESPACE_OF_ARGS,
+      `echo $$ > ${log}/"awww-daemon.$namespace.pid"`,
+      'exec -a "awww-daemon $*" sleep 600',
+    ].join('\n'),
+  )
+  const refuseNoCache = help.includes('--no-cache')
+    ? ':'
+    : `case " $* " in *" --no-cache "*) printf '%s\\n' "error: unexpected argument '--no-cache' found" "" "  tip: to pass '--no-cache' as a value, use '-- --no-cache'" >&2; exit 2;; esac`
+  writeScript(
+    bin,
+    'awww',
+    [
+      `if [ "$1 $2" = "img --help" ]; then ${printText(help)}\nexit 0; fi`,
+      recordAwwwEnv(`${log}/awww.env`),
+      AWWW_NAMESPACE_OF_ARGS,
+      `daemon=$(cat ${log}/"awww-daemon.$namespace.pid" 2>/dev/null)`,
+      'if [ -z "$daemon" ] || ! kill -0 "$daemon" 2>/dev/null; then',
+      '  echo "Error: Socket file not found. Are you sure awww-daemon is running?" >&2; exit 1',
+      'fi',
+      'outputs=""',
+      'for ((i = 0; i < ${#args[@]}; i++)); do case "${args[i]}" in --outputs|-o) outputs="${args[i+1]}";; esac; done',
+      `shown=${log}/awww-daemon.$daemon.shown`,
+      'case "$1" in',
+      '  img)',
+      `    ${refuseNoCache}`,
+      '    image="${args[-1]}"',
+      '    case "$image" in *exit-early*) echo "failed to decode image" >&2; exit 1;; esac',
+      `    for screen in \${outputs//,/ }; do printf '%s\\t%s\\n' "$screen" "$image" >> "$shown"; done`,
+      '    ;;',
+      `  clear) for screen in \${outputs//,/ }; do printf '%s\\t-\\n' "$screen" >> "$shown"; done ;;`,
+      'esac',
+      'exit 0',
+    ].join('\n'),
+  )
+}
+
+/** What the awww daemon `pid` shows on each screen, from the fake client's draws: an image path, or `-` once cleared. */
+export const awwwShown = (bin: FakeBin, pid: number): Map<string, string> => {
+  let text = ''
+  try {
+    text = fs.readFileSync(path.join(bin.logDir, `awww-daemon.${pid}.shown`), 'utf8')
+  } catch {
+    /* it drew nothing */
+  }
+  const shown = new Map<string, string>()
+  for (const line of text.split('\n')) {
+    const tab = line.indexOf('\t')
+    if (tab > 0) shown.set(line.slice(0, tab), line.slice(tab + 1))
+  }
+  return shown
+}
+
+/** The variables each awww call or daemon ran with, one record a run, from `awww.env` and `awww-daemon.<pid>.env`. */
+export const awwwEnvironments = (bin: FakeBin): Record<string, string>[] =>
+  fs
+    .readdirSync(bin.logDir)
+    .filter((file) => file === 'awww.env' || /^awww-daemon\.\d+\.env$/.test(file))
+    .flatMap((file) => fs.readFileSync(path.join(bin.logDir, file), 'utf8').split('\n'))
+    .filter((line) => line.trim())
+    .map((line) =>
+      Object.fromEntries(
+        line
+          .trim()
+          .split(' ')
+          .map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]),
+      ),
+    )
 
 /** One monitor a fake display tool reports. */
 export interface FakeMonitor {

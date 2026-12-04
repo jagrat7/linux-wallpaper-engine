@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { AWWW_BACKEND } from '@wallpaperx/contracts/provider'
@@ -11,10 +12,15 @@ export const AWWW_COMMAND = AWWW_BACKEND.command
 export const AWWW_DAEMON_COMMAND = AWWW_BACKEND.daemon ?? 'awww-daemon'
 
 /**
- * The daemon's namespace. It gets its own socket, so a daemon the user runs
- * for their own wallpaper is never reached.
+ * The daemon's namespace: `wallpaperx-` and a short hash of the app's awww
+ * cache home (`awwwCacheHome`). It gets its own socket, so a daemon the user
+ * runs for their own wallpaper is never reached. It is the same on every launch
+ * on one machine, so a daemon a crashed run left is found again, but differs
+ * between copies of the app with their own folders (a dev instance, a test
+ * run), so none of them stops another's daemon.
  */
-export const AWWW_NAMESPACE = 'wallpaperx'
+export const awwwNamespace = (env: NodeJS.ProcessEnv = process.env): string =>
+  `wallpaperx-${createHash('sha256').update(awwwCacheHome(env)).digest('hex').slice(0, 8)}`
 
 /**
  * The `XDG_CACHE_HOME` the app's daemon and client run with, so awww keeps its
@@ -90,7 +96,7 @@ export const awwwResize = (scaling: ScalingOption | undefined): string => {
  * The daemon's arguments. `--no-cache` and the app's own namespace keep it
  * from bringing back an image on any screen by itself.
  */
-export const awwwDaemonArgs = (): string[] => ['--namespace', AWWW_NAMESPACE, '--no-cache']
+export const awwwDaemonArgs = (): string[] => ['--namespace', awwwNamespace(), '--no-cache']
 
 /**
  * The client's arguments to draw `file` on `screen` only, with a fade. With
@@ -105,7 +111,7 @@ export const awwwImgArgs = (
 ): string[] => [
   'img',
   '--namespace',
-  AWWW_NAMESPACE,
+  awwwNamespace(),
   '--outputs',
   screen,
   ...(noCache ? ['--no-cache'] : []),
@@ -120,18 +126,18 @@ export const awwwImgArgs = (
 export const awwwClearArgs = (screens: readonly string[]): string[] => [
   'clear',
   '--namespace',
-  AWWW_NAMESPACE,
+  awwwNamespace(),
   '--outputs',
   screens.join(','),
   AWWW_TRANSPARENT,
 ]
 
 /** The client's arguments to ask whether the daemon answers. */
-export const awwwQueryArgs = (): string[] => ['query', '--namespace', AWWW_NAMESPACE]
+export const awwwQueryArgs = (): string[] => ['query', '--namespace', awwwNamespace()]
 
 /** The command-line pattern of a daemon the app started, in its own namespace and nobody else's. */
 export const awwwDaemonPattern = (): string =>
-  `^${escapeRegExp(AWWW_DAEMON_COMMAND)} --namespace ${escapeRegExp(AWWW_NAMESPACE)} `
+  `^${escapeRegExp(AWWW_DAEMON_COMMAND)} --namespace ${escapeRegExp(awwwNamespace())} `
 
 /**
  * Each callback with the screens it was given, so a daemon that dies tells each

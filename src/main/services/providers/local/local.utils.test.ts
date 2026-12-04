@@ -26,8 +26,8 @@ const segment = anyTitle.filter((name) => !name.includes('/') && !name.includes(
 
 describe('isImageFile', () => {
   it('knows image files by extension, ignoring case', () => {
-    expect(['a.jpg', 'b.JPEG', 'c.png', 'd.bmp', 'e.gif'].every(isImageFile)).toBe(true)
-    expect(['a.webp', 'b.txt', 'png', '.png~'].some(isImageFile)).toBe(false)
+    expect(['a.jpg', 'b.JPEG', 'c.png', 'd.bmp', 'e.gif', 'f.WebP'].every(isImageFile)).toBe(true)
+    expect(['a.svg', 'b.txt', 'png', '.png~', 'c.webp~'].some(isImageFile)).toBe(false)
   })
 
   it('takes any name with an image extension in any case, and only those', () => {

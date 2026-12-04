@@ -1,9 +1,9 @@
 import * as fs from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  AWWW_BACKEND,
   IMAGE_BACKEND,
   WALLPAPER_ENGINE_BACKEND,
-  type Backend,
   type BackendInstall,
   type InstallRoute,
 } from '@wallpaperx/contracts/provider'
@@ -133,14 +133,6 @@ describe('pickInstallRoute', () => {
   })
 })
 
-// awww as #201 describes it: in extra, and replacing swww
-const AWWW_PACKAGE: Backend = {
-  command: 'awww',
-  label: 'awww',
-  docsUrl: 'https://codeberg.org/LGFae/awww#installation',
-  packages: { pacman: 'awww', nix: 'awww' },
-  conflicts: ['swww'],
-}
 const ARCH_TOOLS = ['pacman', 'yay', 'pkexec']
 const NIXOS = 'NAME=NixOS\nID=nixos\n'
 
@@ -226,7 +218,7 @@ describe('packageBuilds and backendPackageNames', () => {
   })
 
   it('adds the packages the backend names as conflicts', () => {
-    expect(backendPackageNames(AWWW_PACKAGE)).toEqual(['awww', 'awww-git', 'awww-bin', 'swww'])
+    expect(backendPackageNames(AWWW_BACKEND)).toEqual(['awww', 'awww-git', 'awww-bin', 'swww'])
     expect(backendPackageNames(WALLPAPER_ENGINE_BACKEND)).toEqual([
       'linux-wallpaperengine',
       'linux-wallpaperengine-git',
@@ -255,7 +247,7 @@ describe('pickInstallRoute, with a build already installed', () => {
   it('updates an AUR -git build through the AUR helper, never installing the repository package over it', () => {
     expect(
       pickInstallRoute(
-        AWWW_PACKAGE,
+        AWWW_BACKEND,
         facts(OMARCHY, ARCH_TOOLS, true, {
           ...program({ kind: 'aur', package: 'awww-git' }),
           installedPackages: ['awww-git'],
@@ -294,7 +286,7 @@ describe('pickInstallRoute, with a build already installed', () => {
   it('says how to update an AUR build when there is no helper or no pkexec', () => {
     expect(
       pickInstallRoute(
-        AWWW_PACKAGE,
+        AWWW_BACKEND,
         facts(OMARCHY, ['pacman', 'pkexec'], true, program({ kind: 'aur', package: 'awww-git' })),
       ),
     ).toEqual({
@@ -303,7 +295,7 @@ describe('pickInstallRoute, with a build already installed', () => {
     })
     expect(
       pickInstallRoute(
-        AWWW_PACKAGE,
+        AWWW_BACKEND,
         facts(OMARCHY, ['pacman', 'yay'], true, program({ kind: 'aur', package: 'awww-git' })),
       ),
     ).toEqual({ unsupported: expect.stringContaining('pkexec is not installed') })
@@ -343,13 +335,13 @@ describe('pickInstallRoute, with a build already installed', () => {
 
   it('leaves a Nix package from a system or Home Manager configuration to that configuration', () => {
     const fromSystem = program({ kind: 'nix', package: 'awww' }, false)
-    expect(pickInstallRoute(AWWW_PACKAGE, facts(NIXOS, ['nix'], false, fromSystem))).toEqual({
+    expect(pickInstallRoute(AWWW_BACKEND, facts(NIXOS, ['nix'], false, fromSystem))).toEqual({
       unsupported:
         'awww comes from the Nix package awww in your system or Home Manager configuration. Update it there.',
     })
     expect(
       pickInstallRoute(
-        AWWW_PACKAGE,
+        AWWW_BACKEND,
         facts(UBUNTU, ['nix'], false, program({ kind: 'nix', package: 'awww-unstable' }, true)),
       ),
     ).toEqual({ unsupported: expect.stringContaining('`nix profile upgrade`') })
@@ -372,7 +364,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
   it('will not install awww while swww, which it replaces, is installed', () => {
     expect(
       pickInstallRoute(
-        AWWW_PACKAGE,
+        AWWW_BACKEND,
         facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['swww'], provided: [] }),
       ),
     ).toEqual({
@@ -384,7 +376,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
   it('will not install the repository package over a -git build, nor Nix beside a pacman one', () => {
     expect(
       pickInstallRoute(
-        AWWW_PACKAGE,
+        AWWW_BACKEND,
         facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['awww-git', 'swww'] }),
       ),
     ).toEqual({
@@ -404,7 +396,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
 
   it('will not install a package another installed one provides under a name it does not know', () => {
     expect(
-      pickInstallRoute(AWWW_PACKAGE, facts(OMARCHY, ARCH_TOOLS, true, { provided: ['awww'] })),
+      pickInstallRoute(AWWW_BACKEND, facts(OMARCHY, ARCH_TOOLS, true, { provided: ['awww'] })),
     ).toEqual({
       unsupported:
         'An installed package already provides awww, so the app will not install awww over it. Remove that package first, or install awww yourself.',
@@ -414,7 +406,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
   it('reinstalls its own package when that is all that is installed', () => {
     expect(
       pickInstallRoute(
-        AWWW_PACKAGE,
+        AWWW_BACKEND,
         facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['awww'], provided: ['awww'] }),
       ),
     ).toEqual({ route: { method: 'pacman', tool: 'pacman', package: 'awww', elevated: true } })
@@ -689,20 +681,6 @@ const OLD_ENGINE_HELP = ENGINE_HELP.split('\n')
   .filter((line) => !/--playlist |--disable-particles /.test(line))
   .join('\n')
 
-// The shape #201's awww check would take, to show it fits
-const AWWW: Backend = {
-  command: 'awww',
-  label: 'awww',
-  docsUrl: 'https://codeberg.org/LGFae/awww#installation',
-  packages: { pacman: 'awww' },
-  requires: {
-    helpArgs: ['img', '--help'],
-    flags: ['--namespace', '--outputs', '--resize', '--transition-type'],
-    optional: ['--no-cache'],
-    since: '0.12.0',
-  },
-}
-
 const ran = (stdout: string, extra: Partial<HealthRun> = {}): HealthRun => ({
   code: 0,
   signal: null,
@@ -745,7 +723,7 @@ describe('unusableReason', () => {
       'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist, --disable-particles. linux-wallpaperengine built on 2025-12-10 or later is needed.',
     )
     expect(
-      unusableReason(AWWW, ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>')),
+      unusableReason(AWWW_BACKEND, ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>')),
     ).toBe(
       'This version of awww cannot be used: `awww img` has no --namespace, --resize, --transition-type. awww 0.12.0 or later is needed.',
     )
@@ -764,7 +742,7 @@ describe('unusableReason', () => {
       expect(
         unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, code: null, signal }),
       ).toBeUndefined()
-      expect(acceptedFlags(AWWW, { ...empty, code: null, signal })).toBeUndefined()
+      expect(acceptedFlags(AWWW_BACKEND, { ...empty, code: null, signal })).toBeUndefined()
     }
     expect(unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, timedOut: true })).toBeUndefined()
     expect(unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, errorCode: 'ENOEXEC' })).toBe(
@@ -784,11 +762,14 @@ describe('unusableReason', () => {
 
 describe('acceptedFlags', () => {
   it('lists the optional flags the help has, so a renderer passes only those', () => {
-    expect(acceptedFlags(AWWW, ran(AWWW_IMG_HELP))).toEqual([])
+    expect(acceptedFlags(AWWW_BACKEND, ran(AWWW_IMG_HELP))).toEqual([])
     expect(
-      acceptedFlags(AWWW, ran(`${AWWW_IMG_HELP}      --no-cache  Do not write a cache entry\n`)),
+      acceptedFlags(
+        AWWW_BACKEND,
+        ran(`${AWWW_IMG_HELP}      --no-cache  Do not write a cache entry\n`),
+      ),
     ).toEqual(['--no-cache'])
-    expect(acceptedFlags(AWWW, ran('', { timedOut: true }))).toBeUndefined()
+    expect(acceptedFlags(AWWW_BACKEND, ran('', { timedOut: true }))).toBeUndefined()
     expect(acceptedFlags(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toBeUndefined()
   })
 })
@@ -796,7 +777,7 @@ describe('acceptedFlags', () => {
 describe('helpArgs', () => {
   it('runs --help unless the backend names its own help command', () => {
     expect(helpArgs(WALLPAPER_ENGINE_BACKEND)).toEqual(['--help'])
-    expect(helpArgs(AWWW)).toEqual(['img', '--help'])
+    expect(helpArgs(AWWW_BACKEND)).toEqual(['img', '--help'])
   })
 })
 

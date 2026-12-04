@@ -2,11 +2,16 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { IMAGE_BACKEND, WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import {
+  IMAGE_BACKEND,
+  RENDERER_BACKENDS,
+  WALLPAPER_ENGINE_BACKEND,
+  type ImageRendererId,
+} from '@wallpaperx/contracts/provider'
 import { providerSetup } from '@wallpaperx/contracts/utils/provider-state'
 import { bootApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
-import { BACKEND_HELP, printText, waitFor } from '#test/helpers/fake-commands'
+import { BACKEND_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
 
@@ -234,5 +239,112 @@ describe('the catalog for the image providers', () => {
       }
     },
     timeout(60_000),
+  )
+})
+
+// awww, the other image renderer (ADR 0013): the fake client and daemon, or neither
+const AWWW_FILES = ['awww', 'awww-daemon'].map((name) => path.join(env.bin.binDir, name))
+const setAwww = (installed: boolean) => {
+  for (const file of AWWW_FILES) fs.rmSync(file, { force: true })
+  if (installed) writeFakeAwww(env.bin)
+}
+
+describe('the image renderer the user picks', () => {
+  it(
+    'gives the image providers the backend of the renderer that draws: the one picked if it works, else one that does',
+    async () => {
+      // Still images are drawn on a Wayland session with a layer shell
+      const saved = {
+        wayland: process.env.WAYLAND_DISPLAY,
+        desktop: process.env.XDG_CURRENT_DESKTOP,
+      }
+      process.env.WAYLAND_DISPLAY = 'wayland-lwe-test'
+      process.env.XDG_CURRENT_DESKTOP = 'Hyprland'
+      const app = await bootApp(env)
+      const { inProcessCaller } = await import('../client')
+      const { ProviderRpcs } = await import('../../../shared/rpc/provider')
+      const { SettingsRpcs } = await import('../../../shared/rpc/settings')
+      const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
+      const { ProviderHandlers } = await import('./provider')
+      const { SettingsHandlers } = await import('./settings')
+      const { WallpaperHandlers } = await import('./wallpaper')
+      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
+      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers)
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      try {
+        await fc.assert(
+          fc.asyncProperty(
+            fc.boolean(),
+            fc.boolean(),
+            fc.constantFrom<ImageRendererId | null>(null, 'swaybg', 'awww'),
+            async (swaybg, awww, choice) => {
+              for (const tool of ['dnf', 'pkexec', 'dpkg-query', 'rpm']) env.stub(tool, [])
+              writeSwaybg(swaybg ? SWAYBG_HEALTHY : null)
+              setAwww(awww)
+              await settings('settings.update', { imageRenderer: choice })
+
+              const works: Record<string, boolean> = { swaybg, awww }
+              const active: ImageRendererId =
+                choice && works[choice]
+                  ? choice
+                  : swaybg
+                    ? 'swaybg'
+                    : awww
+                      ? 'awww'
+                      : (choice ?? 'swaybg')
+              // The backend service trusts a lookup for a few seconds, so wait for this one
+              const catalog = await waitFor(
+                () => wallpaper('wallpaper.getWallpapers'),
+                (read) =>
+                  read.renderers
+                    .find(({ kind }) => kind === 'image')
+                    ?.options.every(({ id, installed }) => installed === works[id]) === true,
+                { timeoutMs: timeout(10_000), intervalMs: 200 },
+              )
+
+              expect(catalog.renderers.find(({ kind }) => kind === 'image')).toMatchObject({
+                chosen: choice,
+                active,
+              })
+              for (const { id, backends } of catalog.providers.slice(1)) {
+                expect({ id, backends: backends.map(({ backend }) => backend) }).toEqual({
+                  id,
+                  backends: [RENDERER_BACKENDS[active]],
+                })
+              }
+              expect(catalog.providers[0].backends.map(({ backend }) => backend)).toEqual([
+                WALLPAPER_ENGINE_BACKEND,
+              ])
+            },
+          ),
+          params(8),
+        )
+
+        // A backend action names the renderer it is for, and only one the provider uses
+        expect(
+          await provider('provider.mutate', {
+            provider: 'steam',
+            action: { kind: 'install', renderer: 'awww' },
+          }),
+        ).toEqual({ success: false, error: 'Steam Wallpaper Engine does not use awww.' })
+        expect(
+          await provider('provider.mutate', {
+            provider: 'local',
+            action: { kind: 'cancel', renderer: 'awww' },
+          }),
+        ).toMatchObject({ success: false })
+      } finally {
+        await app.quit()
+        setAwww(false)
+        for (const [key, value] of [
+          ['WAYLAND_DISPLAY', saved.wayland],
+          ['XDG_CURRENT_DESKTOP', saved.desktop],
+        ] as const) {
+          if (value === undefined) delete process.env[key]
+          else process.env[key] = value
+        }
+      }
+    },
+    timeout(120_000),
   )
 })

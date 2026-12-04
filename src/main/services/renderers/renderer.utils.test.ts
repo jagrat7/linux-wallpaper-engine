@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
@@ -16,6 +17,12 @@ import { createTestEnv } from '#test/helpers/test-env'
 
 const env = createTestEnv()
 const SCREEN = env.screen('DP-1')
+// The app's own awww daemon runs in a namespace named after its awww cache folder (ADR 0013),
+// so a daemon of another copy of the app, or of another test run, is someone else's
+const APP_AWWW_NAMESPACE = `wallpaperx-${createHash('sha256')
+  .update(path.join(process.env.XDG_CACHE_HOME ?? '', 'linux-wallpaper-engine'))
+  .digest('hex')
+  .slice(0, 8)}`
 const loadUtils = () => import('./renderer.utils')
 let tools: Awaited<ReturnType<typeof loadUtils>>
 type WallpaperTool = Awaited<ReturnType<typeof tools.runningWallpaperTools>>[number]
@@ -76,6 +83,12 @@ const COMMANDS: readonly Listed[] = [
   { args: 'hyprpaper', tool: tool('hyprpaper') },
   { args: '/usr/bin/swww-daemon --format xrgb', tool: tool('swww-daemon') },
   { args: 'awww-daemon', tool: tool('awww-daemon') },
+  { args: 'awww-daemon --namespace wallpaperx --no-cache', tool: tool('awww-daemon') },
+  { args: `awww-daemon -n ${APP_AWWW_NAMESPACE}x`, tool: tool('awww-daemon') },
+  { args: `awww-daemon --namespace=other-${APP_AWWW_NAMESPACE}`, tool: tool('awww-daemon') },
+  // The app's own awww daemon, even one a crashed run left outside the app
+  { args: `awww-daemon --namespace ${APP_AWWW_NAMESPACE} --no-cache` },
+  { args: `/usr/bin/awww-daemon -n ${APP_AWWW_NAMESPACE}` },
   { args: 'mpvpaper -o no-audio DP-1 /home/u/loop.mp4', tool: tool('mpvpaper') },
   {
     args: 'quickshell -n -p /usr/share/omarchy/shell',
@@ -206,6 +219,9 @@ describe('the wallpaper tools that are already running', () => {
       swww: env.spawn('swww-daemon --format xrgb'),
       omarchyShell: env.spawn('quickshell -n -p /usr/share/omarchy/shell'),
       editor: env.spawn('vim swaybg.conf'),
+      // Another copy of the app's awww daemon, and this copy's own left by a crashed run
+      otherAwww: env.spawn('awww-daemon --namespace wallpaperx --no-cache'),
+      leftoverAwww: env.spawn(`awww-daemon --namespace ${APP_AWWW_NAMESPACE} --no-cache`),
     }
     // The app, with a swaybg of its own under it
     const appProcess = spawn(
@@ -224,6 +240,7 @@ describe('the wallpaper tools that are already running', () => {
       { pid: decoys.omarchySwaybg, ...tool('swaybg', "Omarchy's swaybg", 'omarchy') },
       { pid: decoys.hyprpaper, ...tool('hyprpaper') },
       { pid: decoys.swww, ...tool('swww-daemon') },
+      { pid: decoys.otherAwww, ...tool('awww-daemon') },
       { pid: decoys.omarchyShell, ...tool('omarchy-shell', "Omarchy's background", 'omarchy') },
     ])
 
@@ -237,7 +254,7 @@ describe('the wallpaper tools that are already running', () => {
     ])
     expect(byPid(await tools.runningWallpaperTools(self))).toEqual(expected)
     expect(tools.wallpaperToolsWarning(expected)).toBe(
-      "swaybg, Omarchy's swaybg, hyprpaper, swww-daemon and Omarchy's background are also drawing the desktop background, so they may cover the app's wallpaper or show through it. The app leaves them running.",
+      "swaybg, Omarchy's swaybg, hyprpaper, swww-daemon, Omarchy's background and awww-daemon are also drawing the desktop background, so they may cover the app's wallpaper or show through it. The app leaves them running.",
     )
     // The app only reads the process list
     for (const pid of [...Object.values(decoys), self]) expect(processAlive(pid)).toBe(true)

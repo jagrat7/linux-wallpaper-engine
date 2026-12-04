@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  AWWW_BACKEND,
   IMAGE_BACKEND,
   WALLPAPER_ENGINE_BACKEND,
   type InstallRoute,
 } from '@wallpaperx/contracts/provider'
-import { chosenBackends, providerBackends, providerSnapshots } from './provider.utils'
+import { providerBackends, providerSnapshots, rendererBackends } from './provider.utils'
 
 describe('providerSnapshots', () => {
   const backends = new Map([['linux-wallpaperengine', { installed: true }]])
@@ -66,8 +67,8 @@ describe('providerSnapshots', () => {
 })
 
 describe('backends', () => {
-  it('lists only the backends that are chosen, once each', () => {
-    expect(chosenBackends()).toEqual([WALLPAPER_ENGINE_BACKEND, IMAGE_BACKEND])
+  it('lists the backend of every renderer, once each', () => {
+    expect(rendererBackends()).toEqual([WALLPAPER_ENGINE_BACKEND, IMAGE_BACKEND, AWWW_BACKEND])
   })
 
   it('gives a provider the backends of its kinds: swaybg for the image providers', () => {
@@ -76,5 +77,12 @@ describe('backends', () => {
     expect(providerBackends('wallhaven')).toEqual([IMAGE_BACKEND])
     expect(providerBackends('dharmx')).toEqual([IMAGE_BACKEND])
     expect(providerBackends('bjarneo')).toEqual([IMAGE_BACKEND])
+  })
+
+  it('gives the image providers awww while it is the active image renderer, and Steam its own', () => {
+    const active = [{ kind: 'image' as const, active: 'awww' as const }]
+    expect(providerBackends('local', active)).toEqual([AWWW_BACKEND])
+    expect(providerBackends('dharmx', active)).toEqual([AWWW_BACKEND])
+    expect(providerBackends('steam', active)).toEqual([WALLPAPER_ENGINE_BACKEND])
   })
 })

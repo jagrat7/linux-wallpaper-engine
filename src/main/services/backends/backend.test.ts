@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
+  AWWW_BACKEND,
   IMAGE_BACKEND,
   WALLPAPER_ENGINE_BACKEND,
   type Backend,
@@ -668,25 +669,10 @@ afterAll(() => {
   else process.env.NIX_STORE_DIR = savedStore
 })
 
-// awww as #201 describes it: its help is `awww img --help`, `--no-cache` is passed only
-// where listed, and it replaces swww
-const AWWW: Backend = {
-  command: 'awww',
-  label: 'awww',
-  docsUrl: 'https://codeberg.org/LGFae/awww#installation',
-  packages: { pacman: 'awww', nix: 'awww' },
-  conflicts: ['swww'],
-  requires: {
-    helpArgs: ['img', '--help'],
-    flags: ['--namespace', '--outputs', '--resize', '--transition-type'],
-    optional: ['--no-cache'],
-    since: '0.12.0',
-  },
-}
-const BACKENDS = [WALLPAPER_ENGINE_BACKEND, AWWW] as const
+const BACKENDS = [WALLPAPER_ENGINE_BACKEND, AWWW_BACKEND] as const
 const HELP_OF = new Map<Backend, string>([
   [WALLPAPER_ENGINE_BACKEND, BACKEND_HELP.engine],
-  [AWWW, BACKEND_HELP.awwwImg],
+  [AWWW_BACKEND, BACKEND_HELP.awwwImg],
 ])
 const requires = (backend: Backend) => {
   if (!backend.requires) throw new Error(`${backend.command} requires nothing`)
@@ -1261,7 +1247,7 @@ const expectedChoice = (m: Machine): Choice => {
 // The newest required flag, which an older build lacks
 const NEWEST_FLAG = new Map<Backend, string>([
   [WALLPAPER_ENGINE_BACKEND, '--disable-particles'],
-  [AWWW, '--namespace'],
+  [AWWW_BACKEND, '--namespace'],
 ])
 const newestFlag = (backend: Backend) => NEWEST_FLAG.get(backend) ?? ''
 /** The real help without its newest required flag: an older build. */
@@ -1420,7 +1406,7 @@ describe('installing over a version the app cannot use', () => {
 
   it('refuses to install awww while swww, which it replaces, is installed', async () => {
     const m: Machine = {
-      backend: AWWW,
+      backend: AWWW_BACKEND,
       distro: 'arch',
       tools: ['pacman', 'yay', 'pkexec'],
       repoHasPackage: true,
@@ -1430,7 +1416,7 @@ describe('installing over a version the app cannot use', () => {
     env.stub('pacman', pacmanAnswers(m, []))
     env.stub('pkexec', [])
 
-    expect(await service().mutate({ kind: 'install', backend: AWWW })).toEqual({
+    expect(await service().mutate({ kind: 'install', backend: AWWW_BACKEND })).toEqual({
       success: false,
       error:
         'swww is installed and holds another build of awww, so the app will not install awww over it. Remove swww first, or install awww yourself.',

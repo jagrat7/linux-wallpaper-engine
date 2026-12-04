@@ -22,7 +22,7 @@ import { backendService } from '../backends/backend'
 import { findWallpapers, folderExists, readLibrary, readOverrides } from '../providers/provider'
 import { settingsService } from '../settings'
 import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
-import { AWWW_NAMESPACE } from './awww/awww.utils'
+import { awwwNamespace } from './awww/awww.utils'
 import type {
   ProcessEntry,
   StartResult,
@@ -303,8 +303,9 @@ const descendsFrom = (
   return false
 }
 
-// The awww daemon the app runs, in its own namespace (`awww-daemon --namespace wallpaperx`)
-const APP_AWWW_DAEMON = new RegExp(`(^|\\s)(-n|--namespace)[\\s=]${AWWW_NAMESPACE}(\\s|$)`)
+// The awww daemon the app runs, in its own namespace (`awww-daemon --namespace wallpaperx-<hash>`)
+const isAppAwwwDaemon = (args: string): boolean =>
+  new RegExp(`(^|\\s)(-n|--namespace)[\\s=]${awwwNamespace()}(\\s|$)`).test(args)
 
 // The tool a process is, from its command line, or undefined when it draws no background
 const toolOf = (entry: ProcessEntry): Omit<WallpaperTool, 'pid'> | undefined => {
@@ -315,7 +316,7 @@ const toolOf = (entry: ProcessEntry): Omit<WallpaperTool, 'pid'> | undefined => 
   const command = WALLPAPER_TOOL_COMMANDS.find((name) => name === program)
   if (!command) return undefined
   // The app's own, even one a crashed run left: the awww renderer replaces it
-  if (command === 'awww-daemon' && APP_AWWW_DAEMON.test(entry.args)) return undefined
+  if (command === 'awww-daemon' && isAppAwwwDaemon(entry.args)) return undefined
   return command === 'swaybg' && OMARCHY_BACKGROUND.test(entry.args)
     ? { command, owner: 'omarchy', label: "Omarchy's swaybg" }
     : { command, label: command }

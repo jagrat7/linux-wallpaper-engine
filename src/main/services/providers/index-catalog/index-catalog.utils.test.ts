@@ -32,8 +32,8 @@ const png = (width: number, height: number) => {
 
 const visible = fc.constantFrom('anime', 'dark', 'blue', '日本 夜', 'a b', 'x.jpg')
 const hidden = fc.constantFrom('.meta', '.cache', '.git')
-const imageName = fc.constantFrom('a.png', 'b c.JPG', '夜.gif', 'd.jpeg', 'e.bmp')
-const otherName = fc.constantFrom('clip.mp4', 'f.webp', '.g.png.part', '.h.png', 'notes.txt')
+const imageName = fc.constantFrom('a.png', 'b c.JPG', '夜.gif', 'd.jpeg', 'e.bmp', 'f.webp')
+const otherName = fc.constantFrom('clip.mp4', 'f.svg', '.g.png.part', '.h.png', 'notes.txt')
 
 /** A folder tree: each node is a file or a folder, by name, below the download folder. */
 type Tree = { [name: string]: Tree | 'image' | 'other' }

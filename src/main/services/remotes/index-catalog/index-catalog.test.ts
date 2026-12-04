@@ -625,7 +625,7 @@ describe('the Browse page', () => {
     timeout(60_000),
   )
 
-  it('lists GIFs, and leaves out MP4s, WebP and anything the image renderer cannot show', async () => {
+  it('lists GIFs and WebP, and leaves out MP4s and anything the image renderer cannot show', async () => {
     forgetEverything()
     fake.dharmx.files = [
       dharmxFile('animated/cat.gif', 'image'),
@@ -640,6 +640,7 @@ describe('the Browse page', () => {
     const page = await remote('remote.browse', { remote: 'dharmx', query: {} })
     expect(page.items.map((item) => item.id)).toEqual([
       'animated/cat.gif',
+      'abstract/swirl.webp',
       'abstract/blindfold.png',
       'abstract/old.BMP',
     ])
@@ -1184,13 +1185,7 @@ describe('downloads', () => {
         fc.asyncProperty(
           catalogId,
           fc.oneof(
-            fc.constantFrom(
-              '',
-              'anime',
-              'anime/clip.mp4',
-              'anime/notes.txt',
-              'abstract/swirl.webp',
-            ),
+            fc.constantFrom('', 'anime', 'anime/clip.mp4', 'anime/notes.txt', 'abstract/logo.svg'),
             unsafePath('anime/beach.jpg'),
             fc.string().filter((id) => !isSafePath(id) || !isShownImage(id)),
           ),

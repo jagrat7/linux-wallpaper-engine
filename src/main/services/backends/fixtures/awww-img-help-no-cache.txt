@@ -1,0 +1,20 @@
+Sends an image (or animated gif) for the daemon to display
+
+Usage: awww img [OPTIONS] <IMAGE>
+
+Arguments:
+  <IMAGE>  Path to the image to display
+
+Options:
+  -o, --outputs <OUTPUTS>
+          Comma separated list of outputs to display the image at [default: ]
+      --namespace <NAMESPACE>
+          Which awww-daemon instance to send the request to [default: ]
+      --no-cache
+          Do not update the cache
+      --resize <RESIZE>
+          Whether to resize the image and the method by which to resize it [default: crop]
+      --transition-type <TRANSITION_TYPE>
+          Name of the type of transition [env: AWWW_TRANSITION=] [default: simple]
+  -h, --help
+          Print help
