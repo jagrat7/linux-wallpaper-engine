@@ -95,8 +95,9 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
       wallpaperEngineRenderer.probe(folder(PLAYS)),
       wallpaperEngineRenderer.probe(folder(BROKEN)),
     ])
-    expect(plays).toMatchObject({ exitedEarly: false })
-    expect(broken).toMatchObject({ exitedEarly: true })
+    // On failure, show what the backend wrote, as the scan report would
+    expect(plays, plays?.stderr).toMatchObject({ exitedEarly: false })
+    expect(broken, broken?.stderr).toMatchObject({ exitedEarly: true })
     expect(env.liveBackends()).toEqual([])
   }, 20_000)
 })

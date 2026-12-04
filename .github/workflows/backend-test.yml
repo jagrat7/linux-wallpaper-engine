@@ -56,6 +56,19 @@ jobs:
           echo "LWE_REAL_BACKEND=$lwe/bin/linux-wallpaperengine" >>"$GITHUB_ENV"
           nix build --no-link --impure github:nix-community/nixGL#nixGLIntel
 
+      # TEMPORARY: what the backend prints for the test video, while the job is proven
+      - name: Run the backend once by hand
+        run: |
+          mkdir -p /tmp/assets
+          nix run --impure github:nix-community/nixGL#nixGLIntel -- \
+            xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX' bash -c '
+              for args in "--window 0x0x320x180" "--window 0x0x320x180 --assets-dir /tmp/assets"; do
+                echo "=== $args"
+                timeout 6 "$LWE_REAL_BACKEND" $args --silent \
+                  src/main/services/renderers/wallpaper-engine/fixtures/video-wallpaper 2>&1 | head -40
+                echo "=== exit: ${PIPESTATUS[0]}"
+              done'
+
       # nixGL points the Nix-built backend at Mesa's software renderer (llvmpipe)
       - name: Test against the real backend
         run: |
