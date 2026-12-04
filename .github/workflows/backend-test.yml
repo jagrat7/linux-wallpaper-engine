@@ -62,7 +62,8 @@ jobs:
           mkdir -p /tmp/assets
           nix run --impure github:nix-community/nixGL#nixGLIntel -- \
             xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX' bash -c '
-              for args in "--window 0x0x320x180" "--window 0x0x320x180 --assets-dir /tmp/assets"; do
+              export XDG_SESSION_TYPE=x11
+              for args in "--window 0x0x320x180 --assets-dir /tmp/assets" "--screen-root screen --assets-dir /tmp/assets"; do
                 echo "=== $args"
                 timeout 6 "$LWE_REAL_BACKEND" $args --silent \
                   src/main/services/renderers/wallpaper-engine/fixtures/video-wallpaper 2>&1 | head -40
@@ -74,6 +75,8 @@ jobs:
         run: |
           nix run --impure github:nix-community/nixGL#nixGLIntel -- \
             xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX' bash -c '
+              # The backend picks X11 or Wayland by the session type, as a desktop session sets it
+              export XDG_SESSION_TYPE=x11
               export LWE_REAL_SCREEN=$(xrandr | awk "/ connected/ { print \$1; exit }")
               echo "Screen: $LWE_REAL_SCREEN"
               glxinfo -B | grep -E "renderer|version" || true
