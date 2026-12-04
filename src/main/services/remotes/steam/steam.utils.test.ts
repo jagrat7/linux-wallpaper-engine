@@ -40,6 +40,41 @@ describe('buildSteamFilterCombinations', () => {
     )
   })
 
+  it('returns one unfiltered query when nothing is selected', () => {
+    expect(buildSteamFilterCombinations({})).toEqual([[]])
+    expect(buildSteamFilterCombinations()).toEqual([[]])
+  })
+
+  it('matches any of several selected resolutions instead of all of them', () => {
+    expect(buildSteamFilterCombinations({ resolution: ['3840x2160'] })).toEqual([['3840 x 2160']])
+    expect(
+      sorted(buildSteamFilterCombinations({ resolution: ['3840x2160', '2560x1440'] })),
+    ).toEqual([['2560 x 1440'], ['3840 x 2160']])
+  })
+
+  it('ignores unknown and duplicate resolutions', () => {
+    expect(
+      buildSteamFilterCombinations({ resolution: ['Unknown', '3840x2160', '3840 x 2160'] }),
+    ).toEqual([['3840 x 2160']])
+  })
+
+  it('matches any of several selected tags, keeping the categories required alongside', () => {
+    expect(sorted(buildSteamFilterCombinations({ tags: ['Nature', 'Anime'] }))).toEqual([
+      ['Anime'],
+      ['Nature'],
+    ])
+    expect(
+      sorted(buildSteamFilterCombinations({ tags: ['Nature', 'Anime'], category: ['Wallpaper'] })),
+    ).toEqual([
+      ['Anime', 'Wallpaper'],
+      ['Nature', 'Wallpaper'],
+    ])
+  })
+
+  it('ignores blank and duplicate tags', () => {
+    expect(buildSteamFilterCombinations({ tags: ['Nature', ' Nature ', ''] })).toEqual([['Nature']])
+  })
+
   it(
     'makes one query per pick from each axis, each requiring the categories',
     () => {
@@ -85,23 +120,40 @@ describe('buildSteamFilterCombinations', () => {
   )
 })
 
-describe('Steam resolutions and items', () => {
-  it('converts every Steam resolution option cleanly and parses tags onto RemoteItem', () => {
+describe('Steam resolutions', () => {
+  it('stores values that convert to the Steam tag each option shows, with no duplicates', () => {
     for (const option of WORKSHOP_RESOLUTION_OPTIONS) {
       expect(toSteamResolutionTag(option.value)).toBe(option.label)
     }
+    const values = WORKSHOP_RESOLUTION_OPTIONS.map((option) => option.value)
+    expect(new Set(values).size).toBe(values.length)
+  })
 
+  it('reads the size and Steam tag from the resolution tag, whatever its case', () => {
     expect(parseSteamResolution(['Wallpaper', 'Scene', '3840 x 2160'])).toEqual({
       width: 3840,
       height: 2160,
       label: '3840 x 2160',
     })
+    expect(parseSteamResolution(['ultrawide 3440 x 1440'])).toEqual({
+      width: 3440,
+      height: 1440,
+      label: 'Ultrawide 3440 x 1440',
+    })
+  })
+
+  it('keeps the tag for a resolution without a size, and gives 0x0 with no tag at all', () => {
     expect(parseSteamResolution(['Dynamic resolution'])).toEqual({
       width: 0,
       height: 0,
       label: 'Dynamic resolution',
     })
+    expect(parseSteamResolution(['Wallpaper', 'Nature'])).toEqual({ width: 0, height: 0 })
+  })
+})
 
+describe('mapSteamItems', () => {
+  it('carries the kind and the resolution onto each item', () => {
     const [item] = mapSteamItems([
       {
         publishedFileId: 7n,
