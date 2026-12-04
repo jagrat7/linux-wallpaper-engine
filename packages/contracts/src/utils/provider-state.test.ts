@@ -172,6 +172,9 @@ const anyState: fc.Arbitrary<BackendState> = fc
   .record({
     installed: fc.boolean(),
     broken: fc.option(fc.constant('it crashed (SIGSEGV)'), { nil: undefined }),
+    unusable: fc.option(fc.constant('This version cannot be used: it has no --screen-root.'), {
+      nil: undefined,
+    }),
     route: fc.option(anyRoute, { nil: undefined }),
     unsupported: fc.option(fc.constant('No package here.'), { nil: undefined }),
     install: fc.option(
@@ -188,8 +191,10 @@ const anyState: fc.Arbitrary<BackendState> = fc
   })
   .map((state) => ({
     ...state,
-    // A backend that is not installed cannot be broken
+    // A backend that is not installed cannot be broken or too old, and one that does
+    // not start never ran its help, so it is never called unusable as well
     broken: state.installed ? state.broken : undefined,
+    unusable: state.installed && !state.broken ? state.unusable : undefined,
   }))
 
 describe('for any backend state', () => {
@@ -198,7 +203,7 @@ describe('for any backend state', () => {
       fc.property(anyState, (state) => {
         const snapshot = steamWith(state)
         const setup = providerSetup(snapshot)
-        const needsWork = !state.installed || Boolean(state.broken)
+        const needsWork = !state.installed || Boolean(state.broken) || Boolean(state.unusable)
 
         if (state.install?.state === 'running') {
           expect(setup).toEqual({
@@ -215,9 +220,13 @@ describe('for any backend state', () => {
             reason: state.unsupported,
           })
         } else {
-          expect(setup).toMatchObject({
+          expect(setup).toEqual({
             kind: state.installed ? 'reinstall' : 'install',
+            backend: WALLPAPER_ENGINE_BACKEND,
             route: state.route,
+            // Only a version the app cannot drive is an update; a broken one is reinstalled
+            ...(state.unusable && { update: true }),
+            ...(state.install && { last: state.install }),
           })
         }
         expect(providerState(snapshot)).toBe(needsWork ? 'needs-backend' : 'installed')
@@ -226,7 +235,7 @@ describe('for any backend state', () => {
             ? 'linux-wallpaperengine is not installed'
             : state.broken
               ? `linux-wallpaperengine does not start: ${state.broken}`
-              : undefined,
+              : state.unusable,
         )
       }),
       params(200),
