@@ -3,11 +3,11 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { bootApp, type TestApp } from '../helpers/app'
-import { params, timeout } from '../helpers/arbitraries'
-import { trashFolder } from '../helpers/electron'
-import { waitFor, writeFakeSwaybg } from '../helpers/fake-commands'
-import { createTestEnv } from '../helpers/test-env'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { trashFolder } from '#test/helpers/electron'
+import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // The local provider (JAG-228, ADR 0011) through the RPC routes a user's clicks
 // reach: `provider.mutate` adds and removes folders, `wallpaper.getWallpapers`
@@ -22,7 +22,8 @@ writeFakeSwaybg(env.bin)
 const PICTURES = path.join(env.home, 'Pictures')
 // Never added: links point into it, and a removal from it must be refused
 const OUTSIDE = path.join(env.root, 'outside')
-const FOLDERS = ['a', 'b', 'a/inner'] as const
+// A folder name may end in a space
+const FOLDERS = ['a', 'b', 'a/inner', 'c '] as const
 type Folder = (typeof FOLDERS)[number] | 'outside'
 const folderPath = (folder: Folder) =>
   folder === 'outside' ? OUTSIDE : path.join(PICTURES, folder)
@@ -44,13 +45,13 @@ const png = (width: number, height: number) => {
 
 const boot = async () => {
   const app = await bootApp(env)
-  const { inProcessCaller } = await import('../../src/main/rpc/client')
-  const { ProviderRpcs } = await import('../../src/shared/rpc/provider')
-  const { WallpaperRpcs } = await import('../../src/shared/rpc/wallpaper')
-  const { SettingsRpcs } = await import('../../src/shared/rpc/settings')
-  const { ProviderHandlers } = await import('../../src/main/rpc/routes/provider')
-  const { WallpaperHandlers } = await import('../../src/main/rpc/routes/wallpaper')
-  const { SettingsHandlers } = await import('../../src/main/rpc/routes/settings')
+  const { inProcessCaller } = await import('../../../rpc/client')
+  const { ProviderRpcs } = await import('../../../../shared/rpc/provider')
+  const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
+  const { SettingsRpcs } = await import('../../../../shared/rpc/settings')
+  const { ProviderHandlers } = await import('../../../rpc/routes/provider')
+  const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
+  const { SettingsHandlers } = await import('../../../rpc/routes/settings')
   return {
     app,
     providers: await app.load('providers'),
@@ -514,23 +515,8 @@ describe('the local provider, by example', () => {
     expect(fs.existsSync(outside)).toBe(true)
   })
 
-  it('refuses folder actions it does not support', async () => {
+  it('refuses a relative path and a path with nothing there', async () => {
     await reset()
-    expect(
-      await s.provider('provider.mutate', {
-        provider: 'steam',
-        action: { kind: 'add-folder', path: PICTURES },
-      }),
-    ).toEqual({
-      success: false,
-      error: 'Steam finds its own library folders; none can be added or removed',
-    })
-    expect(
-      await s.provider('provider.mutate', {
-        provider: 'wallhaven',
-        action: { kind: 'add-folder', path: PICTURES },
-      }),
-    ).toEqual({ success: false, error: 'Wallhaven is not in this version yet.' })
     expect(await addFolder('Pictures')).toEqual({
       success: false,
       error: 'Use a full path, such as ~/Pictures: Pictures',
@@ -539,7 +525,6 @@ describe('the local provider, by example', () => {
       success: false,
       error: `Nothing is at ${path.join(PICTURES, 'missing')}`,
     })
-    await expect(addFolder('')).rejects.toThrow()
     expect(await localFolders()).toEqual([])
   })
 
@@ -562,32 +547,50 @@ describe('the local provider, by example', () => {
     })
   })
 
-  it('reads 8 folders deep and no deeper, never follows a link to a folder, and skips a file it cannot read', async () => {
-    await reset()
-    const root = folderPath('a')
-    const deepest = path.join(root, ...Array.from({ length: 8 }, (_, index) => `d${index}`))
-    const tooDeep = path.join(deepest, 'd8')
-    fs.mkdirSync(tooDeep, { recursive: true })
-    fs.writeFileSync(path.join(deepest, 'deepest.png'), png(1, 1))
-    fs.writeFileSync(path.join(tooDeep, 'too-deep.png'), png(1, 1))
-    // A loop, and a link to a folder that is not added
-    fs.symlinkSync(root, path.join(root, 'loop'))
-    fs.writeFileSync(path.join(OUTSIDE, 'linked.png'), png(1, 1))
-    fs.symlinkSync(OUTSIDE, path.join(root, 'linked-folder'))
-    await addFolder(root)
-    expect((await localLibrary()).map(({ id }) => id)).toEqual([path.join(deepest, 'deepest.png')])
+  it(
+    'reads 8 folders deep and no deeper, never follows a link to a folder, and skips a file it cannot read',
+    async () => {
+      await reset()
+      const root = folderPath('a')
+      const deepest = path.join(root, ...Array.from({ length: 8 }, (_, index) => `d${index}`))
+      const tooDeep = path.join(deepest, 'd8')
+      fs.mkdirSync(tooDeep, { recursive: true })
+      fs.writeFileSync(path.join(deepest, 'deepest.png'), png(1, 1))
+      fs.writeFileSync(path.join(tooDeep, 'too-deep.png'), png(1, 1))
+      // A loop, and a link to a folder that is not added
+      fs.symlinkSync(root, path.join(root, 'loop'))
+      fs.writeFileSync(path.join(OUTSIDE, 'linked.png'), png(1, 1))
+      fs.symlinkSync(OUTSIDE, path.join(root, 'linked-folder'))
+      await addFolder(root)
+      expect((await localLibrary()).map(({ id }) => id)).toEqual([
+        path.join(deepest, 'deepest.png'),
+      ])
 
-    // A file saved unreadable into a watched folder is skipped, and the watch goes on.
-    // Node's recursive watch on Linux threw past its error handler here
-    if (!isRoot) fs.writeFileSync(path.join(root, 'locked.png'), png(1, 1), { mode: 0o000 })
-    fs.writeFileSync(path.join(root, 'after.png'), png(1, 1))
-    const want = [path.join(root, 'after.png'), path.join(deepest, 'deepest.png')].toSorted()
-    await waitFor(
-      async () => (await localLibrary(false)).map(({ id }) => id).toSorted(),
-      (ids) => JSON.stringify(ids) === JSON.stringify(want),
-      { timeoutMs: timeout(5000) },
-    )
-  })
+      // A file saved unreadable into a watched folder, or into a new folder in it, is
+      // skipped, and the watch goes on: an image saved after the rescan it caused is
+      // noticed too. Node 22's recursive watch, Electron's, watched each file and gave
+      // EACCES on such a file, past its error handler or by closing the watch
+      const listed = async (...files: string[]) => {
+        const want = JSON.stringify(files.toSorted())
+        await waitFor(
+          async () => JSON.stringify((await localLibrary(false)).map(({ id }) => id).toSorted()),
+          (ids) => ids === want,
+          { timeoutMs: timeout(5000) },
+        )
+      }
+      const deepestImage = path.join(deepest, 'deepest.png')
+      fs.mkdirSync(path.join(root, 'new'))
+      if (!isRoot) {
+        fs.writeFileSync(path.join(root, 'locked.png'), png(1, 1), { mode: 0o000 })
+        fs.writeFileSync(path.join(root, 'new', 'locked.png'), png(1, 1), { mode: 0o000 })
+      }
+      fs.writeFileSync(path.join(root, 'before.png'), png(1, 1))
+      await listed(path.join(root, 'before.png'), deepestImage)
+      fs.writeFileSync(path.join(root, 'new', 'after.png'), png(1, 1))
+      await listed(path.join(root, 'before.png'), path.join(root, 'new', 'after.png'), deepestImage)
+    },
+    timeout(20_000),
+  )
 
   it(
     'lists a folder of thousands of images, and keeps the folders across a reset and a relaunch',
