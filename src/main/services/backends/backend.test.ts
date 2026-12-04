@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { afterAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
   WALLPAPER_ENGINE_BACKEND,
   type BackendInstall,
@@ -9,18 +9,13 @@ import {
   type InstallRoute,
   type ProviderSnapshot,
 } from '@wallpaperx/contracts/provider'
-import {
-  providerProblem,
-  providerSetup,
-  providerState,
-} from '@wallpaperx/contracts/utils/provider-state'
-import { BackendService } from '../../src/main/services/backends/backend'
-import { resolveHostCommand } from '../../src/main/utils/host'
-import { bootApp } from '../helpers/app'
-import { params, timeout } from '../helpers/arbitraries'
-import { processAlive, waitFor } from '../helpers/fake-commands'
-import { SAMPLE_WALLPAPERS } from '../helpers/steam-library'
-import { createTestEnv } from '../helpers/test-env'
+import { providerSetup, providerState } from '@wallpaperx/contracts/utils/provider-state'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { processAlive, waitFor, writeFakeBackend } from '#test/helpers/fake-commands'
+import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
+import { createTestEnv } from '#test/helpers/test-env'
+import { BackendService } from './backend'
+import { HEALTH_TIMEOUT_MS } from './backend.utils'
 
 // Installing a provider's backend (JAG-239) through the backend service, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs that
@@ -269,8 +264,10 @@ describe('installing from a pacman repository', () => {
           async (outcomes) => {
             clearCalls()
             writeBackend(null)
-            const announce = vi.fn()
-            const backends = service(announce)
+            let announced = 0
+            const backends = service(() => {
+              announced += 1
+            })
             for (const name of outcomes) {
               const outcome = PKEXEC_OUTCOMES[name]
               setTools({
@@ -306,7 +303,7 @@ describe('installing from a pacman repository', () => {
               expect(call).toEqual(['pacman', '-S', '--noconfirm', '--color', 'never', PACKAGE])
             }
             expect(env.calls('yay')).toEqual([])
-            expect(announce).toHaveBeenCalled()
+            expect(announced).toBeGreaterThan(0)
           },
         ),
         params(8),
@@ -565,216 +562,25 @@ describe('a broken backend', () => {
   })
 })
 
-// ── What the Providers section shows ───────────────────────────────────────
+describe("the test machine's fake backend", () => {
+  it('answers --help and exits at once, so the check that it starts leaves no backend running', async () => {
+    writeFakeBackend(env.bin)
+    setTools({ pacman: [{ exitCode: 1 }], yay: [], pkexec: [] })
+
+    const started = Date.now()
+    const state = await stateOf(service())
+
+    // A fake that stayed alive would be killed by the check's timeout, and then counted beside
+    // the backend Apply starts
+    expect(Date.now() - started).toBeLessThan(HEALTH_TIMEOUT_MS / 2)
+    expect(state).toMatchObject({ installed: true })
+    expect(state.broken).toBeUndefined()
+    expect(env.liveBackends()).toEqual([])
+  })
+})
 
 const steamWith = (state: BackendState): ProviderSnapshot => ({
   id: 'steam',
   built: { status: { state: 'ready' }, wallpaperCount: 0 },
   backends: [{ kind: 'wallpaper-engine', backend: WALLPAPER_ENGINE_BACKEND, ...state }],
-})
-
-const anyRoute = fc.record({
-  method: fc.constantFrom('pacman', 'aur', 'nix'),
-  tool: fc.constantFrom('pacman', 'paru', 'yay', 'nix'),
-  package: fc.constant(PACKAGE),
-  elevated: fc.boolean(),
-}) as fc.Arbitrary<InstallRoute>
-
-const anyState: fc.Arbitrary<BackendState> = fc
-  .record({
-    installed: fc.boolean(),
-    broken: fc.option(fc.constant('it crashed (SIGSEGV)'), { nil: undefined }),
-    route: fc.option(anyRoute, { nil: undefined }),
-    unsupported: fc.option(fc.constant('No package here.'), { nil: undefined }),
-    install: fc.option(
-      fc.record({
-        kind: fc.constantFrom('install', 'reinstall'),
-        route: anyRoute,
-        state: fc.constantFrom('running', 'failed', 'cancelled'),
-        phase: fc.constantFrom('starting', 'building', 'installing'),
-        output: fc.constant([]),
-        startedAt: fc.nat(),
-      }) as fc.Arbitrary<BackendInstall>,
-      { nil: undefined },
-    ),
-  })
-  .map((state) => ({
-    ...state,
-    // A backend that is not installed cannot be broken
-    broken: state.installed ? state.broken : undefined,
-  }))
-
-describe('the provider snapshot', () => {
-  it('gives the one button and the problem that follow from the backend state', () => {
-    fc.assert(
-      fc.property(anyState, (state) => {
-        const snapshot = steamWith(state)
-        const setup = providerSetup(snapshot)
-        const needsWork = !state.installed || Boolean(state.broken)
-
-        if (state.install?.state === 'running') {
-          expect(setup).toEqual({
-            kind: 'installing',
-            backend: WALLPAPER_ENGINE_BACKEND,
-            install: state.install,
-          })
-        } else if (!needsWork) {
-          expect(setup).toEqual({ kind: 'configure' })
-        } else if (!state.route) {
-          expect(setup).toEqual({
-            kind: 'manual',
-            backend: WALLPAPER_ENGINE_BACKEND,
-            reason: state.unsupported,
-          })
-        } else {
-          expect(setup).toMatchObject({
-            kind: state.installed ? 'reinstall' : 'install',
-            route: state.route,
-          })
-        }
-        expect(providerState(snapshot)).toBe(needsWork ? 'needs-backend' : 'installed')
-        expect(providerProblem(snapshot)).toBe(
-          !state.installed
-            ? 'linux-wallpaperengine is not installed'
-            : state.broken
-              ? `linux-wallpaperengine does not start: ${state.broken}`
-              : undefined,
-        )
-      }),
-      params(200),
-    )
-  })
-
-  it('has no button for a provider this version does not have', () => {
-    expect(providerSetup({ id: 'wallhaven', backends: [] })).toBeUndefined()
-    expect(providerState({ id: 'wallhaven', backends: [] })).toBe('coming')
-  })
-})
-
-// ── Through the app's RPC routes ───────────────────────────────────────────
-
-describe('provider.mutate and the catalog', () => {
-  it(
-    'installs Steam’s backend, announcing the library, and getWallpapers shows each step',
-    async () => {
-      // Every route this host could pick succeeds, so the test holds on any distribution
-      const answer = [
-        {
-          stdout: '==> Making package: x\n[ 50%] Building\n',
-          script: `sleep 0.3\n${installs(HEALTHY)}`,
-        },
-      ]
-      setTools({
-        pacman: [{ exitCode: 1 }],
-        paru: answer,
-        yay: answer,
-        nix: answer,
-        pkexec: answer,
-      })
-      const app = await bootApp(env)
-      const { inProcessCaller } = await import('../../src/main/rpc/client')
-      const { ProviderRpcs } = await import('../../src/shared/rpc/provider')
-      const { WallpaperRpcs } = await import('../../src/shared/rpc/wallpaper')
-      const { ProviderHandlers } = await import('../../src/main/rpc/routes/provider')
-      const { WallpaperHandlers } = await import('../../src/main/rpc/routes/wallpaper')
-      const { invalidationService } = await import('../../src/main/services/invalidation')
-      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
-      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
-      const announced: string[] = []
-      invalidationService.subscribe((key) => announced.push(key))
-      const steam = async () => (await wallpaper('wallpaper.getWallpapers')).providers[0]
-
-      try {
-        const before = await steam()
-        expect(before.id).toBe('steam')
-        expect(before.backends).toHaveLength(1)
-        expect(before.backends[0]).toMatchObject({
-          backend: WALLPAPER_ENGINE_BACKEND,
-          installed: false,
-        })
-        // This host's distribution picks the route; with the nix stub on PATH every one has one
-        expect(before.backends[0].route).toEqual(
-          expect.objectContaining({ package: expect.any(String) }),
-        )
-        expect(providerSetup(before)?.kind).toBe('install')
-
-        expect(
-          await provider('provider.mutate', { provider: 'steam', action: { kind: 'install' } }),
-        ).toEqual({ success: true })
-        const running = await steam()
-        expect(providerSetup(running)?.kind).toBe('installing')
-
-        const after = await waitFor(
-          steam,
-          (snapshot) => providerSetup(snapshot)?.kind === 'configure',
-          {
-            timeoutMs: timeout(5000),
-          },
-        )
-        expect(after.backends[0]).toMatchObject({ installed: true })
-        expect(announced).toContain('wallpaper.getWallpapers')
-        expect(
-          await provider('provider.mutate', { provider: 'steam', action: { kind: 'install' } }),
-        ).toEqual({
-          success: false,
-          error: 'Everything Steam Wallpaper Engine needs is installed.',
-        })
-        expect(
-          await provider('provider.mutate', { provider: 'steam', action: { kind: 'cancel' } }),
-        ).toEqual({
-          success: false,
-          error: 'Nothing is being installed for Steam Wallpaper Engine.',
-        })
-        expect(
-          await provider('provider.mutate', { provider: 'wallhaven', action: { kind: 'install' } }),
-        ).toEqual({ success: false, error: 'Wallhaven is not in this version yet.' })
-        // Wallhaven, git and local are listed, though this version does not have them
-        const { providers } = await wallpaper('wallpaper.getWallpapers')
-        expect(providers.map((entry) => entry.id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
-        expect(providers.slice(1).every((entry) => entry.built === undefined)).toBe(true)
-      } finally {
-        await app.quit()
-      }
-    },
-    timeout(20_000),
-  )
-})
-
-// ── Finding a command on PATH ──────────────────────────────────────────────
-
-describe('resolveHostCommand', () => {
-  it('answers the first file on PATH this process can run, as spawn would', async () => {
-    const folders = path.join(env.root, 'path-check')
-    const savedPath = process.env.PATH
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.constantFrom('runnable', 'not-runnable', 'folder', 'none'), {
-          minLength: 1,
-          maxLength: 5,
-        }),
-        async (entries) => {
-          fs.rmSync(folders, { recursive: true, force: true })
-          const dirs = entries.map((entry, index) => {
-            const dir = path.join(folders, String(index))
-            fs.mkdirSync(dir, { recursive: true })
-            const file = path.join(dir, 'lwe-tool')
-            if (entry === 'runnable') fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o755 })
-            if (entry === 'not-runnable') fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o644 })
-            if (entry === 'folder') fs.mkdirSync(file)
-            return dir
-          })
-          process.env.PATH = dirs.join(path.delimiter)
-          try {
-            const first = entries.indexOf('runnable')
-            expect(await resolveHostCommand('lwe-tool')).toBe(
-              first === -1 ? undefined : path.join(dirs[first], 'lwe-tool'),
-            )
-          } finally {
-            process.env.PATH = savedPath
-          }
-        },
-      ),
-      params(30),
-    )
-  })
 })
