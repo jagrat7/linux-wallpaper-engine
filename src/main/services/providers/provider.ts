@@ -20,14 +20,13 @@ import type {
 import { backendService } from '../backends/backend'
 import { databaseService } from '../database/database'
 import { invalidationService } from '../invalidation'
-import { rendererService } from '../renderers/renderer'
-import { supervisorService } from '../supervisor/supervisor'
 import type { IProvider, IProviderService } from './provider.interface'
 import * as tables from './provider.sql'
 import {
   providerBackends,
   providerSnapshots,
   rendererBackends,
+  screenServices,
   providerStatusChanged,
   sortByTitle,
 } from './provider.utils'
@@ -117,6 +116,7 @@ export class ProviderService implements IProviderService {
    * how it would be installed here, and the install running for it.
    */
   async readCatalog(): Promise<Catalog> {
+    const { rendererService, supervisorService } = await screenServices()
     const wallpaperEngineShowing = [...supervisorService.screens().values()].some(
       ({ live, item }) => live && item.kind === 'wallpaper-engine',
     )
@@ -214,6 +214,7 @@ export class ProviderService implements IProviderService {
       }
       return backendService.mutate({ kind: action.kind, backend: RENDERER_BACKENDS[renderer] })
     }
+    const { rendererService } = await screenServices()
     const backends = providerBackends(id, await rendererService.detect())
     const states = await backendService.query(backends)
     const target =

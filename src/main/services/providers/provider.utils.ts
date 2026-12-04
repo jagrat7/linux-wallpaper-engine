@@ -257,3 +257,16 @@ export const remoteOf = (id: RemoteId) => ({
 
 // How long the folders may stay quiet before a change counts as finished
 export const CHANGE_DEBOUNCE_MS = 500
+
+/**
+ * The renderer and supervisor services, loaded on first use: the renderers read
+ * the library through the provider service, so a static import of either from
+ * the providers would be an import cycle that breaks whichever module loads first.
+ */
+export const screenServices = async () => {
+  const [{ rendererService }, { supervisorService }] = await Promise.all([
+    import('../renderers/renderer'),
+    import('../supervisor/supervisor'),
+  ])
+  return { rendererService, supervisorService }
+}
