@@ -281,4 +281,6 @@ When rebasing onto this PR:
 | `rpc/electron.test.ts`, `rpc/routes/{display,playlist,settings,wallpaper}.test.ts` | The services behind them, in the tests above. |
 | `wallpaper/wallpaper{,.utils}.test.ts`, `updater.test.ts` | Not replaced. `WallpaperService` is being removed (#187); the updater is covered by the AppImage self-update check in `Distro tests`. |
 
+#203 brings `renderers/renderer.utils.test.ts` back without mocks, for its own refusal and wallpaper-tool helpers (see the table above).
+
 These files were rewritten in place on real services: `supervisor.test.ts`, `database.migrations.test.ts`, `playlist.test.ts`, `steam.test.ts`, `wallpaper-engine.test.ts`, `compatibility.test.ts` and `system-theme.test.ts`.
