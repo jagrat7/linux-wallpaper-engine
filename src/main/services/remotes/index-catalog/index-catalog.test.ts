@@ -707,7 +707,7 @@ const failure = (id: IndexCatalogId) =>
 
 describe('the index over time', () => {
   it(
-    'reads the index once, keeps it for 30 minutes across relaunches, then checks it with its ETag and takes any change',
+    'reads the index once, keeps it for 30 minutes across relaunches, then checks it with its ETag and takes any change, announcing its controls',
     async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -725,6 +725,9 @@ describe('the index over time', () => {
             // The model: the copy the remote has (memory, else disk), and the version it holds
             let held: { checkedAt: number; version: number } | null = null
             const calls: { conditional: boolean; status: number }[] = []
+            // Whether this launch has the index in memory, and how often it announced its controls
+            let loaded = false
+            let announced = 0
 
             for (const next of steps) {
               if (next.kind === 'wait') {
@@ -736,17 +739,25 @@ describe('the index over time', () => {
                 const now = clock.now
                 await quitPrevious()
                 ;({ remote, clock } = await clockedRemote(id, { indexes, now }))
+                loaded = false
+                announced = 0
               } else {
+                // The controls change when the index arrives in memory, or a changed one does
+                let changed = !loaded
                 if (!held || clock.now - held.checkedAt >= INDEX_CATALOG_TTL_MS) {
                   const same = held?.version === version
                   calls.push({ conditional: held !== null, status: same ? 304 : 200 })
                   held = { checkedAt: clock.now, version }
+                  changed ||= !same
                 }
+                loaded = true
+                if (changed) announced++
                 const pages = await Promise.all(
                   Array.from({ length: next.together }, () => remote.browse({ limit: 1 })),
                 )
                 for (const page of pages) expect(page.total).toBe(count + held.version)
                 expect(fake.catalog(id).indexCalls).toEqual(calls)
+                expect(clock.controlsAnnounced).toBe(announced)
                 expect(remote.status()).toEqual({ state: 'ready', downloads: [] })
               }
             }
