@@ -43,7 +43,11 @@ export default defineConfig({
     // Main-process code runs outside Electron in tests: `electron` is a stub whose
     // userData is the test's temporary XDG_CONFIG_HOME, and electron-store is run
     // through Vite so its own `import electron` reaches that stub
-    alias: { electron: path.resolve(import.meta.dirname, 'test/helpers/electron.ts') },
+    alias: {
+      electron: path.resolve(import.meta.dirname, 'test/helpers/electron.ts'),
+      // The shared test machine (docs/testing.md), for tests next to the code they cover
+      '#test': path.resolve(import.meta.dirname, 'test'),
+    },
     server: { deps: { inline: ['electron-store'] } },
   },
   fmt: {

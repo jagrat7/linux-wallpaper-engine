@@ -3,16 +3,11 @@ import * as path from 'node:path'
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import fc from 'fast-check'
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import {
-  appImports,
-  appMigrations,
-  openDatabase,
-  type Database,
-} from '../../src/main/services/database/database'
-import { anyTitle, params, timeout } from '../helpers/arbitraries'
-import { STEAM_CONFIG, WORKSHOP_CONTENT, PRESETS } from '../helpers/steam-library'
-import { createTestEnv } from '../helpers/test-env'
+import { afterAll, describe, expect, it } from 'vite-plus/test'
+import { appImports, appMigrations, openDatabase, type Database } from './database'
+import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
+import { STEAM_CONFIG, WORKSHOP_CONTENT, PRESETS } from '#test/helpers/steam-library'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // The real migrations and imports on real SQLite files, fed the old JSON files
 // the app and Wallpaper Engine wrote: the checked-in fixtures, then files
@@ -22,13 +17,9 @@ import { createTestEnv } from '../helpers/test-env'
 const env = createTestEnv()
 afterAll(() => env.dispose())
 
-const FIXTURES = path.resolve(import.meta.dirname, '../fixtures/legacy-json')
-const NOW = 1_764_600_000_000
-
-beforeEach(() => {
-  vi.spyOn(Date, 'now').mockReturnValue(NOW)
-})
-afterEach(() => vi.restoreAllMocks())
+const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
+// Stands for a time the import itself set, read off the real clock (see `stampedBetween`)
+const NOW = 'set by the import'
 
 let folderCount = 0
 /** A fresh folder holding the app's userData and a Steam library. */
@@ -277,8 +268,8 @@ const savedPath = fc.oneof(
 
 // Epoch ms as the app saved them, some with a fraction, as a hand edit or a float clock leaves
 const time = fc.oneof(
-  fc.integer({ min: 1_500_000_000_000, max: 1_800_000_000_000 }),
-  fc.double({ min: 1_500_000_000_000, max: 1_800_000_000_000, noNaN: true }),
+  fc.integer({ min: 1_500_000_000_000, max: 1_700_000_000_000 }),
+  fc.double({ min: 1_500_000_000_000, max: 1_700_000_000_000, noNaN: true }),
 )
 
 /** `value` as it reads back from JSON. */
@@ -508,6 +499,26 @@ const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/**
+ * `tables` with each `updated_at` the import set between `start` and `end`, by the
+ * real clock, as `NOW`. Generated legacy times all lie years before any run.
+ */
+const stampedBetween = (tables: Awaited<ReturnType<typeof dump>>, start: number, end: number) => {
+  const stamp = <R extends object>(row: R) =>
+    'updated_at' in row &&
+    typeof row.updated_at === 'number' &&
+    row.updated_at >= start &&
+    row.updated_at <= end
+      ? { ...row, updated_at: NOW }
+      : row
+  return {
+    ...tables,
+    overrides: tables.overrides.map(stamp),
+    playlists: tables.playlists.map(stamp),
+    screens: tables.screens.map(stamp),
+  }
+}
+
 /** The tables the documented import rules give for `files`, on a new database. */
 const expectedTables = (files: LegacyFiles) => {
   // 0002: the latest time of each key
@@ -568,7 +579,7 @@ const expectedTables = (files: LegacyFiles) => {
           playlist.settings?.overrides === undefined
             ? null
             : JSON.stringify(playlist.settings.overrides),
-        updated_at: Math.round(playlist.updatedAt ?? NOW),
+        updated_at: playlist.updatedAt === undefined ? NOW : Math.round(playlist.updatedAt),
         last_applied_at:
           playlist.lastAppliedAt === undefined ? null : Math.round(playlist.lastAppliedAt),
       },
@@ -644,9 +655,10 @@ describe('generated legacy files', () => {
             fs.readFileSync(path.join(machine.dir, file), 'utf8'),
           )
 
+          const start = Date.now()
           const db = await machine.open()
           const tables = await dump(db)
-          expect(tables).toEqual(expectedTables(files))
+          expect(stampedBetween(tables, start, Date.now())).toEqual(expectedTables(files))
           expect(await imported(db)).toEqual(['saved_screens', 'steam_playlists'])
 
           // Every import again, as after a crash before it was recorded
@@ -654,7 +666,10 @@ describe('generated legacy files', () => {
           await query(db, 'DELETE FROM effect_sql_migrations WHERE migration_id IN (2, 4)')
           await db.close()
           const again = await machine.open()
-          expect(await dump(again)).toEqual(tables)
+          const end = Date.now()
+          expect(stampedBetween(await dump(again), start, end)).toEqual(
+            stampedBetween(tables, start, end),
+          )
           await again.close()
 
           expect(

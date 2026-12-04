@@ -1,3 +1,5 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
 import {
@@ -7,26 +9,50 @@ import {
   MINOR_PATTERNS,
   type CompatibilityStatus,
 } from '@wallpaperx/contracts/compatibility'
-import { bootApp, type TestApp } from '../helpers/app'
-import { params, timeout } from '../helpers/arbitraries'
-import { createTestEnv } from '../helpers/test-env'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // The compatibility service on real SQLite: the user's marks and scans in any
-// order. A scan probes through the function its caller hands in, here one that
-// answers with generated backend output, so no backend runs for five seconds.
+// order. A scan probes each wallpaper with the Wallpaper Engine renderer's own
+// probe, which starts the fake backend; each wallpaper folder tells the fake what
+// to write to stderr and whether to die. A probe that dies returns at once; one
+// that keeps running takes the probe's full five seconds, so only one test waits.
 
-const env = createTestEnv()
 const IDS = ['600000001', '600000002', '600000003', '600000004']
+const env = createTestEnv({ wallpapers: IDS.map((id) => ({ id })) })
+const folderOf = (id: string) => env.steam.folderOf({ id })
 let app: TestApp
+
+/** Makes the fake backend write `stderr` for wallpaper `id`, then die or keep running. */
+const scriptBackend = (id: string, stderr: string, dies: boolean) => {
+  fs.writeFileSync(path.join(folderOf(id), 'backend-stderr.txt'), stderr)
+  const exits = path.join(folderOf(id), 'backend-exits')
+  if (dies) fs.writeFileSync(exits, '')
+  else fs.rmSync(exits, { force: true })
+}
 
 const loadCompatibility = async (of: TestApp) =>
   (await of.load('compatibility')).compatibilityService
 let service: Awaited<ReturnType<typeof loadCompatibility>>
+/** The probe the app hands a scan: the Wallpaper Engine renderer's. */
+let probe: Parameters<typeof service.scanAll>[1]
+
+const WALLPAPERS = IDS.map((id) => ({
+  id,
+  provider: 'steam' as const,
+  title: id,
+  path: folderOf(id),
+}))
 
 beforeAll(async () => {
   app = await bootApp(env)
-  await app.seedLibrary(IDS.map((id) => ({ id: `steam:${id}`, path: `/library/${id}` })))
+  await app.seedLibrary(
+    WALLPAPERS.map((wallpaper) => ({ id: `steam:${wallpaper.id}`, path: wallpaper.path })),
+  )
   service = await loadCompatibility(app)
+  const { wallpaperEngineRenderer } = await app.load('renderer')
+  probe = (wallpaperPath) => wallpaperEngineRenderer.probe(wallpaperPath)
 })
 afterAll(async () => {
   await app.quit()
@@ -45,14 +71,12 @@ const LINES = [
   '',
   '   ',
 ]
-const probeOutput = fc.record({
-  stderr: fc.array(fc.constantFrom(...LINES), { maxLength: 4 }).map((lines) => lines.join('\n')),
-  exitedEarly: fc.boolean(),
-})
-type ProbeOutput = typeof probeOutput extends fc.Arbitrary<infer T> ? T : never
+const stderrOutput = fc
+  .array(fc.constantFrom(...LINES), { maxLength: 4 })
+  .map((lines) => lines.join('\n'))
 
 /** The status and errors backend output gives, as the classification rules say. */
-const classify = ({ stderr, exitedEarly }: ProbeOutput) => {
+const classify = (stderr: string, exitedEarly: boolean) => {
   const lines = stderr
     .split('\n')
     .map((line) => line.trim())
@@ -101,28 +125,21 @@ class Mark implements fc.AsyncCommand<Model, null> {
   toString = () => `mark(${this.id}, ${this.status})`
 }
 
+// Every backend here dies after writing its stderr, so a scan takes no time
 class Scan implements fc.AsyncCommand<Model, null> {
-  constructor(readonly outputs: ProbeOutput[]) {}
+  constructor(readonly outputs: string[]) {}
   check = () => true
   async run(model: Model) {
-    const wallpapers = IDS.map((id) => ({
-      id,
-      provider: 'steam' as const,
-      title: id,
-      path: `/library/${id}`,
-    }))
-    const outputs = new Map(
-      wallpapers.map((wallpaper, index) => [wallpaper.path, this.outputs[index]]),
-    )
-    const untested = wallpapers.filter((wallpaper) => !model.has(`steam:${wallpaper.id}`))
+    IDS.forEach((id, index) => scriptBackend(id, this.outputs[index] ?? '', true))
+    const untested = IDS.filter((id) => !model.has(`steam:${id}`))
 
-    const result = await service.scanAll(wallpapers, async (path) => outputs.get(path))
+    const result = await service.scanAll(WALLPAPERS, probe)
 
     expect(result).toEqual({ total: untested.length, scanned: untested.length })
-    for (const wallpaper of untested) {
-      const output = outputs.get(wallpaper.path)
-      if (output) model.set(`steam:${wallpaper.id}`, { source: 'scan', ...classify(output) })
-    }
+    IDS.forEach((id, index) => {
+      if (!untested.includes(id)) return
+      model.set(`steam:${id}`, { source: 'scan', ...classify(this.outputs[index] ?? '', true) })
+    })
     expect(service.getScanProgress()).toMatchObject({ running: false, total: 0, scanned: 0 })
     await check(model)
   }
@@ -140,7 +157,7 @@ it(
               .tuple(fc.constantFrom(...IDS), fc.constantFrom(...COMPATIBILITY_STATUSES))
               .map(([id, status]) => new Mark(id, status)),
             fc
-              .array(probeOutput, { minLength: IDS.length, maxLength: IDS.length })
+              .array(stderrOutput, { minLength: IDS.length, maxLength: IDS.length })
               .map((outputs) => new Scan(outputs)),
           ],
           { maxCommands: 8 },
@@ -154,6 +171,35 @@ it(
     )
   },
   timeout(20_000),
+)
+
+it(
+  "scans a backend that keeps running for the probe's five seconds, by what it wrote",
+  async () => {
+    await app.sql('DELETE FROM compatibility')
+    const outputs = [
+      'Loading scene.pkg\nfps: 60',
+      'Missing texture materials/clouds.png\nLoading scene.pkg',
+      'Segmentation fault (core dumped)',
+    ]
+    outputs.forEach((stderr, index) => scriptBackend(IDS[index], stderr, false))
+    await service.setCompatibility(`steam:${IDS[3]}`, 'major')
+
+    // Three probes run at once, so the scan takes one probe's time
+    expect(await service.scanAll(WALLPAPERS, probe)).toEqual({ total: 3, scanned: 3 })
+
+    const map = await service.getCompatibilityMap()
+    expect(outputs.map((_, index) => map[`steam:${IDS[index]}`])).toEqual(
+      outputs.map((stderr) => classify(stderr, false).status),
+    )
+    expect(outputs.map((stderr) => classify(stderr, false).status)).toEqual([
+      'perfect',
+      'minor',
+      'broken',
+    ])
+    expect(env.liveBackends()).toEqual([])
+  },
+  timeout(15_000),
 )
 
 it('refuses a mark on a wallpaper the library has no row for', async () => {

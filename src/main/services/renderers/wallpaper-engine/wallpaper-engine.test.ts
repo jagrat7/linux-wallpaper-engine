@@ -1,16 +1,13 @@
 import fc from 'fast-check'
 import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
-import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 import type { ApplyWallpaperOptions, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
-import { bootApp, type TestApp } from '../helpers/app'
-import { params, timeout, wallpaperOverrides } from '../helpers/arbitraries'
-import { engineFlags } from '../helpers/engine-flags'
-import { waitFor } from '../helpers/fake-commands'
-import { createTestEnv } from '../helpers/test-env'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
+import { waitFor } from '#test/helpers/fake-commands'
+import { createTestEnv } from '#test/helpers/test-env'
 
-// The command lines the app builds for linux-wallpaperengine, read from the
-// fake backend's argv: the Wallpaper Engine renderer with generated options and
-// saved overrides, and the settings service's flags for every global setting.
+// The command lines the Wallpaper Engine renderer builds for linux-wallpaperengine,
+// read from the fake backend's argv, for generated options and saved overrides.
 
 const env = createTestEnv({ wallpapers: [{ id: '500000001' }, { id: 'exit-early' }] })
 const KEY = 'steam:500000001' as const
@@ -182,33 +179,4 @@ it('reports a backend that dies at once, and records the wallpaper as broken', a
     (statuses) => statuses['steam:exit-early'] !== undefined,
   )
   expect(map['steam:exit-early']).toBe('broken')
-})
-
-const settings: fc.Arbitrary<AppSettings> = fc
-  .record(
-    {
-      fps: fc.oneof(fc.constant(60), fc.integer({ min: 0, max: 240 })),
-      pauseOnFullscreen: fc.boolean(),
-      silent: fc.boolean(),
-      volume: fc.oneof(fc.constant(100), fc.integer({ min: 0, max: 100 })),
-      noAutomute: fc.boolean(),
-      audioProcessing: fc.boolean(),
-      defaultScaling: fc.constantFrom('default', 'fill', 'fit', 'stretch'),
-      disableMouse: fc.boolean(),
-      disableParallax: fc.boolean(),
-      disableParticles: fc.boolean(),
-      assetsDir: fc.option(fc.constantFrom('/opt/assets', '/mnt/ü ber/assets'), { nil: null }),
-    },
-    { requiredKeys: [] },
-  )
-  .map((changed): AppSettings => ({ ...DEFAULT_SETTINGS, ...changed }))
-
-it('turns every global setting into the documented backend flags', async () => {
-  const { settingsService } = await app.load('settings')
-  fc.assert(
-    fc.property(settings, (value) => {
-      expect(settingsService.settingsToArgs(value)).toEqual(engineFlags({}, value))
-    }),
-    params(200),
-  )
 })

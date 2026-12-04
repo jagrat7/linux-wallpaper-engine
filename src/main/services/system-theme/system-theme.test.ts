@@ -2,9 +2,9 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
-import { bootApp, type TestApp } from '../helpers/app'
-import { hex6, params, timeout } from '../helpers/arbitraries'
-import { createTestEnv } from '../helpers/test-env'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { hex6, params, timeout } from '#test/helpers/arbitraries'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // The system theme service on a Hyprland desktop, reading theme files
 // fast-check writes into a test HOME, with the fake desktop portal answering or

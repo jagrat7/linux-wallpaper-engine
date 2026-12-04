@@ -50,6 +50,7 @@
     "fmt:check": "vp fmt --check",
     "typecheck": "tsrs --noEmit",
     "test": "vp test",
+    "test:backend": "vp test wallpaper-engine.backend",
     "test:w": "vp test watch",
     "check": "bun run lint && bun run typecheck",
     "icons:tray": "node scripts/generate-tray-icons.mjs",

@@ -41,16 +41,29 @@ const writeScript = (bin: FakeBin, name: string, body: string) => {
  * `linux-wallpaperengine <args>`, so the app finds it by the same patterns as the
  * real backend and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg` or
  * `--playlist` value holding `exit-early` dies at once, as a backend that cannot
- * load its wallpaper does.
+ * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
+ * that written to stderr, and one holding `backend-exits` dies after writing it.
+ *
+ * With `real`, the path of a real linux-wallpaperengine, it records its argv the
+ * same way and then becomes that program, with the same pid and run marker.
  */
-export const writeFakeBackend = (bin: FakeBin): string =>
+export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
   writeScript(
     bin,
     'linux-wallpaperengine',
     [
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
-      'case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac',
-      'exec -a "linux-wallpaperengine $*" sleep 600',
+      ...(real === undefined
+        ? [
+            'case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac',
+            // A wallpaper folder can script the backend: what it writes to stderr, and whether it dies
+            'for arg in "$@"; do',
+            '  [ -f "$arg/backend-stderr.txt" ] && cat "$arg/backend-stderr.txt" >&2',
+            '  [ -e "$arg/backend-exits" ] && exit 1',
+            'done',
+            'exec -a "linux-wallpaperengine $*" sleep 600',
+          ]
+        : [`exec -a linux-wallpaperengine ${quote(real)} "$@"`]),
     ].join('\n'),
   )
 

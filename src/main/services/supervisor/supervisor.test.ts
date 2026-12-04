@@ -3,10 +3,10 @@ import fc from 'fast-check'
 import { afterAll, expect, it } from 'vite-plus/test'
 import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { bootApp, type TestApp } from '../helpers/app'
-import { params, timeout } from '../helpers/arbitraries'
-import { processAlive, waitFor } from '../helpers/fake-commands'
-import { createTestEnv } from '../helpers/test-env'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { processAlive, waitFor } from '#test/helpers/fake-commands'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // The supervisor and the Wallpaper Engine renderer, driven by random command
 // sequences against a model of which backend draws which screens. After every

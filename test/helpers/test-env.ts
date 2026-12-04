@@ -33,6 +33,11 @@ export interface TestEnvOptions {
   desktop?: string
   /** Leave out the fake backend, as on a machine without linux-wallpaperengine (PATH holds no real one either). */
   noBackend?: boolean
+  /**
+   * The path of a real linux-wallpaperengine to run in place of the fake one, which
+   * still records each argv. For the release's backend tests (docs/testing.md).
+   */
+  realBackend?: string
 }
 
 export interface TestEnv {
@@ -116,7 +121,7 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
 
   linkHostTools(bin.binDir)
   const steam = createSteamLibrary(path.join(home, '.local/share/Steam'), options.wallpapers)
-  if (!options.noBackend) writeFakeBackend(bin)
+  if (!options.noBackend) writeFakeBackend(bin, options.realBackend)
   for (const name of GUARDED_COMMANDS) writeStub(bin, name)
   writeFakePortal(bin)
   const screen = (name: string) => `${tag}-${name}`
