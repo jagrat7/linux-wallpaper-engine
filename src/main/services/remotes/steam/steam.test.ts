@@ -265,14 +265,14 @@ describe('Steam', () => {
     const { call } = await launch()
     const { PROVIDERS } = await import('../../providers/provider')
     const listed = await call('remote.list', undefined)
-    expect(listed).toEqual(['steam'])
+    expect(listed).toEqual(['steam', 'wallhaven'])
     for (const { descriptor } of PROVIDERS) {
       expect({ provider: descriptor.id, hasRemote: descriptor.hasRemote }).toEqual({
         provider: descriptor.id,
         hasRemote: listed.some((id) => id === descriptor.id),
       })
     }
-    for (const remote of ['wallhaven', 'git'] as const) {
+    for (const remote of ['git'] as const) {
       await expect(call('remote.browse', { remote, query: {} })).rejects.toMatchObject({
         _tag: 'RemoteUnavailable',
         message: `Remote "${remote}" is not available yet.`,
