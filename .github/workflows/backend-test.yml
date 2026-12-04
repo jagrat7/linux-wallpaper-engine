@@ -5,10 +5,6 @@ name: Backend tests
 # They are slow, so pull requests skip them: the release workflow calls this before
 # publishing, and it can be run on a branch by hand.
 on:
-  # TEMPORARY: runs on this PR until the job is proven, then removed
-  pull_request:
-    paths:
-      - .github/workflows/backend-test.yml
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -55,29 +51,6 @@ jobs:
           lwe=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#linux-wallpaperengine)
           echo "LWE_REAL_BACKEND=$lwe/bin/linux-wallpaperengine" >>"$GITHUB_ENV"
           nix build --no-link --impure github:nix-community/nixGL#nixGLIntel
-
-      # TEMPORARY: what the backend prints for the test video, while the job is proven
-      - name: Run the backend once by hand
-        timeout-minutes: 3
-        run: |
-          mkdir -p /tmp/assets
-          nix run --impure github:nix-community/nixGL#nixGLIntel -- \
-            xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX' bash -c '
-              export XDG_SESSION_TYPE=x11
-              folder=src/main/services/renderers/wallpaper-engine/fixtures/video-wallpaper
-              for args in "--window 0x0x320x180" "--screen-root screen"; do
-                echo "=== $args"
-                setsid "$LWE_REAL_BACKEND" $args --assets-dir /tmp/assets --silent --bg "$folder" >/tmp/lwe.log 2>&1 &
-                pid=$!
-                sleep 6
-                if kill -0 $pid 2>/dev/null; then
-                  echo "still running after 6 s: $(grep State /proc/$pid/status)"
-                else
-                  wait $pid; echo "exited with $?"
-                fi
-                kill -KILL -- -$pid 2>/dev/null || true
-                head -c 4000 /tmp/lwe.log
-              done'
 
       # nixGL points the Nix-built backend at Mesa's software renderer (llvmpipe)
       - name: Test against the real backend

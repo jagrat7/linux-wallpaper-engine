@@ -42,7 +42,7 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 
 ### What is still a stand-in, and why
 
-- **`linux-wallpaperengine`** is a fake in `bun run test`, so pull requests stay fast. `bun run test:backend` runs the real one before each release. With `createTestEnv({ realBackend })`, the fake records its argv and then becomes the real program, keeping its pid and run marker.
+- **`linux-wallpaperengine`** is a fake in `bun run test`, so pull requests stay fast. `bun run test:backend` runs the real one before each release. With `createTestEnv({ realBackend })`, the fake records its argv and then becomes the real program, keeping its pid and run marker. The real program needs an assets folder but not Wallpaper Engine's own assets: the test library's empty one is enough for a video wallpaper. It also needs `XDG_SESSION_TYPE` to pick X11 or Wayland.
 - **`xrandr`, `hyprctl` and `gdbus`** are fakes, so a test chooses the monitors and the desktop portal's answers.
 - **`electron`** is a stand-in module, because main-process code runs outside Electron in tests.
 - **`pkexec`, `sudo` and the package managers** are stubs that fail until a test answers them.
