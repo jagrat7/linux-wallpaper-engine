@@ -145,10 +145,6 @@
     url = "https://registry.npmjs.org/@e2e-dev/electron/-/electron-0.1.0.tgz";
     hash = "sha512-YxcsyboGFcXuyktsV+oz5f/96SB9MUWh25D8p5dLriML3dV3MpADMvcoA1Dq1S1C7lhS9hAjIqD5lzLUhzGjsQ==";
   };
-  "@e2e-dev/github@0.4.7" = fetchurl {
-    url = "https://registry.npmjs.org/@e2e-dev/github/-/github-0.4.7.tgz";
-    hash = "sha512-jKjAghfpvU+pQhVy7+sFHqVesisH+GS75ZHXX1e0iQ06ghYZNfla/No0dm2y/cVQ+BemfTYDXILNyLSxUvjBkw==";
-  };
   "@effect/sql-sqlite-node@4.1.7" = fetchurl {
     url = "https://registry.npmjs.org/@effect/sql-sqlite-node/-/sql-sqlite-node-4.1.7.tgz";
     hash = "sha512-xefsa1OXteTe4zJBFt0ze0B0lE7kHq6OYtyqqgACv8CzwEhuGw/0HDLrms3FbEr2ZDJn8t+HGtUQAjO5dvfcpA==";

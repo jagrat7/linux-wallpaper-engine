@@ -48,7 +48,6 @@
       },
       "devDependencies": {
         "@e2e-dev/electron": "0.1.0",
-        "@e2e-dev/github": "0.4.7",
         "@tailwindcss/vite": "^4.1.18",
         "@tanstack/router-plugin": "^1.147.2",
         "@types/node": "^22.20.5",
@@ -148,8 +147,6 @@
     "@e2e-dev/core": ["@e2e-dev/core@0.26.0", "", { "dependencies": { "@napi-rs/image": "1.16.0", "pixelmatch": "8.0.0", "zod": "4.6.7" }, "peerDependencies": { "ai": "^7.0.0" }, "optionalPeers": ["ai"] }, "sha512-xKm0rxkHxXK3ERViqsMaKAc9l7B3ii2Ca8fc9zAphBxwzoaAdQSxGTp3YvjSoU9IZtK9dL3vw1ZE1KgzQWUV5w=="],
 
     "@e2e-dev/electron": ["@e2e-dev/electron@0.1.0", "", { "peerDependencies": { "@e2e-dev/core": ">=0.25.1 <1", "e2e": ">=0.25.1 <1", "electron": "*" }, "optionalPeers": ["e2e"] }, "sha512-YxcsyboGFcXuyktsV+oz5f/96SB9MUWh25D8p5dLriML3dV3MpADMvcoA1Dq1S1C7lhS9hAjIqD5lzLUhzGjsQ=="],
-
-    "@e2e-dev/github": ["@e2e-dev/github@0.4.7", "", { "peerDependencies": { "e2e": ">=0.25.0 <1" } }, "sha512-jKjAghfpvU+pQhVy7+sFHqVesisH+GS75ZHXX1e0iQ06ghYZNfla/No0dm2y/cVQ+BemfTYDXILNyLSxUvjBkw=="],
 
     "@effect/sql-sqlite-node": ["@effect/sql-sqlite-node@4.1.7", "", { "peerDependencies": { "effect": "^4.1.7" } }, "sha512-xefsa1OXteTe4zJBFt0ze0B0lE7kHq6OYtyqqgACv8CzwEhuGw/0HDLrms3FbEr2ZDJn8t+HGtUQAjO5dvfcpA=="],
 

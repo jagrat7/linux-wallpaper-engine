@@ -238,7 +238,7 @@ log "$distro: running the e2e suite against $exe"
 rm -rf "$repo/.e2e/$distro"
 e2e_status=0
 in_user "cd /repo && CI=1 E2E_TELEMETRY_DISABLED=1 LWE_E2E_EXECUTABLE=$(printf '%q' "$exe") \
-  LWE_E2E_OUTPUT=.e2e/$distro LWE_E2E_KEY=$distro \
+  LWE_E2E_OUTPUT=.e2e/$distro \
   xvfb-run -n $((port + 1)) -s '-screen 0 1280x800x24' \
   /opt/node/bin/node node_modules/e2e/dist/cli/bin.js run" || e2e_status=$?
 rm -rf "$out_dir/e2e"

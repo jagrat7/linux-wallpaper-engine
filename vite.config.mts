@@ -37,7 +37,7 @@ export default defineConfig({
   resolve: { alias: alias('./src/renderer') },
   test: {
     globals: true,
-    // e2e/ is layer 2: the packaged app, through `bun run test:e2e` only (docs/testing.md)
+    // e2e/ drives the packaged app, through `bun run test:e2e` only (docs/testing.md)
     exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**', 'e2e/**'],
     // Logs of passing tests stay quiet; a failing test still prints its own (docs/testing.md)
     silent: 'passed-only',
