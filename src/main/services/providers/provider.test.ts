@@ -2,9 +2,9 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { bootApp, type TestApp } from '../helpers/app'
-import { params, timeout, wallpaperOverrides } from '../helpers/arbitraries'
-import { createTestEnv } from '../helpers/test-env'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // The library the providers keep in SQLite: scans of a Steam library whose
 // folders come and go, the lookups a screen item's id leads to, and each

@@ -43,17 +43,14 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
 
   const start = async (screens: string[], windowed?: { width: number; height: number }) => {
     const { wallpaperEngineRenderer } = await app.load('renderer')
+    const { settingsService } = await app.load('settings')
+    await settingsService.saveSettings({
+      silent: true,
+      windowGeometry: windowed ? `${windowed.width}x${windowed.height}` : null,
+    })
     return wallpaperEngineRenderer.start({
       screens,
-      item: {
-        kind: 'wallpaper-engine',
-        wallpaperId: `steam:${PLAYS}`,
-        options: {
-          backgroundId: folder(PLAYS),
-          silent: true,
-          ...(windowed ? { windowed: { x: 0, y: 0, ...windowed } } : {}),
-        },
-      },
+      item: { kind: 'wallpaper-engine', wallpaperId: `steam:${PLAYS}` },
       onExit: () => {},
     })
   }
