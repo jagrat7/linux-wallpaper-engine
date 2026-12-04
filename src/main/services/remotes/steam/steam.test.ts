@@ -7,10 +7,10 @@ import {
 } from '@wallpaperx/contracts/wallpaper'
 import { WORKSHOP_RESOLUTION_OPTIONS, WORKSHOP_TAG_OPTIONS } from '@wallpaperx/contracts/workshop'
 import type { BrowseQuery, RemoteItem } from '@wallpaperx/contracts/remote'
-import { params, timeout } from '../helpers/arbitraries'
-import { waitFor } from '../helpers/fake-commands'
-import { fakeSteam, resetFakeSteam, type FakeWorkshopItem } from '../helpers/steamworks'
-import { createTestEnv } from '../helpers/test-env'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { waitFor } from '#test/helpers/fake-commands'
+import { fakeSteam, resetFakeSteam, type FakeWorkshopItem } from '#test/helpers/steamworks'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // The Steam remote through its RPC routes, against the fake `steamworks.js` in
 // test/helpers/steamworks.ts: a Workshop held in memory that answers queries by
@@ -28,11 +28,11 @@ const steamRuns = (running: boolean) => {
 /** A fresh app process: the remote, its routes and the invalidation service, none connected yet. */
 const launch = async () => {
   vi.resetModules()
-  const { inProcessCaller } = await import('../../src/main/rpc/client')
-  const { RemoteRpcs } = await import('../../src/shared/rpc/remote')
-  const { RemoteHandlers } = await import('../../src/main/rpc/routes/remote')
-  const { disposeRemotes } = await import('../../src/main/services/remotes/remote')
-  const { invalidationService } = await import('../../src/main/services/invalidation')
+  const { inProcessCaller } = await import('../../../rpc/client')
+  const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
+  const { RemoteHandlers } = await import('../../../rpc/routes/remote')
+  const { disposeRemotes } = await import('../remote')
+  const { invalidationService } = await import('../../invalidation')
   const announced = { status: 0 }
   invalidationService.subscribe((key) => {
     if (key === 'remote.status') announced.status++
@@ -263,7 +263,7 @@ describe('Steam', () => {
 
   it('answers only for a remote this version has, which every provider that says it has one does (ADR 0004)', async () => {
     const { call } = await launch()
-    const { PROVIDERS } = await import('../../src/main/services/providers/provider')
+    const { PROVIDERS } = await import('../../providers/provider')
     const listed = await call('remote.list', undefined)
     expect(listed).toEqual(['steam'])
     for (const { descriptor } of PROVIDERS) {
