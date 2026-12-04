@@ -127,9 +127,18 @@ jobs:
       ref: ${{ github.sha }}
       version: ${{ needs.version.outputs.version }}
 
+  # The Wallpaper Engine renderer against the real linux-wallpaperengine
+  backend:
+    name: Real backend tests
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/backend-test.yml
+    with:
+      ref: ${{ github.sha }}
+
   release:
     name: GitHub release
-    needs: [version, checks, packages]
+    needs: [version, checks, packages, backend]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
