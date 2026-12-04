@@ -5,10 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
-import { bootApp, type TestApp } from '../helpers/app'
-import { params, timeout } from '../helpers/arbitraries'
-import { BACKEND_HELP, processAlive, waitFor, writeFakeSwaybg } from '../helpers/fake-commands'
-import { createTestEnv } from '../helpers/test-env'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { BACKEND_HELP, processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { createTestEnv } from '#test/helpers/test-env'
 
 // Still images on screen (ADR 0010): the supervisor with both renderers, the
 // Wallpaper Engine one and swaybg, one process per screen. The fake swaybg records

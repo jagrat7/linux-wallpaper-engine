@@ -1,11 +1,12 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import { IMAGE_BACKEND, WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { providerSetup } from '@wallpaperx/contracts/utils/provider-state'
 import { bootApp } from '#test/helpers/app'
-import { timeout } from '#test/helpers/arbitraries'
-import { waitFor } from '#test/helpers/fake-commands'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { BACKEND_HELP, printText, waitFor } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
 
@@ -107,5 +108,74 @@ describe('provider.mutate and the catalog', () => {
       }
     },
     timeout(20_000),
+  )
+})
+
+// swaybg, the image providers' backend (ADR 0010): one that prints its real help, and
+// one whose loader fails, as after a system update
+const SWAYBG = path.join(env.bin.binDir, 'swaybg')
+const SWAYBG_HEALTHY = `${printText(BACKEND_HELP.swaybg)}\nexit 0`
+const SWAYBG_BROKEN =
+  'echo "swaybg: error while loading shared libraries: libcairo.so.2: cannot open shared object file" >&2; exit 127'
+const writeSwaybg = (body: string | null) => {
+  fs.rmSync(SWAYBG, { force: true })
+  if (body !== null) fs.writeFileSync(SWAYBG, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+}
+
+describe('the catalog for the image providers', () => {
+  it(
+    'gives Wallhaven, git and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
+    async () => {
+      const app = await bootApp(env)
+      const { inProcessCaller } = await import('../client')
+      const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
+      const { WallpaperHandlers } = await import('./wallpaper')
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      try {
+        await fc.assert(
+          fc.asyncProperty(fc.constantFrom('missing', 'healthy', 'broken'), async (swaybg) => {
+            for (const tool of ['dnf', 'pkexec', 'dpkg-query']) env.stub(tool, [])
+            env.stub('rpm', [{ stdout: 'swaybg 1.2.1\n' }])
+            writeSwaybg(
+              swaybg === 'missing' ? null : swaybg === 'healthy' ? SWAYBG_HEALTHY : SWAYBG_BROKEN,
+            )
+
+            // The backend service trusts a lookup for a few seconds, so wait for this one
+            const providers = await waitFor(
+              async () => (await wallpaper('wallpaper.getWallpapers')).providers,
+              (read) =>
+                read.every(({ backends }) =>
+                  backends.every(
+                    ({ backend, installed }) =>
+                      backend?.command !== 'swaybg' || installed === (swaybg !== 'missing'),
+                  ),
+                ),
+              { timeoutMs: timeout(10_000), intervalMs: 200 },
+            )
+
+            expect(providers.map(({ id }) => id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
+            expect(providers[0].backends.map(({ backend }) => backend)).toEqual([
+              WALLPAPER_ENGINE_BACKEND,
+            ])
+            for (const { backends } of providers.slice(1)) {
+              expect(backends).toHaveLength(1)
+              expect(backends[0]).toMatchObject({
+                kind: 'image',
+                backend: IMAGE_BACKEND,
+                installed: swaybg !== 'missing',
+              })
+              // The app reads this host's os-release, so the route is whatever this host gives
+              const { route, unsupported } = backends[0]
+              if (swaybg === 'healthy') expect({ route, unsupported }).toEqual({})
+              else expect(route ?? unsupported).toBeDefined()
+            }
+          }),
+          params(4),
+        )
+      } finally {
+        await app.quit()
+      }
+    },
+    timeout(60_000),
   )
 })
