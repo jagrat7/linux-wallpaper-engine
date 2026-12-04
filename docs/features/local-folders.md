@@ -33,5 +33,5 @@ Preconditions:
 
 - **Never apply without a fake `swaybg` first on `PATH`.** The real one draws on the real screen.
 - `$LWE doctor` reports `FAIL Electron main uses isolated XDG_CONFIG_HOME` when `node_modules/electron` is bun's symlink: its argv[0] check wants the unresolved path. Check `/proc/<pid>/environ` of the Electron main process instead.
-- The `Folder path` box takes a path, not a picker. Relative paths are refused; use `~` or `/`.
+- The `Folder path` box takes a path, not a picker, and trims what is typed. Relative paths are refused; use `~` or `/`. A folder whose name ends in a space is added through a file in it.
 - The default age-rating filter does not hide images: they have no rating.

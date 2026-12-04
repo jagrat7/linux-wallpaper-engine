@@ -8,8 +8,11 @@ const MAX_DEPTH = 8
 // How many images a scan reads at once, so a large folder never runs out of file handles
 const READ_BATCH = 64
 
-/** `input` as the absolute path the folder list holds: `~` expanded, `.` and `..` resolved, no trailing slash. */
-export const normalizeFolder = (input: string): string => path.resolve(expandPath(input.trim()))
+/**
+ * `input` as the absolute path the folder list holds: `~` expanded, `.` and `..`
+ * resolved, no trailing slash. Spaces are kept, since a folder's name can end in one.
+ */
+export const normalizeFolder = (input: string): string => path.resolve(expandPath(input))
 
 /** Whether `file` has an extension in `IMAGE_FILE_EXTENSIONS`, ignoring case. */
 export const isImageFile = (file: string): boolean =>
@@ -20,7 +23,7 @@ export const isImageFile = (file: string): boolean =>
  * An error when the path is not absolute, or nothing is there.
  */
 export async function folderToAdd(input: string): Promise<{ folder: string } | { error: string }> {
-  if (!input.trim().startsWith('/') && !input.trim().startsWith('~')) {
+  if (!input.startsWith('/') && !input.startsWith('~')) {
     return { error: `Use a full path, such as ~/Pictures: ${input}` }
   }
   const target = normalizeFolder(input)

@@ -10,7 +10,7 @@ JAG-228 lets users bring their own images into the library. ADR 0001 already dec
 
 ### The folder list
 
-- The `localFolders` setting holds absolute paths, without a trailing slash. `settings.get` returns it, and a settings reset keeps it: it is the library, not a preference.
+- The `localFolders` setting holds absolute paths, without a trailing slash. Nothing else is changed: a folder's name can end in a space, so main never trims a path. Only the Settings box trims what is typed into it. `settings.get` returns it, and a settings reset keeps it: it is the library, not a preference.
 - It changes only through `provider.mutate({ provider: 'local', action: { kind: 'add-folder' | 'remove-folder', path } })`, never `settings.update`, so every path is checked once, in main.
 - `IProvider.mutate` takes the two folder kinds beside `remove` (`FolderAction` in `packages/contracts/src/provider.ts`). The RPC handler hands a folder action to the provider and a backend action to its backends. Steam refuses folder actions. No interface gains a member.
 
