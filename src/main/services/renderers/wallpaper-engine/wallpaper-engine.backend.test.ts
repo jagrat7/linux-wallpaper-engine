@@ -42,7 +42,9 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
   })
 
   const start = async (screens: string[], windowed?: { width: number; height: number }) => {
-    const { wallpaperEngineRenderer } = await app.load('renderer')
+    const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
+      'linux-wallpaperengine'
+    ]
     const { settingsService } = await app.load('settings')
     await settingsService.saveSettings({
       silent: true,
@@ -87,7 +89,9 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
   )
 
   it('probes a wallpaper that plays as running, and one it cannot load as dead', async () => {
-    const { wallpaperEngineRenderer } = await app.load('renderer')
+    const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
+      'linux-wallpaperengine'
+    ]
     const [plays, broken] = await Promise.all([
       wallpaperEngineRenderer.probe(folder(PLAYS)),
       wallpaperEngineRenderer.probe(folder(BROKEN)),

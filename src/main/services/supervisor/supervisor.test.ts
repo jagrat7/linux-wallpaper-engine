@@ -353,7 +353,11 @@ class Relaunch implements Command {
       shown: saved.toSorted(),
       failed: [],
     })
-    for (const pid of pids) expect(processAlive(pid)).toBe(false)
+    // The restart cleared each leftover with pkill -9, which returns once the signal is sent
+    await waitFor(
+      () => pids.filter(processAlive),
+      (alive) => alive.length === 0,
+    )
     await checkAgainst(model, real)
   }
   toString = () => `relaunch(leftovers: ${this.leftovers.map(Number).join('')})`

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { params } from '#test/helpers/arbitraries'
 import { distinctPlacements, onScreens, restartPlacements } from './supervisor.utils'
-import type { ScreenState } from './supervisor.types'
+import type { ScreenState } from '@wallpaperx/contracts/supervisor'
 
 const SCREENS = ['eDP-1', 'HDMI-1', 'DP-1', 'DP-2']
 

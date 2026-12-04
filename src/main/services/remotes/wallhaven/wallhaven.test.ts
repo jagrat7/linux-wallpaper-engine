@@ -78,11 +78,11 @@ const launchRemotes = async () => {
   const { inProcessCaller } = await import('../../../rpc/client')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
-  const { disposeRemotes } = await import('../remote')
+  const { remoteService } = await import('../remote')
   const { invalidationService } = await import('../../invalidation')
   const announced: string[] = []
   invalidationService.subscribe((key) => announced.push(key))
-  disposers.push(disposeRemotes)
+  disposers.push(() => remoteService.disposeRemotes())
   return { remote: inProcessCaller(RemoteRpcs, RemoteHandlers), announced }
 }
 
@@ -98,12 +98,12 @@ const launchApp = async () => {
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
   const { ProviderHandlers } = await import('../../../rpc/routes/provider')
   const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
-  const { disposeRemotes } = await import('../remote')
-  disposers.push(disposeRemotes)
+  const { remoteService } = await import('../remote')
+  disposers.push(() => remoteService.disposeRemotes())
   const { invalidationService } = await app.load('invalidation')
   const announced: string[] = []
   invalidationService.subscribe((key) => announced.push(key))
-  const providers = await app.load('providers')
+  const { providerService: providers } = await app.load('providers')
   return {
     app,
     announced,

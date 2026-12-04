@@ -51,8 +51,8 @@ beforeAll(async () => {
     WALLPAPERS.map((wallpaper) => ({ id: `steam:${wallpaper.id}`, path: wallpaper.path })),
   )
   service = await loadCompatibility(app)
-  const { wallpaperEngineRenderer } = await app.load('renderer')
-  probe = (wallpaperPath) => wallpaperEngineRenderer.probe(wallpaperPath)
+  const { rendererService } = await app.load('renderer')
+  probe = (wallpaperPath) => rendererService.probe(wallpaperPath)
 })
 afterAll(async () => {
   await app.quit()

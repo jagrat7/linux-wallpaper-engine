@@ -73,7 +73,7 @@ describe('the Steam provider', () => {
   it(
     'reads exactly the readable wallpapers of a generated library',
     async () => {
-      const { steamProvider } = await app.load('providers')
+      const { steamProvider } = await import('./steam')
       await fc.assert(
         fc.asyncProperty(
           fc.uniqueArray(fakeWallpaper, {
@@ -114,7 +114,7 @@ describe('the Steam provider', () => {
   )
 
   it('answers from its last scan until the folders change, then announces the change', async () => {
-    const { steamProvider } = await app.load('providers')
+    const { steamProvider } = await import('./steam')
     const { invalidationService } = await app.load('invalidation')
     env.steam.add({ id: 'kept-preset', preset: true })
     const before = await steamProvider.query({ fresh: true })

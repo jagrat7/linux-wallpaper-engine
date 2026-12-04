@@ -2,6 +2,7 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { pickRandomWallpaper } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
 import { createTestEnv } from '#test/helpers/test-env'
@@ -15,7 +16,7 @@ const keyOf = (id: string): WallpaperKey => `steam:${id}`
 const env = createTestEnv()
 let app: TestApp
 
-const loadProviders = async (of: TestApp) => of.load('providers')
+const loadProviders = async (of: TestApp) => (await of.load('providers')).providerService
 let providers: Awaited<ReturnType<typeof loadProviders>>
 
 beforeAll(async () => {
@@ -96,7 +97,7 @@ describe('the library', () => {
     const wallpapers = await scan(new Set(IDS))
     fc.assert(
       fc.property(fc.subarray(IDS), (showing) => {
-        const picked = providers.pickRandomWallpaper(wallpapers, new Set(showing.map(keyOf)))
+        const picked = pickRandomWallpaper(wallpapers, new Set(showing.map(keyOf)))
         if (showing.length < IDS.length) expect(showing).not.toContain(picked.id)
         else expect(IDS).toContain(picked.id)
       }),

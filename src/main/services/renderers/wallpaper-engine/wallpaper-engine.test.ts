@@ -102,7 +102,9 @@ const expectedArgs = (
 it(
   'starts the backend with the command line the settings and saved overrides give',
   async () => {
-    const { wallpaperEngineRenderer, debugLog } = await app.load('renderer')
+    const { rendererService } = await app.load('renderer')
+    const wallpaperEngineRenderer = rendererService.renderers['linux-wallpaperengine']
+    const { debugLog } = rendererService
     const { settingsService } = await app.load('settings')
 
     await fc.assert(
@@ -159,7 +161,9 @@ it(
 )
 
 it('reports a backend that dies at once, and records the wallpaper as broken', async () => {
-  const { wallpaperEngineRenderer } = await app.load('renderer')
+  const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
+    'linux-wallpaperengine'
+  ]
   const { compatibilityService } = await app.load('compatibility')
 
   const started = await wallpaperEngineRenderer.start({
