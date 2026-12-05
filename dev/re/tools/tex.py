@@ -19,12 +19,15 @@ import sys
 import zlib
 from collections import Counter
 
-# Pixel formats (TEXI.format). Names are the ones the engine's shader/texture code uses.
+# Pixel formats (TEXI.format). 0, 3, 4, 5, 6, 7, 8, 9 and 12 were produced with the real compiler;
+# the other names come from the open source linux-wallpaperengine reader and are unconfirmed.
 FORMAT_NAMES = {
     0: "RGBA8888",
     1: "RGB888",
     2: "RGB565",
+    3: "ETC1",
     4: "DXT5",
+    5: "ETC2",
     6: "DXT3",
     7: "DXT1",
     8: "RG88",
@@ -41,7 +44,7 @@ FORMAT_NAMES = {
 FLAG_NO_INTERPOLATION = 0x01
 FLAG_CLAMP_UVS = 0x02
 FLAG_SPRITE = 0x04          # animated: a TEXS chunk follows
-FLAG_SINGLE_MIP = 0x08      # runtime only: the loader sets it when image 0 has fewer than 2 mips
+FLAG_SINGLE_MIP = 0x08      # set by the loader when image 0 has fewer than 2 mips; -transcode writes it back
 FLAG_VIDEO = 0x20           # the single mip is an MP4 file, not pixels
 FLAG_3D = 0x40              # volume texture ("slice3d"): header and every mip carry a depth
 FLAG_ALPHA_CHANNEL_PRIORITY = 0x80000  # "alphachannelpriority" in the .tex-json sidecar
@@ -609,7 +612,9 @@ def raw_size(format_id, width, height, depth=1):
         0: width * height * 4,
         1: width * height * 3,
         2: width * height * 2,
+        3: blocks * 8,
         4: blocks * 16,
+        5: blocks * 16,
         6: blocks * 16,
         7: blocks * 8,
         8: width * height * 2,

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: query.sh <program: wallpaper64|resourcecompiler64|resourceutil64> <query> [query...]
+# Usage: query.sh <program: wallpaper64|resourcecompiler64|wallpaperui|resourceutil64> <query> [query...]
 # Runs WeQuery.java against an already analyzed Ghidra project (see docs/re/native.md).
 # Queries: str:<text> wstr:<text> fn:<addr> callers:<addr> callees:<addr> refs:<addr>
 set -euo pipefail
@@ -9,7 +9,7 @@ out_dir=${WE_RE_OUT:-$here/../../out}/decomp/$1
 program=$1
 shift
 case $program in
-  wallpaper64|resourcecompiler64) file=$program.exe ;;
+  wallpaper64|resourcecompiler64|wallpaperui) file=$program.exe ;;
   *) file=$program.dll ;;
 esac
 export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk}

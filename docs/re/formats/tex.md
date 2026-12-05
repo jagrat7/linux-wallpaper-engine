@@ -67,14 +67,16 @@ Set by the compiler from the `format` string of the `.tex-json` sidecar (`resour
 | Value | Name | Bytes per mip | Evidence |
 | --- | --- | --- | --- |
 | 0 | RGBA8888, bytes in R, G, B, A order, rows top to bottom | `w*h*4` | 1,114 files; compiler output |
+| 3 | ETC1 | `ceil(w/4)*ceil(h/4)*8` | `-transcode -f ETC1 -c force` (mobile export) |
 | 4 | DXT5 (BC3) | `ceil(w/4)*ceil(h/4)*16` | 206 files; compiler default |
+| 5 | ETC2 with alpha | `ceil(w/4)*ceil(h/4)*16` | `-transcode -f ETC2 -c force` (mobile export) |
 | 6 | DXT3 (BC2) | same as DXT5 | 4 files |
 | 7 | DXT1 (BC1) | `ceil(w/4)*ceil(h/4)*8` | 5 files; compiler output |
 | 8 | RG88 | `w*h*2` | 282 files |
 | 9 | R8 | `w*h` | 605 files |
 | 12 | BC7 | `ceil(w/4)*ceil(h/4)*16` | compiler output with `"format":"bc7"` |
 
-Values 1, 2, 10, 11, 13, 14 and 15 are named in `tex.py` after the open source `linux-wallpaperengine` reader (RGB888, RGB565, RG1616F, R16F, RGBA1010102, RGBA16161616F, RGB161616F). The 2.8.52 compiler has no code path that writes them and no file here uses them: treat as unconfirmed.
+Values 1, 2, 10, 11, 13, 14 and 15 are named in `tex.py` after the open source `linux-wallpaperengine` reader (RGB888, RGB565, RG1616F, R16F, RGBA1010102, RGBA16161616F, RGB161616F). No file here uses them and no compiler run produced them: treat as unconfirmed. The sidecar string `"rgb888"` does not select format 1; it produces format 0.
 
 For embedded images and video the format is always 0.
 
@@ -85,7 +87,7 @@ For embedded images and video the format is always 0.
 | 0x01 | No interpolation (point sampling) | `.tex-json` `nointerpolation`; 62 files |
 | 0x02 | Clamp UVs (no repeat) | `.tex-json` `clampuvs`; 1,941 files |
 | 0x04 | Sprite sheet / animated: a `TEXS` chunk follows | Set when the input is a GIF, an image sequence or a sprite sheet; 107 files, all with TEXS |
-| 0x08 | Single mip | **Runtime only.** The reader sets it when image 0 has fewer than 2 mips. Never stored (0 of 2,216 files) |
+| 0x08 | Single mip | The reader sets it when image 0 has fewer than 2 mips. The `-tex` compiler never stores it (0 of 2,216 files); `-transcode` writes the loaded flags back, so mobile textures carry it |
 | 0x10 | Unknown | 10 files, all in the bundled `razer_bedroom` project. The 2.8.52 compiler never sets it |
 | 0x20 | Video | Input was `.mp4`. The one mip is the MP4 file itself; `format` 0, `image_format` -1, `color` 0; 4 files |
 | 0x40 | 3D texture | `.tex-json` `slice3d`. Adds `depth` to the header and to every mip; 28 files (the LUTs) |
@@ -208,6 +210,6 @@ Embedding a PNG unchanged is the same with `image_format = 13`, `decompressed_si
 
 - Flag 0x10.
 - How `color` is computed and where the engine uses it.
-- Formats other than 0, 4, 6, 7, 8, 9, 12.
+- Formats other than 0, 3, 4, 5, 6, 7, 8, 9, 12.
 - Everything about variants beyond the byte layout.
 - `TEXV0004` header layout.
