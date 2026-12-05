@@ -43,6 +43,14 @@ The verification helper uses the native compiler in the existing private Wine pr
 
 The initial independent Neon review confirmed the format work and found missing validation in known skeleton tails, a potentially overflowing legacy skip, unchecked weighted bone references, and repeated scans for duplicate IDs. The follow-up validates the known tails to their exact end, bounds counts before multiplication, rejects positive-weight references to absent bones, and uses a hashed ID set. It also rejects ambiguous primary-UV layouts, stops failed event reads promptly and removes an unused logging include. The empty-buffer guard and correctly located oversized-frame mutation had already been fixed while the review was running; the old scratch script was superseded by the tracked verification helper.
 
+## Animation-layer investigation
+
+An Opus 5.5 source/corpus review proposed anchoring every layer to `bindLocal` and adding only `sample - record0`. Real captures falsify that rule. For Giyuu (`2696556416`), the existing evaluator assembles an intact character that matches the published preview; the proposed rule separates the body into atlas-like pieces. For template (`2986534954`), the existing evaluator places David beside Lucy, while the proposed rule moves him away. Both affected files lack `MDLE`; their differing frame-zero values encode real poses and must not be discarded as stale metadata.
+
+The comparison used both complete scenes and isolated puppet layers with effects removed. Complete-scene scripts/effects can obscure geometry differences, so the isolated frames are the decisive evidence. A no-animation-layer control retains the separated bind-space geometry. The experimental change was saved under ignored `dev/re/out/` and reverted; it is not part of the tracked parser patch. The baseline renderer remains selected pending a revised blending contract.
+
+A native compiler probe with source rotation keys of +170° and −170° (supplied in radians) produces sampled z rotations `[2.9670596123, 0.0044505000, -2.9670596123]`. The compiler travels through zero, taking the long arc. This argues against adding shortest-arc wrapping or quaternion interpolation to these sampled tracks. It does not establish the original runtime's layer-weighting rule. Scale stacking, additive reference-pose choice and fade timing remain unresolved.
+
 ## Reproduce
 
 ```sh

@@ -301,7 +301,7 @@ blob indices               u16
 u8 0                       end of sections
 ```
 
-In the corpus the first frame of each track equals the bone's rest translation, so frames hold local bone transforms, not offsets.
+In the version-13 corpus files, the first frame of each track equals the bone's rest translation. The wider corpus and native initial-pose control also contain deliberately posed first frames; sampled records are absolute local bone transforms, not guaranteed identity offsets.
 
 The engine's reader has explicit branches for these old versions and ten subscribed workshop wallpapers still ship version 13 puppets, so the engine is expected to load such a file. That was not tested in the Windows renderer. The installed Linux renderer rejects version 13 and falls back to a flat image; version 23 static deformations work, but skeletal animation does not. See [puppet-source.md](puppet-source.md#installed-linux-renderer). Newer puppet files add normals and tangents, the part table, the 12-byte vertex set and the `MDLE` section, none of which a version 13 file has.
 
@@ -318,7 +318,7 @@ python3 -I -B dev/re/tools/mdl.py verify <folder-or-file> [...]
 python3 -I -B dev/re/tools/puppet_probe.py
 ```
 
-Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. Nine independently built samples match native output exactly. Thirty-two native positive fixtures rebuild byte for byte, covering geometry, clips, parenting, draw priorities, reference poses, attachments, alpha, events and morphs.
+Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. Nine independently built samples match native output exactly. Thirty-four native positive fixtures rebuild byte for byte, covering geometry, clips, parenting, draw priorities, reference poses, attachments, alpha, events and morphs.
 
 Across 67 workshop files, `verify` rebuilt 44 whole files byte for byte: ten version-13 files and thirty-four version-23 files. It preserves the old files' trailing zero padding. Twenty-three files are unsupported: 22 use other outer versions, and one modern file contains IK. The command separately verifies all 40 `MDLA0006` sections (78 clips), including the unsupported model's clips. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file/section results. Corrupt supported inputs fail verification. This is not a claim that all workshop puppets can be edited or regenerated.
 

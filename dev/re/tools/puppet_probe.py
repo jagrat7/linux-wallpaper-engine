@@ -112,7 +112,7 @@ def probe_attachments(mdl, source, project):
 def probe_animation_metadata(mdl, source, project):
     results = {}
     for name in ("animation-events", "animation-alpha", "animation-priority", "animation-disabled",
-                 "animation-combined"):
+                 "animation-combined", "animation-initial-pose", "animation-rotation-crossing"):
         document = copy.deepcopy(source)
         animation = document["animations"][0]
         bone = animation["bones"][0]
@@ -129,6 +129,12 @@ def probe_animation_metadata(mdl, source, project):
             bone["enabled"] = False
         if combined:
             bone["origin"]["c0"][1]["step"] = True
+        if name == "animation-initial-pose":
+            document["puppet"]["bones"][0]["origin"] = "10 0 0"
+            bone["origin"]["c0"] = [{"frame": 0, "value": 5}, {"frame": 2, "value": 15}]
+        if name == "animation-rotation-crossing":
+            bone["angles"] = {"c2": [{"frame": 0, "value": math.radians(170)},
+                                     {"frame": 2, "value": math.radians(-170)}]}
         run = compile_source(document, name, project)
         assert run.returncode == 0, run.stdout
         data = (project / "models" / f"{name}.mdl").read_bytes()
@@ -181,6 +187,19 @@ def probe_animation_metadata(mdl, source, project):
             (project / "models/animation-combined-independent.mdl").write_bytes(independent)
             assert independent == data, "from-memory animation metadata differs from native compiler"
             result["independent_writer_equal"] = True
+        if name in ("animation-initial-pose", "animation-rotation-crossing"):
+            track = parsed["tracks"][0]
+            frames = [struct.unpack_from("<9f", data, track["offset"] + i * 36)
+                      for i in range(track["frames"])]
+            if name == "animation-initial-pose":
+                bind_x = model["sections"][0]["bones"][0]["matrix"][12]
+                assert bind_x == 10 and frames[0][0] == 15 and frames[-1][0] == 25
+                result.update(bind_x=bind_x, sampled_x=[frame[0] for frame in frames])
+            else:
+                angles = [frame[5] for frame in frames]
+                assert abs(angles[0] - math.radians(170)) < 0.00001
+                assert abs(angles[1]) < 0.01 and abs(angles[-1] - math.radians(-170)) < 0.00001
+                result["sampled_rotation_z_radians"] = angles
         results[name] = result
     return results
 

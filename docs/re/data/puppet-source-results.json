@@ -663,6 +663,35 @@
       ],
       "independent_writer_equal": true
     },
+    "animation-initial-pose": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "bdb22210cbdcd7df78b6dc777c62b51889c95fe7ec9acaf89b65c4772c5b8818",
+      "modern_writer_equal": true,
+      "mesh_flags": 0,
+      "track_flags": 0,
+      "events": [],
+      "bind_x": 10.0,
+      "sampled_x": [
+        15.0,
+        19.99250030517578,
+        25.0
+      ]
+    },
+    "animation-rotation-crossing": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "c3bf87f85ed32fa1eab2c9de98f53235c976360d3fd2c268c56abba646368b52",
+      "modern_writer_equal": true,
+      "mesh_flags": 0,
+      "track_flags": 0,
+      "events": [],
+      "sampled_rotation_z_radians": [
+        2.96705961227417,
+        0.004450500011444092,
+        -2.96705961227417
+      ]
+    },
     "morph-position": {
       "exit": 0,
       "version": 23,

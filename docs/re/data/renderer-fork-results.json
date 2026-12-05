@@ -837,5 +837,46 @@
       ],
       "known_limit": "Nonzero IK metadata remains opaque within its bounded skeleton section."
     }
+  },
+  "blending_investigation": {
+    "reviewer": "claude-opus-5-5",
+    "trial": "bindLocal plus each clip sample minus record0",
+    "accepted": false,
+    "reason": "Published preview comparison disproved the assumption that differing constant frame-zero tracks are stale. They assemble authored geometry.",
+    "baseline_library_sha256": "08d11e11e0654d40b65c4d21a61e34b811a4ce5169a4063fb0b46150efbe1f8b",
+    "trial_library_sha256": "f997e2ea0a553a3b05f55ea36594f7a63f77a6031187ab7716553194ae6c2bb1",
+    "scene_controls": [
+      "complete",
+      "isolated without effects",
+      "no animation layers"
+    ],
+    "assets": [
+      {
+        "workshop_id": 2696556416,
+        "baseline": "intact Giyuu matching preview",
+        "trial": "separated body parts",
+        "has_MDLE": false
+      },
+      {
+        "workshop_id": 2986534954,
+        "baseline": "David beside Lucy matching preview",
+        "trial": "David displaced to the right",
+        "has_MDLE": false
+      }
+    ],
+    "native_rotation_radians": [
+      2.96705961227417,
+      0.004450500011444092,
+      -2.96705961227417
+    ],
+    "status": "trial reverted; contract under reassessment",
+    "native_initial_pose": {
+      "bind_x": 10.0,
+      "sampled_x": [
+        15.0,
+        19.99250030517578,
+        25.0
+      ]
+    }
   }
 }
