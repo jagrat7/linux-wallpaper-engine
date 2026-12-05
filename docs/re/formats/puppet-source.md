@@ -61,4 +61,25 @@ REA_GHIDRA_DECOMPILE_MAX_PAYLOAD_MIB=256 dev/re/rea.sh function \
 
 That produced 451,300 characters of pseudocode; the default 50 MiB allowance produced assembly and references but no pseudocode. Raw decompiles remain ignored.
 
-Not verified: reopening the generated source in the Windows puppet editor, rendering this new compiled puppet, multiple bones and parenting, clipping masks, simulation/IK, expressions, blend shapes, animation events, or editing and recompiling an existing workshop puppet. The loader references those additional structures, but the sample does not reconstruct them.
+## Installed Linux renderer
+
+`bun dev/maker/puppet-runtime.ts <puppet_probe.py output directory>` writes six isolated scenes and captures each through the real renderer. Run it on a virtual display with the environment described in [../prototype.md](../prototype.md). It measures pixel differences and the bounds of the fixture's red image, and records the renderer library's hash so the result is tied to that build.
+
+Measured with `linux-wallpaperengine-git r627.b016d7d1-1`, library SHA-256 `8c8770e2c71400cfbbd58b5872d66396a587ebdf55e9022d162feeffcea832db`:
+
+| Scene | Visible red pixels | Capture bounds (x and y) | Difference from rest mesh |
+|---|---:|---|---:|
+| flat image | 4,096 | 96–159 | 9.375% |
+| version-23 mesh without a clip | 4,096 | 128–191 | 0 |
+| same mesh with the verified translation clip | 4,096 | 128–191 | 0 |
+| version-23 mesh with one corner warped | 3,072 | 128–191 | 1.5625% |
+| version-13 warped mesh | 4,096 | 96–159 | 9.375% |
+| missing mesh file | 4,096 | 96–159 | 9.375% |
+
+The modern mesh is consumed: changing its vertices changes the rendered silhouette. The translation clip is not played: after the clip should have reached x=20, its pixels equal the no-clip control. Version 13 falls back to the ordinary flat image, as does a missing file. These successful PNG captures alone must not be taken as proof that an animation or even a model file was used. Measurements are saved in [../data/puppet-runtime-results.json](../data/puppet-runtime-results.json).
+
+The source at the installed package's commit explains this. [`CImage::loadPuppetMesh`](https://github.com/Almamu/linux-wallpaperengine/blob/b016d7d1fdcf4e5fd2f9c9fa420a8aaa07fee02d/src/WallpaperEngine/Render/Objects/CImage.cpp#L425) accepts `MDLV0021` and `MDLV0023`, assumes 80-byte vertices and uploads positions/UVs/indices. It uses the `MDLS` marker only as the end of the mesh search; it does not decode skeletons or clips. `animationLayers` is stored by the object parser but has no rendering consumer in that commit. [`updatePuppetPositionBuffer`](https://github.com/Almamu/linux-wallpaperengine/blob/b016d7d1fdcf4e5fd2f9c9fa420a8aaa07fee02d/src/WallpaperEngine/Render/Objects/CImage.cpp#L535) adds half the image size to the raw positions; the captures show a corresponding 32-pixel x/y displacement for this 64×64 fixture compared with the flat image.
+
+Consequences for the maker backend: a version-13 writer is useful for format research but cannot preview a warp through this installed renderer. A version-23 writer can preview static deformations. Skeletal animation needs renderer support, and placement compatibility needs resolving before promising editor-equivalent output. The generated files should not be distorted to conceal a renderer mismatch.
+
+Not verified: reopening the generated source in the Windows puppet editor or playing it in the Windows renderer, multiple bones and parenting, clipping masks, simulation/IK, expressions, blend shapes, animation events, or editing and recompiling an existing workshop puppet. The loader references those additional structures, but the sample does not reconstruct them.

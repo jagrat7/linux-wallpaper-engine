@@ -6,6 +6,17 @@
   },
   "command": "python3 -I -B dev/re/tools/puppet_probe.py",
   "cases": {
+    "rest": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f"
+    },
     "linear": {
       "exit": 0,
       "version": 23,
@@ -16,6 +27,7 @@
         "MDLS0004",
         "MDLA0006"
       ],
+      "sha256": "12272358b43344cf5fb9e55b1fad5ca23f90ae0b923839868868779bd7c77240",
       "translation_x": [
         0.0,
         9.984999656677246,
@@ -25,8 +37,7 @@
         0.0,
         0.0,
         0.0
-      ],
-      "sha256": "12272358b43344cf5fb9e55b1fad5ca23f90ae0b923839868868779bd7c77240"
+      ]
     },
     "step": {
       "exit": 0,
@@ -38,6 +49,7 @@
         "MDLS0004",
         "MDLA0006"
       ],
+      "sha256": "458ba143311f5e7e050fca52da613441ae2b41e184c88bf4dd54f8d9d80088c5",
       "translation_x": [
         0.0,
         0.0,
@@ -47,8 +59,7 @@
         0.0,
         0.0,
         0.0
-      ],
-      "sha256": "458ba143311f5e7e050fca52da613441ae2b41e184c88bf4dd54f8d9d80088c5"
+      ]
     },
     "rest-origin": {
       "exit": 0,
@@ -60,6 +71,7 @@
         "MDLS0004",
         "MDLA0006"
       ],
+      "sha256": "99a3187281d4b2c066317a9c52d13b8e00c6513d7052c146a535d2c8507f377f",
       "translation_x": [
         10.0,
         19.985000610351562,
@@ -69,8 +81,7 @@
         0.0,
         0.0,
         0.0
-      ],
-      "sha256": "99a3187281d4b2c066317a9c52d13b8e00c6513d7052c146a535d2c8507f377f"
+      ]
     },
     "rotation": {
       "exit": 0,
@@ -82,6 +93,7 @@
         "MDLS0004",
         "MDLA0006"
       ],
+      "sha256": "c3ba055c66cd2ff7aa85352a8e446304897f127520f4f7af875733d6670bbd98",
       "translation_x": [
         0.0,
         9.984999656677246,
@@ -91,8 +103,29 @@
         0.0,
         0.7842200398445129,
         1.5707963705062866
+      ]
+    },
+    "warp": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
       ],
-      "sha256": "c3ba055c66cd2ff7aa85352a8e446304897f127520f4f7af875733d6670bbd98"
+      "sha256": "8dda359629d2f591bbcf31b12cf85358c0ea628d0ec78a020898245032552688",
+      "translation_x": [
+        0.0,
+        9.984999656677246,
+        20.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
     },
     "wrong-version": {
       "exit": 24

@@ -209,7 +209,7 @@ u8 0                       end of sections
 
 In the corpus the first frame of each track equals the bone's rest translation, so frames hold local bone transforms, not offsets.
 
-The engine's reader has explicit branches for these old versions and ten subscribed workshop wallpapers still ship version 13 puppets, so the engine is expected to load such a file. That was not tested by running the engine. Newer puppet files add normals and tangents, the part table, the 12-byte vertex set and the `MDLE` section, none of which a version 13 file has.
+The engine's reader has explicit branches for these old versions and ten subscribed workshop wallpapers still ship version 13 puppets, so the engine is expected to load such a file. That was not tested in the Windows renderer. The installed Linux renderer rejects version 13 and falls back to a flat image; version 23 static deformations work, but skeletal animation does not. See [puppet-source.md](puppet-source.md#installed-linux-renderer). Newer puppet files add normals and tangents, the part table, the 12-byte vertex set and the `MDLE` section, none of which a version 13 file has.
 
 ## The compiler's `-mdl` mode
 

@@ -18,4 +18,4 @@ To keep test windows off the physical display, run an Xvfb server and set `DISPL
 
 ## Limits
 
-Generated projects have not yet been reopened in the Windows editor. The renderer support catalog records known differences, including text handling and unsupported effects. The UI editor is unfinished. Puppet source/compiled formats remain research tools under `dev/re/tools/`, separate from this service.
+Generated projects have not yet been reopened in the Windows editor. The renderer support catalog records known differences, including text handling and unsupported effects. The UI editor is unfinished. Puppet source/compiled formats remain research tools under `dev/re/tools/`, separate from this service. Runtime probes show that the installed Linux renderer supports version-23 static warps, ignores skeletal clips and rejects version 13; see [formats/puppet-source.md](formats/puppet-source.md#installed-linux-renderer).

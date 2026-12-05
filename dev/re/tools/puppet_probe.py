@@ -36,9 +36,11 @@ def main():
     (project / "materials/picture.tex").write_bytes(tex.serialize(tex.from_rgba(rgba, 64, 64)))
     source = mdl.sample_puppet_source()
     results = {}
-    for name in ("linear", "step", "rest-origin", "rotation", "wrong-version"):
+    for name in ("rest", "linear", "step", "rest-origin", "rotation", "warp", "wrong-version"):
         document = copy.deepcopy(source)
-        if name == "step":
+        if name == "rest":
+            document["animations"] = []
+        elif name == "step":
             document["animations"][0]["bones"][0]["origin"]["c0"][1]["step"] = True
         elif name == "rest-origin":
             document["puppet"]["bones"][0]["origin"] = "10 0 0"
@@ -46,6 +48,8 @@ def main():
             document["animations"][0]["bones"][0]["angles"] = {
                 "c2": [{"frame": 0, "value": 0}, {"frame": 2, "value": math.pi / 2}],
             }
+        elif name == "warp":
+            document["puppet"]["vertices"][2]["position"] = "0 32 0"
         elif name == "wrong-version":
             document["version"] = "PUED0001"
         source_file = project / "models" / f"{name}.json"
@@ -69,10 +73,19 @@ def main():
         assert mesh["materials"] == ["materials/picture.json"]
         attributes = {key: offset for key, offset, _ in mesh["layout"]}
         for index, (x, y) in enumerate([(-32, -32), (32, -32), (32, 32), (-32, 32)]):
+            if name == "warp" and index == 2:
+                x = 0
             start = mesh["vertex_offset"] + index * mesh["stride"]
             assert struct.unpack_from("<3f", data, start) == (x, y, 0)
             assert struct.unpack_from("<4I", data, start + attributes["blend_indices"]) == (0, 0, 0, 0)
             assert struct.unpack_from("<4f", data, start + attributes["blend_weights"]) == (1, 0, 0, 0)
+        result.update(version=model["version"], vertex_format=mesh["vertex_format"],
+                      vertex_count=mesh["vertex_count"], triangles=mesh["index_count"] // 3,
+                      sections=[section["tag"] for section in model["sections"]],
+                      sha256=hashlib.sha256(data).hexdigest())
+        if name == "rest":
+            assert result["sections"] == ["MDLS0004"]
+            continue
         skeleton, animations = model["sections"]
         assert skeleton["tag"] == "MDLS0004" and skeleton["bones"][0]["parent"] == -1
         animation = animations["animations"][0]
@@ -86,11 +99,24 @@ def main():
         assert abs(translation[1] - (rest + (0 if name == "step" else 10))) < 0.05
         if name == "rotation":
             assert abs(frames[-1][5] - math.pi / 2) < 0.00001
-        result.update(version=model["version"], vertex_format=mesh["vertex_format"],
-                      vertex_count=mesh["vertex_count"], triangles=mesh["index_count"] // 3,
-                      sections=[section["tag"] for section in model["sections"]],
-                      translation_x=translation, rotation_z=[frame[5] for frame in frames],
-                      sha256=hashlib.sha256(data).hexdigest())
+        result.update(translation_x=translation, rotation_z=[frame[5] for frame in frames])
+        if name == "warp":
+            vertices = b"".join(
+                b"".join(data[mesh["vertex_offset"] + index * mesh["stride"] + offset:
+                               mesh["vertex_offset"] + index * mesh["stride"] + offset + size]
+                         for key, offset, size in mesh["layout"]
+                         if key in ("position", "blend_indices", "blend_weights", "texcoord0"))
+                for index in range(mesh["vertex_count"])
+            )
+            tracks = [data[entry["offset"]:entry["offset"] + entry["frames"] * 36]
+                      for entry in animation["tracks"]]
+            legacy = mdl.serialize_puppet_v13(
+                "materials/picture.json", vertices,
+                data[mesh["index_offset"]:mesh["index_offset"] + mesh["index_count"] * 2],
+                skeleton["bones"], [{**animation, "tracks": tracks}],
+            )
+            assert mdl.parse(legacy)["version"] == 13
+            (project / "models/warp-v13.mdl").write_bytes(legacy)
     (project / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
     print(f"Evidence: {project}")
