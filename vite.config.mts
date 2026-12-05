@@ -38,6 +38,17 @@ export default defineConfig({
   test: {
     globals: true,
     exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**'],
+    // Logs of passing tests stay quiet; a failing test still prints its own (docs/testing.md)
+    silent: 'passed-only',
+    // Main-process code runs outside Electron in tests: `electron` is a stub whose
+    // userData is the test's temporary XDG_CONFIG_HOME, and electron-store is run
+    // through Vite so its own `import electron` reaches that stub
+    alias: {
+      electron: path.resolve(import.meta.dirname, 'test/helpers/electron.ts'),
+      // The shared test machine (docs/testing.md), for tests next to the code they cover
+      '#test': path.resolve(import.meta.dirname, 'test'),
+    },
+    server: { deps: { inline: ['electron-store'] } },
   },
   fmt: {
     semi: false,

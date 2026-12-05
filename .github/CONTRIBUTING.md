@@ -189,7 +189,7 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 
 ### Configuration (`electron-builder.yml`, `scripts/app.mjs`, `vite.config.mts`)
 
-- **electron-builder config** — controls packaging: targets, package dependencies, what goes into `app.asar`. Changes here affect how the app is built and distributed, so the `Distro tests` workflow runs on them
+- **electron-builder config** — controls packaging: targets, package dependencies, what goes into `app.asar`. Changes here affect how the app is built and distributed. Pull requests don't run the `Distro tests` workflow (the release does), so run it on your branch by hand from the Actions tab before merging one
 - **Vite builds** — `scripts/app.mjs` holds the main and preload configs; `vite.config.mts` is the renderer's, with the React, TanStack Router, and Tailwind plugins
 
 ### Code Rules

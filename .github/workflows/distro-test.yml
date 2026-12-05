@@ -2,24 +2,8 @@ name: Distro tests
 
 # Builds the release packages with electron-builder, then installs and launches each
 # one on the distro it targets. The release workflow calls this before publishing.
+# They are slow, so pull requests skip them; run them on a branch by hand when needed.
 on:
-  pull_request:
-    paths:
-      - electron-builder.yml
-      - package.json
-      - bun.lock
-      - distro/**
-      - scripts/**
-      - src/main/main.ts
-      - src/main/utils/autostart.ts
-      - vite.config.mts
-      - flake.nix
-      - flake.lock
-      - src/main/services/updater.ts
-      - src/main/rpc/routes/app.ts
-      - src/renderer/components/update-reminder-banner.tsx
-      - dev/verify/lwe
-      - .github/workflows/distro-test.yml
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -37,8 +21,8 @@ permissions:
 
 concurrency:
   group: distro-test-${{ inputs.ref || github.ref }}
-  # A release run must finish; only superseded PR runs are cancelled
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A release run must finish
+  cancel-in-progress: false
 
 jobs:
   build:

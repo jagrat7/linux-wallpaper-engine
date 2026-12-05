@@ -1,234 +1,208 @@
-import { ChildProcess } from 'node:child_process'
-import { PassThrough } from 'node:stream'
-import { Effect } from 'effect'
-import * as SqlClient from 'effect/sql/SqlClient'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import fc from 'fast-check'
+import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
+import {
+  BROKEN_PATTERNS,
+  COMPAT_IGNORE_PATTERNS,
+  COMPATIBILITY_STATUSES,
+  MINOR_PATTERNS,
+  type CompatibilityStatus,
+} from '@wallpaperx/contracts/compatibility'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { createTestEnv } from '#test/helpers/test-env'
 
-const { mockEmit, backendInstalled } = vi.hoisted(() => ({
-  mockEmit: vi.fn(),
-  backendInstalled: { value: true },
-}))
+// The compatibility service on real SQLite: the user's marks and scans in any
+// order. A scan probes each wallpaper with the Wallpaper Engine renderer's own
+// probe, which starts the fake backend; each wallpaper folder tells the fake what
+// to write to stderr and whether to die. A probe that dies returns at once; one
+// that keeps running takes the probe's full five seconds, so only one test waits.
 
-vi.mock('./invalidation', () => ({ invalidationService: { emit: mockEmit } }))
-vi.mock('../utils/host', () => ({ hostCommandExists: async () => backendInstalled.value }))
+const IDS = ['600000001', '600000002', '600000003', '600000004']
+const env = createTestEnv({ wallpapers: IDS.map((id) => ({ id })) })
+const folderOf = (id: string) => env.steam.folderOf({ id })
+let app: TestApp
 
-import { appMigrations, databaseService } from './database/database'
-import { compatibilityService } from './compatibility'
-
-const exec = <A extends object = Record<string, unknown>>(statement: string) =>
-  databaseService.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      return yield* sql.unsafe<A>(statement)
-    }),
-  )
-
-const WORKSHOP = '/home/user/.local/share/Steam/steamapps/workshop/content/431960'
-
-// A scanned wallpaper, as the library saves it
-const saveWallpaper = (id: string, path = `${WORKSHOP}/${id}`) =>
-  exec(
-    `INSERT INTO wallpapers (id, provider, provider_item_id, kind, path, on_disk)
-     VALUES ('steam:${id}', 'steam', '${id}', 'wallpaper-engine', '${path}', 1)`,
-  )
-
-const compatibilityRows = () =>
-  exec('SELECT wallpaper_id, status, source, errors FROM compatibility ORDER BY wallpaper_id')
-
-// Watches a backend showing wallpaper `wallpaperId`, which the test makes write and die
-const watch = (wallpaperId: WallpaperKey) => {
-  const stderr = new PassThrough()
-  const backend = Object.assign(new ChildProcess(), { stderr })
-  compatibilityService.monitorProcess(backend, wallpaperId)
-  return {
-    write: (text: string) => stderr.write(text),
-    exit: () => backend.emit('exit', 1, null),
-    // How many of the compatibility check's listeners the backend still has
-    listeners: () =>
-      stderr.listenerCount('data') + backend.listenerCount('exit') + backend.listenerCount('error'),
-  }
+/** Makes the fake backend write `stderr` for wallpaper `id`, then die or keep running. */
+const scriptBackend = (id: string, stderr: string, dies: boolean) => {
+  fs.writeFileSync(path.join(folderOf(id), 'backend-stderr.txt'), stderr)
+  const exits = path.join(folderOf(id), 'backend-exits')
+  if (dies) fs.writeFileSync(exits, '')
+  else fs.rmSync(exits, { force: true })
 }
 
-const libraryItem = (id: string): Pick<Wallpaper, 'id' | 'provider' | 'title' | 'path'> => ({
+const loadCompatibility = async (of: TestApp) =>
+  (await of.load('compatibility')).compatibilityService
+let service: Awaited<ReturnType<typeof loadCompatibility>>
+/** The probe the app hands a scan: the Wallpaper Engine renderer's. */
+let probe: Parameters<typeof service.scanAll>[1]
+
+const WALLPAPERS = IDS.map((id) => ({
   id,
-  provider: 'steam',
-  title: `Wallpaper ${id}`,
-  path: `${WORKSHOP}/${id}`,
+  provider: 'steam' as const,
+  title: id,
+  path: folderOf(id),
+}))
+
+beforeAll(async () => {
+  app = await bootApp(env)
+  await app.seedLibrary(
+    WALLPAPERS.map((wallpaper) => ({ id: `steam:${wallpaper.id}`, path: wallpaper.path })),
+  )
+  service = await loadCompatibility(app)
+  const { wallpaperEngineRenderer } = await app.load('renderer')
+  probe = (wallpaperPath) => wallpaperEngineRenderer.probe(wallpaperPath)
+})
+afterAll(async () => {
+  await app.quit()
+  env.dispose()
 })
 
-beforeEach(async () => {
-  vi.clearAllMocks()
-  backendInstalled.value = true
-  await databaseService.open({ filename: ':memory:', migrations: appMigrations('/nonexistent') })
-})
+const LINES = [
+  'Segmentation fault (core dumped)',
+  'GLFW error 65543: GLX: Failed to create context',
+  'Missing texture materials/clouds.png',
+  'WARNING: shader effects/blur not supported',
+  'SceneScript: unknown function',
+  'The platform does not provide the window position',
+  'Loading scene.pkg',
+  'fps: 60',
+  '',
+  '   ',
+]
+const stderrOutput = fc
+  .array(fc.constantFrom(...LINES), { maxLength: 4 })
+  .map((lines) => lines.join('\n'))
 
-afterEach(() => databaseService.close())
+/** The status and errors backend output gives, as the classification rules say. */
+const classify = (stderr: string, exitedEarly: boolean) => {
+  const lines = stderr
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !COMPAT_IGNORE_PATTERNS.some((p) => p.test(line)))
+  const broken = lines.find((line) => BROKEN_PATTERNS.some((p) => p.test(line)))
+  if (broken !== undefined) return { status: 'broken' as const, errors: [broken] }
+  if (exitedEarly) return { status: 'broken' as const, errors: ['Process exited unexpectedly'] }
+  const minor = lines.filter((line) => MINOR_PATTERNS.some((p) => p.test(line)))
+  return minor.length > 0
+    ? { status: 'minor' as const, errors: minor }
+    : { status: 'perfect' as const, errors: [] }
+}
 
-describe('compatibilityService, a running backend', () => {
-  it('records what the backend wrote against the wallpaper id, and announces it', async () => {
-    await saveWallpaper('1')
-    const backend = watch('steam:1')
-    backend.write('Missing texture foo.png\n')
+type Model = Map<
+  string,
+  { status: CompatibilityStatus; source: 'scan' | 'manual'; errors: string[] }
+>
 
-    await vi.waitFor(async () =>
-      expect(await compatibilityRows()).toEqual([
-        {
-          wallpaper_id: 'steam:1',
-          status: 'minor',
-          source: 'scan',
-          errors: '["Missing texture foo.png"]',
+const check = async (model: Model) => {
+  const report = await service.getScanReport()
+  expect(
+    report
+      .map(({ wallpaperId, status, source, errors }) => ({ wallpaperId, status, source, errors }))
+      .toSorted((a, b) => (a.wallpaperId < b.wallpaperId ? -1 : 1)),
+  ).toEqual(
+    [...model]
+      .map(([wallpaperId, result]) => ({ wallpaperId, ...result }))
+      .toSorted((a, b) => (a.wallpaperId < b.wallpaperId ? -1 : 1)),
+  )
+  expect(await service.getCompatibilityMap()).toEqual(
+    Object.fromEntries([...model].map(([id, { status }]) => [id, status])),
+  )
+}
+
+class Mark implements fc.AsyncCommand<Model, null> {
+  constructor(
+    readonly id: string,
+    readonly status: CompatibilityStatus,
+  ) {}
+  check = () => true
+  async run(model: Model) {
+    await service.setCompatibility(`steam:${this.id}`, this.status)
+    model.set(`steam:${this.id}`, { status: this.status, source: 'manual', errors: [] })
+    await check(model)
+  }
+  toString = () => `mark(${this.id}, ${this.status})`
+}
+
+// Every backend here dies after writing its stderr, so a scan takes no time
+class Scan implements fc.AsyncCommand<Model, null> {
+  constructor(readonly outputs: string[]) {}
+  check = () => true
+  async run(model: Model) {
+    IDS.forEach((id, index) => scriptBackend(id, this.outputs[index] ?? '', true))
+    const untested = IDS.filter((id) => !model.has(`steam:${id}`))
+
+    const result = await service.scanAll(WALLPAPERS, probe)
+
+    expect(result).toEqual({ total: untested.length, scanned: untested.length })
+    IDS.forEach((id, index) => {
+      if (!untested.includes(id)) return
+      model.set(`steam:${id}`, { source: 'scan', ...classify(this.outputs[index] ?? '', true) })
+    })
+    expect(service.getScanProgress()).toMatchObject({ running: false, total: 0, scanned: 0 })
+    await check(model)
+  }
+  toString = () => `scan(${JSON.stringify(this.outputs)})`
+}
+
+it(
+  'keeps every mark the user set, and scans only what has no result, classifying its output',
+  async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.commands(
+          [
+            fc
+              .tuple(fc.constantFrom(...IDS), fc.constantFrom(...COMPATIBILITY_STATUSES))
+              .map(([id, status]) => new Mark(id, status)),
+            fc
+              .array(stderrOutput, { minLength: IDS.length, maxLength: IDS.length })
+              .map((outputs) => new Scan(outputs)),
+          ],
+          { maxCommands: 8 },
+        ),
+        async (cmds) => {
+          await app.sql('DELETE FROM compatibility')
+          await fc.asyncModelRun(() => ({ model: new Map(), real: null }), cmds)
         },
-      ]),
+      ),
+      params(20),
     )
-    expect(mockEmit).toHaveBeenCalledWith('wallpaper.getCompatibilityMap')
-    expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:1': 'minor' })
-  })
+  },
+  timeout(20_000),
+)
 
-  it('keeps the worse status when the backend fails after a clean start', async () => {
-    await saveWallpaper('1')
-    const backend = watch('steam:1')
-    backend.write('Missing texture foo.png\n')
-    await vi.waitFor(async () => expect(await compatibilityRows()).toHaveLength(1))
-    backend.exit()
+it(
+  "scans a backend that keeps running for the probe's five seconds, by what it wrote",
+  async () => {
+    await app.sql('DELETE FROM compatibility')
+    const outputs = [
+      'Loading scene.pkg\nfps: 60',
+      'Missing texture materials/clouds.png\nLoading scene.pkg',
+      'Segmentation fault (core dumped)',
+    ]
+    outputs.forEach((stderr, index) => scriptBackend(IDS[index], stderr, false))
+    await service.setCompatibility(`steam:${IDS[3]}`, 'major')
 
-    await vi.waitFor(async () =>
-      expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:1': 'broken' }),
+    // Three probes run at once, so the scan takes one probe's time
+    expect(await service.scanAll(WALLPAPERS, probe)).toEqual({ total: 3, scanned: 3 })
+
+    const map = await service.getCompatibilityMap()
+    expect(outputs.map((_, index) => map[`steam:${IDS[index]}`])).toEqual(
+      outputs.map((stderr) => classify(stderr, false).status),
     )
-  })
-
-  it('records a Steam folder no scan has saved once its apply gave it a row', async () => {
-    const backend = watch('steam:77')
-    backend.write('Missing texture foo.png\n')
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(await compatibilityRows()).toEqual([])
-
-    // The row a recorded apply gives it, with only its id and kind
-    await exec(
-      `INSERT INTO wallpapers (id, provider, provider_item_id, kind) VALUES ('steam:77', 'steam', '77', 'wallpaper-engine')`,
-    )
-    backend.exit()
-
-    await vi.waitFor(async () =>
-      expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:77': 'broken' }),
-    )
-  })
-
-  it('stops watching a wallpaper that already has a result, so its output is not kept', async () => {
-    await saveWallpaper('1')
-    await compatibilityService.setCompatibility('steam:1', 'perfect')
-
-    const backend = watch('steam:1')
-    backend.write('Missing texture foo.png\n')
-
-    await vi.waitFor(() => expect(backend.listeners()).toBe(0))
-  })
-
-  it('records what a backend wrote while the check was still running', async () => {
-    await saveWallpaper('1')
-
-    const backend = watch('steam:1')
-    backend.exit()
-
-    await vi.waitFor(async () =>
-      expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:1': 'broken' }),
-    )
-  })
-
-  it('does not watch a wallpaper that already has a result', async () => {
-    await saveWallpaper('1')
-    await compatibilityService.setCompatibility('steam:1', 'perfect')
-    const backend = watch('steam:1')
-    backend.exit()
-    await new Promise((resolve) => setTimeout(resolve, 20))
-
-    expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:1': 'perfect' })
-    expect(mockEmit).not.toHaveBeenCalled()
-  })
-
-  it('does not fail the backend when the database cannot be opened', async () => {
-    await databaseService.close()
-    await databaseService
-      .open({ filename: '/nonexistent/folder/library.db' })
-      .catch(() => undefined)
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const backend = watch('steam:1')
-    backend.exit()
-
-    await vi.waitFor(() => expect(error).toHaveBeenCalled())
-    expect(await compatibilityService.getCompatibilityMap()).toEqual({})
-    error.mockRestore()
-  })
-})
-
-describe('compatibilityService, the user', () => {
-  it('marks a wallpaper by its id, replacing what a scan saw', async () => {
-    await saveWallpaper('1')
-    const backend = watch('steam:1')
-    backend.write('Missing texture foo.png\n')
-    await vi.waitFor(async () => expect(await compatibilityRows()).toHaveLength(1))
-
-    await compatibilityService.setCompatibility('steam:1', 'perfect')
-
-    expect(await compatibilityRows()).toEqual([
-      { wallpaper_id: 'steam:1', status: 'perfect', source: 'manual', errors: '[]' },
+    expect(outputs.map((stderr) => classify(stderr, false).status)).toEqual([
+      'perfect',
+      'minor',
+      'broken',
     ])
-  })
+    expect(env.liveBackends()).toEqual([])
+  },
+  timeout(15_000),
+)
 
-  it('keeps the mark when a later scan sees worse', async () => {
-    await saveWallpaper('1')
-    await compatibilityService.setCompatibility('steam:1', 'perfect')
-
-    await compatibilityService.scanAll([libraryItem('1')], async () => ({
-      stderr: 'Segmentation fault\n',
-      exitedEarly: true,
-    }))
-
-    expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:1': 'perfect' })
-  })
-})
-
-describe('compatibilityService.scanAll', () => {
-  it('probes each wallpaper with no result and reports them newest first', async () => {
-    await saveWallpaper('1')
-    await saveWallpaper('2')
-    await saveWallpaper('3')
-    await compatibilityService.setCompatibility('steam:3', 'major')
-    const probe = vi.fn(async (path: string) =>
-      path.endsWith('/1')
-        ? { stderr: 'Segmentation fault\n', exitedEarly: true }
-        : { stderr: '', exitedEarly: false },
-    )
-
-    const result = await compatibilityService.scanAll(
-      [libraryItem('1'), libraryItem('2'), libraryItem('3')],
-      probe,
-    )
-
-    expect(result).toEqual({ total: 2, scanned: 2 })
-    expect(probe.mock.calls.map(([path]) => path)).toEqual([`${WORKSHOP}/1`, `${WORKSHOP}/2`])
-    const report = await compatibilityService.getScanReport()
-    expect(report.map(({ wallpaperId, status, source }) => [wallpaperId, status, source])).toEqual(
-      expect.arrayContaining([
-        ['steam:1', 'broken', 'scan'],
-        ['steam:2', 'perfect', 'scan'],
-        ['steam:3', 'major', 'manual'],
-      ]),
-    )
-    expect(report.find((entry) => entry.wallpaperId === 'steam:1')?.errors).toEqual([
-      'Segmentation fault',
-    ])
-    const times = report.map((entry) => entry.testedAt)
-    expect(times).toEqual(times.toSorted((a, b) => b - a))
-  })
-
-  it('leaves out a row whose status this version does not know', async () => {
-    await saveWallpaper('1')
-    await saveWallpaper('2')
-    await exec(`INSERT INTO compatibility VALUES ('steam:1', 'glorious', 'scan', '[]', 1)`)
-    await exec(`INSERT INTO compatibility VALUES ('steam:2', 'minor', 'scan', '[]', 2)`)
-
-    expect(await compatibilityService.getCompatibilityMap()).toEqual({ 'steam:2': 'minor' })
-  })
+it('refuses a mark on a wallpaper the library has no row for', async () => {
+  await expect(service.setCompatibility('steam:not-in-library', 'perfect')).rejects.toThrow()
+  expect(await service.getCompatibilityMap()).not.toHaveProperty('steam:not-in-library')
 })

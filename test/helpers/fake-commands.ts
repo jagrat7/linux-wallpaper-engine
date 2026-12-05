@@ -1,0 +1,338 @@
+import { spawn } from 'node:child_process'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+
+// Fake host programs for tests: a `linux-wallpaperengine` that stays alive, display
+// tools, the desktop portal and package managers. Each one is a bash script in a
+// test environment's own bin folder, put first on PATH, so the app runs its real
+// code against them. Every fake exports the environment's run marker
+// (`LWE_TEST_RUN=<uuid>`), so cleanup kills only what this run started, never
+// another test file's fakes and never a real backend on this machine.
+
+/** The environment variable every fake process of a run carries. */
+export const RUN_MARKER_VAR = 'LWE_TEST_RUN'
+
+/** Where a run's fakes live and record what they were asked. */
+export interface FakeBin {
+  runId: string
+  binDir: string
+  logDir: string
+}
+
+// Ends each call in a `<name>.calls` log, after its NUL-terminated arguments
+const CALL_END = '\x1e'
+
+const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+
+const writeScript = (bin: FakeBin, name: string, body: string) => {
+  const file = path.join(bin.binDir, name)
+  fs.writeFileSync(
+    file,
+    `#!/usr/bin/env bash\nexport ${RUN_MARKER_VAR}=${quote(bin.runId)}\n` +
+      `printf '%s\\0' "$@" $'\\x1e' >> ${quote(path.join(bin.logDir, `${name}.calls`))}\n${body}\n`,
+    { mode: 0o755 },
+  )
+  return file
+}
+
+/**
+ * The fake `linux-wallpaperengine`. It writes its argv, NUL separated and ended
+ * by a record separator, to `backend.<pid>.args`, then `exec`s `sleep` under the command line
+ * `linux-wallpaperengine <args>`, so the app finds it by the same patterns as the
+ * real backend and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg` or
+ * `--playlist` value holding `exit-early` dies at once, as a backend that cannot
+ * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
+ * that written to stderr, and one holding `backend-exits` dies after writing it.
+ *
+ * With `real`, the path of a real linux-wallpaperengine, it records its argv the
+ * same way and then becomes that program, with the same pid and run marker.
+ */
+export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
+  writeScript(
+    bin,
+    'linux-wallpaperengine',
+    [
+      `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
+      ...(real === undefined
+        ? [
+            'case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac',
+            // A wallpaper folder can script the backend: what it writes to stderr, and whether it dies
+            'for arg in "$@"; do',
+            '  [ -f "$arg/backend-stderr.txt" ] && cat "$arg/backend-stderr.txt" >&2',
+            '  [ -e "$arg/backend-exits" ] && exit 1',
+            'done',
+            'exec -a "linux-wallpaperengine $*" sleep 600',
+          ]
+        : [`exec -a linux-wallpaperengine ${quote(real)} "$@"`]),
+    ].join('\n'),
+  )
+
+/** One monitor a fake display tool reports. */
+export interface FakeMonitor {
+  name: string
+  width: number
+  height: number
+  x?: number
+  y?: number
+  refreshRate?: number
+  primary?: boolean
+}
+
+/**
+ * Fake `xrandr`, `hyprctl`, `wlr-randr` and `gnome-randr` that report `monitors`
+ * through `via`; the others fail as when their compositor is not running.
+ * Call it again to plug or unplug monitors.
+ */
+export const writeFakeDisplays = (
+  bin: FakeBin,
+  monitors: readonly FakeMonitor[],
+  via: 'xrandr' | 'hyprctl' = 'xrandr',
+): void => {
+  const xrandr = monitors
+    .map(
+      (m) =>
+        `${m.name} connected ${m.primary ? 'primary ' : ''}${m.width}x${m.height}+${m.x ?? 0}+${m.y ?? 0} (normal) 600mm x 340mm\n` +
+        `   ${m.width}x${m.height}     ${(m.refreshRate ?? 60).toFixed(2)}*+`,
+    )
+    .join('\n')
+  const hyprctl = JSON.stringify(
+    monitors.map((m) => ({
+      name: m.name,
+      width: m.width,
+      height: m.height,
+      x: m.x ?? 0,
+      y: m.y ?? 0,
+      refreshRate: m.refreshRate ?? 60,
+      focused: m.primary ?? false,
+    })),
+  )
+  const fail = 'echo "not running" >&2; exit 1'
+  writeScript(bin, 'xrandr', via === 'xrandr' ? `cat <<'EOF'\n${xrandr}\nEOF` : fail)
+  writeScript(bin, 'hyprctl', via === 'hyprctl' ? `cat <<'EOF'\n${hyprctl}\nEOF` : fail)
+  writeScript(bin, 'wlr-randr', fail)
+  writeScript(bin, 'gnome-randr', fail)
+}
+
+/**
+ * Fake desktop portal tools (`gdbus`, `busctl`, `dbus-send`). With no answer the
+ * portal is missing, as outside a desktop session; otherwise `gdbus` answers the
+ * color scheme and accent color reads as the real portal does.
+ */
+export const writeFakePortal = (
+  bin: FakeBin,
+  answer?: { scheme?: 'dark' | 'light'; accent?: readonly [number, number, number] },
+): void => {
+  const scheme = answer?.scheme === undefined ? 0 : answer.scheme === 'dark' ? 1 : 2
+  const accent = answer?.accent ? `(<<(${answer.accent.join(', ')})>>,)` : ''
+  writeScript(
+    bin,
+    'gdbus',
+    answer === undefined
+      ? 'exit 1'
+      : [
+          'case " $* " in',
+          `  *" color-scheme "*) echo "(<<uint32 ${scheme}>>,)";;`,
+          `  *" accent-color "*) ${accent ? `echo ${quote(accent)}` : 'exit 1'};;`,
+          '  *) exit 1;;',
+          'esac',
+        ].join('\n'),
+  )
+  writeScript(bin, 'busctl', 'exit 1')
+  writeScript(bin, 'dbus-send', 'exit 1')
+}
+
+/** One answer of a stubbed command: for argv `args` joined by spaces, or for any argv when left out. */
+export interface StubAnswer {
+  args?: string
+  stdout?: string
+  stderr?: string
+  exitCode?: number
+}
+
+/**
+ * A stub of `name` that records its calls and answers from `answers`, the first
+ * match winning; with no match it fails with exit code 127. For package-manager
+ * owner lookups (`pacman -Qo`, `dpkg -S`, `rpm -qf`) and anything else a fast
+ * test must never run for real, such as `pkexec` or `sudo`.
+ */
+export const writeStub = (bin: FakeBin, name: string, answers: readonly StubAnswer[] = []) => {
+  const cases = answers.map(({ args, stdout = '', stderr = '', exitCode = 0 }) => {
+    const pattern = args === undefined ? '*' : quote(args)
+    const out = stdout ? `printf '%s' ${quote(stdout)}; ` : ''
+    const err = stderr ? `printf '%s' ${quote(stderr)} >&2; ` : ''
+    return `  ${pattern}) ${out}${err}exit ${exitCode};;`
+  })
+  writeScript(
+    bin,
+    name,
+    [
+      'case "$*" in',
+      ...cases,
+      `  *) echo "${name}: stubbed in tests" >&2; exit 127;;`,
+      'esac',
+    ].join('\n'),
+  )
+}
+
+/** Programs a fast test must never run for real. Each is stubbed to fail until a test answers it. */
+export const GUARDED_COMMANDS = [
+  'pkexec',
+  'sudo',
+  'pacman',
+  'yay',
+  'paru',
+  'dpkg',
+  'apt',
+  'apt-get',
+  'rpm',
+  'dnf',
+  'zypper',
+  'flatpak',
+  'nix',
+  'nix-env',
+  'awww',
+  'swww',
+  'swaybg',
+] as const
+
+/** The argv of every call of fake `name`, oldest first. */
+export const callsOf = (bin: FakeBin, name: string): string[][] => {
+  let text: string
+  try {
+    text = fs.readFileSync(path.join(bin.logDir, `${name}.calls`), 'utf8')
+  } catch {
+    return []
+  }
+  const calls: string[][] = [[]]
+  for (const arg of text.split('\0').slice(0, -1)) {
+    if (arg === CALL_END) calls.push([])
+    else calls.at(-1)?.push(arg)
+  }
+  return calls.slice(0, -1)
+}
+
+// ── Processes ──────────────────────────────────────────────────────────────
+
+/** One live process of a run, read from /proc. */
+export interface RunProcess {
+  pid: number
+  /** The argv it was started with, exactly; for the fake backend, without the program name. */
+  args: string[]
+  /** Its command line as `pkill -f` sees it. */
+  commandLine: string
+  /** Held with SIGSTOP. */
+  stopped: boolean
+}
+
+const readProc = (pid: number, file: string): string | null => {
+  try {
+    return fs.readFileSync(`/proc/${pid}/${file}`, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+// The process state letter from /proc/<pid>/stat; `comm` may hold spaces and parentheses
+const stateOf = (pid: number): string | null => {
+  const stat = readProc(pid, 'stat')
+  return stat === null ? null : (stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0] ?? null)
+}
+
+const carriesMarker = (pid: number, runId: string) =>
+  readProc(pid, 'environ')?.split('\0').includes(`${RUN_MARKER_VAR}=${runId}`) ?? false
+
+const isAlive = (pid: number) => {
+  const state = stateOf(pid)
+  return state !== null && state !== 'Z' && state !== 'X'
+}
+
+// The argv a backend recorded, or null while it is still writing it: the shell
+// creates the file empty before printf fills it, so a reader can catch it part way
+const recordedArgs = (bin: FakeBin, pid: number): string[] | null => {
+  const recorded = fs.readFileSync(path.join(bin.logDir, `backend.${pid}.args`), 'utf8')
+  const end = `${CALL_END}\0`
+  if (!recorded.endsWith(end)) return null
+  const args = recorded.slice(0, -end.length)
+  return args === '' ? [] : args.slice(0, -1).split('\0')
+}
+
+/**
+ * Every fake backend of this run still alive that has finished recording its argv,
+ * by the pids it recorded. A pid the system reused for another process is left
+ * out, as it no longer carries the marker.
+ */
+export const liveBackends = (bin: FakeBin): RunProcess[] =>
+  fs
+    .readdirSync(bin.logDir)
+    .flatMap((file) => /^backend\.(\d+)\.args$/.exec(file)?.[1] ?? [])
+    .map(Number)
+    .filter((pid) => isAlive(pid) && carriesMarker(pid, bin.runId))
+    .flatMap((pid) => {
+      const args = recordedArgs(bin, pid)
+      if (args === null) return []
+      return [
+        {
+          pid,
+          args,
+          commandLine: (readProc(pid, 'cmdline') ?? '').split('\0').join(' ').trim(),
+          stopped: stateOf(pid) === 'T',
+        },
+      ]
+    })
+    .toSorted((a, b) => a.pid - b.pid)
+
+/** Whether process `pid` is alive (not exited, not a zombie). */
+export const processAlive = isAlive
+
+/**
+ * Start a process of this run that is not the app's: `commandLine` becomes its
+ * whole argv[0], as `pkill -f` sees it. For decoys that must survive, and for
+ * backends a crashed run left behind, which the app must clear.
+ */
+export const spawnRunProcess = (bin: FakeBin, commandLine: string): number => {
+  const child = spawn(
+    'bash',
+    ['-c', `export ${RUN_MARKER_VAR}=${quote(bin.runId)}; exec -a ${quote(commandLine)} sleep 600`],
+    { detached: true, stdio: 'ignore' },
+  )
+  child.unref()
+  if (child.pid === undefined) throw new Error(`Could not start ${commandLine}`)
+  return child.pid
+}
+
+/**
+ * SIGKILL every process carrying this run's marker: fakes, decoys and leftovers.
+ * Scans /proc, so it also finds what a test lost track of. Never `pkill`s by name.
+ */
+export const killRunProcesses = (runId: string): number => {
+  let killed = 0
+  for (const entry of fs.readdirSync('/proc')) {
+    const pid = Number(entry)
+    if (!Number.isInteger(pid) || pid === process.pid || !carriesMarker(pid, runId)) continue
+    try {
+      process.kill(pid, 'SIGCONT')
+      process.kill(pid, 'SIGKILL')
+      killed++
+    } catch {
+      /* gone already */
+    }
+  }
+  return killed
+}
+
+/** Resolves once `check` holds, or rejects after `timeoutMs` with what it last saw. */
+export const waitFor = async <T>(
+  read: () => T | Promise<T>,
+  check: (value: T) => boolean,
+  { timeoutMs = 2000, intervalMs = 10 } = {},
+): Promise<T> => {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const value = await read()
+    if (check(value)) return value
+    if (Date.now() > deadline) {
+      throw new Error(`Timed out after ${timeoutMs}ms; last saw ${JSON.stringify(value)}`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs))
+  }
+}

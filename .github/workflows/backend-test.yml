@@ -1,0 +1,66 @@
+name: Backend tests
+
+# Runs the Wallpaper Engine renderer's tests against the real linux-wallpaperengine,
+# from the Nixpkgs flake.lock pins, on a virtual X display with software OpenGL.
+# They are slow, so pull requests skip them: the release workflow calls this before
+# publishing, and it can be run on a branch by hand.
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to test, such as a release commit
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Real backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # The tests never launch Electron, so skip its ~100 MB download.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install the virtual display
+        run: sudo apt-get install -y -qq xvfb x11-xserver-utils mesa-utils >/dev/null
+
+      - name: Install linux-wallpaperengine and software OpenGL
+        run: |
+          lwe=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#linux-wallpaperengine)
+          echo "LWE_REAL_BACKEND=$lwe/bin/linux-wallpaperengine" >>"$GITHUB_ENV"
+          nix build --no-link --impure github:nix-community/nixGL#nixGLIntel
+
+      # nixGL points the Nix-built backend at Mesa's software renderer (llvmpipe)
+      - name: Test against the real backend
+        timeout-minutes: 10
+        run: |
+          nix run --impure github:nix-community/nixGL#nixGLIntel -- \
+            xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX' bash -c '
+              # The backend picks X11 or Wayland by the session type, as a desktop session sets it
+              export XDG_SESSION_TYPE=x11
+              export LWE_REAL_SCREEN=$(xrandr | awk "/ connected/ { print \$1; exit }")
+              echo "Screen: $LWE_REAL_SCREEN"
+              glxinfo -B | grep -E "renderer|version" || true
+              bun run test:backend'

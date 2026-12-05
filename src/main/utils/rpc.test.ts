@@ -1,4 +1,6 @@
+import fc from 'fast-check'
 import { describe, it, expect } from 'vite-plus/test'
+import { params } from '#test/helpers/arbitraries'
 import { MessageChannel, type MessagePort } from 'node:worker_threads'
 import { Effect, Exit, Layer, Schema, Stream } from 'effect'
 import { Rpc, RpcClient, RpcGroup, RpcSerialization, RpcServer } from 'effect/rpc'
@@ -9,12 +11,28 @@ import { acceptingSocketServer } from './rpc'
 
 class Refused extends Schema.TaggedError<Refused>()('Refused', { message: Schema.String }) {}
 
+interface Entry {
+  screen: string
+  playlist?: string
+  paused?: boolean
+}
+
 const TestRpcs = RpcGroup.make(
   Rpc.make('echo', { payload: { text: Schema.String }, success: Schema.String }),
   Rpc.make('entry', { success: contract<{ screen: string; playlist?: string }>() }),
   Rpc.make('refuse', { error: Refused }),
   Rpc.make('crash'),
   Rpc.make('count', { payload: { to: Schema.Number }, success: Schema.Number, stream: true }),
+  Rpc.make('entryOf', {
+    payload: {
+      screen: Schema.String,
+      playlist: Schema.optional(Schema.String),
+      paused: Schema.optional(Schema.Boolean),
+      undefinedKeys: Schema.Array(Schema.Literals(['playlist', 'paused'])),
+    },
+    success: contract<Entry>(),
+  }),
+  Rpc.make('refuseWith', { payload: { message: Schema.String }, error: Refused }),
 )
 
 const TestHandlers = TestRpcs.toLayer({
@@ -23,6 +41,13 @@ const TestHandlers = TestRpcs.toLayer({
   refuse: () => Effect.fail(new Refused({ message: 'Steam is not running' })),
   crash: () => Effect.die(new Error('handler threw')),
   count: ({ to }) => Stream.range(1, to),
+  // Builds the entry itself, with fields set to undefined, as main does
+  entryOf: ({ undefinedKeys, ...value }) => {
+    const entry: Entry = { ...value }
+    for (const key of undefinedKeys) entry[key] = undefined
+    return Effect.succeed(entry)
+  },
+  refuseWith: ({ message }) => Effect.fail(new Refused({ message })),
 })
 
 const nodePort = (port: MessagePort) =>
@@ -100,5 +125,78 @@ describe('RPC over a MessagePort', () => {
   it('streams every element', async () => {
     const exit = await withClient((client) => Stream.runCollect(client.count({ to: 3 })))
     expect(Exit.isSuccess(exit) && [...exit.value]).toEqual([1, 2, 3])
+  })
+})
+
+/** A step of a session: one of the calls a window makes, with what it must get back. */
+const call = fc.oneof(
+  fc.string({ unit: 'grapheme' }).map((text) => ({ kind: 'echo' as const, text })),
+  fc
+    .record({
+      screen: fc.string({ unit: 'grapheme', maxLength: 8 }),
+      playlist: fc.option(fc.string({ maxLength: 8 }), { nil: undefined }),
+      paused: fc.option(fc.boolean(), { nil: undefined }),
+    })
+    .map((entry) => ({ kind: 'entry' as const, entry })),
+  fc.string({ maxLength: 12 }).map((message) => ({ kind: 'refuse' as const, message })),
+  fc.constant({ kind: 'crash' as const }),
+  fc.nat(12).map((to) => ({ kind: 'count' as const, to })),
+)
+
+describe('RPC sessions over a MessagePort', () => {
+  it('answers every call in a session as its handler did, and one dying handler fails only its call', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(call, { minLength: 1, maxLength: 8 }), async (calls) => {
+        const exit = await withClient((client) =>
+          Effect.forEach(calls, (step): Effect.Effect<unknown, unknown> => {
+            switch (step.kind) {
+              case 'echo':
+                return client.echo({ text: step.text })
+              case 'entry': {
+                const undefinedKeys = (['playlist', 'paused'] as const).filter(
+                  (key) => step.entry[key] === undefined,
+                )
+                return client.entryOf({ ...step.entry, undefinedKeys })
+              }
+              case 'refuse':
+                return Effect.flip(client.refuseWith({ message: step.message })).pipe(
+                  Effect.map((error) => ({
+                    refused: error instanceof Refused,
+                    message: error instanceof Refused ? error.message : String(error),
+                  })),
+                )
+              case 'crash':
+                return Effect.exit(client.crash()).pipe(
+                  Effect.map((result) => ({ crashed: Exit.isFailure(result) })),
+                )
+              default:
+                return Stream.runCollect(client.count({ to: step.to })).pipe(
+                  Effect.map((all) => [...all]),
+                )
+            }
+          }),
+        )
+        expect(exit).toEqual(
+          Exit.succeed(
+            calls.map((step) => {
+              switch (step.kind) {
+                case 'echo':
+                  return step.text
+                case 'entry':
+                  // Fields set to undefined are dropped, as JSON does
+                  return JSON.parse(JSON.stringify(step.entry))
+                case 'refuse':
+                  return { refused: true, message: step.message }
+                case 'crash':
+                  return { crashed: true }
+                default:
+                  return Array.from({ length: step.to }, (_, index) => index + 1)
+              }
+            }),
+          ),
+        )
+      }),
+      params(25),
+    )
   })
 })

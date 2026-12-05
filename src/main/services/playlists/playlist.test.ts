@@ -1,212 +1,373 @@
 import * as fs from 'node:fs'
-import * as os from 'node:os'
-import * as path from 'node:path'
-import { Effect } from 'effect'
-import * as SqlClient from 'effect/sql/SqlClient'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_PLAYLIST_SETTINGS, type PlaylistDraft } from '@wallpaperx/contracts/playlist'
-import { appMigrations, databaseService } from '../database/database'
-import { playlistService } from './playlist'
+import fc from 'fast-check'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import type { PlaylistDraft, PlaylistSettings } from '@wallpaperx/contracts/playlist'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
+import { waitFor } from '#test/helpers/fake-commands'
+import { createTestEnv } from '#test/helpers/test-env'
+import { engineFlags } from '#test/helpers/engine-flags'
 
-vi.mock('../settings', () => ({ settingsService: {} }))
+// The playlist service on real SQLite, and the playlist runner starting the fake
+// backend through the Wallpaper Engine renderer, writing Wallpaper Engine's config.json.
 
-const exec = <A extends object = Record<string, unknown>>(statement: string) =>
-  databaseService.run(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      return yield* sql.unsafe<A>(statement)
-    }),
-  )
+const env = createTestEnv()
+let app: TestApp
 
-// Wallpapers the library saved, as a scan leaves them: on disk with a folder
-const saveWallpapers = (...ids: string[]) =>
-  exec(
-    `INSERT INTO wallpapers (id, provider, provider_item_id, kind, path, on_disk) VALUES ${ids
-      .map((id) => `('steam:${id}', 'steam', '${id}', 'wallpaper-engine', '/library/${id}', 1)`)
-      .join(', ')}`,
-  )
-
-const draft = (overrides: Partial<PlaylistDraft> = {}): PlaylistDraft => ({
-  name: 'Evenings',
-  items: ['steam:1', 'steam:2'],
-  settings: { ...DEFAULT_PLAYLIST_SETTINGS, delay: 30 },
-  ...overrides,
+beforeAll(async () => {
+  app = await bootApp(env)
+})
+afterAll(async () => {
+  await app.quit()
+  env.dispose()
 })
 
-// Creates `playlist` and resolves to its id
-const create = async (playlist = draft()) => {
-  const result = await playlistService.createPlaylist(playlist)
-  expect(result.success).toBe(true)
-  return result.id ?? ''
+const byBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b))
+
+// ── Playlists in SQLite ────────────────────────────────────────────────────
+
+// The library: 1–4 on disk, 5–6 saved but their files gone
+const LIBRARY = ['1', '2', '3', '4', '5', '6'].map((id) => ({
+  key: `steam:30000000${id}` as WallpaperKey,
+  folder: env.steam.folderOf({ id: `30000000${id}` }),
+  onDisk: Number(id) <= 4,
+}))
+const UNKNOWN = 'steam:404' as WallpaperKey
+
+const seedLibrary = async () => {
+  for (const { folder, onDisk } of LIBRARY) {
+    if (onDisk) fs.mkdirSync(folder, { recursive: true })
+  }
+  await app.seedLibrary(
+    LIBRARY.map(({ key, folder, onDisk }) => ({ id: key, path: folder, onDisk })),
+  )
 }
 
-let tmpDir: string
-
-beforeEach(async () => {
-  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-playlists-'))
-  await databaseService.open({ filename: ':memory:', migrations: appMigrations(tmpDir) })
-  await saveWallpapers('1', '2', '3')
-})
-
-afterEach(async () => {
-  await databaseService.close()
-  fs.rmSync(tmpDir, { recursive: true, force: true })
-  vi.restoreAllMocks()
-})
-
-describe('playlistService', () => {
-  it('creates a playlist with an id, its settings and its items in order', async () => {
-    const id = await create(
-      draft({
-        items: ['steam:2', 'steam:1', 'steam:2'],
-        settings: {
-          ...DEFAULT_PLAYLIST_SETTINGS,
-          delay: 90,
-          timeunit: 'hours',
-          order: 'random',
-          overrides: { volume: 20, disableMouse: true },
-        },
-      }),
-    )
-
-    expect(await playlistService.getPlaylist({ id })).toEqual({
-      id,
-      name: 'Evenings',
-      items: ['steam:2', 'steam:1', 'steam:2'],
-      settings: {
-        ...DEFAULT_PLAYLIST_SETTINGS,
-        delay: 90,
-        timeunit: 'hours',
-        order: 'random',
-        overrides: { volume: 20, disableMouse: true },
+const settings: fc.Arbitrary<PlaylistSettings> = fc.record(
+  {
+    delay: fc.oneof(
+      fc.integer({ min: 1, max: 600 }),
+      fc.double({ min: 0.01, max: 600, noNaN: true }),
+    ),
+    timeunit: fc.constantFrom('seconds', 'minutes', 'hours'),
+    mode: fc.constant('timer'),
+    order: fc.constantFrom('sequential', 'random'),
+    updateonpause: fc.boolean(),
+    videosequence: fc.boolean(),
+    overrides: fc.record(
+      {
+        volume: fc.integer({ min: 0, max: 100 }),
+        audioProcessing: fc.boolean(),
+        scaling: fc.constantFrom('default', 'fill', 'fit', 'stretch'),
+        disableMouse: fc.boolean(),
+        disableParallax: fc.boolean(),
+        disableParticles: fc.boolean(),
       },
-      updatedAt: expect.any(Number),
-    })
-    expect(await playlistService.getPlaylists()).toHaveLength(1)
+      { requiredKeys: [] },
+    ),
+  },
+  { requiredKeys: ['delay', 'timeunit', 'mode', 'order', 'updateonpause', 'videosequence'] },
+)
+
+const NAMES = ['Evenings', 'Random Mix', 'Ünïcødé ✨', '日本語 🎌', `a"b'c`]
+const playlistDraft = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistDraft> =>
+  fc.record({
+    name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
+    items: fc.array(keys, { maxLength: 6 }),
+    settings,
   })
+const knownKey = fc.constantFrom(...LIBRARY.map(({ key }) => key))
+const anyKey = fc.oneof(
+  { weight: 8, arbitrary: knownKey },
+  { weight: 1, arbitrary: fc.constant(UNKNOWN) },
+)
 
-  it('renames, reorders, adds and removes items, and changes settings, keeping its id', async () => {
-    const id = await create()
+const loadPlaylists = async (of: TestApp) => (await of.load('playlists')).playlistService
 
-    const result = await playlistService.updatePlaylist(
-      id,
-      draft({
-        name: 'Nights',
-        items: ['steam:3', 'steam:2'],
-        settings: { ...DEFAULT_PLAYLIST_SETTINGS, delay: 5, updateonpause: true },
-      }),
-    )
+type Model = Map<string, PlaylistDraft>
+interface Real {
+  app: TestApp
+  service: Awaited<ReturnType<typeof loadPlaylists>>
+}
 
-    expect(result).toEqual({ success: true })
-    expect(await playlistService.getPlaylist({ id })).toMatchObject({
-      id,
-      name: 'Nights',
-      items: ['steam:3', 'steam:2'],
-      settings: { delay: 5, updateonpause: true },
-    })
-    expect((await playlistService.getPlaylists()).map((playlist) => playlist.name)).toEqual([
-      'Nights',
-    ])
-  })
+/** What a write must answer for `draft` saved as `id` over `model`, by the documented checks in order. */
+const refusal = (model: Model, id: string | null, next: PlaylistDraft) => {
+  if (id !== null && !model.has(id)) return 'Playlist not found'
+  if ([...model].some(([other, saved]) => other !== id && saved.name === next.name)) {
+    return 'A playlist with this name already exists'
+  }
+  const unknown = [...new Set(next.items)].find((item) => item === UNKNOWN)
+  return unknown === undefined ? null : `Wallpaper not in the library: ${unknown}`
+}
 
-  it('deletes a playlist and its items', async () => {
-    const id = await create()
+const checkPlaylists = async (model: Model, real: Real) => {
+  const saved = await real.service.getPlaylists()
+  expect(
+    saved.map(({ id, name, items, settings: s }) => ({ id, name, items, settings: s })),
+  ).toEqual(
+    [...model]
+      .map(([id, playlist]) => ({ id, ...playlist }))
+      .toSorted((a, b) => byBytes(a.name, b.name)),
+  )
+  for (const [id, playlist] of model) {
+    expect(await real.service.getPlaylist({ id })).toMatchObject({ id, ...playlist })
+  }
+}
 
-    expect(await playlistService.deletePlaylist(id)).toEqual({ success: true })
+class Create implements fc.AsyncCommand<Model, Real> {
+  constructor(readonly draft: PlaylistDraft) {}
+  check = () => true
+  async run(model: Model, real: Real) {
+    const result = await real.service.createPlaylist(this.draft)
+    const refused = refusal(model, null, this.draft)
+    if (refused === null) {
+      expect(result).toMatchObject({ success: true })
+      model.set(String(result.id), structuredClone(this.draft))
+    } else {
+      expect(result).toEqual({ success: false, error: refused })
+    }
+    await checkPlaylists(model, real)
+  }
+  toString = () => `create(${JSON.stringify(this.draft.name)}, ${this.draft.items.length} items)`
+}
 
-    expect(await playlistService.getPlaylists()).toEqual([])
-    expect(await exec('SELECT * FROM playlist_items')).toEqual([])
-    expect(await playlistService.deletePlaylist(id)).toEqual({
-      success: false,
-      error: 'Playlist not found',
-    })
-  })
+class Update implements fc.AsyncCommand<Model, Real> {
+  constructor(
+    readonly pick: number,
+    readonly draft: PlaylistDraft,
+  ) {}
+  check = () => true
+  async run(model: Model, real: Real) {
+    const ids = [...model.keys()]
+    // Past the end names a playlist that is not there
+    const id = ids[this.pick] ?? 'gone'
+    const result = await real.service.updatePlaylist(id, this.draft)
+    const refused = refusal(model, id, this.draft)
+    if (refused === null) {
+      expect(result).toEqual({ success: true })
+      model.set(id, structuredClone(this.draft))
+    } else {
+      expect(result).toEqual({ success: false, error: refused })
+    }
+    await checkPlaylists(model, real)
+  }
+  toString = () => `update(#${this.pick}, ${JSON.stringify(this.draft.name)})`
+}
 
-  it('keeps the place of an item whose files are gone, through an edit', async () => {
-    const id = await create(draft({ items: ['steam:1', 'steam:2', 'steam:3'] }))
-    await exec(`UPDATE wallpapers SET on_disk = 0 WHERE id = 'steam:2'`)
+class Delete implements fc.AsyncCommand<Model, Real> {
+  constructor(readonly pick: number) {}
+  check = () => true
+  async run(model: Model, real: Real) {
+    const id = [...model.keys()][this.pick] ?? 'gone'
+    const result = await real.service.deletePlaylist(id)
+    if (model.delete(id)) expect(result).toEqual({ success: true })
+    else expect(result).toEqual({ success: false, error: 'Playlist not found' })
+    await checkPlaylists(model, real)
+  }
+  toString = () => `delete(#${this.pick})`
+}
 
-    expect((await playlistService.getPlaylist({ id }))?.items).toEqual([
-      'steam:1',
-      'steam:2',
-      'steam:3',
-    ])
-    await playlistService.updatePlaylist(id, draft({ items: ['steam:2', 'steam:3'] }))
-    expect((await playlistService.getPlaylist({ id }))?.items).toEqual(['steam:2', 'steam:3'])
-  })
+class Relaunch implements fc.AsyncCommand<Model, Real> {
+  check = () => true
+  async run(model: Model, real: Real) {
+    await real.app.quit()
+    real.app = app = await bootApp(env)
+    real.service = await loadPlaylists(real.app)
+    await checkPlaylists(model, real)
+  }
+  toString = () => 'relaunch'
+}
 
-  it('refuses a name another playlist has', async () => {
-    const first = await create()
-    await create(draft({ name: 'Nights' }))
+describe('playlists', () => {
+  it(
+    'save, refuse, order and survive a relaunch as a model of the rules says',
+    async () => {
+      await seedLibrary()
+      const real: Real = { app, service: await loadPlaylists(app) }
+      await fc.assert(
+        fc.asyncProperty(
+          fc.commands(
+            [
+              playlistDraft(anyKey).map((next) => new Create(next)),
+              playlistDraft(anyKey).map((next) => new Create(next)),
+              fc
+                .tuple(fc.nat(4), playlistDraft(anyKey))
+                .map(([pick, next]) => new Update(pick, next)),
+              fc.nat(4).map((pick) => new Delete(pick)),
+              fc.constant(new Relaunch()),
+            ],
+            { maxCommands: 12, size: 'max' },
+          ),
+          async (cmds) => {
+            await real.app.sql('DELETE FROM playlists')
+            await fc.asyncModelRun(() => ({ model: new Map(), real }), cmds)
+          },
+        ),
+        params(10),
+      )
+    },
+    timeout(20_000),
+  )
+})
 
-    const taken = { success: false, error: 'A playlist with this name already exists' }
-    expect(await playlistService.createPlaylist(draft())).toEqual(taken)
-    expect(await playlistService.updatePlaylist(first, draft({ name: 'Nights' }))).toEqual(taken)
-    expect(await playlistService.getPlaylists()).toHaveLength(2)
-  })
+// ── The playlist runner ────────────────────────────────────────────────────
 
-  it('refuses a wallpaper the library does not know, and changes nothing', async () => {
-    const id = await create()
+const steamEntry = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
+      items: fc.array(fc.string({ maxLength: 10 }), { maxLength: 2 }),
+      settings: fc.record(
+        { delay: fc.integer({ min: 1, max: 9 }), transition: fc.string() },
+        {
+          requiredKeys: [],
+        },
+      ),
+      // A field only Wallpaper Engine writes, which must be kept
+      wallpaperEngineOnly: fc.string({ maxLength: 4 }),
+    }),
+  },
+  { weight: 1, arbitrary: fc.constantFrom<unknown>(42, 'not a playlist', null) },
+)
 
-    expect(await playlistService.updatePlaylist(id, draft({ items: ['steam:9'] }))).toEqual({
-      success: false,
-      error: 'Wallpaper not in the library: steam:9',
-    })
-    expect((await playlistService.getPlaylist({ id }))?.items).toEqual(['steam:1', 'steam:2'])
-  })
+describe('the playlist runner', () => {
+  it(
+    "starts the backend on the playlist and writes it into Steam's config, keeping everything else",
+    async () => {
+      await seedLibrary()
+      const { playlistService } = await app.load('playlists')
+      const { wallpaperEngineRenderer } = await app.load('renderer')
+      const screens = [env.screen('DP-1'), env.screen('HDMI-A-1')]
 
-  it('refuses to update a playlist that is gone', async () => {
-    expect(await playlistService.updatePlaylist('gone', draft())).toEqual({
-      success: false,
-      error: 'Playlist not found',
-    })
-  })
+      await fc.assert(
+        fc.asyncProperty(
+          playlistDraft(knownKey),
+          fc.array(steamEntry, { maxLength: 4 }),
+          async (playlist, others) => {
+            // A failed run leaves its backend; the next one starts without it
+            for (const { pid } of env.liveBackends()) process.kill(pid, 'SIGKILL')
+            await waitFor(env.liveBackends, (live) => live.length === 0)
+            await app.sql('DELETE FROM playlists')
+            const created = await playlistService.createPlaylist(playlist)
+            expect(created.success).toBe(true)
+            const config = {
+              '?installdirectory': 'Z:\\steam',
+              steamuser: {
+                general: { browser: { filter: 'all' }, playlists: others },
+                wallpaperconfig: { selectedwallpapers: {} },
+              },
+            }
+            env.steam.writeConfig(JSON.stringify(config, null, 2))
 
-  it('records a start, shuffling a random playlist but not a sequential one', async () => {
-    const items = Array.from({ length: 30 }, (_, index) => `steam:${index + 10}` as const)
-    await saveWallpapers(...items.map((item) => item.slice('steam:'.length)))
-    const sequential = await create(draft({ name: 'In order', items }))
-    const random = await create(
-      draft({
-        name: 'Shuffled',
-        items,
-        settings: { ...DEFAULT_PLAYLIST_SETTINGS, order: 'random' },
-      }),
-    )
+            const started = await wallpaperEngineRenderer.start({
+              screens,
+              item: {
+                kind: 'wallpaper-engine',
+                wallpaperId: playlist.items[0] ?? LIBRARY[0].key,
+                options: { backgroundId: '' },
+                playlistId: created.id,
+              },
+              onExit: () => {},
+            })
 
-    await playlistService.stampLastApplied(sequential)
-    await playlistService.stampLastApplied(random)
+            const folders = playlist.items.flatMap((key) =>
+              LIBRARY.filter((wallpaper) => wallpaper.key === key && wallpaper.onDisk).map(
+                (w) => w.folder,
+              ),
+            )
+            if (playlist.items.length === 0 || folders.length === 0) {
+              expect(started).toEqual({
+                ok: false,
+                reason: 'failed',
+                message:
+                  playlist.items.length === 0
+                    ? 'Playlist has no wallpapers'
+                    : 'None of the playlist’s wallpapers are installed',
+              })
+              expect(env.steam.readConfig()).toEqual(config)
+              return
+            }
+            expect(started.ok).toBe(true)
+            if (!started.ok) return
 
-    const inOrder = await playlistService.getPlaylist({ id: sequential })
-    expect(inOrder?.items).toEqual(items)
-    expect(inOrder?.lastAppliedAt).toEqual(expect.any(Number))
-    const shuffled = await playlistService.getPlaylist({ id: random })
-    expect(shuffled?.items).not.toEqual(items)
-    expect(shuffled?.items.toSorted()).toEqual(items.toSorted())
-  })
+            // The command line: the screens, the playlist by name, the global settings with its overrides
+            // A playlist start does not wait out the early-exit check, so the fake may still be starting
+            const live = await waitFor(env.liveBackends, (backends) => backends.length > 0)
+            expect(live).toHaveLength(1)
+            expect(live[0].args).toEqual([
+              ...screens.flatMap((screen) => ['--screen-root', screen]),
+              '--playlist',
+              playlist.name,
+              ...engineFlags(playlist.settings.overrides),
+              '--assets-dir',
+              env.steam.assetsDir,
+            ])
 
-  it('reads settings it does not know as the defaults, and overrides of the wrong type as none', async () => {
-    const id = await create(
-      draft({ settings: { ...DEFAULT_PLAYLIST_SETTINGS, overrides: { volume: 5 } } }),
-    )
-    await exec(
-      `UPDATE playlists SET play_order = 'daytime', time_unit = 'weeks', overrides = '{"volume":"loud"}'`,
-    )
+            // Steam's config: this playlist by name, every other entry and field as it was
+            const ours = {
+              items: folders,
+              settings: {
+                delay: playlist.settings.delay,
+                timeunit: playlist.settings.timeunit,
+                mode: playlist.settings.mode,
+                order: playlist.settings.order,
+                updateonpause: playlist.settings.updateonpause,
+                videosequence: playlist.settings.videosequence,
+              },
+            }
+            const index = others.findIndex(
+              (entry) =>
+                typeof entry === 'object' &&
+                entry !== null &&
+                'name' in entry &&
+                entry.name === playlist.name,
+            )
+            const before: unknown = others[index]
+            const playlists =
+              typeof before === 'object' && before !== null
+                ? others.with(index, {
+                    ...before,
+                    ...ours,
+                    settings: {
+                      ...('settings' in before && typeof before.settings === 'object'
+                        ? before.settings
+                        : {}),
+                      ...ours.settings,
+                    },
+                  })
+                : [...others, { name: playlist.name, ...ours }]
+            const written = env.steam.readConfig()
+            expect(written).toEqual({
+              ...config,
+              steamuser: {
+                ...config.steamuser,
+                general: { ...config.steamuser.general, playlists },
+              },
+            })
 
-    expect((await playlistService.getPlaylist({ id }))?.settings).toEqual(DEFAULT_PLAYLIST_SETTINGS)
-  })
-
-  it('finds no playlists and saves none when the database cannot be opened', async () => {
-    await databaseService.close()
-    await databaseService
-      .open({ filename: '/nonexistent/folder/library.db' })
-      .catch(() => undefined)
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-
-    expect(await playlistService.getPlaylists()).toEqual([])
-    expect(await playlistService.getPlaylist({ id: 'any' })).toBeNull()
-    expect((await playlistService.createPlaylist(draft())).success).toBe(false)
-    await playlistService.stampLastApplied('any')
-    expect(error).toHaveBeenCalled()
-  })
+            // Starting it again with nothing changed leaves the file alone
+            const mtime = fs.statSync(env.steam.configPath).mtimeMs
+            for (const session of started.sessions) await session.stop()
+            const again = await wallpaperEngineRenderer.start({
+              screens,
+              item: {
+                kind: 'wallpaper-engine',
+                wallpaperId: LIBRARY[0].key,
+                options: { backgroundId: '' },
+                playlistId: created.id,
+              },
+              onExit: () => {},
+            })
+            expect(fs.statSync(env.steam.configPath).mtimeMs).toBe(mtime)
+            if (again.ok) for (const session of again.sessions) await session.stop()
+            expect(env.liveBackends()).toEqual([])
+          },
+        ),
+        params(15),
+      )
+    },
+    timeout(20_000),
+  )
 })

@@ -1,227 +1,139 @@
 import * as fs from 'node:fs'
-import * as os from 'node:os'
-import * as path from 'node:path'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import fc from 'fast-check'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import { AGE_RATINGS, AGE_RATING_VALUES } from '@wallpaperx/contracts/wallpaper'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { anyTitle, params, timeout, workshopId as anyWorkshopId } from '#test/helpers/arbitraries'
+import { waitFor } from '#test/helpers/fake-commands'
+import type { FakeWallpaper } from '#test/helpers/steam-library'
+import { createTestEnv } from '#test/helpers/test-env'
 
-const { mockEmit, mockUnsubscribe, mockLibraryPaths } = vi.hoisted(() => ({
-  mockEmit: vi.fn(),
-  mockUnsubscribe: vi.fn(),
-  mockLibraryPaths: vi.fn(),
-}))
+// The Steam provider on a Steam library fast-check writes to disk.
 
-vi.mock('../../invalidation', () => ({ invalidationService: { emit: mockEmit } }))
-vi.mock('../../workshop/workshop', () => ({
-  workshopService: { unsubscribe: mockUnsubscribe },
-}))
-vi.mock('../../playlists/playlist', () => ({
-  playlistService: { resolveSteamLibraryPaths: mockLibraryPaths },
-}))
-vi.mock('../../../utils/host', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../utils/host')>()),
-  // `du` for sizes; the fake library has no media for `file` or `ffprobe` to read
-  hostExecFileAsync: vi.fn(async () => ({ stdout: '2048\t.', stderr: '' })),
-}))
+const env = createTestEnv()
+let app: TestApp
 
-import { SteamProvider } from './steam'
-import { steamLibraryRoots } from './steam.utils'
+beforeAll(async () => {
+  app = await bootApp(env)
+})
+afterAll(async () => {
+  await app.quit()
+  env.dispose()
+})
 
-// --- Fixture: fake Steam libraries on disk -------------------------------
+const byBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b))
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-steam-'))
-afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }))
+// ── The Steam provider ─────────────────────────────────────────────────────
 
-const WORKSHOP = 'steamapps/workshop/content/431960'
-const PRESETS = 'steamapps/common/wallpaper_engine/assets/presets'
+const presetName = fc
+  .string({ unit: 'grapheme', minLength: 1, maxLength: 12 })
+  .filter((name) => !name.includes('/') && name !== '.' && name !== '..' && !name.includes('\0'))
 
-let rootCount = 0
-/** A new, empty Steam library root. */
-const newRoot = () => {
-  const root = path.join(tmp, `root-${rootCount++}`)
-  fs.mkdirSync(root, { recursive: true })
-  return root
-}
+const fakeWallpaper: fc.Arbitrary<FakeWallpaper> = fc.record({
+  preset: fc.boolean(),
+  id: fc.oneof(anyWorkshopId, presetName),
+  title: anyTitle,
+  type: fc.constantFrom('scene', 'Video', 'WEB', 'application', 'hologram'),
+  tags: fc.array(fc.string({ maxLength: 6 }), { maxLength: 3 }),
+  contentrating: fc.constantFrom('Everyone', 'Questionable', 'Mature', 'Unrated'),
+  project: fc.constantFrom('ok', 'ok', 'ok', 'missing', 'corrupt'),
+})
 
-/** A wallpaper folder; with no project it has no project.json. */
-const addWallpaper = (root: string, folder: string, id: string, project?: object) => {
-  const dir = path.join(root, folder, id)
-  fs.mkdirSync(dir, { recursive: true })
-  if (project) fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify(project))
-  return dir
-}
+const KNOWN_TYPES = ['scene', 'video', 'web', 'application']
 
-/** A provider reading `libraryRoots`, and how often it looked for them. */
-const providerFor = (...libraryRoots: string[]) => {
-  const findRoots = vi.fn(async () => libraryRoots)
-  return { provider: new SteamProvider(findRoots), findRoots }
-}
-
-beforeEach(() => vi.clearAllMocks())
-
-// --- Tests ---------------------------------------------------------------
-
-describe('SteamProvider.query', () => {
-  it('reads Workshop downloads and presets, skipping folders without a project.json', async () => {
-    const root = newRoot()
-    const lake = addWallpaper(root, WORKSHOP, '3785631484', {
-      title: 'Lake',
-      author: 'Ana',
-      type: 'Video',
-      preview: 'preview.gif',
-      contentrating: 'Mature',
-      tags: ['Nature'],
+/** What the provider must read from `wallpapers`: Workshop folders first, the first readable of an id wins. */
+const expectedLibrary = (wallpapers: readonly FakeWallpaper[]) => {
+  const ordered = [
+    ...wallpapers.filter((wallpaper) => !wallpaper.preset),
+    ...wallpapers.filter((wallpaper) => wallpaper.preset),
+  ]
+  const seen = new Set<string>()
+  const read = []
+  for (const wallpaper of ordered) {
+    if (seen.has(wallpaper.id) || wallpaper.project !== 'ok') continue
+    seen.add(wallpaper.id)
+    const type = wallpaper.type?.toLowerCase() ?? 'scene'
+    read.push({
+      id: wallpaper.id,
+      workshopId: wallpaper.preset ? undefined : wallpaper.id,
+      title: wallpaper.title,
+      type: KNOWN_TYPES.includes(type) ? type : 'scene',
+      tags: wallpaper.tags,
+      ageRating: AGE_RATING_VALUES.find(
+        (rating) => AGE_RATINGS[rating].workshopTag === wallpaper.contentrating,
+      ),
+      path: env.steam.folderOf(wallpaper),
+      installed: true,
     })
-    addWallpaper(root, PRESETS, 'aurora', { title: 'Aurora' })
-    addWallpaper(root, WORKSHOP, '999', undefined)
+  }
+  return read.toSorted((a, b) => byBytes(a.path, b.path))
+}
 
-    const wallpapers = await providerFor(root).provider.query()
+describe('the Steam provider', () => {
+  it(
+    'reads exactly the readable wallpapers of a generated library',
+    async () => {
+      const { steamProvider } = await app.load('providers')
+      await fc.assert(
+        fc.asyncProperty(
+          fc.uniqueArray(fakeWallpaper, {
+            maxLength: 6,
+            selector: (wallpaper) => `${wallpaper.preset}/${wallpaper.id}`,
+          }),
+          async (wallpapers) => {
+            fs.rmSync(env.steam.workshopDir, { recursive: true, force: true })
+            fs.rmSync(env.steam.presetsDir, { recursive: true, force: true })
+            fs.mkdirSync(env.steam.workshopDir, { recursive: true })
+            fs.mkdirSync(env.steam.presetsDir, { recursive: true })
+            for (const wallpaper of wallpapers) env.steam.add(wallpaper)
 
-    expect(wallpapers).toEqual([
-      {
-        id: '3785631484',
-        provider: 'steam',
-        kind: 'wallpaper-engine',
-        workshopId: '3785631484',
-        title: 'Lake',
-        author: 'Ana',
-        ageRating: 'r',
-        type: 'video',
-        thumbnail: path.join(lake, 'preview.gif'),
-        previewUrl: path.join(lake, 'preview.gif'),
-        resolution: { width: 0, height: 0 },
-        fileSize: 2048,
-        dateAdded: fs.statSync(lake).mtimeMs,
-        tags: ['Nature'],
-        installed: true,
-        path: lake,
-      },
-      expect.objectContaining({ id: 'aurora', title: 'Aurora', author: 'Unknown', type: 'scene' }),
-    ])
-    // A preset ships with Wallpaper Engine, so there is no Workshop item to unsubscribe from
-    expect(wallpapers[1]).not.toHaveProperty('workshopId')
-  })
+            const read = await steamProvider.query({ fresh: true })
 
-  it('reads a wallpaper found in two libraries from the first', async () => {
-    const first = newRoot()
-    const second = newRoot()
-    addWallpaper(first, WORKSHOP, '1', { title: 'First copy' })
-    addWallpaper(second, WORKSHOP, '1', { title: 'Second copy' })
+            expect(
+              read
+                .map(({ id, workshopId, title, type, tags, ageRating, path, installed }) => ({
+                  id,
+                  workshopId,
+                  title,
+                  type,
+                  tags,
+                  ageRating,
+                  path,
+                  installed,
+                }))
+                .toSorted((a, b) => byBytes(a.path ?? '', b.path ?? '')),
+            ).toEqual(expectedLibrary(wallpapers))
+            expect(read.every((wallpaper) => wallpaper.provider === 'steam')).toBe(true)
+            expect(steamProvider.status()).toEqual({ state: 'ready' })
+          },
+        ),
+        params(12),
+      )
+    },
+    timeout(20_000),
+  )
 
-    const wallpapers = await providerFor(first, second).provider.query()
+  it('answers from its last scan until the folders change, then announces the change', async () => {
+    const { steamProvider } = await app.load('providers')
+    const { invalidationService } = await app.load('invalidation')
+    env.steam.add({ id: 'kept-preset', preset: true })
+    const before = await steamProvider.query({ fresh: true })
+    const announced: string[] = []
+    const unsubscribe = invalidationService.subscribe((key) => announced.push(key))
 
-    expect(wallpapers.map((w) => w.title)).toEqual(['First copy'])
-  })
-
-  it('remembers its scan, and callers during a scan share it', async () => {
-    const root = newRoot()
-    addWallpaper(root, WORKSHOP, '1', { title: 'Lake' })
-    const { provider, findRoots } = providerFor(root)
-
-    const [first, during] = await Promise.all([provider.query(), provider.query()])
-    const after = await provider.query()
-
-    expect(findRoots).toHaveBeenCalledOnce()
-    expect(during).toBe(first)
-    expect(after).toBe(first)
-  })
-
-  it('scans again when asked for a fresh read', async () => {
-    const root = newRoot()
-    addWallpaper(root, WORKSHOP, '1', { title: 'Lake' })
-    const { provider } = providerFor(root)
-    await provider.query()
-
-    addWallpaper(root, WORKSHOP, '2', { title: 'Meadow' })
-
-    expect((await provider.query()).map((w) => w.title)).toEqual(['Lake'])
-    const fresh = await provider.query({ fresh: true })
-    expect(fresh.map((w) => w.title).toSorted()).toEqual(['Lake', 'Meadow'])
-  })
-
-  it('drops its scan and announces the library when a folder changes', async () => {
-    const root = newRoot()
-    addWallpaper(root, WORKSHOP, '1', { title: 'Lake' })
-    const { provider, findRoots } = providerFor(root)
-    await provider.query()
-
-    addWallpaper(root, WORKSHOP, '2', { title: 'Meadow' })
-
-    // Another test's provider may announce first, so wait for this one to rescan
-    await vi.waitFor(
-      async () => expect((await provider.query()).map((w) => w.title)).toContain('Meadow'),
-      { timeout: 3000 },
+    env.steam.add({ id: '400000001' })
+    expect(await steamProvider.query()).toBe(before)
+    await waitFor(
+      () => announced,
+      (keys) => keys.includes('wallpaper.getWallpapers'),
     )
-    expect(mockEmit).toHaveBeenCalledWith('wallpaper.getWallpapers')
-    expect(findRoots).toHaveBeenCalledTimes(2)
-  })
-})
+    expect((await steamProvider.query()).map((wallpaper) => wallpaper.id)).toContain('400000001')
+    unsubscribe()
 
-describe('SteamProvider.status', () => {
-  it('is ready before the first scan, which has not looked yet', () => {
-    expect(providerFor(newRoot()).provider.status()).toEqual({ state: 'ready' })
-  })
-
-  it('is unavailable when no library has a Wallpaper Engine folder', async () => {
-    const { provider } = providerFor(newRoot())
-
-    await provider.query()
-
-    expect(provider.status()).toEqual({
-      state: 'unavailable',
-      message: 'No Steam library with Wallpaper Engine wallpapers was found',
-    })
-  })
-
-  it('is ready when a library has one, even with no wallpapers in it', async () => {
-    const root = newRoot()
-    fs.mkdirSync(path.join(root, WORKSHOP), { recursive: true })
-    const { provider } = providerFor(root)
-
-    await provider.query()
-
-    expect(provider.status()).toEqual({ state: 'ready' })
-  })
-})
-
-describe('steamLibraryRoots', () => {
-  it("uses the playlist service's default roots, Snap installs included, as the playlist import does", async () => {
-    mockLibraryPaths.mockResolvedValue(['/steam', '/snap-steam'])
-
-    expect(await steamLibraryRoots()).toEqual(['/steam', '/snap-steam'])
-    expect(mockLibraryPaths).toHaveBeenCalledWith()
-  })
-})
-
-describe('SteamProvider.mutate remove', () => {
-  it('refuses a preset that ships with Wallpaper Engine, without asking Steam', async () => {
-    const root = newRoot()
-    addWallpaper(root, PRESETS, 'aurora', { title: 'Aurora' })
-
-    const result = await providerFor(root).provider.mutate({ kind: 'remove', id: 'aurora' })
-
-    expect(mockUnsubscribe).not.toHaveBeenCalled()
-    expect(result).toEqual({
+    // A preset has no Workshop item, so it is refused without asking Steam
+    expect(await steamProvider.mutate({ kind: 'remove', id: 'kept-preset' })).toEqual({
       success: false,
       error: 'Presets that ship with Wallpaper Engine cannot be removed',
-    })
-  })
-
-  it('unsubscribes through the workshop service', async () => {
-    mockUnsubscribe.mockResolvedValue(true)
-
-    const result = await providerFor().provider.mutate({ kind: 'remove', id: '3785631484' })
-
-    expect(mockUnsubscribe).toHaveBeenCalledWith('3785631484')
-    expect(result).toEqual({ success: true })
-  })
-
-  it('says so when Steam could not unsubscribe', async () => {
-    mockUnsubscribe.mockResolvedValue(false)
-
-    const result = await providerFor().provider.mutate({ kind: 'remove', id: '3785631484' })
-
-    expect(result).toEqual({
-      success: false,
-      error: 'Steam could not unsubscribe from this wallpaper',
     })
   })
 })
