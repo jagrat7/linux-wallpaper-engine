@@ -91,13 +91,14 @@ The Wallpaper Engine renderer uses it now. Its playlist starts go through the sa
 - run as `swaybg`, `hyprpaper`, `swww-daemon`, `awww-daemon` or `mpvpaper`, or are Omarchy's shell (`quickshell`/`qs` with `-p …/omarchy/shell`);
 - are not the app's process and do not run under it.
 
-It names Omarchy's own: a swaybg whose image is `…/omarchy/current/background` is "Omarchy's swaybg", and Omarchy's shell is "Omarchy's background". `wallpaperToolsWarning(tools)` turns the list into the text of `RendererOption.warning` (#196), naming each tool once.
+It names Omarchy's own: a swaybg whose image is `…/omarchy/current/background` is "Omarchy's swaybg", and Omarchy's shell is "Omarchy's background". `wallpaperToolsWarning(tools)` turns the list into the text of `RendererOption.warning` (#201), naming each tool once.
 
 The app only reads the process list. It never stops these programs.
 
 ### How the other PRs use it
 
-- **swaybg (#196):** set `IMAGE_BACKEND.requires` (`--output`, `--image`, `--mode`), start with `checkBackend`, and put `wallpaperToolsWarning(await runningWallpaperTools())` in `RendererOption.warning` in `detectRenderers`. A `RendererOption` with `unusable` does not work.
+- **swaybg (#196):** set `IMAGE_BACKEND.requires` (`--output`, `--image`, `--mode`) and start with `checkBackend`.
+- **Picking the image renderer (#201):** put `wallpaperToolsWarning(await runningWallpaperTools())` in `RendererOption.warning` in `detectRenderers`, since `detectRenderers` comes with #201. A `RendererOption` with `unusable` does not work.
 - **awww (#201):** set `AWWW_BACKEND.conflicts: ['swww']`, since awww replaces swww. Move `AWWW_IMG_FLAGS` and `awwwImgTakesNoCache` onto `AWWW_BACKEND.requires` (`helpArgs: ['img', '--help']`, `optional: ['--no-cache']`, `since: '0.12.0'`). Read `accepts?.includes('--no-cache')` instead of running `img --help` at each daemon start. Leave out the app's own namespace daemon when it joins the warning.
 - **Backend installs (#193):** nothing more. The routes here already update the installed package and refuse an install over another build. #193 sits below this PR, so it cannot read `source` itself.
 - **Providers UI (#186):** show `version` and `source`, `unusable` with the install route, and the renderer option's `warning`.

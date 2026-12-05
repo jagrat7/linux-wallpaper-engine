@@ -132,7 +132,7 @@ const stem = fc.oneof(
 const imageExtension = fc
   .tuple(fc.constantFrom(...IMAGE_FILE_EXTENSIONS), fc.boolean())
   .map(([extension, upper]) => (upper ? extension.toUpperCase() : extension))
-const otherExtension = fc.constantFrom('.txt', '.webp', '.json', '.png~')
+const otherExtension = fc.constantFrom('.txt', '.svg', '.json', '.png~', '.webp~')
 const subfolder = fc.constantFrom('', 'sub', 'sub/deeper', '.hidden')
 
 // ── The model: files on disk, and the folders added ───────────────────────

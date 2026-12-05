@@ -8,7 +8,7 @@ const manifest: unknown = JSON.parse(
 )
 
 describe('parseWallsManifest', () => {
-  it("reads dharmx/walls' manifest and leaves out its MP4 and WebP files", () => {
+  it("reads dharmx/walls' manifest and keeps its WebP files and leaves out its MP4s", () => {
     const entries = parseWallsManifest(manifest)
     expect(entries.map((entry) => entry.path)).toEqual([
       'abstract/a_black_and_white_drawing_of_a_person_with_a_blindfold.png',
@@ -16,6 +16,7 @@ describe('parseWallsManifest', () => {
       'anime/a_beach_with_a_bridge_and_trees_01.jpg',
       'anime/a_beach_with_a_bridge_and_trees.jpg',
       'animated/box.gif',
+      'anime/aeb9uhrbr41a1.webp',
       'nature/a_beach_with_waves_and_cliffs.jpg',
     ])
     expect(entries[0]).toEqual({

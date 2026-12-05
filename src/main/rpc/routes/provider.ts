@@ -1,7 +1,9 @@
 import { Effect } from 'effect'
 import {
   isFolderAction,
+  KIND_RENDERERS,
   providerDescriptor,
+  RENDERER_BACKENDS,
   type BackendAction,
   type ProviderAction,
   type ProviderId,
@@ -10,6 +12,7 @@ import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { ProviderRpcs } from '../../../shared/rpc/provider'
 import { backendService } from '../../services/backends/backend'
 import { PROVIDERS, providerBackends } from '../../services/providers/provider'
+import { detectRenderers } from '../../services/renderers/renderer'
 
 // A folder action goes to the provider; a backend action to its backend
 async function mutateProvider(id: ProviderId, action: ProviderAction): Promise<MutationResult> {
@@ -20,11 +23,19 @@ async function mutateProvider(id: ProviderId, action: ProviderAction): Promise<M
   return isFolderAction(action) ? provider.mutate(action) : mutateBackend(id, action)
 }
 
-// The backend an action is for: the one installing for cancel; else the first missing or
-// broken one, or for a reinstall the first one. A provider needs one backend today
+// The backend an action is for: the named renderer's, when it draws one of the provider's
+// kinds; the one installing for cancel; else the first missing or broken one the provider
+// uses now, or for a reinstall the first one. A provider uses one backend today
 async function mutateBackend(id: ProviderId, action: BackendAction): Promise<MutationResult> {
-  const { label } = providerDescriptor(id)
-  const backends = providerBackends(id)
+  const { label, kinds } = providerDescriptor(id)
+  const { renderer } = action
+  if (renderer) {
+    if (!kinds.some((kind) => KIND_RENDERERS[kind].includes(renderer))) {
+      return { success: false, error: `${label} does not use ${renderer}.` }
+    }
+    return backendService.mutate({ kind: action.kind, backend: RENDERER_BACKENDS[renderer] })
+  }
+  const backends = providerBackends(id, await detectRenderers())
   const states = await backendService.query(backends)
   const target =
     action.kind === 'cancel'

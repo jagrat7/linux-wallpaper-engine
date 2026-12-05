@@ -81,6 +81,7 @@ describe('matchesQuery', () => {
 
   it("keeps images at least the filter's size, and leaves out those of unknown size", () => {
     expect(paths([...dharmx, ...bjarneo], { filters: { resolution: ['3840x2160'] } })).toEqual([
+      'anime/aeb9uhrbr41a1.webp',
       'nature/a_beach_with_waves_and_cliffs.jpg',
       'dark/blue/10667x6000_omarchy_glass-sphere__01-glass-sphere.jpg',
       'dark/orange/15360x8640_gruvbox-aj_UbuntuGnome.jpg',
@@ -131,13 +132,13 @@ describe('catalogControls', () => {
     const { sections } = catalogControls(dharmx)
     expect(sections.slice(0, 3).map((section) => section.id)).toEqual([
       'all',
-      'category:abstract',
       'category:anime',
+      'category:abstract',
     ])
     expect(sections[0].query).toEqual({ sort: 'index' })
     expect(sections[1]).toMatchObject({
-      title: 'Abstract',
-      query: { filters: { category: ['abstract'] } },
+      title: 'Anime',
+      query: { filters: { category: ['anime'] } },
     })
     // Before the index loads, home still has the pinned section
     expect(catalogControls([]).sections.map((section) => section.id)).toEqual(['all'])

@@ -38,6 +38,6 @@ Preconditions:
 - The page header still says Workshop until #186.
 - Filters last for the session and carry over when you switch catalogs by URL: a tone or colour filter left on from bjarneo hides every dharmx image, since dharmx's index has neither.
 - dharmx previews come from wsrv.nl; if it is down, its cards show no image, but downloads still work (they come from GitHub).
-- MP4 and WebP files are left out of browsing: there is no video renderer, and swaybg cannot read WebP without an extra loader.
+- MP4 files are left out of browsing: there is no video renderer. WebP files are listed; swaybg draws them only with `webp-pixbuf-loader`, and awww always does.
 - `$LWE doctor` can report `FAIL Electron main uses isolated XDG_CONFIG_HOME` when `node_modules/electron` is a bun symlink. Check `/proc/<electron pid>/environ` by hand.
 - If `node_modules/electron/dist` holds only `locales`, unzip `~/.cache/electron/*/electron-v<version>-linux-x64.zip` into it and write `electron` to `node_modules/electron/path.txt`.

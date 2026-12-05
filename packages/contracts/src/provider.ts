@@ -72,6 +72,8 @@ export interface Backend {
    * `swww` for awww. The app does not install over them.
    */
   conflicts?: readonly string[]
+  /** The daemon `command` talks to, from the same package, such as `awww-daemon`. Also looked up on PATH. */
+  daemon?: string
 }
 
 export const WALLPAPER_ENGINE_BACKEND: Backend = {
@@ -134,6 +136,59 @@ export const IMAGE_BACKEND: Backend = {
   },
 }
 
+/**
+ * Draws still images through one daemon, `awww-daemon`, told what to show by
+ * the `awww` client (`awww img -o <screen> <file>`). Has transitions and plays
+ * animated GIFs. Packaged in Arch and nixpkgs only, so elsewhere the app links
+ * its docs. See docs/adr/0013-pick-the-image-renderer.md.
+ */
+export const AWWW_BACKEND: Backend = {
+  command: 'awww',
+  label: 'awww',
+  docsUrl: 'https://codeberg.org/LGFae/awww#installation',
+  packages: {
+    pacman: 'awww',
+    nix: 'awww',
+  },
+  // Every flag the awww renderer passes to `awww img`. All are in 0.12.0, the first
+  // release named awww; `--no-cache` came after 0.12.1, so it is passed only where
+  // listed. Read from its client/src/cli.rs at v0.12.0, v0.12.1 and main
+  requires: {
+    helpArgs: ['img', '--help'],
+    flags: ['--namespace', '--outputs', '--resize', '--transition-type'],
+    optional: ['--no-cache'],
+    since: '0.12.0',
+  },
+  // awww was swww until 0.12.0, and the app does not drive swww; it never installs awww over it
+  conflicts: ['swww'],
+  daemon: 'awww-daemon',
+}
+
+/** Every renderer, by the backend it runs. */
+export const RENDERER_IDS = ['linux-wallpaperengine', 'swaybg', 'awww'] as const
+export type RendererId = (typeof RENDERER_IDS)[number]
+
+/** The renderers the user can pick from for still images, best first. */
+export const IMAGE_RENDERER_IDS = ['swaybg', 'awww'] as const satisfies readonly RendererId[]
+export type ImageRendererId = (typeof IMAGE_RENDERER_IDS)[number]
+
+/** The backend each renderer runs. */
+export const RENDERER_BACKENDS: Record<RendererId, Backend> = {
+  'linux-wallpaperengine': WALLPAPER_ENGINE_BACKEND,
+  swaybg: IMAGE_BACKEND,
+  awww: AWWW_BACKEND,
+}
+
+/**
+ * The renderers that can draw each kind, best first. Without a choice, the
+ * first one that works on this machine draws the kind.
+ */
+export const KIND_RENDERERS: Record<WallpaperKind, readonly RendererId[]> = {
+  'wallpaper-engine': ['linux-wallpaperengine'],
+  image: IMAGE_RENDERER_IDS,
+  video: [],
+}
+
 /** How the app can install a backend, in the order it tries them on Arch. */
 export const INSTALL_METHODS = ['pacman', 'aur', 'nix', 'apt', 'dnf'] as const
 export type InstallMethod = (typeof INSTALL_METHODS)[number]
@@ -152,6 +207,12 @@ export interface InstallRoute {
 export const BACKEND_ACTION_KINDS = ['install', 'reinstall', 'cancel'] as const
 export interface BackendAction {
   kind: (typeof BACKEND_ACTION_KINDS)[number]
+  /**
+   * The renderer whose backend to act on, such as `awww` while swaybg draws
+   * images. One of `KIND_RENDERERS` for the provider's kinds. Left out, the
+   * action is for the backends the provider uses now.
+   */
+  renderer?: RendererId
 }
 
 /**
@@ -234,7 +295,11 @@ export interface BackendState {
   install?: BackendInstall
 }
 
-/** The backend each wallpaper kind is drawn with; null until its renderer is chosen. */
+/**
+ * The backend each wallpaper kind is drawn with by default, the first of
+ * `KIND_RENDERERS`; null until a kind has a renderer. What draws a kind now is
+ * `KindRenderers.active` in the catalog.
+ */
 export const KIND_BACKENDS: Record<WallpaperKind, Backend | null> = {
   'wallpaper-engine': WALLPAPER_ENGINE_BACKEND,
   image: IMAGE_BACKEND,
@@ -305,6 +370,43 @@ export interface ProviderBackend extends BackendState {
   kind: WallpaperKind
   /** Null when the backend for this kind is not chosen yet. */
   backend: Backend | null
+}
+
+/**
+ * One renderer that can draw a kind, and whether it can work on this machine.
+ * Where its backend stands comes from the backend service, as for a provider.
+ */
+export interface RendererOption extends BackendState {
+  id: RendererId
+  backend: Backend
+  /** It can draw now: installed, starts, and nothing below blocks it. */
+  works: boolean
+  /**
+   * Why it cannot work on this machine even once installed, such as a desktop
+   * without a layer shell. Installing does not help, so the UI offers no Install.
+   */
+  blocked?: string
+  /** It works, with a caveat to show beside it, such as sharing the screens with Wallpaper Engine. */
+  warning?: string
+}
+
+/**
+ * The renderers for one kind that has more than one, as Settings shows the
+ * picker: each with whether it works here, the user's choice, and the one in use.
+ */
+export interface KindRenderers {
+  kind: WallpaperKind
+  /** Best first, as `KIND_RENDERERS` lists them. */
+  options: RendererOption[]
+  /** The setting (`imageRenderer` for images). Null picks the first option that works. */
+  chosen: RendererId | null
+  /**
+   * The renderer the next apply uses: the chosen one when it works, else the
+   * first that works, else the chosen one (or the first), so the apply says what is missing.
+   */
+  active: RendererId
+  /** Why `active` is not the chosen one, such as "awww is not installed, so swaybg draws images". */
+  fallback?: string
 }
 
 /** One provider as the Providers section in Settings shows it. */

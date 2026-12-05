@@ -8,6 +8,13 @@ export const IMAGE_COMMAND = IMAGE_BACKEND.command
 /** What a start answers once the app is quitting. */
 export const IMAGE_QUITTING_MESSAGE = 'The app is quitting'
 
+/** What a start answers when swaybg dies on a WebP image: it needs gdk-pixbuf's WebP loader. */
+export const IMAGE_WEBP_MESSAGE =
+  "swaybg can't open WebP images here. Install webp-pixbuf-loader, or pick awww as the image renderer in Settings"
+
+/** Whether `file` is a WebP image, which swaybg reads only with an extra loader. */
+export const isWebpFile = (file: string): boolean => file.toLowerCase().endsWith('.webp')
+
 /** What a start answers in window mode: swaybg draws on screens only, never in a window. */
 export const IMAGE_WINDOW_MODE_MESSAGE = 'Still images cannot be shown in window mode'
 

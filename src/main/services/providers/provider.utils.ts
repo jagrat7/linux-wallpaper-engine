@@ -4,13 +4,15 @@ import {
   KIND_BACKENDS,
   PROVIDER_DESCRIPTORS,
   providerDescriptor,
+  RENDERER_BACKENDS,
   type Backend,
   type BackendState,
+  type KindRenderers,
   type ProviderId,
   type ProviderSnapshot,
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
-import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { Wallpaper, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { hostExecFileAsync } from '../../utils/host'
 
@@ -218,12 +220,27 @@ export async function detectResolution(
 
 // ── Providers ──────────────────────────────────────────────────────────────
 
-/** The backends provider `id` needs, one per command, leaving out kinds whose backend is not chosen. */
-export const providerBackends = (id: ProviderId): Backend[] =>
-  uniqueBackends(providerDescriptor(id).kinds.map((kind) => KIND_BACKENDS[kind]))
+/**
+ * The backends provider `id` uses, one per command: for each of its kinds the
+ * one `active` names, else `KIND_BACKENDS`'s, leaving out kinds with none.
+ */
+export const providerBackends = (
+  id: ProviderId,
+  active: readonly Pick<KindRenderers, 'kind' | 'active'>[] = [],
+): Backend[] =>
+  uniqueBackends(providerDescriptor(id).kinds.map((kind) => kindBackend(kind, active)))
 
-/** Every backend some wallpaper kind is drawn with, one per command. */
-export const chosenBackends = (): Backend[] => uniqueBackends(Object.values(KIND_BACKENDS))
+/** Every backend some renderer runs, one per command, so the catalog knows where each stands. */
+export const rendererBackends = (): Backend[] => uniqueBackends(Object.values(RENDERER_BACKENDS))
+
+// The backend that draws `kind` now
+const kindBackend = (
+  kind: WallpaperKind,
+  active: readonly Pick<KindRenderers, 'kind' | 'active'>[],
+): Backend | null => {
+  const id = active.find((renderers) => renderers.kind === kind)?.active
+  return id ? RENDERER_BACKENDS[id] : KIND_BACKENDS[kind]
+}
 
 const uniqueBackends = (backends: readonly (Backend | null)[]): Backend[] => [
   ...new Map(
@@ -240,6 +257,8 @@ export const providerSnapshots = (input: {
   built: readonly { id: ProviderId; status: ProviderStatus }[]
   wallpapers: readonly Pick<Wallpaper, 'provider'>[]
   backends: ReadonlyMap<string, BackendState>
+  /** The renderer that draws each kind with a choice; a kind not here uses `KIND_BACKENDS`. */
+  renderers?: readonly Pick<KindRenderers, 'kind' | 'active'>[]
 }): ProviderSnapshot[] => {
   const counts = new Map<ProviderId, number>()
   for (const { provider } of input.wallpapers) counts.set(provider, (counts.get(provider) ?? 0) + 1)
@@ -249,7 +268,7 @@ export const providerSnapshots = (input: {
       id,
       ...(built && { built: { status: built.status, wallpaperCount: counts.get(id) ?? 0 } }),
       backends: kinds.map((kind) => {
-        const backend = KIND_BACKENDS[kind]
+        const backend = kindBackend(kind, input.renderers ?? [])
         const state = backend && input.backends.get(backend.command)
         return { kind, backend, ...(state ?? { installed: false }) }
       }),

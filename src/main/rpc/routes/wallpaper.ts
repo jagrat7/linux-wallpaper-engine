@@ -19,7 +19,6 @@ import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
 import { backendService } from '../../services/backends/backend'
 import { compatibilityService } from '../../services/compatibility'
 import {
-  chosenBackends,
   claimWallpaper,
   PROVIDERS,
   providerSnapshots,
@@ -30,10 +29,15 @@ import {
   readProjectSummary,
   refreshLibrary,
   removeWallpaper,
+  rendererBackends,
   saveOverrides,
   stampApplied,
 } from '../../services/providers/provider'
-import { debugLog, wallpaperEngineRenderer } from '../../services/renderers/renderer'
+import {
+  debugLog,
+  detectRenderers,
+  wallpaperEngineRenderer,
+} from '../../services/renderers/renderer'
 import { settingsService } from '../../services/settings'
 import { showOutcome, supervisorService } from '../../services/supervisor/supervisor'
 import { hostCommandExists } from '../../utils/host'
@@ -45,17 +49,26 @@ const success = { success: true }
 const RESTART_DEBOUNCE_MS = 500
 let restartTimer: ReturnType<typeof setTimeout> | null = null
 
-// The library, and every provider with its status, wallpaper count and backends
+// The library, every provider with its status, wallpaper count and backends, and the
+// renderers to pick from. A provider's backend for a kind is the renderer that draws it now
 async function readCatalog(): Promise<Catalog> {
-  const [wallpapers, backends] = await Promise.all([
+  const wallpaperEngineShowing = [...supervisorService.screens().values()].some(
+    ({ live, item }) => live && item.kind === 'wallpaper-engine',
+  )
+  const [wallpapers, backends, renderers] = await Promise.all([
     readLibrary(),
-    backendService.query(chosenBackends()),
+    backendService.query(rendererBackends()),
+    detectRenderers({ wallpaperEngineShowing }),
   ])
   const built = PROVIDERS.map((provider) => ({
     id: provider.descriptor.id,
     status: provider.status(),
   }))
-  return { wallpapers, providers: providerSnapshots({ built, wallpapers, backends }) }
+  return {
+    wallpapers,
+    providers: providerSnapshots({ built, wallpapers, backends, renderers }),
+    renderers,
+  }
 }
 
 // ── Showing wallpapers: the library names it, the supervisor shows it ──────
