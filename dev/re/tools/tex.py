@@ -481,7 +481,8 @@ def from_rgba(rgba, width, height, flags=0, mipmaps=False, lz4=False, pad_pow2=F
         if lz4:
             mips.append(Mip(level_width, level_height, lz4_block_store(level), 1, 1, len(level)))
         else:
-            mips.append(Mip(level_width, level_height, level))
+            # the compiler fills decompressed_size even when it stores the level uncompressed
+            mips.append(Mip(level_width, level_height, level, 1, 0, len(level)))
         if not mipmaps or (level_width == 1 and level_height == 1):
             break
         level, level_width, level_height = downsample(level, level_width, level_height)
