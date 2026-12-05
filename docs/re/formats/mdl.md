@@ -155,6 +155,21 @@ attachment[count]:
     f32[16] matrix
 ```
 
+## How a puppet is wired into a project
+
+From workshop files (all 67 puppet models in the corpus follow this naming):
+
+```
+models/<name>.json            {"autosize": true, "cropoffset": "119.5 -74.0", "material": "materials/<name>.json", "puppet": "models/<name>_puppet.mdl"}
+models/<name>_puppet.mdl      the mesh, skeleton and animations
+materials/<name>.json         an ordinary image material; the texture is the layer image
+scene.json object             "image": "models/<name>.json", "animationlayers": [{"id": 1064, "animation": 1039, "name": "Animation 1", "rate": 1.0, "blend": 1.0, "additive": false, "visible": true}]
+```
+
+`animationlayers[].animation` is the `id` of an animation in the file's `MDLA` section (checked: 1039 in both places).
+
+Vertex space, measured on a version 13 puppet whose image is 3601x2012: positions are in image pixels relative to the image centre with y up, and the texture coordinate is exactly `u = x / width + 0.5`, `v = 0.5 - y / height`. The four bone weights of every vertex add up to 1 and the bone indices point into the `MDLS` bone list. Bone matrices are relative to the parent bone.
+
 ## Writing
 
 A static mesh is enough for a 3D model layer and is simple to write. `mdl.py from-obj` emits:
