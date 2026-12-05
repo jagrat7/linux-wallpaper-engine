@@ -49,7 +49,18 @@ A second container, `TEXV0004`, is still readable (`FUN_140005ff0` reads its hea
 
 All 2,216 files are `TEXI0001`.
 
-`color`: the compiler fills it from `FUN_140096aa0`. `resourceutil64.dll` exports `GetDominantColor` and `GetDominantColorFromImage`, which is where the name comes from. It is not an average: greyscale masks store `0xFF000000`, a blue/yellow gradient stored a saturated teal. Video textures store 0. The exact algorithm was not reversed. `tex.py` writes `0xFF000000`, which is what the compiler writes for colourless images. Not confirmed: what the engine does with the value (most likely the automatic "scheme colour").
+`color`: the compiler fills it from `FUN_140096aa0`. `resourceutil64.dll` exports `GetDominantColor` and `GetDominantColorFromImage`, which is where the name comes from. It is not an average: greyscale masks store `0xFF000000`, a blue/yellow gradient stored a saturated teal. Video textures store 0. The exact algorithm was not reversed, but its behaviour was measured with the real compiler on 256x256 test images:
+
+| Image | Stored bytes R, G, B, A |
+|---|---|
+| solid (255, 0, 0) | 255, 0, 0, 255 |
+| solid (10, 20, 30) | 9, 20, 30, 255 |
+| solid grey (128, 128, 128) | 0, 0, 0, 255 |
+| half orange (200, 100, 50), half blue (20, 40, 220) | 20, 40, 220, 255 |
+| a quarter orange, three quarters blue | 20, 40, 220, 255 |
+| 78% fully transparent red, 22% opaque green | 255, 0, 0, 255 |
+
+So it picks one vivid colour rather than blending, ignores unsaturated pixels, does not weight by alpha, and always stores alpha 255. `tex.py` writes `0xFF000000`, which is what the compiler writes for colourless images. Not confirmed: what the engine does with the value (most likely the automatic "scheme colour").
 
 How texture and image size relate, from the census:
 
@@ -209,7 +220,7 @@ Embedding a PNG unchanged is the same with `image_format = 13`, `decompressed_si
 ## Not confirmed
 
 - Flag 0x10.
-- How `color` is computed and where the engine uses it.
+- The exact `color` algorithm and where the engine uses the value.
 - Formats other than 0, 3, 4, 5, 6, 7, 8, 9, 12.
 - Everything about variants beyond the byte layout.
 - `TEXV0004` header layout.
