@@ -3,7 +3,9 @@
     "repository": "https://github.com/portghost-dev/linux-wallpaperengine",
     "commit": "b7e2297601d8a81a12615822e2011410d3bff164",
     "patch": "dev/re/patches/portghost-named-bones.patch",
-    "patch_sha256": "3afd96346edfe390f47d08e91866ea1a097117576c5d536842dd40b2eef106ad"
+    "patch_sha256": "3afd96346edfe390f47d08e91866ea1a097117576c5d536842dd40b2eef106ad",
+    "current_patch": "dev/re/patches/portghost-puppet-parser.patch",
+    "current_patch_sha256": "3d41a7950f4f66dcafad2660e0865f3b3980880c425e36ffe2fb4a3afb98cacb"
   },
   "parser_corpus": {
     "before": {
@@ -668,5 +670,154 @@
     ],
     "changed_share": 1,
     "renderer_library_sha256": "36be6ffa0156500c0370b368b8c735c10191b4a8e1c6221796f255626c1ec5b3"
+  },
+  "bounded_parser": {
+    "checks": 91,
+    "corpus_files": 67,
+    "parsed_skeleton_models": 64,
+    "animated_models": 61,
+    "bone_count_matches": 64,
+    "clip_count_and_id_matches": 64,
+    "complex_model_clips": 8,
+    "native_multi_clip_ids": [
+      101,
+      4294967397
+    ],
+    "scene_large_id_selection": "not implemented: DynamicValue getInt remains signed 32-bit",
+    "malformed_checks": 18,
+    "sanitizer_mutations": 3072,
+    "sanitizers": [
+      "address",
+      "undefined"
+    ],
+    "sanitizer_findings": 0,
+    "captures": {
+      "rendererLabel": "portghost-bounded-parser",
+      "rendererExecutable": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/linux-wallpaperengine",
+      "rendererLibrary": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/liblinux-wallpaperengine-lib.so",
+      "rendererLibrarySha256": "27d5f56c3b901213079246bd455c89cd81afd9d18f60d53ed3eae0a510a5ba7b",
+      "differences": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "animation-disabled": 0,
+        "animation-combined": 0.0390625,
+        "multi-tail-playback": 0.078125,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      },
+      "redBounds": {
+        "plain": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "rest": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "linear": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp-v13": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "missing": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "animation-disabled": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "animation-combined": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "multi-tail-playback": {
+          "count": 4096,
+          "minX": 136,
+          "minY": 96,
+          "maxX": 199,
+          "maxY": 159
+        },
+        "morph-position": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-alpha": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-animated": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        }
+      },
+      "differencesFromRest": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "animation-disabled": 0,
+        "animation-combined": 0.0390625,
+        "multi-tail-playback": 0.078125,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      }
+    },
+    "remaining": [
+      "morph playback",
+      "additive and reference-pose blending",
+      "alpha and draw-priority playback",
+      "events, controllers and simulation",
+      "static non-skinned meshes",
+      "effect-pass geometry and transform updates"
+    ]
   }
 }

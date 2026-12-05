@@ -48,6 +48,9 @@ const cases = [
   'warp',
   'warp-v13',
   'missing',
+  ...(process.argv.includes('--tracks')
+    ? ['animation-disabled', 'animation-combined', 'multi-tail-playback']
+    : []),
   ...(process.argv.includes('--morphs') ? ['morph-position', 'morph-alpha', 'morph-animated'] : []),
 ]
 for (const name of cases) {
@@ -87,7 +90,7 @@ for (const name of cases) {
       scene.objects[0].animationlayers = [
         {
           id: 42,
-          animation: 101,
+          animation: name === 'multi-tail-playback' ? 202 : 101,
           name: 'Move',
           rate: 1,
           blend: 1,

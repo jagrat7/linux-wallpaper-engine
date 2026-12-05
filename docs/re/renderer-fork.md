@@ -15,13 +15,31 @@ Three renderer variants captured the same generated 64×64 image fixtures on a v
 | Version-13 warped silhouette | Falls back to 4,096-pixel square | 3,072-pixel warp | 3,072-pixel warp, with clip movement |
 | Morph-only animated shape | No shape change | No shape change | No shape change |
 
-The named-bone patch replaces fixed padding assumptions with the actual zero-terminated bone-name and simulation strings, and bounds reads to the skeleton section end. The standalone C++ probe runs the fork's real parser and skinning code. Across 67 corpus model files, 64 contain skeletons; skeleton-count matches rise from 44 to 64, and models recognized as animated rise from 42 to 61. The three static model files remain outside this parser. The complex `rw_puppet.mdl` still yields one of eight clips because the fork heuristically skips animation tails.
+The named-bone patch replaces fixed padding assumptions with the actual zero-terminated bone-name and simulation strings, and bounds reads to the skeleton section end. The standalone C++ probe runs the fork's real parser and skinning code. Across 67 corpus model files, 64 contain skeletons; skeleton-count matches rise from 44 to 64, and models recognized as animated rise from 42 to 61. The three static model files remain outside this parser. At this initial checkpoint, the complex `rw_puppet.mdl` still yielded one of eight clips because the fork heuristically skipped animation tails. The bounded parser below fixes that truncation.
 
 The patch is [portghost-named-bones.patch](../../dev/re/patches/portghost-named-bones.patch). Neon independently reviewed the source, native fixtures and before/after corpus records. It found no regressions in the previously parsed models and confirmed this as a correct minimal fix. It also identified substantial existing gaps; the fork must not be treated as complete merely because the initial frames render.
 
 Normalized parser, capture and resource evidence is recorded in [data/renderer-fork-results.json](data/renderer-fork-results.json), including exact shared-library hashes. Initial 1920×1080 capture runs sampled 96 MiB of per-process GPU memory for the installed renderer and 38 MiB for both fork variants; peak RSS was approximately 218–220 MiB and 176–177 MiB respectively. This is one startup-and-three-frame run on each of three simple scenes, with other desktop applications running. It does not establish steady-state FPS, heavy-effect throughput or representative VRAM savings. The named-bone patch itself is a correctness fix, not a measured optimization.
 
 `renderer_benchmark.py <spec.json>` records per-child CPU time and peak RSS through `wait4`, and optional per-process NVIDIA memory samples. The spec supplies `display`, `assets`, `projects` (name to absolute folder path) and `renderers` (label, binary and library paths); `window` defaults to `0x0x256x256`. A completed PNG ends each measured process with SIGTERM, matching the maker's screenshot lifecycle. Screenshot mode does not exit on its own; waiting for natural exit measures an unintended long-running process. The installed renderer should be launched through `/usr/bin/linux-wallpaperengine`, which also supplies its bundled-library environment.
+
+## Bounded parser checkpoint
+
+The current [consolidated parser patch](../../dev/re/patches/portghost-puppet-parser.patch) includes the named-bone fix and replaces byte-marker searches and animation-padding guesses with a sequential mesh/section walk. It reads all meshes to locate the section table, respects absolute section ends, handles the verified version-1/3/5 empty tails and version-6 optional tracks/events, and rejects malformed framing instead of retaining a partial clip list. Skeleton metadata after the controller/blend counts remains opaque within its bounded section when IK is present; this does not validate or implement IK. It also fixes the position4 vertex layout used by morph-bearing meshes; morph deformation itself remains unimplemented.
+
+All 64 skeleton models in the 67-file corpus still parse. Their bone counts and every clip ID/count match the independent format decoder, including all eight `rw_puppet.mdl` clips. The same three static, non-skinned models remain unsupported. A real native-compiled two-clip fixture puts alpha, draw-priority and event data before the second clip, embeds section marker text in names, and preserves ID `4294967397`. This proves 64-bit model parsing; scene animation settings still use a signed 32-bit value in the fork, so selection of that large ID through `scene.json` is not established.
+
+The real C++ parser/evaluator passes 91 fixture/corpus checks, including invalid parents, singular/non-finite matrices, invalid section ends, oversized frame counts, non-finite samples/FPS, truncation and trailing junk. Zero-frame clips sample frame zero without modulo-by-zero. ASan and UBSan report no findings over 3,072 deterministic truncation/bit-flip inputs derived from the native multi-clip fixture, disabled track and complex corpus puppet. This is bounded mutation coverage, not an exhaustive fuzzing claim.
+
+Twelve real Linux frame captures retain the earlier rest/warp behavior. Disabled tracks now remain at x=96–159 rather than moving 20 pixels. Selecting clip 202 after a nonempty first-clip tail places the fixture at x=136–199, the expected 40-pixel translation. Alpha, draw priorities and events are consumed for framing but do not yet affect playback. Morph-only fixtures still do not deform.
+
+```sh
+python3 -I -B dev/re/tools/puppet_renderer_verify.py <native-fixture-directory> dev/re/out/unpacked
+# After building a sanitizer-instrumented probe:
+dev/re/out/puppet-renderer-probe-asan --mutate <model.mdl> [...]
+```
+
+The verification helper uses the native compiler in the existing private Wine prefix, then checks the real fork parser and skinning evaluator. Generated sources, malformed binaries, logs and normalized results stay in ignored `dev/re/out/`. `puppet-runtime.ts --tracks` adds disabled, metadata-heavy and second-clip captures; supply the native fixture set plus the verification helper's `multi-tail-playback.mdl` in one isolated input folder.
 
 ## Reproduce
 
@@ -32,6 +50,8 @@ dev/re/tools/renderer-fork.sh build
 dev/re/tools/renderer-fork.sh probe <model.mdl> [...]
 ```
 
+The patch command applies the consolidated patch to the pinned base, accepts an already patched checkout, and upgrades the earlier named-bone-only state. It rejects unrelated source changes.
+
 The helper pins the renderer and GLM 1.0.1 (`0af55ccecd98d4e5a8d1fad7de25ba429d60e863`) under this checkout. Other development libraries already present on this machine are required by CMake; no system packages are installed by the helper. The CEF distribution is downloaded by the fork's CMake configuration into its build directory. Builds default to two jobs; `WE_RE_BUILD_JOBS` changes this. Keep the patch state explicit when comparing an unpatched build.
 
 For development use, prepend `dev/re/out/fork-portghost-build/output` to `PATH` when launching the app or its verification runner. This preserves the existing `linux-wallpaperengine` process interface and leaves the system installation available as a baseline.
@@ -40,7 +60,7 @@ For development use, prepend `dev/re/out/fork-portghost-build/output` to `PATH` 
 
 ## Next engine work
 
-1. Replace marker scanning and zero-padding guesses with sequential section walking and the verified versioned animation-tail layout. Respect disabled-track flags and preserve full animation IDs. Add malformed-input checks around the cursor and skeleton transforms.
+1. Widen scene animation selection to preserve the 64-bit IDs now retained by the model parser. Expand unsupported historical optional tails and future container layouts only with format evidence.
 2. Correct layer blending and rest-pose handling, including additive layers and original reference poses.
 3. Verify puppet geometry through effect passes, shared composites and changing object transforms.
 4. Implement the now-decoded morph geometry/weights, attachments, alpha and draw priorities. Add IK/controller behavior as the supported authoring scope expands.

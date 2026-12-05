@@ -6,7 +6,7 @@ source_dir=$out/fork-portghost
 build_dir=$out/fork-portghost-build
 renderer_commit=b7e2297601d8a81a12615822e2011410d3bff164
 glm_commit=0af55ccecd98d4e5a8d1fad7de25ba429d60e863
-patch_file=$here/../patches/portghost-named-bones.patch
+patch_file=$here/../patches/portghost-puppet-parser.patch
 case ${1:-} in
   setup)
     mkdir -p "$out"
@@ -24,8 +24,18 @@ case ${1:-} in
     test "$(git -C "$source_dir" rev-parse HEAD)" = "$renderer_commit"
     if git -C "$source_dir" apply --check "$patch_file" 2>/dev/null; then
       git -C "$source_dir" apply "$patch_file"
+    elif git -C "$source_dir" apply --reverse --check "$patch_file" 2>/dev/null; then
+      :
+    elif git -C "$source_dir" apply --reverse --check "$here/../patches/portghost-named-bones.patch" 2>/dev/null; then
+      git -C "$source_dir" apply --reverse "$here/../patches/portghost-named-bones.patch"
+      if ! git -C "$source_dir" apply --check "$patch_file"; then
+        git -C "$source_dir" apply "$here/../patches/portghost-named-bones.patch"
+        exit 1
+      fi
+      git -C "$source_dir" apply "$patch_file"
     else
-      git -C "$source_dir" apply --reverse --check "$patch_file"
+      echo 'Renderer checkout has changes that do not match either supported patch state.' >&2
+      exit 1
     fi
     ;;
   build)
