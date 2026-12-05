@@ -19,17 +19,17 @@ tester.run('no-server-deep-imports', noServerDeepImports, {
     {
       filename: filename('src/main/rpc/routes/wallpaper.ts'),
       options,
-      code: "import { wallpaperService } from '../../services/wallpaper/wallpaper'",
+      code: "import { readLibrary } from '../../services/providers/provider'",
     },
     {
-      filename: filename('src/main/services/wallpaper/wallpaper.ts'),
+      filename: filename('src/main/services/providers/provider.ts'),
       options,
-      code: "import { parseWindowGeometry } from './wallpaper.types'",
+      code: "import { savedWallpapers } from './provider.sql'",
     },
     {
-      filename: filename('src/main/services/wallpaper/wallpaper.ts'),
+      filename: filename('src/main/services/providers/provider.ts'),
       options,
-      code: "import { parseWindowGeometry } from './wallpaper.utils'",
+      code: "import { sortByTitle } from './provider.utils'",
     },
     {
       filename: filename('src/renderer/routes/workshop.tsx'),
@@ -39,7 +39,7 @@ tester.run('no-server-deep-imports', noServerDeepImports, {
     {
       filename: filename('src/main/rpc/routes/wallpaper.test.ts'),
       options,
-      code: "vi.mock('../../services/wallpaper/wallpaper')",
+      code: "vi.mock('../../services/providers/provider')",
     },
     {
       filename: filename('src/main/rpc/routes/workshop.ts'),
@@ -56,19 +56,19 @@ tester.run('no-server-deep-imports', noServerDeepImports, {
     {
       filename: filename('src/main/rpc/routes/wallpaper.ts'),
       options,
-      code: "import { parseWindowGeometry } from '../../services/wallpaper/wallpaper.utils'",
+      code: "import { sortByTitle } from '../../services/providers/provider.utils'",
       errors: [{ messageId: 'deepImport' }],
     },
     {
       filename: filename('src/main/services/compatibility.ts'),
       options,
-      code: "export { parseWindowGeometry } from './wallpaper/wallpaper.types'",
+      code: "export { savedWallpapers } from './providers/provider.sql'",
       errors: [{ messageId: 'deepImport' }],
     },
     {
       filename: filename('src/main/services/playlists/playlist-runner.ts'),
       options,
-      code: "import { resolveSteamLibraryPaths } from '../wallpaper/wallpaper.utils'",
+      code: "import { sortByTitle } from '../providers/provider.utils'",
       errors: [{ messageId: 'deepImport' }],
     },
     {
@@ -86,31 +86,31 @@ tester.run('no-server-deep-imports', noServerDeepImports, {
     {
       filename: filename('src/main/rpc/routes/wallpaper.ts'),
       options,
-      code: "export type { DebugInfo } from '../../services/wallpaper/wallpaper.types'",
+      code: "export type { SavedWallpaper } from '../../services/providers/provider.sql'",
       errors: [{ messageId: 'deepImport' }],
     },
     {
       filename: filename('src/main/rpc/routes/wallpaper.ts'),
       options,
-      code: "const service = import('../../services/wallpaper/wallpaper.types')",
+      code: "const service = import('../../services/providers/provider.sql')",
       errors: [{ messageId: 'deepImport' }],
     },
     {
       filename: filename('src/main/rpc/routes/wallpaper.ts'),
       options,
-      code: "type Service = import('../../services/wallpaper/wallpaper.types').DebugInfo",
+      code: "type Service = import('../../services/providers/provider.sql').SavedWallpaper",
       errors: [{ messageId: 'deepImport' }],
     },
     {
       filename: filename('src/main/rpc/routes/wallpaper.test.ts'),
       options,
-      code: "vi.mock('../../services/wallpaper/wallpaper.types')",
+      code: "vi.mock('../../services/providers/provider.sql')",
       errors: [{ messageId: 'deepImport' }],
     },
     {
       filename: filename('src/main/rpc/routes/wallpaper.test.ts'),
       options,
-      code: "require('../../services/wallpaper/wallpaper.types')",
+      code: "require('../../services/providers/provider.sql')",
       errors: [{ messageId: 'deepImport' }],
     },
   ],

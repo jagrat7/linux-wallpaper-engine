@@ -2,11 +2,11 @@ import { Effect } from 'effect'
 import { SettingsRpcs } from '../../../shared/rpc/settings'
 import type { AppSettings } from '@wallpaperx/contracts/app'
 import { settingsService } from '../../services/settings'
-import { wallpaperService } from '../../services/wallpaper/wallpaper'
+import { supervisorService } from '../../services/supervisor/supervisor'
 import { setAutostart } from '../../utils/autostart'
 import { systemThemeService } from '../../services/system-theme/system-theme'
 
-// Keys that affect the wallpaper backend process and require reapply
+// Keys a backend reads when it starts, so the screens start again when one changes
 const BACKEND_KEYS = new Set([
   'fps',
   'pauseOnFullscreen',
@@ -31,10 +31,10 @@ async function updateSettings(input: Partial<AppSettings>): Promise<AppSettings>
     setAutostart(input.launchOnLogin)
   }
 
-  // Only reapply wallpapers if backend-relevant settings changed
-  const needsReapply = Object.keys(input).some((key) => BACKEND_KEYS.has(key))
-  if (needsReapply) {
-    await wallpaperService.apply({ kind: 'reapply' })
+  // Only restart the screens if backend-relevant settings changed
+  const needsRestart = Object.keys(input).some((key) => BACKEND_KEYS.has(key))
+  if (needsRestart) {
+    await supervisorService.dispatch({ kind: 'restart' })
   }
 
   return updated
@@ -49,8 +49,8 @@ async function resetSettings(): Promise<AppSettings> {
     dismissedUpdateVersion: current.dismissedUpdateVersion,
   })
 
-  // Reapply active wallpapers with default settings
-  await wallpaperService.apply({ kind: 'reapply' })
+  // Start the screens again with the default settings
+  await supervisorService.dispatch({ kind: 'restart' })
 
   return reset
 }

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import fc from 'fast-check'
-import { afterAll, expect, it } from 'vite-plus/test'
-import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
@@ -60,12 +60,32 @@ interface Session {
 
 interface Model {
   sessions: Session[]
+  /** The sound setting, which every backend reads when it starts. */
+  silent: boolean
 }
 
 const sessionOf = (model: Model, screen: string) =>
   model.sessions.find((session) => session.screens.includes(screen))
 
 const knownScreens = (model: Model) => model.sessions.flatMap((session) => session.screens)
+
+/**
+ * What a restart leaves: every screen started again with the sound setting as
+ * it is now. Screens showing the same wallpaper with the same pause share one
+ * backend; each screen keeps its pause.
+ */
+const restartModel = (model: Model) => {
+  const groups = new Map<string, Session>()
+  for (const session of model.sessions) {
+    for (const screen of session.screens) {
+      const key = `${session.wallpaper}/${session.paused}`
+      const group = groups.get(key)
+      if (group) group.screens.push(screen)
+      else groups.set(key, { ...session, screens: [screen], silent: model.silent })
+    }
+  }
+  model.sessions = [...groups.values()]
+}
 
 /** Stops the sessions drawing on `screens`; the rest of each restarts as one, keeping its pause. */
 const release = (model: Model, screens: readonly string[]) => {
@@ -89,10 +109,9 @@ interface Real {
   stopped: number
 }
 
-const item = (wallpaper: number, silent: boolean): ScreenItem => ({
+const item = (wallpaper: number): ScreenItem => ({
   kind: 'wallpaper-engine',
   wallpaperId: keyOf(wallpaper),
-  options: { backgroundId: folderOf(wallpaper), silent },
 })
 
 /** Launches the app on the database file, counting `wallpaper.stopped` into `real`. */
@@ -126,12 +145,9 @@ const liveSessions = () =>
     })
   })
 
-const silentIn = (options: unknown) =>
-  typeof options === 'object' && options !== null && 'silent' in options && options.silent === true
-
 const savedRows = (app: TestApp) =>
-  app.sql<{ screen: string; wallpaper_id: string; options: string; paused: number }>(
-    'SELECT screen, wallpaper_id, options, paused FROM screen_state ORDER BY screen',
+  app.sql<{ screen: string; wallpaper_id: string; paused: number }>(
+    'SELECT screen, wallpaper_id, paused FROM screen_state ORDER BY screen',
   )
 
 const expectedRows = (model: Model) =>
@@ -140,7 +156,6 @@ const expectedRows = (model: Model) =>
       session.screens.map((screen) => ({
         screen,
         wallpaperId: keyOf(session.wallpaper),
-        silent: session.silent,
         paused: session.paused,
       })),
     )
@@ -152,15 +167,11 @@ const checkAgainst = async (model: Model, real: Real) => {
     .map(([screen, state]) => ({
       screen,
       wallpaperId: state.item.wallpaperId,
-      silent: state.item.options.silent ?? false,
       paused: state.paused,
       live: state.live,
-      named: state.item.options.screen,
     }))
     .toSorted((a, b) => (a.screen < b.screen ? -1 : 1))
-  expect(screens).toEqual(
-    expectedRows(model).map((row) => ({ ...row, live: true, named: row.screen })),
-  )
+  expect(screens).toEqual(expectedRows(model).map((row) => ({ ...row, live: true })))
 
   // Exactly the model's backends run, each with its screens, wallpaper, sound and pause. A
   // backend on a loaded machine can still be writing its argv, so give it a moment
@@ -179,17 +190,11 @@ const checkAgainst = async (model: Model, real: Real) => {
     })
 
   // The saved screens match, for the next launch (a backend's own death saves without waiting)
-  const want = expectedRows(model).map(({ screen, wallpaperId, silent, paused }) => ({
-    screen,
-    wallpaperId,
-    silent,
-    paused,
-  }))
+  const want = expectedRows(model)
   const read = async () =>
     (await savedRows(real.app)).map((row) => ({
       screen: row.screen,
       wallpaperId: row.wallpaper_id,
-      silent: silentIn(JSON.parse(row.options)),
       paused: row.paused === 1,
     }))
   await waitFor(read, (rows) => JSON.stringify(rows) === JSON.stringify(want), { timeoutMs: 1000 })
@@ -204,21 +209,20 @@ class Apply implements Command {
     readonly screens: string[],
     readonly wallpaper: number,
     readonly shared: boolean,
-    readonly silent: boolean,
   ) {}
   check = () => true
   async run(model: Model, real: Real) {
     const placements = this.shared
-      ? [{ screens: this.screens, item: item(this.wallpaper, this.silent), paused: false }]
+      ? [{ screens: this.screens, item: item(this.wallpaper), paused: false }]
       : this.screens.map((screen) => ({
           screens: [screen],
-          item: item(this.wallpaper, this.silent),
+          item: item(this.wallpaper),
           paused: false,
         }))
     const result = await real.supervisor.dispatch({ kind: 'show', placements })
 
     release(model, this.screens)
-    const next = { wallpaper: this.wallpaper, silent: this.silent, paused: false }
+    const next = { wallpaper: this.wallpaper, silent: model.silent, paused: false }
     if (this.shared) model.sessions.push({ screens: [...this.screens], ...next })
     else for (const screen of this.screens) model.sessions.push({ screens: [screen], ...next })
 
@@ -226,28 +230,28 @@ class Apply implements Command {
     await checkAgainst(model, real)
   }
   toString = () =>
-    `apply(${this.screens.join('+')}, w${this.wallpaper}, ${this.shared ? 'shared' : 'separate'}${this.silent ? ', silent' : ''})`
+    `apply(${this.screens.join('+')}, w${this.wallpaper}, ${this.shared ? 'shared' : 'separate'})`
 }
 
-/** Mute or unmute: show the screen's backend again with sound flipped, keeping its pause, as reapply does. */
+/** Mute or unmute: save the sound setting, then start every screen again, as the settings route does. */
 class ToggleSound implements Command {
-  constructor(readonly pick: number) {}
   check = (model: Readonly<Model>) => model.sessions.length > 0
   async run(model: Model, real: Real) {
-    const session = model.sessions[this.pick % model.sessions.length]
-    const screens = [...session.screens]
-    const result = await real.supervisor.dispatch({
-      kind: 'show',
-      placements: [{ screens, item: item(session.wallpaper, !session.silent) }],
+    const { settingsService } = await real.app.load('settings')
+    model.silent = !model.silent
+    await settingsService.saveSettings({ silent: model.silent })
+    const result = await real.supervisor.dispatch({ kind: 'restart' })
+
+    const screens = knownScreens(model)
+    restartModel(model)
+    expect({ ...result, shown: result.shown.toSorted() }).toEqual({
+      shown: screens.toSorted(),
+      failed: [],
+      pauseFailed: [],
     })
-
-    release(model, screens)
-    model.sessions.push({ ...session, screens, silent: !session.silent })
-
-    expect(result).toEqual({ shown: screens, failed: [], pauseFailed: [] })
     await checkAgainst(model, real)
   }
-  toString = () => `toggleSound(#${this.pick})`
+  toString = () => 'toggleSound'
 }
 
 class SetPaused implements Command {
@@ -322,8 +326,8 @@ class BackendDies implements Command {
 }
 
 /**
- * Quit and launch again, then restore: every saved screen comes back on its own
- * backend, paused if it was. With `leftovers`, backends a crashed run left on
+ * Quit and launch again, then restart as main does: every saved screen comes
+ * back, paused if it was. With `leftovers`, backends a crashed run left on
  * some saved screens are running first; restore must kill those, and only those.
  */
 class Relaunch implements Command {
@@ -341,16 +345,9 @@ class Relaunch implements Command {
 
     await launch(real)
 
-    const result = await real.supervisor.dispatch({
-      kind: 'show',
-      replace: true,
-      placements: async (current) =>
-        [...current].map(([screen, state]) => ({ screens: [screen], item: state.item })),
-    })
+    const result = await real.supervisor.dispatch({ kind: 'restart' })
 
-    model.sessions = model.sessions.flatMap((session) =>
-      session.screens.map((screen) => ({ ...session, screens: [screen] })),
-    )
+    restartModel(model)
     expect({ shown: result.shown.toSorted(), failed: result.failed }).toEqual({
       shown: saved.toSorted(),
       failed: [],
@@ -368,9 +365,9 @@ const target = fc.option(fc.subarray(SCREENS), { nil: undefined })
 const wallpaper = fc.nat(WALLPAPERS.length - 1)
 
 const apply = fc
-  .tuple(someScreens, wallpaper, fc.boolean(), fc.boolean())
-  .map(([screens, w, shared, silent]) => new Apply(screens, w, shared, silent))
-const toggleSound = fc.nat(5).map((pick) => new ToggleSound(pick))
+  .tuple(someScreens, wallpaper, fc.boolean())
+  .map(([screens, w, shared]) => new Apply(screens, w, shared))
+const toggleSound = fc.constant(new ToggleSound())
 const setPaused = fc
   .tuple(fc.boolean(), target)
   .map(([paused, screens]) => new SetPaused(paused, screens))
@@ -403,6 +400,7 @@ it(
           fs.rmSync(env.dbPath, { force: true })
           respawnDecoys()
           const launched = await launch({ stopped: 0 })
+          await (await launched.app.load('settings')).settingsService.resetSettings()
           real = launched
           await launched.app.seedLibrary(
             WALLPAPERS.map((id, index) => ({ id: `steam:${id}`, path: folderOf(index) })),
@@ -411,7 +409,10 @@ it(
             yield first
             yield* cmds
           }
-          await fc.asyncModelRun(() => ({ model: { sessions: [] }, real: launched }), sequence())
+          await fc.asyncModelRun(
+            () => ({ model: { sessions: [], silent: false }, real: launched }),
+            sequence(),
+          )
         },
       ),
       params(5),
@@ -421,3 +422,175 @@ it(
   },
   timeout(30_000),
 )
+
+// ── Which screens a command means ──────────────────────────────────────────
+// A placement that names no screens goes on every connected screen, and window
+// mode puts everything into one window. Read from the supervisor, the live fake
+// backends' argv and the connected monitors.
+
+const loadServices = async (of: TestApp) => ({
+  supervisor: (await of.load('supervisor')).supervisorService,
+  settings: (await of.load('settings')).settingsService,
+})
+
+/** Each live backend's screens and wallpaper, from its argv. */
+const backends = () =>
+  env
+    .liveBackends()
+    .map(({ args, stopped }) => ({
+      screens: args.flatMap((arg, index) => (args[index - 1] === '--screen-root' ? arg : [])),
+      wallpaper: WALLPAPERS.findIndex(
+        (_, index) => folderOf(index) === args[args.indexOf('--bg') + 1],
+      ),
+      paused: stopped,
+    }))
+    .toSorted((a, b) => a.wallpaper - b.wallpaper)
+
+const settle = (want: unknown) =>
+  waitFor(backends, (live) => JSON.stringify(live) === JSON.stringify(want), {
+    timeoutMs: 1000,
+  }).catch(() => backends())
+
+describe('which screens a command means', () => {
+  const MONITORS = ['DP-1', 'DP-2', 'HDMI-A-1'].map((name) => env.screen(name))
+  let app: TestApp
+  let services: Awaited<ReturnType<typeof loadServices>>
+
+  beforeAll(async () => {
+    fs.rmSync(env.dbPath, { force: true })
+    app = await bootApp(env)
+    await app.seedLibrary(
+      WALLPAPERS.map((id, index) => ({ id: `steam:${id}`, path: folderOf(index) })),
+    )
+    services = await loadServices(app)
+    await services.settings.resetSettings()
+  })
+  afterAll(() => app.quit())
+
+  const reset = async () => {
+    await services.supervisor.dispatch({ kind: 'stop' })
+    await services.settings.saveSettings({ windowMode: false })
+    expect(env.liveBackends()).toEqual([])
+  }
+
+  it(
+    'shows a placement that names no screens on every connected screen, as one backend',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.subarray(MONITORS, { minLength: 1 }),
+          fc.nat(1),
+          async (connected, shown) => {
+            await reset()
+            env.setMonitors(
+              connected.map((name, index) => ({
+                name,
+                width: 1920,
+                height: 1080,
+                x: index * 1920,
+              })),
+            )
+
+            const result = await services.supervisor.dispatch({
+              kind: 'show',
+              placements: [{ item: item(shown) }],
+            })
+
+            expect(result).toEqual({ shown: connected, failed: [], pauseFailed: [] })
+            expect(await settle([{ screens: connected, wallpaper: shown, paused: false }])).toEqual(
+              [{ screens: connected, wallpaper: shown, paused: false }],
+            )
+            expect([...services.supervisor.screens().keys()].toSorted()).toEqual(
+              connected.toSorted(),
+            )
+          },
+        ),
+        params(8),
+      )
+      await reset()
+    },
+    timeout(20_000),
+  )
+
+  it(
+    'moves every screen into the one window when window mode turns on, and clears it when it turns off',
+    async () => {
+      env.setMonitors(
+        MONITORS.map((name, index) => ({ name, width: 1920, height: 1080, x: index * 1920 })),
+      )
+      await fc.assert(
+        fc.asyncProperty(
+          fc.uniqueArray(
+            fc.record({
+              screen: fc.constantFrom(...MONITORS),
+              wallpaper: fc.nat(1),
+              paused: fc.boolean(),
+            }),
+            { minLength: 1, maxLength: 3, selector: (shown) => shown.screen },
+          ),
+          fc.subarray(MONITORS, { minLength: 1 }),
+          async (shown, named) => {
+            await reset()
+            for (const { screen, wallpaper: shownWallpaper, paused } of shown) {
+              await services.supervisor.dispatch({
+                kind: 'show',
+                placements: [{ screens: [screen], item: item(shownWallpaper) }],
+              })
+              if (paused) await services.supervisor.dispatch({ kind: 'pause', screens: [screen] })
+            }
+
+            // On: the window shows what the first screen showed, paused if that was
+            await services.settings.saveSettings({ windowMode: true })
+            const on = await services.supervisor.dispatch({ kind: 'restart' })
+            const first = shown[0]
+            expect(on).toEqual({ shown: [WINDOW_SCREEN], failed: [], pauseFailed: [] })
+            const window = [{ screens: [], wallpaper: first.wallpaper, paused: first.paused }]
+            expect(await settle(window)).toEqual(window)
+            expect([...services.supervisor.screens().keys()]).toEqual([WINDOW_SCREEN])
+
+            // A show in window mode goes into the window, whichever screens it names
+            const other = 1 - first.wallpaper
+            const moved = await services.supervisor.dispatch({
+              kind: 'show',
+              placements: [{ screens: named, item: item(other), paused: false }],
+            })
+            expect(moved.shown).toEqual([WINDOW_SCREEN])
+            const replaced = [{ screens: [], wallpaper: other, paused: false }]
+            expect(await settle(replaced)).toEqual(replaced)
+
+            // Off: nothing draws on a real screen, so the window goes and nothing comes back
+            await services.settings.saveSettings({ windowMode: false })
+            const off = await services.supervisor.dispatch({ kind: 'restart' })
+            expect(off).toEqual({ shown: [], failed: [], pauseFailed: [] })
+            expect(await settle([])).toEqual([])
+            expect([...services.supervisor.screens().keys()]).toEqual([])
+          },
+        ),
+        params(8),
+      )
+      await reset()
+    },
+    timeout(30_000),
+  )
+
+  it(
+    'stops the window in window mode when any screen is named',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(fc.subarray(MONITORS, { minLength: 1 }), async (named) => {
+          await reset()
+          await services.settings.saveSettings({ windowMode: true })
+          await services.supervisor.dispatch({ kind: 'show', placements: [{ item: item(0) }] })
+          expect(await settle([{ screens: [], wallpaper: 0, paused: false }])).toHaveLength(1)
+
+          const { stopped } = await services.supervisor.dispatch({ kind: 'stop', screens: named })
+          expect(stopped).toEqual([WINDOW_SCREEN])
+          expect(await settle([])).toEqual([])
+        }),
+        params(5),
+      )
+      await reset()
+    },
+    timeout(20_000),
+  )
+})

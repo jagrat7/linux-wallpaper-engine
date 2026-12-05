@@ -1,6 +1,6 @@
 # 2. The renderer starts the backend and returns a session
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which names a screen's wallpaper and playlist by id. Issues: JAG-72, JAG-199, JAG-73, JAG-77.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which names a screen's wallpaper and playlist by id. Issues: JAG-72, JAG-199, JAG-73, JAG-77. Amended 2026-11-30 by ADR 0008: a screen item holds only ids, and the renderer finds the folder, settings and overrides when it starts.
 
 ## Context
 

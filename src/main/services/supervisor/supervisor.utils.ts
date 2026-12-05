@@ -1,25 +1,90 @@
-import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import {
+  WINDOW_SCREEN,
+  type MutationResult,
+  type ScreenItem,
+} from '@wallpaperx/contracts/wallpaper'
 import { RENDERERS, type IRenderer } from '../renderers/renderer'
-import type { Placement } from './supervisor.types'
+import type { PlacedItem, Placement, ScreenState, ShowResult } from './supervisor.types'
 
 // ── Placements ─────────────────────────────────────────────────────────────
 
-/** `item` as recorded on one screen: its options name that screen. */
-export const itemOn = (screen: string, item: ScreenItem): ScreenItem => ({
-  ...item,
-  options: { ...item.options, screen },
-})
+/**
+ * Each placement on the screens it means. In window mode that is the one
+ * window, whatever it names. Otherwise the screens it names, or every
+ * connected screen when it names none.
+ */
+export const onScreens = (
+  placements: readonly Placement[],
+  { windowMode, connected }: { windowMode: boolean; connected: readonly string[] },
+): PlacedItem[] =>
+  placements.map((placement) => ({
+    ...placement,
+    screens: windowMode ? [WINDOW_SCREEN] : (placement.screens ?? [...connected]),
+  }))
 
 /** Placements with empty ones dropped and each screen in one only; a later placement wins a screen. */
-export const distinctPlacements = (placements: readonly Placement[]): Placement[] => {
+export const distinctPlacements = (placements: readonly PlacedItem[]): PlacedItem[] => {
   const taken = new Set<string>()
-  const result: Placement[] = []
+  const result: PlacedItem[] = []
   for (const placement of placements.toReversed()) {
     const screens = [...new Set(placement.screens)].filter((screen) => !taken.has(screen))
     for (const screen of screens) taken.add(screen)
     if (screens.length > 0) result.unshift({ ...placement, screens })
   }
   return result
+}
+
+/**
+ * What a restart puts back: every screen again with its own item. Screens
+ * playing the same playlist, or showing the same wallpaper, with the same
+ * paused mark share one placement and so one start; each keeps its paused mark.
+ *
+ * In window mode everything goes into the one window: what the window showed,
+ * or else the first screen's item, paused if that was. Out of window mode the
+ * window is not placed again, so `replace` clears it.
+ */
+export const restartPlacements = (
+  current: ReadonlyMap<string, ScreenState>,
+  windowMode: boolean,
+): PlacedItem[] => {
+  if (windowMode) {
+    const shown = current.get(WINDOW_SCREEN) ?? current.values().next().value
+    // The window takes the paused mark of what it now shows, which may come from another screen
+    return shown ? [{ screens: [WINDOW_SCREEN], item: shown.item, paused: shown.paused }] : []
+  }
+
+  const playlists = new Map<string, PlacedItem>()
+  const wallpapers = new Map<string, PlacedItem>()
+  for (const [screen, { item, paused }] of current) {
+    if (screen === WINDOW_SCREEN) continue
+    const groups = item.playlistId ? playlists : wallpapers
+    const key = `${item.playlistId ?? item.wallpaperId}/${paused}`
+    const group = groups.get(key)
+    if (group) group.screens.push(screen)
+    else groups.set(key, { screens: [screen], item })
+  }
+  return [...playlists.values(), ...wallpapers.values()]
+}
+
+// ── Results, as the UI reads them ──────────────────────────────────────────
+
+/** How a `show` of one placement went: the screens it now shows on, or why it failed. */
+export const showOutcome = (result: ShowResult): MutationResult => {
+  if (result.shown.length > 0) return { success: true, screens: result.shown }
+  // The placement starts last, after the rest of any session it stopped
+  const message = result.failed.at(-1)?.message
+  return { success: false, ...(message && { error: message }) }
+}
+
+/** How a `restart` went: every start that failed and every screen that could not be paused again. */
+export const restartOutcome = (result: ShowResult): MutationResult => {
+  const errors = [
+    ...result.failed.map(
+      ({ screens, reason, message }) => `${screens.join(',')}: ${message ?? reason}`,
+    ),
+    ...result.pauseFailed.map((screen) => `${screen}: could not be paused again`),
+  ]
+  return errors.length > 0 ? { success: false, error: errors.join('; ') } : { success: true }
 }
 
 // ── Picking a renderer ─────────────────────────────────────────────────────

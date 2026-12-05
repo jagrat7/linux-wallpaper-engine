@@ -1,11 +1,12 @@
 import type { ProviderId, ProviderStatus } from '@wallpaperx/contracts/provider'
-import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import type { MutationResult } from '../wallpaper/wallpaper'
+import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 /**
  * Where the wallpapers in the library come from, such as Steam Workshop folders,
  * git repositories or local folders. Reads the disk only; browsing and downloading
- * belong to a remote. See docs/adr/0001-one-provider-interface.md.
+ * belong to a remote. What every provider shares is beside it: `readLibrary` merges
+ * their scans into the database, and `provider.sql.ts` holds the library's rows and
+ * each wallpaper's overrides. See docs/adr/0001-one-provider-interface.md.
  *
  * A provider has no `subscribe`. When its library changes on disk, it drops its
  * remembered scan and announces `wallpaper.getWallpapers` on the invalidation service.

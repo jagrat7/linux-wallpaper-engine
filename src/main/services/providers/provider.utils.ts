@@ -1,6 +1,62 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { hostExecFileAsync } from '../../utils/host'
+
+// ── The library ────────────────────────────────────────────────────────────
+
+/** `wallpapers` sorted by title, ignoring case. */
+export const sortByTitle = (wallpapers: Wallpaper[]): Wallpaper[] =>
+  wallpapers.toSorted((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
+
+/** A wallpaper from `wallpapers`, preferring one whose id is not in `activeIds`. */
+export const pickRandomWallpaper = (
+  wallpapers: Wallpaper[],
+  activeIds: ReadonlySet<string>,
+): Wallpaper => {
+  const unused = wallpapers.filter(
+    (wallpaper) => !activeIds.has(wallpaperKey(wallpaper.provider, wallpaper.id)),
+  )
+  const pool = unused.length > 0 ? unused : wallpapers
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
+/** Whether `folder` is there on disk. */
+export const folderExists = (folder: string): Promise<boolean> =>
+  fs.access(folder).then(
+    () => true,
+    () => false,
+  )
+
+const PREVIEW_CANDIDATES = ['preview.jpg', 'preview.png', 'preview.gif']
+
+/** Title and preview image of one wallpaper folder, read from its project.json without a library scan. */
+export async function readProjectSummary(
+  wallpaperPath: string,
+): Promise<{ title?: string; thumbnail: string }> {
+  try {
+    const projectPath = path.join(wallpaperPath, 'project.json')
+    const projectData = await fs.readFile(projectPath, 'utf-8')
+    const project = JSON.parse(projectData)
+    return {
+      title: project.title,
+      thumbnail: project.preview ? path.join(wallpaperPath, project.preview) : '',
+    }
+  } catch {
+    // Fallback: try common preview filenames
+    for (const candidate of PREVIEW_CANDIDATES) {
+      const candidatePath = path.join(wallpaperPath, candidate)
+      try {
+        await fs.access(candidatePath)
+        return { thumbnail: candidatePath }
+      } catch {
+        /* continue */
+      }
+    }
+  }
+  return { thumbnail: '' }
+}
 
 // ── File readers any provider can use ──────────────────────────────────────
 

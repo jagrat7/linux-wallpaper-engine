@@ -162,7 +162,6 @@ export default defineConfig({
           'src/main/services/store.ts',
           'src/main/services/playlists/playlist.ts',
           'src/main/services/system-theme/system-theme.ts',
-          'src/main/services/wallpaper/wallpaper.ts',
           'src/main/services/workshop/workshop.ts',
         ],
         rules: {

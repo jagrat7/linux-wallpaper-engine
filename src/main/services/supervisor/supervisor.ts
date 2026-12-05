@@ -1,16 +1,19 @@
-import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { databaseService } from '../database/database'
+import { displayService } from '../display'
 import { invalidationService } from '../invalidation'
 import { RENDERERS, type RenderSession } from '../renderers/renderer'
+import { settingsService } from '../settings'
 import type { ISupervisorService } from './supervisor.interface'
 import type {
   Placements,
   ScreenEntry,
   ScreenState,
+  ShowResult,
   SupervisorCommand,
   SupervisorResults,
 } from './supervisor.types'
-import { distinctPlacements, itemOn, pickRenderer } from './supervisor.utils'
+import { distinctPlacements, onScreens, pickRenderer, restartPlacements } from './supervisor.utils'
 import { saveScreens, savedScreens } from './supervisor.sql'
 
 const QUITTING = 'The app is quitting'
@@ -23,12 +26,16 @@ interface Start {
   paused?: boolean
 }
 
-type ShowResult = SupervisorResults['show']
+// The screen an apply falls back to when the connected screens cannot be read
+const FALLBACK_SCREEN = 'eDP-1'
 
 /**
  * Tracks every session, remembers what each screen shows, and picks the
  * renderer for each item. Knows no backend: renderers start, stop and pause
- * them, and hand back sessions. Commands run one at a time through one queue,
+ * them, and hand back sessions. It is what callers ask to change the screens:
+ * it works out which screens a command means, from the connected screens and
+ * window mode, and announces each change on the invalidation service.
+ * Commands run one at a time through one queue,
  * so two callers never interleave on the same screen. Screens are saved in
  * `screen_state` after every command, so the next launch can restore them,
  * and read back before the first command runs. When the database cannot be
@@ -56,6 +63,7 @@ class SupervisorService implements ISupervisorService {
     ) => Promise<SupervisorResults[K]>
   } = {
     show: ({ placements, replace }) => this.show(placements, replace ?? false),
+    restart: () => this.restart(),
     stop: ({ screens }) => this.stop(screens),
     pause: ({ screens }) => this.setPaused(screens, true),
     resume: ({ screens }) => this.setPaused(screens, false),
@@ -106,9 +114,13 @@ class SupervisorService implements ISupervisorService {
   }
 
   private async show(placements: Placements, replace: boolean): Promise<ShowResult> {
-    const list = distinctPlacements(
-      typeof placements === 'function' ? await placements(this.screens()) : placements,
-    )
+    const asked = typeof placements === 'function' ? await placements(this.screens()) : placements
+    const windowMode = await this.windowMode()
+    const connected =
+      !windowMode && asked.some((placement) => !placement.screens)
+        ? await this.connectedScreens()
+        : []
+    const list = distinctPlacements(onScreens(asked, { windowMode, connected }))
     const placed = new Set(list.flatMap((placement) => placement.screens))
     const cleared = replace ? [...this.entries.keys()].filter((screen) => !placed.has(screen)) : []
 
@@ -127,17 +139,26 @@ class SupervisorService implements ISupervisorService {
     const missing = result.failed.some((failed) => failed.reason === 'missing-backend')
     if (!missing && !this.closed) for (const screen of cleared) this.entries.delete(screen)
     await this.save()
+    invalidationService.emit('wallpaper.applied')
     return result
   }
 
+  private async restart(): Promise<ShowResult> {
+    const windowMode = await this.windowMode()
+    return this.show(async (current) => restartPlacements(current, windowMode), true)
+  }
+
   private async stop(screens?: string[]): Promise<SupervisorResults['stop']> {
-    const stopped = this.known(screens)
+    // In window mode one windowed backend stands in for the screens
+    const named = screens && (await this.windowMode()) ? [...screens, WINDOW_SCREEN] : screens
+    const stopped = this.known(named)
     const rest = await this.release(stopped)
     for (const screen of stopped) this.entries.delete(screen)
-    // Restart failures only forget those screens, which the caller's stop announces anyway
+    // Restart failures only forget those screens, which the stop announces anyway
     const ignored: ShowResult = { shown: [], failed: [], pauseFailed: [] }
     for (const start of rest) await this.start(start, ignored)
     await this.save()
+    invalidationService.emit('wallpaper.stopped')
     return { stopped }
   }
 
@@ -174,7 +195,10 @@ class SupervisorService implements ISupervisorService {
         changed.push(screen)
       }
     }
-    if (changed.length > 0) await this.save()
+    if (changed.length > 0) {
+      await this.save()
+      invalidationService.emit(paused ? 'wallpaper.paused' : 'wallpaper.resumed')
+    }
     return { changed, failed }
   }
 
@@ -247,7 +271,7 @@ class SupervisorService implements ISupervisorService {
         (screen) => paused ?? this.entries.get(screen)?.paused ?? false,
       )
       for (const screen of session.screens) {
-        this.entries.set(screen, { item: itemOn(screen, item), paused: false, session })
+        this.entries.set(screen, { item, paused: false, session })
       }
       if (marks.some(Boolean)) await this.pauseNew(session, result)
     }
@@ -275,6 +299,25 @@ class SupervisorService implements ISupervisorService {
     for (const screen of lost) this.entries.delete(screen)
     void this.save()
     invalidationService.emit('wallpaper.stopped')
+  }
+
+  // Whether the app draws in one window instead of on the screens. Off when the settings cannot be read
+  private async windowMode(): Promise<boolean> {
+    try {
+      return (await settingsService.loadSettings()).windowMode
+    } catch (error) {
+      console.error('Reading the window mode setting failed:', error)
+      return false
+    }
+  }
+
+  // Every connected screen, by name
+  private async connectedScreens(): Promise<string[]> {
+    try {
+      return (await displayService.detectDisplays()).map((display) => display.name)
+    } catch {
+      return [FALLBACK_SCREEN]
+    }
   }
 
   // The named screens the supervisor knows, each once; every screen when none are named
@@ -324,9 +367,12 @@ class SupervisorService implements ISupervisorService {
 
 export const supervisorService = SupervisorService.getInstance()
 
+export { restartOutcome, showOutcome } from './supervisor.utils'
+
 export type {
   Placement,
   ScreenState,
+  ShowResult,
   SupervisorCommand,
   SupervisorResults,
 } from './supervisor.types'
