@@ -31,6 +31,7 @@ import type { AppSettings } from '@wallpaperx/contracts/app'
 import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
 import { LicensesDialog } from '@/components/settings/licenses-dialog'
+import { LocalFoldersSection } from '@/components/settings/local-folders-section'
 import { LoadingButton } from '@/components/loading-button'
 import { PageHeader } from '@/components/page-header'
 import { updateCheckQuery } from '@/components/update-reminder-banner'
@@ -308,6 +309,8 @@ function SettingsPage() {
             </Collapsible>
           )}
         </SettingsSection>
+
+        <LocalFoldersSection folders={settings.localFolders ?? []} />
 
         {/* Audio Section */}
         <SettingsSection icon={Volume2} title="Audio" description="Volume and audio processing">

@@ -9,6 +9,7 @@ import type {
 import { databaseService } from '../database/database'
 import { invalidationService } from '../invalidation'
 import type { IProvider } from './provider.interface'
+import { localProvider } from './local/local'
 import * as tables from './provider.sql'
 import { sortByTitle } from './provider.utils'
 import { steamProvider } from './steam/steam'
@@ -26,7 +27,7 @@ export {
 export { steamProvider } from './steam/steam'
 
 /** Every provider. A static list; there is no registry service. */
-export const PROVIDERS: readonly IProvider[] = [steamProvider]
+export const PROVIDERS: readonly IProvider[] = [steamProvider, localProvider]
 
 // ── The library: what every provider has on disk, kept in the database ─────
 
@@ -171,7 +172,7 @@ export const saveOverrides = (id: WallpaperKey, overrides: WallpaperOverrides): 
 
 /**
  * Takes wallpaper `id` out of its provider's library (for example, Steam
- * unsubscribes through the Steam remote; a local folder deletes the file).
+ * unsubscribes through the Steam remote; the local provider moves the file to the trash).
  */
 export async function removeWallpaper(key: WallpaperKey): Promise<MutationResult> {
   const parsed = parseWallpaperKey(key)

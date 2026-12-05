@@ -1,6 +1,6 @@
 # 1. One provider interface, and one provider per kind of source
 
-Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199, JAG-73. The online catalog moved out to its own service in ADR 0004. Amended 2026-11-30 by ADR 0008: the library read moved from the wallpaper service, which is gone, to `readLibrary` beside the providers.
+Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199, JAG-73. The online catalog moved out to its own service in ADR 0004. Amended 2026-11-30 by ADR 0008: the library read moved from the wallpaper service, which is gone, to `readLibrary` beside the providers. Amended 2026-11-30 by ADR 0011: `mutate` also takes `add-folder` and `remove-folder`, which only the local provider accepts, and the local provider moves a removed image to the trash.
 
 ## Context
 
@@ -94,3 +94,4 @@ Rules found while building the Steam provider (JAG-199):
 
 - JAG-199: the Steam provider, with all four members.
 - JAG-73: the Steam remote behind the Steam provider's `mutate` and `wallpaper.remove` routing library removal through the provider (done); Wallhaven, git and local providers follow.
+- JAG-228: the local provider (ADR 0011).

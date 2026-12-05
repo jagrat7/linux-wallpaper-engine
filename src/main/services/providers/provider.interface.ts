@@ -1,4 +1,8 @@
-import type { ProviderDescriptor, ProviderStatus } from '@wallpaperx/contracts/provider'
+import type {
+  FolderAction,
+  ProviderDescriptor,
+  ProviderStatus,
+} from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 /**
@@ -22,8 +26,11 @@ export interface IProvider {
   query(options?: { fresh?: boolean }): Promise<Wallpaper[]>
 
   /**
-   * Take a wallpaper out of the library. `id` is the provider's own id, `Wallpaper.id`, not the key.
-   * A local folder deletes the file; Steam asks the Steam remote to unsubscribe.
+   * Change the library on disk.
+   * - `remove`: take a wallpaper out of it. `id` is the provider's own id, `Wallpaper.id`, not
+   *   the key. The local provider moves the file to the trash; Steam asks the Steam remote to unsubscribe.
+   * - `add-folder`, `remove-folder`: change the folders it reads. Only the local provider has
+   *   any; the others refuse.
    */
-  mutate(action: { kind: 'remove'; id: string }): Promise<MutationResult>
+  mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult>
 }

@@ -42,4 +42,5 @@ Each feature file starts with an H1 title and one paragraph describing the behav
 - [Settings](./settings.md): global preferences that persist to the store, plus reset to defaults.
 - [Apply wallpaper](./wallpaper-apply.md): apply, stop, pause, mute and per-wallpaper overrides, from the details panel, the status bar and Displays. Spawns real backend processes.
 - [Playlists](./playlists.md): create, apply, edit and delete wallpaper rotations stored in Steam's `config.json`.
+- [Local folders](./local-folders.md): add folders of images from disk, read in place, and apply them with swaybg.
 - [Workshop](./workshop.md): discover, browse and search Steam Workshop wallpapers. Needs network and Steam.

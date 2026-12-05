@@ -1,7 +1,9 @@
 import { Effect } from 'effect'
 import {
+  isFolderAction,
   providerDescriptor,
   type BackendAction,
+  type ProviderAction,
   type ProviderId,
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
@@ -9,13 +11,19 @@ import { ProviderRpcs } from '../../../shared/rpc/provider'
 import { backendService } from '../../services/backends/backend'
 import { PROVIDERS, providerBackends } from '../../services/providers/provider'
 
+// A folder action goes to the provider; a backend action to its backend
+async function mutateProvider(id: ProviderId, action: ProviderAction): Promise<MutationResult> {
+  const provider = PROVIDERS.find((candidate) => candidate.descriptor.id === id)
+  if (!provider) {
+    return { success: false, error: `${providerDescriptor(id).label} is not in this version yet.` }
+  }
+  return isFolderAction(action) ? provider.mutate(action) : mutateBackend(id, action)
+}
+
 // The backend an action is for: the one installing for cancel; else the first missing or
 // broken one, or for a reinstall the first one. A provider needs one backend today
-async function mutateProvider(id: ProviderId, action: BackendAction): Promise<MutationResult> {
+async function mutateBackend(id: ProviderId, action: BackendAction): Promise<MutationResult> {
   const { label } = providerDescriptor(id)
-  if (!PROVIDERS.some((provider) => provider.descriptor.id === id)) {
-    return { success: false, error: `${label} is not in this version yet.` }
-  }
   const backends = providerBackends(id)
   const states = await backendService.query(backends)
   const target =

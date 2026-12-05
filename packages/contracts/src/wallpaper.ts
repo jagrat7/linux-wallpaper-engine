@@ -97,6 +97,13 @@ export interface ApplyWallpaperOptions {
   windowed?: WindowGeometry | 'emit-flag'
 }
 
+/**
+ * The image files the local provider lists, by extension, lower case: what
+ * swaybg draws through gdk-pixbuf's default loaders (docs/adr/0010-swaybg-draws-images.md).
+ * WebP needs a loader most systems lack, so it is left out. A GIF shows its first frame.
+ */
+export const IMAGE_FILE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.bmp', '.gif'] as const
+
 /** What a wallpaper file is. Decides which renderer shows it. */
 export const WALLPAPER_KINDS = ['wallpaper-engine', 'image', 'video'] as const
 export type WallpaperKind = (typeof WALLPAPER_KINDS)[number]

@@ -99,10 +99,54 @@ describe('provider.mutate and the catalog', () => {
         expect(
           await provider('provider.mutate', { provider: 'wallhaven', action: { kind: 'install' } }),
         ).toEqual({ success: false, error: 'Wallhaven is not in this version yet.' })
-        // Wallhaven, git and local are listed, though this version does not have them
+        // Wallhaven and git are listed, though this version does not have them yet
         const { providers } = await wallpaper('wallpaper.getWallpapers')
         expect(providers.map((entry) => entry.id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
-        expect(providers.slice(1).every((entry) => entry.built === undefined)).toBe(true)
+        expect(providers.filter((entry) => entry.built === undefined).map(({ id }) => id)).toEqual([
+          'wallhaven',
+          'git',
+        ])
+      } finally {
+        await app.quit()
+      }
+    },
+    timeout(20_000),
+  )
+
+  it(
+    'hands a folder action to the provider: Steam refuses it, a provider this version lacks refuses it, and an empty path never reaches one',
+    async () => {
+      const app = await bootApp(env)
+      const { inProcessCaller } = await import('../client')
+      const { ProviderRpcs } = await import('../../../shared/rpc/provider')
+      const { SettingsRpcs } = await import('../../../shared/rpc/settings')
+      const { ProviderHandlers } = await import('./provider')
+      const { SettingsHandlers } = await import('./settings')
+      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
+      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers)
+      const folderAction = fc.record({
+        kind: fc.constantFrom('add-folder' as const, 'remove-folder' as const),
+        path: fc.constantFrom(env.home, '~/Pictures', 'Pictures'),
+      })
+
+      try {
+        await fc.assert(
+          fc.asyncProperty(folderAction, async (action) => {
+            expect(await provider('provider.mutate', { provider: 'steam', action })).toEqual({
+              success: false,
+              error: 'Steam finds its own library folders; none can be added or removed',
+            })
+            expect(await provider('provider.mutate', { provider: 'wallhaven', action })).toEqual({
+              success: false,
+              error: 'Wallhaven is not in this version yet.',
+            })
+            await expect(
+              provider('provider.mutate', { provider: 'local', action: { ...action, path: '' } }),
+            ).rejects.toThrow()
+          }),
+          params(10),
+        )
+        expect((await settings('settings.get')).localFolders).toEqual([])
       } finally {
         await app.quit()
       }
