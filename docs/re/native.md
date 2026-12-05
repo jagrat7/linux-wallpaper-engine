@@ -142,7 +142,7 @@ Read with jsoncpp in `FUN_14005db70`. Strings are compared without case. Confide
 | `halfmip` | bool | Keeps the first half of the mip chain, rounded down (run: 512x512 8 → 4 levels, 1920x1080 9 → 4, 300x200 6 → 3) |
 | `forcerawcompression` | bool | Never embed the original PNG/JPEG; store raw pixels (run) |
 | `ignoresizefornativecompression` | bool | Allow embedding for small images too |
-| `bleedtransparentcolors` | bool | Bleeds colour into fully transparent pixels to avoid dark fringes |
+| `bleedtransparentcolors` | bool | Replaces the RGB of every pixel with alpha 0 by a smooth blend of the nearest visible colours; alpha stays 0 and pixels with any alpha are untouched (run, see below) |
 | `alphachannelpriority` | bool | Sets flag 0x80000 |
 | `croptoaspectratio` | number | Crop to this aspect ratio. Non-zero disables embedding. |
 | `croptransparent`, `croppadding`, `cropx0`, `cropx1`, `cropy0`, `cropy1` | bool, numbers | Crop away transparent borders |
@@ -161,6 +161,7 @@ Behaviour confirmed by running the compiler:
 - No sidecar: DXT5 with mips, texture padded to a power of two (200x120 → 256x128).
 - `{"format":"rgba8888"}`: the image is embedded as PNG or JPEG, one encoded image per mip level, when the source is PNG or JPEG, there is a single frame, `croptoaspectratio` is 0, `forcerawcompression` is off, and the image has more than 16,384 pixels (or `ignoresizefornativecompression`).
 - `{"format":"rgba8888","forcerawcompression":true,"nomip":true}`: raw RGBA, byte-identical to `tex.py from-rgba` except flags and the colour field.
+- `bleedtransparentcolors` on a 64x64 test image (an opaque red square and a half-transparent blue square on fully transparent black): without the option the transparent pixels stay `0, 0, 0, 0`; with it they become red near the red square, blue near the blue one and a gradient in between, all still with alpha 0. The two squares are unchanged. This is what stops dark fringes when the texture is filtered or mip-mapped, and it is on in every image the editor imports. A writer that skips the compiler should fill transparent pixels from their nearest visible neighbours to get the same result.
 - GIF input: flag 0x4 plus a `TEXS0003` frame table. `.mp4` input: flag 0x20.
 - The mip chain stops before the smaller side drops under 5 px. LZ4 is tried only on levels of 16,384 bytes or more and dropped when it does not shrink.
 
@@ -286,7 +287,7 @@ A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` 
 
 - Exit codes other than 0, 1, 6, 9 and 10 by execution (the table is from the UI's code).
 - Texture flag 0x10, the dominant-colour algorithm (`FUN_1400962f0`) and whether the engine uses that field for anything visible; see tex.md.
-- `bleedtransparentcolors`, the crop options and the bilateral filter were read from code or seen in files, not measured.
+- The crop options and the bilateral filter were read from code or seen in files, not measured.
 - The extra file list passed to `FUN_140208d80` at publish (probably files referenced by user properties and scripts).
 - Publish (`FUN_140074aa0`, `FUN_140082590`) and `packProject` were read, not run.
 - Whether the engine's recompile-on-load is limited to editor sessions (an early return through a virtual call in `FUN_140275830` was not resolved).
