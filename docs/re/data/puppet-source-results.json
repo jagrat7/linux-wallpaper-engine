@@ -397,6 +397,187 @@
     },
     "wrong-version": {
       "exit": 24
+    },
+    "attachment": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004",
+        "MDAT0001"
+      ],
+      "sha256": "5c80bc224c510b340ea394c3eebccfc516cb92f017fc71252a2544f1d3405f72",
+      "modern_writer_equal": true,
+      "attachments": [
+        {
+          "bone": 0,
+          "name": "Socket",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            3.0,
+            4.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "bone": 0,
+          "name": "\u5de6\u624b",
+          "matrix": [
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            -1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            -6.0,
+            7.0,
+            8.0,
+            1.0
+          ]
+        }
+      ],
+      "independent_writer_equal": true
+    },
+    "attachment-hierarchy": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004",
+        "MDAT0001"
+      ],
+      "sha256": "03accd624be78b7856848183e4b9dbbb130d90ef115034eba3a26e999adadae6",
+      "modern_writer_equal": true,
+      "attachments": [
+        {
+          "bone": 1,
+          "name": "Socket",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            3.0,
+            4.0,
+            5.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "attachment-animation": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004",
+        "MDAT0001",
+        "MDLA0006"
+      ],
+      "sha256": "466e68dc7c5e6e2f9e73787c7d323720e6f27da3f28d7aed1f123ca8b68de364",
+      "modern_writer_equal": true,
+      "attachments": [
+        {
+          "bone": 0,
+          "name": "Socket",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            3.0,
+            4.0,
+            5.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "attachment-reference": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004",
+        "MDAT0001",
+        "MDLE0002"
+      ],
+      "sha256": "ea4f4e768327606c758603b461d14881dce42d40efdd9fa702f92189fee42292",
+      "modern_writer_equal": true,
+      "attachments": [
+        {
+          "bone": 0,
+          "name": "Socket",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            3.0,
+            4.0,
+            5.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "attachment-unmatched": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
+      "modern_writer_equal": true,
+      "attachments": []
+    },
+    "attachment-empty-name": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
+      "modern_writer_equal": true,
+      "attachments": []
     }
   }
 }

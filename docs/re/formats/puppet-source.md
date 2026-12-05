@@ -11,7 +11,7 @@ Evidence: REA 7.0.0 with Ghidra 12.2, `FUN_14000e2c0` (67,286 bytes); channel he
 | Location | Fields verified by compilation |
 |---|---|
 | root | `version: "PUED0002"`, `skinning: true`, `materialbasedirectory: "materials/"`, `puppet`, `animations[]` |
-| `puppet` | `texture: "../materials/picture"`, `material: "picture"`, `vertices[]`, `faces[]`, `bones[]`, optional `referencepose[]` |
+| `puppet` | `texture: "../materials/picture"`, `material: "picture"`, `vertices[]`, `faces[]`, `bones[]`, optional `referencepose[]`, `attachments[]` |
 | vertex | integer `id`; string vectors `position`, `offset`, `uvs`, `indices`, `weights`; integer `vertexisland` |
 | face | three zero-based offsets into `vertices[]` |
 | bone | `name`, string vectors `origin`, `angles`, integer `parent` (`-1` for the root) |
@@ -81,7 +81,25 @@ The string is a 16-float matrix; the example adds a translation of 20 along x. W
 
 A second fixture uses source IDs 11 and 22, root/child origins 10/20 and a reference entry targeting ID 22. It produces local skeleton translations `[10, 30]` and original translations `[10, 10]`, with the mesh weighted to the child moving by 20. An unmatched ID produces no `MDLE` and leaves the mesh and skeleton unchanged. These translation fixtures establish the field location, ID mapping and binary layout; arbitrary reference rotations, scales, alpha blending and Windows runtime/editor playback remain unverified.
 
-`puppet_probe.py` checks all three positive reference fixtures and the unmatched-ID control against native output. It also builds the one-bone reference fixture independently from known geometry and matrices, and compares every byte. The probe has 15 cases in total: fourteen successful compilations that rebuild identically and one rejected source version. Results are recorded in [../data/puppet-source-results.json](../data/puppet-source-results.json).
+`puppet_probe.py` checks all three positive reference fixtures and the unmatched-ID control against native output. It also builds the one-bone reference fixture independently from known geometry and matrices, and compares every byte.
+
+## Attachments
+
+`puppet.attachments[]` entries contain a source bone ID in `parent`, a nonempty `name` and a 16-float matrix string in `transform`:
+
+```json
+{
+  "parent": 22,
+  "name": "Socket",
+  "transform": "1 0 0 0 0 1 0 0 0 0 1 0 3 4 5 1"
+}
+```
+
+With source bone IDs 11/22, the example compiles to bone index 1, name `Socket` and the unchanged matrix in `MDAT0001`. The compiler omits entries whose parent ID is unmatched or whose name is empty. Two-entry fixtures preserve order, a UTF-8 name and a matrix with both rotation and translation. Separate fixtures verify the section order with an animation or reference pose; attachment matrices are unchanged in both cases. This establishes the source-to-binary mapping, not Windows runtime placement.
+
+The direct writer takes compiled bone indices rather than source IDs. It rejects invalid indices, empty names, nonfinite matrices and more than 65,535 attachments. `puppet_probe.py` independently constructs the two-attachment model from in-memory geometry, matrices and names and matches native output byte for byte.
+
+The complete probe has 21 cases: twenty successful compilations that rebuild identically and one rejected source version. Four successful files are independently constructed without native templates. Results are recorded in [../data/puppet-source-results.json](../data/puppet-source-results.json).
 
 ## Installed Linux renderer
 

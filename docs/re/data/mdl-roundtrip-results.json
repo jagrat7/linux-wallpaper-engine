@@ -3,13 +3,13 @@
   "total": 67,
   "byte_identical_by_version": {
     "13": 10,
-    "23": 30
+    "23": 33
   },
   "unsupported": {
     "version 16 has no supported puppet rebuild": 4,
     "version 19 has no supported puppet rebuild": 7,
     "version 21 has no supported puppet rebuild": 11,
-    "modern rebuild needs fully decoded MDLS0004/MDLA0006/MDLE0002 sections only": 5
+    "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only": 2
   },
   "results": [
     {
@@ -289,8 +289,8 @@
       "version": 23,
       "bytes": 885362,
       "zero_padding_bytes": 0,
-      "status": "unsupported",
-      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006/MDLE0002 sections only"
+      "status": "byte-identical",
+      "sha256": "94e2da8873d4090b359de79702b734691b368a058349ca7c1d8f115e3dcb9c5d"
     },
     {
       "file": "3426865175/models/\u56fe\u5c42 2_puppet.mdl",
@@ -433,8 +433,8 @@
       "version": 23,
       "bytes": 20994,
       "zero_padding_bytes": 0,
-      "status": "unsupported",
-      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006/MDLE0002 sections only"
+      "status": "byte-identical",
+      "sha256": "1d3239a4156a16e6fd43c43b9883024d03fe18589b7af2222beeb26313584446"
     },
     {
       "file": "3521337568/models/Lucy_puppet.mdl",
@@ -458,7 +458,7 @@
       "bytes": 1780535,
       "zero_padding_bytes": 0,
       "status": "unsupported",
-      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006/MDLE0002 sections only"
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only"
     },
     {
       "file": "3669680904/models/\u53f3\u4e0b\u5154\u5b50_puppet.mdl",
@@ -490,7 +490,7 @@
       "bytes": 118152,
       "zero_padding_bytes": 0,
       "status": "unsupported",
-      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006/MDLE0002 sections only"
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only"
     },
     {
       "file": "3669680904/models/\u540e\u51544_puppet.mdl",
@@ -513,8 +513,8 @@
       "version": 23,
       "bytes": 4385329,
       "zero_padding_bytes": 0,
-      "status": "unsupported",
-      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006/MDLE0002 sections only"
+      "status": "byte-identical",
+      "sha256": "947ca394b83706207ab70f745553f77844ef9ff2a78b8e195812080e1e7336d8"
     },
     {
       "file": "3687241338/models/Makimapw_puppet.mdl",

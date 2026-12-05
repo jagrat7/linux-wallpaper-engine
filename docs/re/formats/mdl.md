@@ -14,11 +14,11 @@ All values are little endian. A "string" is zero-terminated UTF-8. A "blob" is a
 | Section framing | Decoded. Every file walks cleanly from section to section to the end. |
 | `MDLS` skeleton | Decoded for 63 of 64 files. |
 | `MDLA` animations | Header and bone tracks decoded for all 61 files. The optional data after each animation's tracks is not decoded (it is empty in 59 files). |
-| `MDAT` attachments | Decoded (5 files). |
+| `MDAT` attachments | Decoded (5 files); modern writer verified with native single/multiple attachments and bone-ID mapping. |
 | `MDLE0002` | Decoded: original local bone matrices before applying the source reference pose. All 22 corpus sections decode. |
 | `MDMP` | Not decoded. Can be skipped by its end offset. |
 | Version 13 puppets | Fully decoded: all 10 files rebuild byte for byte from their decoded fields (`mdl.py stats`). |
-| Common version 23 puppets | Direct writer for one 80-byte skinned mesh, `MDLS0004`, sampled `MDLA0006` clips and optional `MDLE0002`. Thirty workshop files rebuild byte for byte; other sections remain unsupported. |
+| Common version 23 puppets | Direct writer for one 80-byte skinned mesh, `MDLS0004`, optional `MDAT0001`, sampled `MDLA0006` clips and optional `MDLE0002`. Thirty-three workshop files rebuild byte for byte; other sections remain unsupported. |
 | Versions 24 to 26 | Parse with one assumption, see below. The 2.8.52 engine was not checked for whether it accepts them. |
 
 ## File layout
@@ -172,6 +172,10 @@ attachment[count]:
     f32[16] matrix
 ```
 
+The native writer (`FUN_140020260`) emits this section between `MDLS` and `MDLA`, only when at least one attachment exists. The puppet loader (`FUN_14000e2c0`) reads `puppet.attachments[]`, maps each entry's `parent` source bone ID to a compiled bone index and retains its `name` and `transform` matrix. A two-bone native fixture with IDs 11/22 maps parent 22 to index 1; its matrix is unchanged despite the nonzero bone origins. Multiple records preserve their order and UTF-8 names. Unmatched parent IDs and empty names are omitted by the compiler. The direct writer accepts compiled indices and rejects invalid indices, empty names and nonfinite/malformed matrices. Runtime attachment placement in Windows remains unverified.
+
+Scene files refer to these records by name: in workshop `3426865175`, object 137 has `parent: 22` and `attachment: "Attachment"`. Parent object 22 uses `models/fll.json`, which points to `models/fll_puppet.mdl`; that model contains an attachment named `Attachment` on compiled bone 22. Four scene objects in three workshop projects use this pattern. The scene's `parent` is an object ID, distinct from the source attachment's bone ID and the compiled attachment's bone index.
+
 ### `MDLE` original bone matrices (version 2)
 
 ```
@@ -239,7 +243,7 @@ The engine's reader has explicit branches for these old versions and ten subscri
 
 ### Modern direct writer
 
-`serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None, original_matrices=None)` writes a modern puppet directly, without Wine or a compiler. Geometry is supplied as 80-byte skinned vertices and u16 triangles. The skeleton uses the decoded version-4 fields above; clips take already sampled 36-byte local-transform records. Optional original matrices emit `MDLE0002` after the animation section. This is a binary writer, not a source-keyframe interpolator, rigging solver or normal/tangent generator.
+`serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None, original_matrices=None, attachments=())` writes a modern puppet directly, without Wine or a compiler. Geometry is supplied as 80-byte skinned vertices and u16 triangles. The skeleton uses the decoded version-4 fields above; clips take already sampled 36-byte local-transform records. Attachments emit `MDAT0001` after the skeleton; optional original matrices emit `MDLE0002` after the animation section. This is a binary writer, not a source-keyframe interpolator, rigging solver or normal/tangent generator.
 
 The default output has one skin and one mesh, zero puppet mesh bounds, one part covering the index buffer, no extra vertex set, and compiler-shaped default bone metadata. Explicit mesh metadata can retain a vertex-set blob and part ranges. A vertex set must contain one finite xyz record per mesh vertex; original matrices must contain one finite 4×4 matrix per bone. Parent cycles, nonexistent weighted bones, nonfinite vertex data, invalid weight sums and out-of-range triangle indices are rejected. Unsupported advanced skeleton/animation content is rejected rather than omitted by the rebuild helper.
 
@@ -250,9 +254,9 @@ python3 -I -B dev/re/tools/mdl.py verify <folder-or-file> [...]
 python3 -I -B dev/re/tools/puppet_probe.py
 ```
 
-Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. The probe independently constructs a third fixture with shifted vertices, original vertex positions and original/posed bone matrices; it also matches native output exactly. Fourteen native positive fixtures rebuild byte for byte, covering sampled clips, a two-bone hierarchy, reordered draw priorities, negative draw offsets and reference poses.
+Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. The probe independently constructs a reference-pose fixture and a two-attachment fixture; all four independently built samples match native output exactly. Twenty native positive fixtures rebuild byte for byte, covering sampled clips, a two-bone hierarchy, reordered draw priorities, negative draw offsets, reference poses and attachments.
 
-Across 67 workshop puppets, `verify` rebuilt 40 whole files byte for byte: ten version-13 files and thirty version-23 files. It preserves the old files' trailing zero padding. Twenty-seven files are reported as unsupported: 22 use other outer versions, and five modern files contain attachments, IK, morphs or optional animation data the writer does not cover. This is not a claim that all workshop puppets can be edited or regenerated. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file results. The command fails on corrupt supported inputs and returns a separate unsupported count.
+Across 67 workshop puppets, `verify` rebuilt 43 whole files byte for byte: ten version-13 files and thirty-three version-23 files. It preserves the old files' trailing zero padding. Twenty-four files are reported as unsupported: 22 use other outer versions, and two modern files contain IK, morphs or optional animation data the writer does not cover. This is not a claim that all workshop puppets can be edited or regenerated. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file results. The command fails on corrupt supported inputs and returns a separate unsupported count.
 
 ## The compiler's `-mdl` mode
 

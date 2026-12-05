@@ -257,7 +257,9 @@ def read_attachments(reader, end):
         bone = reader.u16()
         name = reader.cstring()
         attachments.append({"bone": bone, "name": name, "matrix": reader.floats(16)})
-    return {"attachments": attachments, "decoded_to_end": reader.offset == end}
+    if reader.offset != end:
+        raise MdlError("MDAT0001 records must fill the section exactly")
+    return {"attachments": attachments, "decoded_to_end": True}
 
 
 def parse(data):
@@ -291,7 +293,7 @@ def parse(data):
                     section.update(read_skeleton(body, section_version, end))
                 elif tag.startswith("MDLA"):
                     section.update(read_animations(body, section_version, end))
-                elif tag.startswith("MDAT"):
+                elif tag == "MDAT0001":
                     section.update(read_attachments(body, end))
                 elif tag == "MDLE0002":
                     matrices = body.blob()
@@ -499,8 +501,22 @@ def _animations_v6(animations, bone_count):
     return b"".join(body)
 
 
+def _attachments_v1(attachments, bone_count):
+    if len(attachments) > 65535:
+        raise MdlError("MDAT0001 can hold at most 65535 attachments")
+    body = [struct.pack("<H", len(attachments))]
+    for attachment in attachments:
+        bone, name, matrix = attachment["bone"], attachment["name"], attachment["matrix"]
+        if not 0 <= bone < min(bone_count, 65536):
+            raise MdlError("attachment bone indices must refer to existing bones and fit in u16")
+        if not name or len(matrix) != 16 or any(not math.isfinite(value) for value in matrix):
+            raise MdlError("attachments need a nonempty name and a finite 4x4 matrix")
+        body.extend([struct.pack("<H", bone), _cstring(name), struct.pack("<16f", *matrix)])
+    return b"".join(body)
+
+
 def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None,
-                         original_matrices=None):
+                         original_matrices=None, attachments=()):
     """Write one MDLV0023 skinned mesh, MDLS0004 and optional sampled MDLA0006 clips.
 
     Vertices are 80-byte position/normal/tangent/indices/weights/UV records. Skeleton
@@ -508,6 +524,7 @@ def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), m
     Tracks contain little-endian local transforms, not source keyframes.
     Original pre-reference-pose local matrices can be emitted as MDLE0002. Blend rules,
     IK sets, morphs and nonempty animation tails are outside this writer.
+    Attachments use compiled bone indices, names and 4x4 matrices stored as supplied.
     """
     mesh = mesh or {}
     if not vertices or len(vertices) % 80 or len(indices) % 6:
@@ -556,6 +573,8 @@ def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), m
     header.append(struct.pack("<I", 0))
     result = b"".join(header)
     sections = [(b"MDLS0004\0", _skeleton_v4(skeleton))]
+    if attachments:
+        sections.append((b"MDAT0001\0", _attachments_v1(attachments, len(skeleton["bones"]))))
     if animations:
         sections.append((b"MDLA0006\0", _animations_v6(animations, len(skeleton["bones"]))))
     if original_matrices is not None:
@@ -594,15 +613,17 @@ def rebuild_puppet_v23(data, model):
     if model["version"] != 23 or len(model["meshes"]) != 1 or model["skin_count"] != 1:
         raise UnsupportedMdlError("modern rebuild needs a version-23 single-mesh single-skin puppet")
     tags = [section["tag"] for section in model["sections"]]
-    allowed_tags = [["MDLS0004"], ["MDLS0004", "MDLA0006"]]
-    allowed_tags += [tags + ["MDLE0002"] for tags in allowed_tags]
+    allowed_tags = [["MDLS0004"] + attachment + animation + original
+                    for attachment in ([], ["MDAT0001"])
+                    for animation in ([], ["MDLA0006"])
+                    for original in ([], ["MDLE0002"])]
     for section in model["sections"]:
-        if section["tag"] == "MDLE0002" and "error" in section:
+        if section["tag"] in ("MDLE0002", "MDAT0001") and "error" in section:
             raise MdlError(section["error"])
     if tags not in allowed_tags or any(
         not section.get("decoded_to_end") for section in model["sections"]
     ):
-        raise UnsupportedMdlError("modern rebuild needs fully decoded MDLS0004/MDLA0006/MDLE0002 sections only")
+        raise UnsupportedMdlError("modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only")
     mesh = {**model["meshes"][0], "header_format": model["vertex_format"]}
     if "vertex_set_count" in mesh:
         mesh["vertex_set"] = {"count": mesh["vertex_set_count"],
@@ -614,6 +635,9 @@ def rebuild_puppet_v23(data, model):
     parsed = next((section["animations"] for section in model["sections"] if section["tag"] == "MDLA0006"), [])
     if "MDLA0006" in tags and not parsed:
         raise UnsupportedMdlError("the modern writer does not emit an empty animation section")
+    attachments = next((section["attachments"] for section in model["sections"] if section["tag"] == "MDAT0001"), [])
+    if "MDAT0001" in tags and not attachments:
+        raise UnsupportedMdlError("the modern writer does not emit an empty attachment section")
     animations = [dict(animation, tracks=[data[track["offset"]:track["offset"] + track["frames"] * FRAME.size]
                                           for track in animation["tracks"]]) for animation in parsed]
     return serialize_puppet_v23(
@@ -621,7 +645,8 @@ def rebuild_puppet_v23(data, model):
         data[mesh["vertex_offset"]:mesh["vertex_offset"] + mesh["vertex_count"] * mesh["stride"]],
         data[mesh["index_offset"]:mesh["index_offset"] + mesh["index_count"] * 2],
         skeleton, animations, mesh,
-        next((section["original_matrices"] for section in model["sections"] if section["tag"] == "MDLE0002"), None),
+        original_matrices=next((section["original_matrices"] for section in model["sections"] if section["tag"] == "MDLE0002"), None),
+        attachments=attachments,
     ) + bytes(model["padding"])
 
 

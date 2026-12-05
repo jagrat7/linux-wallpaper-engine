@@ -1,4 +1,4 @@
-"""Compile a generated PUED0002 puppet and verify geometry, skinning and keyframes.
+"""Compile PUED0002 fixtures and verify geometry, skinning, clips and attachments.
 
 Run with python3 -I -B dev/re/tools/puppet_probe.py. Outputs stay in dev/re/out/.
 Uses the real resourcecompiler64.exe through rc.sh, never the editor's project folder.
@@ -23,6 +23,90 @@ def load(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def compile_source(document, name, project):
+    (project / "models" / f"{name}.json").write_text(json.dumps(document, indent=2) + "\n")
+    run = subprocess.run([
+        "bash", str(HERE / "rc.sh"), "-mdl", "-i", f"models\\{name}.json",
+        "-o", f"models\\{name}.mdl",
+    ], cwd=project, capture_output=True, timeout=20)
+    (project / f"{name}.log").write_bytes(run.stdout + run.stderr)
+    return run
+
+
+def probe_attachments(mdl, source, project):
+    identity = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0)
+    matrix = (*identity, 3, 4, 5, 1)
+    second = (0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, -6, 7, 8, 1)
+    results = {}
+    for name in ("attachment", "attachment-hierarchy", "attachment-animation", "attachment-reference",
+                 "attachment-unmatched", "attachment-empty-name"):
+        document = copy.deepcopy(source)
+        if name != "attachment-animation":
+            document["animations"] = []
+        parent = 999 if name == "attachment-unmatched" else 0
+        if name == "attachment-hierarchy":
+            document["puppet"]["bones"] = [
+                {"id": 11, "name": "Root", "origin": "10 0 0", "angles": "0 0 0", "parent": -1},
+                {"id": 22, "name": "Child", "origin": "20 0 0", "angles": "0 0 0", "parent": 0},
+            ]
+            for vertex in document["puppet"]["vertices"]:
+                vertex["indices"] = "22 0 0 0"
+            parent = 22
+        if name == "attachment-reference":
+            document["puppet"]["bones"][0]["origin"] = "10 0 0"
+            document["puppet"]["referencepose"] = [{
+                "id": 0, "transform": "1 0 0 0 0 1 0 0 0 0 1 0 20 0 0 1", "alpha": 1,
+            }]
+        document["puppet"]["attachments"] = [{
+            "parent": parent, "name": "" if name == "attachment-empty-name" else "Socket",
+            "transform": " ".join(map(str, matrix)),
+        }]
+        if name == "attachment":
+            document["puppet"]["attachments"].append({
+                "parent": 0, "name": "左手", "transform": " ".join(map(str, second)),
+            })
+        run = compile_source(document, name, project)
+        assert run.returncode == 0, run.stdout
+        data = (project / "models" / f"{name}.mdl").read_bytes()
+        model = mdl.parse(data)
+        rebuilt = mdl.rebuild_puppet_v23(data, model)
+        assert rebuilt == data, f"modern writer differs from native compiler for {name}"
+        (project / "models" / f"{name}-rebuilt.mdl").write_bytes(rebuilt)
+        tags = [section["tag"] for section in model["sections"]]
+        attachments = next((section["attachments"] for section in model["sections"]
+                            if section["tag"] == "MDAT0001"), [])
+        expected = [] if name in ("attachment-unmatched", "attachment-empty-name") else [{
+            "bone": 1 if name == "attachment-hierarchy" else 0, "name": "Socket", "matrix": matrix,
+        }]
+        if name == "attachment":
+            expected.append({"bone": 0, "name": "左手", "matrix": second})
+        assert attachments == expected
+        expected_tags = ["MDLS0004"]
+        if expected:
+            expected_tags.append("MDAT0001")
+        if name == "attachment-animation":
+            expected_tags.append("MDLA0006")
+        if name == "attachment-reference":
+            expected_tags.append("MDLE0002")
+        assert tags == expected_tags
+        result = {"exit": run.returncode, "version": model["version"], "sections": tags,
+                  "sha256": hashlib.sha256(data).hexdigest(), "modern_writer_equal": True,
+                  "attachments": attachments}
+        if name == "attachment":
+            base = mdl.sample_puppet_v23()
+            base_model = mdl.parse(base)
+            mesh = base_model["meshes"][0]
+            independent = mdl.serialize_puppet_v23(
+                "materials/picture.json", base[mesh["vertex_offset"]:mesh["vertex_offset"] + 320],
+                struct.pack("<6H", 0, 1, 2, 0, 2, 3), base_model["sections"][0], attachments=expected,
+            )
+            assert independent == data, "from-memory attachment sample differs from native compiler"
+            (project / "models/attachment-independent.mdl").write_bytes(independent)
+            result["independent_writer_equal"] = True
+        results[name] = result
+    return results
 
 
 def main():
@@ -75,13 +159,7 @@ def main():
             }]
         if name in ("warp", "warp-rest"):
             document["puppet"]["vertices"][2]["position"] = "0 32 0"
-        source_file = project / "models" / f"{name}.json"
-        source_file.write_text(json.dumps(document, indent=2) + "\n")
-        run = subprocess.run([
-            "bash", str(HERE / "rc.sh"), "-mdl", "-i", f"models\\{name}.json",
-            "-o", f"models\\{name}.mdl",
-        ], cwd=project, capture_output=True, timeout=20)
-        (project / f"{name}.log").write_bytes(run.stdout + run.stderr)
+        run = compile_source(document, name, project)
         result = {"exit": run.returncode}
         results[name] = result
         if name == "wrong-version":
@@ -198,6 +276,7 @@ def main():
             )
             assert mdl.parse(legacy)["version"] == 13
             (project / "models/warp-v13.mdl").write_bytes(legacy)
+    results.update(probe_attachments(mdl, source, project))
     (project / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
     print(f"Evidence: {project}")
