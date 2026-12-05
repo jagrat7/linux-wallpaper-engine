@@ -3,13 +3,13 @@
   "total": 67,
   "byte_identical_by_version": {
     "13": 10,
-    "23": 33
+    "23": 34
   },
   "unsupported": {
     "version 16 has no supported puppet rebuild": 4,
     "version 19 has no supported puppet rebuild": 7,
     "version 21 has no supported puppet rebuild": 11,
-    "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only": 2
+    "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDMP0001/MDLE0002 sections only": 1
   },
   "animation_sections_byte_identical": 40,
   "animation_clips_byte_identical": 78,
@@ -663,7 +663,7 @@
         "writer_equal": true
       },
       "status": "unsupported",
-      "reason": "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only"
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDMP0001/MDLE0002 sections only"
     },
     {
       "file": "3669680904/models/\u53f3\u4e0b\u5154\u5b50_puppet.mdl",
@@ -722,8 +722,8 @@
         "sha256": "931cc3cbf90c79d44ceb2dadf6d794d9690c057a10eaf483c8eb2d2f925e4dfd",
         "writer_equal": true
       },
-      "status": "unsupported",
-      "reason": "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only"
+      "status": "byte-identical",
+      "sha256": "9923975cac1e1d9eedef2a669c971d15da66015bd2a71fff451b703ea05b97b8"
     },
     {
       "file": "3669680904/models/\u540e\u51544_puppet.mdl",

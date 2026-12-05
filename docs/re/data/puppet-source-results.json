@@ -662,6 +662,282 @@
         5.0
       ],
       "independent_writer_equal": true
+    },
+    "morph-position": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "2a47209e87870541bed54aafbdbeb848a806f7a42680d474528d21bcc16e1157",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                32767,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767
+            ]
+          }
+        ],
+        "scale": 12.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-alpha": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "10d3bcb71b17b64ba2a91cb0a33a1221c4f69cb031d19e118528f5d1289ffd37",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              8191
+            ]
+          }
+        ],
+        "scale": 1.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-negative": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "a1ed2f6fe606368604e8944eb5b51e31c5f07f4551973df053bf8d1e4f56d6a0",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                -19660,
+                26213,
+                0
+              ]
+            ],
+            "alphas": [
+              32767
+            ]
+          }
+        ],
+        "scale": 5.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-unused": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 0,
+      "vertex_format": 25165839,
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004"
+      ]
+    },
+    "morph-animated": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "c6a630d9f2910bcdf93b1ef0e93abb47655d6c76de74ce6608d8b6e91ec3b2e1",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                32767,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767
+            ]
+          }
+        ],
+        "scale": 12.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-multiple": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "83631184b99c14ac61c822b1c0f5e9610148eeeb977bfb56c7dcf1717103b717",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                32767,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767,
+              32767
+            ]
+          },
+          {
+            "id": 202,
+            "name": "Lift",
+            "positions": [
+              [
+                -8191,
+                10922,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767,
+              32767
+            ]
+          }
+        ],
+        "scale": 12.0,
+        "vertex_count": 2
+      },
+      "vertex_rows": [
+        1.0,
+        0.0,
+        2.0,
+        0.0
+      ]
+    },
+    "morph-modifier": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 12288,
+      "vertex_format": 25231374,
+      "sha256": "2e00df5ad6401a9fbc4cdeefb80d74851f340e8a6e5b9b4f7fd892b31d3d0e98",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                32767,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767
+            ],
+            "modifier": {
+              "bone": 0,
+              "mode": 1,
+              "start": 1.0,
+              "end": 10.0
+            }
+          }
+        ],
+        "scale": 12.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
     }
   }
 }

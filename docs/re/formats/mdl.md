@@ -16,9 +16,9 @@ All values are little endian. A "string" is zero-terminated UTF-8. A "blob" is a
 | `MDLA` animations | Headers/bone tracks decoded for all 61 files. All 40 version-6 sections (78 clips) decode and rebuild byte for byte, including optional controller and morph-weight tracks. Some metadata words remain unnamed. |
 | `MDAT` attachments | Decoded (5 files); modern writer verified with native single/multiple attachments and bone-ID mapping. |
 | `MDLE0002` | Decoded: original local bone matrices before applying the source reference pose. All 22 corpus sections decode. |
-| `MDMP` | Not decoded. Can be skipped by its end offset. |
+| `MDMP0001` | Sparse quantized morph geometry decoded and written; checked against native position/alpha/animation/modifier fixtures and the corpus morph file. |
 | Version 13 puppets | Fully decoded: all 10 files rebuild byte for byte from their decoded fields (`mdl.py stats`). |
-| Common version 23 puppets | Direct writer for one 80-byte skinned mesh, `MDLS0004`, optional `MDAT0001`, sampled `MDLA0006` clips and optional `MDLE0002`. Thirty-three workshop files rebuild byte for byte; other sections remain unsupported. |
+| Common version 23 puppets | Direct writer for one 80/84-byte skinned mesh, `MDLS0004`, optional `MDAT0001`, sampled `MDLA0006`, sparse `MDMP0001` and optional `MDLE0002`. Thirty-four workshop files rebuild byte for byte; IK remains unsupported. |
 | Versions 24 to 26 | Parse with one assumption, see below. The 2.8.52 engine was not checked for whether it accepts them. |
 
 ## File layout
@@ -61,7 +61,7 @@ The format is a bit mask. Attributes are stored in the order of this table, whic
 | Bit | Bytes | Content |
 |---|---|---|
 | 0x1 | 12 | position, 3 floats |
-| 0x10000 | 16 | unknown (one file, which has it instead of 0x1) |
+| 0x10000 | 16 | position xyz plus a morph-row float: 0 means unaffected, positive integers select one-based sparse rows |
 | 0x2000000 | 12 | unknown |
 | 0x2 | 12 | normal, 3 floats |
 | 0x4 | 16 | tangent, 4 floats (w is the handedness, ±1) |
@@ -195,7 +195,7 @@ The low-level writer accepts raw sample bytes (flags default to zero) or `{flags
 
 The two previously partial sections are now fully walked: `rw_puppet.mdl` has two controller tracks per clip, while the last clip in `后兔3_puppet.mdl` has a mesh morph-weight track. All 40 modern animation sections, containing 78 clips, rebuild exactly even though these two whole models still contain unsupported IK or morph geometry. Texture/blend scalar track framing comes from native code; nonempty examples have not been generated. Event timing and payload serialization are verified by compilation, not by Windows playback. The six metadata words and conditional reference record have known positions but unresolved semantics.
 
-`rebuild_animation_section` verifies these bodies independently of whole-model support. The whole-model writer rejects mesh morph-weight sets until it can also emit their required `MDMP` geometry; it does not emit weights referencing absent morphs.
+`rebuild_animation_section` verifies these bodies independently of whole-model support. The whole-model writer verifies that active morph weights refer to supplied shapes and use the same scale as their `MDMP` geometry.
 
 ### `MDAT` attachments (version 1)
 
@@ -210,6 +210,35 @@ attachment[count]:
 The native writer (`FUN_140020260`) emits this section between `MDLS` and `MDLA`, only when at least one attachment exists. The puppet loader (`FUN_14000e2c0`) reads `puppet.attachments[]`, maps each entry's `parent` source bone ID to a compiled bone index and retains its `name` and `transform` matrix. A two-bone native fixture with IDs 11/22 maps parent 22 to index 1; its matrix is unchanged despite the nonzero bone origins. Multiple records preserve their order and UTF-8 names. Unmatched parent IDs and empty names are omitted by the compiler. The direct writer accepts compiled indices and rejects invalid indices, empty names and nonfinite/malformed matrices. Runtime attachment placement in Windows remains unverified.
 
 Scene files refer to these records by name: in workshop `3426865175`, object 137 has `parent: 22` and `attachment: "Attachment"`. Parent object 22 uses `models/fll.json`, which points to `models/fll_puppet.mdl`; that model contains an attachment named `Attachment` on compiled bone 22. Four scene objects in three workshop projects use this pattern. The scene's `parent` is an object ID, distinct from the source attachment's bone ID and the compiled attachment's bone index.
+
+### `MDMP` morph geometry (version 1)
+
+The native compiler writer (`FUN_140020260`) and reader (`wallpaper64.exe`, `FUN_14025d920`) establish this layout, repeated once per mesh:
+
+```
+u16      shape_count
+when shape_count > 0:
+  f32    scale
+  u32    sparse_vertex_count
+  shape[shape_count]:
+    u64     id
+    string  name
+    blob    positions          sparse_vertex_count × 3 × i16
+    blob    normals            same size, only when mesh flags & 0x400
+    blob    tangents           same size, only when mesh flags & 0x800 (reader-derived)
+    blob    alphas             sparse_vertex_count × i16, only when flags & 0x1000
+    when flags & 0x2000:
+      u32   modifier_bone
+      u32   modifier_mode
+      f32   start_distance
+      f32   end_distance
+```
+
+Native PUED0002 probes emit the 84-byte `0x181000e` vertex format. Its position is four floats; bone indices, weights and UVs move to offsets 44, 60 and 76. The position's fourth component selects the sparse morph row; the four-vertex fixture emits `[0, 0, 1, 0]` when only vertex 2 changes. Two shapes affecting source vertex IDs 0 and 2 emit rows `[1, 0, 2, 0]`. Mesh flag `0x1000` enables the alpha array even when every alpha is 1.
+
+The scale is at least 1 in generated fixtures and is the largest displacement-vector length across the retained shapes: `(12,0,0)` yields 12, `(-3,4,0)` yields 5, and a pure alpha change yields 1. The writer quantizes a displacement component as `truncate(float32(clamp(float32(component / scale), -1, 1) * 32767))`; alpha uses scale 1. `quantize_morph` reproduces those float32 stages. The binary encoder accepts quantized integers, preserving exact corpus bytes without a lossy decode/requantize cycle.
+
+Four morph models are independently built from known geometry, quantized offsets/alphas and sampled weights, without native templates, and match the compiler exactly. Multiple shapes, modifier fields and unused-shape omission are additionally checked through native compilation. Normal/tangent branches come from code rather than generated examples. The direct writer validates sparse rows, array lengths, integer ranges, modifier bone references and weight-to-shape references. Linux morph playback remains to implement in the evaluated fork; format success does not establish playback success.
 
 ### `MDLE` original bone matrices (version 2)
 
@@ -278,7 +307,7 @@ The engine's reader has explicit branches for these old versions and ten subscri
 
 ### Modern direct writer
 
-`serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None, original_matrices=None, attachments=())` writes a modern puppet directly, without Wine or a compiler. Geometry is supplied as 80-byte skinned vertices and u16 triangles. The skeleton uses the decoded version-4 fields above; clips take already sampled 36-byte local-transform records. Attachments emit `MDAT0001` after the skeleton; optional original matrices emit `MDLE0002` after the animation section. This is a binary writer, not a source-keyframe interpolator, rigging solver or normal/tangent generator.
+`serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None, original_matrices=None, attachments=(), morphs=None)` writes a modern puppet directly, without Wine or a compiler. Geometry is supplied as 80-byte skinned vertices, or 84-byte vertices for sparse morphs, and u16 triangles. The skeleton uses the decoded version-4 fields above; clips take already sampled 36-byte local-transform records. Attachments emit `MDAT0001` after the skeleton, morph geometry emits `MDMP0001` after animations, and original matrices emit `MDLE0002` last. This is a binary writer, not a source-keyframe interpolator, rigging solver or normal/tangent generator.
 
 The default output has one skin and one mesh, zero puppet mesh bounds, one part covering the index buffer, no extra vertex set, and compiler-shaped default bone metadata. Explicit mesh metadata can retain a vertex-set blob and part ranges. A vertex set must contain one finite xyz record per mesh vertex; original matrices must contain one finite 4×4 matrix per bone. Parent cycles, nonexistent weighted bones, nonfinite vertex data, invalid weight sums and out-of-range triangle indices are rejected. Unsupported advanced skeleton/animation content is rejected rather than omitted by the rebuild helper.
 
@@ -289,9 +318,9 @@ python3 -I -B dev/re/tools/mdl.py verify <folder-or-file> [...]
 python3 -I -B dev/re/tools/puppet_probe.py
 ```
 
-Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. The probe independently constructs reference-pose, two-attachment and combined animation-metadata fixtures; all five independently built samples match native output exactly. Twenty-five native positive fixtures rebuild byte for byte, covering sampled clips, a two-bone hierarchy, reordered draw priorities, negative draw offsets, reference poses, attachments, alpha/draw-priority animation, disabled tracks and events.
+Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. Nine independently built samples match native output exactly. Thirty-two native positive fixtures rebuild byte for byte, covering geometry, clips, parenting, draw priorities, reference poses, attachments, alpha, events and morphs.
 
-Across 67 workshop puppets, `verify` rebuilt 43 whole files byte for byte: ten version-13 files and thirty-three version-23 files. It preserves the old files' trailing zero padding. Twenty-four files are reported as unsupported: 22 use other outer versions, and two modern files contain IK or morph geometry the writer does not cover. The command separately verifies all 40 `MDLA0006` sections (78 clips), including those in the unsupported models; this does not count those models as supported. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file/section results. Corrupt supported inputs fail verification. This is not a claim that all workshop puppets can be edited or regenerated.
+Across 67 workshop files, `verify` rebuilt 44 whole files byte for byte: ten version-13 files and thirty-four version-23 files. It preserves the old files' trailing zero padding. Twenty-three files are unsupported: 22 use other outer versions, and one modern file contains IK. The command separately verifies all 40 `MDLA0006` sections (78 clips), including the unsupported model's clips. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file/section results. Corrupt supported inputs fail verification. This is not a claim that all workshop puppets can be edited or regenerated.
 
 ## The compiler's `-mdl` mode
 
@@ -307,8 +336,8 @@ Puppets go through the same mode. When the input's extension is `.json`, the com
 
 ## Not confirmed
 
-- Uses of the 12-byte-per-vertex extra set outside the verified reference-pose case, mesh flag 0x1000, and bone `kind`.
+- Uses of the 12-byte-per-vertex extra set outside the verified reference-pose case and bone `kind`.
 - The part group records (`part_group_count` is 0 in every file).
 - The older version-2/3 skeleton tail semantics, nonempty blend rules and IK blocks, and the runtime meaning of the optional extra matrices. Controller layout is read from code but not independently generated by the source probe.
-- Runtime semantics of the six animation metadata words, the conditional animation reference record and `MDMP` geometry. Nonempty texture/blend scalar tracks are code-derived rather than native-fixture verified. The tag `PUED0002` exists in the binaries but in no `.mdl` of the corpus.
+- Runtime semantics of the six animation metadata words and the conditional animation reference record. Morph modifier behavior and normal/tangent morph branches lack playback confirmation. Nonempty texture/blend scalar tracks are code-derived rather than native-fixture verified. The tag `PUED0002` exists in the binaries but in no `.mdl` of the corpus.
 - The eight bytes added in version 24 and whether engine 2.8.52 loads versions above 23.

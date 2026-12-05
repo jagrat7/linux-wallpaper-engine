@@ -185,6 +185,95 @@ def probe_animation_metadata(mdl, source, project):
     return results
 
 
+def probe_morphs(mdl, source, project):
+    results = {}
+    for name in ("morph-position", "morph-alpha", "morph-negative", "morph-unused", "morph-animated",
+                 "morph-multiple", "morph-modifier"):
+        document = copy.deepcopy(source)
+        document["animations"] = []
+        offset = (-3, 4, 0) if name == "morph-negative" else (0, 0, 0) if name == "morph-alpha" else (12, 0, 0)
+        alpha = 0.25 if name == "morph-alpha" else 1
+        shape = {"id": 201, "name": "Bend", "scriptaccess": name not in ("morph-unused", "morph-animated"),
+                 "vertices": [{"id": 2, "offset": " ".join(map(str, offset)), "alpha": alpha}]}
+        document["puppet"]["blendshapes"] = [shape]
+        if name == "morph-multiple":
+            document["puppet"]["blendshapes"].append({
+                "id": 202, "name": "Lift", "scriptaccess": True,
+                "vertices": [{"id": 0, "offset": "-3 4 0", "alpha": 1}],
+            })
+        if name == "morph-modifier":
+            shape["settings"] = {"modifierbone": "0", "modifiermode": "max",
+                                 "modifierstartdistance": 1, "modifierenddistance": 10}
+        if name == "morph-animated":
+            document["puppet"]["expressions"] = [{
+                "id": 301, "blendshapematrix": [{"x": 1, "y": 0, "blendshapes": {"201": 1}}],
+            }]
+            document["animations"] = copy.deepcopy(source["animations"])
+            document["animations"][0]["bones"] = []
+            document["animations"][0]["expressionchannels"] = [{
+                "id": 301, "animation": [{"frame": 0, "value": 0}, {"frame": 2, "value": 1, "step": True}],
+            }]
+        run = compile_source(document, name, project)
+        assert run.returncode == 0, run.stdout
+        data = (project / "models" / f"{name}.mdl").read_bytes()
+        model = mdl.parse(data)
+        mesh = model["meshes"][0]
+        rebuilt = mdl.rebuild_puppet_v23(data, model)
+        assert rebuilt == data, f"modern writer differs from native compiler for {name}"
+        (project / "models" / f"{name}-rebuilt.mdl").write_bytes(rebuilt)
+        result = {"exit": run.returncode, "version": model["version"], "mesh_flags": mesh["flags"],
+                  "vertex_format": mesh["vertex_format"], "sha256": hashlib.sha256(data).hexdigest(),
+                  "modern_writer_equal": True, "sections": [section["tag"] for section in model["sections"]]}
+        results[name] = result
+        if name == "morph-unused":
+            assert result["sections"] == ["MDLS0004"] and data == mdl.sample_puppet_v23()
+            continue
+        section = next(section for section in model["sections"] if section["tag"] == "MDMP0001")
+        assert section["decoded_to_end"]
+        morphs = section["meshes"][0]
+        count = 2 if name == "morph-multiple" else 1
+        scale = 5 if name == "morph-negative" else 1 if name == "morph-alpha" else 12
+        assert morphs["vertex_count"] == count and morphs["scale"] == scale
+        assert mesh["stride"] == 84 and mesh["flags"] == (0x3000 if name == "morph-modifier" else 0x1000)
+        rows = [struct.unpack_from("<f", data, mesh["vertex_offset"] + index * 84 + 12)[0] for index in range(4)]
+        assert rows == ([1, 0, 2, 0] if count == 2 else [0, 0, 1, 0])
+        if count == 1:
+            assert morphs["shapes"][0]["positions"] == [tuple(mdl.quantize_morph(offset, scale))]
+            assert morphs["shapes"][0]["alphas"] == mdl.quantize_morph([alpha])
+        if name == "morph-modifier":
+            modifier = morphs["shapes"][0]["modifier"]
+            assert modifier["bone"] == 0 and modifier["start"] == 1 and modifier["end"] == 10
+        result.update(morphs=morphs, vertex_rows=rows)
+        if name in ("morph-position", "morph-alpha", "morph-negative", "morph-animated"):
+            base = mdl.sample_puppet_v23()
+            base_model = mdl.parse(base)
+            base_mesh = base_model["meshes"][0]
+            vertices = b"".join(base[base_mesh["vertex_offset"] + index * 80:base_mesh["vertex_offset"] + index * 80 + 12]
+                                + struct.pack("<f", 1 if index == 2 else 0)
+                                + base[base_mesh["vertex_offset"] + index * 80 + 12:base_mesh["vertex_offset"] + (index + 1) * 80]
+                                for index in range(4))
+            independent_morphs = {"scale": scale, "vertex_count": 1, "shapes": [{
+                "id": 201, "name": "Bend", "positions": [tuple(mdl.quantize_morph(offset, scale))],
+                "alphas": mdl.quantize_morph([alpha]),
+            }]}
+            animations = []
+            if name == "morph-animated":
+                animations = [{
+                    "id": 101, "name": "Move", "mode": "single", "fps": 30, "frames": 2,
+                    "tracks": [b"".join(struct.pack("<9f", 0, 0, 0, 0, -0.0, 0, 1, 1, 1) for _ in range(3))],
+                    "mesh_morphs": [{"flags": 1, "scale": 12,
+                                     "tracks": [{"index": 0, "data": struct.pack("<3f", 0, 0, 1)}]}],
+                }]
+            independent = mdl.serialize_puppet_v23(
+                "materials/picture.json", vertices, struct.pack("<6H", 0, 1, 2, 0, 2, 3),
+                base_model["sections"][0], animations, morphs=independent_morphs,
+            )
+            (project / "models" / f"{name}-independent.mdl").write_bytes(independent)
+            assert independent == data, f"from-memory morph model differs from native compiler for {name}"
+            result["independent_writer_equal"] = True
+    return results
+
+
 def main():
     mdl, tex = load("mdl"), load("tex")
     output_root = HERE.parent / "out"
@@ -354,6 +443,7 @@ def main():
             (project / "models/warp-v13.mdl").write_bytes(legacy)
     results.update(probe_attachments(mdl, source, project))
     results.update(probe_animation_metadata(mdl, source, project))
+    results.update(probe_morphs(mdl, source, project))
     (project / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
     print(f"Evidence: {project}")

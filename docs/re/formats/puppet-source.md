@@ -113,9 +113,21 @@ An animation bone can contain scalar key arrays named `alpha` and `priorityoffse
 
 An animation's `events[]` entries need a string `name` and numeric `frame`. For example, `{"name":"end","frame":2,"value":7}` at 30 fps compiles to time `0.06666667014360428` seconds and JSON payload `{"frame":2,"name":"end","value":7}`. Additional fields remain in the payload. Entries missing `name` or `frame` are skipped in the native probe. REA's decompile of `FUN_1400ad770` confirms the frame-to-seconds conversion and serialization of the entire event object. Runtime event delivery in Windows is unverified.
 
-The combined fixture independently builds the mesh flags, stepped transform/alpha/priority samples and event payloads from constants. It matches native output byte for byte, including signed-zero rotation values. The complete probe has 26 cases: twenty-five successful compilations that rebuild identically and one rejected source version. Five successful files are independently constructed without native templates. Results are recorded in [../data/puppet-source-results.json](../data/puppet-source-results.json).
+The combined fixture independently builds the mesh flags, stepped transform/alpha/priority samples and event payloads from constants. It matches native output byte for byte, including signed-zero rotation values. Including morph probes below, the complete probe has 33 cases: thirty-two successful compilations that rebuild identically and one rejected source version. Nine successful files are independently constructed without native templates. Results are recorded in [../data/puppet-source-results.json](../data/puppet-source-results.json).
 
-The version-6 reader/writer also reproduces the corpus's controller and morph-weight tracks. A controller track has the same 36-byte transform records as a bone; morph weights are scalar records. Source generation of these advanced tracks is not yet independently verified. Their complete layout, reserved metadata and verification coverage are documented in [mdl.md](mdl.md#mdla-animations-versions-1-3-5-6).
+The version-6 reader/writer also reproduces the corpus's controller tracks; source generation of controller tracks remains unverified. Morph-weight source generation is verified below. The complete layout, reserved metadata and verification coverage are documented in [mdl.md](mdl.md#mdla-animations-versions-1-3-5-6).
+
+## Morph shapes and expression weights
+
+`puppet.blendshapes[]` entries use numeric `id`, string `name`, boolean `scriptaccess` and `vertices[]`. Each changed vertex supplies a source vertex ID, string `offset` vector and numeric `alpha`. A shape retained with `scriptaccess: true` generates `MDMP0001`; a shape that is neither script-accessible nor referenced by an expression is omitted.
+
+```json
+{"id":201,"name":"Bend","scriptaccess":true,"vertices":[{"id":2,"offset":"12 0 0","alpha":1}]}
+```
+
+An animated shape can instead be retained by `puppet.expressions[]`, for example `{"id":301,"blendshapematrix":[{"x":1,"y":0,"blendshapes":{"201":1}}]}`. An animation's `expressionchannels[]` then targets expression ID 301 with `animation` scalar keys. The probe's held 0→1 weight produces `[0,0,1]`; the bone tracks remain at rest so morph playback can be tested separately from skeletal movement.
+
+Native probes cover position changes, pure alpha changes, negative vector components, multiple shapes, modifier settings, unused-shape omission and animation. Four morph files are independently constructed from known vertex data, quantized samples and weights. See [mdl.md](mdl.md#mdmp-morph-geometry-version-1) for the 84-byte vertex format and quantization rules. The current evaluated Linux fork still ignores morph weights; see [../renderer-fork.md](../renderer-fork.md).
 
 ## Installed Linux renderer
 

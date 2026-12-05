@@ -2,7 +2,7 @@
 """Wallpaper Engine model / puppet (.mdl) reader.
 
 Decodes the mesh block, skeleton (MDLS), animation tracks (MDLA), attachments
-(MDAT) and original bone matrices (MDLE), walking sections by stored end offsets.
+(MDAT), morphs (MDMP) and original bone matrices (MDLE), walking sections by stored end offsets.
 Undecoded parts are reported as such. Layout: docs/re/formats/mdl.md.
 
 Writers cover static meshes (MDLV0023), version 13 and 23 puppets, version-6
@@ -309,6 +309,35 @@ def read_attachments(reader, end):
     return {"attachments": attachments, "decoded_to_end": True}
 
 
+def read_morphs(reader, meshes, end):
+    decoded = []
+    for mesh in meshes:
+        count = reader.u16()
+        morphs = {"shapes": []}
+        if count:
+            morphs.update(scale=reader.floats(1)[0], vertex_count=reader.u32())
+            for _ in range(count):
+                shape = {"id": reader.u64(), "name": reader.cstring()}
+                for key, components, flag in (("positions", 3, 0), ("normals", 3, 0x400),
+                                               ("tangents", 3, 0x800), ("alphas", 1, 0x1000)):
+                    if flag and not mesh["flags"] & flag:
+                        continue
+                    data = reader.blob()
+                    if len(data) != morphs["vertex_count"] * components * 2:
+                        raise MdlError(f"morph {key} blob does not match its vertex count")
+                    shape[key] = list(struct.iter_unpack(f"<{components}h", data))
+                    if components == 1:
+                        shape[key] = [value[0] for value in shape[key]]
+                if mesh["flags"] & 0x2000:
+                    shape["modifier"] = {"bone": reader.u32(), "mode": reader.u32(),
+                                         "start": reader.floats(1)[0], "end": reader.floats(1)[0]}
+                morphs["shapes"].append(shape)
+        decoded.append(morphs)
+    if reader.offset != end:
+        raise MdlError("MDMP0001 records must fill the section exactly")
+    return {"meshes": decoded, "decoded_to_end": True}
+
+
 def parse(data):
     if data[:4] != b"MDLV" or data[8:9] != b"\0" or not data[4:8].isdigit():
         raise MdlError("not an MDLV file")
@@ -343,6 +372,8 @@ def parse(data):
                     section.update(read_animations(body, section_version, end, skeleton, len(model["meshes"])))
                 elif tag == "MDAT0001":
                     section.update(read_attachments(body, end))
+                elif tag == "MDMP0001":
+                    section.update(read_morphs(body, model["meshes"], end))
                 elif tag == "MDLE0002":
                     matrices = body.blob()
                     if len(matrices) % 64 or body.offset != end:
@@ -625,44 +656,107 @@ def _attachments_v1(attachments, bone_count):
     return b"".join(body)
 
 
+def quantize_morph(values, scale=1):
+    """Quantize finite scalar values using the native float32 clamp/multiply/truncate steps."""
+    values = list(values)
+    if not math.isfinite(scale) or scale <= 0 or any(not math.isfinite(value) for value in values):
+        raise MdlError("morph quantization needs finite values and a positive finite scale")
+    def f32(value):
+        return struct.unpack("<f", struct.pack("<f", value))[0]
+    try:
+        scale = f32(scale)
+        values = [f32(value) for value in values]
+    except OverflowError as error:
+        raise MdlError("morph values and scale must fit in float32") from error
+    if scale <= 0:
+        raise MdlError("morph scale must remain positive in float32")
+    return [int(f32(f32(max(-1, min(1, value / scale))) * 32767)) for value in values]
+
+
+def _morphs_v1(morphs, flags, vertex_count, bone_count):
+    shapes = morphs["shapes"]
+    if not shapes or len(shapes) > 65535:
+        raise MdlError("MDMP0001 needs between 1 and 65535 shapes")
+    count = morphs["vertex_count"]
+    if not 0 < count <= vertex_count or not math.isfinite(morphs["scale"]) or morphs["scale"] <= 0:
+        raise MdlError("morphs need a valid sparse vertex count and a positive finite scale")
+    body = [struct.pack("<HfI", len(shapes), morphs["scale"], count)]
+    for shape in shapes:
+        body.extend([struct.pack("<Q", shape["id"]), _cstring(shape["name"])])
+        for key, components, flag in (("positions", 3, 0), ("normals", 3, 0x400),
+                                       ("tangents", 3, 0x800), ("alphas", 1, 0x1000)):
+            if flag and not flags & flag:
+                if key in shape:
+                    raise MdlError(f"morph {key} data requires its mesh flag")
+                continue
+            values = shape.get(key)
+            if values is None or len(values) != count:
+                raise MdlError(f"morph {key} must match the sparse vertex count")
+            vectors = [(value,) for value in values] if components == 1 else values
+            if any(len(vector) != components or any(not isinstance(value, int) or not -32768 <= value <= 32767
+                                                    for value in vector) for vector in vectors):
+                raise MdlError(f"morph {key} must hold signed 16-bit component values")
+            body.append(_blob(b"".join(struct.pack(f"<{components}h", *vector) for vector in vectors)))
+        modifier = shape.get("modifier")
+        if flags & 0x2000:
+            if modifier is None or not 0 <= modifier["bone"] < bone_count or any(
+                not math.isfinite(modifier[key]) for key in ("start", "end")
+            ):
+                raise MdlError("morph modifiers need an existing bone and finite distances")
+            body.append(struct.pack("<II2f", modifier["bone"], modifier["mode"], modifier["start"], modifier["end"]))
+        elif modifier is not None:
+            raise MdlError("morph modifiers require mesh flag 0x2000")
+    return b"".join(body)
+
+
 def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None,
-                         original_matrices=None, attachments=()):
+                         original_matrices=None, attachments=(), morphs=None):
     """Write one MDLV0023 skinned mesh, MDLS0004 and optional sampled MDLA0006 clips.
 
-    Vertices are 80-byte position/normal/tangent/indices/weights/UV records. Skeleton
+    Vertices are 80-byte skinned records or 84-byte records with a morph-row component. Skeleton
     fields are the decoded MDLS0004 fields; omitted metadata uses compiler defaults.
     Tracks contain little-endian local transforms, not source keyframes.
     Original pre-reference-pose local matrices can be emitted as MDLE0002. Blend rules,
-    IK sets and morph geometry are outside this writer. Optional sampled animation
+    IK sets are outside this writer. Optional sampled animation
     tracks and event payloads are supported; source keyframe evaluation is separate.
     Attachments use compiled bone indices, names and 4x4 matrices stored as supplied.
     """
     mesh = mesh or {}
-    if not vertices or len(vertices) % 80 or len(indices) % 6:
-        raise MdlError("vertices must be 80-byte records and indices whole u16 triangles")
-    vertex_count = len(vertices) // 80
+    vertex_format = mesh.get("vertex_format", 0x181000e if morphs is not None else 0x180000f)
+    if vertex_format not in (0x180000f, 0x181000e):
+        raise UnsupportedMdlError("the modern puppet writer supports the 80-byte and 84-byte skinned formats")
+    stride = 84 if vertex_format == 0x181000e else 80
+    if not vertices or len(vertices) % stride or len(indices) % 6:
+        raise MdlError(f"vertices must be {stride}-byte records and indices whole u16 triangles")
+    vertex_count = len(vertices) // stride
     if vertex_count > 65536 or any(index >= vertex_count for index in struct.unpack(f"<{len(indices) // 2}H", indices)):
         raise MdlError("indices must address at most 65536 vertices")
-    if mesh.get("vertex_format", 0x180000f) != 0x180000f:
-        raise UnsupportedMdlError("the modern puppet writer supports only the 80-byte skinned vertex format")
-    for start in range(0, len(vertices), 80):
-        bone_indices = struct.unpack_from("<4I", vertices, start + 40)
-        weights = struct.unpack_from("<4f", vertices, start + 56)
-        values = (*struct.unpack_from("<10f", vertices, start), *weights,
-                  *struct.unpack_from("<2f", vertices, start + 72))
+    if (morphs is not None) != (stride == 84):
+        raise UnsupportedMdlError("sparse morph geometry requires the 84-byte vertex format and an MDMP set")
+    shift = stride - 80
+    for start in range(0, len(vertices), stride):
+        bone_indices = struct.unpack_from("<4I", vertices, start + 40 + shift)
+        weights = struct.unpack_from("<4f", vertices, start + 56 + shift)
+        values = (*struct.unpack_from(f"<{10 + shift // 4}f", vertices, start), *weights,
+                  *struct.unpack_from("<2f", vertices, start + 72 + shift))
         if any(not math.isfinite(value) for value in values):
             raise MdlError("vertex attributes must be finite")
         if any(weight < 0 for weight in weights) or abs(sum(weights) - 1) > 0.0001:
             raise MdlError("vertex weights must be non-negative and sum to one")
         if any(weight > 0 and index >= len(skeleton["bones"]) for index, weight in zip(bone_indices, weights)):
             raise MdlError("weighted vertex indices must refer to existing bones")
+        if morphs is not None:
+            row = struct.unpack_from("<f", vertices, start + 12)[0]
+            if not row.is_integer() or not 0 <= row <= morphs["vertex_count"]:
+                raise MdlError("vertex morph rows must be zero or a one-based index into the sparse data")
+    flags = mesh.get("flags", 0x1000 if morphs is not None else 0)
     header = [b"MDLV0023\0", struct.pack("<3I", mesh.get("header_format", 0x1800009), 1, 1),
-              _cstring(material), struct.pack("<I", mesh.get("flags", 0))]
-    if mesh.get("flags", 0) & 2:
+              _cstring(material), struct.pack("<I", flags)]
+    if flags & 2:
         header.append(struct.pack("<I", mesh["flags_extra"]))
     header.extend([
         struct.pack("<6f", *mesh.get("bounds_min", (0, 0, 0)), *mesh.get("bounds_max", (0, 0, 0))),
-        struct.pack("<I", 0x180000f), _blob(vertices), _blob(indices),
+        struct.pack("<I", vertex_format), _blob(vertices), _blob(indices),
     ])
     vertex_set = mesh.get("vertex_set")
     header.append(struct.pack("<B", vertex_set is not None))
@@ -687,10 +781,18 @@ def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), m
     if attachments:
         sections.append((b"MDAT0001\0", _attachments_v1(attachments, len(skeleton["bones"]))))
     if animations:
-        if any(animation.get("mesh_morphs") is not None for animation in animations):
-            raise UnsupportedMdlError("whole-model morph animation requires MDMP geometry writing")
+        for animation in animations:
+            for animated in animation.get("mesh_morphs") or []:
+                if not animated["flags"] & 1:
+                    continue
+                if morphs is None or animated["scale"] != morphs["scale"] or any(
+                    not 0 <= track["index"] < len(morphs["shapes"]) for track in animated["tracks"]
+                ):
+                    raise MdlError("morph weight tracks must refer to supplied shapes with the same scale")
         sections.append((b"MDLA0006\0", _animations_v6(animations, len(skeleton["bones"]),
                                                     len(skeleton.get("controllers", [])))))
+    if morphs is not None:
+        sections.append((b"MDMP0001\0", _morphs_v1(morphs, flags, vertex_count, len(skeleton["bones"]))))
     if original_matrices is not None:
         if len(original_matrices) != len(skeleton["bones"]) or any(
             len(matrix) != 16 or any(not math.isfinite(value) for value in matrix)
@@ -727,17 +829,18 @@ def rebuild_puppet_v23(data, model):
     if model["version"] != 23 or len(model["meshes"]) != 1 or model["skin_count"] != 1:
         raise UnsupportedMdlError("modern rebuild needs a version-23 single-mesh single-skin puppet")
     tags = [section["tag"] for section in model["sections"]]
-    allowed_tags = [["MDLS0004"] + attachment + animation + original
+    allowed_tags = [["MDLS0004"] + attachment + animation + geometry + original
                     for attachment in ([], ["MDAT0001"])
                     for animation in ([], ["MDLA0006"])
+                    for geometry in ([], ["MDMP0001"])
                     for original in ([], ["MDLE0002"])]
     for section in model["sections"]:
-        if section["tag"] in ("MDLE0002", "MDAT0001") and "error" in section:
+        if section["tag"] in ("MDLE0002", "MDAT0001", "MDMP0001") and "error" in section:
             raise MdlError(section["error"])
     if tags not in allowed_tags or any(
         not section.get("decoded_to_end") for section in model["sections"]
     ):
-        raise UnsupportedMdlError("modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only")
+        raise UnsupportedMdlError("modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDMP0001/MDLE0002 sections only")
     mesh = {**model["meshes"][0], "header_format": model["vertex_format"]}
     if "vertex_set_count" in mesh:
         mesh["vertex_set"] = {"count": mesh["vertex_set_count"],
@@ -752,6 +855,9 @@ def rebuild_puppet_v23(data, model):
     attachments = next((section["attachments"] for section in model["sections"] if section["tag"] == "MDAT0001"), [])
     if "MDAT0001" in tags and not attachments:
         raise UnsupportedMdlError("the modern writer does not emit an empty attachment section")
+    morphs = next((section["meshes"][0] for section in model["sections"] if section["tag"] == "MDMP0001"), None)
+    if morphs is not None and not morphs["shapes"]:
+        raise UnsupportedMdlError("the modern writer does not emit an empty morph section")
     animations = [animation_samples(data, animation) for animation in parsed]
     return serialize_puppet_v23(
         mesh["materials"][0],
@@ -760,6 +866,7 @@ def rebuild_puppet_v23(data, model):
         skeleton, animations, mesh,
         original_matrices=next((section["original_matrices"] for section in model["sections"] if section["tag"] == "MDLE0002"), None),
         attachments=attachments,
+        morphs=morphs,
     ) + bytes(model["padding"])
 
 
@@ -856,11 +963,15 @@ def describe(model):
         state = "decoded" if section.get("decoded_to_end") else "partly decoded"
         if "error" in section:
             state = f"not decoded ({section['error']})"
-        elif section["tag"][:4] not in ("MDLS", "MDLA", "MDAT", "MDLE"):
+        elif section["tag"][:4] not in ("MDLS", "MDLA", "MDAT", "MDLE", "MDMP"):
             state = "not decoded"
         lines.append(f"  {section['tag']}: {size} bytes, {state}")
         if "original_matrices" in section:
             lines.append(f"    {len(section['original_matrices'])} original local bone matrices")
+        if section["tag"] == "MDMP0001":
+            for index, morphs in enumerate(section.get("meshes", [])):
+                lines.append(f"    mesh {index}: {len(morphs['shapes'])} shapes, "
+                             f"{morphs.get('vertex_count', 0)} sparse vertices, scale {morphs.get('scale', 0):g}")
         for bone_index, bone in enumerate(section.get("bones", [])):
             position = bone["matrix"][12:15]
             extra = " simulated" if bone["simulation"] else ""
@@ -912,7 +1023,7 @@ def stats(paths):
             formats[f"{mesh['vertex_format']:#x}/{mesh['stride']}"] += 1
         for section in model["sections"]:
             sections[section["tag"]] += 1
-            if section["tag"][:4] in ("MDLS", "MDLA", "MDAT", "MDLE"):
+            if section["tag"][:4] in ("MDLS", "MDLA", "MDAT", "MDLE", "MDMP"):
                 key = "decoded" if section.get("decoded_to_end") else "partly decoded"
                 states[f"{section['tag'][:4]} {key}"] += 1
     print(f"files: {total}, parsed: {total - sum(failures.values())}")
