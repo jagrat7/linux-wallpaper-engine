@@ -23,3 +23,11 @@ Selected the background layer, added built-in Water Ripple, changed Ripple stren
 - Added `effects/waterripple/effect.json`, `materials/effects/waterripple.json`, `materials/effects/waterripplenormal.png`, `.tex` and `.tex-json`, `shaders/effects/waterripple.frag` and `.vert`, and `shaders/blobsSM40/53662995fbf2b143f6f3248db287d3130d571ed6_EDIT.dxs`.
 
 The scene effect references `effects/waterripple/effect.json`, has ID 19, and its pass ID 20 has `constantshadervalues` containing `ripplestrength: 0.25`, `animationspeed: 0.15`, `ratio: 1.0`, `scale: 1.0`, `scrolldirection: 0.0`, and `scrollspeed: 0.0`. Its textures are `[null, null, "effects/waterripplenormal"]`. An initial save while the numeric field still had focus preserved 0.1; clicking away and saving again persisted 0.25.
+
+## 3. Second image and transform
+
+Added Image Layer using a 512×512 transparent PNG, kept the import defaults, set X origin to 800 and X/Y scale to 0.5, then saved. `scene.json` changed; the editor added `materials/shape8.json`, `materials/shape8.png`, `materials/shape8.tex`, `materials/shape8.tex-json`, `models/shape8.json` and `shaders/blobsSM40/d1d16a023af82aa7814c22d8739b51f3dc23ad58_EDIT.dxs`. The new scene entry is:
+
+```json
+{"id":28,"name":"shape8","image":"models/shape8.json","origin":"800.00000 540.00000 0.00000","scale":"0.50000 0.50000 1.00000","size":"512.00000 512.00000","disablepropagation":false}
+```
