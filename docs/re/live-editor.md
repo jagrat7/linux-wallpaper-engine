@@ -57,3 +57,11 @@ The shape's scene object gained `"alpha": {"user":"shapeopacity","value":1.0}`. 
 ## 6. Timeline animation
 
 Bound the shape layer's Origin to a timeline, accepted the default two-second loop at 30 FPS with smooth looping, moved the playhead to frame 30, set X from 800 to 1000 with Auto Keyframe enabled, and saved. Only `scene.json` changed. The old origin string became an object with `value: "800.00000 540.00000 0.00000"` and `animation.relative: true`. Its options are `{"fps":30,"length":60,"mode":"loop","smoothing":null,"stiffness":null,"wraploop":true}`. The X channel `c0` has frame 0 value 0 and frame 30 value 200; Y and Z have zero values at both frames. Each keyframe also has enabled `back` and `front` tangent objects with `magic: true`, and `lockangle` and `locklength` true. Thus these observed animation values are relative offsets, not absolute X positions.
+
+## 7. Workshop share dialog
+
+Chose Workshop → Share Wallpaper on Workshop, inspected the metadata dialog, and closed it without publishing or capturing a preview. It showed the title, unspecified genre, unset age rating, public visibility, empty description and missing required preview. Opening it changed `project.json` by adding `"tags": ["Unspecified"]`; the same was true after closing. No other project file changed and no `scene.pkg` appeared in the project during this limited observation. This does not establish what publishing would compile or write.
+
+## Computer-use report
+
+One menu click did not open the intended Workshop menu and was repeated. Three early saves ran before asynchronous property edits had propagated, so they were repeated after checking the files. The initial creation attempt left an empty scene and an unresponsive editor; restarting and retrying succeeded. The session took about 12 minutes. The hardest parts were recognizing the stalled editor and waiting for UI edits to reach the saved JSON. The sound layer initially had editor mute off; it was switched on immediately, but audible output was not checked. DPMS was checked after each action batch and remained false throughout; the monitor was never observed awake.
