@@ -264,6 +264,12 @@ export interface BackendInstall {
   /** Why it failed. */
   error?: string
   startedAt: number
+  /**
+   * Cancel can stop it now. False once a step runs as root, which the app cannot
+   * signal, while the app checks the backend after its packages are in, and once
+   * Cancel was asked for. Set only while it runs.
+   */
+  cancellable?: boolean
 }
 
 /**
