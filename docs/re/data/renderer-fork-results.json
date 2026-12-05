@@ -5,7 +5,7 @@
     "patch": "dev/re/patches/portghost-named-bones.patch",
     "patch_sha256": "3afd96346edfe390f47d08e91866ea1a097117576c5d536842dd40b2eef106ad",
     "current_patch": "dev/re/patches/portghost-puppet-parser.patch",
-    "current_patch_sha256": "3d41a7950f4f66dcafad2660e0865f3b3980880c425e36ffe2fb4a3afb98cacb"
+    "current_patch_sha256": "5da379a68a2ae77efd8339d5a8693b3201f7d1d04bb38431c89054d16d2353ef"
   },
   "parser_corpus": {
     "before": {
@@ -672,7 +672,7 @@
     "renderer_library_sha256": "36be6ffa0156500c0370b368b8c735c10191b4a8e1c6221796f255626c1ec5b3"
   },
   "bounded_parser": {
-    "checks": 91,
+    "checks": 106,
     "corpus_files": 67,
     "parsed_skeleton_models": 64,
     "animated_models": 61,
@@ -684,7 +684,7 @@
       4294967397
     ],
     "scene_large_id_selection": "not implemented: DynamicValue getInt remains signed 32-bit",
-    "malformed_checks": 18,
+    "malformed_checks": 29,
     "sanitizer_mutations": 3072,
     "sanitizers": [
       "address",
@@ -692,10 +692,10 @@
     ],
     "sanitizer_findings": 0,
     "captures": {
-      "rendererLabel": "portghost-bounded-parser",
+      "rendererLabel": "portghost-reviewed-parser",
       "rendererExecutable": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/linux-wallpaperengine",
       "rendererLibrary": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/liblinux-wallpaperengine-lib.so",
-      "rendererLibrarySha256": "27d5f56c3b901213079246bd455c89cd81afd9d18f60d53ed3eae0a510a5ba7b",
+      "rendererLibrarySha256": "08d11e11e0654d40b65c4d21a61e34b811a4ce5169a4063fb0b46150efbe1f8b",
       "differences": {
         "plain": 0,
         "rest": 0,
@@ -818,6 +818,24 @@
       "events, controllers and simulation",
       "static non-skinned meshes",
       "effect-pass geometry and transform updates"
-    ]
+    ],
+    "sanitizer_checked_cases": 106,
+    "review_followup": {
+      "reviewer": "gemini-4-neon-high",
+      "already_fixed_before_review_finished": [
+        "empty-buffer C-string guard",
+        "oversized frame-count mutation offset"
+      ],
+      "fixed": [
+        "exact known skeleton tails",
+        "legacy count multiplication bounds",
+        "positive-weight bone references",
+        "hashed duplicate clip IDs",
+        "exclusive primary UV layouts",
+        "early event-read termination",
+        "unused logging include"
+      ],
+      "known_limit": "Nonzero IK metadata remains opaque within its bounded skeleton section."
+    }
   }
 }

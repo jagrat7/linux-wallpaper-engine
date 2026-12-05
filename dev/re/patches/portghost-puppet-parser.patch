@@ -1,8 +1,20 @@
 diff --git i/src/WallpaperEngine/Render/Objects/PuppetModel.cpp w/src/WallpaperEngine/Render/Objects/PuppetModel.cpp
-index 943f365..585960f 100644
+index 943f365..640cd6d 100644
 --- i/src/WallpaperEngine/Render/Objects/PuppetModel.cpp
 +++ w/src/WallpaperEngine/Render/Objects/PuppetModel.cpp
-@@ -15,12 +15,14 @@ namespace {
+@@ -1,10 +1,9 @@
+ #include "PuppetModel.h"
+ 
+-#include "WallpaperEngine/Logging/Log.h"
+-
+ #include <algorithm>
+ #include <cmath>
+ #include <cstring>
++#include <unordered_set>
+ #include <glm/gtc/matrix_transform.hpp>
+ 
+ using namespace WallpaperEngine::Render::Objects;
+@@ -15,12 +14,14 @@ namespace {
  struct Cursor {
      const char* data;
      size_t size;
@@ -21,7 +33,7 @@ index 943f365..585960f 100644
  	    ok = false;
  	    return value;
  	}
-@@ -30,7 +32,8 @@ struct Cursor {
+@@ -30,7 +31,8 @@ struct Cursor {
      }
  
      std::string readCString () {
@@ -31,7 +43,7 @@ index 943f365..585960f 100644
  	    return {};
  	}
  	const auto* end = static_cast<const char*> (std::memchr (data + off, 0, size - off));
-@@ -44,176 +47,257 @@ struct Cursor {
+@@ -44,176 +46,277 @@ struct Cursor {
      }
  
      void skip (size_t bytes) {
@@ -244,10 +256,29 @@ index 943f365..585960f 100644
 +	counts.blendRules = cur.read<uint32_t> ();
 +	if (section.version == 4 && counts.blendRules != 0)
 +	    return false;
-+	if (section.version != 4)
++	if (section.version != 4) {
++	    if (!cur.contains (0) || counts.blendRules > (cur.size - cur.off) / 12) return false;
 +	    cur.skip (12 * static_cast<size_t> (counts.blendRules));
++	    cur.read<uint32_t> ();
++	} else {
++	    const auto ikBases = cur.read<uint16_t> ();
++	    if (ikBases != 0) {
++		if (!cur.contains (1)) return false;
++		model.bones = std::move (bones);
++		return true;
++	    }
++	    const auto ikSets = cur.read<uint16_t> ();
++	    if (ikSets != 0) {
++		if (!cur.contains (1)) return false;
++		model.bones = std::move (bones);
++		return true;
++	    }
++	}
++	if (cur.read<uint8_t> ()) cur.skip (76 * static_cast<size_t> (boneCount));
++	if (cur.read<uint8_t> ()) cur.skip (4 * static_cast<size_t> (boneCount));
++	if (section.version >= 3 && cur.read<uint8_t> ()) cur.skip (4 * static_cast<size_t> (boneCount));
 +    }
-+    if (!cur.ok || (section.version == 1 && cur.off != cur.size))
++    if (!cur.ok || cur.off != cur.size)
 +	return false;
 +    model.bones = std::move (bones);
 +    return true;
@@ -322,7 +353,7 @@ index 943f365..585960f 100644
 +    const auto events = cur.read<uint32_t> ();
 +    if (!cur.contains (0) || events > (cur.size - cur.off) / 5)
 +	return false;
-+    for (uint32_t i = 0; i < events; ++i) {
++    for (uint32_t i = 0; i < events && cur.ok; ++i) {
 +	if (!std::isfinite (cur.read<float> ()))
 +	    return false;
 +	cur.readCString ();
@@ -339,12 +370,13 @@ index 943f365..585960f 100644
 +    if (!cur.ok || animCount > (cur.size - cur.off) / 30)
 +	return false;
 +    std::vector<PuppetModel::Clip> clips;
++    std::unordered_set<uint64_t> clipIds;
 +    for (uint32_t a = 0; a < animCount; ++a) {
  	PuppetModel::Clip clip;
 -	clip.id = cur.read<uint32_t> ();
 -	cur.read<uint32_t> (); // zero
 +	clip.id = cur.read<uint64_t> ();
-+	if (std::any_of (clips.begin (), clips.end (), [&] (const auto& c) { return c.id == clip.id; }))
++	if (!clipIds.insert (clip.id).second)
 +	    return false;
  	clip.name = cur.readCString ();
 -	clip.mode = parseMode (cur.readCString ());
@@ -423,7 +455,7 @@ index 943f365..585960f 100644
  }
  
  /** Wrap into [0, period) handling negative phases (rate can be user-driven negative) */
-@@ -227,6 +311,7 @@ double wrapPhase (double phase, double period) {
+@@ -227,6 +330,7 @@ double wrapPhase (double phase, double period) {
  
  float clipFrame (const PuppetModel::Clip& clip, double phase) {
      const auto frames = static_cast<double> (clip.frameCount);
@@ -431,7 +463,7 @@ index 943f365..585960f 100644
      switch (clip.mode) {
  	case PuppetModel::PlaybackMode::Single:
  	    return static_cast<float> (std::clamp (phase, 0.0, frames));
-@@ -257,7 +342,7 @@ PuppetModel::Key sampleChannel (const std::vector<PuppetModel::Key>& channel, fl
+@@ -257,7 +361,7 @@ PuppetModel::Key sampleChannel (const std::vector<PuppetModel::Key>& channel, fl
  
  } // namespace
  
@@ -440,7 +472,7 @@ index 943f365..585960f 100644
      for (const auto& clip : clips) {
  	if (clip.id == id) {
  	    return &clip;
-@@ -284,7 +369,7 @@ void PuppetModel::evaluateSkinning (
+@@ -284,7 +388,7 @@ void PuppetModel::evaluateSkinning (
  
  	for (size_t b = 0; b < boneCount && b < layer.clip->channels.size (); b++) {
  	    const auto& channel = layer.clip->channels[b];
@@ -449,7 +481,7 @@ index 943f365..585960f 100644
  		continue;
  	    }
  	    const Key rest = channel.front ();
-@@ -340,245 +425,150 @@ void PuppetModel::skinPositions (const std::vector<glm::mat4>& skin, std::vector
+@@ -340,245 +444,160 @@ void PuppetModel::skinPositions (const std::vector<glm::mat4>& skin, std::vector
  }
  
  std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, std::string& error) {
@@ -717,6 +749,8 @@ index 943f365..585960f 100644
 +		uvOff = stride;
 +	    stride += attribute.bytes;
 +	}
++	const auto uvBits = format & 0x38;
++	if (uvBits && (uvBits & (uvBits - 1))) return fail ("ambiguous primary UV layout");
 +	if (!cur.ok || stride == 0 || (format & ~knownBits) || ((format & 1) != 0) == ((format & 0x10000) != 0))
 +	    return fail ("unsupported vertex layout");
 +	const auto vertexBytes = cur.read<uint32_t> ();
@@ -822,14 +856,20 @@ index 943f365..585960f 100644
 -    if (parseSkeleton (data, model)) {
 -	if (!parseAnimations (data, model)) {
 -	    model.clips.clear ();
--	}
--    } else {
--	model.bones.clear ();
--    }
--
 +    SkeletonCounts counts;
 +    if (skeleton && !parseSkeleton (data, *skeleton, model, counts))
 +	return fail ("invalid or unsupported skeleton");
++    if (skeleton) {
++	for (size_t vertex = 0; vertex < model.positions.size (); ++vertex) {
++	    for (unsigned component = 0; component < 4; ++component) {
++		if (model.blendWeights[vertex][component] > 0 && model.blendIndices[vertex][component] >= model.bones.size ())
++		    return fail ("weighted bone index out of range");
++	    }
+ 	}
+-    } else {
+-	model.bones.clear ();
+     }
+-
 +    if (animations && (!skeleton || !parseAnimations (data, *animations, model, meshCount, counts)))
 +	return fail ("invalid or unsupported animation framing");
      return model;

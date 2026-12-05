@@ -71,6 +71,7 @@ def verify(fixtures, corpus_dir=None):
         ("nan-matrix", matrix_offset, "<f", float("nan")),
         ("section-end", animation["offset"] - 4, "<I", len(base) + 1),
         ("huge-frames", frames_offset, "<I", 0xffffffff),
+        ("huge-channels", frames_offset + 8, "<I", 0xffffffff),
         ("nan-key", animation["animations"][0]["tracks"][0]["offset"], "<f", float("nan")),
         ("infinite-fps", fps_offset, "<f", float("inf")),
     ]
@@ -81,6 +82,50 @@ def verify(fixtures, corpus_dir=None):
     data = bytearray(base)
     data[matrix_offset:matrix_offset + 64] = bytes(64)
     case("singular-matrix", data, False)
+    mesh = parsed["meshes"][0]
+    index_offset = next(offset for name, offset, _ in mesh["layout"] if name == "blend_indices")
+    data = bytearray(base)
+    struct.pack_into("<I", data, mesh["vertex_offset"] + index_offset, 0xffffffff)
+    case("weighted-bone-index", data, False)
+    data = bytearray(base)
+    struct.pack_into("<I", data, mesh["vertex_offset"] + index_offset + 4, 0xffffffff)
+    case("unweighted-bone-index", data, True)
+    data = bytearray(base)
+    second_id = base.index(struct.pack("<Q", 0x100000065) + b"Second\0", animation["offset"])
+    struct.pack_into("<Q", data, second_id, 101)
+    case("duplicate-clip-id", data, False)
+
+    def replace_skeleton(version, body):
+        pieces = [base[:parsed["sections"][0]["offset"] - 13]]
+        length = len(pieces[0])
+        for section in parsed["sections"]:
+            is_skeleton = section["tag"].startswith("MDLS")
+            tag = f"MDLS{version:04d}" if is_skeleton else section["tag"]
+            payload = body if is_skeleton else base[section["offset"]:section["end"]]
+            length += 13 + len(payload)
+            pieces.append(tag.encode() + b"\0" + struct.pack("<I", length) + payload)
+        return b"".join(pieces) + b"\0"
+
+    reader = mdl.Reader(base, skeleton["offset"], skeleton["end"])
+    count = reader.u32()
+    for _ in range(count):
+        reader.cstring()
+        reader.u32()
+        reader.i32()
+        reader.blob()
+        reader.cstring()
+    bone_body = base[skeleton["offset"]:reader.offset]
+    for version in (2, 3, 4):
+        tail = (struct.pack("<HBII", 0, 0, 0, 0) + bytes(2 + (version == 3))
+                if version != 4 else base[reader.offset:skeleton["end"]])
+        body = bone_body + tail
+        case(f"skeleton-v{version}", replace_skeleton(version, body), True)
+        case(f"skeleton-v{version}-truncated-tail", replace_skeleton(version, body[:-1]), False)
+        case(f"skeleton-v{version}-extra-tail", replace_skeleton(version, body + b"x"), False)
+        if version != 4:
+            broken = bytearray(body)
+            struct.pack_into("<I", broken, len(bone_body) + 3, 0x40000000)
+            case(f"skeleton-v{version}-huge-blends", replace_skeleton(version, broken), False)
     case("missing-terminator", base[:-1], False)
     case("nonzero-padding", base + b"x", False)
     for size in (0, 4, 8, 9, 20, parsed["meshes"][0]["vertex_offset"] + 12,
