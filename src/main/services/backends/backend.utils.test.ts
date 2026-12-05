@@ -1,5 +1,7 @@
 import * as fs from 'node:fs'
-import { describe, expect, it } from 'vite-plus/test'
+import { tmpdir } from 'node:os'
+import * as path from 'node:path'
+import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   AWWW_BACKEND,
   IMAGE_BACKEND,
@@ -17,6 +19,7 @@ import {
   inNixProfile,
   installFailure,
   installSteps,
+  isNixEnvProfile,
   missingFlags,
   outputLines,
   packageBuilds,
@@ -117,6 +120,30 @@ describe('pickInstallRoute', () => {
         elevated: false,
       },
     })
+  })
+
+  it('installs into a profile nix-env made with nix-env, never converting it', () => {
+    const nixEnv = { nixEnvProfile: true }
+    expect(
+      pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(UBUNTU, ['nix', 'nix-env'], false, nixEnv)),
+    ).toEqual({
+      route: { method: 'nix', tool: 'nix-env', package: 'linux-wallpaperengine', elevated: false },
+    })
+    expect(
+      pickInstallRoute(
+        WALLPAPER_ENGINE_BACKEND,
+        facts(UBUNTU, ['nix', 'nix-env'], false, {
+          ...nixEnv,
+          ...program({ kind: 'nix', package: 'linux-wallpaperengine' }, true),
+        }),
+      ),
+    ).toEqual({
+      route: { method: 'nix', tool: 'nix-env', package: 'linux-wallpaperengine', elevated: false },
+    })
+    // Without nix-env there, nix profile is not used in its place
+    expect(
+      pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(UBUNTU, ['nix'], false, nixEnv)),
+    ).toEqual({ unsupported: expect.stringContaining('no package for Ubuntu') })
   })
 
   it('falls back to Nix on a distribution with no package, and to the docs without it', () => {
@@ -463,16 +490,24 @@ describe('installSteps', () => {
     ])
   })
 
-  it('adds the package to the Nix profile, removing it first on a reinstall', () => {
+  it('adds the package to the Nix profile, and upgrades it in one step on a reinstall', () => {
     const nix = route({ method: 'nix', tool: 'nix', package: 'linux-wallpaperengine' })
     const profile = ['--extra-experimental-features', 'nix-command flakes', 'profile']
     expect(installSteps(nix, 'install')).toEqual([
       { file: 'nix', args: [...profile, 'install', 'nixpkgs#linux-wallpaperengine'] },
     ])
     expect(installSteps(nix, 'reinstall')).toEqual([
-      { file: 'nix', args: [...profile, 'remove', 'linux-wallpaperengine'], optional: true },
-      { file: 'nix', args: [...profile, 'install', 'nixpkgs#linux-wallpaperengine'] },
+      { file: 'nix', args: [...profile, 'upgrade', 'linux-wallpaperengine'] },
     ])
+  })
+
+  it('installs and reinstalls with nix-env -iA in a profile nix-env made', () => {
+    const nixEnv = route({ method: 'nix', tool: 'nix-env', package: 'linux-wallpaperengine' })
+    for (const kind of ['install', 'reinstall'] as const) {
+      expect(installSteps(nixEnv, kind)).toEqual([
+        { file: 'nix-env', args: ['-f', '<nixpkgs>', '-iA', 'linux-wallpaperengine'] },
+      ])
+    }
   })
 
   it('installs with apt-get or dnf through pkexec, asking for a reinstall when broken', () => {
@@ -835,5 +870,30 @@ describe('programFacts', () => {
         source: { kind: 'path' },
       }),
     ).toEqual({ source: { kind: 'path' }, broken: 'it crashed (SIGSEGV)' })
+  })
+})
+
+describe('isNixEnvProfile', () => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'lwe-nix-profile-'))
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
+  let count = 0
+  // A home whose profile holds `files`, at ~/.nix-profile or at the XDG one
+  const home = (files: string[], at: 'home' | 'xdg' = 'home') => {
+    const dir = path.join(root, String((count += 1)))
+    const profile =
+      at === 'home' ? path.join(dir, '.nix-profile') : path.join(dir, '.local/state/nix/profile')
+    fs.mkdirSync(profile, { recursive: true })
+    for (const file of files) fs.writeFileSync(path.join(profile, file), '')
+    return { HOME: dir }
+  }
+
+  it('is true only for a profile with a manifest.nix and no manifest.json', async () => {
+    expect(await isNixEnvProfile(home(['manifest.nix']))).toBe(true)
+    expect(await isNixEnvProfile(home(['manifest.nix'], 'xdg'))).toBe(true)
+    expect(await isNixEnvProfile(home(['manifest.json']))).toBe(false)
+    expect(await isNixEnvProfile(home(['manifest.json', 'manifest.nix']))).toBe(false)
+    expect(await isNixEnvProfile(home([]))).toBe(false)
+    expect(await isNixEnvProfile({ HOME: path.join(root, 'nobody') })).toBe(false)
+    expect(await isNixEnvProfile({})).toBe(false)
   })
 })

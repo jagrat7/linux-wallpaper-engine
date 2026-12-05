@@ -1,3 +1,5 @@
+import * as fs from 'node:fs/promises'
+import * as nodePath from 'node:path'
 import type {
   Backend,
   BackendInstall,
@@ -26,13 +28,27 @@ export const HEALTH_TIMEOUT_MS = 5000
 export const ANNOUNCE_INTERVAL_MS = 1000
 /** How many of the package manager's last lines an install keeps. */
 export const OUTPUT_LINES = 12
+/** How often the app looks whether a cancelled step's processes have all ended. */
+export const GROUP_POLL_MS = 100
+/** Why Cancel is refused while a step runs as root. */
+export const ROOT_RUNNING =
+  'The package manager is running as root, so the app cannot stop it. Dismiss the password prompt if it is open, or let it finish.'
 /** How much of a backend's help is kept to look for flags in. */
 export const HELP_OUTPUT_LIMIT = 64_000
 
 /** The elevation prompt: polkit's, so the app never sees the password. */
 export const ELEVATE = 'pkexec'
 /** The commands any install route may run, looked up on PATH to pick one. */
-export const ROUTE_TOOLS = ['pacman', 'paru', 'yay', 'nix', 'apt-get', 'dnf', ELEVATE] as const
+export const ROUTE_TOOLS = [
+  'pacman',
+  'paru',
+  'yay',
+  'nix',
+  'nix-env',
+  'apt-get',
+  'dnf',
+  ELEVATE,
+] as const
 /** AUR helpers, the one the app prefers first. */
 const AUR_HELPERS = ['paru', 'yay'] as const
 
@@ -82,6 +98,38 @@ export const inNixProfile = (path: string, env: NodeJS.ProcessEnv = process.env)
   return [`${home}/.nix-profile/`, `${state}/nix/profile/`, `${state}/nix/profiles/`].some(
     (folder) => home !== '' && path.startsWith(folder),
   )
+}
+
+const exists = (file: string): Promise<boolean> =>
+  fs.access(file).then(
+    () => true,
+    () => false,
+  )
+
+/**
+ * Whether the user's default Nix profile was made by `nix-env`: it has a
+ * `manifest.nix` and no `manifest.json`. `nix profile` converts such a profile
+ * the first time it changes it, and `nix-env` then refuses to manage any package
+ * in it, so the app installs there with `nix-env` instead.
+ */
+export const isNixEnvProfile = async (env: NodeJS.ProcessEnv = process.env): Promise<boolean> => {
+  const home = env.HOME
+  if (!home) return false
+  const state = env.XDG_STATE_HOME || `${home}/.local/state`
+  // Nix uses ~/.nix-profile when it is there, and the XDG one otherwise
+  for (const profile of [`${home}/.nix-profile`, `${state}/nix/profile`]) {
+    if (!(await exists(profile))) continue
+    return (await exists(`${profile}/manifest.nix`)) && !(await exists(`${profile}/manifest.json`))
+  }
+  return false
+}
+
+/** The route that installs Nix package `name` into the user's default profile, in the profile's own format. */
+const nixRoute = (name: string, facts: HostFacts): InstallRoute | undefined => {
+  const tool = facts.nixEnvProfile ? 'nix-env' : 'nix'
+  return facts.commands.has(tool)
+    ? { method: 'nix', tool, package: name, elevated: false }
+    : undefined
 }
 
 const listed = (names: readonly string[]): string =>
@@ -142,12 +190,14 @@ const updateRoute = (
       unsupported: `${label} comes from the Nix package ${source.package} in your system or Home Manager configuration. Update it there.`,
     }
   }
-  if (!has('nix') || source.package !== backend.packages.nix) {
+  const route =
+    source.package === backend.packages.nix ? nixRoute(source.package, facts) : undefined
+  if (!route) {
     return {
-      unsupported: `${label} comes from the Nix package ${source.package} in your profile. Update it with \`nix profile upgrade\`.`,
+      unsupported: `${label} comes from the Nix package ${source.package} in your profile. Update it with \`${facts.nixEnvProfile ? 'nix-env --upgrade' : 'nix profile upgrade'}\`.`,
     }
   }
-  return { route: { method: 'nix', tool: 'nix', package: source.package, elevated: false } }
+  return { route }
 }
 
 /** Why installing by `route` would clash with a build of the backend already installed, if it would. */
@@ -202,9 +252,7 @@ const newInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
   const { packages } = backend
   const has = (command: string) => facts.commands.has(command)
   const nix = (): InstallRoute | undefined =>
-    packages.nix && has('nix')
-      ? { method: 'nix', tool: 'nix', package: packages.nix, elevated: false }
-      : undefined
+    packages.nix ? nixRoute(packages.nix, facts) : undefined
 
   if (facts.os.id === 'nixos') {
     const route = nix()
@@ -344,12 +392,60 @@ export const installSteps = (route: InstallRoute, kind: 'install' | 'reinstall')
       },
     ]
   }
+  if (route.tool === 'nix-env') {
+    // A profile nix-env made keeps its format. -i replaces a package of the same name in
+    // one new generation, so a reinstall that fails or is cancelled leaves the old one
+    return [{ file: 'nix-env', args: ['-f', '<nixpkgs>', '-iA', route.package] }]
+  }
   const profile = ['--extra-experimental-features', 'nix-command flakes', 'profile']
-  const add = { file: 'nix', args: [...profile, 'install', `nixpkgs#${route.package}`] }
-  // A profile refuses a package it already has, so a reinstall removes it first
-  return reinstall
-    ? [{ file: 'nix', args: [...profile, 'remove', route.package], optional: true }, add]
-    : [add]
+  // An upgrade swaps the package in one new generation, once the new build is there, so a
+  // reinstall that fails or is cancelled leaves the old one
+  return [
+    reinstall
+      ? { file: 'nix', args: [...profile, 'upgrade', route.package] }
+      : { file: 'nix', args: [...profile, 'install', `nixpkgs#${route.package}`] },
+  ]
+}
+
+// ── The processes of a step ─────────────────────────────────────────────────
+
+/** A process in a step's process group, and whether it runs as another user, so the app cannot stop it. */
+export interface GroupProcess {
+  pid: number
+  elevated: boolean
+}
+
+const readText = (file: string): Promise<string | undefined> =>
+  fs.readFile(file, 'utf8').catch(() => undefined)
+
+/**
+ * The live processes in process group `pgid`, from `/proc`. A process is
+ * elevated when its real or effective user is not the app's, as pacman under
+ * pkexec is, or when it is pkexec itself, run directly or as a script.
+ */
+export const groupProcesses = async (pgid: number): Promise<GroupProcess[]> => {
+  const uid = process.getuid?.()
+  const pids = (await fs.readdir('/proc').catch(() => [])).filter((name) => /^\d+$/.test(name))
+  const found = await Promise.all(
+    pids.map(async (pid): Promise<GroupProcess[]> => {
+      const stat = await readText(`/proc/${pid}/stat`)
+      if (!stat) return []
+      // After the command name in parentheses: state, ppid, process group
+      const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+      if (Number(group) !== pgid || state === 'Z') return []
+      const [status, cmdline] = await Promise.all([
+        readText(`/proc/${pid}/status`),
+        readText(`/proc/${pid}/cmdline`),
+      ])
+      const users = /^Uid:\s+(\d+)\s+(\d+)/m.exec(status ?? '')
+      const asOther =
+        users !== null && uid !== undefined && users.slice(1).some((id) => Number(id) !== uid)
+      const argv = (cmdline ?? '').split('\0').slice(0, 2)
+      const elevates = argv.some((arg) => nodePath.basename(arg) === ELEVATE)
+      return [{ pid: Number(pid), elevated: asOther || elevates }]
+    }),
+  )
+  return found.flat()
 }
 
 // oxlint-disable-next-line no-control-regex

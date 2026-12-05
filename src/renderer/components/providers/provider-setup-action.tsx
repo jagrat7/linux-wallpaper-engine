@@ -9,7 +9,7 @@ import { ProviderInstallProgress } from './provider-install-progress'
 
 /**
  * The provider's one button when its backend needs work: Install, Reinstall or Update,
- * progress with Cancel while it installs, or the install docs when the app cannot.
+ * progress while it installs, with Cancel while Cancel can stop it, or the install docs when the app cannot.
  */
 export function ProviderSetupAction({
   setup,
@@ -26,9 +26,11 @@ export function ProviderSetupAction({
     return (
       <span className="flex items-center gap-3">
         <ProviderInstallProgress install={setup.install} />
-        <Button variant="ghost" size="sm" disabled={pending} onClick={() => onAction('cancel')}>
-          Cancel
-        </Button>
+        {setup.install.cancellable && (
+          <Button variant="ghost" size="sm" disabled={pending} onClick={() => onAction('cancel')}>
+            Cancel
+          </Button>
+        )}
       </span>
     )
   }

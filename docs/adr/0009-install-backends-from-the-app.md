@@ -40,7 +40,7 @@ No existing interface grows. Backends belong to wallpaper kinds, not providers: 
 
 | Machine | Route | Elevation |
 | --- | --- | --- |
-| NixOS | `nix profile install nixpkgs#linux-wallpaperengine` | none, the user's profile |
+| NixOS | `nix profile install nixpkgs#linux-wallpaperengine`, or `nix-env -f '<nixpkgs>' -iA linux-wallpaperengine` in a profile `nix-env` made | none, the user's profile |
 | Arch and derivatives (`ID` or `ID_LIKE` is `arch`) | `pkexec pacman -S` when a configured repository has the package (`pacman -Si`), else `paru` or `yay -S --sudo pkexec` | polkit |
 | Anything else with Nix | the Nix profile, as on NixOS | none |
 | Debian and Ubuntu (`ID_LIKE` has `debian`), for a backend with an `apt` package | `pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y` | polkit |
@@ -49,16 +49,23 @@ No existing interface grows. Backends belong to wallpaper kinds, not providers: 
 
 - Every command runs with `spawn` and an argv array, never a shell. Package names come from `Backend.packages` in the contracts.
 - Admin rights come only from polkit's `pkexec`. The AUR helper builds as the user and runs pacman through `pkexec` (`--sudo pkexec`). The app never asks for, sees or stores a password. Without `pkexec`, Arch has no route.
-- A reinstall rebuilds (`--rebuild`) or, on Nix, removes from the profile first.
+- A reinstall rebuilds (`--rebuild`) or, on Nix, swaps the package in one step: `nix profile upgrade`, or `nix-env -iA`, which replaces a package of the same name. Either makes one new profile generation once the new build is there, so a reinstall that fails or is cancelled leaves the old backend.
+- The app never changes a Nix profile's format. A default profile with a `manifest.nix` and no `manifest.json` was made by `nix-env`, and `nix profile` would convert it, after which `nix-env` refuses to manage any package in it. The app installs there with `nix-env`, so the backend lands in `~/.nix-profile/bin` as before.
 - After a step exits 0, the app looks the command up again and runs `--help`. If the command is still missing or still broken, the install fails with that reason.
 
 ### Broken
 
-A backend is broken when its `--help` run never reaches its own code: the loader cannot find a library (`error while loading shared libraries`, `symbol lookup error`, a missing GLIBC version), it crashes on a signal, it exits 127, or the kernel cannot run it. A `-git` AUR build breaks like this after an ffmpeg or Boost update. Any other exit code, or running past 5 s, counts as starting. The verdict is kept per file, size and modification time, so it runs again only when the file changes.
+A backend is broken when its `--help` run never reaches its own code: the loader cannot find a library (`error while loading shared libraries`, `symbol lookup error`, a missing GLIBC version), it crashes on a signal, it exits 127, or the kernel cannot run it. A `-git` AUR build breaks like this after an ffmpeg or Boost update. Any other exit code, or running past 5 s, counts as starting. The verdict is kept per file, size and modification time, so it runs again only when the file changes. The check after an install always runs again: an AUR build puts a launcher on PATH that runs the program in `/opt`, and a rebuild can replace the program and leave the launcher as it was.
 
 ### Cancel
 
-Each step runs in its own process group, and cancel sends `SIGTERM` to the group. The AUR build and Nix run as the user and stop. Once pacman runs as root under `pkexec`, the app cannot signal it: cancel says so, and the install finishes on its own.
+Each step runs in its own process group, and cancel sends `SIGTERM` to the group. The AUR build and Nix run as the user and stop. Cancel is refused, and `install.cancellable` is false so the UI shows no Cancel button, when it cannot take effect:
+
+- the step is `pkexec` (the pacman, apt-get and dnf routes);
+- a process in the step's group runs as another user, or is `pkexec`, as when an AUR helper has started pacman through it;
+- the packages are in and the app is checking the backend (`verifying`).
+
+A signal to a group succeeds when it reaches one process in it, so a root pacman started just before the signal can run on. After a cancel the app waits until no process of the group is left. When one outlived the signal, what the package manager did is the outcome: the app checks the backend as after any install, and the install ends installed or failed, never cancelled.
 
 ## Why
 
