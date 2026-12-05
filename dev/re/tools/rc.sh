@@ -3,6 +3,8 @@
 # in its own prefix (never the game's prefix, never the install directory).
 # Usage: rc.sh <resourcecompiler arguments>     e.g. rc.sh -tex -i in.png -o out.tex
 # Paths are relative to the current directory; Windows-style absolute paths also work (Z:\...).
+# For -tex the input must be a bare file name or sit under a folder named "materials":
+# any other path with folders makes the compiler loop forever (docs/re/native.md).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${WE_RE_OUT:-$here/../out}

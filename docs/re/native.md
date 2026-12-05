@@ -103,7 +103,19 @@ From the table the UI uses to turn the exit code into a message (`wallpaperui.ex
 | 11 | model_no_material_set | 24 | puppet_wrong_editor_version |
 | 12 | model_too_many_vertices | 25 | warning_texture_cropped |
 
-Codes 1 to 8 were not confirmed by running: late in the session Wine stopped completing any compiler run in the private prefix (a known-good input also spun), so the bad-input tests could not finish.
+Confirmed by running `-tex`: a missing input returns 1; an empty file, a file with garbage content and a file with an unknown extension all return 6 (FreeImage cannot open it), not 4, 2 or 5.
+
+### The input must sit under a `materials` folder
+
+`-tex` walks up the folders of the input path until it finds one named `materials` (`FUN_14005db70`, the loop right after the sidecar name is built). If the path has folders and none of them is `materials`, the loop never ends and the process spins at 100% CPU without output. Confidence: high (code, run).
+
+| Input path | Result (run) |
+|---|---|
+| `grad.png` (bare name, working directory set) | compiles |
+| `proj\materials\grad.png` | compiles |
+| `sub\grad.png`, `Z:\…\rcwork\grad.png`, `dev/re/out/rcwork/grad.png` | spins forever |
+
+The output path has no such rule (`-o sub\t3.tex` works). The editor never hits this because imports are copied into `<project>/materials/` first. A maker that calls the compiler must do the same, or set the working directory and pass bare file names, and should still run it with a timeout.
 
 ### `.tex-json` options
 
@@ -259,8 +271,7 @@ A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` 
 
 ## Not confirmed
 
-- Exit codes 1 to 8 by execution (table is from the UI's code only).
-- The `-tex` behaviour for a missing or unreadable input under Wine. The test runs did not finish; treat the compiler as something to call with an existing file and a timeout.
+- Exit codes other than 0, 1, 6, 9 and 10 by execution (the table is from the UI's code).
 - Texture flag 0x10, the dominant-colour algorithm (`FUN_1400962f0`) and whether the engine uses that field for anything visible; see tex.md.
 - `halfmip`, `bleedtransparentcolors`, the crop options and the bilateral filter were read from code or seen in files, not measured.
 - The extra file list passed to `FUN_140208d80` at publish (probably files referenced by user properties and scripts).
