@@ -1,20 +1,8 @@
 {
   "mcpServers": {
     "rea": {
-      "command": "mise",
-      "args": [
-        "exec",
-        "node@26.14",
-        "--",
-        "npx",
-        "-y",
-        "rea-agents@7.0.0",
-        "mcp"
-      ],
-      "env": {
-        "GHIDRA_INSTALL_DIR": "/opt/ghidra",
-        "JAVA_HOME": "/usr/lib/jvm/java-21-openjdk"
-      }
+      "command": "bash",
+      "args": ["dev/re/rea.sh", "mcp"]
     }
   }
 }
