@@ -127,7 +127,7 @@ Read with jsoncpp in `FUN_14005db70`. Strings are compared without case. Confide
 | `nointerpolation` | bool | Sets flag 0x1 |
 | `clampuvs` | bool | Sets flag 0x2 (files) |
 | `nomip` | bool | Only the base level (run) |
-| `halfmip` | bool | Shorter mip chain (files: 4 levels for both 1920x1080 and 512x512) |
+| `halfmip` | bool | Keeps the first half of the mip chain, rounded down (run: 512x512 8 → 4 levels, 1920x1080 9 → 4, 300x200 6 → 3) |
 | `forcerawcompression` | bool | Never embed the original PNG/JPEG; store raw pixels (run) |
 | `ignoresizefornativecompression` | bool | Allow embedding for small images too |
 | `bleedtransparentcolors` | bool | Bleeds colour into fully transparent pixels to avoid dark fringes |
@@ -273,7 +273,7 @@ A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` 
 
 - Exit codes other than 0, 1, 6, 9 and 10 by execution (the table is from the UI's code).
 - Texture flag 0x10, the dominant-colour algorithm (`FUN_1400962f0`) and whether the engine uses that field for anything visible; see tex.md.
-- `halfmip`, `bleedtransparentcolors`, the crop options and the bilateral filter were read from code or seen in files, not measured.
+- `bleedtransparentcolors`, the crop options and the bilateral filter were read from code or seen in files, not measured.
 - The extra file list passed to `FUN_140208d80` at publish (probably files referenced by user properties and scripts).
 - Publish (`FUN_140074aa0`, `FUN_140082590`) and `packProject` were read, not run.
 - Whether the engine's recompile-on-load is limited to editor sessions (an early return through a virtual call in `FUN_140275830` was not resolved).
