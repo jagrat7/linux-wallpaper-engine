@@ -43,3 +43,13 @@ Added the built-in DNA preset and saved. The editor changed `scene.json` and add
 ## 4c. Sound layer
 
 Imported a generated one-second 440 Hz WAV, selected Mute in editor, and saved. The diff added `sounds/tone.wav` and `shaders/blobsSM40/65de45e21f74636ea925a680562ab9b79a409487_EDIT.dxs`, and changed `scene.json`. The object has ID 38, `sound: ["sounds/tone.wav"]`, `playbackmode: "loop"`, `volume: 1.0`, `muteineditor: true`, `startsilent: false`, and `spatialization: false`. The default mute setting was false; it was switched on immediately after import. Actual audio output was not checked.
+
+## 5. User property binding
+
+Using the shape layer's Opacity gear, chose Bind User Property, added a Slider titled `Shape opacity` with defaults, linked it and saved. Only `project.json` and `scene.json` changed. The manifest gained:
+
+```json
+"shapeopacity": {"fraction":true,"index":0,"max":1,"min":0,"order":100,"precision":2,"step":0.1,"text":"Shape opacity","type":"slider","value":1}
+```
+
+The shape's scene object gained `"alpha": {"user":"shapeopacity","value":1.0}`. The initial save preceded the scene binding update; a second save captured it.
