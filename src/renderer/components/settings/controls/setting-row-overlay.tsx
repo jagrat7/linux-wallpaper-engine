@@ -8,6 +8,8 @@ interface SettingRowProps {
   disabled?: boolean
   changed?: boolean
   onClear?: () => void
+  /** What the clear button says it does. */
+  clearLabel?: string
   className?: string
 }
 
@@ -17,6 +19,7 @@ export function SettingRow({
   disabled,
   changed,
   onClear,
+  clearLabel = 'Reset to global default',
   className,
 }: SettingRowProps) {
   return (
@@ -35,7 +38,8 @@ export function SettingRow({
           <button
             onClick={onClear}
             className="text-muted-foreground hover:text-foreground transition-colors"
-            title="Reset to global default"
+            title={clearLabel}
+            aria-label={clearLabel}
           >
             <X className="size-3.5" />
           </button>

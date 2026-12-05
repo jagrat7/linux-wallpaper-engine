@@ -1,10 +1,13 @@
 import {
+  MAKER_EFFECTS,
   MAKER_FONTS,
+  MAKER_IMAGE_TYPES,
   MAKER_PARTICLE_PRESETS,
   findMakerEffect,
   makerEffectValue,
   nextMakerId,
   type MakerDocument,
+  type MakerEffectDefinition,
   type MakerEffectInstance,
   type MakerEffectProperty,
   type MakerLayer,
@@ -33,6 +36,26 @@ export const readImage = (file: File): Promise<MakerImageInput> =>
     })
     reader.readAsDataURL(file)
   })
+
+/** Whether a picked or dropped file is a picture the maker takes: a PNG or a JPEG. */
+export const isMakerImage = (file: File): boolean =>
+  MAKER_IMAGE_TYPES.some((type) => type === file.type)
+
+/** A picture picked for a new project or layer: what the service takes, and how to show it. */
+export interface PickedImage {
+  image: MakerImageInput
+  /** The picture as a data URL, to show before it is uploaded. */
+  src: string
+  /** A title from the file's name. */
+  title: string
+}
+
+/** Reads a picked or dropped file; rejects with a message to show when it is not a picture. */
+export async function pickImage(file: File): Promise<PickedImage> {
+  if (!isMakerImage(file)) throw new Error('Pick a PNG or JPEG image')
+  const image = await readImage(file)
+  return { image, src: `data:${file.type};base64,${image.data}`, title: titleFromFile(file.name) }
+}
 
 /** A project title from a picked file's name: no extension, separators as spaces. */
 export const titleFromFile = (fileName: string): string =>
@@ -71,6 +94,12 @@ export const changeLayer = (
 ): MakerDocument => ({
   ...document,
   layers: document.layers.map((layer) => (layer.id === id ? change(layer) : layer)),
+})
+
+/** Reorders the layers to `ids`, which lists them top first, the way the layer list shows them. */
+export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocument => ({
+  ...document,
+  layers: inOrder(document.layers, ids.toReversed()),
 })
 
 export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
@@ -220,4 +249,32 @@ export function toggleBinding(
     bindings: { ...effect.bindings, [property.key]: name },
   }))
   return { ...next, properties: [...next.properties, userProperty] }
+}
+
+// ── What the editor offers ─────────────────────────────────────────────────
+
+/**
+ * Built-in effects the editor offers, by catalog group in catalog order. Effects the installed
+ * renderer draws as a blank or failed frame are left out.
+ */
+export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDefinition[] }> =
+  Object.entries(
+    Object.groupBy(
+      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken'),
+      (effect) => effect.group,
+    ),
+  ).map(([group, effects = []]) => ({ group, effects }))
+
+/** Particle presets the editor offers, leaving out those the renderer cannot draw. */
+export const MAKER_PARTICLE_OPTIONS = MAKER_PARTICLE_PRESETS.filter(
+  (preset) => preset.support !== 'broken',
+)
+
+/** What the layer list calls a layer: its caption, its preset, or its picture's name. */
+export function layerLabel(layer: MakerLayer): string {
+  if (layer.kind === 'text') return layer.text.trim() || layer.name
+  if (layer.kind === 'particle') {
+    return MAKER_PARTICLE_PRESETS.find((preset) => preset.id === layer.preset)?.label ?? layer.name
+  }
+  return layer.name
 }
