@@ -31,3 +31,7 @@ Added Image Layer using a 512×512 transparent PNG, kept the import defaults, se
 ```json
 {"id":28,"name":"shape8","image":"models/shape8.json","origin":"800.00000 540.00000 0.00000","scale":"0.50000 0.50000 1.00000","size":"512.00000 512.00000","disablepropagation":false}
 ```
+
+## 4a. Text layer
+
+Added the default Text Layer and saved. Only `scene.json` changed and `shaders/blobsSM40/2722291481cd3099d68ae87b122b4a1f446af5cc_EDIT.dxs` was added. The scene entry has ID 30, text `Text Layer`, `font: "systemfont_arial"`, `pointsize: 32.0`, centered horizontal and vertical alignment, `padding: "32.00000 32.00000"`, `size: "611.00000 153.00000"`, and origin `"960.00000 540.00000 0.00000"`. No font file was copied into this project for that default.
