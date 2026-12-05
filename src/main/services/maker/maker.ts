@@ -1,3 +1,4 @@
+import { nativeImage } from 'electron'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import {
@@ -144,7 +145,7 @@ class MakerService implements IMakerService {
     }
   }
 
-  /** Captures one frame without applying the project to a desktop. */
+  /** Captures one frame without applying the project to a desktop, and keeps it as the project's preview. */
   render(id: string): Promise<MakerRender> {
     const waiting = this.waitingRenders.get(id)
     if (waiting) return waiting
@@ -162,6 +163,14 @@ class MakerService implements IMakerService {
           ...previewSize(document.width, document.height),
           ...(hasParticles && { settleMs: PARTICLE_SETTLE_MS }),
         })
+        // The library and the project list show the wallpaper as it now looks
+        const frame = nativeImage.createFromBuffer(png)
+        await fs.writeFile(
+          path.join(dir, MAKER_PREVIEW_FILE),
+          frame
+            .resize({ width: Math.min(frame.getSize().width, THUMBNAIL_WIDTH), quality: 'good' })
+            .toJPEG(85),
+        )
         return { success: true, image: `data:image/png;base64,${png.toString('base64')}` }
       } catch (error) {
         return { success: false, error: message(error, 'The preview could not be rendered') }

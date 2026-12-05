@@ -16,7 +16,8 @@ export interface IMakerService {
 
   /**
    * One frame of a project as linux-wallpaperengine plays it. Drawn in a window of the
-   * renderer's own, never on a screen's background; renders run one at a time.
+   * renderer's own, never on a screen's background; renders run one at a time. The frame
+   * also replaces the project's preview image.
    */
   render(id: string): Promise<MakerRender>
 }

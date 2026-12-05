@@ -190,6 +190,8 @@ export interface MakerProject {
   document: MakerDocument
   /** Absolute path of the preview image, when the project has one. */
   thumbnail?: string
+  /** When the document or the preview image last changed, in milliseconds since the epoch. */
+  updatedAt: number
 }
 
 // ── Maker service input and results ────────────────────────────────────────

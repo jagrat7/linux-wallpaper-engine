@@ -396,6 +396,12 @@ export async function writeProject(
   }
 }
 
+const modified = (file: string) =>
+  fs.stat(file).then(
+    (stat) => stat.mtimeMs,
+    () => null,
+  )
+
 /** A maker document decoded from disk, using the same schema as save requests. */
 export async function readProject(id: string, dir: string): Promise<MakerProject> {
   Schema.decodeUnknownSync(MakerProjectId)(id)
@@ -403,11 +409,17 @@ export async function readProject(id: string, dir: string): Promise<MakerProject
     JSON.parse(await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')),
   )
   const thumbnail = path.join(dir, MAKER_PREVIEW_FILE)
-  const hasThumbnail = await fs.access(thumbnail).then(
-    () => true,
-    () => false,
-  )
-  return { id, path: dir, document, ...(hasThumbnail && { thumbnail }) }
+  const [saved, previewed] = await Promise.all([
+    modified(path.join(dir, MAKER_DOCUMENT_FILE)),
+    modified(thumbnail),
+  ])
+  return {
+    id,
+    path: dir,
+    document,
+    ...(previewed !== null && { thumbnail }),
+    updatedAt: Math.max(saved ?? 0, previewed ?? 0),
+  }
 }
 
 /** Projects the maker wrote under a root: folders with its prefix that hold a readable document. */
