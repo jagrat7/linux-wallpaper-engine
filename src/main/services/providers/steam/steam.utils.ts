@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
+import { STEAM_PROJECTS_FOLDER } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   AGE_RATING_VALUES,
   AGE_RATINGS,
@@ -14,12 +15,16 @@ import { detectResolution, diskUsage } from '../provider.utils'
 export const NO_LIBRARY_MESSAGE = 'No Steam library with Wallpaper Engine wallpapers was found'
 export const FOLDERS_MESSAGE = 'Steam finds its own library folders; none can be added or removed'
 export const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be removed'
+export const PROJECT_REMOVE_MESSAGE = 'Delete your own projects on the Create page'
 
 // Inside a Steam library: what the Workshop downloaded, and the presets Wallpaper Engine ships
 const WORKSHOP_CONTENT = path.join('steamapps/workshop/content', String(WALLPAPER_ENGINE_APP_ID))
 const PRESETS = 'steamapps/common/wallpaper_engine/assets/presets'
 
-/** A folder of wallpapers: Workshop downloads, or the presets Wallpaper Engine ships. */
+/**
+ * A folder of wallpapers: Workshop downloads, or (`preset`) wallpapers without a Workshop item,
+ * the presets Wallpaper Engine ships and the scene projects its editor and the Create page save.
+ */
 export interface WallpaperFolder {
   path: string
   preset: boolean
@@ -33,11 +38,15 @@ export function steamLibraryRoots(): Promise<string[]> {
   return playlistService.resolveSteamLibraryPaths()
 }
 
-/** The folders under `roots` that hold wallpapers, Workshop downloads before presets in each library. */
+/**
+ * The folders under `roots` that hold wallpapers: in each library, Workshop downloads, then
+ * presets, then saved projects.
+ */
 export async function findWallpaperFolders(roots: readonly string[]): Promise<WallpaperFolder[]> {
   const candidates = roots.flatMap((root) => [
     { path: path.join(root, WORKSHOP_CONTENT), preset: false },
     { path: path.join(root, PRESETS), preset: true },
+    { path: path.join(root, STEAM_PROJECTS_FOLDER), preset: true },
   ])
   const found = await Promise.all(
     candidates.map((folder) =>
