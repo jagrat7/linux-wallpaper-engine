@@ -31,6 +31,8 @@ export interface HostFacts {
   installedPackages: readonly string[]
   /** The backend's pacman and AUR packages that an installed package provides, as `pacman -T` finds them. */
   provided: readonly string[]
+  /** The user's default Nix profile was made by `nix-env` (`isNixEnvProfile`), so Nix installs go through `nix-env`. */
+  nixEnvProfile?: boolean
 }
 
 /** One program an install runs, with its argv. Never through a shell. */
@@ -80,8 +82,9 @@ export type RouteChoice = { route: InstallRoute } | { unsupported: string }
 /** The install running now. */
 export interface InstallJob {
   backend: Backend
-  /** The step's process, while one runs. */
+  /** The step running, and its process, which leads its own process group. */
+  step?: InstallStep
   child?: ChildProcess
-  /** Cancel was asked for, so its end counts as cancelled. */
+  /** Cancel was asked for and the step's processes were signalled. */
   cancelled: boolean
 }

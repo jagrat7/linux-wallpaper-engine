@@ -26,10 +26,14 @@ import type {
 import {
   ANNOUNCE_INTERVAL_MS,
   backendPackageNames,
+  ELEVATE,
+  GROUP_POLL_MS,
+  groupProcesses,
   helpArgs,
   inNixProfile,
   installFailure,
   installSteps,
+  isNixEnvProfile,
   LOOKUP_TTL_MS,
   outputLines,
   parseOsRelease,
@@ -39,6 +43,7 @@ import {
   readInstallLine,
   readProvidedPackages,
   readSource,
+  ROOT_RUNNING,
   runHelp,
   ROUTE_TOOLS,
   ROUTE_TTL_MS,
@@ -92,7 +97,7 @@ export class BackendService implements IBackendService {
   /** Install, reinstall or cancel. See `IBackendService.mutate`. */
   async mutate(action: BackendAction & { backend: Backend }): Promise<MutationResult> {
     const { backend } = action
-    if (action.kind === 'cancel') return this.cancel(backend)
+    if (action.kind === 'cancel') return await this.cancel(backend)
     if (this.job) {
       return { success: false, error: `${this.job.backend.label} is being installed already.` }
     }
@@ -128,11 +133,16 @@ export class BackendService implements IBackendService {
   }
 
   private async stateOf(backend: Backend): Promise<BackendState> {
-    const install = this.installs.get(backend.command)
+    const stored = this.installs.get(backend.command)
+    // The files change under a running install, so it is not run until the install ends
+    const running = stored?.state === 'running'
+    const job = this.job?.backend.command === backend.command ? this.job : null
+    const install =
+      stored && running && job
+        ? { ...stored, cancellable: !(await this.uncancellable(job)) }
+        : stored
     const path = await this.lookup(backend.command)
     const state: BackendState = { installed: path !== undefined, ...(install && { install }) }
-    // The files change under a running install, so it is not run until the install ends
-    const running = install?.state === 'running'
     // Its source, version, and what its help run said; fields it does not know are left out
     const facts = path && !running ? await this.inspect(backend, path) : undefined
     if (facts) Object.assign(state, facts)
@@ -157,8 +167,17 @@ export class BackendService implements IBackendService {
     return entry.path
   }
 
-  // One help run and one package lookup for the file at `path`, until it changes
-  private async inspect(backend: Backend, path: string): Promise<ProgramFacts | undefined> {
+  /**
+   * One help run and one package lookup for the file at `path`, kept until the
+   * file changes. `fresh` runs them again whatever is kept, as after an install:
+   * a package can replace the program behind a launcher at `path` and leave the
+   * launcher as it was.
+   */
+  private async inspect(
+    backend: Backend,
+    path: string,
+    fresh = false,
+  ): Promise<ProgramFacts | undefined> {
     let key: string
     let file: string
     try {
@@ -168,7 +187,7 @@ export class BackendService implements IBackendService {
     } catch {
       return undefined
     }
-    let facts = this.facts.get(key)
+    let facts = fresh ? undefined : this.facts.get(key)
     if (!facts) {
       facts = Promise.all([runHelp(path, helpArgs(backend)), readSource(file, backend)]).then(
         ([run, origin]) => programFacts(backend, run, origin),
@@ -226,6 +245,7 @@ export class BackendService implements IBackendService {
       pacmanHasPackage,
       installedPackages,
       provided,
+      nixEnvProfile: await isNixEnvProfile(),
       ...(program && { program }),
     }
   }
@@ -238,13 +258,22 @@ export class BackendService implements IBackendService {
     }
   }
 
-  private cancel(backend: Backend): MutationResult {
+  /**
+   * Stops the running install's step, unless it cannot be stopped (`uncancellable`).
+   * Answers once the step's processes are signalled; `run` records how it ended.
+   */
+  private async cancel(backend: Backend): Promise<MutationResult> {
     const job = this.job
     if (!job || job.backend.command !== backend.command) {
       return { success: false, error: `${backend.label} is not being installed.` }
     }
+    if (job.cancelled) return { success: true }
+    const refusal = await this.uncancellable(job)
+    if (refusal) return { success: false, error: refusal }
     job.cancelled = true
+    this.announce(true)
     const pid = job.child?.pid
+    // Between steps: the next one does not start
     if (pid === undefined) return { success: true }
     try {
       // The step runs in its own process group, so its children stop with it
@@ -252,12 +281,39 @@ export class BackendService implements IBackendService {
       return { success: true }
     } catch {
       job.cancelled = false
-      return {
-        success: false,
-        error:
-          'The package manager is running as root now and cannot be stopped. It will finish on its own.',
-      }
+      return { success: false, error: ROOT_RUNNING }
     }
+  }
+
+  /**
+   * Why Cancel cannot stop `job` now, or undefined when it can: the packages are
+   * in and the app is checking the backend, or a step's process runs as root
+   * (pkexec, or pacman under it), which the app cannot signal.
+   */
+  private async uncancellable(job: InstallJob): Promise<string | undefined> {
+    if (job.cancelled) return `${job.backend.label} is being cancelled.`
+    if (this.installs.get(job.backend.command)?.phase === 'verifying') {
+      return `${job.backend.label} is installed, and the app is checking that it starts. It cannot be cancelled now.`
+    }
+    const pid = job.child?.pid
+    if (job.step?.file === ELEVATE) return ROOT_RUNNING
+    if (pid !== undefined && (await groupProcesses(pid)).some((entry) => entry.elevated)) {
+      return ROOT_RUNNING
+    }
+    return undefined
+  }
+
+  /**
+   * Waits until no process of the cancelled step's group `pgid` is left, and
+   * answers whether one outlived the signal, as pacman under pkexec does.
+   */
+  private async outlived(pgid: number): Promise<boolean> {
+    let outlived = false
+    while ((await groupProcesses(pgid)).length > 0) {
+      outlived = true
+      await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS))
+    }
+    return outlived
   }
 
   private async run(
@@ -276,11 +332,26 @@ export class BackendService implements IBackendService {
     })
     this.announce(true)
 
+    // How the install's processes ended, for the messages below
+    let ended = `${route.tool} finished`
     for (const step of installSteps(route, kind)) {
-      const exit = await this.runStep(job, step)
       if (job.cancelled) {
         this.update(command, (install) => ({ ...install, state: 'cancelled' }))
         return
+      }
+      const running = this.runStep(job, step)
+      const pid = job.child?.pid
+      const exit = await running
+      if (job.cancelled) {
+        // Cancelled only when nothing it started ran on, and it did not finish first
+        const outlived = pid !== undefined && (await this.outlived(pid))
+        if (!outlived && exit.code !== 0) {
+          this.update(command, (install) => ({ ...install, state: 'cancelled' }))
+          return
+        }
+        // What the package manager did is the outcome, so the app checks the backend as usual
+        if (outlived) ended = `${route.tool} was cancelled, but the package manager ran on as root`
+        break
       }
       if (exit.code !== 0 && !step.optional) {
         this.update(command, (install) => ({
@@ -296,13 +367,14 @@ export class BackendService implements IBackendService {
     this.announce(true)
     this.forget(command)
     const path = await this.lookup(command)
-    const facts = path ? await this.inspect(job.backend, path) : undefined
+    // Run again, whatever is kept: the program behind a launcher can change while the launcher does not
+    const facts = path ? await this.inspect(job.backend, path, true) : undefined
     const broken = facts?.broken
     if (!path) {
       this.update(command, (install) => ({
         ...install,
         state: 'failed',
-        error: `${route.tool} finished, but ${command} is still not on PATH. Restart the app if it was installed somewhere new.`,
+        error: `${ended}, but ${command} is still not on PATH. Restart the app if it was installed somewhere new.`,
       }))
     } else if (broken) {
       this.update(command, (install) => ({
@@ -330,6 +402,7 @@ export class BackendService implements IBackendService {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, LC_ALL: 'C', TERM: 'dumb' },
       })
+      job.step = step
       job.child = child
       const read = (chunk: Buffer) => {
         for (const line of outputLines(chunk.toString())) {
@@ -349,6 +422,7 @@ export class BackendService implements IBackendService {
         error = cause.message
       })
       child.on('close', (code, signal) => {
+        job.step = undefined
         job.child = undefined
         resolve({ code, signal, ...(error && { error }) })
       })

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
-import { afterAll, beforeEach, describe, expect, it } from 'vite-plus/test'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
   AWWW_BACKEND,
   IMAGE_BACKEND,
@@ -51,8 +51,9 @@ const PACKAGE = 'linux-wallpaperengine-git'
 const TOOLS = ['pacman', 'paru', 'yay', 'nix', 'pkexec'] as const
 type Tool = (typeof TOOLS)[number]
 
-// chmod is not on the sealed PATH, so a fake installer calls it by its full path
+// chmod and rm are not on the sealed PATH, so a fake installer calls them by their full paths
 const CHMOD = ['/usr/bin/chmod', '/bin/chmod'].find((file) => fs.existsSync(file)) ?? 'chmod'
+const RM = ['/usr/bin/rm', '/bin/rm'].find((file) => fs.existsSync(file)) ?? 'rm'
 
 // Prints the real help, which lists every flag the app passes
 const HEALTHY = `${printText(BACKEND_HELP.engine)}\nexit 0`
@@ -441,7 +442,7 @@ describe('cancel', () => {
       () => stateOf(backends),
       (state) => state.install?.phase === 'building',
     )
-    expect(building.install?.state).toBe('running')
+    expect(building.install).toMatchObject({ state: 'running', cancellable: true })
     // The sleeping helper is a process of this run: find it by the marker in its environment
     const helper = await waitFor(
       () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
@@ -463,6 +464,93 @@ describe('cancel', () => {
       success: false,
       error: 'linux-wallpaperengine is not being installed.',
     })
+  })
+
+  it('is refused while the helper runs pacman as root, and the install ends as pacman does', async () => {
+    // The helper builds, then runs pacman through pkexec, which takes a moment
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          script: `pkexec pacman -U --noconfirm /tmp/${PACKAGE}.pkg.tar.zst`,
+        },
+      ],
+      pkexec: [
+        {
+          stdout: '(1/1) installing linux-wallpaperengine-git\n',
+          script: `sleep 1\n${installs(HEALTHY)}`,
+        },
+      ],
+    })
+    const backends = service()
+
+    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+    await waitFor(
+      () => env.calls('pkexec'),
+      (calls) => calls.length === 1,
+    )
+    const elevated = await stateOf(backends)
+    expect(elevated.install).toMatchObject({ state: 'running', cancellable: false })
+    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+      success: false,
+      error:
+        'The package manager is running as root, so the app cannot stop it. Dismiss the password prompt if it is open, or let it finish.',
+    })
+
+    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
+  })
+
+  it('reports what the package manager did when part of it outlives the cancel', async () => {
+    // A process that ignores SIGTERM stands in for pacman under pkexec, which the app
+    // cannot signal and which would start just as Cancel is pressed
+    const survivor = `( trap '' TERM; sleep 0.8\n${installs(HEALTHY)}\n) >/dev/null 2>&1 &`
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          script: `${survivor}\nexec sleep 600`,
+        },
+      ],
+      pkexec: [],
+    })
+    const backends = service()
+
+    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+    await waitFor(
+      () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
+      (pids) => pids.length === 1,
+    )
+    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+      success: true,
+    })
+
+    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
+  })
+
+  it('is refused while the app checks the installed backend', async () => {
+    // The new backend takes a second to answer its help, so the check is still running
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [{ script: installs(`sleep 1\n${HEALTHY}`) }],
+      pkexec: [],
+    })
+    const backends = service()
+
+    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+    const verifying = await waitFor(
+      () => stateOf(backends),
+      (state) => state.install?.phase === 'verifying',
+    )
+    expect(verifying.install).toMatchObject({ state: 'running', cancellable: false })
+    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+      success: false,
+      error:
+        'linux-wallpaperengine is installed, and the app is checking that it starts. It cannot be cancelled now.',
+    })
+
+    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
   })
 
   it('refuses an install of what is there, and one with no route', async () => {
@@ -584,53 +672,155 @@ describe('a broken backend', () => {
     })
   })
 
-  it('reinstalls on Nix by removing it from the profile first, without elevation', async () => {
-    setOs('ID=nixos\nNAME=NixOS\n')
-    // The backend is in the user's own Nix profile, linked from a Nix store this run owns
-    const store = path.join(env.root, 'nix-store')
-    const build = path.join(
-      store,
-      '0123456789abcdfghijklmnpqrsvwxyz-linux-wallpaperengine-0-unstable-2026-10-28',
-    )
-    const program = path.join(build, 'bin/linux-wallpaperengine')
-    const profileBin = path.join(env.home, '.nix-profile/bin')
+  it('replaces the backend behind a launcher, and checks the new one, not what it knew', async () => {
+    // An AUR build puts a launcher on PATH that runs the program in /opt; a rebuild
+    // replaces only the program, so the launcher's size and time stay the same
+    const program = path.join(env.root, 'opt/linux-wallpaperengine/linux-wallpaperengine')
+    fs.mkdirSync(path.dirname(program), { recursive: true })
+    fs.writeFileSync(program, `#!/usr/bin/env bash\n${BROKEN}\n`, { mode: 0o755 })
+    writeBackend(`exec ${quote(program)} "$@"`)
+    setTools({
+      pacman: [...ownedBy('aur'), { exitCode: 1 }],
+      yay: [{ script: installs(HEALTHY, program) }],
+      pkexec: [],
+    })
+    const backends = service()
+    expect((await stateOf(backends)).broken).toContain('libavcodec.so.61')
+
+    await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
+
+    expect(await settled(backends)).toEqual({
+      installed: true,
+      source: { kind: 'aur', package: PACKAGE },
+      version: 'r1520.a76a18a',
+    })
+  })
+})
+
+// ── Nix profiles ───────────────────────────────────────────────────────────
+
+describe('a Nix install', () => {
+  // The backend in the user's own Nix profile, linked from a Nix store this run owns
+  const store = path.join(env.root, 'nix-store')
+  const profileDir = path.join(env.home, '.nix-profile')
+  const profileBin = path.join(profileDir, 'bin')
+  const link = path.join(profileBin, 'linux-wallpaperengine')
+  const program = path.join(
+    store,
+    '0123456789abcdfghijklmnpqrsvwxyz-linux-wallpaperengine-0-unstable-2026-10-28',
+    'bin/linux-wallpaperengine',
+  )
+  const flags = ['--extra-experimental-features', 'nix-command flakes', 'profile']
+  const profile = flags.join(' ')
+  const inProfile = (body: string) => {
     fs.mkdirSync(path.dirname(program), { recursive: true })
     fs.mkdirSync(profileBin, { recursive: true })
-    fs.writeFileSync(program, `#!/usr/bin/env bash\n${BROKEN}\n`, { mode: 0o755 })
-    fs.symlinkSync(program, path.join(profileBin, 'linux-wallpaperengine'))
-    process.env.NIX_STORE_DIR = fs.realpathSync(store)
+    fs.writeFileSync(program, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+    fs.symlinkSync(program, link)
     process.env.PATH = `${BIN}:${profileBin}`
-    const profile = '--extra-experimental-features nix-command flakes profile'
+  }
+  // What `nix profile remove` does to the profile: the link to the backend goes
+  const removes = `${RM} -f ${quote(link)}`
+
+  beforeEach(() => {
+    setOs('ID=nixos\nNAME=NixOS\n')
+    fs.mkdirSync(store, { recursive: true })
+    process.env.NIX_STORE_DIR = fs.realpathSync(store)
+  })
+  afterEach(() => {
+    delete process.env.NIX_STORE_DIR
+    process.env.PATH = BIN
+    for (const dir of [profileDir, store]) fs.rmSync(dir, { recursive: true, force: true })
+    env.stub('nix-env', [])
+  })
+
+  it('reinstalls by upgrading the profile in one step, without elevation', async () => {
+    inProfile(BROKEN)
     setTools({
       nix: [
-        { args: `${profile} remove linux-wallpaperengine`, exitCode: 1 },
-        {
-          args: `${profile} install nixpkgs#linux-wallpaperengine`,
-          script: installs(HEALTHY, program),
-        },
+        { args: `${profile} remove linux-wallpaperengine`, script: removes },
+        { args: `${profile} upgrade linux-wallpaperengine`, script: installs(HEALTHY, program) },
       ],
       pkexec: [],
     })
     const backends = service()
 
-    try {
-      await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
-      expect(await settled(backends)).toEqual({
-        installed: true,
-        source: { kind: 'nix', package: 'linux-wallpaperengine' },
-        version: '0-unstable-2026-10-28',
-      })
-    } finally {
-      delete process.env.NIX_STORE_DIR
-      process.env.PATH = BIN
-      fs.rmSync(path.join(env.home, '.nix-profile'), { recursive: true, force: true })
-    }
-    const base = ['--extra-experimental-features', 'nix-command flakes', 'profile']
-    expect(env.calls('nix')).toEqual([
-      [...base, 'remove', 'linux-wallpaperengine'],
-      [...base, 'install', 'nixpkgs#linux-wallpaperengine'],
-    ])
+    await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
+
+    expect(await settled(backends)).toEqual({
+      installed: true,
+      source: { kind: 'nix', package: 'linux-wallpaperengine' },
+      version: '0-unstable-2026-10-28',
+    })
+    expect(env.calls('nix')).toEqual([[...flags, 'upgrade', 'linux-wallpaperengine']])
     expect(env.calls('pkexec')).toEqual([])
+  })
+
+  it('leaves the old backend in the profile when a reinstall is cancelled', async () => {
+    inProfile(BROKEN)
+    // Downloading the new build takes until it is cancelled
+    const downloads = {
+      stdout: "copying path '/nix/store/x' from 'https://cache.nixos.org'\n",
+      script: 'exec sleep 600',
+    }
+    setTools({
+      nix: [
+        { args: `${profile} remove linux-wallpaperengine`, script: removes },
+        { args: `${profile} install nixpkgs#linux-wallpaperengine`, ...downloads },
+        { args: `${profile} upgrade linux-wallpaperengine`, ...downloads },
+      ],
+      pkexec: [],
+    })
+    const backends = service()
+
+    await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
+    await waitFor(
+      () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
+      (pids) => pids.length === 1,
+    )
+    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+      success: true,
+    })
+
+    expect(await settled(backends)).toMatchObject({
+      installed: true,
+      broken: expect.stringContaining('libavcodec.so.61'),
+      install: { state: 'cancelled' },
+    })
+    expect(fs.existsSync(link)).toBe(true)
+  })
+
+  it('installs into a profile nix-env made with nix-env, so the profile keeps its format', async () => {
+    // A profile nix-env manages: a manifest.nix and no manifest.json
+    fs.mkdirSync(profileBin, { recursive: true })
+    fs.writeFileSync(path.join(profileDir, 'manifest.nix'), '[ ]\n')
+    setOs('NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04 LTS"\nID=ubuntu\nID_LIKE=debian\n')
+    const writes = installs(HEALTHY, link)
+    setTools({
+      nix: [{ args: `${profile} install nixpkgs#linux-wallpaperengine`, script: writes }],
+      pkexec: [],
+    })
+    env.stub('nix-env', [
+      {
+        args: '-f <nixpkgs> -iA linux-wallpaperengine',
+        stdout: 'installing linux-wallpaperengine\n',
+        script: writes,
+      },
+    ])
+    process.env.PATH = `${BIN}:${profileBin}`
+    const backends = service()
+    expect((await stateOf(backends)).route).toEqual({
+      method: 'nix',
+      tool: 'nix-env',
+      package: 'linux-wallpaperengine',
+      elevated: false,
+    })
+
+    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+
+    expect(await settled(backends)).toMatchObject({ installed: true })
+    expect(env.calls('nix-env')).toEqual([['-f', '<nixpkgs>', '-iA', 'linux-wallpaperengine']])
+    expect(env.calls('nix')).toEqual([])
   })
 })
 
