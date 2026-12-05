@@ -10,6 +10,7 @@ export const FILTER_TYPE_OPTIONS = [
   { label: 'Video', value: 'video' },
   { label: 'Web', value: 'web' },
   { label: 'Application', value: 'application' },
+  { label: 'Image', value: 'image' },
 ] as const
 export type WallpaperFilterType = (typeof FILTER_TYPE_OPTIONS)[number]['value']
 export type WallpaperType = Exclude<WallpaperFilterType, 'all'>
@@ -110,7 +111,7 @@ export const WINDOW_SCREEN = 'default'
  * is the one the playlist started on.
  */
 export type ScreenItem = {
-  kind: 'wallpaper-engine'
+  kind: WallpaperKind
   wallpaperId: WallpaperKey
   /** The id of the playlist the screen plays, if any. */
   playlistId?: string
@@ -213,6 +214,31 @@ export const ENGINE_OVERRIDE_FIELDS = [
   },
 ] as const
 export type EngineOverrideField = (typeof ENGINE_OVERRIDE_FIELDS)[number]
+
+/**
+ * What the UI offers for a wallpaper of each kind, from what the renderer that
+ * shows it reads. A still image reads only its scaling, so the details panel
+ * hides audio, mouse, parallax and particle overrides, project properties and
+ * the compatibility check for it.
+ */
+export interface KindCapabilities {
+  /** The engine overrides its renderer reads, as keys of `ENGINE_OVERRIDE_FIELDS`. */
+  overrides: readonly EngineOverrideField['key'][]
+  /** Has properties of its own to set (`--set-property`). */
+  properties: boolean
+  /** Can be checked by the compatibility scan. */
+  compatibility: boolean
+}
+
+export const KIND_CAPABILITIES: Record<WallpaperKind, KindCapabilities> = {
+  'wallpaper-engine': {
+    overrides: ENGINE_OVERRIDE_FIELDS.map((field) => field.key),
+    properties: true,
+    compatibility: true,
+  },
+  image: { overrides: ['scaling'], properties: false, compatibility: false },
+  video: { overrides: [], properties: false, compatibility: false },
+}
 
 const SCALING_VALUES = SCALING_OPTIONS.map((o) => o.value)
 

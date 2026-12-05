@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { WALLPAPER_ENGINE_BACKEND, type InstallRoute } from '@wallpaperx/contracts/provider'
+import {
+  IMAGE_BACKEND,
+  WALLPAPER_ENGINE_BACKEND,
+  type InstallRoute,
+} from '@wallpaperx/contracts/provider'
 import { chosenBackends, providerBackends, providerSnapshots } from './provider.utils'
 
 describe('providerSnapshots', () => {
@@ -17,13 +21,15 @@ describe('providerSnapshots', () => {
     expect(snapshots.slice(1).every((snapshot) => snapshot.built === undefined)).toBe(true)
   })
 
-  it('gives each provider the backend of its kinds, unchosen ones as null and not installed', () => {
+  it('gives each provider the backend of its kinds, not installed when the service has no answer', () => {
     const [steam, wallhaven] = providerSnapshots({ built: [], wallpapers: [], backends })
 
     expect(steam.backends).toEqual([
       { kind: 'wallpaper-engine', backend: WALLPAPER_ENGINE_BACKEND, installed: true },
     ])
-    expect(wallhaven.backends).toEqual([{ kind: 'image', backend: null, installed: false }])
+    expect(wallhaven.backends).toEqual([
+      { kind: 'image', backend: IMAGE_BACKEND, installed: false },
+    ])
   })
 
   it('carries what the backend service says: broken, the route and the install', () => {
@@ -55,11 +61,13 @@ describe('providerSnapshots', () => {
 
 describe('backends', () => {
   it('lists only the backends that are chosen, once each', () => {
-    expect(chosenBackends()).toEqual([WALLPAPER_ENGINE_BACKEND])
+    expect(chosenBackends()).toEqual([WALLPAPER_ENGINE_BACKEND, IMAGE_BACKEND])
   })
 
-  it('gives a provider the backends of its kinds, and none for kinds that have none yet', () => {
+  it('gives a provider the backends of its kinds: swaybg for the image providers', () => {
     expect(providerBackends('steam')).toEqual([WALLPAPER_ENGINE_BACKEND])
-    expect(providerBackends('local')).toEqual([])
+    expect(providerBackends('local')).toEqual([IMAGE_BACKEND])
+    expect(providerBackends('wallhaven')).toEqual([IMAGE_BACKEND])
+    expect(providerBackends('git')).toEqual([IMAGE_BACKEND])
   })
 })

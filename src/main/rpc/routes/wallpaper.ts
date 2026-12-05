@@ -6,13 +6,14 @@ import {
   steamWallpaperKey,
   wallpaperKey,
 } from '@wallpaperx/contracts/utils/wallpaper-key'
-import type {
-  ActiveWallpaperEntry,
-  ApplyResult,
-  Catalog,
-  MutationResult,
-  WallpaperKind,
-  WallpaperOverrides,
+import {
+  KIND_CAPABILITIES,
+  type ActiveWallpaperEntry,
+  type ApplyResult,
+  type Catalog,
+  type MutationResult,
+  type WallpaperKind,
+  type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
 import { backendService } from '../../services/backends/backend'
@@ -72,9 +73,6 @@ async function showWallpaper(
   kind: WallpaperKind,
   screen?: string,
 ): Promise<MutationResult> {
-  if (kind !== 'wallpaper-engine') {
-    return { success: false, error: `Nothing can show ${kind} wallpapers yet` }
-  }
   const result = await supervisorService.dispatch({
     kind: 'show',
     placements: [
@@ -257,7 +255,9 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer({
     Effect.promise(async () => {
       // Only what is on disk now, so a wallpaper uninstalled since the last launch is not probed
       const wallpapers = await readLibrary({ settled: true })
-      return compatibilityService.scanAll(wallpapers, (path) => wallpaperEngineRenderer.probe(path))
+      // A still image has no Wallpaper Engine backend to probe
+      const probed = wallpapers.filter(({ kind }) => KIND_CAPABILITIES[kind].compatibility)
+      return compatibilityService.scanAll(probed, (path) => wallpaperEngineRenderer.probe(path))
     }),
   'wallpaper.getScanProgress': () => Effect.sync(() => compatibilityService.getScanProgress()),
   'wallpaper.getScanReport': () => Effect.promise(scanReport),

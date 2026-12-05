@@ -6,7 +6,11 @@ import { GlobalProperties } from './property-settings/global-properties'
 import { engineFieldDefault } from './property-settings/global-prop-variants'
 import { CustomProperties } from './property-settings/custom-properties'
 import { type Wallpaper } from '../wallpaper-card'
-import { ENGINE_OVERRIDE_FIELDS, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import {
+  ENGINE_OVERRIDE_FIELDS,
+  KIND_CAPABILITIES,
+  type WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 
 interface WallpaperSettingsProps {
@@ -18,6 +22,11 @@ interface WallpaperSettingsProps {
 export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
   const id = wallpaperKey(wallpaper.provider, wallpaper.id)
   const queryKey = { id }
+  // Only the settings the renderer for this kind reads; an image has its scaling and nothing else
+  const capabilities = KIND_CAPABILITIES[wallpaper.kind]
+  const fields = ENGINE_OVERRIDE_FIELDS.filter((field) =>
+    capabilities.overrides.includes(field.key),
+  )
 
   const { data: overrides } = useQuery(rpcQuery('wallpaper.getOverrides', queryKey))
 
@@ -100,6 +109,7 @@ export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
         </p>
 
         <GlobalProperties
+          fields={fields}
           overrides={overrides}
           settings={settings}
           onUpdate={updateOverride}
@@ -107,13 +117,17 @@ export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
         />
 
         {/* Per-wallpaper custom properties (--set-property) */}
-        <CustomProperties
-          wallpaperPath={wallpaper.path ?? ''}
-          values={overrides?.customProperties}
-          onChange={(values) =>
-            values ? updateOverride('customProperties', values) : clearOverride('customProperties')
-          }
-        />
+        {capabilities.properties && (
+          <CustomProperties
+            wallpaperPath={wallpaper.path ?? ''}
+            values={overrides?.customProperties}
+            onChange={(values) =>
+              values
+                ? updateOverride('customProperties', values)
+                : clearOverride('customProperties')
+            }
+          />
+        )}
 
         {hasOverrides && (
           <Button

@@ -1,6 +1,6 @@
 # 9. The app installs backends through the system package manager
 
-Status: accepted, 2026-11-30. Builds on ADRs 0001 and 0007. Issue: JAG-239.
+Status: accepted, 2026-11-30. Builds on ADRs 0001 and 0007. Issue: JAG-239. Amended 2026-11-30 by ADR 0010: apt-get on Debian and Ubuntu and dnf on Fedora, through `pkexec`, for a backend that names a package there, as swaybg does.
 
 ## Context
 
@@ -43,7 +43,9 @@ No existing interface grows. Backends belong to wallpaper kinds, not providers: 
 | NixOS | `nix profile install nixpkgs#linux-wallpaperengine` | none, the user's profile |
 | Arch and derivatives (`ID` or `ID_LIKE` is `arch`) | `pkexec pacman -S` when a configured repository has the package (`pacman -Si`), else `paru` or `yay -S --sudo pkexec` | polkit |
 | Anything else with Nix | the Nix profile, as on NixOS | none |
-| Debian, Ubuntu, Fedora without Nix | none: the UI links the docs and says why | |
+| Debian and Ubuntu (`ID_LIKE` has `debian`), for a backend with an `apt` package | `pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y` | polkit |
+| Fedora, for a backend with a `dnf` package | `pkexec dnf install -y` (`reinstall` on a reinstall) | polkit |
+| Debian, Ubuntu, Fedora without Nix, for a backend with no package there, such as `linux-wallpaperengine` | none: the UI links the docs and says why | |
 
 - Every command runs with `spawn` and an argv array, never a shell. Package names come from `Backend.packages` in the contracts.
 - Admin rights come only from polkit's `pkexec`. The AUR helper builds as the user and runs pacman through `pkexec` (`--sudo pkexec`). The app never asks for, sees or stores a password. Without `pkexec`, Arch has no route.

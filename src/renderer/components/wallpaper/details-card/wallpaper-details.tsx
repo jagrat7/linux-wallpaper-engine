@@ -15,6 +15,7 @@ import { addUnsubscribedWorkshopIdAtom } from '@/contexts/atoms/workshop-atoms'
 import { BackendNotInstalledDialog } from '../backend-not-installed-dialog'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  KIND_CAPABILITIES,
   WALLPAPER_APPLY_FAILED_MESSAGE,
 } from '@wallpaperx/contracts/wallpaper'
 
@@ -42,6 +43,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
   const removeMutation = useMutation(rpcMutation('wallpaper.remove'))
 
   const backgroundId = wallpaper.path ?? wallpaper.id
+  const capabilities = KIND_CAPABILITIES[wallpaper.kind]
   const { data: settings } = useQuery(rpcQuery('settings.get'))
 
   const { data: activeWallpapers = [] } = useQuery({
@@ -71,7 +73,12 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
           setShowBackendDialog(true)
           return
         }
-        setErrorMessage(WALLPAPER_APPLY_FAILED_MESSAGE)
+        // Only a Wallpaper Engine project may just be incompatible; say why anything else failed
+        setErrorMessage(
+          wallpaper.kind === 'wallpaper-engine'
+            ? WALLPAPER_APPLY_FAILED_MESSAGE
+            : (result.error ?? WALLPAPER_APPLY_FAILED_MESSAGE),
+        )
       }
 
       await invalidate('wallpaper.getActiveWallpaper')
@@ -155,8 +162,10 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
       )}
       <BackendNotInstalledDialog open={showBackendDialog} onOpenChange={setShowBackendDialog} />
 
-      <CompatibilitySection wallpaperId={wallpaperKey(wallpaper.provider, wallpaper.id)} />
-      <WallpaperSettings wallpaper={wallpaper} />
+      {capabilities.compatibility && (
+        <CompatibilitySection wallpaperId={wallpaperKey(wallpaper.provider, wallpaper.id)} />
+      )}
+      {capabilities.overrides.length > 0 && <WallpaperSettings wallpaper={wallpaper} />}
     </WallpaperDetailsShell>
   )
 }

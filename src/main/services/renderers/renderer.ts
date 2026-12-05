@@ -1,3 +1,4 @@
+import { imageRenderer } from './image/image'
 import type { IRenderer } from './renderer.interface'
 import { wallpaperEngineRenderer } from './wallpaper-engine/wallpaper-engine'
 
@@ -7,4 +8,4 @@ export { debugLog, exitedEarly } from './renderer.utils'
 export { wallpaperEngineRenderer, type ProbeResult } from './wallpaper-engine/wallpaper-engine'
 
 /** Every renderer. A static list, read by `pickRenderer` in the supervisor. */
-export const RENDERERS: readonly IRenderer[] = [wallpaperEngineRenderer]
+export const RENDERERS: readonly IRenderer[] = [wallpaperEngineRenderer, imageRenderer]

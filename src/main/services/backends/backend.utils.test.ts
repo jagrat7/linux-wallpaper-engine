@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  IMAGE_BACKEND,
   WALLPAPER_ENGINE_BACKEND,
   type Backend,
   type BackendInstall,
@@ -22,6 +23,7 @@ import {
   parseNixStorePath,
   parseOsRelease,
   parsePacmanOwner,
+  parseRpmOwner,
   pickInstallRoute,
   programFacts,
   readInstallLine,
@@ -31,6 +33,7 @@ import {
 const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
 const UBUNTU =
   'PRETTY_NAME="Ubuntu 24.04 LTS"\nNAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\nVERSION_ID="24.04"\n'
+const FEDORA = 'NAME="Fedora Linux"\nPRETTY_NAME="Fedora Linux 43"\nID=fedora\n'
 
 const facts = (
   os: string,
@@ -140,6 +143,77 @@ const AWWW_PACKAGE: Backend = {
 }
 const ARCH_TOOLS = ['pacman', 'yay', 'pkexec']
 const NIXOS = 'NAME=NixOS\nID=nixos\n'
+
+describe('pickInstallRoute for swaybg', () => {
+  it('installs it from the distribution on Arch, Debian, Ubuntu and Fedora, and Nix on NixOS', () => {
+    expect(
+      pickInstallRoute(IMAGE_BACKEND, facts(OMARCHY, ['pacman', 'pkexec', 'yay'], true)),
+    ).toEqual({ route: { method: 'pacman', tool: 'pacman', package: 'swaybg', elevated: true } })
+    expect(pickInstallRoute(IMAGE_BACKEND, facts(UBUNTU, ['apt-get', 'pkexec', 'nix']))).toEqual({
+      route: { method: 'apt', tool: 'apt-get', package: 'swaybg', elevated: true },
+    })
+    expect(
+      pickInstallRoute(IMAGE_BACKEND, facts('ID=debian\nNAME=Debian\n', ['apt-get', 'pkexec'])),
+    ).toEqual({ route: expect.objectContaining({ method: 'apt' }) })
+    expect(pickInstallRoute(IMAGE_BACKEND, facts(FEDORA, ['dnf', 'pkexec']))).toEqual({
+      route: { method: 'dnf', tool: 'dnf', package: 'swaybg', elevated: true },
+    })
+    expect(pickInstallRoute(IMAGE_BACKEND, facts('ID=nixos\nNAME=NixOS\n', ['nix']))).toEqual({
+      route: { method: 'nix', tool: 'nix', package: 'swaybg', elevated: false },
+    })
+  })
+
+  it('never builds it from the AUR, which has no package for it', () => {
+    expect(pickInstallRoute(IMAGE_BACKEND, facts(OMARCHY, ['pacman', 'pkexec', 'yay']))).toEqual({
+      unsupported: 'swaybg has no package for Omarchy.',
+    })
+  })
+
+  it('uses Nix on Debian or Fedora without polkit, and the docs without either', () => {
+    expect(pickInstallRoute(IMAGE_BACKEND, facts(FEDORA, ['dnf', 'nix']))).toEqual({
+      route: expect.objectContaining({ method: 'nix' }),
+    })
+    expect(pickInstallRoute(IMAGE_BACKEND, facts(UBUNTU, ['apt-get']))).toEqual({
+      unsupported:
+        'swaybg has no package for Ubuntu 24.04 LTS. Build it from source, or install Nix and try again.',
+    })
+  })
+})
+
+describe('pickInstallRoute, with a Debian or Fedora package installed', () => {
+  it('reinstalls it through apt-get or dnf', () => {
+    expect(
+      pickInstallRoute(
+        IMAGE_BACKEND,
+        facts(UBUNTU, ['apt-get', 'pkexec'], false, program({ kind: 'apt', package: 'swaybg' })),
+      ),
+    ).toEqual({ route: { method: 'apt', tool: 'apt-get', package: 'swaybg', elevated: true } })
+    expect(
+      pickInstallRoute(
+        IMAGE_BACKEND,
+        facts(FEDORA, ['dnf', 'pkexec'], false, program({ kind: 'dnf', package: 'swaybg' })),
+      ),
+    ).toEqual({ route: { method: 'dnf', tool: 'dnf', package: 'swaybg', elevated: true } })
+  })
+
+  it('says which tool is missing, or that pkexec is', () => {
+    expect(
+      pickInstallRoute(
+        IMAGE_BACKEND,
+        facts(UBUNTU, ['pkexec'], false, program({ kind: 'apt', package: 'swaybg' })),
+      ),
+    ).toEqual({ unsupported: 'swaybg was installed with apt-get, but apt-get is not on PATH.' })
+    expect(
+      pickInstallRoute(
+        IMAGE_BACKEND,
+        facts(FEDORA, ['dnf'], false, program({ kind: 'dnf', package: 'swaybg' })),
+      ),
+    ).toEqual({
+      unsupported:
+        "polkit's pkexec is not installed, so the app cannot ask for your password to update swaybg.",
+    })
+  })
+})
 
 describe('packageBuilds and backendPackageNames', () => {
   it('lists a package with its -git and -bin builds, whichever it is given', () => {
@@ -409,6 +483,22 @@ describe('installSteps', () => {
     ])
   })
 
+  it('installs with apt-get or dnf through pkexec, asking for a reinstall when broken', () => {
+    const apt = route({ method: 'apt', tool: 'apt-get', package: 'swaybg' })
+    const dnf = route({ method: 'dnf', tool: 'dnf', package: 'swaybg' })
+    const aptArgs = ['env', 'DEBIAN_FRONTEND=noninteractive', 'apt-get', 'install', '-y']
+    expect(installSteps(apt, 'install')).toEqual([{ file: 'pkexec', args: [...aptArgs, 'swaybg'] }])
+    expect(installSteps(apt, 'reinstall')).toEqual([
+      { file: 'pkexec', args: [...aptArgs, '--reinstall', 'swaybg'] },
+    ])
+    expect(installSteps(dnf, 'install')).toEqual([
+      { file: 'pkexec', args: ['dnf', 'install', '-y', 'swaybg'] },
+    ])
+    expect(installSteps(dnf, 'reinstall')).toEqual([
+      { file: 'pkexec', args: ['dnf', 'reinstall', '-y', 'swaybg'] },
+    ])
+  })
+
   it('never puts the package in a shell string: every argument is its own argv entry', () => {
     const odd = route({ package: 'pkg; rm -rf ~' })
     expect(installSteps(odd, 'install')[0].args.at(-1)).toBe('pkg; rm -rf ~')
@@ -463,6 +553,18 @@ describe('readInstallLine', () => {
     ).toBe('downloading')
   })
 
+  it('reads what apt-get and dnf write', () => {
+    expect(read(['Reading package lists...']).phase).toBe('resolving')
+    expect(read(['Get:1 http://archive.ubuntu.com/ubuntu noble/universe amd64 swaybg']).phase).toBe(
+      'downloading',
+    )
+    expect(read(['Unpacking swaybg (1.2.0-1) ...']).phase).toBe('installing')
+    expect(read(['Setting up swaybg (1.2.0-1) ...']).phase).toBe('installing')
+    expect(read(['Dependencies resolved.']).phase).toBe('resolving')
+    expect(read(['Downloading Packages:']).phase).toBe('downloading')
+    expect(read(['Running transaction']).phase).toBe('installing')
+  })
+
   it('keeps only the last lines', () => {
     const lines = Array.from({ length: 30 }, (_, index) => `line ${index}`)
     const install = read(lines)
@@ -509,6 +611,20 @@ describe('installFailure', () => {
     expect(installFailure({ step: pacman, exit: { code: 1, signal: null }, output: [] })).toBe(
       'pacman exited with code 1.',
     )
+  })
+
+  it("names apt-get, not pkexec or env, and takes apt-get's E: line", () => {
+    const apt = {
+      file: 'pkexec',
+      args: ['env', 'DEBIAN_FRONTEND=noninteractive', 'apt-get', 'install', '-y', 'swaybg'],
+    }
+    expect(
+      installFailure({
+        step: apt,
+        exit: { code: 100, signal: null },
+        output: ['Reading package lists...', 'E: Unable to locate package swaybg'],
+      }),
+    ).toBe('apt-get exited with code 100: E: Unable to locate package swaybg')
   })
 
   it('says when the tool could not be started', () => {
@@ -696,6 +812,13 @@ describe('parsePacmanOwner', () => {
       ),
     ).toEqual({ package: 'linux-wallpaperengine-git', version: 'r1520.a76a18a' })
     expect(parsePacmanOwner('1:2.3-4')).toBeUndefined()
+  })
+})
+
+describe('parseRpmOwner', () => {
+  it('reads the package and version that own a file on Fedora', () => {
+    expect(parseRpmOwner('swaybg 1.2.1\n')).toEqual({ package: 'swaybg', version: '1.2.1' })
+    expect(parseRpmOwner('file /usr/bin/x is not owned by any package\n')).toBeUndefined()
   })
 })
 

@@ -11,6 +11,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 - `apply-overrides`: the details panel's Settings section (Scaling, Volume, mouse, parallax and particle switches, plus custom properties) saves to the `wallpaper_overrides` table in `library.db`, by wallpaper id, and changes the next spawn's argv.
 - `apply-window-mode`: with Settings → `Run in window mode` on, the wallpaper opens as a normal window (`--window WxHxXxY`) instead of `--screen-root`.
 - `displays-view`: `/displays` shows the monitor layout and each display's current wallpaper and scaling.
+- `apply-image`: an image wallpaper (`kind` `image`, from the local, Wallhaven or git providers) is shown with `swaybg --output <screen> --image <file> --mode <fill|fit|stretch>`, one process per screen, so the other screens keep what they show. Its details panel shows only the Scaling override: no audio, mouse, parallax, particle or custom property rows, and no compatibility section. Window mode refuses images. See `docs/adr/0010-swaybg-draws-images.md`.
 - `apply-random-tray`: the tray menu's `Random Wallpaper` / `Pause` / `Resume` / `Stop Wallpaper`. Desktop target only, and it can't be driven over CDP.
 
 ## How to get to it (user POV)
@@ -39,6 +40,10 @@ Preconditions:
 - **Displays.** Run `$LWE drive goto /displays`. The `DP-1` card shows `$T` instead of `No wallpaper`.
 - **Stop.** Run `$LWE drive click --role button --name "Stop wallpaper"`. The footer returns to `No active wallpaper`, the process from the side-effect step is gone (`pgrep -af linux-wallpaperengine`), and `screen_state` has no `DP-1` row.
 - **Proof.** Before and after each step, capture `$LWE drive snapshot --css footer --path $A/<step>.aria.txt` and `$LWE drive screenshot --path $A/<step>.png`. Also save `pgrep -af linux-wallpaperengine > $A/<step>.procs.txt` and `$LWE db "SELECT * FROM screen_state" > $A/<step>.screens.txt`. In screen-root mode, a desktop screenshot (`grim $A/desktop.png` on Wayland) is the strongest evidence that the wallpaper actually rendered.
+
+### Images, with a fake swaybg
+
+To apply an image without touching the desktop, put a fake `swaybg` first on PATH for the launch: a script that logs its argv and `exec -a "swaybg $*" sleep 600`. After Apply, `pgrep -af '^swaybg '` shows one process per screen named, and `screen_state` has the image's `local:`/`wallhaven:`/`git:` id. Applying a Wallpaper Engine project to one screen and an image to another leaves both processes running; switching either screen kills only that screen's process.
 
 ## Gotchas
 

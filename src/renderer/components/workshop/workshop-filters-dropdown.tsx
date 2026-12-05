@@ -12,10 +12,13 @@ import { FilterSection } from '@/components/wallpaper/filter-section'
 import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/wallpaper'
 import { WORKSHOP_RESOLUTION_OPTIONS, WORKSHOP_TAG_OPTIONS } from '@wallpaperx/contracts/workshop'
 
-const TYPE_ITEMS = FILTER_TYPE_OPTIONS.filter((o) => o.value !== 'all').map((o) => ({
-  key: o.value,
-  label: o.label,
-}))
+// Steam Workshop has no still images
+const TYPE_ITEMS = FILTER_TYPE_OPTIONS.filter((o) => o.value !== 'all' && o.value !== 'image').map(
+  (o) => ({
+    key: o.value,
+    label: o.label,
+  }),
+)
 
 const AGE_RATING_ITEMS = AGE_RATING_OPTIONS.map((opt) => ({
   key: opt.value,

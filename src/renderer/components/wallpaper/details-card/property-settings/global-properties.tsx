@@ -1,9 +1,15 @@
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { GlobalOverrideControl, engineFieldDefault } from './global-prop-variants'
 import type { AppSettings } from '@wallpaperx/contracts/app'
-import { ENGINE_OVERRIDE_FIELDS, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import {
+  ENGINE_OVERRIDE_FIELDS,
+  type EngineOverrideField,
+  type WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
 
 interface GlobalOverridesProps {
+  /** The fields to show; every one by default. An image shows its scaling only. */
+  fields?: readonly EngineOverrideField[]
   overrides: WallpaperOverrides | undefined
   settings: AppSettings | undefined
   onUpdate: <K extends keyof WallpaperOverrides>(key: K, value: WallpaperOverrides[K]) => void
@@ -12,10 +18,16 @@ interface GlobalOverridesProps {
 
 // Presentational rows for the per-wallpaper engine flag overrides; state
 // lives in the parent (wallpaper-settings).
-export function GlobalProperties({ overrides, settings, onUpdate, onClear }: GlobalOverridesProps) {
+export function GlobalProperties({
+  fields = ENGINE_OVERRIDE_FIELDS,
+  overrides,
+  settings,
+  onUpdate,
+  onClear,
+}: GlobalOverridesProps) {
   return (
     <>
-      {ENGINE_OVERRIDE_FIELDS.map((field) => (
+      {fields.map((field) => (
         <SettingRow
           key={field.key}
           label={field.label}
