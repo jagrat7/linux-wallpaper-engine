@@ -35,3 +35,7 @@ Added Image Layer using a 512×512 transparent PNG, kept the import defaults, se
 ## 4a. Text layer
 
 Added the default Text Layer and saved. Only `scene.json` changed and `shaders/blobsSM40/2722291481cd3099d68ae87b122b4a1f446af5cc_EDIT.dxs` was added. The scene entry has ID 30, text `Text Layer`, `font: "systemfont_arial"`, `pointsize: 32.0`, centered horizontal and vertical alignment, `padding: "32.00000 32.00000"`, `size: "611.00000 153.00000"`, and origin `"960.00000 540.00000 0.00000"`. No font file was copied into this project for that default.
+
+## 4b. Particle preset
+
+Added the built-in DNA preset and saved. The editor changed `scene.json` and added `materials/presets/dna.json`, `particles/presets/dna.json`, `presets/abstract/preset.json` and `shaders/blobsSM40/0f8654828ad92dc318a54bb23f2b41aef6b1f6a7_EDIT.dxs`. Its scene object is `{"id":35,"name":"DNA","origin":"960.00000 540.00000 0.00000","particle":"particles/presets/dna.json","solid":true,"disablepropagation":false}`. The referenced particle definition and preset metadata are captured in the snapshot.
