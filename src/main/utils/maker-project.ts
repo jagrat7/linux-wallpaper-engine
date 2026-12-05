@@ -72,6 +72,19 @@ const vector = (...components: number[]) =>
   components.map((component) => component.toFixed(5)).join(' ')
 
 /**
+ * A unit-range colour as the editor writes one, every channel with decimals. The installed
+ * renderer reads a colour without a decimal point, such as `1 1 1`, as 0-255 channels, so
+ * white text drew black.
+ */
+const unitColor = (color: string) =>
+  vector(
+    ...color
+      .trim()
+      .split(/\s+/)
+      .map((channel) => Number(channel) || 0),
+  )
+
+/**
  * The installed renderer splits a text value on ASCII spaces and reads it as a vector, so a
  * caption with a space draws nothing. It draws a tab as a blank of the same width, and reads
  * text byte by byte, so a no-break space or any other non-ASCII stand-in comes out as garbage.
@@ -152,7 +165,7 @@ function layerObject(
   if (layer.kind === 'text') {
     return {
       ...base,
-      color: bound(layer.color, layer.bindings?.color, known),
+      color: bound(unitColor(layer.color), layer.bindings?.color, known),
       // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
       // from the assets directory draws in both
       font: layer.font,

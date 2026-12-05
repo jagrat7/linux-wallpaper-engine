@@ -97,6 +97,23 @@ describe('scene project generator', () => {
     ])
   })
 
+  it('writes a text colour with decimals, so the renderer reads unit channels', () => {
+    const document = newDocument('caption', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'text',
+      id: nextMakerId(document),
+      name: 'Text',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      text: 'Good evening',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+    })
+    const caption = scene(document).objects.find((object: { text?: string }) => object.text)
+    expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
+  })
+
   it.skipIf(!canRender)(
     'renders a project with two effects to a frame that shows them',
     async () => {
