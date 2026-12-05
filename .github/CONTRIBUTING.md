@@ -116,7 +116,7 @@ The app follows a 3-layer Electron architecture:
 ```text
 src/
 ├── main/                  # Electron main process (backend)
-│   ├── services/          # Business logic (singleton pattern)
+│   ├── services/          # Business logic, one instance per service
 │   │   └── <name>/        # Bigger services: <name>.ts, .interface.ts, .types.ts, .utils.ts, tests
 │   ├── rpc/routes/        # Effect RPC handlers, one file per procedure group
 │   ├── utils/             # Main-process helpers (tray, autostart, launch, version)
@@ -168,7 +168,8 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 
 ### "Backend" (`src/main/`)
 
-- **Services** — `src/main/services/`, follow the singleton pattern. Keep complex logic here, not in the API layer. Big services should be split into smaller, focused services and utilities
+- **Services** — `src/main/services/`, one instance per service. Keep complex logic here, not in the API layer. Big services should be split into smaller, focused services and utilities
+- **Service shape** — Don't force a service into a class. If it gets nothing from a constructor and fields, write it as a plain object with `satisfies` its interface (`export const fooService = { ... } satisfies IFooService`). Keep a class when it holds state its methods read, takes dependencies through its constructor, or has more than one instance, such as a provider that tests construct
 - **Service docs** — Add JSDoc to service functions and methods
 - **Service files** — Don't litter a service folder with one-off files. Try adding the code to the service's utils file first
 - **Service interfaces** — Keep them small, like the APIs of Effect RPC, React Query or Zod: a few verbs that take a typed input, not one method per case. Adding a member to a service interface is heavily discouraged, so first see whether the behavior fits an existing one:
