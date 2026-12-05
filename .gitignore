@@ -25,3 +25,6 @@ node_modules/
 
 # Generated PR recordings
 /pr-video/
+
+# e2e run output
+/.e2e/

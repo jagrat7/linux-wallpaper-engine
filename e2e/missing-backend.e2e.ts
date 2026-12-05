@@ -1,0 +1,28 @@
+import { expect } from 'e2e'
+import { SAMPLE_WALLPAPERS, detailsPanel, machineTest, openDetails } from './fixture.ts'
+
+const [aurora] = SAMPLE_WALLPAPERS
+
+// No linux-wallpaperengine anywhere on PATH, as on a fresh install
+const test = machineTest({ noBackend: true })
+
+test('explains how to install a missing backend', async ({ screen, electron, machine }) => {
+  await openDetails({ screen, electron }, aurora)
+  await detailsPanel({ electron })
+    .getByRole('button', /^Apply/)
+    .tap()
+
+  const dialog = screen.getByRole('dialog')
+  await expect(dialog.getByRole('heading', 'linux-wallpaperengine is missing')).toBeVisible()
+  await expect(dialog.getByRole('button', 'Docs')).toBeVisible()
+  await dialog.getByRole('button', 'Dismiss').tap()
+  await expect(dialog).toBeHidden()
+
+  await expect(screen.getByRole('contentinfo')).toContainText('No active wallpaper')
+  await expect(detailsPanel({ electron }).getByRole('button', /^Apply/)).toBeEnabled()
+  expect(machine.backends()).toEqual([])
+  expect(machine.sql('SELECT * FROM screen_state')).toEqual([])
+  // The app keeps working
+  await screen.getByRole('button', 'Settings', { exact: true }).tap()
+  await expect(screen.getByRole('heading', 'Settings')).toBeVisible()
+})

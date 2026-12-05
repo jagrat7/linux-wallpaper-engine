@@ -136,9 +136,18 @@ jobs:
     with:
       ref: ${{ github.sha }}
 
+  # The core e2e suite against the packaged app
+  e2e:
+    name: E2E tests
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/e2e.yml
+    with:
+      ref: ${{ github.sha }}
+
   release:
     name: GitHub release
-    needs: [version, checks, packages, backend]
+    needs: [version, checks, packages, backend, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

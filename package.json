@@ -55,7 +55,8 @@
     "check": "bun run lint && bun run typecheck",
     "icons:tray": "node scripts/generate-tray-icons.mjs",
     "postinstall": "bun2nix -o distro/nix/bun.nix -c ../../",
-    "sync:repos": "bun scripts/sync-reference-repos.ts"
+    "sync:repos": "bun scripts/sync-reference-repos.ts",
+    "test:e2e": "E2E_TELEMETRY_DISABLED=1 e2e run"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -100,6 +101,7 @@
     "zod": "^4.3.5"
   },
   "devDependencies": {
+    "@e2e-dev/electron": "0.1.0",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/router-plugin": "^1.147.2",
     "@types/node": "^22.20.5",
@@ -108,6 +110,7 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^5.1.2",
     "bun2nix": "^2.0.8",
+    "e2e": "0.26.0",
     "electron": "39.7.0",
     "electron-builder": "26.18.0",
     "fast-check": "^4.11.0",
