@@ -53,3 +53,7 @@ Using the shape layer's Opacity gear, chose Bind User Property, added a Slider t
 ```
 
 The shape's scene object gained `"alpha": {"user":"shapeopacity","value":1.0}`. The initial save preceded the scene binding update; a second save captured it.
+
+## 6. Timeline animation
+
+Bound the shape layer's Origin to a timeline, accepted the default two-second loop at 30 FPS with smooth looping, moved the playhead to frame 30, set X from 800 to 1000 with Auto Keyframe enabled, and saved. Only `scene.json` changed. The old origin string became an object with `value: "800.00000 540.00000 0.00000"` and `animation.relative: true`. Its options are `{"fps":30,"length":60,"mode":"loop","smoothing":null,"stiffness":null,"wraploop":true}`. The X channel `c0` has frame 0 value 0 and frame 30 value 200; Y and Z have zero values at both frames. Each keyframe also has enabled `back` and `front` tangent objects with `magic: true`, and `lockangle` and `locklength` true. Thus these observed animation values are relative offsets, not absolute X positions.
