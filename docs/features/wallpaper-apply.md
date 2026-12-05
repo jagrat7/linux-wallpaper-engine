@@ -11,7 +11,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 - `apply-overrides`: the details panel's Settings section (Scaling, Volume, mouse, parallax and particle switches, plus custom properties) saves to the `wallpaper_overrides` table in `library.db`, by wallpaper id, and changes the next spawn's argv.
 - `apply-window-mode`: with Settings → `Run in window mode` on, the wallpaper opens as a normal window (`--window WxHxXxY`) instead of `--screen-root`.
 - `displays-view`: `/displays` shows the monitor layout and each display's current wallpaper and scaling.
-- `apply-image`: an image wallpaper (`kind` `image`, from the local, Wallhaven or git providers) is shown with `swaybg --output <screen> --image <file> --mode <fill|fit|stretch>`, one process per screen, so the other screens keep what they show. Its details panel shows only the Scaling override: no audio, mouse, parallax, particle or custom property rows, and no compatibility section. Window mode refuses images. See `docs/adr/0010-swaybg-draws-images.md`.
+- `apply-image`: an image wallpaper (`kind` `image`, from the local, Wallhaven, dharmx or bjarneo providers) is shown with `swaybg --output <screen> --image <file> --mode <fill|fit|stretch>`, one process per screen, so the other screens keep what they show. Its details panel shows only the Scaling override: no audio, mouse, parallax, particle or custom property rows, and no compatibility section. Window mode refuses images. See `docs/adr/0010-swaybg-draws-images.md`.
 - `apply-random-tray`: the tray menu's `Random Wallpaper` / `Pause` / `Resume` / `Stop Wallpaper`. Desktop target only, and it can't be driven over CDP.
 
 ## How to get to it (user POV)

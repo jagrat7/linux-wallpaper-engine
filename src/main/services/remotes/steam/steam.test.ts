@@ -6,7 +6,7 @@ import {
   WALLPAPER_TYPE_OPTIONS,
 } from '@wallpaperx/contracts/wallpaper'
 import { WORKSHOP_RESOLUTION_OPTIONS, WORKSHOP_TAG_OPTIONS } from '@wallpaperx/contracts/workshop'
-import type { BrowseQuery, RemoteItem } from '@wallpaperx/contracts/remote'
+import { REMOTE_IDS, type BrowseQuery, type RemoteItem } from '@wallpaperx/contracts/remote'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
 import { fakeSteam, resetFakeSteam, type FakeWorkshopItem } from '#test/helpers/steamworks'
@@ -265,17 +265,12 @@ describe('Steam', () => {
     const { call } = await launch()
     const { PROVIDERS } = await import('../../providers/provider')
     const listed = await call('remote.list', undefined)
-    expect(listed).toEqual(['steam', 'wallhaven'])
+    // Every remote the contracts name is in this version
+    expect(listed).toEqual([...REMOTE_IDS])
     for (const { descriptor } of PROVIDERS) {
       expect({ provider: descriptor.id, hasRemote: descriptor.hasRemote }).toEqual({
         provider: descriptor.id,
         hasRemote: listed.some((id) => id === descriptor.id),
-      })
-    }
-    for (const remote of ['git'] as const) {
-      await expect(call('remote.browse', { remote, query: {} })).rejects.toMatchObject({
-        _tag: 'RemoteUnavailable',
-        message: `Remote "${remote}" is not available yet.`,
       })
     }
   })

@@ -16,7 +16,13 @@ describe('providerSnapshots', () => {
       backends,
     })
 
-    expect(snapshots.map((snapshot) => snapshot.id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
+    expect(snapshots.map((snapshot) => snapshot.id)).toEqual([
+      'steam',
+      'wallhaven',
+      'dharmx',
+      'bjarneo',
+      'local',
+    ])
     expect(snapshots[0].built).toEqual({ status: { state: 'ready' }, wallpaperCount: 2 })
     expect(snapshots.slice(1).every((snapshot) => snapshot.built === undefined)).toBe(true)
   })
@@ -68,6 +74,7 @@ describe('backends', () => {
     expect(providerBackends('steam')).toEqual([WALLPAPER_ENGINE_BACKEND])
     expect(providerBackends('local')).toEqual([IMAGE_BACKEND])
     expect(providerBackends('wallhaven')).toEqual([IMAGE_BACKEND])
-    expect(providerBackends('git')).toEqual([IMAGE_BACKEND])
+    expect(providerBackends('dharmx')).toEqual([IMAGE_BACKEND])
+    expect(providerBackends('bjarneo')).toEqual([IMAGE_BACKEND])
   })
 })

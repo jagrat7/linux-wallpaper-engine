@@ -4,7 +4,7 @@ Status: accepted, 2026-11-30. Builds on ADRs 0002, 0008 and 0009; checks its pro
 
 ## Context
 
-Wallhaven, git repositories and local folders give still images, so the app needs a second renderer beside the Wallpaper Engine one. JAG-73 left the backend open: awww (formerly swww), hyprpaper or swaybg. The renderer has to:
+Wallhaven, the index catalogs (dharmx and bjarneo) and local folders give still images, so the app needs a second renderer beside the Wallpaper Engine one. JAG-73 left the backend open: awww (formerly swww), hyprpaper or swaybg. The renderer has to:
 
 - show an image on one screen while `linux-wallpaperengine` keeps the others, and switch a screen between the two without disturbing the rest;
 - be installable from the app (ADR 0009) on Arch, Nix, Debian, Ubuntu and Fedora;

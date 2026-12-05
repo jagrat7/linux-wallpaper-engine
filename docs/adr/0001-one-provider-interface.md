@@ -1,10 +1,10 @@
 # 1. One provider interface, and one provider per kind of source
 
-Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199, JAG-73. The online catalog moved out to its own service in ADR 0004. Amended 2026-11-30 by ADR 0008: the library read moved from the wallpaper service, which is gone, to `readLibrary` beside the providers. Amended 2026-11-30 by ADR 0011: `mutate` also takes `add-folder` and `remove-folder`, which only the local provider accepts, and the local provider moves a removed image to the trash.
+Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199, JAG-73. The online catalog moved out to its own service in ADR 0004. Amended 2026-11-30 by ADR 0008: the library read moved from the wallpaper service, which is gone, to `readLibrary` beside the providers. Amended 2026-11-30 by ADR 0011: `mutate` also takes `add-folder` and `remove-folder`, which only the local provider accepts, and the local provider moves a removed image to the trash. Amended 2026-12-01 by ADR 0012: the git repositories are two index catalogs, dharmx and bjarneo, each a provider of its own, in place of one `git` provider.
 
 ## Context
 
-wallpaperX is growing from Steam Workshop only to several providers: Steam Workshop, Wallhaven, git repositories and local folders. Three of the four have an online catalog. The Workshop page becomes a Browse page that serves all of them.
+wallpaperX is growing from Steam Workshop only to several providers: Steam Workshop, Wallhaven, the dharmx and bjarneo index catalogs, and local folders. All but local folders have an online catalog. The Workshop page becomes a Browse page that serves all of them.
 
 We needed one shape that every provider fits, small enough that the library needs no provider-specific code. Browsing and downloading are not part of it; they belong to remotes (ADR 0004).
 
@@ -13,7 +13,7 @@ We needed one shape that every provider fits, small enough that the library need
 Every provider implements one interface. Shared types live in `src/shared/contracts/`, which replaced `src/shared/constants/` everywhere.
 
 ```ts
-export type ProviderId = 'steam' | 'wallhaven' | 'git' | 'local'
+export type ProviderId = 'steam' | 'wallhaven' | 'dharmx' | 'bjarneo' | 'local'
 
 export interface ProviderStatus {
   state: 'ready' | 'unavailable'
@@ -44,12 +44,9 @@ export interface IProvider {
 }
 ```
 
-There is one provider per kind of source, not one per folder or repository. Local folders and git repositories are different things:
+There is one provider per kind of source, not one per folder. The `local` provider reads every local folder the user adds, in place, and the list of folders is saved in settings, so adding one is a settings change.
 
-- The `local` provider reads every local folder the user adds, in place.
-- The `git` provider reads the wallpapers downloaded from every git repository. The repositories themselves are never cloned: the git remote browses them online and downloads one file at a time (ADR 0004).
-
-The lists of folders and repositories are saved in settings, so adding one is a settings change.
+Each index catalog, dharmx and bjarneo, is a provider of its own (ADR 0012). It reads the wallpapers downloaded from its catalog, which its remote browses online and downloads one file at a time (ADR 0004).
 
 Providers are kept in a static list, `PROVIDERS` in `src/main/services/providers/provider.ts`. There is no registry service.
 
@@ -71,27 +68,26 @@ Rules found while building the Steam provider (JAG-199):
 - **Only the disk.** Anything done on the web, like browsing and downloading, is a remote's job (ADR 0004). Removing from the library sits here, so local folders have it too.
 - **Steam already works this way.** It is one provider that scans several library folders.
 - **The library can tell what is browsable** from `hasRemote`, without asking the remotes.
-- **Simple ids.** Provider ids are a short fixed list. The folder or repository a wallpaper came from is part of its own id, not the provider's.
+- **Simple ids.** Provider ids are a short fixed list. The folder a wallpaper came from is part of its own id, not the provider's.
 - **Small reads.** `status()` is one read for all state.
 
 ## What we gave up
 
 - **A hidden link to the app's events.** A provider announces changes on the invalidation service, which the types do not show.
 - **The wallpaper service keeps no library cache of its own.** It merged what each provider remembers on every read; since ADR 0005's step 2 it answers from the database, which those reads reconcile.
-- Each git repository is not its own entry on the Browse page. "Git" appears once, with the repositories as a filter or as home sections.
 - One status covers every folder the local provider reads. A single missing folder shows up in the message, not as its own greyed-out entry.
-- Users can add repositories and folders, but not a whole new kind of provider. That would need a plugin system.
+- Users can add folders, but not a whole new kind of provider or catalog. That would need a plugin system.
 
 ## Rejected
 
 - **One `request({ kind })` verb.** Could not say in the types what each provider supports.
 - **The online catalog as `remote` on the provider.** Replaced by ADR 0004: it gave the provider two jobs and two `mutate`s.
-- **A driver that creates providers from settings, as T3 Code does.** It only helps kinds that come in many copies, and one provider reading many folders or repositories covers that with no extra type.
+- **A driver that creates providers from settings, as T3 Code does.** It only helps kinds that come in many copies, and one provider reading many folders covers that with no extra type.
 - **`subscribe`.** Its one listener, the wallpaper service, only passed the news on. Added back only when something needs it.
 - **A single-wallpaper lookup on the provider.** It existed only because the first scan is slow. The wallpaper service keeps its last library result, and the database answers this after the SQLite move.
 
 ## Build order
 
 - JAG-199: the Steam provider, with all four members.
-- JAG-73: the Steam remote behind the Steam provider's `mutate` and `wallpaper.remove` routing library removal through the provider (done); Wallhaven, git and local providers follow.
+- JAG-73: the Steam remote behind the Steam provider's `mutate` and `wallpaper.remove` routing library removal through the provider (done); Wallhaven, index catalog and local providers follow.
 - JAG-228: the local provider (ADR 0011).

@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import type { WallpaperKind } from './wallpaper'
 
 /** Where the wallpapers in the library come from. See docs/adr/0001-one-provider-interface.md. */
-export const PROVIDER_IDS = ['steam', 'wallhaven', 'git', 'local'] as const
+export const PROVIDER_IDS = ['steam', 'wallhaven', 'dharmx', 'bjarneo', 'local'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
 export interface ProviderStatus {
@@ -268,11 +268,18 @@ const DESCRIPTORS: { [Id in ProviderId]: ProviderDescriptor & { id: Id } } = {
     hasRemote: true,
     kinds: ['image'],
   },
-  git: {
-    id: 'git',
-    label: 'Git repositories',
+  dharmx: {
+    id: 'dharmx',
+    label: 'dharmx',
+    description: "Browse dharmx's wallpaper collection on GitHub and download the ones you pick.",
+    hasRemote: true,
+    kinds: ['image'],
+  },
+  bjarneo: {
+    id: 'bjarneo',
+    label: 'bjarneo',
     description:
-      'Browse wallpaper repositories such as dharmx/walls and download the ones you pick.',
+      "Browse bjarneo's wallpapers, sorted by tone and colour, and download the ones you pick.",
     hasRemote: true,
     kinds: ['image'],
   },

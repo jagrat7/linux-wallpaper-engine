@@ -7,7 +7,7 @@ import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 /**
  * Where the wallpapers in the library come from, such as Steam Workshop folders,
- * git repositories or local folders. Reads the disk only; browsing and downloading
+ * index catalogs or local folders. Reads the disk only; browsing and downloading
  * belong to a remote. What every provider shares is beside it: `readLibrary` merges
  * their scans into the database, and `provider.sql.ts` holds the library's rows and
  * each wallpaper's overrides. See docs/adr/0001-one-provider-interface.md.

@@ -76,7 +76,7 @@ The first migration, [`0001_initial_schema`](../../src/main/services/database/da
 
 Each step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted. After step 2 the wallpaper service reads and writes `wallpapers`. After step 3 it also owns `wallpaper_overrides`, and the compatibility service owns `compatibility`. After step 4 the playlist service owns `playlists` and `playlist_items`. After step 5 the supervisor owns `screen_state`, and nothing reads or writes `active-wallpapers.json`.
 
-Settings stay in `electron-store`. They are one small record with defaults, read at startup. The lists of local folders and git repositories stay there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
+Settings stay in `electron-store`. They are one small record with defaults, read at startup. The list of local folders stays there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
 
 ## Moving existing users
 

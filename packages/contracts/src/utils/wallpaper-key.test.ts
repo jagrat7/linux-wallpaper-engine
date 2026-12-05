@@ -10,8 +10,8 @@ describe('wallpaperKey', () => {
   })
 
   it('reads back what it built, even when the id holds colons', () => {
-    const key = wallpaperKey('git', 'dharmx/walls:nature/lake.jpg')
-    expect(parseWallpaperKey(key)).toEqual({ provider: 'git', id: 'dharmx/walls:nature/lake.jpg' })
+    const key = wallpaperKey('dharmx', 'nature/lake: dawn.jpg')
+    expect(parseWallpaperKey(key)).toEqual({ provider: 'dharmx', id: 'nature/lake: dawn.jpg' })
   })
 })
 

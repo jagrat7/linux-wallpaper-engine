@@ -96,15 +96,16 @@ describe('provider.mutate and the catalog', () => {
           success: false,
           error: 'Nothing is being installed for Steam Wallpaper Engine.',
         })
-        expect(
-          await provider('provider.mutate', { provider: 'git', action: { kind: 'install' } }),
-        ).toEqual({ success: false, error: 'Git repositories is not in this version yet.' })
-        // Git is listed, though this version does not have it yet
+        // Every provider is listed, and this version has each of them
         const { providers } = await wallpaper('wallpaper.getWallpapers')
-        expect(providers.map((entry) => entry.id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
-        expect(providers.filter((entry) => entry.built === undefined).map(({ id }) => id)).toEqual([
-          'git',
+        expect(providers.map((entry) => entry.id)).toEqual([
+          'steam',
+          'wallhaven',
+          'dharmx',
+          'bjarneo',
+          'local',
         ])
+        expect(providers.filter((entry) => entry.built === undefined)).toEqual([])
       } finally {
         await app.quit()
       }
@@ -113,7 +114,7 @@ describe('provider.mutate and the catalog', () => {
   )
 
   it(
-    'hands a folder action to the provider: Steam and Wallhaven refuse it, a provider this version lacks refuses it, and an empty path never reaches one',
+    'hands a folder action to the provider: Steam, Wallhaven, dharmx and bjarneo refuse it, and an empty path never reaches one',
     async () => {
       const app = await bootApp(env)
       const { inProcessCaller } = await import('../client')
@@ -140,10 +141,12 @@ describe('provider.mutate and the catalog', () => {
               error:
                 'Wallhaven downloads into a folder the app manages; none can be added or removed',
             })
-            expect(await provider('provider.mutate', { provider: 'git', action })).toEqual({
-              success: false,
-              error: 'Git repositories is not in this version yet.',
-            })
+            for (const id of ['dharmx', 'bjarneo'] as const) {
+              expect(await provider('provider.mutate', { provider: id, action })).toEqual({
+                success: false,
+                error: `${id} downloads into a folder the app manages; none can be added or removed`,
+              })
+            }
             await expect(
               provider('provider.mutate', { provider: 'local', action: { ...action, path: '' } }),
             ).rejects.toThrow()
@@ -172,7 +175,7 @@ const writeSwaybg = (body: string | null) => {
 
 describe('the catalog for the image providers', () => {
   it(
-    'gives Wallhaven, git and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
+    'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
     async () => {
       const app = await bootApp(env)
       const { inProcessCaller } = await import('../client')
@@ -201,7 +204,13 @@ describe('the catalog for the image providers', () => {
               { timeoutMs: timeout(10_000), intervalMs: 200 },
             )
 
-            expect(providers.map(({ id }) => id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
+            expect(providers.map(({ id }) => id)).toEqual([
+              'steam',
+              'wallhaven',
+              'dharmx',
+              'bjarneo',
+              'local',
+            ])
             expect(providers[0].backends.map(({ backend }) => backend)).toEqual([
               WALLPAPER_ENGINE_BACKEND,
             ])
