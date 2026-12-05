@@ -16,6 +16,7 @@ All values are little endian. A "string" is zero-terminated UTF-8. A "blob" is a
 | `MDLA` animations | Header and bone tracks decoded for all 61 files. The optional data after each animation's tracks is not decoded (it is empty in 59 files). |
 | `MDAT` attachments | Decoded (5 files). |
 | `MDLE`, `MDMP` | Not decoded. Can be skipped by their end offset. |
+| Version 13 puppets | Fully decoded: all 10 files rebuild byte for byte from their decoded fields (`mdl.py stats`). |
 | Versions 24 to 26 | Parse with one assumption, see below. The 2.8.52 engine was not checked for whether it accepts them. |
 
 ## File layout
@@ -190,7 +191,25 @@ u8 0                       end of sections
 
 For a one-quad OBJ this is byte-identical to what `resourcecompiler64.exe -mdl` writes. For a cube the compiler keeps 24 vertices where `mdl.py` merges them to 20; the geometry is the same.
 
-Puppets are not something a maker needs to write by hand: an image layer without warp needs no `.mdl` at all (see [../native.md](../native.md)), and puppet files carry sections (`MDLE`, the animation tails) that are not decoded.
+An image layer without warp needs no `.mdl` at all (see [../native.md](../native.md)).
+
+For a puppet, the oldest layout is the only one decoded completely, and `mdl.py` has a writer for it (`serialize_puppet_v13`):
+
+```
+"MDLV0013\0"
+u32 0x1800009, u32 1, u32 1
+string material
+u32 0                      flags
+blob vertices              52 bytes each: position 3f, bone indices 4 u32, bone weights 4f, uv 2f
+blob indices               u16
+"MDLS0001\0", u32 end, u32 bone_count, bones (name, kind 1, parent, 64-byte matrix blob, simulation "")
+"MDLA0001\0", u32 end, u32 animation_count, animations (header, one track per bone, then 4 zero bytes)
+u8 0                       end of sections
+```
+
+In the corpus the first frame of each track equals the bone's rest translation, so frames hold local bone transforms, not offsets.
+
+The engine's reader has explicit branches for these old versions and ten subscribed workshop wallpapers still ship version 13 puppets, so the engine is expected to load such a file. That was not tested by running the engine. Newer puppet files add normals and tangents, the part table, the 12-byte vertex set and the `MDLE` section, none of which a version 13 file has.
 
 ## The compiler's `-mdl` mode
 

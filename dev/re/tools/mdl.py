@@ -302,6 +302,62 @@ def serialize_static(material, positions, texcoords, indices):
     ])
 
 
+def serialize_puppet_v13(material, vertices, indices, bones, animations):
+    """Builds a MDLV0013 puppet, the oldest and simplest puppet layout.
+
+    vertices: bytes, 52 per vertex (position 3f, bone indices 4 u32, bone weights 4f, uv 2f).
+    indices: bytes, u16 triangle list.
+    bones: [{"name", "kind", "parent", "matrix" (16 floats), "simulation"}].
+    animations: [{"id", "name", "mode", "fps", "frames", "tracks": [bytes of 36-byte frames]}],
+    one track per bone, each with frames + 1 records.
+    """
+    if len(vertices) % 52 or len(indices) % 6:
+        raise MdlError("vertices must be 52 bytes each and indices whole u16 triangles")
+    head = b"".join([
+        b"MDLV0013\0", struct.pack("<3I", 0x1800009, 1, 1), material.encode("utf-8") + b"\0",
+        struct.pack("<I", 0),
+        struct.pack("<I", len(vertices)), vertices,
+        struct.pack("<I", len(indices)), indices,
+    ])
+    skeleton = struct.pack("<I", len(bones)) + b"".join(
+        bone["name"].encode("utf-8") + b"\0" + struct.pack("<IiI", bone["kind"], bone["parent"], 64)
+        + struct.pack("<16f", *bone["matrix"]) + bone["simulation"].encode("utf-8") + b"\0"
+        for bone in bones)
+    body = [struct.pack("<I", len(animations))]
+    for animation in animations:
+        if len(animation["tracks"]) != len(bones):
+            raise MdlError("every animation needs one track per bone")
+        body.append(struct.pack("<Q", animation["id"]) + animation["name"].encode("utf-8") + b"\0"
+                    + animation["mode"].encode("utf-8") + b"\0"
+                    + struct.pack("<fIII", animation["fps"], animation["frames"], 0, len(bones)))
+        for track in animation["tracks"]:
+            if len(track) != (animation["frames"] + 1) * FRAME.size:
+                raise MdlError("a track must hold frames + 1 records of 36 bytes")
+            body.append(struct.pack("<II", 0, len(track)) + track)
+        body.append(b"\0" * EMPTY_ANIMATION_TAIL[1])
+    animation_bytes = b"".join(body)
+    skeleton_end = len(head) + 9 + 4 + len(skeleton)
+    animation_end = skeleton_end + 9 + 4 + len(animation_bytes)
+    return b"".join([
+        head,
+        b"MDLS0001\0", struct.pack("<I", skeleton_end), skeleton,
+        b"MDLA0001\0", struct.pack("<I", animation_end), animation_bytes,
+        b"\0",
+    ])
+
+
+def rebuild_puppet_v13(data, model):
+    """Re-serialises a parsed MDLV0013 puppet from its decoded fields (used as a self-check)."""
+    mesh = model["meshes"][0]
+    vertices = data[mesh["vertex_offset"]:mesh["vertex_offset"] + mesh["vertex_count"] * mesh["stride"]]
+    indices = data[mesh["index_offset"]:mesh["index_offset"] + mesh["index_count"] * 2]
+    bones = next(section["bones"] for section in model["sections"] if section["tag"].startswith("MDLS"))
+    parsed = next(section["animations"] for section in model["sections"] if section["tag"].startswith("MDLA"))
+    animations = [dict(animation, tracks=[data[track["offset"]:track["offset"] + track["frames"] * FRAME.size]
+                                          for track in animation["tracks"]]) for animation in parsed]
+    return serialize_puppet_v13(mesh["materials"][0], vertices, indices, bones, animations)
+
+
 def obj_to_mdl(text, material=None):
     """Converts a triangulated OBJ (v, vt, f) the way the compiler does without a sidecar."""
     points, coords, vertices, lookup, indices, used = [], [], [], {}, [], None
@@ -392,6 +448,9 @@ def stats(paths):
             failures[f"{os.path.basename(path)}: {error}"] += 1
             continue
         versions[f"MDLV{model['version']:04d}"] += 1
+        if model["version"] == 13 and [section["tag"] for section in model["sections"]] == ["MDLS0001", "MDLA0001"]:
+            same = rebuild_puppet_v13(data, model) == data[:model["end"]]
+            states["MDLV0013 rebuilt " + ("byte-identical" if same else "DIFFERENT")] += 1
         for mesh in model["meshes"]:
             formats[f"{mesh['vertex_format']:#x}/{mesh['stride']}"] += 1
         for section in model["sections"]:

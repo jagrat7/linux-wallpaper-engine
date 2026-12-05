@@ -278,7 +278,8 @@ Textures are named without folder or extension: a material's `"textures": ["grad
 Byte layout and status: [formats/mdl.md](formats/mdl.md). Reader and static-mesh writer: `dev/re/tools/mdl.py`.
 
 - The mesh block, the section framing, the skeleton and the animation tracks are decoded and checked against all 95 files on this machine. A static mesh written by `mdl.py from-obj` is byte-identical to the compiler's output for a test quad.
-- Not decoded: the optional data after each animation's tracks, `MDLE`, `MDMP`.
+- Version 13 puppets (mesh, bones, animations) are decoded completely: all 10 in the corpus rebuild byte for byte, and `mdl.py` can write that layout. Whether the current engine renders a newly written version 13 puppet was not tested.
+- Not decoded: the optional data after each animation's tracks in newer versions, `MDLE`, `MDMP`.
 - The engine's reader is `wallpaper64.exe` `FUN_14025d920`. The compiler's writer side is `FUN_140020260` (`-mdl`) and `FUN_14000e2c0` (puppets).
 - `-mdl` needs the input path to contain a folder named `models`, or it loops forever, the same way `-tex` needs `materials` (run). Its options come from `<model name>.json` next to the source.
 - The engine recompiles a `.mdl` that does not start with `MDLV0023` when its source is present.
