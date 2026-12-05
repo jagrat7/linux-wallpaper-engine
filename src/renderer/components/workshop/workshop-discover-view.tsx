@@ -16,7 +16,6 @@ import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import {
   DEFAULT_FAVORITE_DISCOVER_SECTION_IDS,
   DISCOVER_SECTION_LIMIT,
-  type WorkshopSortBy,
 } from '@wallpaperx/contracts/workshop'
 import {
   DISCOVER_SECTION_BATCH_SIZE,
@@ -26,7 +25,7 @@ import {
 
 interface WorkshopDiscoverViewProps {
   remote: RemoteId
-  sortBy: WorkshopSortBy
+  sortBy: string | undefined
   filters: Record<string, string[]>
   selectedId: string | undefined
   onCardClick: (w: Wallpaper) => void
@@ -46,7 +45,7 @@ function shuffleSections(sections: readonly RemoteSection[]): RemoteSection[] {
 
 function buildSectionQuery(
   section: RemoteSection,
-  sortBy: WorkshopSortBy,
+  sortBy: string | undefined,
   filters: Record<string, string[]>,
   extra: Pick<BrowseQuery, 'cursor' | 'limit'> = {},
 ): BrowseQuery {
@@ -220,6 +219,7 @@ export function WorkshopDiscoverView({
   if (isUnavailable || activeError) {
     return (
       <WorkshopConnectionPrompt
+        remote={remote}
         message={
           remoteStatus?.message ??
           activeError?.message ??

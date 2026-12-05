@@ -9,6 +9,9 @@ export const REMOTE_IDS = ['steam', 'wallhaven', 'git'] as const satisfies reado
 >[]
 export type RemoteId = (typeof REMOTE_IDS)[number]
 
+/** The folder in the app's data folder that remotes download into, one folder per remote, such as `downloads/wallhaven`. */
+export const REMOTE_DOWNLOADS_FOLDER = 'downloads'
+
 export interface RemoteDownload {
   id: string
   current: number

@@ -9,13 +9,15 @@ import {
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { useWorkshopSort } from '@/contexts/workshop-search-context'
-import { WORKSHOP_SORT_OPTIONS } from '@wallpaperx/contracts/workshop'
+import { useBrowseControls } from '@/contexts/workshop-search-context'
+import type { RemoteId } from '@wallpaperx/contracts/remote'
 
-export function WorkshopSortDropdown() {
-  const { sortBy, setSortBy } = useWorkshopSort()
+/** The sorts `remote` offers (`remote.controls`), and the one picked. */
+export function WorkshopSortDropdown({ remote }: { remote: RemoteId }) {
+  const { controls, sort, setSort } = useBrowseControls(remote)
+  const sorts = controls?.sorts ?? []
 
-  const currentLabel = WORKSHOP_SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? sortBy
+  const currentLabel = sorts.find((option) => option.value === sort)?.label ?? sort
 
   return (
     <DropdownMenu>
@@ -41,14 +43,14 @@ export function WorkshopSortDropdown() {
           Sort by
         </DropdownMenuLabel>
         <DropdownMenuSeparator className="bg-border/50" />
-        {WORKSHOP_SORT_OPTIONS.map((option) => (
+        {sorts.map((option) => (
           <DropdownMenuItem
             key={option.value}
-            onClick={() => setSortBy(option.value)}
+            onClick={() => setSort(option.value)}
             className="flex items-center justify-between rounded-lg text-xs transition-colors"
           >
             {option.label}
-            {sortBy === option.value && <Check className="text-primary size-3.5" />}
+            {sort === option.value && <Check className="text-primary size-3.5" />}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

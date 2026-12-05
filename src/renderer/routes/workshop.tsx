@@ -10,28 +10,32 @@ import { WallpaperGridShell } from '@/components/wallpaper/wallpaper-grid-shell'
 import { ScrollToTopButton } from '@/components/scroll-to-top-button'
 import { RefreshButton } from '@/components/wallpaper/refresh-button'
 import {
+  useBrowseControls,
   useDebouncedWorkshopSearchQuery,
-  useWorkshopRemoteFilters,
-  useWorkshopSort,
 } from '@/contexts/workshop-search-context'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
 import { invalidate, rpcCall } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
-import type { RemoteId } from '@wallpaperx/contracts/remote'
+import { z } from 'zod'
+import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
+
+// The provider whose catalog the page shows; Steam until another is picked
+const browseSearchSchema = z.object({
+  remote: z.enum(REMOTE_IDS).optional(),
+})
 
 export const Route = createFileRoute('/workshop')({
   component: WorkshopPage,
+  validateSearch: browseSearchSchema,
 })
 
-const ACTIVE_REMOTE: RemoteId = 'steam'
-
 function WorkshopPage() {
+  const remote = Route.useSearch().remote ?? 'steam'
   const { selectedWallpaper, setSelectedWallpaper, toggleWallpaper } = useWallpaperSelection()
   const [mode, setMode] = useAtom(workshopModeAtom)
-  const { sortBy: workshopSortBy } = useWorkshopSort()
+  const { sort: workshopSortBy, filters } = useBrowseControls(remote)
   const { debouncedSearchQuery } = useDebouncedWorkshopSearchQuery()
-  const filters = useWorkshopRemoteFilters()
   const { setSelectedUrl } = useWallpaperBackground()
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshCount, setRefreshCount] = useState(0)
@@ -44,7 +48,7 @@ function WorkshopPage() {
     setSelectedUrl(selectedWallpaper?.thumbnail ?? null)
   }, [selectedWallpaper, setSelectedUrl])
 
-  const viewKey = [debouncedSearchQuery, JSON.stringify(filters), workshopSortBy].join('|')
+  const viewKey = [remote, debouncedSearchQuery, JSON.stringify(filters), workshopSortBy].join('|')
 
   const handleRefresh = async () => {
     setIsRefreshing(true)
@@ -69,6 +73,7 @@ function WorkshopPage() {
         action={<RefreshButton onClick={handleRefresh} isLoading={isRefreshing} />}
       >
         <WorkshopToolbar
+          remote={remote}
           showBrowse={showBrowse}
           onSelectDiscover={() => setMode('discover')}
           onSelectBrowse={() => setMode('browse')}
@@ -80,7 +85,7 @@ function WorkshopPage() {
         details={
           selectedWallpaper ? (
             <WorkshopDetailsPanel
-              remote={ACTIVE_REMOTE}
+              remote={remote}
               wallpaper={selectedWallpaper}
               onClose={() => setSelectedWallpaper(null)}
             />
@@ -92,7 +97,7 @@ function WorkshopPage() {
             {showBrowse ? (
               <WorkshopBrowseView
                 key={viewKey}
-                remote={ACTIVE_REMOTE}
+                remote={remote}
                 searchQuery={debouncedSearchQuery}
                 sortBy={workshopSortBy}
                 filters={filters}
@@ -103,7 +108,7 @@ function WorkshopPage() {
             ) : (
               <WorkshopDiscoverView
                 key={`${viewKey}|${refreshCount}`}
-                remote={ACTIVE_REMOTE}
+                remote={remote}
                 sortBy={workshopSortBy}
                 filters={filters}
                 selectedId={selectedWallpaper?.id}

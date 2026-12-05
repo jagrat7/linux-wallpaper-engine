@@ -140,10 +140,15 @@ Rules:
 ## Still open
 
 - `sort` and `filters` are plain text until the shared filter model in JAG-196 is designed.
-- Only the Steam remote exists until Wallhaven and git remotes land, so the shared interface will be tested against a second remote then.
+- The Wallhaven remote (JAG-230) is the second remote, and it fits the interface with no new members. Rules it added:
+  - **Cursor:** the Browse page numbers pages with the Workshop cursor (`encodeWorkshopCursor`), so Wallhaven reads its page number from it. A random sort's `seed` is kept by the remote, not in the cursor.
+  - **Unreachable:** a network failure, a call that takes over 20 s, a 5xx or an answer that is not the JSON the API documents makes `status()` unavailable for 30 s, doubling with each failure in a row up to 5 min; a 429 that outlasts three backoffs, for a minute. When that ends, the remote announces `'remote.status'` and reads ready, so the Browse page tries again. Only a readable answer ends a run of failures. A search page shows at most 24 wallpapers, whatever Wallhaven sends.
+  - **Downloads:** the remote saves the image into `downloads/wallhaven` in the app's data folder, with Wallhaven's details (tags, uploader) beside it in `.meta/<id>.json`, since a search answers no tags. The image is written to a hidden part file and moved into place last, so the provider only ever sees whole files. `remove` deletes both, or stops a download in progress.
+  - **Controls:** the Browse page draws its sort and filter dropdowns from `controls`. Filter keys and sort values are each remote's own; a remote ignores a value it does not list.
 
 ## Build order
 
 - JAG-199: the `IRemote` interface and shared types only.
 - JAG-73 (this step): the Steam remote replacing the workshop service, `REMOTES` / `remoteFor`, `RemoteRpcs`, and the UI migrated to `remote.*` and `wallpaper.remove`.
-- Follow-up: Wallhaven and git remotes beside Steam, and the Browse page remote picker (JAG-229).
+- JAG-230: the Wallhaven remote and provider, and the Browse page drawing its dropdowns from `controls`.
+- Follow-up: the git remote beside them, and the Browse page remote picker (JAG-229).

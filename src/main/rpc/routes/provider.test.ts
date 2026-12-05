@@ -97,13 +97,12 @@ describe('provider.mutate and the catalog', () => {
           error: 'Nothing is being installed for Steam Wallpaper Engine.',
         })
         expect(
-          await provider('provider.mutate', { provider: 'wallhaven', action: { kind: 'install' } }),
-        ).toEqual({ success: false, error: 'Wallhaven is not in this version yet.' })
-        // Wallhaven and git are listed, though this version does not have them yet
+          await provider('provider.mutate', { provider: 'git', action: { kind: 'install' } }),
+        ).toEqual({ success: false, error: 'Git repositories is not in this version yet.' })
+        // Git is listed, though this version does not have it yet
         const { providers } = await wallpaper('wallpaper.getWallpapers')
         expect(providers.map((entry) => entry.id)).toEqual(['steam', 'wallhaven', 'git', 'local'])
         expect(providers.filter((entry) => entry.built === undefined).map(({ id }) => id)).toEqual([
-          'wallhaven',
           'git',
         ])
       } finally {
@@ -114,7 +113,7 @@ describe('provider.mutate and the catalog', () => {
   )
 
   it(
-    'hands a folder action to the provider: Steam refuses it, a provider this version lacks refuses it, and an empty path never reaches one',
+    'hands a folder action to the provider: Steam and Wallhaven refuse it, a provider this version lacks refuses it, and an empty path never reaches one',
     async () => {
       const app = await bootApp(env)
       const { inProcessCaller } = await import('../client')
@@ -138,7 +137,12 @@ describe('provider.mutate and the catalog', () => {
             })
             expect(await provider('provider.mutate', { provider: 'wallhaven', action })).toEqual({
               success: false,
-              error: 'Wallhaven is not in this version yet.',
+              error:
+                'Wallhaven downloads into a folder the app manages; none can be added or removed',
+            })
+            expect(await provider('provider.mutate', { provider: 'git', action })).toEqual({
+              success: false,
+              error: 'Git repositories is not in this version yet.',
             })
             await expect(
               provider('provider.mutate', { provider: 'local', action: { ...action, path: '' } }),
