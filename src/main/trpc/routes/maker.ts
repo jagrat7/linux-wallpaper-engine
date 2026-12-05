@@ -89,8 +89,9 @@ export const makerRouter = trpc.router({
     )
     .mutation(({ input }) => makerService.mutate(input)),
 
-  // One frame of a project as the renderer plays it, as a PNG data URL
+  // One frame of a project as the renderer plays it, as a PNG data URL. A read: the page
+  // refetches it after each save
   render: trpc.procedure
     .input(z.object({ id: projectId }))
-    .mutation(({ input }) => makerService.render(input.id)),
+    .query(({ input }) => makerService.render(input.id)),
 })

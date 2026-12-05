@@ -61,6 +61,8 @@ class MakerService implements IMakerService {
 
   // Tail of the render queue: the renderer opens a window per capture, so they run in turn
   private renderQueue: Promise<unknown> = Promise.resolve()
+  // Renders that have not started yet, by project: a request made meanwhile shares the wait
+  private waitingRenders = new Map<string, Promise<MakerRender>>()
 
   private constructor() {}
 
@@ -101,7 +103,13 @@ class MakerService implements IMakerService {
   }
 
   render(id: string): Promise<MakerRender> {
-    const run = this.renderQueue.then(() => this.renderNow(id))
+    const waiting = this.waitingRenders.get(id)
+    if (waiting) return waiting
+    const run = this.renderQueue.then(() => {
+      this.waitingRenders.delete(id)
+      return this.renderNow(id)
+    })
+    this.waitingRenders.set(id, run)
     this.renderQueue = run.catch(() => undefined)
     return run
   }
