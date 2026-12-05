@@ -5,15 +5,19 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 project_dir=${WE_GHIDRA_PROJECTS:-/var/tmp/we-re-ghidra}
-out_dir=${WE_RE_OUT:-$here/../../out}/decomp/$1
+out_root=${WE_RE_OUT:-$here/../../out}
+out_dir=$out_root/decomp/$1
 program=$1
 shift
 case $program in
   wallpaper64|resourcecompiler64|wallpaperui) file=$program.exe ;;
   *) file=$program.dll ;;
 esac
-export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk}
-export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Duser.home=${WE_RE_OUT:-$here/../../out}/java-home"
-"${GHIDRA_INSTALL_DIR:-/opt/ghidra}/support/analyzeHeadless" "$project_dir" "$program" \
+export JAVA_HOME=${JAVA_HOME:-$out_root/jdk25/current}
+export GHIDRA_INSTALL_DIR=${GHIDRA_INSTALL_DIR:-$out_root/ghidra12.2/ghidra_12.2_PUBLIC}
+export PATH=$JAVA_HOME/bin:$PATH
+mkdir -p "$out_root/java-home"
+export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Duser.home=$out_root/java-home"
+"$GHIDRA_INSTALL_DIR/support/analyzeHeadless" "$project_dir" "$program" \
   -process "$file" -noanalysis -readOnly -scriptPath "$here" \
   -postScript WeQuery.java "$out_dir" "$@" 2>&1 | grep -E 'WeQuery.java>|ERROR' | sed 's/^INFO  WeQuery.java> //; s/ (GhidraScript) *$//'

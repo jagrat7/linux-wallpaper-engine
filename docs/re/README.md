@@ -7,7 +7,7 @@ This branch only. Findings about how Wallpaper Engine's editor (2.8.52, run unde
 - `.mcp.json`: registers REA as a project-level MCP server for agents working on this branch.
 - Large raw outputs (decompilations, dumps) go in `dev/re/out/`, which is gitignored.
 
-REA 7 rejects the machine's Ghidra 12.1.2, and Ghidra 12.2 requires Java 25 or newer. The setup script keeps the compatible tools in this checkout rather than changing the system installs. `dev/re/tools/ghidra/query.sh` can still read the pre-existing 12.1.2 projects under `/var/tmp/we-re-ghidra`.
+REA 7 rejects the machine's Ghidra 12.1.2, and Ghidra 12.2 requires Java 25 or newer. The setup script keeps the compatible tools in this checkout rather than changing the system installs. `dev/re/tools/ghidra/query.sh` uses the same local Ghidra/JDK by default and reads the pre-existing 12.1.2 projects under `/var/tmp/we-re-ghidra` in read-only mode. It puts the selected JDK first on `PATH` and creates the project-local Java user-home directory before launch; Ghidra's launcher otherwise selects `java` from `PATH` first or refuses a missing home directory.
 
 ```sh
 dev/re/setup.sh
