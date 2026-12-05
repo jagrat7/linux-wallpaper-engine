@@ -109,6 +109,82 @@ def probe_attachments(mdl, source, project):
     return results
 
 
+def probe_animation_metadata(mdl, source, project):
+    results = {}
+    for name in ("animation-events", "animation-alpha", "animation-priority", "animation-disabled",
+                 "animation-combined"):
+        document = copy.deepcopy(source)
+        animation = document["animations"][0]
+        bone = animation["bones"][0]
+        combined = name == "animation-combined"
+        if name == "animation-events" or combined:
+            animation["events"] = [{"name": "start", "frame": 0, "custom": "hello"},
+                                   {"name": "end", "frame": 2, "value": 7},
+                                   {"name": "missing frame"}, {"frame": 1}]
+        if name == "animation-alpha" or combined:
+            bone["alpha"] = [{"frame": 0, "value": 1}, {"frame": 2, "value": 0.25, "step": combined}]
+        if name == "animation-priority" or combined:
+            bone["priorityoffset"] = [{"frame": 0, "value": 0}, {"frame": 2, "value": 5, "step": combined}]
+        if name == "animation-disabled":
+            bone["enabled"] = False
+        if combined:
+            bone["origin"]["c0"][1]["step"] = True
+        run = compile_source(document, name, project)
+        assert run.returncode == 0, run.stdout
+        data = (project / "models" / f"{name}.mdl").read_bytes()
+        model = mdl.parse(data)
+        section = next(section for section in model["sections"] if section["tag"] == "MDLA0006")
+        assert section["decoded_to_end"]
+        parsed = section["animations"][0]
+        rebuilt = mdl.rebuild_puppet_v23(data, model)
+        assert rebuilt == data, f"modern writer differs from native compiler for {name}"
+        (project / "models" / f"{name}-rebuilt.mdl").write_bytes(rebuilt)
+        expected_flags = (4 if name == "animation-alpha" or combined else 0) | (8 if name == "animation-priority" or combined else 0)
+        assert model["meshes"][0]["flags"] == expected_flags
+        assert parsed["tracks"][0]["flags"] == (1 if name == "animation-disabled" else 0)
+        result = {"exit": run.returncode, "version": model["version"],
+                  "sha256": hashlib.sha256(data).hexdigest(), "modern_writer_equal": True,
+                  "mesh_flags": expected_flags, "track_flags": parsed["tracks"][0]["flags"],
+                  "events": parsed["events"]}
+        for key, end in (("bone_alphas", 0.25), ("draw_priority_tracks", 5)):
+            tracks = parsed.get(key)
+            if tracks is None:
+                continue
+            assert len(tracks) == 1 and tracks[0]["frames"] == 3
+            values = struct.unpack_from("<3f", data, tracks[0]["offset"])
+            start = 1 if key == "bone_alphas" else 0
+            assert values[0] == start and values[-1] == end
+            assert abs(values[1] - (start if combined else (start + end) / 2)) < 0.01
+            result[key] = values
+        if parsed["events"]:
+            assert len(parsed["events"]) == 2
+            assert [json.loads(event["payload"]) for event in parsed["events"]] == animation["events"][:2]
+            assert abs(parsed["events"][1]["time"] - 2 / 30) < 0.000001
+        if combined:
+            base = mdl.sample_puppet_v23()
+            base_model = mdl.parse(base)
+            mesh = base_model["meshes"][0]
+            independent_animation = {
+                "id": 101, "name": "Move", "mode": "single", "fps": 30, "frames": 2,
+                "tracks": [b"".join(struct.pack("<9f", x, 0, 0, 0, -0.0, 0, 1, 1, 1) for x in (0, 0, 20))],
+                "bone_alphas": [struct.pack("<3f", 1, 1, 0.25)],
+                "draw_priority_tracks": [struct.pack("<3f", 0, 0, 5)],
+                "events": [{"time": event["frame"] / 30,
+                            "payload": json.dumps(event, sort_keys=True, separators=(",", ":"))}
+                           for event in animation["events"][:2]],
+            }
+            independent = mdl.serialize_puppet_v23(
+                "materials/picture.json", base[mesh["vertex_offset"]:mesh["vertex_offset"] + 320],
+                struct.pack("<6H", 0, 1, 2, 0, 2, 3), base_model["sections"][0],
+                [independent_animation], mesh={"flags": 12},
+            )
+            (project / "models/animation-combined-independent.mdl").write_bytes(independent)
+            assert independent == data, "from-memory animation metadata differs from native compiler"
+            result["independent_writer_equal"] = True
+        results[name] = result
+    return results
+
+
 def main():
     mdl, tex = load("mdl"), load("tex")
     output_root = HERE.parent / "out"
@@ -277,6 +353,7 @@ def main():
             assert mdl.parse(legacy)["version"] == 13
             (project / "models/warp-v13.mdl").write_bytes(legacy)
     results.update(probe_attachments(mdl, source, project))
+    results.update(probe_animation_metadata(mdl, source, project))
     (project / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     print(json.dumps(results, indent=2))
     print(f"Evidence: {project}")

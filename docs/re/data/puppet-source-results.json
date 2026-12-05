@@ -578,6 +578,90 @@
       "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
       "modern_writer_equal": true,
       "attachments": []
+    },
+    "animation-events": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "c6ee68043999cf8f60e5f3c776cae2d814d81ba6b9866f803568d490ee8ebc60",
+      "modern_writer_equal": true,
+      "mesh_flags": 0,
+      "track_flags": 0,
+      "events": [
+        {
+          "time": 0.0,
+          "payload": "{\"custom\":\"hello\",\"frame\":0,\"name\":\"start\"}"
+        },
+        {
+          "time": 0.06666667014360428,
+          "payload": "{\"frame\":2,\"name\":\"end\",\"value\":7}"
+        }
+      ]
+    },
+    "animation-alpha": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "5522059df5562399eb9f32afa10f7fbdccfd66e95d9a06b7250aa3b0ca52529b",
+      "modern_writer_equal": true,
+      "mesh_flags": 4,
+      "track_flags": 0,
+      "events": [],
+      "bone_alphas": [
+        1.0,
+        0.6255624890327454,
+        0.25
+      ]
+    },
+    "animation-priority": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "508f03f08941301db45ba5526b82893b2851fe8ea58736dbeeef589f41debdad",
+      "modern_writer_equal": true,
+      "mesh_flags": 8,
+      "track_flags": 0,
+      "events": [],
+      "draw_priority_tracks": [
+        0.0,
+        2.4962499141693115,
+        5.0
+      ]
+    },
+    "animation-disabled": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "ac940922ecf4fd5341df34a86a18c5bc796c5edb65ea90e327cf08507d13e357",
+      "modern_writer_equal": true,
+      "mesh_flags": 0,
+      "track_flags": 1,
+      "events": []
+    },
+    "animation-combined": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "39e33d5973955f1fe16ad0f6229790a6b2352b62ef0396bc265adb388d79b468",
+      "modern_writer_equal": true,
+      "mesh_flags": 12,
+      "track_flags": 0,
+      "events": [
+        {
+          "time": 0.0,
+          "payload": "{\"custom\":\"hello\",\"frame\":0,\"name\":\"start\"}"
+        },
+        {
+          "time": 0.06666667014360428,
+          "payload": "{\"frame\":2,\"name\":\"end\",\"value\":7}"
+        }
+      ],
+      "bone_alphas": [
+        1.0,
+        1.0,
+        0.25
+      ],
+      "draw_priority_tracks": [
+        0.0,
+        0.0,
+        5.0
+      ],
+      "independent_writer_equal": true
     }
   }
 }

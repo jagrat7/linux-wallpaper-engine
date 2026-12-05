@@ -13,7 +13,7 @@ All values are little endian. A "string" is zero-terminated UTF-8. A "blob" is a
 | Header and mesh block | Decoded. All 95 files parse; a writer for static meshes reproduces the compiler's output byte for byte on a test quad. |
 | Section framing | Decoded. Every file walks cleanly from section to section to the end. |
 | `MDLS` skeleton | Decoded for 63 of 64 files. |
-| `MDLA` animations | Header and bone tracks decoded for all 61 files. The optional data after each animation's tracks is not decoded (it is empty in 59 files). |
+| `MDLA` animations | Headers/bone tracks decoded for all 61 files. All 40 version-6 sections (78 clips) decode and rebuild byte for byte, including optional controller and morph-weight tracks. Some metadata words remain unnamed. |
 | `MDAT` attachments | Decoded (5 files); modern writer verified with native single/multiple attachments and bone-ID mapping. |
 | `MDLE0002` | Decoded: original local bone matrices before applying the source reference pose. All 22 corpus sections decode. |
 | `MDMP` | Not decoded. Can be skipped by its end offset. |
@@ -150,17 +150,52 @@ animation[animation_count]:
     string  mode              "loop" in 95 of 96 animations, "single" in one
     f32     fps
     u32     frame_count
-    u32     unknown           0 everywhere
+    u32     flags             exposed as `unknown` by the tool; 0 in this corpus
     u32     track_count       equals the bone count in every file
     track[track_count]:
-        u32   unknown         0 everywhere
+        u32   flags           1 when disabled in a native source probe; 0 in the corpus
         blob  frames          (frame_count + 1) records of 36 bytes
-    ...     tail              not decoded
+    ...     tail              version-specific layout below
 ```
 
 A frame is nine floats: position xyz, rotation xyz (Euler angles in radians), scale xyz.
 
-The tail holds optional per-animation data. When it is empty it is all zeros and has a fixed size: 4 bytes in `MDLA0001`, 9 in `MDLA0003`, 34 in `MDLA0005`, 35 in `MDLA0006`. Two files have data there; `mdl.py` stops decoding that section when it sees non-zero bytes.
+The tail holds optional per-animation data. When it is empty it is all zeros and has a fixed size: 4 bytes in `MDLA0001`, 9 in `MDLA0003`, 34 in `MDLA0005`, 35 in `MDLA0006`. Versions 1/3/5 retain the empty-tail decoder; the version-6 layout is now decoded against the native writer (`FUN_140020260`) and reader (`wallpaper64.exe`, `FUN_14025d920`):
+
+```
+transform_track[controller_count]    count from the preceding skeleton
+scalar_track[blend_rule_count]      count from the preceding skeleton
+u32      texture_track_count
+scalar_track[texture_track_count]
+u8       has_bone_alphas
+  scalar_track[bone_count]          when set
+u8       has_mesh_morphs
+  mesh_count records when set:
+    u32  flags
+    when flags & 1:
+      f32  scale                   supplied from the mesh; meaning not fully established
+      u16  weight_track_count
+      weight_track[weight_track_count]:
+        u16   morph_index
+        blob  weights              f32 per frame, including the end frame
+u32[6]   parameters                raw metadata words; semantics not established
+u8       has_draw_priority_tracks
+  scalar_track[bone_count]          when set
+when animation flags & 1:
+  u16, u32[4]                      conditional reference record; writing is unverified and rejected
+u32      event_count
+event[event_count]:
+    f32    time_seconds
+    string payload                 compact JSON for native PUED0002 event inputs
+```
+
+A `transform_track` is `u32 flags, blob frames`, with 36 bytes per frame. A `scalar_track` is `u32 flags, blob values`, with four bytes per frame. Both have `frame_count + 1` records. Native fixtures verify bone alpha and draw-priority samples, disabled-track flag 1 and event payloads. Alpha tracks also set mesh flag 4; draw-priority tracks set mesh flag 8. A combined fixture independently constructed from sampled data and events matches every native byte, including signed zero in the rotation samples.
+
+The low-level writer accepts raw sample bytes (flags default to zero) or `{flags, data}` track records. Callers supplying alpha or draw-priority tracks must also supply the corresponding mesh flags. It validates track counts, sample lengths, finite sample values and event times. Section readers are bounded by the stored section end, so an event string cannot consume a terminator from the following section.
+
+The two previously partial sections are now fully walked: `rw_puppet.mdl` has two controller tracks per clip, while the last clip in `后兔3_puppet.mdl` has a mesh morph-weight track. All 40 modern animation sections, containing 78 clips, rebuild exactly even though these two whole models still contain unsupported IK or morph geometry. Texture/blend scalar track framing comes from native code; nonempty examples have not been generated. Event timing and payload serialization are verified by compilation, not by Windows playback. The six metadata words and conditional reference record have known positions but unresolved semantics.
+
+`rebuild_animation_section` verifies these bodies independently of whole-model support. The whole-model writer rejects mesh morph-weight sets until it can also emit their required `MDMP` geometry; it does not emit weights referencing absent morphs.
 
 ### `MDAT` attachments (version 1)
 
@@ -254,9 +289,9 @@ python3 -I -B dev/re/tools/mdl.py verify <folder-or-file> [...]
 python3 -I -B dev/re/tools/puppet_probe.py
 ```
 
-Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. The probe independently constructs a reference-pose fixture and a two-attachment fixture; all four independently built samples match native output exactly. Twenty native positive fixtures rebuild byte for byte, covering sampled clips, a two-bone hierarchy, reordered draw priorities, negative draw offsets, reference poses and attachments.
+Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. The probe independently constructs reference-pose, two-attachment and combined animation-metadata fixtures; all five independently built samples match native output exactly. Twenty-five native positive fixtures rebuild byte for byte, covering sampled clips, a two-bone hierarchy, reordered draw priorities, negative draw offsets, reference poses, attachments, alpha/draw-priority animation, disabled tracks and events.
 
-Across 67 workshop puppets, `verify` rebuilt 43 whole files byte for byte: ten version-13 files and thirty-three version-23 files. It preserves the old files' trailing zero padding. Twenty-four files are reported as unsupported: 22 use other outer versions, and two modern files contain IK, morphs or optional animation data the writer does not cover. This is not a claim that all workshop puppets can be edited or regenerated. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file results. The command fails on corrupt supported inputs and returns a separate unsupported count.
+Across 67 workshop puppets, `verify` rebuilt 43 whole files byte for byte: ten version-13 files and thirty-three version-23 files. It preserves the old files' trailing zero padding. Twenty-four files are reported as unsupported: 22 use other outer versions, and two modern files contain IK or morph geometry the writer does not cover. The command separately verifies all 40 `MDLA0006` sections (78 clips), including those in the unsupported models; this does not count those models as supported. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file/section results. Corrupt supported inputs fail verification. This is not a claim that all workshop puppets can be edited or regenerated.
 
 ## The compiler's `-mdl` mode
 
@@ -275,5 +310,5 @@ Puppets go through the same mode. When the input's extension is `.json`, the com
 - Uses of the 12-byte-per-vertex extra set outside the verified reference-pose case, mesh flag 0x1000, and bone `kind`.
 - The part group records (`part_group_count` is 0 in every file).
 - The older version-2/3 skeleton tail semantics, nonempty blend rules and IK blocks, and the runtime meaning of the optional extra matrices. Controller layout is read from code but not independently generated by the source probe.
-- The animation tail (events and extra tracks are the likely content) and `MDMP`. The tag `PUED0002` exists in the binaries but in no `.mdl` of the corpus.
+- Runtime semantics of the six animation metadata words, the conditional animation reference record and `MDMP` geometry. Nonempty texture/blend scalar tracks are code-derived rather than native-fixture verified. The tag `PUED0002` exists in the binaries but in no `.mdl` of the corpus.
 - The eight bytes added in version 24 and whether engine 2.8.52 loads versions above 23.

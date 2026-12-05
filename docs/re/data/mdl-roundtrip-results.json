@@ -11,6 +11,8 @@
     "version 21 has no supported puppet rebuild": 11,
     "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only": 2
   },
+  "animation_sections_byte_identical": 40,
+  "animation_clips_byte_identical": 78,
   "results": [
     {
       "file": "2460965167/models/Saber alter blade_puppet.mdl",
@@ -185,6 +187,13 @@
       "version": 21,
       "bytes": 42555,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 13173,
+        "clips": 1,
+        "sha256": "de66e4f83013c9f0da762e04faab573b2aff4ad45e66387cf30693be56725679",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "version 21 has no supported puppet rebuild"
     },
@@ -201,6 +210,13 @@
       "version": 23,
       "bytes": 846900,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 259720,
+        "clips": 1,
+        "sha256": "def77f04c9398e6c466dd165fa71213e652dccb33b97308c0b5ab2eb32a084f9",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "92a33523391a5442030213a380f0e936e771eeb946e7cd26214e6e7059d350e1"
     },
@@ -217,6 +233,13 @@
       "version": 21,
       "bytes": 193567,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 78229,
+        "clips": 1,
+        "sha256": "f7fd163f3da538492d5d20d5b30ead440abee498ce7599c1d6ed7fe4497ad5fd",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "version 21 has no supported puppet rebuild"
     },
@@ -225,6 +248,13 @@
       "version": 21,
       "bytes": 249323,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 130208,
+        "clips": 1,
+        "sha256": "38896cf332cf5c97fa38c69ae54903db5717864e657d3add478e1aae2c6e8a32",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "version 21 has no supported puppet rebuild"
     },
@@ -241,6 +271,13 @@
       "version": 21,
       "bytes": 221119,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 130736,
+        "clips": 1,
+        "sha256": "4b4aecb7359f766f127e6b84102d83bcaa178744a93283b5c2fc21dbe936780a",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "version 21 has no supported puppet rebuild"
     },
@@ -249,6 +286,13 @@
       "version": 21,
       "bytes": 131594,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 91328,
+        "clips": 1,
+        "sha256": "52adcefd80eceedafa7ea19442ccca276c5094562a5125631e6033910d5bb501",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "version 21 has no supported puppet rebuild"
     },
@@ -257,6 +301,13 @@
       "version": 21,
       "bytes": 159798,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 91724,
+        "clips": 1,
+        "sha256": "8a6f0b78d21b066deb29ae37fd25f95b117ceca77d328050b191342dc180e7d1",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "version 21 has no supported puppet rebuild"
     },
@@ -265,6 +316,13 @@
       "version": 21,
       "bytes": 183860,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 119848,
+        "clips": 1,
+        "sha256": "dff2063d1a29a789e1405dc4b9eb364cd760e39e78527ee2cfe3acd6fa83d195",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "version 21 has no supported puppet rebuild"
     },
@@ -281,6 +339,13 @@
       "version": 23,
       "bytes": 977876,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 457446,
+        "clips": 2,
+        "sha256": "d1206cd417197e9d64d5a0fcb1fc2e4ea7a61959b297c9d8432d8c6083b25f8c",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "327b939466cbd47943c879872de85da73829d5b6ea30b09d31b2299bf6d17223"
     },
@@ -289,6 +354,13 @@
       "version": 23,
       "bytes": 885362,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 121406,
+        "clips": 2,
+        "sha256": "f9a51c3e4445fd94c5c5af91cb77495a472325f01bf3d12acb82b17e83375fac",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "94e2da8873d4090b359de79702b734691b368a058349ca7c1d8f115e3dcb9c5d"
     },
@@ -305,6 +377,13 @@
       "version": 23,
       "bytes": 412103,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 17709,
+        "clips": 1,
+        "sha256": "7a2cfb23b534b2c85fba8a2e3e8b32465e898725a5357d91d39be819acc1915a",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "bc5f244b3f998cdabd54e214b41c586ff8119ececd5511ced5d69c4381f5ab60"
     },
@@ -313,6 +392,13 @@
       "version": 23,
       "bytes": 43221,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 8893,
+        "clips": 1,
+        "sha256": "fe3e5d593c71cae45d5ced2b34a20d0195d4efe92ea695283cb31d8c84abb787",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "56fd3fb606920e13766791569333c09feb8cca6f4c4b2b437e0565e964a6160b"
     },
@@ -321,6 +407,13 @@
       "version": 23,
       "bytes": 253253,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 13301,
+        "clips": 1,
+        "sha256": "e01c68d181b8d7d3827db3a4cc2d3cd636fbafcfd3ab77f3831dd7ff3941513a",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "2b68a8cbf791b46d022de3c98d8dbb1e8e937014f1865601ca9c771436f32732"
     },
@@ -329,6 +422,13 @@
       "version": 23,
       "bytes": 390019,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 55180,
+        "clips": 1,
+        "sha256": "10309af111e3e64e1db0db090e2f6604aa02a73b8e50186affb20d3c7eb023d6",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "15c26406d9dc610f57ef96c7357d69f020fac49423412e5eb486b92c303053c0"
     },
@@ -337,6 +437,13 @@
       "version": 23,
       "bytes": 130058,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 32744,
+        "clips": 1,
+        "sha256": "07d36f09132814675ef06b8bac8a78ae2d8228036360987d9fd0918014994bff",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "9c1fd03cc9d1ecab1d3a6682e5fd092cb64719b6e3c5726f413bffde490946fd"
     },
@@ -345,6 +452,13 @@
       "version": 23,
       "bytes": 315261,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 65408,
+        "clips": 1,
+        "sha256": "e035240635bfb7abde42427c05ba007c9b548b991c58ad8338741493aed752f4",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "09b9f79f266e9b92346e5510ced98dde63039bb817a58d070438d2bb94337dc0"
     },
@@ -353,6 +467,13 @@
       "version": 23,
       "bytes": 104442,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 27300,
+        "clips": 1,
+        "sha256": "051fc04314b6b285810f3d4110b261926fc02b28495560dfe07d86ba699137b6",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "d3e2311b39e8218a3be6e5fc90a5b5bd151d4cd10235e23f411c69ee885984f2"
     },
@@ -361,6 +482,13 @@
       "version": 23,
       "bytes": 126355,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 38188,
+        "clips": 1,
+        "sha256": "ffc682259889104a306d6e91604b8da62bec92e4cf18035e59e59307a0aad3fa",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "e2b32b0a92e9775fe3b66f5f482f20668a5bef64b91510d0a4fa75dab506aefb"
     },
@@ -369,6 +497,13 @@
       "version": 23,
       "bytes": 168837,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 70852,
+        "clips": 1,
+        "sha256": "0e524eab0df4c57f081c5fb1f6074b40352173975a7981b2471e53644f51de3a",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "d2ba4cb3852dfb0f818a5dfdac7521b28ef63856978eba37a66c5d4cf67ab9f1"
     },
@@ -377,6 +512,13 @@
       "version": 23,
       "bytes": 38443,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 5524,
+        "clips": 1,
+        "sha256": "4304d0341a8e4ada235ea437ef22701eb3cc9a9f81b96d9d55872e414e8ccd0e",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "44445b3e21b226e30319ef8f66304908d008326d6f091216fd1403fb8a4523a8"
     },
@@ -385,6 +527,13 @@
       "version": 23,
       "bytes": 138331,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 27300,
+        "clips": 1,
+        "sha256": "e4dd163ca3952176c8e319d6b8e470715de73680dfe8c78a6b5eae34159a1cbe",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "1bd544999ddfe4c075def5eba430a5aaac657e12734a51de290f37656adc95fd"
     },
@@ -393,6 +542,13 @@
       "version": 23,
       "bytes": 115001,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 27300,
+        "clips": 1,
+        "sha256": "7b5b4d2041b5f17442066be68a19d7f0a1c9b2f0f28d59163604bd505b482b0d",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "a0409c22e4bef45bf883dd67946da2d6132f211f1654b7520b0d4b3d69f35de2"
     },
@@ -401,6 +557,13 @@
       "version": 23,
       "bytes": 75001,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 27300,
+        "clips": 1,
+        "sha256": "5e2ba200cae5f602edf8f99c08851945a3af7660c882cfbc592967f975a503bd",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "ca5cace664b7a3f98ad2dfd2ad989a78f6df83ca55a86692167c75618bb26613"
     },
@@ -409,6 +572,13 @@
       "version": 23,
       "bytes": 108492,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 27300,
+        "clips": 1,
+        "sha256": "5ef375363edbc4eac280c1e24cba03d4dac5d39d06438c7075b6e1aaa991d2f4",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "3f7b005c2235880ae7520c878a901d25534826049f004bdf23d88b1beb0c3115"
     },
@@ -417,6 +587,13 @@
       "version": 23,
       "bytes": 109452,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 43632,
+        "clips": 1,
+        "sha256": "d2088577c442de48fc7bd065fe53499d3fa001472d023a4e5236080e7d67c844",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "4d82c13944c7a4a1324a3f25f505c3a849b12c9b751b0dc9c8fb1cd960a82cc3"
     },
@@ -425,6 +602,13 @@
       "version": 23,
       "bytes": 125133,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 38188,
+        "clips": 1,
+        "sha256": "ac895697dad43110e9f52658fbf54bc5b6538a62ec101ac3cb58c3a56091b457",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "e8a67c0ed5aedcf39dc42f23b422cb570058b744acf2b2900ee1a46128b178db"
     },
@@ -441,6 +625,13 @@
       "version": 23,
       "bytes": 1487355,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 1199617,
+        "clips": 5,
+        "sha256": "e141e008dd7a37495d72eb4900ee940f739bf8183704d0a942fe5a31d7f49d88",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "28c754b94ea4fba2d93a99f5674c765138852e13b1e0ab68885d4d5adced2a0e"
     },
@@ -449,6 +640,13 @@
       "version": 23,
       "bytes": 198188,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 8896,
+        "clips": 1,
+        "sha256": "31f82b069bd8d58934663b37edcfc14efa3abdafa9e88abf300f42d16f9e6395",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "a9a086b0441b6a61fbc9ff5cec51b095cc0015af0c5dc429a2d2c4621eba7a94"
     },
@@ -457,6 +655,13 @@
       "version": 23,
       "bytes": 1780535,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 1612865,
+        "clips": 8,
+        "sha256": "14fe88c0f77acac816a95e8045299a80419efe4530cc5b1184e2706760c831f2",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only"
     },
@@ -465,6 +670,13 @@
       "version": 23,
       "bytes": 266312,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 225907,
+        "clips": 5,
+        "sha256": "9ba648a9dc81bcc6dd7ccebd99578082fa2f25d84a98ea76e8670a1ef20db0ad",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "656426516781109bcfa55a950993639e68e8f2ffb75b0df0ed228b4676dd2194"
     },
@@ -473,6 +685,13 @@
       "version": 23,
       "bytes": 76642,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 46507,
+        "clips": 3,
+        "sha256": "c816a0a5f7af5209776f874c06e9e7a34b1af5d439f65fb47f0e1b47a5247cbc",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "55b56ddfce0a517d71b0c10f327a08a1bc3988616ac6157acb6604b29f254be2"
     },
@@ -481,6 +700,13 @@
       "version": 23,
       "bytes": 97729,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 66343,
+        "clips": 3,
+        "sha256": "ac327b5b784ab11d4d765f711d1f68b532509b15570fc5c36ab0e333109c7a24",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "c992db82836733c69ccd0a6bdfbcfb766658443e82f010de6ab9b6c47f5bd27e"
     },
@@ -489,6 +715,13 @@
       "version": 23,
       "bytes": 118152,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 99652,
+        "clips": 4,
+        "sha256": "931cc3cbf90c79d44ceb2dadf6d794d9690c057a10eaf483c8eb2d2f925e4dfd",
+        "writer_equal": true
+      },
       "status": "unsupported",
       "reason": "modern rebuild needs fully decoded MDLS0004/MDAT0001/MDLA0006/MDLE0002 sections only"
     },
@@ -497,6 +730,13 @@
       "version": 23,
       "bytes": 43206,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 8893,
+        "clips": 1,
+        "sha256": "052fdfb6ae1f8abad3cf2f5a4097832e7a5fb7937bcae0ab72ee8b5b5910cdd3",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "0ac4c4fab15941d6a440a38be0931b53ec9a21f966a8e3b45daa99e418cefc09"
     },
@@ -505,6 +745,13 @@
       "version": 23,
       "bytes": 193249,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 164569,
+        "clips": 5,
+        "sha256": "80e8128500c87c687b52dc2908e8c998e8fd394ecc4abf2adf3a43fe8442a158",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "69cf15a8d353d1255386bb10592153981aa00fdc0f5b27a95ac1645ed0c1ee82"
     },
@@ -513,6 +760,13 @@
       "version": 23,
       "bytes": 4385329,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 4076584,
+        "clips": 9,
+        "sha256": "47e06a6ec60f71c6d08bfc7fbea8c9b6315bd9d557b76a4022c4c80ad30c985f",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "947ca394b83706207ab70f745553f77844ef9ff2a78b8e195812080e1e7336d8"
     },
@@ -521,6 +775,13 @@
       "version": 23,
       "bytes": 131404,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 26521,
+        "clips": 1,
+        "sha256": "bc22962ad21485cae08a52b0da730adf363b44735b755f5374ec0826250b4dae",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "d22174f393225848d30bfcb9b9d6f57561aa23d846fd756a7f1a975ab939509b"
     },
@@ -529,6 +790,13 @@
       "version": 23,
       "bytes": 41523,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 8896,
+        "clips": 1,
+        "sha256": "af2467cc95498a1955bf95687f2712cf542697d2c255e496a01706110dc467d9",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "0585ef38fdd69f49e970879c68d801293f2a321bd73a6c3adb3660eeb31bd508"
     },
@@ -537,6 +805,13 @@
       "version": 23,
       "bytes": 1631916,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 536995,
+        "clips": 3,
+        "sha256": "54938609c4b4ea62e45e37da909fa94e9b42b75fda7ca1145638e1c97533842a",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "39e997603a0ba6f218bac0e7474d9609359e726d0a277414af0fbed72e548211"
     },
@@ -545,6 +820,13 @@
       "version": 23,
       "bytes": 102983,
       "zero_padding_bytes": 0,
+      "animation_section": {
+        "tag": "MDLA0006",
+        "bytes": 11097,
+        "clips": 1,
+        "sha256": "dc229ba4bd35df8e1ec1424cb4c19dfbde6726fc794edcfc363dc023525cb12f",
+        "writer_equal": true
+      },
       "status": "byte-identical",
       "sha256": "9f71e92b82f14762ea34464e86900d3aa7d8d09bb8a3a907ff3299950feecd14"
     }

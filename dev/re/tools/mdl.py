@@ -5,8 +5,8 @@ Decodes the mesh block, skeleton (MDLS), animation tracks (MDLA), attachments
 (MDAT) and original bone matrices (MDLE), walking sections by stored end offsets.
 Undecoded parts are reported as such. Layout: docs/re/formats/mdl.md.
 
-Writers cover static meshes (MDLV0023), version 13 and 23 puppets and a minimal
-editable PUED0002 source accepted by resourcecompiler64.exe.
+Writers cover static meshes (MDLV0023), version 13 and 23 puppets, version-6
+animation records and a minimal editable PUED0002 source accepted by resourcecompiler64.exe.
 
 Usage:
     python3 -I mdl.py info     model.mdl
@@ -68,13 +68,14 @@ class UnsupportedMdlError(MdlError):
 
 
 class Reader:
-    def __init__(self, data, offset=0):
+    def __init__(self, data, offset=0, end=None):
         self.data = data
         self.offset = offset
+        self.end = len(data) if end is None else end
 
     def take(self, fmt):
         size = struct.calcsize(fmt)
-        if self.offset + size > len(self.data):
+        if self.offset + size > self.end:
             raise MdlError(f"read of {size} bytes past end at {self.offset}")
         values = struct.unpack_from(fmt, self.data, self.offset)
         self.offset += size
@@ -99,7 +100,7 @@ class Reader:
         return self.take(f"<{count}f")
 
     def cstring(self):
-        end = self.data.find(b"\0", self.offset)
+        end = self.data.find(b"\0", self.offset, self.end)
         if end < 0:
             raise MdlError(f"unterminated string at {self.offset}")
         text = self.data[self.offset:end].decode("utf-8", "replace")
@@ -108,7 +109,7 @@ class Reader:
 
     def blob(self):
         size = self.u32()
-        if self.offset + size > len(self.data):
+        if self.offset + size > self.end:
             raise MdlError(f"blob of {size} bytes past end at {self.offset}")
         value = self.data[self.offset:self.offset + size]
         self.offset += size
@@ -190,7 +191,8 @@ def read_skeleton(reader, section_version, end):
                 })
             skeleton["controllers"] = controllers
             skeleton["extra_matrices"] = [reader.floats(16) for _ in bones] if reader.u8() else None
-            if reader.u32():
+            skeleton["blend_rule_count"] = reader.u32()
+            if skeleton["blend_rule_count"]:
                 raise MdlError("skeleton blend rules are present; not decoded")
             if reader.u16():
                 raise MdlError("skeleton IK bases are present; not decoded")
@@ -208,6 +210,7 @@ def read_skeleton(reader, section_version, end):
             if reader.u8():
                 reader.offset += 64 * bone_count
             triple_count = reader.u32()
+            skeleton["blend_rule_count"] = triple_count
             reader.offset += 12 * triple_count
             reader.u32()
             if reader.u8():
@@ -222,7 +225,50 @@ def read_skeleton(reader, section_version, end):
     return skeleton
 
 
-def read_animations(reader, section_version, end):
+def read_sampled_track(reader, stride):
+    flags = reader.u32()
+    offset = reader.offset + 4
+    data = reader.blob()
+    if len(data) % stride:
+        raise MdlError(f"track is not a multiple of {stride} bytes")
+    return {"flags": flags, "offset": offset, "frames": len(data) // stride}
+
+
+def read_animation_tail_v6(reader, skeleton, mesh_count):
+    if skeleton is None:
+        raise MdlError("MDLA0006 requires the preceding skeleton to size optional tracks")
+    bone_count = len(skeleton["bones"])
+    controller_count = len(skeleton.get("controllers", []))
+    tail = {
+        "controller_tracks": [read_sampled_track(reader, FRAME.size) for _ in range(controller_count)],
+        "blend_tracks": [read_sampled_track(reader, 4) for _ in range(skeleton.get("blend_rule_count", 0))],
+        "texture_tracks": [read_sampled_track(reader, 4) for _ in range(reader.u32())],
+    }
+    tail["bone_alphas"] = [read_sampled_track(reader, 4) for _ in range(bone_count)] if reader.u8() else None
+    morphs = None
+    if reader.u8():
+        morphs = []
+        for _ in range(mesh_count):
+            morph = {"flags": reader.u32()}
+            if morph["flags"] & 1:
+                morph["scale"] = reader.floats(1)[0]
+                tracks = []
+                for _ in range(reader.u16()):
+                    index = reader.u16()
+                    offset = reader.offset + 4
+                    data = reader.blob()
+                    if len(data) % 4:
+                        raise MdlError("morph weights must be f32 records")
+                    tracks.append({"index": index, "offset": offset, "frames": len(data) // 4})
+                morph["tracks"] = tracks
+            morphs.append(morph)
+    tail["mesh_morphs"] = morphs
+    tail["parameters"] = reader.take("<6I")
+    tail["draw_priority_tracks"] = [read_sampled_track(reader, 4) for _ in range(bone_count)] if reader.u8() else None
+    return tail
+
+
+def read_animations(reader, section_version, end, skeleton=None, mesh_count=0):
     count = reader.u32()
     animations, complete = [], True
     tail = EMPTY_ANIMATION_TAIL.get(section_version)
@@ -233,15 +279,16 @@ def read_animations(reader, section_version, end):
         }
         tracks = []
         for _ in range(reader.u32()):
-            if reader.u32():
-                raise MdlError("non-zero track prefix")
-            offset = reader.offset + 4
-            frames = reader.blob()
-            if len(frames) % FRAME.size:
-                raise MdlError("track is not a multiple of 36 bytes")
-            tracks.append({"offset": offset, "frames": len(frames) // FRAME.size})
+            tracks.append(read_sampled_track(reader, FRAME.size))
         animation["tracks"] = tracks
         animations.append(animation)
+        if section_version == 6:
+            animation.update(read_animation_tail_v6(reader, skeleton, mesh_count))
+            if animation["unknown"] & 1:
+                animation["reference"] = reader.take("<H4I")
+            animation["events"] = [{"time": reader.floats(1)[0], "payload": reader.cstring()}
+                                   for _ in range(reader.u32())]
+            continue
         if tail is None or any(reader.data[reader.offset:reader.offset + tail]):
             complete = False  # optional per-animation data follows; its layout is not decoded
             break
@@ -286,13 +333,14 @@ def parse(data):
             if not reader.offset <= end <= len(data):
                 raise MdlError(f"section {tag} ends at {end}, outside the file")
             section = {"tag": tag, "offset": reader.offset, "end": end}
-            body = Reader(data, reader.offset)
+            body = Reader(data, reader.offset, end)
             section_version = int(tag[4:])
             try:
                 if tag.startswith("MDLS"):
                     section.update(read_skeleton(body, section_version, end))
                 elif tag.startswith("MDLA"):
-                    section.update(read_animations(body, section_version, end))
+                    skeleton = next((section for section in model["sections"] if section["tag"].startswith("MDLS")), None)
+                    section.update(read_animations(body, section_version, end, skeleton, len(model["meshes"])))
                 elif tag == "MDAT0001":
                     section.update(read_attachments(body, end))
                 elif tag == "MDLE0002":
@@ -481,7 +529,71 @@ def _skeleton_v4(skeleton):
     return b"".join(body)
 
 
-def _animations_v6(animations, bone_count):
+def _sampled_track_bytes(track, stride, frame_count, include_flags=True):
+    flags, data = (track.get("flags", 0), track["data"]) if isinstance(track, dict) else (0, track)
+    if len(data) != (frame_count + 1) * stride:
+        raise MdlError(f"a track must hold frames + 1 records of {stride} bytes")
+    if any(not math.isfinite(value) for (value,) in struct.iter_unpack("<f", data)):
+        raise MdlError("sampled tracks must contain finite floats")
+    return (struct.pack("<I", flags) if include_flags else b"") + _blob(data)
+
+
+def _animation_tail_v6(animation, bone_count, controller_count, blend_rule_count, mesh_count):
+    body = []
+    for key, count, stride in (("controller_tracks", controller_count, FRAME.size),
+                               ("blend_tracks", blend_rule_count, 4)):
+        tracks = animation.get(key, [])
+        if len(tracks) != count:
+            raise MdlError(f"{key} must match the skeleton count")
+        body.extend(_sampled_track_bytes(track, stride, animation["frames"]) for track in tracks)
+    textures = animation.get("texture_tracks", [])
+    body.append(struct.pack("<I", len(textures)))
+    body.extend(_sampled_track_bytes(track, 4, animation["frames"]) for track in textures)
+    alphas = animation.get("bone_alphas")
+    body.append(struct.pack("<B", alphas is not None))
+    if alphas is not None:
+        if len(alphas) != bone_count:
+            raise MdlError("bone alpha tracks must match the skeleton bone count")
+        body.extend(_sampled_track_bytes(track, 4, animation["frames"]) for track in alphas)
+    morphs = animation.get("mesh_morphs")
+    body.append(struct.pack("<B", morphs is not None))
+    if morphs is not None:
+        if len(morphs) != mesh_count:
+            raise MdlError("morph weight sets must match the mesh count")
+        for morph in morphs:
+            body.append(struct.pack("<I", morph["flags"]))
+            if morph["flags"] & 1:
+                tracks = morph["tracks"]
+                if not math.isfinite(morph["scale"]) or len(tracks) > 65535:
+                    raise MdlError("morph sets need a finite scale and at most 65535 weight tracks")
+                body.append(struct.pack("<fH", morph["scale"], len(tracks)))
+                for track in tracks:
+                    if not 0 <= track["index"] <= 65535:
+                        raise MdlError("morph indices must fit in u16")
+                    body.append(struct.pack("<H", track["index"]) +
+                                _sampled_track_bytes(track, 4, animation["frames"], include_flags=False))
+    parameters = animation.get("parameters", (0,) * 6)
+    if len(parameters) != 6:
+        raise MdlError("animation parameters must contain six u32 words")
+    body.append(struct.pack("<6I", *parameters))
+    priorities = animation.get("draw_priority_tracks")
+    body.append(struct.pack("<B", priorities is not None))
+    if priorities is not None:
+        if len(priorities) != bone_count:
+            raise MdlError("draw-priority tracks must match the skeleton bone count")
+        body.extend(_sampled_track_bytes(track, 4, animation["frames"]) for track in priorities)
+    if animation.get("unknown", 0) & 1:
+        raise UnsupportedMdlError("the conditional animation reference record is not verified for writing")
+    events = animation.get("events", [])
+    body.append(struct.pack("<I", len(events)))
+    for event in events:
+        if not math.isfinite(event["time"]):
+            raise MdlError("event times must be finite seconds")
+        body.extend([struct.pack("<f", event["time"]), _cstring(event["payload"])])
+    return b"".join(body)
+
+
+def _animations_v6(animations, bone_count, controller_count=0, blend_rule_count=0, mesh_count=1):
     body = [struct.pack("<I", len(animations))]
     for animation in animations:
         tracks = animation["tracks"]
@@ -494,10 +606,8 @@ def _animations_v6(animations, bone_count):
                     + struct.pack("<fIII", animation["fps"], animation["frames"],
                                   animation.get("unknown", 0), bone_count))
         for track in tracks:
-            if len(track) != (animation["frames"] + 1) * FRAME.size:
-                raise MdlError("a track must hold frames + 1 records of 36 bytes")
-            body.append(struct.pack("<I", 0) + _blob(track))
-        body.append(bytes(EMPTY_ANIMATION_TAIL[6]))
+            body.append(_sampled_track_bytes(track, FRAME.size, animation["frames"]))
+        body.append(_animation_tail_v6(animation, bone_count, controller_count, blend_rule_count, mesh_count))
     return b"".join(body)
 
 
@@ -523,7 +633,8 @@ def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), m
     fields are the decoded MDLS0004 fields; omitted metadata uses compiler defaults.
     Tracks contain little-endian local transforms, not source keyframes.
     Original pre-reference-pose local matrices can be emitted as MDLE0002. Blend rules,
-    IK sets, morphs and nonempty animation tails are outside this writer.
+    IK sets and morph geometry are outside this writer. Optional sampled animation
+    tracks and event payloads are supported; source keyframe evaluation is separate.
     Attachments use compiled bone indices, names and 4x4 matrices stored as supplied.
     """
     mesh = mesh or {}
@@ -576,7 +687,10 @@ def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), m
     if attachments:
         sections.append((b"MDAT0001\0", _attachments_v1(attachments, len(skeleton["bones"]))))
     if animations:
-        sections.append((b"MDLA0006\0", _animations_v6(animations, len(skeleton["bones"]))))
+        if any(animation.get("mesh_morphs") is not None for animation in animations):
+            raise UnsupportedMdlError("whole-model morph animation requires MDMP geometry writing")
+        sections.append((b"MDLA0006\0", _animations_v6(animations, len(skeleton["bones"]),
+                                                    len(skeleton.get("controllers", [])))))
     if original_matrices is not None:
         if len(original_matrices) != len(skeleton["bones"]) or any(
             len(matrix) != 16 or any(not math.isfinite(value) for value in matrix)
@@ -638,8 +752,7 @@ def rebuild_puppet_v23(data, model):
     attachments = next((section["attachments"] for section in model["sections"] if section["tag"] == "MDAT0001"), [])
     if "MDAT0001" in tags and not attachments:
         raise UnsupportedMdlError("the modern writer does not emit an empty attachment section")
-    animations = [dict(animation, tracks=[data[track["offset"]:track["offset"] + track["frames"] * FRAME.size]
-                                          for track in animation["tracks"]]) for animation in parsed]
+    animations = [animation_samples(data, animation) for animation in parsed]
     return serialize_puppet_v23(
         mesh["materials"][0],
         data[mesh["vertex_offset"]:mesh["vertex_offset"] + mesh["vertex_count"] * mesh["stride"]],
@@ -648,6 +761,39 @@ def rebuild_puppet_v23(data, model):
         original_matrices=next((section["original_matrices"] for section in model["sections"] if section["tag"] == "MDLE0002"), None),
         attachments=attachments,
     ) + bytes(model["padding"])
+
+
+def animation_samples(data, animation):
+    """Materialize decoded animation track slices for the direct writer."""
+    result = dict(animation)
+    for key, stride in (("tracks", FRAME.size), ("controller_tracks", FRAME.size), ("blend_tracks", 4),
+                        ("texture_tracks", 4), ("bone_alphas", 4), ("draw_priority_tracks", 4)):
+        tracks = animation.get(key)
+        if tracks is not None:
+            result[key] = [dict(track, data=data[track["offset"]:track["offset"] + track["frames"] * stride])
+                           for track in tracks]
+    if animation.get("mesh_morphs") is not None:
+        result["mesh_morphs"] = [dict(morph, tracks=[
+            dict(track, data=data[track["offset"]:track["offset"] + track["frames"] * 4])
+            for track in morph.get("tracks", [])
+        ]) for morph in animation["mesh_morphs"]]
+    return result
+
+
+def rebuild_animation_section(data, model, section):
+    """Re-encode a decoded MDLA0006 body even when another model section is unsupported."""
+    if section["tag"] != "MDLA0006":
+        raise UnsupportedMdlError("only MDLA0006 section writing is supported")
+    if "error" in section:
+        raise MdlError(section["error"])
+    if not section.get("decoded_to_end"):
+        raise UnsupportedMdlError("animation section is not fully decoded")
+    skeleton = next((section for section in model["sections"] if section["tag"].startswith("MDLS")), None)
+    if skeleton is None:
+        raise MdlError("animation section requires a skeleton")
+    return _animations_v6([animation_samples(data, animation) for animation in section["animations"]],
+                          len(skeleton["bones"]), len(skeleton.get("controllers", [])),
+                          skeleton.get("blend_rule_count", 0), len(model["meshes"]))
 
 
 def rebuild_puppet_v13(data, model):
@@ -723,6 +869,11 @@ def describe(model):
         for animation in section.get("animations", []):
             lines.append(f"    animation {animation['id']}: {animation['name']!r} {animation['mode']} "
                          f"{animation['fps']:g} fps, {animation['frames']} frames, {len(animation['tracks'])} tracks")
+            if "events" in animation:
+                lines.append(f"      {len(animation.get('controller_tracks', []))} controller tracks, "
+                             f"{len(animation.get('bone_alphas') or [])} alpha tracks, "
+                             f"{len(animation.get('draw_priority_tracks') or [])} draw-priority tracks, "
+                             f"{len(animation['events'])} events")
         for attachment in section.get("attachments", []):
             lines.append(f"    attachment {attachment['name']!r} on bone {attachment['bone']}")
     if model["padding"]:
@@ -776,6 +927,7 @@ def stats(paths):
 
 def verify(paths):
     verified, unsupported, failures = 0, collections.Counter(), []
+    animation_sections, animation_clips, animation_unsupported = 0, 0, 0
     for filename in find_files(paths):
         try:
             with open(filename, "rb") as handle:
@@ -783,6 +935,23 @@ def verify(paths):
             model = parse(data)
         except (OSError, MdlError) as error:
             failures.append(f"{filename}: {error}")
+            continue
+        animation_failed = False
+        for section in model["sections"]:
+            if section["tag"] != "MDLA0006":
+                continue
+            try:
+                body = rebuild_animation_section(data, model, section)
+                if body != data[section["offset"]:section["end"]]:
+                    raise MdlError("animation section rebuild differs from input")
+                animation_sections += 1
+                animation_clips += len(section["animations"])
+            except UnsupportedMdlError:
+                animation_unsupported += 1
+            except MdlError as error:
+                failures.append(f"{filename} MDLA0006: {error}")
+                animation_failed = True
+        if animation_failed:
             continue
         try:
             if model["version"] == 13 and len(model["meshes"]) == 1 and model["skin_count"] == 1 and [
@@ -804,6 +973,7 @@ def verify(paths):
         else:
             verified += 1
     print(f"byte-identical: {verified}; unsupported: {sum(unsupported.values())}; failed: {len(failures)}")
+    print(f"MDLA0006 byte-identical: {animation_sections} sections, {animation_clips} clips; unsupported: {animation_unsupported}")
     for reason, count in unsupported.items():
         print(f"UNSUPPORTED {count}: {reason}")
     for failure in failures:

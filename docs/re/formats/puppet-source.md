@@ -15,8 +15,8 @@ Evidence: REA 7.0.0 with Ghidra 12.2, `FUN_14000e2c0` (67,286 bytes); channel he
 | vertex | integer `id`; string vectors `position`, `offset`, `uvs`, `indices`, `weights`; integer `vertexisland` |
 | face | three zero-based offsets into `vertices[]` |
 | bone | `name`, string vectors `origin`, `angles`, integer `parent` (`-1` for the root) |
-| animation | numeric `id`, `fps`, `length`; string `name`, `mode` (`single` tested); `bones[]` |
-| animation bone | zero-based bone `id`; `origin`, `angles`, `scale` channel objects |
+| animation | numeric `id`, `fps`, `length`; string `name`, `mode` (`single` tested); `bones[]`, optional `events[]` |
+| animation bone | source bone `id`; `origin`, `angles`, `scale` channel objects; optional `alpha`, `priorityoffset` scalar key arrays and `enabled` |
 | channel object | `c0`, `c1`, `c2`: arrays of `{frame, value}` keyframes; `step: true` on a keyframe selects a held segment into that key |
 
 `animations` belongs at the root, beside `puppet`. An `animations` member inside `puppet` does not produce an animation section.
@@ -99,7 +99,23 @@ With source bone IDs 11/22, the example compiles to bone index 1, name `Socket` 
 
 The direct writer takes compiled bone indices rather than source IDs. It rejects invalid indices, empty names, nonfinite matrices and more than 65,535 attachments. `puppet_probe.py` independently constructs the two-attachment model from in-memory geometry, matrices and names and matches native output byte for byte.
 
-The complete probe has 21 cases: twenty successful compilations that rebuild identically and one rejected source version. Four successful files are independently constructed without native templates. Results are recorded in [../data/puppet-source-results.json](../data/puppet-source-results.json).
+## Optional animation data
+
+An animation bone can contain scalar key arrays named `alpha` and `priorityoffset`, using the same `{frame, value, step?}` entries as a transform component. Native probes verify these outputs:
+
+| Source keys at frames 0 and 2 | Stored samples at frames 0, 1, 2 | Extra mesh flag |
+|---|---|---|
+| `alpha`: 1 → 0.25 | `[1, 0.625562489..., 0.25]` | 4 |
+| `priorityoffset`: 0 → 5 | `[0, 2.496249914..., 5]` | 8 |
+| Both, with `step: true` on each destination key | alpha `[1, 1, 0.25]`, priority `[0, 0, 5]` | 12 |
+
+`enabled: false` on a bone's animation entry sets the low bit (value 1) in that bone track's flags. It does not remove the sampled track. The binary writer preserves these flags; the older reader incorrectly rejected nonzero prefixes.
+
+An animation's `events[]` entries need a string `name` and numeric `frame`. For example, `{"name":"end","frame":2,"value":7}` at 30 fps compiles to time `0.06666667014360428` seconds and JSON payload `{"frame":2,"name":"end","value":7}`. Additional fields remain in the payload. Entries missing `name` or `frame` are skipped in the native probe. REA's decompile of `FUN_1400ad770` confirms the frame-to-seconds conversion and serialization of the entire event object. Runtime event delivery in Windows is unverified.
+
+The combined fixture independently builds the mesh flags, stepped transform/alpha/priority samples and event payloads from constants. It matches native output byte for byte, including signed-zero rotation values. The complete probe has 26 cases: twenty-five successful compilations that rebuild identically and one rejected source version. Five successful files are independently constructed without native templates. Results are recorded in [../data/puppet-source-results.json](../data/puppet-source-results.json).
+
+The version-6 reader/writer also reproduces the corpus's controller and morph-weight tracks. A controller track has the same 36-byte transform records as a bone; morph weights are scalar records. Source generation of these advanced tracks is not yet independently verified. Their complete layout, reserved metadata and verification coverage are documented in [mdl.md](mdl.md#mdla-animations-versions-1-3-5-6).
 
 ## Installed Linux renderer
 
@@ -122,4 +138,4 @@ The source at the installed package's commit explains this. [`CImage::loadPuppet
 
 Consequences for the maker backend: a version-13 writer is useful for format research but cannot preview a warp through this installed renderer. A version-23 writer can preview static deformations. Skeletal animation needs renderer support, and placement compatibility needs resolving before promising editor-equivalent output. The generated files should not be distorted to conceal a renderer mismatch.
 
-Not verified: reopening generated source in the Windows puppet editor or playing it in the Windows renderer, parenting with nonzero rest rotations or more than two bones, clipping masks, simulation/IK, expressions, blend shapes, animation events, or editing and recompiling an existing workshop puppet through the editor. The two-bone source and compiled hierarchy are now checked by native probes; the direct modern binary writer is documented in [mdl.md](mdl.md#modern-direct-writer).
+Not verified: reopening generated source in the Windows puppet editor or playing it in the Windows renderer, parenting with nonzero rest rotations or more than two bones, clipping masks, simulation/IK, expressions, blend shapes, runtime event delivery, or editing and recompiling an existing workshop puppet through the editor. The two-bone source and compiled hierarchy are now checked by native probes; the direct modern binary writer is documented in [mdl.md](mdl.md#modern-direct-writer).
