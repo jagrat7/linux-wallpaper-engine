@@ -1,15 +1,16 @@
 import { motion } from 'framer-motion'
-import { AlertCircle, X } from 'lucide-react'
-import { useEffect } from 'react'
+import { AlertCircle, Check, Copy, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { IconButton } from '@/components/ui/icon-button'
 import { cn } from '~/lib/utils'
 
 interface ErrorMessageProps {
   message: string | null
-  setMessage: (message: string | null) => void // Make this required
+  setMessage: (message: string | null) => void
   className?: string
   /**
-   * Auto-dismiss duration in milliseconds. Set to 0 to disable auto-dismiss.
-   * Default is 8000ms (8 seconds)
+   * Auto-dismiss duration in milliseconds, paused while the pointer is over the message.
+   * Set to 0 to disable auto-dismiss. Default is 8000ms (8 seconds)
    */
   autoDismissTimeout?: number
 }
@@ -20,9 +21,11 @@ export const ErrorMessage = ({
   className = '',
   autoDismissTimeout = 8000,
 }: ErrorMessageProps) => {
-  // Set up auto-dismiss if a timeout is provided
+  const [hovered, setHovered] = useState(false)
+  const [copied, setCopied] = useState(false)
+
   useEffect(() => {
-    if (message && autoDismissTimeout > 0) {
+    if (message && !hovered && autoDismissTimeout > 0) {
       const timer = setTimeout(() => {
         setMessage(null)
       }, autoDismissTimeout)
@@ -30,9 +33,16 @@ export const ErrorMessage = ({
       return () => clearTimeout(timer)
     }
     return undefined
-  }, [message, setMessage, autoDismissTimeout])
+  }, [message, hovered, setMessage, autoDismissTimeout])
 
   if (!message) return null
+
+  const copy = () => {
+    void navigator.clipboard.writeText(message).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
 
   return (
     <motion.div
@@ -40,23 +50,32 @@ export const ErrorMessage = ({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.3 }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
       className={cn(
-        'group text-destructive relative mb-2 flex items-center justify-between gap-2 rounded-md px-3 py-2 text-sm',
+        'group text-destructive relative mb-2 flex items-start gap-2 rounded-md py-2 pr-1 pl-3 text-sm',
         className,
       )}
     >
-      <div className="flex items-center gap-2">
-        <AlertCircle className="h-4 w-4" />
-        <span>{message}</span>
+      <AlertCircle className="mt-0.5 size-4 shrink-0" />
+      <span className="min-w-0 flex-1 break-words select-text">{message}</span>
+      <div className="-mt-1 flex shrink-0 opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100">
+        <IconButton
+          icon={copied ? Check : Copy}
+          size="sm"
+          onClick={copy}
+          aria-label={copied ? 'Copied' : 'Copy error message'}
+          title={copied ? 'Copied' : 'Copy'}
+          className="text-destructive hover:text-destructive/80"
+        />
+        <IconButton
+          icon={X}
+          size="sm"
+          onClick={() => setMessage(null)}
+          aria-label="Close error message"
+          className="text-destructive hover:text-destructive/80"
+        />
       </div>
-      <button
-        type="button"
-        onClick={() => setMessage(null)}
-        className="hover:text-destructive/80 opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-        aria-label="Close error message"
-      >
-        <X className="h-4 w-4" />
-      </button>
     </motion.div>
   )
 }

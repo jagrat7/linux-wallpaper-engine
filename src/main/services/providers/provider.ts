@@ -1,4 +1,4 @@
-import type { ProviderId, WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { ProviderId, ProviderStatus, WallpaperKey } from '@wallpaperx/contracts/provider'
 import { parseWallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import type {
   MutationResult,
@@ -13,7 +13,7 @@ import { bjarneoProvider } from './index-catalog/bjarneo/bjarneo'
 import { dharmxProvider } from './index-catalog/dharmx/dharmx'
 import { localProvider } from './local/local'
 import * as tables from './provider.sql'
-import { sortByTitle } from './provider.utils'
+import { providerStatusChanged, sortByTitle } from './provider.utils'
 import { steamProvider } from './steam/steam'
 import { wallhavenProvider } from './wallhaven/wallhaven'
 
@@ -50,6 +50,8 @@ let refreshing: Promise<void> | null = null
 // The scan each provider last answered with, once saved. A provider answers with the
 // same array while it remembers its scan, so an unchanged one is not compared again
 const savedScans = new Map<ProviderId, readonly Wallpaper[]>()
+// What each provider's status was after the last reconcile, to announce a change
+let statuses = new Map<ProviderId, ProviderStatus>()
 
 /**
  * The library by title, each wallpaper with when it was last applied, from the
@@ -115,7 +117,11 @@ function reconcileLibrary(options: { fresh?: boolean } = {}): Promise<void> {
     const changed =
       unsaved.length > 0 ? await databaseService.run(tables.saveScans(unsaved, Date.now())) : 0
     for (const scan of unsaved) savedScans.set(scan.provider, scan.wallpapers)
-    if (changed > 0) invalidationService.emit('wallpaper.getWallpapers')
+    // A provider's status can change with no row changing, such as its library folder going
+    const next = new Map(PROVIDERS.map((p) => [p.descriptor.id, p.status()] as const))
+    const statusChanged = providerStatusChanged(statuses, next)
+    statuses = next
+    if (changed > 0 || statusChanged) invalidationService.emit('wallpaper.getWallpapers')
   })().finally(() => {
     if (reconciling === run) reconciling = null
   })

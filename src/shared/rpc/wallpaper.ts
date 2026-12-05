@@ -25,8 +25,6 @@ const WallpaperId = { id: WallpaperKey }
 const Screen = { screen: Schema.String }
 
 export const WallpaperRpcs = RpcGroup.make(
-  // Whether linux-wallpaperengine is on PATH
-  Rpc.make('wallpaper.checkBackend', { success: Schema.Struct({ installed: Schema.Boolean }) }),
   Rpc.make('wallpaper.getWallpapers', {
     success: contract<Catalog>(),
   }),

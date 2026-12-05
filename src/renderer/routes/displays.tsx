@@ -86,7 +86,6 @@ function DisplaysPage() {
     <div className="p-6">
       <PageHeader
         title="Displays"
-        description="View wallpapers for each monitor"
         action={
           session ? (
             <span className="bg-secondary text-muted-foreground rounded px-2 py-0.5 text-xs">

@@ -131,6 +131,8 @@ export interface MutationResult {
   success: boolean
   error?: string
   screens?: string[]
+  /** The start failed because the renderer's backend is missing, so the UI can offer to install it. */
+  missingBackend?: boolean
 }
 
 export type ApplyResult = MutationResult & {

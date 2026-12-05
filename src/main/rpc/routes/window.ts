@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { BrowserWindow, shell } from 'electron'
+import { BrowserWindow, dialog, shell } from 'electron'
 import { WindowRpcs } from '../../../shared/rpc/window'
 
 // TODO: Add a window service for more controls like minimize, restore, close, etc.
@@ -16,5 +16,14 @@ export const WindowHandlers = WindowRpcs.toLayer({
     Effect.promise(async () => {
       await shell.openExternal(url)
       return { success: true }
+    }),
+  'window.chooseFolder': () =>
+    Effect.promise(async () => {
+      const options = { properties: ['openDirectory' as const] }
+      const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+      const result = await (win
+        ? dialog.showOpenDialog(win, options)
+        : dialog.showOpenDialog(options))
+      return { path: result.canceled ? null : (result.filePaths[0] ?? null) }
     }),
 })

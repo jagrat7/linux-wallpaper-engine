@@ -94,7 +94,12 @@ export function WorkshopWallpaperDetails({
       {
         onSuccess: (result) => {
           if (!result.success) {
-            setErrorMessage(result.error ?? 'Failed to unsubscribe from wallpaper.')
+            setErrorMessage(
+              result.error ??
+                (remote === 'steam'
+                  ? 'Failed to unsubscribe from wallpaper.'
+                  : 'Failed to delete the download.'),
+            )
             return
           }
           addUnsubscribedWorkshopId(itemId)
@@ -118,7 +123,7 @@ export function WorkshopWallpaperDetails({
       })
       setIsApplying(false)
       if (!result.success) {
-        if (result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
+        if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
           setShowBackendDialog(true)
           return
         }
@@ -155,6 +160,7 @@ export function WorkshopWallpaperDetails({
             onStop={handleStop}
             isApplying={isApplying}
             isUnsubscribing={isRemoving}
+            removeLabel={remote === 'steam' ? 'Unsubscribe' : 'Delete download'}
             activeScreens={activeScreens}
           />
           <ErrorMessage
@@ -165,7 +171,11 @@ export function WorkshopWallpaperDetails({
         </>
       }
     >
-      <BackendNotInstalledDialog open={showBackendDialog} onOpenChange={setShowBackendDialog} />
+      <BackendNotInstalledDialog
+        open={showBackendDialog}
+        onOpenChange={setShowBackendDialog}
+        kind={wallpaper.kind}
+      />
     </WallpaperDetailsShell>
   )
 }

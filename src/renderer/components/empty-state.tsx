@@ -1,4 +1,4 @@
-import type { ComponentType, SVGProps } from 'react'
+import type { ComponentType, ReactNode, SVGProps } from 'react'
 import { motion } from 'framer-motion'
 import { cn } from '../lib/utils'
 
@@ -7,9 +7,11 @@ interface EmptyStateProps {
   icon: ComponentType<SVGProps<SVGSVGElement>>
   title: string
   description?: string
+  /** A next step under the description, such as a button. */
+  action?: ReactNode
 }
 
-export function EmptyState({ className, icon: Icon, title, description }: EmptyStateProps) {
+export function EmptyState({ className, icon: Icon, title, description, action }: EmptyStateProps) {
   return (
     <motion.div
       className={cn(
@@ -25,6 +27,7 @@ export function EmptyState({ className, icon: Icon, title, description }: EmptyS
       {description && (
         <p className="mt-1 max-w-md text-center text-sm leading-relaxed">{description}</p>
       )}
+      {action && <div className="mt-4">{action}</div>}
     </motion.div>
   )
 }

@@ -20,7 +20,7 @@ export function WorkshopToolbar({
   onSelectDiscover,
   onSelectBrowse,
 }: WorkshopToolbarProps) {
-  const { searchQuery, setSearchQuery } = useWorkshopSearchQuery()
+  const { searchQuery, setSearchQuery } = useWorkshopSearchQuery(remote)
 
   return (
     <div className="mx-auto flex max-w-2xl items-center gap-3 pt-1.5">

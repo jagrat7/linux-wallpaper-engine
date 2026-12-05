@@ -4,7 +4,8 @@ import { type Wallpaper } from './wallpaper-card'
 import { GridHeader } from './wallpaper-grid-header'
 import { VirtualizedWallpaperGrid } from './virtualized-wallpaper-grid'
 import { WallpaperGridShell } from './wallpaper-grid-shell'
-import { AlertCircle, FolderOpen } from 'lucide-react'
+import { AlertCircle, Blocks, FolderOpen } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
 import { useWallpapers, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
@@ -190,6 +191,15 @@ export function WallpaperGrid() {
               searchQuery
                 ? 'Try a different search term'
                 : 'Install wallpapers from Steam Workshop via Wallpaper Engine'
+            }
+            emptyAction={
+              // Only an empty library, not one a search or filter hides, points to the providers
+              transformedWallpapers.length > 0 ? undefined : (
+                <Button variant="outline" size="sm" onClick={() => navigate({ to: '/settings' })}>
+                  <Blocks />
+                  Providers
+                </Button>
+              )
             }
           />
         )}

@@ -1,6 +1,5 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { Download, ListVideo, Monitor, Settings } from 'lucide-react'
-import { SteamIcon } from '@/components/icons/steam'
+import { Compass, Download, ListVideo, Monitor, Settings } from 'lucide-react'
 import logoImage from '../../../../assets/transparent-logo.png'
 import {
   Sidebar as SidebarPrimitive,
@@ -18,7 +17,7 @@ import { useTheme } from '../theme-provider'
 
 const navItems = [
   { to: '/', icon: Download, label: 'Installed' },
-  { to: '/workshop', icon: SteamIcon, label: 'Workshop' },
+  { to: '/workshop', icon: Compass, label: 'Browse' },
   { to: '/playlists', icon: ListVideo, label: 'Playlists' },
   { to: '/displays', icon: Monitor, label: 'Displays' },
   { to: '/settings', icon: Settings, label: 'Settings' },

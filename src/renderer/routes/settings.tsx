@@ -17,6 +17,7 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { SettingsSection } from '@/components/settings/settings-section'
+import { ProvidersSection } from '@/components/settings/providers-section'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { SliderControl } from '@/components/settings/controls/slider-control'
@@ -28,11 +29,10 @@ import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import { WALLPAPER_GRID_DENSITY_OPTIONS } from '@wallpaperx/contracts/grid'
 import type { WallpaperGridDensity } from '@wallpaperx/contracts/grid'
 import type { AppSettings } from '@wallpaperx/contracts/app'
+import { PROVIDER_IDS } from '@wallpaperx/contracts/provider'
 import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
 import { LicensesDialog } from '@/components/settings/licenses-dialog'
-import { ImageRendererRow } from '@/components/settings/image-renderer-row'
-import { LocalFoldersSection } from '@/components/settings/local-folders-section'
 import { LoadingButton } from '@/components/loading-button'
 import { PageHeader } from '@/components/page-header'
 import { updateCheckQuery } from '@/components/update-reminder-banner'
@@ -60,8 +60,14 @@ const DENSITY_ICONS: Record<WallpaperGridDensity, typeof Grid3x3> = {
   large: Square,
 }
 
+// The provider whose Configure dialog is open, so other pages can link straight to it
+const settingsSearchSchema = z.object({
+  configure: z.enum(PROVIDER_IDS).optional(),
+})
+
 export const Route = createFileRoute('/settings')({
   component: SettingsPage,
+  validateSearch: settingsSearchSchema,
 })
 
 function SettingsPage() {
@@ -139,7 +145,6 @@ function SettingsPage() {
     <div className="max-h-[100vh] p-6">
       <PageHeader
         title="Settings"
-        description="Configure global application preferences"
         action={
           <LoadingButton
             variant="ghost"
@@ -157,6 +162,8 @@ function SettingsPage() {
 
       <div className="columns-1 gap-6 2xl:columns-2 [&>*]:mb-6 [&>*]:break-inside-avoid">
         {/* General Section */}
+        <ProvidersSection />
+
         <SettingsSection icon={Settings} title="General" description="App behavior and startup">
           <SettingRow label="Pause on fullscreen apps">
             <Switch
@@ -311,8 +318,6 @@ function SettingsPage() {
           )}
         </SettingsSection>
 
-        <LocalFoldersSection folders={settings.localFolders ?? []} />
-
         {/* Audio Section */}
         <SettingsSection icon={Volume2} title="Audio" description="Volume and audio processing">
           <SettingRow label="Volume">
@@ -367,10 +372,6 @@ function SettingsPage() {
               triggerClassName="w-28"
             />
           </SettingRow>
-          <ImageRendererRow
-            value={settings.imageRenderer ?? null}
-            onChange={(value) => updateSetting('imageRenderer', value)}
-          />
           <SettingRow label="Disable mouse interaction">
             <Switch
               checked={settings.disableMouse}

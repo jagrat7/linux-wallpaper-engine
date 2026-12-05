@@ -11,9 +11,10 @@ interface WorkshopConnectionPromptProps {
 
 /** Why `remote`'s online catalog cannot be browsed right now. */
 export function WorkshopConnectionPrompt({ remote, message }: WorkshopConnectionPromptProps) {
-  return remote === 'steam' ? (
-    <EmptyState icon={SteamIcon} title="Steam client not found" description={message} />
-  ) : (
+  if (remote === 'steam') {
+    return <EmptyState icon={SteamIcon} title="Steam client not found" description={message} />
+  }
+  return (
     <EmptyState
       icon={CloudOff}
       title={`${providerDescriptor(remote).label} can't be reached`}

@@ -8,7 +8,14 @@ import {
   IMAGE_BACKEND,
   type ImageRendererId,
   type KindRenderers,
+  type RendererOption,
 } from '@wallpaperx/contracts/provider'
+import {
+  backendOrigin,
+  providerProblem,
+  providerSetup,
+} from '@wallpaperx/contracts/utils/provider-state'
+import { rendererProblem, rendererSetup } from '@wallpaperx/contracts/utils/renderer-setup'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
@@ -957,6 +964,43 @@ const seen = (renderers: KindRenderers | undefined) => ({
   })),
 })
 
+/** What the Renderer row says is wrong with a backend in `state`, as the problem line shows it. */
+const backendProblemOf = (option: RendererOption, state: SwaybgState | AwwwState) => {
+  if (state === 'missing') return `${option.backend.label} is not installed`
+  if (state === 'unusable') return option.unusable
+  if (state === 'broken' || state === 'no-daemon')
+    return `${option.backend.label} does not start: ${option.broken}`
+  return undefined
+}
+
+/**
+ * The Renderer row in an image provider's Configure, for each option: its button
+ * (`rendererSetup`), the problem line (`rendererProblem`) and where it came from
+ * (`backendOrigin`). The fakes sit on PATH with no package owning them.
+ */
+const expectRendererRow = (option: RendererOption, state: SwaybgState | AwwwState) => {
+  const setup = rendererSetup(option)
+  if (option.works) {
+    expect(setup).toEqual({ kind: 'ready' })
+    expect(rendererProblem(option)).toBeUndefined()
+    expect(backendOrigin(option)).toBe('not from a package')
+    return
+  }
+  if (option.blocked) {
+    expect(setup).toEqual({ kind: 'blocked', reason: option.blocked })
+    expect(rendererProblem(option)).toBe(option.blocked)
+    return
+  }
+  expect(rendererProblem(option)).toBe(backendProblemOf(option, state))
+  if (state === 'unusable') expect(option.unusable).toMatch(/^This version of .* cannot be used/)
+  expect(setup.kind).toBe(option.route ? (option.installed ? 'reinstall' : 'install') : 'manual')
+  // Update only for a version the app cannot drive that it knows how to replace
+  expect('update' in setup && setup.update === true).toBe(
+    Boolean(option.route) && state === 'unusable',
+  )
+  if (setup.kind === 'manual') expect(setup.reason).toBe(option.unsupported)
+}
+
 /** Puts one machine's programs, session and running tools in place. */
 const setUpMachine = (machine: Parameters<typeof expectedRenderers>[0]) => {
   if (machine.swaybg === 'missing') rewrite(SWAYBG, null)
@@ -1056,6 +1100,37 @@ describe('which image renderer works on this machine', () => {
               expect(local?.backends.find(({ kind }) => kind === 'image')?.backend?.command).toBe(
                 expected.active === 'awww' ? 'awww' : 'swaybg',
               )
+
+              const stateOf = (id: string) => (id === 'awww' ? machine.awww : machine.swaybg)
+              for (const option of image?.options ?? [])
+                expectRendererRow(option, stateOf(option.id))
+
+              // Every image provider shares that backend, so its row in Settings is the
+              // same: Configure while the program runs, else what its backend needs.
+              // A blocked session or a missing daemon is the renderer's, not the backend's
+              const images = catalog.providers.filter(({ id }) => id !== 'steam')
+              expect(images.map(({ id }) => id)).toEqual([
+                'wallhaven',
+                'dharmx',
+                'bjarneo',
+                'local',
+              ])
+              const activeOption = image?.options.find(({ id }) => id === expected.active)
+              const activeState = stateOf(expected.active)
+              const programRuns = !['missing', 'unusable', 'broken'].includes(activeState)
+              for (const provider of images) {
+                const setup = providerSetup(provider)
+                expect(setup).toEqual(local && providerSetup(local))
+                expect(setup?.kind === 'configure').toBe(programRuns)
+                if (!programRuns && activeOption) {
+                  expect(setup?.kind).toBe(
+                    rendererSetup({ ...activeOption, blocked: undefined }).kind,
+                  )
+                  expect(providerProblem(provider)).toBe(
+                    backendProblemOf(activeOption, activeState),
+                  )
+                }
+              }
               await s.supervisor.dispatch({ kind: 'stop' })
             },
           ),

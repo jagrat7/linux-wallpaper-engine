@@ -210,6 +210,14 @@ const writeBackend = (text: string) => {
   fs.writeFileSync(BACKEND_FILE, text, { mode: 0o755 })
 }
 
+// The route the Apply button calls, which answers the dialog that offers an install
+const setWallpaper = async (payload: { backgroundId: string; screen?: string }) => {
+  const { inProcessCaller } = await import('../../../rpc/client')
+  const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
+  const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
+  return inProcessCaller(WallpaperRpcs, WallpaperHandlers)('wallpaper.setWallpaper', payload)
+}
+
 const savedScreens = () =>
   app.sql<{ screen: string; wallpaper_id: string }>(
     'SELECT screen, wallpaper_id FROM screen_state ORDER BY screen',
@@ -244,16 +252,16 @@ describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', ()
           if (missing.length === 0) {
             expect(restarted).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
           } else {
+            const message = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no ${missing.join(', ')}. linux-wallpaperengine built on 2025-12-10 or later is needed.`
             expect(restarted).toEqual({
               shown: [],
-              failed: [
-                {
-                  screens: [SCREEN],
-                  reason: 'unusable-backend',
-                  message: `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no ${missing.join(', ')}. linux-wallpaperengine built on 2025-12-10 or later is needed.`,
-                },
-              ],
+              failed: [{ screens: [SCREEN], reason: 'unusable-backend', message }],
               pauseFailed: [],
+            })
+            // Apply says why, and is not taken for a missing backend, so no install dialog opens
+            expect(await setWallpaper({ backgroundId: FOLDER, screen: SCREEN })).toEqual({
+              success: false,
+              error: message,
             })
             // The old build never runs a wallpaper, and the screen stays saved for later
             expect(backendsOn(SCREEN).filter(({ pid }) => pid !== before[0].pid)).toEqual([])
@@ -303,6 +311,12 @@ describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', ()
           },
         ],
         pauseFailed: [],
+      })
+      // Apply flags it, so the renderer opens the install dialog
+      expect(await setWallpaper({ backgroundId: FOLDER, screen: SCREEN })).toEqual({
+        success: false,
+        error: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+        missingBackend: true,
       })
       expect(env.liveBackends()).toEqual([])
     } finally {

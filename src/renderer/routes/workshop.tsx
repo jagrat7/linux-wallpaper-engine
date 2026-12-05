@@ -19,6 +19,8 @@ import { invalidate, rpcCall } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 import { z } from 'zod'
 import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
+import { BrowseProviderDropdown } from '@/components/workshop/browse-provider-dropdown'
+import { selectionOn } from '@/components/workshop/browse-source.utils'
 
 // The provider whose catalog the page shows; Steam until another is picked
 const browseSearchSchema = z.object({
@@ -32,10 +34,14 @@ export const Route = createFileRoute('/workshop')({
 
 function WorkshopPage() {
   const remote = Route.useSearch().remote ?? 'steam'
-  const { selectedWallpaper, setSelectedWallpaper, toggleWallpaper } = useWallpaperSelection()
+  const selection = useWallpaperSelection()
+  const { setSelectedWallpaper, toggleWallpaper } = selection
+  // A wallpaper picked on another source does not carry over to this one, nor come back with it
+  const selectedWallpaper = selectionOn(selection.selectedWallpaper, remote)
+  if (selection.selectedWallpaper && !selectedWallpaper) setSelectedWallpaper(null)
   const [mode, setMode] = useAtom(workshopModeAtom)
   const { sort: workshopSortBy, filters } = useBrowseControls(remote)
-  const { debouncedSearchQuery } = useDebouncedWorkshopSearchQuery()
+  const { debouncedSearchQuery } = useDebouncedWorkshopSearchQuery(remote)
   const { setSelectedUrl } = useWallpaperBackground()
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [refreshCount, setRefreshCount] = useState(0)
@@ -68,8 +74,8 @@ function WorkshopPage() {
   return (
     <div className="flex h-full flex-col p-6">
       <PageHeader
-        title="Workshop"
-        description="Browse wallpapers from Steam Workshop"
+        title="Browse"
+        titleAddon={<BrowseProviderDropdown remote={remote} />}
         action={<RefreshButton onClick={handleRefresh} isLoading={isRefreshing} />}
       >
         <WorkshopToolbar

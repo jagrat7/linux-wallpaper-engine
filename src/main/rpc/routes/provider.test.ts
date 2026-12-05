@@ -27,8 +27,9 @@ const BACKEND = path.join(env.bin.binDir, 'linux-wallpaperengine')
 // chmod is not on the sealed PATH, so a fake installer calls it by its full path
 const CHMOD = ['/usr/bin/chmod', '/bin/chmod'].find((file) => fs.existsSync(file)) ?? 'chmod'
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
-const HEALTHY = 'echo "Usage: linux-wallpaperengine [options] <background>"; exit 0'
-// Bash that installs a backend that starts, as a package manager would
+// Prints the real help, which lists every flag the app passes, so the install's version check passes
+const HEALTHY = `${printText(BACKEND_HELP.engine)}\nexit 0`
+// Bash that installs a backend that starts and that the app can drive, as a package manager would
 const INSTALLS = [
   `printf '%s\\n' '#!/usr/bin/env bash' ${quote(HEALTHY)} > ${quote(BACKEND)}`,
   `${CHMOD} 755 ${quote(BACKEND)}`,

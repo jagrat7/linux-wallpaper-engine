@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
-import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   parseWallpaperKey,
   steamWallpaperKey,
@@ -40,7 +40,6 @@ import {
 } from '../../services/renderers/renderer'
 import { settingsService } from '../../services/settings'
 import { showOutcome, supervisorService } from '../../services/supervisor/supervisor'
-import { hostCommandExists } from '../../utils/host'
 import { listProperties } from '../../utils/wallpaper-properties'
 
 const success = { success: true }
@@ -234,10 +233,6 @@ async function scanReport(): Promise<ScanReportEntry[]> {
 }
 
 export const WallpaperHandlers = WallpaperRpcs.toLayer({
-  'wallpaper.checkBackend': () =>
-    Effect.promise(async () => ({
-      installed: await hostCommandExists(WALLPAPER_ENGINE_BACKEND.command),
-    })),
   'wallpaper.getWallpapers': () => Effect.promise(readCatalog),
   'wallpaper.invalidateCache': () =>
     Effect.sync(() => {

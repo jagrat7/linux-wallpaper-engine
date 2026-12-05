@@ -13,7 +13,13 @@ import {
   type InstallRoute,
   type ProviderSnapshot,
 } from '@wallpaperx/contracts/provider'
-import { providerSetup, providerState } from '@wallpaperx/contracts/utils/provider-state'
+import {
+  backendOrigin,
+  needsUpdate,
+  providerProblem,
+  providerSetup,
+  providerState,
+} from '@wallpaperx/contracts/utils/provider-state'
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
   BACKEND_HELP,
@@ -1032,6 +1038,20 @@ const expectedSource = (
   return { source: { kind: place.kind, package: place.package }, version: place.version }
 }
 
+/** How Settings names where `place` came from beside the backend: its version, then its source. */
+const expectedOrigin = (place: Origin, tools: readonly Tool[]): string => {
+  const { source, version } = expectedSource(place, tools)
+  const from =
+    source.kind === 'path'
+      ? 'not from a package'
+      : source.kind === 'aur'
+        ? `AUR ${source.package}`
+        : source.kind === 'nix'
+          ? 'Nix'
+          : source.kind
+  return version ? `${version} · ${from}` : from
+}
+
 describe('where a program came from', () => {
   beforeEach(prepareMachine)
 
@@ -1063,6 +1083,7 @@ describe('where a program came from', () => {
             const state = await stateFor(service(), backend)
 
             expect(state).toMatchObject({ installed: true, ...expectedSource(place, tools) })
+            expect(backendOrigin(state)).toBe(expectedOrigin(place, tools))
             if (expectedSource(place, tools).version === undefined) {
               expect(state.version).toBeUndefined()
             }
@@ -1300,6 +1321,29 @@ describe('the install route for a program already there, or another build', () =
             expect(state.route).toBeUndefined()
             expect(state.unsupported).toMatch(expected.unsupported)
           }
+          // The provider's one button in Settings and the problem beside its name
+          const snapshot: ProviderSnapshot = {
+            id: 'steam',
+            built: { status: { state: 'ready' }, wallpaperCount: 0 },
+            backends: [{ kind: 'wallpaper-engine', backend: m.backend, ...state }],
+          }
+          expect(providerSetup(snapshot)).toEqual(
+            'route' in expected
+              ? {
+                  kind: m.program ? 'reinstall' : 'install',
+                  backend: m.backend,
+                  route: expected.route,
+                  ...(m.program?.state === 'unusable' && { update: true }),
+                }
+              : { kind: 'manual', backend: m.backend, reason: state.unsupported },
+          )
+          expect(providerProblem(snapshot)).toBe(
+            !m.program
+              ? `${m.backend.label} is not installed`
+              : m.program.state === 'broken'
+                ? `${m.backend.label} does not start: ${LOADER_ERROR}`
+                : unusableMessage(m.backend, [newestFlag(m.backend)]),
+          )
           // Looking only reads: no installer, helper or password prompt runs
           for (const tool of ['paru', 'yay', 'nix', 'pkexec'] as const) {
             expect(env.calls(tool)).toEqual([])
@@ -1810,6 +1854,11 @@ describe('a swaybg already on PATH', () => {
           const source = owner === 'none' ? { kind: 'path' } : { kind: owner, package: 'swaybg' }
           expect(state).toMatchObject({ installed: true, source })
           expect(state.version).toBe(owner === 'none' ? undefined : version)
+          // What Settings shows beside swaybg, and whether its button says Update
+          expect(backendOrigin(state)).toBe(
+            owner === 'none' ? 'not from a package' : `${version} · ${owner}`,
+          )
+          expect(needsUpdate(state)).toBe(help.kind === 'unusable')
           expect(Boolean(state.broken)).toBe(help.kind === 'broken')
           if (help.kind === 'unusable') {
             const named = SWAYBG_FLAGS.filter((flag) => help.missing.includes(flag))

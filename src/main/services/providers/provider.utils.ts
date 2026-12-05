@@ -275,3 +275,13 @@ export const providerSnapshots = (input: {
     }
   })
 }
+
+/** Whether any provider's status differs between two reads, by id. */
+export const providerStatusChanged = (
+  before: ReadonlyMap<ProviderId, ProviderStatus>,
+  after: ReadonlyMap<ProviderId, ProviderStatus>,
+): boolean =>
+  [...after].some(([id, status]) => {
+    const previous = before.get(id)
+    return previous?.state !== status.state || previous?.message !== status.message
+  })
