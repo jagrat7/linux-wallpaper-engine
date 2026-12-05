@@ -10,7 +10,6 @@ import { RemoteHandlers } from './routes/remote'
 import { SettingsHandlers } from './routes/settings'
 import { WallpaperHandlers } from './routes/wallpaper'
 import { WindowHandlers } from './routes/window'
-import { WorkshopHandlers } from './routes/workshop'
 
 const HealthHandlers = HealthRpcs.toLayer({
   health: () => Effect.succeed({ status: 'ok' }),
@@ -27,7 +26,6 @@ export const AppHandlers = Layer.mergeAll(
   SettingsHandlers,
   WallpaperHandlers,
   WindowHandlers,
-  WorkshopHandlers,
 )
 
 const sockets = acceptingSocketServer()

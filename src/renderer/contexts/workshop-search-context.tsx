@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { useAtom, useSetAtom } from 'jotai'
 import { useDebounce } from '@uidotdev/usehooks'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
   workshopFilterAgeRatingAtom,
   workshopFilterResolutionAtom,
@@ -112,12 +112,7 @@ export function useWorkshopFilter() {
 
   const persistWorkshopFilterSettings = useCallback(
     (input: Parameters<typeof updateSettings.mutate>[0]) => {
-      updateSettings.mutate(input, {
-        onSuccess: () => {
-          void invalidate('workshop.getItems')
-          void invalidate('workshop.discover')
-        },
-      })
+      updateSettings.mutate(input)
     },
     [updateSettings],
   )
@@ -251,4 +246,17 @@ export function useDebouncedWorkshopSearchQuery(delay = 300) {
     setSearchQuery,
     debouncedSearchQuery,
   }
+}
+
+export function useWorkshopRemoteFilters(): Record<string, string[]> {
+  const { filterType, filterAgeRating, filterTags, filterResolution } = useWorkshopFilter()
+
+  return useMemo(() => {
+    const filters: Record<string, string[]> = {}
+    if (filterType.length > 0) filters.type = filterType
+    if (filterAgeRating.length > 0) filters.ageRating = filterAgeRating
+    if (filterTags.length > 0) filters.tags = filterTags
+    if (filterResolution.length > 0) filters.resolution = filterResolution
+    return filters
+  }, [filterType, filterAgeRating, filterTags, filterResolution])
 }

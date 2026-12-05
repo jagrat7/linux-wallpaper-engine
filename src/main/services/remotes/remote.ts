@@ -4,7 +4,7 @@ import { steamRemote } from './steam/steam'
 
 export type { IRemote } from './remote.interface'
 export { isRemoteUnavailableError, RemoteUnavailableError } from './remote.utils'
-export { initSteamworksClient, steamRemote } from './steam/steam'
+export { steamRemote } from './steam/steam'
 
 /** Every remote. A static list, like providers and renderers; there is no registry service. */
 export const REMOTES: readonly IRemote[] = [steamRemote]

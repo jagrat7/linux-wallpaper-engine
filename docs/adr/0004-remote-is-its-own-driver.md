@@ -1,6 +1,6 @@
 # 4. A remote is its own driver, as the workshop service is today
 
-Status: accepted, 2026-11-28. Issues: JAG-72, JAG-73. Replaces the `remote` member of ADR 0001. Amended by ADR 0007: calls go over Effect RPC, not tRPC.
+Status: accepted, 2026-11-28. Issues: JAG-72, JAG-73. Replaces the `remote` member of ADR 0001. Amended by ADR 0007: calls go over Effect RPC, not tRPC. Updated 2026-11-30 when the workshop service was replaced by the Steam remote (`src/main/services/remotes/steam/steam.ts`) and `RemoteRpcs`.
 
 ## Context
 
@@ -8,50 +8,67 @@ ADR 0001 put the online catalog inside the provider, as `provider.remote`. That 
 
 | | Provider | Remote |
 | -- | -- | -- |
-| Called by | Wallpaper service, library page | Browse page |
+| Called by | Library page, RPC handlers | Browse page |
 | Touches | Disk and file watchers | Network, the Steam client, paging |
 | Fails when | A folder is missing | Offline, Steam not running, rate limited |
 | Changes | Removes a file from the library | Downloads, unsubscribes |
 
-The code already keeps these apart. The [workshop service](../../src/main/services/workshop/workshop.interface.ts) browses Steam Workshop and subscribes, while scanning the disk lives in the wallpaper service. Folding the workshop into the provider went against a pattern that works.
+The code already kept these apart. The old workshop service browsed Steam Workshop and subscribed, while scanning the disk lived with the library. Folding the workshop into the provider went against a pattern that worked.
 
 ## Decision
 
-Every online catalog is a driver of its own, shaped like the workshop service. They all implement one interface, as renderers do. The workshop service becomes the Steam remote.
+Every online catalog is a driver of its own, shaped like the old workshop service. They all implement one interface, as renderers do. The Steam remote replaces the workshop service.
 
 ```ts
-// src/shared/contracts/remote.ts
+// packages/contracts/src/remote.ts
 
-/** A remote has the id of the provider whose library its downloads land in. */
-export type RemoteId = Exclude<ProviderId, 'local'>
+/** Every online catalog id. A remote has the id of the provider whose library its downloads land in. */
+export const REMOTE_IDS = ['steam', 'wallhaven', 'git'] as const
+export type RemoteId = (typeof REMOTE_IDS)[number]
+
+export interface RemoteDownload {
+  id: string
+  current: number
+  total: number
+}
 
 export interface RemoteStatus {
   state: 'ready' | 'unavailable'
   /** Why it is unavailable, e.g. "Steam is not running". */
   message?: string
   /** Downloads in progress. */
-  downloads: { id: string; current: number; total: number }[]
+  downloads: RemoteDownload[]
 }
 
 export interface BrowseQuery {
   search?: string
   sort?: string
-  filters?: Record<string, string>
+  filters?: Record<string, string[]>
   /** Whatever the last page handed back. */
   cursor?: string
+  /** Maximum number of items to return for this page (e.g. home section previews). */
+  limit?: number
 }
 
 export interface RemotePage {
   items: RemoteItem[]
   nextCursor?: string
   total?: number
+  /** Number of items per page when the remote supports numbered paging. */
+  pageSize?: number
+}
+
+export interface RemoteSection {
+  id: string
+  title: string
+  query: BrowseQuery
 }
 
 export interface RemoteControls {
   sorts: Option[]
   filters: FilterField[]
   /** Home view: each section is a title plus a ready-made query. */
-  sections: { title: string; query: BrowseQuery }[]
+  sections: RemoteSection[]
 }
 ```
 
@@ -70,12 +87,12 @@ export interface IRemote {
   browse(query: BrowseQuery): Promise<RemotePage>
 
   /** Download an item, or take back a download. Steam subscribes and unsubscribes. */
-  mutate(action: { kind: 'download' | 'remove'; id: string }): Promise<MutationResult>
+  mutate(action: RemoteAction): Promise<MutationResult>
 }
 ```
 
 ```ts
-// src/main/services/remotes/remote.utils.ts
+// src/main/services/remotes/remote.ts
 
 /** Every remote. A static list, like providers and renderers; there is no registry service. */
 export const REMOTES: readonly IRemote[]
@@ -84,15 +101,19 @@ export const remoteFor = (id: RemoteId): IRemote | undefined =>
   REMOTES.find((remote) => remote.id === id)
 ```
 
-The provider keeps only the library, and says in `descriptor.hasRemote` whether it has a remote (ADR 0001). Its `mutate({ kind: 'remove' })` takes a wallpaper out of the library: a local folder deletes the file, and the Steam provider asks the Steam remote to unsubscribe, as the library page does today.
+The provider keeps only the library, and says in `descriptor.hasRemote` whether it has a remote (ADR 0001). Its `mutate({ kind: 'remove' })` takes a wallpaper out of the library: a local folder deletes the file, and the Steam provider asks the Steam remote to unsubscribe.
 
 Rules:
 
-- One Effect RPC group serves every remote and takes `remote: RemoteId` on each call (ADR 0007).
-- A remote has no `subscribe`. When its status changes, it announces it on the invalidation service, and the Browse page reads `status()` again.
-- `hasRemote` is true exactly when `remoteFor(provider.descriptor.id)` finds one. A test checks it.
+- One Effect RPC group (`RemoteRpcs`: `remote.list`, `remote.controls`, `remote.status`, `remote.browse`, `remote.mutate`) serves every remote and takes `remote: RemoteId` on each call (ADR 0007).
+- A remote has no `subscribe`. When its status changes, it announces `'remote.status'` on the invalidation service, and the Browse page reads `status()` again.
+- `hasRemote` is true exactly when `remoteFor(provider.descriptor.id)` finds one. A test checks it (`remote.test.ts`).
 - A remote's downloads land on disk, and its provider's file watcher picks them up. The remote never touches the library.
-- Today's per-item `workshop.status` is split. Download progress comes from `status().downloads`. Path, size and update time come from the library, because the wallpaper is on disk.
+- Per-item status is split. Download progress comes from `status().downloads`. Path, size and update time come from the library, because the wallpaper is on disk.
+- Rules decided while building the Steam remote:
+  - **Connection polling and liveness:** `SteamRemote` starts idle (`status()` reports `ready` before the first check, matching `SteamProvider.status()`). The first read or mutation tries connecting once directly (so Flatpak and Snap Steam work). If Steam cannot be reached, it marks `unavailable`, announces `'remote.status'`, and polls for a running Steam process every 3 seconds until it connects, then stops reconnect polling and starts a liveness check so a later Steam exit announces `'remote.status'`. Because `steamworks.js@0.4.0` panics if a second `init()` throws after a successful connection, `steamworks.init` is called at most once per process.
+  - **Download progress:** `mutate({ kind: 'download' })` subscribes, triggers a high-priority download, and polls Steam's `downloadInfo` and `state` bitmask every second while active downloads exist, announcing `'remote.status'` whenever progress changes and stopping the timer once installed, removed, or idle.
+  - **Multi-value filters and section previews:** `BrowseQuery.filters` carries string arrays (`Record<string, string[]>`), and `BrowseQuery.limit` lets home sections reuse `browse()` as bounded previews (omitting `nextCursor`) without a separate `discover()` method.
 
 ## Why
 
@@ -118,13 +139,11 @@ Rules:
 
 ## Still open
 
-- **When the Steam remote checks for Steam.** Today the check runs only while the Browse page holds a subscription, and its listener count turns it on and off. Without `subscribe` that switch is gone. Decide when building the Steam remote.
-- **Download progress.** Steam sends none, so the Steam remote must poll while it has downloads.
-
 - `sort` and `filters` are plain text until the shared filter model in JAG-196 is designed.
-- Only the Steam remote exists until JAG-73, so the shared interface is a guess until Wallhaven implements it.
+- Only the Steam remote exists until Wallhaven and git remotes land, so the shared interface will be tested against a second remote then.
 
 ## Build order
 
-- JAG-199: the `IRemote` interface and shared types only. The workshop service stays as it is.
-- JAG-73: the workshop service as the Steam remote, Wallhaven and git beside it, the remote list, and the Browse page on one RPC group.
+- JAG-199: the `IRemote` interface and shared types only.
+- JAG-73 (this step): the Steam remote replacing the workshop service, `REMOTES` / `remoteFor`, `RemoteRpcs`, and the UI migrated to `remote.*` and `wallpaper.remove`.
+- Follow-up: Wallhaven and git remotes beside Steam, and the Browse page remote picker (JAG-229).

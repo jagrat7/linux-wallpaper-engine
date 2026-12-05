@@ -1,37 +1,68 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useIntersectionObserver } from '@uidotdev/usehooks'
 import { ArrowDown, ArrowLeft, Star, Store } from 'lucide-react'
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { WallpaperGridLayout } from '@/components/wallpaper/wallpaper-grid-layout'
 import { WorkshopConnectionPrompt } from '@/components/workshop/workshop-connection-prompt'
 import { WorkshopDiscoverSection } from '@/components/workshop/workshop-discover-section'
 import { WorkshopPagination } from '@/components/workshop/workshop-pagination'
 import { IconButton } from '@/components/ui/icon-button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, queryClient, rpcKey, rpcMutation, rpcQuery, useRpcStream } from '@/lib/rpc'
+import { invalidate, queryClient, rpcKey, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn, toWallpaper } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
+import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
+import type { BrowseQuery, RemoteId, RemoteSection } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
-import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS } from '@wallpaperx/contracts/workshop'
-import type { AppRpc, RpcOutput } from '../../../shared/rpc'
+import {
+  DEFAULT_FAVORITE_DISCOVER_SECTION_IDS,
+  DISCOVER_SECTION_LIMIT,
+  type WorkshopSortBy,
+} from '@wallpaperx/contracts/workshop'
 import {
   DISCOVER_SECTION_BATCH_SIZE,
-  SKELETON_SECTION_COUNT,
   SKELETON_CARDS_PER_SECTION,
+  SKELETON_SECTION_COUNT,
 } from '@wallpaperx/contracts/grid'
 
-type WorkshopDiscoverSectionData = RpcOutput<AppRpc, 'workshop.discover'>['sections'][number]
-
 interface WorkshopDiscoverViewProps {
+  remote: RemoteId
   sortBy: WorkshopSortBy
+  filters: Record<string, string[]>
   selectedId: string | undefined
   onCardClick: (w: Wallpaper) => void
   columns: number
 }
 
+function shuffleSections(sections: readonly RemoteSection[]): RemoteSection[] {
+  const result = [...sections]
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const current = result[i]
+    result[i] = result[j]
+    result[j] = current
+  }
+  return result
+}
+
+function buildSectionQuery(
+  section: RemoteSection,
+  sortBy: WorkshopSortBy,
+  filters: Record<string, string[]>,
+  extra: Pick<BrowseQuery, 'cursor' | 'limit'> = {},
+): BrowseQuery {
+  const mergedFilters = { ...filters, ...section.query.filters }
+  return {
+    ...section.query,
+    sort: section.query.sort ?? sortBy,
+    filters: Object.keys(mergedFilters).length > 0 ? mergedFilters : undefined,
+    ...extra,
+  }
+}
+
 export function WorkshopDiscoverView({
+  remote,
   sortBy,
+  filters,
   selectedId,
   onCardClick,
   columns,
@@ -40,11 +71,14 @@ export function WorkshopDiscoverView({
   const [visibleSectionCount, setVisibleSectionCount] = useState(DISCOVER_SECTION_BATCH_SIZE)
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null)
   const [focusedPage, setFocusedPage] = useState(1)
-  const wasIntersectingRef = useRef(false)
 
   const { data: settings } = useQuery(rpcQuery('settings.get'))
   const favoriteSectionIds =
     settings?.favoriteDiscoverSectionIds ?? DEFAULT_FAVORITE_DISCOVER_SECTION_IDS
+
+  const { data: controls } = useQuery(rpcQuery('remote.controls', { remote }))
+  const { data: remoteStatus } = useQuery(rpcQuery('remote.status', { remote }))
+  const isUnavailable = remoteStatus?.state === 'unavailable'
 
   const updateSettings = useMutation({
     ...rpcMutation('settings.update'),
@@ -74,59 +108,102 @@ export function WorkshopDiscoverView({
     updateSettings.mutate({ favoriteDiscoverSectionIds: next })
   }
 
-  const isFocused = focusedSectionId !== null
+  const shuffledSections = useMemo(() => {
+    const all = controls?.sections ?? []
+    const pinned = all.filter((section) => section.query.sort !== undefined)
+    const curated = all.filter((section) => section.query.sort === undefined)
+    return [...pinned, ...shuffleSections(curated)]
+  }, [controls])
 
-  const { data, error, isLoading, isFetching } = useQuery(
-    rpcQuery(
-      'workshop.discover',
-      isFocused ? { sortBy, focusedSectionId, page: focusedPage } : { sortBy },
-    ),
+  const orderedSections = useMemo(() => {
+    const favoriteSet = new Set(favoriteSectionIds)
+    const favorites = shuffledSections.filter((section) => favoriteSet.has(section.id))
+    const rest = shuffledSections.filter((section) => !favoriteSet.has(section.id))
+    return [...favorites, ...rest]
+  }, [shuffledSections, favoriteSectionIds])
+
+  const focusedSection = useMemo(
+    () =>
+      focusedSectionId
+        ? (orderedSections.find((section) => section.id === focusedSectionId) ?? null)
+        : null,
+    [orderedSections, focusedSectionId],
+  )
+  const isFocused = focusedSection !== null
+
+  const visibleDefs = useMemo(
+    () => (isFocused ? [] : orderedSections.slice(0, visibleSectionCount)),
+    [isFocused, orderedSections, visibleSectionCount],
   )
 
-  useRpcStream('workshop.onConnectionEvent', undefined, () => {
-    if (error) void invalidate('workshop.discover')
+  const sectionQueries = useQueries({
+    queries: visibleDefs.map((section) => ({
+      ...rpcQuery('remote.browse', {
+        remote,
+        query: buildSectionQuery(section, sortBy, filters, { limit: DISCOVER_SECTION_LIMIT }),
+      }),
+      enabled: !isUnavailable && !isFocused,
+      retry: false,
+    })),
   })
 
-  const [loadMoreRef, loadMoreEntry] = useIntersectionObserver({
-    threshold: 0,
-    rootMargin: '360px 0px',
+  const focusedQuery = useMemo(
+    () =>
+      focusedSection
+        ? buildSectionQuery(focusedSection, sortBy, filters, {
+            cursor: encodeWorkshopCursor(focusedPage),
+          })
+        : {},
+    [focusedSection, sortBy, filters, focusedPage],
+  )
+
+  const {
+    data: focusedData,
+    error: focusedError,
+    isFetching: isFocusedFetching,
+  } = useQuery({
+    ...rpcQuery('remote.browse', { remote, query: focusedQuery }),
+    enabled: !isUnavailable && isFocused,
+    retry: false,
   })
 
-  const sections = useMemo(() => {
-    const mapped =
-      data?.sections.map((section: WorkshopDiscoverSectionData) => ({
+  const loadMoreRef = useRef<HTMLDivElement | null>(null)
+
+  const hasMore = visibleSectionCount < orderedSections.length
+  const anyLoading = sectionQueries.some((query) => query.isLoading)
+  const firstOverviewError = sectionQueries.find((query) => query.error)?.error ?? null
+  const loadedSections = visibleDefs.flatMap((section, index) => {
+    const result = sectionQueries[index]?.data
+    if (!result || result.items.length === 0) return []
+    return [
+      {
         id: section.id,
         title: section.title,
-        wallpapers: section.items.map(toWallpaper),
-        page: section.page,
-        totalResults: section.totalResults,
-        resultsPerPage: section.resultsPerPage,
-        hasNextPage: section.hasNextPage,
-      })) ?? []
-    if (isFocused) return mapped
-    const favoriteSet = new Set(favoriteSectionIds)
-    const favorites = mapped.filter((section) => favoriteSet.has(section.id))
-    const rest = mapped.filter((section) => !favoriteSet.has(section.id))
-    return [...favorites, ...rest]
-  }, [data, favoriteSectionIds, isFocused])
+        wallpapers: result.items.map((item) => toWallpaper(item, remote)),
+        totalResults: result.total ?? result.items.length,
+      },
+    ]
+  })
 
-  const visibleSections = useMemo(
-    () => sections.slice(0, visibleSectionCount),
-    [sections, visibleSectionCount],
-  )
-
-  const hasMore = visibleSectionCount < sections.length
+  const shouldAdvance =
+    !isFocused && !isUnavailable && !firstOverviewError && hasMore && !anyLoading
 
   useEffect(() => {
-    if (isFocused) return
-    const isIntersecting = loadMoreEntry?.isIntersecting ?? false
-    if (isIntersecting && !wasIntersectingRef.current && hasMore) {
-      setVisibleSectionCount((current) =>
-        Math.min(current + DISCOVER_SECTION_BATCH_SIZE, sections.length),
-      )
-    }
-    wasIntersectingRef.current = isIntersecting
-  }, [loadMoreEntry?.isIntersecting, hasMore, sections.length, isFocused])
+    const node = loadMoreRef.current
+    if (!node || !shouldAdvance) return undefined
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return
+        observer.disconnect()
+        setVisibleSectionCount((current) =>
+          Math.min(current + DISCOVER_SECTION_BATCH_SIZE, orderedSections.length),
+        )
+      },
+      { rootMargin: '360px 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [shouldAdvance, orderedSections.length])
 
   const onSeeMore = (sectionId: string) => {
     setFocusedSectionId(sectionId)
@@ -138,7 +215,25 @@ export function WorkshopDiscoverView({
     setFocusedPage(1)
   }
 
-  if (isLoading) {
+  const activeError = isFocused ? focusedError : firstOverviewError
+
+  if (isUnavailable || activeError) {
+    return (
+      <WorkshopConnectionPrompt
+        message={
+          remoteStatus?.message ??
+          activeError?.message ??
+          'Start Steam app to browse Workshop items.'
+        }
+      />
+    )
+  }
+
+  const isInitialLoading =
+    !isFocused &&
+    (!controls || (sectionQueries.length > 0 && sectionQueries.every((query) => query.isLoading)))
+
+  if (isInitialLoading) {
     return (
       <div className="space-y-10">
         {Array.from({ length: SKELETON_SECTION_COUNT }).map((_, index) => (
@@ -174,10 +269,8 @@ export function WorkshopDiscoverView({
     )
   }
 
-  if (error) return <WorkshopConnectionPrompt message={error.message} />
-
   if (isFocused) {
-    const focusedSection = sections[0]
+    const focusedWallpapers = focusedData?.items.map((item) => toWallpaper(item, remote)) ?? []
     return (
       <div className="space-y-4">
         <div className="border-border flex items-center justify-between gap-3 border-b pb-2">
@@ -189,13 +282,13 @@ export function WorkshopDiscoverView({
               aria-label="Back to categories"
               title="Back to categories"
             />
-            <h2 className="text-xl font-semibold">{focusedSection?.title ?? ''}</h2>
+            <h2 className="text-xl font-semibold">{focusedSection.title}</h2>
           </div>
         </div>
 
         <WallpaperGridLayout
-          wallpapers={focusedSection?.wallpapers ?? []}
-          isLoading={isFetching}
+          wallpapers={focusedWallpapers}
+          isLoading={isFocusedFetching}
           showCompatibilityDot={false}
           selectedId={selectedId}
           onCardClick={onCardClick}
@@ -204,13 +297,13 @@ export function WorkshopDiscoverView({
           emptyMessage="No wallpapers in this category"
         />
 
-        {focusedSection && focusedSection.wallpapers.length > 0 && (
+        {focusedData && focusedWallpapers.length > 0 && (
           <WorkshopPagination
-            page={focusedSection.page}
-            totalResults={focusedSection.totalResults}
-            resultsPerPage={focusedSection.resultsPerPage}
-            hasNextPage={focusedSection.hasNextPage}
-            isFetching={isFetching}
+            page={focusedPage}
+            totalResults={focusedData.total ?? focusedWallpapers.length}
+            resultsPerPage={focusedData.pageSize ?? focusedWallpapers.length}
+            hasNextPage={Boolean(focusedData.nextCursor)}
+            isFetching={isFocusedFetching}
             onPageChange={setFocusedPage}
           />
         )}
@@ -218,7 +311,7 @@ export function WorkshopDiscoverView({
     )
   }
 
-  if (visibleSections.length === 0) {
+  if (!anyLoading && !hasMore && loadedSections.length === 0) {
     return (
       <WallpaperGridLayout
         wallpapers={[]}
@@ -236,7 +329,7 @@ export function WorkshopDiscoverView({
 
   return (
     <div className="space-y-10">
-      {visibleSections.map((section) => (
+      {loadedSections.map((section) => (
         <WorkshopDiscoverSection
           key={section.id}
           id={section.id}
@@ -252,7 +345,7 @@ export function WorkshopDiscoverView({
         />
       ))}
 
-      {hasMore && (
+      {(hasMore || anyLoading) && (
         <div ref={loadMoreRef} className="flex justify-center py-2">
           <div
             className={cn(

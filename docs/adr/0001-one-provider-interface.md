@@ -92,5 +92,5 @@ Rules found while building the Steam provider (JAG-199):
 
 ## Build order
 
-- JAG-199: the Steam provider, with all four members. Its `mutate` calls the workshop service's `unsubscribe` until that service becomes the Steam remote. Nothing calls `mutate` yet: the library page still unsubscribes through the `workshop.unsubscribe` procedure.
-- JAG-73: the Steam remote behind the Steam provider's `mutate`, the library page removing through the provider, and the Wallhaven, git and local providers.
+- JAG-199: the Steam provider, with all four members.
+- JAG-73: the Steam remote behind the Steam provider's `mutate` and `wallpaper.remove` routing library removal through the provider (done); Wallhaven, git and local providers follow.

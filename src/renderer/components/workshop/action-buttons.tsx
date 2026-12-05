@@ -1,17 +1,13 @@
 import { Button } from '@/components/ui/button'
 import { Download } from 'lucide-react'
 import { LoadingButton } from '@/components/loading-button'
+import type { RemoteDownload } from '@wallpaperx/contracts/remote'
 import { ApplyButton } from '../wallpaper/apply-button'
 import { UnsubscribeButton } from './unsubscribe-button'
 
-type DownloadProgress = {
-  current: number
-  total: number
-}
-
 interface WorkshopActionButtonsProps {
   wallpaperPath: string | null
-  downloadProgress: DownloadProgress | null
+  downloadProgress: Pick<RemoteDownload, 'current' | 'total'> | null
   isDownloading: boolean
   onDownload: () => void
   onUnsubscribe: () => void

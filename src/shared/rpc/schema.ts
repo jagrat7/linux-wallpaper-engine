@@ -23,12 +23,6 @@ export const contract = <T>() =>
 /** The result shape most mutations return. */
 export type SuccessResult = { success: boolean; error?: string }
 
-/** Steam could not be reached, so the Workshop cannot be browsed or changed. */
-export class WorkshopUnavailable extends Schema.TaggedError<WorkshopUnavailable>()(
-  'WorkshopUnavailable',
-  { message: Schema.String },
-) {}
-
 /** A remote's online catalog could not be reached or is not built yet. */
 export class RemoteUnavailable extends Schema.TaggedError<RemoteUnavailable>()(
   'RemoteUnavailable',
