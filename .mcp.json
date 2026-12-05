@@ -2,7 +2,7 @@
   "mcpServers": {
     "rea": {
       "command": "bash",
-      "args": ["dev/re/rea.sh", "mcp"]
+      "args": ["-c", "exec \"$(git rev-parse --show-toplevel)/dev/re/rea.sh\" mcp"]
     }
   }
 }
