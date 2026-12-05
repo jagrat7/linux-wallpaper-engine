@@ -16,6 +16,7 @@ import { setAutostart } from './utils/autostart.ts'
 import { resolveAssetPath } from './utils/assets.ts'
 import { createAppTray, type AppTray } from './utils/tray.ts'
 import { invalidationService } from './services/invalidation.ts'
+import { disposeRemotes } from './services/remotes/remote.ts'
 import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
 import { appImports, databaseService } from './services/database/database.ts'
@@ -193,6 +194,7 @@ void app.whenReady().then(() => {
 // Dispose tray before quitting
 app.on('before-quit', () => {
   systemThemeService.stopWatching()
+  disposeRemotes()
   isQuitting = true
   appTray?.dispose()
   appTray = null

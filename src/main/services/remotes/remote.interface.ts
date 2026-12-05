@@ -1,5 +1,6 @@
 import type {
   BrowseQuery,
+  RemoteAction,
   RemoteControls,
   RemoteId,
   RemotePage,
@@ -9,8 +10,7 @@ import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 
 /**
  * One online catalog: search it, download from it, and take back what was
- * downloaded. The workshop service becomes the Steam remote.
- * See docs/adr/0004-remote-is-its-own-driver.md.
+ * downloaded. See docs/adr/0004-remote-is-its-own-driver.md.
  *
  * A remote has no `subscribe`. When its status changes, it announces it on the
  * invalidation service, and the Browse page reads `status()` again.
@@ -26,5 +26,5 @@ export interface IRemote {
   browse(query: BrowseQuery): Promise<RemotePage>
 
   /** Download an item, or take back a download. Steam subscribes and unsubscribes. */
-  mutate(action: { kind: 'download' | 'remove'; id: string }): Promise<MutationResult>
+  mutate(action: RemoteAction): Promise<MutationResult>
 }

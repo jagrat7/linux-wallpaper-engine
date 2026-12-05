@@ -3,7 +3,7 @@ import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import type { ProviderStatus } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../../invalidation'
-import { workshopService } from '../../workshop/workshop'
+import { steamRemote } from '../../remotes/remote'
 import type { IProvider } from '../provider.interface'
 import {
   findWallpaperFolders,
@@ -73,18 +73,15 @@ export class SteamProvider implements IProvider {
   }
 
   /**
-   * Unsubscribes through the workshop service, which becomes the Steam remote
-   * (ADR 0004). Steam then deletes the folder and the watcher sees it go.
-   * A preset in the library has no Workshop item, so it is refused without asking Steam.
+   * Unsubscribes through the Steam remote (ADR 0004). Steam then deletes the
+   * folder and the watcher sees it go. A preset in the library has no Workshop
+   * item, so it is refused without asking Steam.
    */
   async mutate(action: { kind: 'remove'; id: string }): Promise<MutationResult> {
     const wallpaper = (await this.query()).find(({ id }) => id === action.id)
     if (wallpaper && !wallpaper.workshopId) return { success: false, error: PRESET_REMOVE_MESSAGE }
 
-    const unsubscribed = await workshopService.unsubscribe(action.id)
-    return unsubscribed
-      ? { success: true }
-      : { success: false, error: 'Steam could not unsubscribe from this wallpaper' }
+    return steamRemote.mutate({ kind: 'remove', id: action.id })
   }
 
   /** Scan every library, then watch the folders it found. */

@@ -49,6 +49,7 @@ export default defineConfig({
       electron: path.resolve(import.meta.dirname, 'test/helpers/electron.ts'),
       // The shared test machine (docs/testing.md), for tests next to the code they cover
       '#test': path.resolve(import.meta.dirname, 'test'),
+      'steamworks.js': path.resolve(import.meta.dirname, 'test/helpers/steamworks.ts'),
     },
     server: { deps: { inline: ['electron-store'] } },
   },
@@ -178,7 +179,10 @@ export default defineConfig({
       {
         // steamworks.js declares UGCQueryType and UGCType as ambient const enums, which
         // isolatedModules can't reference, so the Steam query calls pass their numeric values
-        files: ['src/main/services/workshop/workshop.ts'],
+        files: [
+          'src/main/services/workshop/workshop.ts',
+          'src/main/services/remotes/steam/steam.ts',
+        ],
         rules: {
           'typescript/no-unsafe-enum-assignment': 'off',
         },

@@ -8,6 +8,7 @@ export type InvalidationKey =
   | 'display.list'
   | 'settings.systemTheme'
   | 'app.updateStatus'
+  | 'remote.status'
 
 const emitter = new EventEmitter()
 

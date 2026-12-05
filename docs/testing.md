@@ -39,6 +39,7 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 | `steam-library.ts` | `createSteamLibrary(root, wallpapers)` writes Workshop folders, presets, the assets folder, Wallpaper Engine's `config.json` and `libraryfolders.vdf`. A wallpaper's `project.json` can be valid, missing or corrupt. `SAMPLE_WALLPAPERS` are the three wallpapers of the e2e suite and the UI checks. |
 | `app.ts` | `bootApp(env)` loads fresh copies of the main-process modules (`vi.resetModules()`) and opens the database as main does at launch. `app.load('supervisor')` returns that module. `app.sql` runs raw SQL, `app.seedLibrary` saves wallpaper rows, and `app.quit()` shuts down as the app does. Booting again is a relaunch. |
 | `electron.ts` | The `electron` module in tests (a `test.alias` in `vite.config.mts`), because `electron-store` will not load outside Electron. `app.getPath('userData')` is the machine's userData folder. |
+| `steamworks.ts` | The `steamworks.js` module in tests (a `test.alias` too): a Steam Workshop in memory. `fakeSteam()` holds its items, whether Steam runs, the subscribes and downloads asked of it, and each download's progress and item state. `resetFakeSteam()` empties it. |
 | `arbitraries.ts` | `params`, `timeout` and the shared generators: `workshopId`, `anyTitle`, `wallpaperOverrides`, `hex6`. |
 | `engine-flags.ts` | `engineFlags(overrides, settings)`: the backend flags the settings and overrides give, as the documented rules say. Tests compare argv against it. |
 
@@ -47,11 +48,13 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 - **`linux-wallpaperengine`** is a fake in `bun run test`, so pull requests stay fast. `bun run test:backend` runs the real one before each release. With `createTestEnv({ realBackend })`, the fake records its argv and then becomes the real program, keeping its pid and run marker. The real program needs an assets folder but not Wallpaper Engine's own assets: the test library's empty one is enough for a video wallpaper. It also needs `XDG_SESSION_TYPE` to pick X11 or Wayland.
 - **`xrandr`, `hyprctl` and `gdbus`** are fakes, so a test chooses the monitors and the desktop portal's answers.
 - **`electron`** is a stand-in module, because main-process code runs outside Electron in tests.
+- **`steamworks.js`** is a stand-in module, because the real one is a native client of the Steam app on the machine: a test could browse, subscribe and download as the user. Whether Steam runs is what a test's `pgrep` stub answers.
 - **`pkexec`, `sudo` and the package managers** are stubs that fail until a test answers them.
 
 ### Safety rules the helpers enforce
 
 - **The PATH is hermetic.** PATH holds only the run's `bin` folder. A few host tools are linked into it (`bash`, `sh`, `env`, `sleep`, `cat`, `pkill`, `du`, `file`, `ffprobe`). A real `linux-wallpaperengine` elsewhere on the machine can never be found from a test.
+- **Steam is never reached.** `steamworks.js` resolves to `test/helpers/steamworks.ts` in every test.
 - **Dangerous commands are guarded.** Every command in `GUARDED_COMMANDS` is a stub that fails with exit code 127 until a test answers it: `pkexec`, `sudo`, the package managers, `flatpak`, `nix` and the other wallpaper tools. No test runs a package manager or asks for a password.
 - **Each run has its own marker.** Every fake process carries `LWE_TEST_RUN=<crypto.randomUUID()>` in its environment. Cleanup (`dispose`, `killRunProcesses`) reads `/proc/<pid>/environ` and kills only processes with this run's id. **Never `pkill` by a name or by a marker shared between runs**: two test runs, a dev instance and the user's real wallpaper can all be alive on the same machine.
 - **Screen names are unique.** `env.screen('DP-1')` returns a name such as `T1a2b3c4d-DP-1`. The app kills backends with `pkill -f … --screen-root <screen>`, so a test that uses real screen names could stop a real wallpaper.
@@ -71,13 +74,14 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 | `providers/provider.test.ts` | The library over a Steam library whose folders come and go: what is on disk now, `findWallpapers` in the order asked, history kept while a wallpaper is off disk, `claimWallpaper` by folder, overrides saved, cleared and read as none when mistyped, and the random pick away from what the screens show. |
 | `providers/steam/steam.test.ts` | The Steam provider over a generated library, its cache and its change announcements. |
 | `playlists/playlist.test.ts` | `PlaylistService` CRUD as a model, with ordering, refusals, overrides and relaunch. The playlist runner's command line, and its merge into Steam's `config.json`. |
+| `remotes/steam/steam.test.ts` | The Steam remote through its RPC routes, on the stand-in `steamworks.js`: every page of a filtered catalog, walked by cursor, gives exactly the matching items; a preview gives at most `limit` and no cursor; search. Steam unavailable until it starts, connecting by itself, noticing it exit, and never initializing again. Downloads subscribe, report progress until installed, and unsubscribe on remove; an id that is not a Workshop id is refused. Only remotes this version has answer, as the providers' `hasRemote` says. |
 | `renderers/wallpaper-engine/wallpaper-engine.test.ts` | The renderer's argv for generated settings (window size included), saved overrides, `assetsDir` and debug mode, from a screen item that names its wallpaper by id only. A backend that exits early is recorded as broken. |
 | `renderers/wallpaper-engine/wallpaper-engine.backend.test.ts` | The real backend plays the test video in a window and on a screen, and pauses, resumes and stops. The probe tells a wallpaper that plays from one it cannot load. |
 | `settings.test.ts` | `settingsToArgs` gives the flags `engineFlags` does, for any settings. |
 | `compatibility.test.ts` | `CompatibilityService` marks and scans as a model. Scans use the renderer's real probe, and each wallpaper folder scripts what the backend writes. One test waits out the probe's five seconds for backends that keep running. |
 | `system-theme/system-theme.test.ts` | Omarchy `colors.toml`, Hyprland conf with sourced files and variables, the precedence between theme sources, and the portal. |
 
-The unit tests of pure code have generated-input properties next to their examples: the supervisor's placements (a `restart` starts screens together only when they show the same thing with the same pause), wallpaper keys, versions, `project.json` properties, `--page`, the RPC transport over a real `MessagePort`, and the `SettingsUpdate` and `ScreenTarget` schemas.
+The unit tests of pure code have generated-input properties next to their examples: the Steam remote's filter combinations and resolutions, the supervisor's placements (a `restart` starts screens together only when they show the same thing with the same pause), wallpaper keys, versions, `project.json` properties, `--page`, the RPC transport over a real `MessagePort`, and the `SettingsUpdate` and `ScreenTarget` schemas.
 
 ## The e2e suite: `e2e/`
 
