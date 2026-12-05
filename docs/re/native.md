@@ -1,0 +1,281 @@
+# Wallpaper Engine editor: native side
+
+What the native binaries of Wallpaper Engine 2.8.52 do when a wallpaper is authored: how images become `.tex`, how projects are packed, what the engine needs to load a project. Byte layouts live in [formats/tex.md](formats/tex.md) and [formats/pkg.md](formats/pkg.md).
+
+Evidence comes from three places, and each claim below says which:
+
+- **code**: Ghidra decompile of the named function (`dev/re/tools/ghidra/query.sh <program> fn:<addr>`).
+- **run**: the real `resourcecompiler64.exe` executed under Wine in a private prefix (`dev/re/tools/rc.sh`).
+- **files**: real files on disk (2,216 `.tex`, 159 `.pkg`, 182 workshop items, the bundled `assets/`, and three projects the editor wrote in `projects/myprojects/`).
+
+Confidence: **high** means code and run/files agree, **medium** means one source only, **low** means inferred.
+
+## Who does what
+
+| Binary | Role in authoring |
+|---|---|
+| `wallpaper64.exe` | The renderer. Loads `project.json`, the scene, `.tex`, `.pkg`. Recompiles stale textures and models when it loads them. |
+| `bin/resourcecompiler64.exe` | Command-line converter: image → `.tex`, model → `.mdl`, `.tex` → mobile `.tex`, depth maps, `.tex` → PNG. Uses `FreeImage64.dll` and `assimp-vc143-mt64.dll`. |
+| `bin/wallpaperui.exe` | CEF host for the browser and editor UI. Holds the import handler, the compile queue, the publish step and the `.pkg` writer. |
+| `bin/resourceutil64.dll` | Image helpers for the UI (`LoadUnknownImageBitsFromPath`, `GetDominantColor`, `OpenGIF`, `SaveRGBAToJPEG`, …). Not needed to build a project. |
+
+There is no `.pkg` code in `resourcecompiler64.exe` that does anything: `-pkg` prints "package encoder" and returns -1 (code `FUN_140064fa0`, run).
+
+## 1. Importing an image (question 3)
+
+### What ends up on disk
+
+Importing `gradient8.png` (1920x1080, RGB) and `shape8.png` (512x512, RGBA) as image layers in the real editor produced this (files, `projects/myprojects/re-test-retry`):
+
+```
+materials/gradient8.png        copy of the source
+materials/gradient8.tex-json   {"bleedtransparentcolors":true,"clampuvs":true,"format":"rgba8888","halfmip":true,"nonpoweroftwo":true}
+materials/gradient8.tex        TEXV0005, format 0, flags 0x2, embedded PNG, 4 mip levels
+materials/gradient8.json       {"passes":[{"blending":"translucent","combos":{},"cullmode":"nocull","depthtest":"disabled","depthwrite":"disabled","shader":"genericimage4","textures":["gradient8"]}]}
+models/gradient8.json          {"autosize":true,"material":"materials/gradient8.json"}
+```
+
+The scene object then points at `models/gradient8.json`. An effect texture imported by an effect got `{"format":"rgba8888","nomip":true}` as its sidecar.
+
+`nonpoweroftwo` is written by the UI but the 2.8.52 compiler never reads it (the string is absent from `resourcecompiler64.exe`). It can be left out.
+
+### The flow
+
+1. The editor JS calls a native handler in `wallpaperui.exe` (`FUN_140097a60`, registered from `FUN_14007e720`). It refuses with `'Compiler is busy.'` while the compile queue is not empty. Confidence: medium (code).
+2. The handler reads a JSON argument: `file` (source path) and `config` with `subdirectory`, `textureonly`, `ismodeltexture`, `croptransparent`, `croppadding`, `cropandresize`, `cropandresizestr`, `importAsImageSequence`, `imageList`, `imageListDuration`.
+3. It copies the source into `<project>/materials/[<subdirectory>/]` (`'Failed copying texture %s to %s.'`), writes `<source>.tex-json` (`'Failed writing texture config %s.'`), writes the material JSON (`'Failed writing material for: %s.'`) and, unless `textureonly`, the model JSON (`'Failed writing image model metadata to %S.'`). Model sources (`.obj`, `.fbx`, `.gltf` + `.bin`, `.mtl`) go to `models/` with their own sidecar (`normals`, `tangentspace`, `skinning`).
+4. It queues compile jobs. A tick function (`FUN_140088ad0`) runs one job at a time: output path is the source path with the extension replaced by `.tex` (or `.mdl`), and it starts the compiler with
+
+   ```
+   resourcecompiler64.exe -tex -i "<source>" -o "<output>.tex"
+   resourcecompiler64.exe -mdl -i "<source>" -o "<output>.mdl"
+   ```
+
+   via `CreateProcessW` with `CREATE_NO_WINDOW` (`FUN_1404a57c0`, command builders `FUN_1404a5e60` and `FUN_1404a5ff0`). The UI gets `compilerService.onCompileStarted({file, mode: "texture"|"model", current, total})`, then `onCompileFinished` or `onCompileFailed('Compile error %i: %s.')`. Confidence: high for the command line (same code in `wallpaper64.exe`, and the run results match), medium for the events.
+
+The compiler takes no options on the command line for `-tex` besides `-nolz4`. Everything else comes from a sidecar next to the source, named after the source with its extension replaced: `gradient8.png` → `gradient8.tex-json` (files, run). The compiler derives that name from the input path itself (`FUN_14005db70`).
+
+### Recompile on load
+
+Both `wallpaper64.exe` (`FUN_140275830`) and `wallpaperui.exe` (`FUN_1404a6180`) recompile a texture when they are about to use it. For `materials/<name>.tex` they look for a source `<name>` + one of `.png .tga .jpeg .jpg .jfif .bmp .psd .ico .gif .dds .tif .tiff .mp4`, and run the compiler when:
+
+- the newest of (source mtime, `.tex-json` mtime) is newer than the `.tex`, or
+- the `.tex` does not start with `TEXV0005`.
+
+It logs `Recompiling texture: %S`. Models work the same way with a `MDLV0023` check (`FUN_140276300`, `FUN_1404a6fc0`). A scene option `norecompile` exists (`FUN_14040b270`, not traced further).
+
+Consequence for a Linux maker: if the project folder keeps sources next to the `.tex` files, Wallpaper Engine on Windows will rebuild any `.tex` that looks older than its source. Write the `.tex` after the source and sidecar, or do not ship sources. Published packages never contain sources (see section 3). Confidence: high (code in both binaries; files show the editor's `.tex` is newer than its `.tex-json`).
+
+## 2. `resourcecompiler64.exe`
+
+### Command line
+
+Parsed by `FUN_140064fa0` into a map: an argument starting with `-` takes the next argument as its value unless that also starts with `-`. Confidence: high (code, run).
+
+| Mode | Arguments | What it does |
+|---|---|---|
+| `-tex` | `-i <image> -o <out.tex>` `[-nolz4]` | Image, GIF or video → `.tex` (`FUN_14005db70`) |
+| `-mdl` | `-i <model> -o <out.mdl>` | Model or puppet → `.mdl` (`FUN_140020260`) |
+| `-pkg` | | Nothing. Returns -1. |
+| `-transcode` | `-i <in.tex> -o <out.tex>` `-f ETC2|ETC1|RGBA8` `[-c force]` `[-shrink <n>]` `[-maxmipmaps <n>]` | Re-encodes an existing `.tex`, used for the Android export (`FUN_140063c70`) |
+| `-generateDepthMap` | `-src <image> -dst <image>` `-blurSize` `-outlineCompensationPercent` `-autoContrast` `-invertDepth` `-quality` `[-dlc]` | Depth map for the depth parallax effect |
+| `-pngExport` | `-src <in.tex> -out <out.png>` | `.tex` → PNG. Swaps red and blue in the output (run). |
+
+It prints `Starting compiler: <mode>`, the two paths, and `result: <code>`. The process exit code is the result.
+
+### Exit codes
+
+From the table the UI uses to turn the exit code into a message (`wallpaperui.exe` `FUN_14020af30`, code). Codes 9 and 10 were also seen from failed `slice3d` runs (run).
+
+| Code | Meaning | Code | Meaning |
+|---|---|---|---|
+| 0 | none | 13 | model_too_many_bones |
+| 1 | io_open_failed | 14 | model_too_many_morph_meshes |
+| 2 | io_decode_failed | 15 | model_too_many_morph_vertices |
+| 3 | io_write_failed | 16 | model_missing_positions |
+| 4 | io_file_empty | 17 | model_inconsistent_positon_count |
+| 5 | io_unknown_extension | 18 | model_inconsistent_texcoord_count |
+| 6 | texture_cannot_open_freeimage | 19 | model_inconsistent_normal_count |
+| 7 | texture_not_power_of_2 | 20 | model_inconsistent_tangentspace |
+| 8 | texture_too_large | 21 | model_inconsistent_blend_values |
+| 9 | texture_layout_failure | 22 | assimp_exception |
+| 10 | texture_layout_resolution_failure | 23 | assimp_missing_uv_channel_1 |
+| 11 | model_no_material_set | 24 | puppet_wrong_editor_version |
+| 12 | model_too_many_vertices | 25 | warning_texture_cropped |
+
+Codes 1 to 8 were not confirmed by running: late in the session Wine stopped completing any compiler run in the private prefix (a known-good input also spun), so the bad-input tests could not finish.
+
+### `.tex-json` options
+
+Read with jsoncpp in `FUN_14005db70`. Strings are compared without case. Confidence: high for the ones marked run, medium for the rest (code only).
+
+| Key | Type | Effect |
+|---|---|---|
+| `format` | string | `dxt5` (default), `dxt3`, `dxt1`, `bc7`, `rg88`, `r8`, `rgba8888`, `rgb888`. The last two both give format 0. (run: default, rgba8888, bc7, dxt1) |
+| `nointerpolation` | bool | Sets flag 0x1 |
+| `clampuvs` | bool | Sets flag 0x2 (files) |
+| `nomip` | bool | Only the base level (run) |
+| `halfmip` | bool | Shorter mip chain (files: 4 levels for both 1920x1080 and 512x512) |
+| `forcerawcompression` | bool | Never embed the original PNG/JPEG; store raw pixels (run) |
+| `ignoresizefornativecompression` | bool | Allow embedding for small images too |
+| `bleedtransparentcolors` | bool | Bleeds colour into fully transparent pixels to avoid dark fringes |
+| `alphachannelpriority` | bool | Sets flag 0x80000 |
+| `croptoaspectratio` | number | Crop to this aspect ratio. Non-zero disables embedding. |
+| `croptransparent`, `croppadding`, `cropx0`, `cropx1`, `cropy0`, `cropy1` | bool, numbers | Crop away transparent borders |
+| `cropandresize`, `cropresizewidth`, `cropresizeheight` | bool, numbers | Crop and resize to a fixed size |
+| `bilateralfilterkernel`, `bilateralfilterstrength` | numbers | Bilateral filter before encoding |
+| `normalmapflipx`, `normalmapflipy` | bool | Flip normal map channels |
+| `slice3d` | | 3D texture from slices, sets flag 0x40. Failures return 9 or 10. |
+| `imagesequence` | array of strings or `{file, duration}` | Animated texture from separate images |
+| `frameduration` | number | Default frame time for a sequence |
+| `wildcard` | | Sequence by file name pattern |
+| `spritesheetsequences` | array (`component`, `width`, `height`, `frames`) | Sprite sheet layout, sets flag 0x4 |
+| `variants` | object with `options[]` (`file`, `blend`, `variantcondition`) | Texture variants |
+
+Behaviour confirmed by running the compiler:
+
+- No sidecar: DXT5 with mips, texture padded to a power of two (200x120 → 256x128).
+- `{"format":"rgba8888"}`: the image is embedded as PNG or JPEG, one encoded image per mip level, when the source is PNG or JPEG, there is a single frame, `croptoaspectratio` is 0, `forcerawcompression` is off, and the image has more than 16,384 pixels (or `ignoresizefornativecompression`).
+- `{"format":"rgba8888","forcerawcompression":true,"nomip":true}`: raw RGBA, byte-identical to `tex.py from-rgba` except flags and the colour field.
+- GIF input: flag 0x4 plus a `TEXS0003` frame table. `.mp4` input: flag 0x20.
+- The mip chain stops before the smaller side drops under 5 px. LZ4 is tried only on levels of 16,384 bytes or more and dropped when it does not shrink.
+
+## 3. Packing and publishing (question 4)
+
+### What a published scene contains
+
+All 157 workshop scene items on this machine contain exactly `scene.pkg`, `project.json` and `preview.*` (files). Across 159 packages the entries are only `.json` (4,689), `.tex` (1,776), `.vert` and `.frag` (1,109 each), `.mp3` (88), `.otf` (80), `.mdl` (67), `.ttf` (48), `.wav` (2), `.flac` (1). No source images, no `.tex-json`, no compiled shader blobs.
+
+`project.json` keeps `"file": "scene.json"` even though only `scene.pkg` exists. The engine handles that itself (section 4).
+
+### Who writes the package
+
+`wallpaperui.exe`, not the compiler. Confidence: high (code; 15 corpus packages carry the same `PKGV0024` magic).
+
+- `FUN_14020a420(fileList, outPath, "PKGV0024")` writes the file: it drops entries with size 0, writes the header and table, then the bodies in table order. Errors: `Pkg file list empty for %s`, `Failed opening package file %s for write`, `Failed opening input file %s for packing`.
+- `FUN_140209960` builds the list. The output path is the project's `file` with the extension replaced by `pkg`; an existing file there is deleted first. It walks the scene (`FUN_140207380`), then an extra file list from the caller (`FUN_140208d80`, dispatching on the first path part: `models`, `materials`, `particles`, `sounds`, `fonts`), sorts and removes duplicates, and writes the package.
+
+### The dependency walk
+
+`FUN_140207380` reads the scene JSON and follows references. For every referenced file the rule is the same (`FUN_140204440`, `FUN_140203350`, `FUN_140202dd0`):
+
+1. If the file exists in the project folder, add it to the package and parse it for more references.
+2. Otherwise, if it exists under `<install>/assets/`, skip it. It is a built-in asset and is not packed.
+3. Otherwise fail: `Failed loading material from %s`, `Failed loading texture from %s`, `Failed loading model from %s`, `Missing sound file: %S`, and so on. The editor shows `ui_editor_modal_project_files_invalid_toast`.
+
+What it follows:
+
+| From | Keys | Leads to |
+|---|---|---|
+| scene | `objects[]`, `camera.paths[]` | everything below |
+| object | `image` | image model JSON → `material`, `puppet` (`.mdl`) |
+| object | `model` (+ `skin`) | 3D model |
+| object | `particle` | particle JSON → `material`, `children` |
+| object | `sprite` | material |
+| object | `sound[]` | sound files |
+| object | `text` + `font` | font file |
+| object | `light` + `cookie` | texture |
+| object | `instance` | a nested scene, prefix `instance:` |
+| object | `dependencies[]`, `effects[]` | effect JSON (`file`) → `passes[]` → `material`; per-pass `textures[]` overrides |
+| material | `passes[].shader` | `shaders/<shader>.vert` and `.frag` if the project overrides them. Overriding only one is an error: `You must override both vertex and fragment shader or none of them`. |
+| material | `passes[].textures[]` | `materials/<name>.tex`. Names starting with `_rt_` or `_alias_` are render targets and are skipped. |
+
+Only the `.tex` is listed for a texture, never its source or sidecar. That matches the corpus.
+
+### Publish
+
+`FUN_140082590` (the publish handler) calls `FUN_140074aa0`, which resets `<install>/projects/temp/publish`, copies the preview file, and then depends on the project kind: scenes are packed through `FUN_1400741d0` → `FUN_140209960`; effects copy their `effects` folder; assets go under `contents`. Errors: `'Failed copying project files into publish directory: %s'`, `'Preview image missing.'`. The handler also derives the workshop tags it shows (`Audio responsive`, `Customizable`, `Puppet Warp`, `User Shortcut`, …) from `general.supportsaudioprocessing`, `general.properties`, and the scene. Confidence: medium (code only, not run).
+
+So the package is built at publish time into a staging folder. Saving in the editor leaves loose files (`scene.json`, `materials/`, `models/`) in the project folder, and the engine runs those directly (files: the three `myprojects` folders have no `.pkg`).
+
+### Command-line packer
+
+`wallpaperui.exe packProject -i <folder> -o <file.pkg>` (`FUN_140131610`) packs a whole folder without a dependency walk. It skips folders named `blobsSM40` and files with source extensions (`.png .tga .jpeg .jpg .jfif .bmp .psd .ico .gif .dds .tif .tiff`, `.obj .fbx .blend .dae .3ds .x .lxo .gltf`, `.mtl`, `.mp4`), keeps `.json`, and writes `PKGV0024`. `unpackProject` and `batchcompile` (recompile every texture and model under a folder) sit next to it. Confidence: medium (code only; the exact skip list for odd extensions such as `.tex-json` was not confirmed).
+
+### Shader caches
+
+The editor writes compiled Direct3D shaders to `<project>/shaders/blobsSM40/<sha1>_EDIT.dxs` (files). They are a cache: they are never packed (no `.dxs` in any package, `blobsSM40` and `blobsGES3` are skipped by the packer and by the project file listing `FUN_1400e7740`), and a cleanup routine removes stale ones (`FUN_140065100`: `shaders`, `blobs`, `blobsSM40`). A Linux maker can ignore them. Confidence: high.
+
+## 4. What the engine needs to load a project (question 4)
+
+### `project.json`
+
+Parsed by `wallpaper64.exe` `FUN_14011d670`. Confidence: high (code, files).
+
+- `file` (string) is required, unless the project is a preset: `preset` (object) plus `dependency` (string), in which case the dependency's `project.json` is loaded instead.
+- The wallpaper type comes from the extension of `file`, not from `type` (`FUN_14011e3c0`): `.json`, `.pkg`, `.gif` → scene; `.html` or a URL → web; `.exe` → application; `.mp4 .wmv .avi .m4v .mov .webm .mkv` → video. The engine writes the result back into `type`.
+- For a scene without a dependency, if `file` does not exist the engine swaps its extension to `pkg` and uses that if present. `"file": "scene.json"` therefore works with a loose `scene.json` and with only `scene.pkg`.
+- Also read: `title`, `preview`, `general`, and from `general`: `properties` (each with `order`, `value`, `type`, …), `schemecolor`, `workshopid`, `presetproperties` (`FUN_14010a3c0`).
+
+The smallest project the editor itself writes (files, `re-test-live`):
+
+```json
+{
+  "file": "scene.json",
+  "general": { "properties": { "schemecolor": { "order": 0, "text": "ui_browse_properties_scheme_color", "type": "color", "value": "0.82745 0.53725 0.36078" } } },
+  "title": "re-test-live"
+}
+```
+
+After a later save it also had `"tags": ["Unspecified"]`, `"type": "scene"`, `"version": 0`.
+
+Across 182 workshop items the keys are: `preview`, `tags`, `title` (all), `file`, `general`, `type` (180), `contentrating` (178), `version` (163), `description` (139), `ratingsex`, `ratingviolence` (131), `visibility` (99), `workshopid` (89), `workshopurl` (80), `approved` (37), and a few rare ones. Everything beyond `file` is metadata for the browser and the workshop.
+
+### How paths resolve
+
+All content paths in a scene (`materials/…`, `models/…`, `effects/…`, `shaders/…`, `sounds/…`) are looked up through one virtual file system (`FUN_14026fff0`). Confidence: high (code).
+
+1. The path is lower-cased.
+2. The open package's index, if a package is mounted and the entry has a size above 0.
+3. The path as given.
+4. Each mounted folder in order.
+5. Otherwise `Failed opening: %s`.
+
+The scene loader (`FUN_14010dde0`) mounts `<install>\assets\` first, then either the package (when `file` resolves to a `.pkg`) or the folder that holds the scene file. Later mounts win, so the order is:
+
+- loose project: project folder, then `assets/`
+- packed project: package, then `assets/`. The project folder is not mounted, so loose files next to a `scene.pkg` are not seen.
+
+A project file therefore overrides a built-in asset with the same path, and anything not in the project falls back to `assets/`. Entry names in a package are compared lower-case, so the writer should store lower-case names (all corpus names already are; see pkg.md).
+
+The scene file inside a package is `<package base name>.json` (`scene.pkg` → `scene.json`, `gifscene.pkg` → `gifscene.json`).
+
+Textures are named without folder or extension: a material's `"textures": ["gradient8"]` loads `materials/gradient8.tex` (`FUN_1401498c0`).
+
+### Package reader limits
+
+`FUN_1402727a0`: the four magic letters are not checked, only the number (`atoi(magic + 4)`); 25 or higher is rejected with `Cannot open %s, version %i not supported.`; names longer than 2,048 bytes are not read. A writer should emit `PKGV0024`, or an older number for older clients. All 19 versions in the corpus share one layout.
+
+## 5. `.mdl`
+
+Not analysed beyond locating the code. Known so far:
+
+- Tags in the files: `MDLV0023` (container), `MDLS0004` (skeleton), `MDLA0006` (animations), `MDAT0001`, `MDMP0001`, `MDLE0002`, `PUED0002` (puppet editor data).
+- The compiler's `-mdl` path is `FUN_140020260` (options `materialbasedirectory`, `materialdirectory`, `normals`, `tangentspace`, `seconduvchannel`, `skinning`, `normalizeuvs`, `skins`; default material folder `materials/models/`), with the puppet path in `FUN_14000e2c0` (decompile timed out).
+- The engine recompiles a `.mdl` that does not start with `MDLV0023` when its source is present.
+- Corpus: 67 `.mdl` inside workshop packages, 28 in the install.
+
+A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` and `material` is enough (section 1).
+
+## Not confirmed
+
+- Exit codes 1 to 8 by execution (table is from the UI's code only).
+- The `-tex` behaviour for a missing or unreadable input under Wine. The test runs did not finish; treat the compiler as something to call with an existing file and a timeout.
+- Texture flag 0x10, the dominant-colour algorithm (`FUN_1400962f0`) and whether the engine uses that field for anything visible; see tex.md.
+- `halfmip`, `bleedtransparentcolors`, the crop options and the bilateral filter were read from code or seen in files, not measured.
+- The extra file list passed to `FUN_140208d80` at publish (probably files referenced by user properties and scripts).
+- Publish (`FUN_140074aa0`, `FUN_140082590`) and `packProject` were read, not run.
+- Whether the engine's recompile-on-load is limited to editor sessions (an early return through a virtual call in `FUN_140275830` was not resolved).
+- `.mdl` byte layout.
+
+## Tools
+
+| Tool | Use |
+|---|---|
+| `dev/re/tools/tex.py` | Parse, verify, export and write `.tex` (`from-png`, `from-rgba`, `selftest`) |
+| `dev/re/tools/pkg.py` | List, unpack, pack and verify `.pkg` |
+| `dev/re/tools/rc.sh` | Run the real compiler under Wine from a private copy |
+| `dev/re/tools/peread.py` | Read strings and bytes at a virtual address of a PE file |
+| `dev/re/tools/ghidra/query.sh` | Strings, references, callers and decompiles from the Ghidra projects in `/var/tmp/we-re-ghidra` |
+
+Run the Python tools with `python3 -I -B`.
