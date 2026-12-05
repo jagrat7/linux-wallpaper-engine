@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict'
+import * as fs from 'node:fs/promises'
+import * as path from 'node:path'
+import { app, nativeImage } from 'electron'
+import { nextMakerId, type MakerResult } from '@wallpaperx/contracts/maker'
+import { makerService } from '../../src/main/services/maker/maker'
+import { settingsService } from '../../src/main/services/settings'
+import { decodePng, differingShare, distinctColors, testPicture } from './png'
+
+const projectOf = (result: MakerResult) => {
+  assert(result.success, result.success ? '' : result.error)
+  assert(result.project)
+  return result.project
+}
+
+async function verify() {
+  const output = process.env.LWE_MAKER_VERIFY_DIR
+  assert(output, 'Run through node dev/maker/verify.mjs')
+  await app.whenReady()
+  settingsService.setSetting('assetsDir', path.join(output, 'install/assets'))
+
+  const width = 640
+  const height = 360
+  const rgba = testPicture(width, height)
+  const bitmap = Buffer.from(rgba)
+  for (let offset = 0; offset < bitmap.length; offset += 4) {
+    const red = bitmap[offset]
+    bitmap[offset] = bitmap[offset + 2]
+    bitmap[offset + 2] = red
+  }
+  const source = nativeImage.createFromBitmap(bitmap, { width, height }).toPNG()
+  const image = { name: 'background.png', data: source.toString('base64') }
+
+  const created = await Promise.all([
+    makerService.mutate({ kind: 'create', title: 'Backend verification', image }),
+    makerService.mutate({ kind: 'create', title: 'Backend verification', image }),
+  ])
+  const [project, other] = created.map(projectOf)
+  assert.notEqual(project.id, other.id)
+  assert.deepEqual([project.document.width, project.document.height], [width, height])
+  const texture = await fs.readFile(path.join(project.path, 'materials/background.tex'))
+  assert.deepEqual(texture.subarray(-rgba.length), Buffer.from(rgba))
+
+  const baseline = await makerService.render(project.id)
+  assert(baseline.success, baseline.success ? '' : baseline.error)
+  const plainPng = Buffer.from(baseline.image.split(',')[1], 'base64')
+  await fs.writeFile(path.join(output, 'plain.png'), plainPng)
+  const plain = decodePng(plainPng)
+  assert(distinctColors(plain) > 1000)
+
+  const document = project.document
+  const [layer] = document.layers
+  assert.equal(layer.kind, 'image')
+  if (layer.kind !== 'image') throw new Error('Expected image')
+  layer.effects.push({
+    id: nextMakerId(document),
+    effect: 'waterripple',
+    visible: true,
+    values: { ripplestrength: 0.4 },
+  })
+  layer.effects.push({
+    id: nextMakerId(document),
+    effect: 'blur',
+    visible: true,
+    values: { scale: '2 2' },
+  })
+  projectOf(await makerService.mutate({ kind: 'save', id: project.id, document }))
+  const effectRender = await makerService.render(project.id)
+  assert(effectRender.success, effectRender.success ? '' : effectRender.error)
+  const effectsPng = Buffer.from(effectRender.image.split(',')[1], 'base64')
+  await fs.writeFile(path.join(output, 'effects.png'), effectsPng)
+  const effectPixels = decodePng(effectsPng)
+  assert(distinctColors(effectPixels) > 1000)
+  const changedShare = differingShare(plain, effectPixels)
+  assert(changedShare > 0.1)
+
+  const added = await Promise.all([
+    makerService.mutate({ kind: 'addImage', id: project.id, image }),
+    makerService.mutate({ kind: 'addImage', id: project.id, image }),
+  ])
+  const latest = projectOf(added[1])
+  assert.equal(latest.document.layers.length, 3)
+  assert.equal(new Set(latest.document.layers.map((entry) => entry.id)).size, 3)
+  assert.equal(
+    new Set(
+      latest.document.layers.flatMap((entry) => (entry.kind === 'image' ? [entry.texture] : [])),
+    ).size,
+    3,
+  )
+
+  const beforeInvalid = await fs.readFile(path.join(project.path, 'maker.json'), 'utf8')
+  const invalid = await makerService.mutate({
+    kind: 'save',
+    id: project.id,
+    document: { ...latest.document, width: -1 },
+  })
+  assert.equal(invalid.success, false)
+  assert.equal(await fs.readFile(path.join(project.path, 'maker.json'), 'utf8'), beforeInvalid)
+  assert.equal((await makerService.render('../outside')).success, false)
+
+  const broken = path.join(path.dirname(project.path), 'wpx-broken')
+  await fs.mkdir(broken)
+  await fs.writeFile(path.join(broken, 'maker.json'), '{"version":1}')
+  const snapshot = await makerService.snapshot()
+  assert.equal(snapshot.projects.length, 2)
+  assert.deepEqual(
+    snapshot.projects.find((entry) => entry.id === project.id)?.document,
+    latest.document,
+  )
+  await fs.rm(broken, { recursive: true })
+
+  await fs.cp(project.path, path.join(output, 'project'), { recursive: true })
+  await fs.writeFile(path.join(output, 'snapshot.json'), JSON.stringify(snapshot, null, 2))
+
+  const evidence = {
+    projects: created.map(projectOf).map((entry) => entry.id),
+    changedShare,
+    checks: [
+      'concurrent create',
+      'RGBA texture bytes',
+      'real baseline render',
+      'two effect render',
+      'concurrent image imports',
+      'invalid save leaves files intact',
+      'invalid render path',
+      'malformed document skipped',
+      'saved document reload',
+      'delete',
+    ],
+  }
+  for (const entry of [project, other]) {
+    assert.equal((await makerService.mutate({ kind: 'delete', id: entry.id })).success, true)
+  }
+  assert.equal((await makerService.snapshot()).projects.length, 0)
+  await fs.writeFile(path.join(output, 'result.json'), JSON.stringify(evidence, null, 2))
+  console.log(JSON.stringify(evidence, null, 2))
+}
+
+verify().then(
+  () => app.exit(0),
+  (error: unknown) => {
+    console.error(error)
+    app.exit(1)
+  },
+)

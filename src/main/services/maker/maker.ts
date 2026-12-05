@@ -1,0 +1,176 @@
+import * as fs from 'node:fs/promises'
+import * as path from 'node:path'
+import {
+  MAKER_DOCUMENT_FILE,
+  makerProjectId,
+  nextMakerId,
+  MakerAction,
+  MakerProjectId,
+  type MakerRender,
+  type MakerResult,
+  type MakerSnapshot,
+} from '@wallpaperx/contracts/maker'
+import { Schema } from 'effect'
+import { hostCommandExists } from '../../utils/host'
+import {
+  MAKER_PREVIEW_FILE,
+  buildProject,
+  fallbackProjectsDir,
+  imageLayer,
+  installProjectsDir,
+  newDocument,
+  previewSize,
+  readProjects,
+  readProject,
+  renderProject,
+  writeProject,
+} from '../../utils/maker-project'
+import { invalidationService } from '../invalidation'
+import { playlistService } from '../playlists/playlist'
+import { settingsService } from '../settings'
+import type { IMakerService } from './maker.interface'
+import {
+  PARTICLE_SETTLE_MS,
+  THUMBNAIL_WIDTH,
+  decodePicture,
+  freeName,
+  message,
+  writeTexture,
+} from './maker.utils'
+
+/**
+ * Scene wallpapers built in this app. Each project is a folder in Wallpaper Engine's own
+ * `projects/myprojects` (or the app's data folder without an install) holding the editable
+ * `maker.json` and the files the editor itself would write for it: project.json, scene.json,
+ * models, materials and compiled `.tex` textures (docs/re/). The library finds them like any
+ * other local scene. Previews are single frames drawn by linux-wallpaperengine in a window of
+ * its own, one at a time.
+ */
+class MakerService implements IMakerService {
+  private static instance: MakerService | null = null
+
+  private workQueue: Promise<unknown> = Promise.resolve()
+  private waitingRenders = new Map<string, Promise<MakerRender>>()
+
+  static getInstance(): MakerService {
+    if (!MakerService.instance) {
+      MakerService.instance = new MakerService()
+    }
+    return MakerService.instance
+  }
+
+  /** Finds the output folder, render support, and readable maker projects. */
+  async snapshot(): Promise<MakerSnapshot> {
+    const configured =
+      settingsService.getSetting('assetsDir') ??
+      (await playlistService.resolveWallpaperEngineAssetsDir())
+    const assetsDir = configured
+      ? await fs.access(configured).then(
+          () => configured,
+          () => null,
+        )
+      : null
+    const root = assetsDir ? installProjectsDir(assetsDir) : fallbackProjectsDir()
+    const [canRender, projects] = await Promise.all([
+      hostCommandExists('linux-wallpaperengine'),
+      readProjects(root),
+    ])
+    return { root, sharedWithEditor: assetsDir !== null, assetsDir, canRender, projects }
+  }
+
+  /** Serializes edits and captures so file writes cannot overlap or race a preview. */
+  mutate(action: MakerAction): Promise<MakerResult> {
+    const run = this.workQueue.then(() => this.apply(action))
+    this.workQueue = run.catch(() => undefined)
+    return run
+  }
+
+  private async apply(input: MakerAction): Promise<MakerResult> {
+    try {
+      const action = Schema.decodeUnknownSync(MakerAction)(input)
+      if (action.kind === 'create') {
+        const picture = decodePicture(action.image)
+        if ('error' in picture) return { success: false, error: picture.error }
+        const { root, assetsDir } = await this.snapshot()
+        await fs.mkdir(root, { recursive: true })
+        const id = await freeName(root, makerProjectId(action.title))
+        const dir = path.join(root, id)
+        const texture = await writeTexture(dir, action.image, picture)
+        const { width, height } = picture
+        const document = newDocument(action.title, width, height, texture)
+        await writeProject(dir, buildProject(document), assetsDir)
+        await fs.writeFile(
+          path.join(dir, MAKER_PREVIEW_FILE),
+          picture.image
+            .resize({ width: Math.min(width, THUMBNAIL_WIDTH), quality: 'good' })
+            .toJPEG(85),
+        )
+        invalidationService.emit('wallpaper.getWallpapers')
+        return { success: true, project: await readProject(id, dir) }
+      }
+
+      const { root, assetsDir } = await this.snapshot()
+      const dir = path.join(root, action.id)
+      await fs.access(path.join(dir, MAKER_DOCUMENT_FILE))
+
+      if (action.kind === 'delete') {
+        await fs.rm(dir, { recursive: true })
+        invalidationService.emit('wallpaper.getWallpapers')
+        return { success: true }
+      }
+      if (action.kind === 'addImage') {
+        const picture = decodePicture(action.image)
+        if ('error' in picture) return { success: false, error: picture.error }
+        const { document } = await readProject(action.id, dir)
+        const texture = await writeTexture(dir, action.image, picture)
+        const layer = imageLayer(
+          document,
+          nextMakerId(document),
+          texture,
+          picture.width,
+          picture.height,
+        )
+        await writeProject(
+          dir,
+          buildProject({ ...document, layers: [...document.layers, layer] }),
+          assetsDir,
+        )
+      } else {
+        await writeProject(dir, buildProject(action.document), assetsDir)
+      }
+      return { success: true, project: await readProject(action.id, dir) }
+    } catch (error) {
+      return { success: false, error: message(error, 'The project could not be written') }
+    }
+  }
+
+  /** Captures one frame without applying the project to a desktop. */
+  render(id: string): Promise<MakerRender> {
+    const waiting = this.waitingRenders.get(id)
+    if (waiting) return waiting
+    const run = this.workQueue.then(async (): Promise<MakerRender> => {
+      this.waitingRenders.delete(id)
+      try {
+        Schema.decodeUnknownSync(MakerProjectId)(id)
+        const { root, assetsDir } = await this.snapshot()
+        const dir = path.join(root, id)
+        const { document } = await readProject(id, dir)
+        const hasParticles = document.layers.some((layer) => layer.kind === 'particle')
+        const png = await renderProject({
+          projectDir: dir,
+          assetsDir,
+          ...previewSize(document.width, document.height),
+          ...(hasParticles && { settleMs: PARTICLE_SETTLE_MS }),
+        })
+        return { success: true, image: `data:image/png;base64,${png.toString('base64')}` }
+      } catch (error) {
+        return { success: false, error: message(error, 'The preview could not be rendered') }
+      }
+    })
+    this.waitingRenders.set(id, run)
+    this.workQueue = run.catch(() => undefined)
+    return run
+  }
+}
+
+export const makerService = MakerService.getInstance()

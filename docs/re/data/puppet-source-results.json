@@ -1,0 +1,943 @@
+{
+  "source_version": "PUED0002",
+  "compiler": {
+    "version": "Wallpaper Engine 2.8.52",
+    "sha256": "c97fb3790a602a11c73e554932ebeccc3041ed0d4fae484abc9f778421d11f64"
+  },
+  "command": "python3 -I -B dev/re/tools/puppet_probe.py",
+  "cases": {
+    "rest": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "independent_writer_equal": true
+    },
+    "linear": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "12272358b43344cf5fb9e55b1fad5ca23f90ae0b923839868868779bd7c77240",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "translation_x": [
+        0.0,
+        9.984999656677246,
+        20.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "step": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "458ba143311f5e7e050fca52da613441ae2b41e184c88bf4dd54f8d9d80088c5",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "translation_x": [
+        0.0,
+        0.0,
+        20.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "rest-origin": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "99a3187281d4b2c066317a9c52d13b8e00c6513d7052c146a535d2c8507f377f",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "translation_x": [
+        10.0,
+        19.985000610351562,
+        30.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "rotation": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "c3ba055c66cd2ff7aa85352a8e446304897f127520f4f7af875733d6670bbd98",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "translation_x": [
+        0.0,
+        9.984999656677246,
+        20.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.7842200398445129,
+        1.5707963705062866
+      ]
+    },
+    "warp": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "8dda359629d2f591bbcf31b12cf85358c0ea628d0ec78a020898245032552688",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "translation_x": [
+        0.0,
+        9.984999656677246,
+        20.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "warp-rest": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "31ebbbdf205593d1cd521cc5b9c1cfa4d02327e3f854842798a5a0b4ed070cee",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "independent_writer_equal": true
+    },
+    "hierarchy": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "ea15e59e203976aa31dba60cc9a07a62c1675e808b452b82891af7cabca5a210",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0,
+        1
+      ],
+      "draw_priorities": [
+        0,
+        100
+      ],
+      "translation_x": [
+        10.0,
+        19.985000610351562,
+        30.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "draw-order": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "b6b6f3aa8d62c3e91ce3acbf78801f8032c182b237df86ce6dedef32fa700036",
+      "modern_writer_equal": true,
+      "priority_order": [
+        1,
+        0
+      ],
+      "draw_priorities": [
+        103,
+        7
+      ],
+      "translation_x": [
+        10.0,
+        19.985000610351562,
+        30.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "negative-offset": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "9bc81d3c424cd6468a91c2c8e5f82fc3d1168e7a1e2c893b145e12b38888a65e",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        -4
+      ],
+      "translation_x": [
+        0.0,
+        9.984999656677246,
+        20.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "reference-pose": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLE0002"
+      ],
+      "sha256": "cc04fd1cf25e44c3913150d6bc2df1229ffded67500acab8eb3839d77bf72827",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "original_local_x": [
+        10.0
+      ],
+      "posed_local_x": [
+        30.0
+      ],
+      "vertex_shift_x": 20,
+      "original_vertex_set_equal": true,
+      "independent_writer_equal": true
+    },
+    "reference-animation": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006",
+        "MDLE0002"
+      ],
+      "sha256": "d94812ab11ef96d4a17b38272c2910516ad5d0296db0209a805edd784e32d16c",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "original_local_x": [
+        10.0
+      ],
+      "posed_local_x": [
+        30.0
+      ],
+      "vertex_shift_x": 20,
+      "original_vertex_set_equal": true,
+      "translation_x": [
+        10.0,
+        19.985000610351562,
+        30.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "reference-hierarchy": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLE0002"
+      ],
+      "sha256": "e3a850fcb3df17040c512b053f70827f91557cd41558a043fdb02399bc5a8cc6",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0,
+        1
+      ],
+      "draw_priorities": [
+        0,
+        100
+      ],
+      "original_local_x": [
+        10.0,
+        10.0
+      ],
+      "posed_local_x": [
+        10.0,
+        30.0
+      ],
+      "vertex_shift_x": 20,
+      "original_vertex_set_equal": true
+    },
+    "reference-unmatched": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "153ab9ea9bbf80f070ca44a0dfc9ec2af382e5a9499b16f0b68e28540cde5e92",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ]
+    },
+    "wrong-version": {
+      "exit": 24
+    },
+    "attachment": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004",
+        "MDAT0001"
+      ],
+      "sha256": "5c80bc224c510b340ea394c3eebccfc516cb92f017fc71252a2544f1d3405f72",
+      "modern_writer_equal": true,
+      "attachments": [
+        {
+          "bone": 0,
+          "name": "Socket",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            3.0,
+            4.0,
+            5.0,
+            1.0
+          ]
+        },
+        {
+          "bone": 0,
+          "name": "\u5de6\u624b",
+          "matrix": [
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            -1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            -6.0,
+            7.0,
+            8.0,
+            1.0
+          ]
+        }
+      ],
+      "independent_writer_equal": true
+    },
+    "attachment-hierarchy": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004",
+        "MDAT0001"
+      ],
+      "sha256": "03accd624be78b7856848183e4b9dbbb130d90ef115034eba3a26e999adadae6",
+      "modern_writer_equal": true,
+      "attachments": [
+        {
+          "bone": 1,
+          "name": "Socket",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            3.0,
+            4.0,
+            5.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "attachment-animation": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004",
+        "MDAT0001",
+        "MDLA0006"
+      ],
+      "sha256": "466e68dc7c5e6e2f9e73787c7d323720e6f27da3f28d7aed1f123ca8b68de364",
+      "modern_writer_equal": true,
+      "attachments": [
+        {
+          "bone": 0,
+          "name": "Socket",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            3.0,
+            4.0,
+            5.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "attachment-reference": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004",
+        "MDAT0001",
+        "MDLE0002"
+      ],
+      "sha256": "ea4f4e768327606c758603b461d14881dce42d40efdd9fa702f92189fee42292",
+      "modern_writer_equal": true,
+      "attachments": [
+        {
+          "bone": 0,
+          "name": "Socket",
+          "matrix": [
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
+            3.0,
+            4.0,
+            5.0,
+            1.0
+          ]
+        }
+      ]
+    },
+    "attachment-unmatched": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
+      "modern_writer_equal": true,
+      "attachments": []
+    },
+    "attachment-empty-name": {
+      "exit": 0,
+      "version": 23,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
+      "modern_writer_equal": true,
+      "attachments": []
+    },
+    "animation-events": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "c6ee68043999cf8f60e5f3c776cae2d814d81ba6b9866f803568d490ee8ebc60",
+      "modern_writer_equal": true,
+      "mesh_flags": 0,
+      "track_flags": 0,
+      "events": [
+        {
+          "time": 0.0,
+          "payload": "{\"custom\":\"hello\",\"frame\":0,\"name\":\"start\"}"
+        },
+        {
+          "time": 0.06666667014360428,
+          "payload": "{\"frame\":2,\"name\":\"end\",\"value\":7}"
+        }
+      ]
+    },
+    "animation-alpha": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "5522059df5562399eb9f32afa10f7fbdccfd66e95d9a06b7250aa3b0ca52529b",
+      "modern_writer_equal": true,
+      "mesh_flags": 4,
+      "track_flags": 0,
+      "events": [],
+      "bone_alphas": [
+        1.0,
+        0.6255624890327454,
+        0.25
+      ]
+    },
+    "animation-priority": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "508f03f08941301db45ba5526b82893b2851fe8ea58736dbeeef589f41debdad",
+      "modern_writer_equal": true,
+      "mesh_flags": 8,
+      "track_flags": 0,
+      "events": [],
+      "draw_priority_tracks": [
+        0.0,
+        2.4962499141693115,
+        5.0
+      ]
+    },
+    "animation-disabled": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "ac940922ecf4fd5341df34a86a18c5bc796c5edb65ea90e327cf08507d13e357",
+      "modern_writer_equal": true,
+      "mesh_flags": 0,
+      "track_flags": 1,
+      "events": []
+    },
+    "animation-combined": {
+      "exit": 0,
+      "version": 23,
+      "sha256": "39e33d5973955f1fe16ad0f6229790a6b2352b62ef0396bc265adb388d79b468",
+      "modern_writer_equal": true,
+      "mesh_flags": 12,
+      "track_flags": 0,
+      "events": [
+        {
+          "time": 0.0,
+          "payload": "{\"custom\":\"hello\",\"frame\":0,\"name\":\"start\"}"
+        },
+        {
+          "time": 0.06666667014360428,
+          "payload": "{\"frame\":2,\"name\":\"end\",\"value\":7}"
+        }
+      ],
+      "bone_alphas": [
+        1.0,
+        1.0,
+        0.25
+      ],
+      "draw_priority_tracks": [
+        0.0,
+        0.0,
+        5.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-position": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "2a47209e87870541bed54aafbdbeb848a806f7a42680d474528d21bcc16e1157",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                32767,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767
+            ]
+          }
+        ],
+        "scale": 12.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-alpha": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "10d3bcb71b17b64ba2a91cb0a33a1221c4f69cb031d19e118528f5d1289ffd37",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              8191
+            ]
+          }
+        ],
+        "scale": 1.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-negative": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "a1ed2f6fe606368604e8944eb5b51e31c5f07f4551973df053bf8d1e4f56d6a0",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                -19660,
+                26213,
+                0
+              ]
+            ],
+            "alphas": [
+              32767
+            ]
+          }
+        ],
+        "scale": 5.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-unused": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 0,
+      "vertex_format": 25165839,
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004"
+      ]
+    },
+    "morph-animated": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "c6a630d9f2910bcdf93b1ef0e93abb47655d6c76de74ce6608d8b6e91ec3b2e1",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                32767,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767
+            ]
+          }
+        ],
+        "scale": 12.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      "independent_writer_equal": true
+    },
+    "morph-multiple": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 4096,
+      "vertex_format": 25231374,
+      "sha256": "83631184b99c14ac61c822b1c0f5e9610148eeeb977bfb56c7dcf1717103b717",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                32767,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767,
+              32767
+            ]
+          },
+          {
+            "id": 202,
+            "name": "Lift",
+            "positions": [
+              [
+                -8191,
+                10922,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767,
+              32767
+            ]
+          }
+        ],
+        "scale": 12.0,
+        "vertex_count": 2
+      },
+      "vertex_rows": [
+        1.0,
+        0.0,
+        2.0,
+        0.0
+      ]
+    },
+    "morph-modifier": {
+      "exit": 0,
+      "version": 23,
+      "mesh_flags": 12288,
+      "vertex_format": 25231374,
+      "sha256": "2e00df5ad6401a9fbc4cdeefb80d74851f340e8a6e5b9b4f7fd892b31d3d0e98",
+      "modern_writer_equal": true,
+      "sections": [
+        "MDLS0004",
+        "MDMP0001"
+      ],
+      "morphs": {
+        "shapes": [
+          {
+            "id": 201,
+            "name": "Bend",
+            "positions": [
+              [
+                32767,
+                0,
+                0
+              ]
+            ],
+            "alphas": [
+              32767
+            ],
+            "modifier": {
+              "bone": 0,
+              "mode": 1,
+              "start": 1.0,
+              "end": 10.0
+            }
+          }
+        ],
+        "scale": 12.0,
+        "vertex_count": 1
+      },
+      "vertex_rows": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  }
+}
