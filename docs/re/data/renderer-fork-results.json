@@ -4,8 +4,8 @@
     "commit": "b7e2297601d8a81a12615822e2011410d3bff164",
     "patch": "dev/re/patches/portghost-named-bones.patch",
     "patch_sha256": "3afd96346edfe390f47d08e91866ea1a097117576c5d536842dd40b2eef106ad",
-    "current_patch": "dev/re/patches/portghost-puppet-parser.patch",
-    "current_patch_sha256": "5da379a68a2ae77efd8339d5a8693b3201f7d1d04bb38431c89054d16d2353ef"
+    "current_patch": "dev/re/patches/portghost-puppet-runtime.patch",
+    "current_patch_sha256": "c31df4af8af3a28283dba3d2161cea157b00dacd68596ba0dcbbc9cce6b166ce"
   },
   "parser_corpus": {
     "before": {
@@ -869,7 +869,7 @@
       0.004450500011444092,
       -2.96705961227417
     ],
-    "status": "trial reverted; contract under reassessment",
+    "status": "Rejected trial replaced by pose-preserving runtime rule; verified against baseline and previews.",
     "native_initial_pose": {
       "bind_x": 10.0,
       "sampled_x": [
@@ -878,5 +878,203 @@
         25.0
       ]
     }
+  },
+  "runtime_blending": {
+    "contract": "First active reference pose weighted by maximum additive weight; per-clip additive deltas; absolute override samples in scene order.",
+    "controlled_checks": 35,
+    "corpus": {
+      "cases": 378,
+      "unit_blend_maximum_matrix_difference": 0.0001220703125,
+      "authored_changed_objects": [
+        "2534352251:423",
+        "2534352251:5025",
+        "2534352251:573",
+        "3687241338:31"
+      ]
+    },
+    "captures": {
+      "rendererLabel": "portghost-revised-blending",
+      "rendererExecutable": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/linux-wallpaperengine",
+      "rendererLibrary": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/liblinux-wallpaperengine-lib.so",
+      "rendererLibrarySha256": "f18b5f7d63af280d6fa29d61622d37d9ee32b2ea4409ff52eed3f9f62148cd7d",
+      "differences": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "blend-reference-zero": 0.0390625,
+        "blend-reference-half": 0.0360107421875,
+        "blend-reference-full": 0.0390625,
+        "blend-additive-stack": 0.048828125,
+        "blend-override-order": 0.0078125,
+        "animation-disabled": 0,
+        "animation-combined": 0.0390625,
+        "multi-tail-playback": 0.078125,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      },
+      "redBounds": {
+        "plain": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "rest": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "linear": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp-v13": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "missing": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "blend-reference-zero": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "blend-reference-half": {
+          "count": 4096,
+          "minX": 106,
+          "minY": 86,
+          "maxX": 169,
+          "maxY": 149
+        },
+        "blend-reference-full": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 76,
+          "maxX": 159,
+          "maxY": 139
+        },
+        "blend-additive-stack": {
+          "count": 4096,
+          "minX": 121,
+          "minY": 96,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "blend-override-order": {
+          "count": 4096,
+          "minX": 100,
+          "minY": 96,
+          "maxX": 163,
+          "maxY": 159
+        },
+        "animation-disabled": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "animation-combined": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "multi-tail-playback": {
+          "count": 4096,
+          "minX": 136,
+          "minY": 96,
+          "maxX": 199,
+          "maxY": 159
+        },
+        "morph-position": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-alpha": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-animated": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        }
+      },
+      "differencesFromRest": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "blend-reference-zero": 0.0390625,
+        "blend-reference-half": 0.0360107421875,
+        "blend-reference-full": 0.0390625,
+        "blend-additive-stack": 0.048828125,
+        "blend-override-order": 0.0078125,
+        "animation-disabled": 0,
+        "animation-combined": 0.0390625,
+        "multi-tail-playback": 0.078125,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      }
+    },
+    "real_scene_capture_library_sha256": "f18b5f7d63af280d6fa29d61622d37d9ee32b2ea4409ff52eed3f9f62148cd7d",
+    "real_scene_checks": [
+      "Giyuu complete and isolated stays assembled",
+      "Isolated template retains adjacent characters",
+      "Complete template retains existing visibility discrepancy: David hidden"
+    ],
+    "sanitizers": {
+      "controlled_cases": 35,
+      "corpus_cases": 378,
+      "parser_cases": 106,
+      "parser_mutations": 3072,
+      "findings": 0
+    },
+    "known_limits": [
+      "Different record-zero references can jump when the leading layer disappears.",
+      "Fractional reference aggregation uses max as a Linux choice.",
+      "Override ordering after the first layer has controlled evidence only.",
+      "Additive scale remains subtraction; fade/script timing is unimplemented."
+    ]
   }
 }

@@ -41,6 +41,13 @@ const assetsDir = path.join(
   '.local/share/Steam/steamapps/common/wallpaper_engine/assets',
 )
 const captures = new Map<string, Pixels>()
+const blendingModels: Record<string, string> = {
+  'blend-reference-zero': 'reference-animation',
+  'blend-reference-half': 'reference-animation',
+  'blend-reference-full': 'reference-animation',
+  'blend-additive-stack': 'stacking',
+  'blend-override-order': 'layers',
+}
 const cases = [
   'plain',
   'rest',
@@ -48,6 +55,7 @@ const cases = [
   'warp',
   'warp-v13',
   'missing',
+  ...(process.argv.includes('--blending') ? Object.keys(blendingModels) : []),
   ...(process.argv.includes('--tracks')
     ? ['animation-disabled', 'animation-combined', 'multi-tail-playback']
     : []),
@@ -71,7 +79,7 @@ for (const name of cases) {
     await fs.mkdir(path.join(projectDir, 'models'), { recursive: true })
     if (name !== 'missing') {
       await fs.copyFile(
-        path.join(fixtures, `models/${name}.mdl`),
+        path.join(fixtures, `models/${blendingModels[name] ?? name}.mdl`),
         path.join(projectDir, 'models/puppet.mdl'),
       )
     }
@@ -86,18 +94,27 @@ for (const name of cases) {
     const sceneFile = build.files.find((entry) => entry.path === 'scene.json')
     assert(sceneFile)
     const scene: { objects: Array<Record<string, unknown>> } = JSON.parse(sceneFile.data)
-    if (name !== 'rest')
-      scene.objects[0].animationlayers = [
-        {
-          id: 42,
-          animation: name === 'multi-tail-playback' ? 202 : 101,
-          name: 'Move',
-          rate: 1,
-          blend: 1,
-          additive: false,
-          visible: true,
-        },
-      ]
+    const animationLayers = [
+      {
+        id: 42,
+        animation: name === 'multi-tail-playback' ? 202 : 101,
+        name: 'Move',
+        rate: name.startsWith('blend-reference-') ? 0 : 1,
+        blend: name === 'blend-reference-zero' ? 0 : name === 'blend-reference-half' ? 0.5 : 1,
+        additive: false,
+        visible: true,
+      },
+    ]
+    if (name !== 'rest') scene.objects[0].animationlayers = animationLayers
+    if (name === 'blend-additive-stack' || name === 'blend-override-order')
+      scene.objects[0].animationlayers = [0, 1].map((index) => ({
+        id: 42 + index,
+        animation: index + 1,
+        rate: 100,
+        blend: 1,
+        additive: index === 0 || name === 'blend-additive-stack',
+        visible: true,
+      }))
     await fs.writeFile(path.join(projectDir, 'scene.json'), makerJson(scene))
   }
   const png = await renderProject({ projectDir, assetsDir, width: 256, height: 256, settleMs: 500 })
@@ -116,6 +133,29 @@ const differences = Object.fromEntries(
     return [name, differingShare(baseline, pixels)]
   }),
 )
+if (process.argv.includes('--blending')) {
+  for (const [name, [shiftX, shiftY]] of Object.entries({
+    'blend-reference-zero': [20, 0],
+    'blend-reference-half': [10, -10],
+    'blend-reference-full': [0, -20],
+    'blend-additive-stack': [25, 0],
+    'blend-override-order': [4, 0],
+  })) {
+    const pixels = captures.get(name)
+    assert(pixels)
+    assert.deepEqual(
+      redBounds(pixels),
+      {
+        count: 4096,
+        minX: 96 + shiftX,
+        minY: 96 + shiftY,
+        maxX: 159 + shiftX,
+        maxY: 159 + shiftY,
+      },
+      `${name} violated the Linux blending contract`,
+    )
+  }
+}
 const library =
   process.env.WE_RE_RENDERER_LIBRARY ?? '/opt/linux-wallpaperengine/liblinux-wallpaperengine-lib.so'
 const libraryBytes = await fs.readFile(library).catch(() => null)

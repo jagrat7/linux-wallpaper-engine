@@ -23,4 +23,4 @@ The direct `.mdl` writer uses only Python's standard library; it does not need R
 
 `function` also reports missing facets. The large puppet loader (`0x14000e2c0`, 67,286 bytes) exceeds Ghidra's default 50 MiB decompiler response limit. Its assembly and referenced strings are available even when pseudocode is absent. A higher response limit can be requested with `REA_GHIDRA_DECOMPILE_MAX_PAYLOAD_MIB`; an absent pseudocode result must not be treated as a complete decompile.
 
-[prototype.md](prototype.md) records backend verification. [formats/puppet-source.md](formats/puppet-source.md) records the editable puppet source and measured animation behavior. [renderer-fork.md](renderer-fork.md) records the selected Linux renderer development base, our parser patch and measured remaining gaps.
+[prototype.md](prototype.md) records backend verification. [formats/puppet-source.md](formats/puppet-source.md) records the editable puppet source and measured animation behavior. [renderer-fork.md](renderer-fork.md) records the selected Linux renderer development base, our parser/runtime patches, pose-preserving blend checks and measured remaining gaps.
