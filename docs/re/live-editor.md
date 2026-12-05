@@ -1,0 +1,16 @@
+# Live editor file observations
+
+Wallpaper Engine 2.8.52 under Proton, 2026-12-05. Snapshots, hashes and JSON copies are under ignored `dev/re/out/live/`; paths below are relative to `projects/myprojects/re-test-retry/`. Only observations from this session are claimed.
+
+## 1. Create from image
+
+Created a 1920×1080 8-bit RGB gradient PNG, chose Create Wallpaper, named the project `re-test-retry`, left Resize image unchecked, and saved with Ctrl+S. The project did not exist before the action. After saving, the editor had created:
+
+- `project.json` (276 bytes), `scene.json` (1,579 bytes)
+- `materials/gradient8.png` (9,204), `materials/gradient8.tex-json` (130), `materials/gradient8.tex` (13,986), `materials/gradient8.json` (240)
+- `models/gradient8.json` (67)
+- Eight compiled editor shader blobs in `shaders/blobsSM40/`, named `1d2f812074e4bbc1367eb2c8e3ef829e966c2e06_EDIT.dxs`, `3b44a629c38f0cf1acd4135810f08904bb7ab604_EDIT.dxs`, `5aa4b48902844fe19034ff3f4438eb9a1b166608_EDIT.dxs`, `6731cc2f04aea4d75518c4d1ac7a3500944911f6_EDIT.dxs`, `7a2dadda55a699d55e27453e435cf3f18953c7e2_EDIT.dxs`, `cef1ed3135d23a37e47ab179f3db9803d7c523e3_EDIT.dxs`, `e63c6c44aa0dcef6dd5e737823306ea5349773de_EDIT.dxs`, and `fe7b4769a043d9c65a8e2ccd336d25858f756cf3_EDIT.dxs`.
+
+The scene object was `{"id":17,"name":"gradient8","image":"models/gradient8.json","origin":"960.00000 540.00000 0.00000","size":"1920.00000 1080.00000","locktransforms":true,"disablepropagation":false}`. Its model contains `{"autosize":true,"material":"materials/gradient8.json"}`. The material uses `genericimage4`, translucent blending and texture `gradient8`. The texture settings specify `rgba8888`, `bleedtransparentcolors`, `clampuvs`, `halfmip` and `nonpoweroftwo` as true.
+
+An earlier attempt, `re-test-live`, produced only `project.json` and an empty `scene.json` before the editor became unresponsive. The cause is unknown; after restarting, the successful retry used an 8-bit PNG. Do not infer that PNG bit depth caused the failure. The failed attempt was captured before restart; it was not saved as a finished wallpaper.
