@@ -219,6 +219,10 @@ Confirmed by running it:
 - Options come from `<model name>.json` next to the source (`models/tri.json`). `{"normals": true, "tangentspace": true}` changes the vertex format from 0x9 to 0xf. Other keys read by the compiler (`FUN_140020260`, code only): `skinning`, `seconduvchannel`, `normalizeuvs`, `skins`, `materialbasedirectory`, `materialdirectory`.
 - The material path written into the file is `materials/models/` + `materialdirectory` + the OBJ material name + `.json`. The compiler does not create that material file.
 
+Puppets go through the same mode. When the input's extension is `.json`, the compiler loads it as puppet editor data (`FUN_14000e2c0`, which also opens the layer's `.tex`) instead of calling the model importer (`FUN_1400a5370`). The UI binary holds the matching names `_puppet.json` and `_puppet.mdl`, so the editor's puppet source is `models/<name>_puppet.json`. Its contents were not examined; no puppet source exists on this machine. Confidence: medium (code only).
+
+`.json` is also in the engine's list of model source extensions. So if a `_puppet.json` sits next to a `_puppet.mdl` that is older than it or is not `MDLV0023`, the engine will try to recompile it. A hand-written puppet `.mdl` should ship without that source file, as workshop packages do.
+
 ## Not confirmed
 
 - Meaning of the 12-byte-per-vertex extra set, of mesh flag 0x1000, and of bone `kind`.
