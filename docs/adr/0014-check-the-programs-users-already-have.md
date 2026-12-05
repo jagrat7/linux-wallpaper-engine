@@ -59,7 +59,7 @@ The install `route` for a backend that is broken or unusable updates the package
 | A pacman repository package, such as chaotic-aur's `awww-git` | `pacman -S` of that package |
 | An AUR package, such as `linux-wallpaperengine-git` | The AUR helper rebuilds that package (`--rebuild`) |
 | A Debian, Ubuntu or Fedora package (`dpkg-query -L` of its `apt` package, `rpm -qf`; added with apt and dnf in #196) | apt-get or dnf reinstalls that package |
-| A Nix package in the user's own profile (`~/.nix-profile`, `~/.local/state/nix/profile`), on NixOS too, where the app installs it there | Removed and installed again from nixpkgs, when it is the backend's `nix` package |
+| A Nix package in the user's own profile (`~/.nix-profile`, `~/.local/state/nix/profile`), on NixOS too, where the app installs it there | Upgraded in one step (`nix profile upgrade`, or `nix-env -iA` in a profile `nix-env` made), when it is the backend's `nix` package |
 | A Nix package from a NixOS system or Home Manager configuration (`/run/current-system/sw`, `/etc/profiles/per-user`) | None: `unsupported` says to update it in that configuration |
 | A file no package owns | None: a package would land behind it on PATH, so `unsupported` says to update or remove it |
 
