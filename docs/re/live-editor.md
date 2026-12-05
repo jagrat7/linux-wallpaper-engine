@@ -39,3 +39,7 @@ Added the default Text Layer and saved. Only `scene.json` changed and `shaders/b
 ## 4b. Particle preset
 
 Added the built-in DNA preset and saved. The editor changed `scene.json` and added `materials/presets/dna.json`, `particles/presets/dna.json`, `presets/abstract/preset.json` and `shaders/blobsSM40/0f8654828ad92dc318a54bb23f2b41aef6b1f6a7_EDIT.dxs`. Its scene object is `{"id":35,"name":"DNA","origin":"960.00000 540.00000 0.00000","particle":"particles/presets/dna.json","solid":true,"disablepropagation":false}`. The referenced particle definition and preset metadata are captured in the snapshot.
+
+## 4c. Sound layer
+
+Imported a generated one-second 440 Hz WAV, selected Mute in editor, and saved. The diff added `sounds/tone.wav` and `shaders/blobsSM40/65de45e21f74636ea925a680562ab9b79a409487_EDIT.dxs`, and changed `scene.json`. The object has ID 38, `sound: ["sounds/tone.wav"]`, `playbackmode: "loop"`, `volume: 1.0`, `muteineditor: true`, `startsilent: false`, and `spatialization: false`. The default mute setting was false; it was switched on immediately after import. Actual audio output was not checked.
