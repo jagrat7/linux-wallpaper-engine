@@ -250,11 +250,11 @@ In CI, download the `bombadil-attempt-<n>` artifact and run the same commands on
 
 - Put it next to the code, in `<module>.test.ts`, and import from `vite-plus/test`.
 - Test pure functions directly, with examples, properties or both.
-- Test a service through `bootApp`, with the real services it uses. Do not export helpers from a service file, or add members to a service, just for a test.
+- Test a service through `bootApp`, with the real services it uses. Do not export helpers from a service file, or add members to a service, just for a test: a service's public file exports only its service (`local/service-file-shape`). A test in the service's folder can import that folder's `.utils.ts`, `.types.ts` or `.sql.ts` directly; one outside it goes through `<dir>/<dir>.ts`, or a nested service's own public file, such as `remotes/wallhaven/wallhaven.ts` to build a remote on a test clock (`local/no-server-deep-imports`).
 - Do not use `vi.mock`, `vi.fn` or `vi.spyOn`. When something outside the app is needed, use the throwaway machine: a fake program in `bin`, a file in the Steam library, or a row in SQLite.
 - Assert on what can be seen from outside: argv (`env.liveBackends()`), recorded calls (`env.calls('hyprctl')`), SQLite rows (`app.sql`), files, and return values.
 - Prefer one property with an oracle (a small model of the rule) over many examples of the same rule. Use `fc.commands` and `fc.asyncModelRun` for stateful services.
-- Wait for a process with `waitFor(env.liveBackends, …)`, never with a fixed sleep.
+- Wait for a process with `waitFor(env.liveBackends, …)`, never with a fixed sleep. That includes waiting for backends to exit: a renderer's `shutdown()` (from `app.quit()`) and `pkill -9` return once the signal is sent, so assert that nothing is left with `waitFor`, not with `expect(env.liveBackends()).toEqual([])` at once.
 - If a run can leave processes behind, clean them up at the start of the next run, with `process.kill` on the pids from `env.liveBackends()`.
 
 ## Recipe for the PRs above this one

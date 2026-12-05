@@ -1,3 +1,4 @@
+import { join as joinPath } from 'node:path'
 import * as fs from 'node:fs/promises'
 import {
   GITHUB_RAW_URL,
@@ -353,3 +354,18 @@ export function catalogControls(
     sections,
   }
 }
+
+// How long the catalog counts as unreachable after a failure: doubling from the first, up to the last
+export const OUTAGE_FIRST_MS = 30_000
+
+export const OUTAGE_MAX_MS = 5 * 60_000
+
+// At most one progress announcement this often while a download runs
+export const PROGRESS_INTERVAL_MS = 250
+
+export const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
+// Where saved indexes are kept. Electron loads on first use, so modules that read the remotes load without it
+export const savedIndexFolder = async (): Promise<string> =>
+  joinPath((await import('electron')).app.getPath('userData'), 'catalog-indexes')

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 import type * as SqlClient from 'effect/sql/SqlClient'
 import type { Playlist, PlaylistDraft, PlaylistRef } from '@wallpaperx/contracts/playlist'
+import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { databaseService } from '../database/database'
 import { startPlaylistProcess, type LaunchBackendFn } from './playlist-runner'
 import {
@@ -17,8 +18,6 @@ import {
   savePlaylist,
   stampStarted,
 } from './playlist.sql'
-
-type WriteResult = { success: boolean; error?: string }
 
 /**
  * The user's playlists, saved in the `playlists` and `playlist_items` tables by
@@ -76,7 +75,7 @@ class PlaylistService {
   }
 
   /** Adds `playlist` with a new id, which the result carries. */
-  createPlaylist(playlist: PlaylistDraft): Promise<WriteResult & { id?: string }> {
+  createPlaylist(playlist: PlaylistDraft): Promise<MutationResult & { id?: string }> {
     const id = randomUUID()
     return this.write(savePlaylist(id, playlist, Date.now(), true), 'Failed to create playlist', {
       id,
@@ -84,12 +83,12 @@ class PlaylistService {
   }
 
   /** Replaces playlist `id`'s name, settings and items: rename, reorder, add and remove alike. */
-  updatePlaylist(id: string, playlist: PlaylistDraft): Promise<WriteResult> {
+  updatePlaylist(id: string, playlist: PlaylistDraft): Promise<MutationResult> {
     return this.write(savePlaylist(id, playlist, Date.now(), false), 'Failed to update playlist')
   }
 
   /** Deletes playlist `id`. A screen playing it keeps playing until it stops. */
-  deletePlaylist(id: string): Promise<WriteResult> {
+  deletePlaylist(id: string): Promise<MutationResult> {
     return this.write(
       Effect.flatMap(deletePlaylist(id), (found) =>
         found ? Effect.void : Effect.fail(new PlaylistRejected({ message: 'Playlist not found' })),
@@ -120,7 +119,7 @@ class PlaylistService {
     program: Effect.Effect<unknown, E, SqlClient.SqlClient>,
     fallback: string,
     extra: { id?: string } = {},
-  ): Promise<WriteResult & { id?: string }> {
+  ): Promise<MutationResult & { id?: string }> {
     try {
       await databaseService.run(program)
       return { success: true, ...extra }

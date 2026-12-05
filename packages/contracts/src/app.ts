@@ -4,8 +4,19 @@ import type { SortBy, SortOrder } from './sort'
 import type { ThemeOption } from './theme'
 import { DEFAULT_WALLPAPER_GRID_DENSITY, type WallpaperGridDensity } from './grid'
 import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS, type WorkshopSortBy } from './workshop'
-import type { AgeRating, WallpaperFilterType } from './wallpaper'
+import type { AgeRating, PlaybackInvalidationKey, WallpaperFilterType } from './wallpaper'
 import type { ImageRendererId } from './provider'
+
+/** A query the main process announces has changed, so the renderer reads it again. */
+export type InvalidationKey =
+  | 'wallpaper.getWallpapers'
+  | 'wallpaper.getCompatibilityMap'
+  | PlaybackInvalidationKey
+  | 'display.list'
+  | 'settings.systemTheme'
+  | 'app.updateStatus'
+  | 'remote.status'
+  | 'remote.controls'
 
 export interface AppSettings {
   // Performance settings (backend supported)

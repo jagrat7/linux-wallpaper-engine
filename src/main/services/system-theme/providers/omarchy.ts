@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { SystemThemePalette } from '../system-theme.types'
+import type { SystemThemePalette } from '@wallpaperx/contracts/theme'
 import { subtleSidebarColor } from '../system-theme.utils'
 
 const HEX_COLOR_PATTERN = /^#[\da-f]{6}(?:[\da-f]{2})?$/i

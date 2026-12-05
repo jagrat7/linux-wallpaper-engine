@@ -41,7 +41,7 @@ So the daemon never draws a screen the supervisor did not give it. It starts wit
 
 ### Detection
 
-`detectRenderers` says, for each image renderer, whether it **works** here and why not:
+`rendererService.detect()` (`detectRenderers` in `renderer.utils.ts`) says, for each image renderer, whether it **works** here and why not:
 
 | Case | `RendererOption` |
 | -- | -- |
@@ -63,7 +63,7 @@ awww's warning stays because the safety above comes from reading the source, not
 - `imageRenderer` is `'swaybg' | 'awww' | null`. Null, the default, means the first one that works, so **swaybg** wherever it works.
 - The renderer that draws (`KindRenderers.active`) is the chosen one when it works, else the first that works. If none works, it is the chosen one, or swaybg, so the apply fails as `missing-backend` or `exited-early` and the UI offers Install. When `active` is not the chosen one, `fallback` says why, and the supervisor logs it at each start.
 - The setting is checked against detection when it is read, not when it is saved: a choice of awww is kept while awww is missing, so it takes over once awww is installed. `settings.update` accepts only `IMAGE_RENDERER_IDS` or null.
-- `pickRenderer(item, id)` takes the renderer that `chooseRenderer(kind)` names, at every start. Clearing a screen nothing is live on goes through every renderer for its kind, since either may have drawn it.
+- `pickRenderer(item, id)` takes the renderer that `chooseRenderer(kind)` in `supervisor.utils.ts` names from `rendererService.detect()`, at every start. Clearing a screen nothing is live on goes through every renderer for its kind, since either may have drawn it.
 - Changing `imageRenderer` restarts only the screens that show images (`restart` with `kinds: ['image']`). A Wallpaper Engine screen keeps its process.
 - `AWWW_BACKEND` names the `awww` package for pacman and Nix only, with `awww-daemon` as its `daemon`.
 

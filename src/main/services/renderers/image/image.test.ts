@@ -357,7 +357,8 @@ class Relaunch implements Command {
   check = () => true
   async run(model: Model, real: Real) {
     await real.app.quit()
-    expect(env.liveBackends()).toEqual([])
+    // The backends got SIGTERM; give each a moment to exit
+    await waitFor(env.liveBackends, (left) => left.length === 0)
 
     const saved = known(model)
     const pids = saved
@@ -429,7 +430,8 @@ describe('still images beside Wallpaper Engine projects', () => {
         params(6),
       )
       await real?.app.quit()
-      expect(env.liveBackends()).toEqual([])
+      // The backends got SIGTERM; give each a moment to exit
+      await waitFor(env.liveBackends, (left) => left.length === 0)
     },
     timeout(60_000),
   )
@@ -474,7 +476,7 @@ describe('swaybg', () => {
     'draws each screen with its own swaybg, scaled as the wallpaper override, then the setting, say',
     async () => {
       const { settingsService } = await app.load('settings')
-      const { debugLog } = await app.load('renderer')
+      const { debugLog } = (await app.load('renderer')).rendererService
       const scaling = fc.constantFrom('default', 'fill', 'fit', 'stretch')
       await fc.assert(
         fc.asyncProperty(

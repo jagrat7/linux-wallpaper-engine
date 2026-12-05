@@ -8,15 +8,10 @@ import {
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
-import { wallhavenRemote } from '../../remotes/remote'
+import { remoteService } from '../../remotes/remote'
 import type { IProvider } from '../provider.interface'
-import { readDownloads } from './wallhaven.utils'
-
-// How long the folder may stay quiet before a change counts as finished
-const CHANGE_DEBOUNCE_MS = 500
-
-const FOLDERS_MESSAGE =
-  'Wallhaven downloads into a folder the app manages; none can be added or removed'
+import { CHANGE_DEBOUNCE_MS, noRemote } from '../provider.utils'
+import { readDownloads, FOLDERS_MESSAGE } from './wallhaven.utils'
 
 /**
  * The images the Wallhaven remote downloaded, read from the folder the app
@@ -79,7 +74,8 @@ export class WallhavenProvider implements IProvider {
    */
   async mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult> {
     if (action.kind !== 'remove') return { success: false, error: FOLDERS_MESSAGE }
-    return wallhavenRemote.mutate({ kind: 'remove', id: action.id })
+    const remote = remoteService.remoteFor('wallhaven')
+    return remote ? remote.mutate({ kind: 'remove', id: action.id }) : noRemote('wallhaven')
   }
 
   /** Make the folder when it is not there yet, so it can be watched, then read it. */

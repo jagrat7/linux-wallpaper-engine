@@ -7,21 +7,18 @@ import {
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../../invalidation'
-import { steamRemote } from '../../remotes/remote'
+import { remoteService } from '../../remotes/remote'
 import type { IProvider } from '../provider.interface'
+import { CHANGE_DEBOUNCE_MS, noRemote } from '../provider.utils'
 import {
+  FOLDERS_MESSAGE,
+  NO_LIBRARY_MESSAGE,
+  PRESET_REMOVE_MESSAGE,
   findWallpaperFolders,
   readWallpapers,
   steamLibraryRoots,
   type WallpaperFolder,
 } from './steam.utils'
-
-// How long the folders may stay quiet before a change counts as finished
-const CHANGE_DEBOUNCE_MS = 500
-
-const NO_LIBRARY_MESSAGE = 'No Steam library with Wallpaper Engine wallpapers was found'
-const FOLDERS_MESSAGE = 'Steam finds its own library folders; none can be added or removed'
-const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be removed'
 
 /**
  * The wallpapers Steam Workshop downloaded, and the presets Wallpaper Engine
@@ -88,7 +85,8 @@ export class SteamProvider implements IProvider {
     const wallpaper = (await this.query()).find(({ id }) => id === action.id)
     if (wallpaper && !wallpaper.workshopId) return { success: false, error: PRESET_REMOVE_MESSAGE }
 
-    return steamRemote.mutate({ kind: 'remove', id: action.id })
+    const remote = remoteService.remoteFor('steam')
+    return remote ? remote.mutate({ kind: 'remove', id: action.id }) : noRemote('steam')
   }
 
   /** Scan every library, then watch the folders it found. */

@@ -12,10 +12,8 @@ import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
 import type { IProvider } from '../provider.interface'
+import { CHANGE_DEBOUNCE_MS } from '../provider.utils'
 import { readCatalogDownloads } from './index-catalog.utils'
-
-// How long the folder may stay quiet before a change counts as finished
-const CHANGE_DEBOUNCE_MS = 500
 
 /**
  * The images an index catalog's remote downloaded, such as dharmx's, read from

@@ -7,26 +7,18 @@ import {
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../../invalidation'
-import { settingsService } from '../../settings'
 import type { IProvider } from '../provider.interface'
+import { CHANGE_DEBOUNCE_MS } from '../provider.utils'
 import type { FolderList } from './local.types'
-import { folderToAdd, normalizeFolder, readFolders } from './local.utils'
-
-// How long the folders may stay quiet before a change counts as finished
-const CHANGE_DEBOUNCE_MS = 500
-
-const NO_FOLDERS_MESSAGE = 'No folders added yet'
-const NOT_IN_LIBRARY_MESSAGE = 'This image is not in a folder the app reads'
-
-/** Moves `file` to the desktop's trash. Electron loads on first use, so modules that read the library load without it. */
-const moveToTrash = async (file: string): Promise<void> =>
-  (await import('electron')).shell.trashItem(file)
-
-/** The `localFolders` setting. */
-const settingsFolders: FolderList = {
-  read: () => settingsService.getSetting('localFolders') ?? [],
-  write: (folders) => settingsService.setSetting('localFolders', folders),
-}
+import {
+  folderToAdd,
+  normalizeFolder,
+  readFolders,
+  NO_FOLDERS_MESSAGE,
+  NOT_IN_LIBRARY_MESSAGE,
+  moveToTrash,
+  settingsFolders,
+} from './local.utils'
 
 /**
  * The images in the folders the user added (the `localFolders` setting), read

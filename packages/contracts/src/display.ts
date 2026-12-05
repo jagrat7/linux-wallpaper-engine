@@ -24,3 +24,18 @@ export const DISPLAY_COMMANDS = {
   wlrRandr: 'wlr-randr',
   gnomeRandrQuery: 'gnome-randr query',
 } as const
+
+/** A connected screen, as the display service detects it. */
+export interface Display {
+  id: string
+  name: string
+  resolution: string
+  width: number
+  height: number
+  x: number
+  y: number
+  refreshRate: number
+  primary: boolean
+  connected: boolean
+  degraded: boolean
+}

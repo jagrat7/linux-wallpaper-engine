@@ -6,6 +6,7 @@ import {
   WALLPAPER_TYPE_OPTIONS,
 } from '@wallpaperx/contracts/wallpaper'
 import { WORKSHOP_RESOLUTION_OPTIONS, WORKSHOP_TAG_OPTIONS } from '@wallpaperx/contracts/workshop'
+import { PROVIDER_DESCRIPTORS } from '@wallpaperx/contracts/provider'
 import { REMOTE_IDS, type BrowseQuery, type RemoteItem } from '@wallpaperx/contracts/remote'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
@@ -31,13 +32,13 @@ const launch = async () => {
   const { inProcessCaller } = await import('../../../rpc/client')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
-  const { disposeRemotes } = await import('../remote')
+  const { remoteService } = await import('../remote')
   const { invalidationService } = await import('../../invalidation')
   const announced = { status: 0 }
   invalidationService.subscribe((key) => {
     if (key === 'remote.status') announced.status++
   })
-  disposers.push(disposeRemotes)
+  disposers.push(() => remoteService.disposeRemotes())
   return { call: inProcessCaller(RemoteRpcs, RemoteHandlers), announced }
 }
 const disposers: (() => void)[] = []
@@ -263,11 +264,10 @@ describe('Steam', () => {
 
   it('answers only for a remote this version has, which every provider that says it has one does (ADR 0004)', async () => {
     const { call } = await launch()
-    const { PROVIDERS } = await import('../../providers/provider')
     const listed = await call('remote.list', undefined)
     // Every remote the contracts name is in this version
     expect(listed).toEqual([...REMOTE_IDS])
-    for (const { descriptor } of PROVIDERS) {
+    for (const descriptor of PROVIDER_DESCRIPTORS) {
       expect({ provider: descriptor.id, hasRemote: descriptor.hasRemote }).toEqual({
         provider: descriptor.id,
         hasRemote: listed.some((id) => id === descriptor.id),

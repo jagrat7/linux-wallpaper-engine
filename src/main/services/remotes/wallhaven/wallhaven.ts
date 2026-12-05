@@ -1,11 +1,12 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import type {
-  BrowseQuery,
-  RemoteAction,
-  RemotePage,
-  RemoteStatus,
+import {
+  type BrowseQuery,
+  type RemoteAction,
+  type RemotePage,
+  type RemoteStatus,
+  RemoteUnavailableError,
 } from '@wallpaperx/contracts/remote'
 import {
   WALLHAVEN_CACHE_TTL_MS,
@@ -19,7 +20,6 @@ import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
 import { invalidationService } from '../../invalidation'
 import type { IRemote } from '../remote.interface'
-import { RemoteUnavailableError } from '../remote.utils'
 import type { WallhavenDownload, WallhavenOutage, WallhavenRemoteDeps } from './wallhaven.types'
 import {
   WALLHAVEN_REMOTE_CONTROLS,
@@ -34,33 +34,18 @@ import {
   toDownloadMeta,
   toRemotePage,
   type WallhavenInfo,
+  MAX_RATE_LIMIT_RETRIES,
+  OUTAGE_FIRST_MS,
+  OUTAGE_MAX_MS,
+  RATE_LIMITED_MS,
+  PROGRESS_INTERVAL_MS,
+  OFFLINE_MESSAGE,
+  RATE_LIMITED_MESSAGE,
+  UNREADABLE_MESSAGE,
+  serverDownMessage,
+  requestError,
+  downloadError,
 } from './wallhaven.utils'
-
-// Retries after a 429 before giving up for a while
-const MAX_RATE_LIMIT_RETRIES = 3
-// How long Wallhaven counts as unreachable after a failure: doubling from the first, up to the last
-const OUTAGE_FIRST_MS = 30_000
-const OUTAGE_MAX_MS = 5 * 60_000
-const RATE_LIMITED_MS = 60_000
-// At most one progress announcement this often while a download runs
-const PROGRESS_INTERVAL_MS = 250
-
-const OFFLINE_MESSAGE = "Wallhaven can't be reached. Check your internet connection."
-const RATE_LIMITED_MESSAGE = 'Wallhaven is limiting requests. Trying again in a minute.'
-const UNREADABLE_MESSAGE = "Wallhaven sent an answer this app can't read. Trying again shortly."
-const serverDownMessage = (status: number) =>
-  `Wallhaven is not answering right now (HTTP ${status}). Trying again shortly.`
-
-/** An answer Wallhaven gave that says nothing about whether it can be reached, such as a 404. */
-class WallhavenRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message)
-    this.name = 'WallhavenRequestError'
-  }
-}
 
 /**
  * The Wallhaven online catalog, over its public API. See
@@ -385,22 +370,6 @@ export class WallhavenRemote implements IRemote {
     const names = await fs.readdir(folder).catch(() => [])
     return names.find((name) => parseWallhavenFileName(name) === id) ?? null
   }
-}
-
-/** What a 4xx answer means, other than 429. */
-function requestError(status: number): WallhavenRequestError {
-  if (status === 404)
-    return new WallhavenRequestError('Wallhaven has no wallpaper with this id', 404)
-  if (status === 401)
-    return new WallhavenRequestError('This wallpaper needs a Wallhaven API key', 401)
-  return new WallhavenRequestError(`Wallhaven answered HTTP ${status}`, status)
-}
-
-function downloadError(error: unknown): string {
-  if (error instanceof RemoteUnavailableError || error instanceof WallhavenRequestError) {
-    return error.message
-  }
-  return `Downloading from Wallhaven failed: ${error instanceof Error ? error.message : String(error)}`
 }
 
 export const wallhavenRemote = new WallhavenRemote()

@@ -1,10 +1,10 @@
-import { bjarneoRemote } from '../../../remotes/remote'
 import { IndexCatalogProvider } from '../index-catalog'
+import { remoteOf } from '../../provider.utils'
 
 /** The images downloaded from bjarneo's catalog (bjarneo/wallpapers), in `downloads/bjarneo`. */
 class BjarneoProvider extends IndexCatalogProvider {
   constructor() {
-    super('bjarneo', bjarneoRemote)
+    super('bjarneo', remoteOf('bjarneo'))
   }
 }
 

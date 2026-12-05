@@ -1,29 +1,4 @@
-/**
- * Why a start failed:
- * - `missing-backend`: its program is not on PATH. The UI offers Install.
- * - `unusable-backend`: its program is a version the app cannot drive (`BackendState.unusable`).
- *   The message says why. Like `missing-backend`, the screens keep what they showed.
- * - `exited-early`: the program died at once, as one that cannot show the wallpaper does.
- * - `failed`: anything else, with a message.
- */
-export type StartFailureReason = 'missing-backend' | 'unusable-backend' | 'exited-early' | 'failed'
-
-export type StartResult =
-  | { ok: true; sessions: RenderSession[] }
-  | { ok: false; reason: StartFailureReason; message?: string }
-
-/** One running backend, with the functions that control it. */
-export interface RenderSession {
-  readonly screens: readonly string[]
-  /**
-   * Stops the backend and resolves once it has exited, or after a bounded wait if the
-   * process lingers. `onExit` is never called for it afterwards.
-   */
-  stop(): Promise<void>
-  /** Both missing when the backend cannot pause. False if it could not be reached. */
-  pause?(): Promise<boolean>
-  resume?(): Promise<boolean>
-}
+import type { ChildProcess } from 'node:child_process'
 
 /** One process on this machine, as `ps` lists it. */
 export interface ProcessEntry {
@@ -53,4 +28,11 @@ export interface WallpaperTool {
   owner?: 'omarchy'
   /** How the UI names it, such as "Omarchy's swaybg". */
   label: string
+}
+
+/** A backend that has been spawned but not yet handed out in a session. */
+export interface Launch {
+  proc: ChildProcess
+  /** Call once `start` hands the session out; exits before that are `start`'s to report. */
+  handOut(): void
 }

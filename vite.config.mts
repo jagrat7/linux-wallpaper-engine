@@ -142,6 +142,8 @@ export default defineConfig({
           serverDirectory: 'src/main/services',
         },
       ],
+      // Applies to service public files only; the rule picks them out by path
+      'local/service-file-shape': 'error',
       'react/react-in-jsx-scope': 'off',
       'react/no-multi-comp': 'error',
       'react/set-state-in-effect': 'warn',
@@ -154,20 +156,6 @@ export default defineConfig({
       'vite-plus/prefer-vite-plus-imports': 'error',
     },
     overrides: [
-      {
-        files: [
-          'src/main/services/compatibility.ts',
-          'src/main/services/display.ts',
-          'src/main/services/invalidation.ts',
-          'src/main/services/settings.ts',
-          'src/main/services/store.ts',
-          'src/main/services/playlists/playlist.ts',
-          'src/main/services/system-theme/system-theme.ts',
-        ],
-        rules: {
-          'local/only-service-export': 'error',
-        },
-      },
       {
         // Every scrollbar uses the scrollbar-styled utility from src/renderer/styles/global.css
         files: ['src/renderer/**'],

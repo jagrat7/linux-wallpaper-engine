@@ -1,3 +1,4 @@
+import * as fs from 'node:fs/promises'
 import type { ChildProcess, StdioOptions } from 'node:child_process'
 import * as path from 'node:path'
 import type { AppSettings } from '@wallpaperx/contracts/app'
@@ -12,6 +13,7 @@ import {
   type RendererOption,
   type WallpaperKey,
 } from '@wallpaperx/contracts/provider'
+import type { StartResult } from '@wallpaperx/contracts/renderer'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   WALLPAPER_KINDS,
@@ -19,16 +21,11 @@ import {
   type WallpaperKind,
 } from '@wallpaperx/contracts/wallpaper'
 import { backendService } from '../backends/backend'
-import { findWallpapers, folderExists, readLibrary, readOverrides } from '../providers/provider'
+import { providerService } from '../providers/provider'
 import { settingsService } from '../settings'
 import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
 import { awwwNamespace } from './awww/awww.utils'
-import type {
-  ProcessEntry,
-  StartResult,
-  WallpaperTool,
-  WallpaperToolCommand,
-} from './renderer.types'
+import type { ProcessEntry, WallpaperTool, WallpaperToolCommand } from './renderer.types'
 
 // ── Process helpers shared by every process-based renderer ─────────────────
 
@@ -404,7 +401,7 @@ export const debugLog = {
 /** The file the library saved for `wallpaperId`. Null when it has none or cannot be read. */
 export const savedImageFile = async (wallpaperId: WallpaperKey): Promise<string | null> => {
   try {
-    return (await findWallpapers([wallpaperId]))[0]?.folder ?? null
+    return (await providerService.findWallpapers([wallpaperId]))[0]?.folder ?? null
   } catch (error) {
     console.error(`Finding the file of ${wallpaperId} failed:`, error)
     return null
@@ -418,7 +415,7 @@ export const savedImageFile = async (wallpaperId: WallpaperKey): Promise<string 
 export const imageFileOf = async (wallpaperId: WallpaperKey): Promise<string | null> => {
   const saved = await savedImageFile(wallpaperId)
   if (saved !== null && (await folderExists(saved))) return saved
-  const library = await readLibrary({ settled: true }).catch((error: unknown) => {
+  const library = await providerService.readLibrary({ settled: true }).catch((error: unknown) => {
     console.error(`Scanning the library for ${wallpaperId} failed:`, error)
     return []
   })
@@ -430,7 +427,7 @@ export const imageFileOf = async (wallpaperId: WallpaperKey): Promise<string | n
 export const imageScalingOf = async (wallpaperId: WallpaperKey): Promise<ScalingOption> => {
   const settings = await settingsService.loadSettings()
   try {
-    return (await readOverrides(wallpaperId)).scaling ?? settings.defaultScaling
+    return (await providerService.readOverrides(wallpaperId)).scaling ?? settings.defaultScaling
   } catch (error) {
     console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
     return settings.defaultScaling
@@ -594,22 +591,9 @@ export const detectRenderers = async (
   return CHOOSABLE_KINDS.map((kind) => kindRenderers(kind, chosenRenderer(kind, settings), facts))
 }
 
-/**
- * The renderer that draws `kind` now, as `detectRenderers` picks it, and why it
- * is not the chosen one. The first renderer for the kind when detection fails.
- */
-export const chooseRenderer = async (
-  kind: WallpaperKind,
-): Promise<{ id: RendererId | undefined; fallback?: string }> => {
-  const [first] = KIND_RENDERERS[kind]
-  if (!CHOOSABLE_KINDS.includes(kind)) return { id: first }
-  try {
-    const found = (await detectRenderers()).find((renderers) => renderers.kind === kind)
-    return found
-      ? { id: found.active, ...(found.fallback && { fallback: found.fallback }) }
-      : { id: first }
-  } catch (error) {
-    console.error(`Picking the renderer for ${kind} failed, using ${first}:`, error)
-    return { id: first }
-  }
-}
+/** Whether `folder` is there on disk. */
+export const folderExists = (folder: string): Promise<boolean> =>
+  fs.access(folder).then(
+    () => true,
+    () => false,
+  )

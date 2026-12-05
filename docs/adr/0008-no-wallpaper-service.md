@@ -37,12 +37,14 @@ The renderer finds the folder in the library, and reads the settings and the wal
 `IProvider` keeps its four members and still only reads the disk. What they share is beside them in `src/main/services/providers/`:
 
 ```ts
-// provider.ts, the folder's public file
+// provider.ts, the folder's public file: methods of `providerService`
 
 /** The library by title, from the database, which every provider's scan reconciles. */
 readLibrary(options?: { settled?: boolean }): Promise<Wallpaper[]>
 /** Every provider starts a fresh scan. Does not wait; the next read does. */
 refreshLibrary(): void
+/** The library, and every provider with its status, wallpaper count and backends. */
+readCatalog(): Promise<Catalog>
 
 /** Kind, folder, whether the files are there, title and thumbnail, by id. Never scans. */
 findWallpapers(ids: readonly WallpaperKey[]): Promise<SavedWallpaper[]>
@@ -65,7 +67,7 @@ Still `dispatch`, `screens` and `shutdown`. Three things were added:
 
 ### Renderer: what depends on the backend
 
-The Wallpaper Engine renderer builds its options from the settings at start (`startOptions`), reads the overrides from the providers, and finds the folder by id. When the library has no folder for the id, or the saved one is gone, it scans the library once and looks again. A playlist that is gone shows the wallpaper it started on. The debug log was already the renderers'; the handler reads it directly.
+The Wallpaper Engine renderer builds its options from the settings at start (`startOptions`), reads the overrides from the providers, and finds the folder by id. When the library has no folder for the id, or the saved one is gone, it scans the library once and looks again. A playlist that is gone shows the wallpaper it started on. The debug log was already the renderers'; the handler reads it through `rendererService.debugLog`.
 
 ### RPC handlers: the glue that belongs to neither
 

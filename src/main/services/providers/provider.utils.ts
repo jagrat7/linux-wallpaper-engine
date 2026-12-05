@@ -12,63 +12,16 @@ import {
   type ProviderSnapshot,
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
-import type { Wallpaper, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import type { RemoteAction, RemoteId } from '@wallpaperx/contracts/remote'
+import type { MutationResult, Wallpaper, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import { hostExecFileAsync } from '../../utils/host'
+import { remoteService } from '../remotes/remote'
 
 // ── The library ────────────────────────────────────────────────────────────
 
 /** `wallpapers` sorted by title, ignoring case. */
 export const sortByTitle = (wallpapers: Wallpaper[]): Wallpaper[] =>
   wallpapers.toSorted((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase()))
-
-/** A wallpaper from `wallpapers`, preferring one whose id is not in `activeIds`. */
-export const pickRandomWallpaper = (
-  wallpapers: Wallpaper[],
-  activeIds: ReadonlySet<string>,
-): Wallpaper => {
-  const unused = wallpapers.filter(
-    (wallpaper) => !activeIds.has(wallpaperKey(wallpaper.provider, wallpaper.id)),
-  )
-  const pool = unused.length > 0 ? unused : wallpapers
-  return pool[Math.floor(Math.random() * pool.length)]
-}
-
-/** Whether `folder` is there on disk. */
-export const folderExists = (folder: string): Promise<boolean> =>
-  fs.access(folder).then(
-    () => true,
-    () => false,
-  )
-
-const PREVIEW_CANDIDATES = ['preview.jpg', 'preview.png', 'preview.gif']
-
-/** Title and preview image of one wallpaper folder, read from its project.json without a library scan. */
-export async function readProjectSummary(
-  wallpaperPath: string,
-): Promise<{ title?: string; thumbnail: string }> {
-  try {
-    const projectPath = path.join(wallpaperPath, 'project.json')
-    const projectData = await fs.readFile(projectPath, 'utf-8')
-    const project = JSON.parse(projectData)
-    return {
-      title: project.title,
-      thumbnail: project.preview ? path.join(wallpaperPath, project.preview) : '',
-    }
-  } catch {
-    // Fallback: try common preview filenames
-    for (const candidate of PREVIEW_CANDIDATES) {
-      const candidatePath = path.join(wallpaperPath, candidate)
-      try {
-        await fs.access(candidatePath)
-        return { thumbnail: candidatePath }
-      } catch {
-        /* continue */
-      }
-    }
-  }
-  return { thumbnail: '' }
-}
 
 // ── File readers any provider can use ──────────────────────────────────────
 
@@ -285,3 +238,35 @@ export const providerStatusChanged = (
     const previous = before.get(id)
     return previous?.state !== status.state || previous?.message !== status.message
   })
+
+/** The answer when provider `id` acts through its remote and this version has none. */
+export const noRemote = (id: ProviderId): MutationResult => ({
+  success: false,
+  error: `${providerDescriptor(id).label} has no remote in this version`,
+})
+
+/**
+ * The remote that provider `id`'s downloads came from, looked up when it is
+ * used, so a provider can be built before the remotes are. Answers `noRemote`
+ * when this version has none.
+ */
+export const remoteOf = (id: RemoteId) => ({
+  mutate: (action: RemoteAction): Promise<MutationResult> =>
+    remoteService.remoteFor(id)?.mutate(action) ?? Promise.resolve(noRemote(id)),
+})
+
+// How long the folders may stay quiet before a change counts as finished
+export const CHANGE_DEBOUNCE_MS = 500
+
+/**
+ * The renderer and supervisor services, loaded on first use: the renderers read
+ * the library through the provider service, so a static import of either from
+ * the providers would be an import cycle that breaks whichever module loads first.
+ */
+export const screenServices = async () => {
+  const [{ rendererService }, { supervisorService }] = await Promise.all([
+    import('../renderers/renderer'),
+    import('../supervisor/supervisor'),
+  ])
+  return { rendererService, supervisorService }
+}

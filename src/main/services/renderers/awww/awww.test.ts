@@ -534,7 +534,7 @@ describe('awww', () => {
   it(
     "draws each screen with its own img, resized as the override, then the setting, say, and passes --no-cache only where awww's help lists it",
     async () => {
-      const { debugLog } = await s.app.load('renderer')
+      const { debugLog } = (await s.app.load('renderer')).rendererService
       const scaling = fc.constantFrom('default', 'fill', 'fit', 'stretch')
       await fc.assert(
         fc.asyncProperty(

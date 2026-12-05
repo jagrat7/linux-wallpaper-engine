@@ -80,3 +80,32 @@ export async function listProperties(wallpaperPath: string): Promise<WallpaperPr
     return []
   }
 }
+
+const PREVIEW_CANDIDATES = ['preview.jpg', 'preview.png', 'preview.gif']
+
+/** Title and preview image of one wallpaper folder, read from its project.json without a library scan. */
+export async function readProjectSummary(
+  wallpaperPath: string,
+): Promise<{ title?: string; thumbnail: string }> {
+  try {
+    const projectPath = path.join(wallpaperPath, 'project.json')
+    const projectData = await fs.readFile(projectPath, 'utf-8')
+    const project = JSON.parse(projectData)
+    return {
+      title: project.title,
+      thumbnail: project.preview ? path.join(wallpaperPath, project.preview) : '',
+    }
+  } catch {
+    // Fallback: try common preview filenames
+    for (const candidate of PREVIEW_CANDIDATES) {
+      const candidatePath = path.join(wallpaperPath, candidate)
+      try {
+        await fs.access(candidatePath)
+        return { thumbnail: candidatePath }
+      } catch {
+        /* continue */
+      }
+    }
+  }
+  return { thumbnail: '' }
+}

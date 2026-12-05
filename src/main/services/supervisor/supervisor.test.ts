@@ -335,7 +335,8 @@ class Relaunch implements Command {
   check = () => true
   async run(model: Model, real: Real) {
     await real.app.quit()
-    expect(env.liveBackends()).toEqual([])
+    // The backends got SIGTERM; give each a moment to exit
+    await waitFor(env.liveBackends, (left) => left.length === 0)
 
     const saved = knownScreens(model)
     const left = saved.filter((_, index) => this.leftovers[index % this.leftovers.length])
@@ -352,7 +353,11 @@ class Relaunch implements Command {
       shown: saved.toSorted(),
       failed: [],
     })
-    for (const pid of pids) expect(processAlive(pid)).toBe(false)
+    // The restart cleared each leftover with pkill -9, which returns once the signal is sent
+    await waitFor(
+      () => pids.filter(processAlive),
+      (alive) => alive.length === 0,
+    )
     await checkAgainst(model, real)
   }
   toString = () => `relaunch(leftovers: ${this.leftovers.map(Number).join('')})`
@@ -418,7 +423,8 @@ it(
       params(5),
     )
     await real?.app.quit()
-    expect(env.liveBackends()).toEqual([])
+    // The backends got SIGTERM; give each a moment to exit
+    await waitFor(env.liveBackends, (left) => left.length === 0)
   },
   timeout(30_000),
 )

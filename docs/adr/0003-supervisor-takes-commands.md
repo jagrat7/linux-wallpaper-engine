@@ -11,7 +11,7 @@ Today the supervisor has nine members and owns every process. The wallpaper serv
 The supervisor has one action that takes a command, one read, and `shutdown`. It picks the renderer for each item.
 
 ```ts
-// src/main/services/supervisor/supervisor.types.ts
+// packages/contracts/src/supervisor.ts
 
 export interface Placement {
   screens: string[]
@@ -94,9 +94,8 @@ export interface ISupervisorService {
 ```ts
 // src/main/services/supervisor/supervisor.utils.ts
 
-/** Which renderer shows this item. Only the supervisor decides. */
-export const pickRenderer = (item: ScreenItem): IRenderer | undefined =>
-  RENDERERS.find((renderer) => renderer.kinds.includes(item.kind))
+/** Which renderer shows this item: renderer `id`, when it draws the item's kind. Only the supervisor decides. */
+export const pickRenderer = (item: ScreenItem, id: RendererId | undefined): IRenderer | undefined
 ```
 
 Rules:

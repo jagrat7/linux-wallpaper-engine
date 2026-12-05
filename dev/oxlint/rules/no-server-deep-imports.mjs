@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { serviceFileName } from './service-file-shape.mjs'
 
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -26,7 +27,8 @@ export default {
       },
     ],
     messages: {
-      deepImport: 'Import through a public service entry point instead of a private module file.',
+      deepImport:
+        "Import through a service's public file (a folder's <name>.ts, or a nested service's) instead of a private module file.",
     },
   },
   create(context) {
@@ -50,9 +52,13 @@ export default {
       const target = path.resolve(path.dirname(filename), source)
       for (const { directory, publicPath } of moduleDirectories) {
         if (!isWithin(directory, target)) continue
+        const module = target.replace(/\.(?:[cm]?[jt]sx?)$/, '')
+        // A nested service's own public file, such as remotes/steam/steam, is an
+        // entry point too: service-file-shape holds it to one service
         if (
           isWithin(directory, filename) ||
-          (publicPath !== null && publicPath === target.replace(/\.(?:[cm]?[jt]sx?)$/, ''))
+          (publicPath !== null && publicPath === module) ||
+          serviceFileName(`${module}.ts`) !== null
         )
           return
         context.report({ node, messageId: 'deepImport' })

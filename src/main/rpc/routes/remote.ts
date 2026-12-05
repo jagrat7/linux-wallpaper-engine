@@ -1,21 +1,15 @@
 import { Effect } from 'effect'
-import type { RemoteId } from '@wallpaperx/contracts/remote'
+import { isRemoteUnavailableError, type RemoteId } from '@wallpaperx/contracts/remote'
 import { RemoteRpcs } from '../../../shared/rpc/remote'
 import { RemoteUnavailable } from '../../../shared/rpc/schema'
-import {
-  isRemoteUnavailableError,
-  remoteFor,
-  REMOTES,
-  type IRemote,
-} from '../../services/remotes/remote'
+import { remoteService } from '../../services/remotes/remote'
 
-const resolveRemote = (id: RemoteId): Effect.Effect<IRemote, RemoteUnavailable> => {
-  const remote = remoteFor(id)
-  if (!remote) {
-    return Effect.fail(new RemoteUnavailable({ message: `Remote "${id}" is not available yet.` }))
-  }
-  return Effect.succeed(remote)
-}
+const resolveRemote = (id: RemoteId) =>
+  Effect.fromNullishOr(remoteService.remoteFor(id)).pipe(
+    Effect.mapError(
+      () => new RemoteUnavailable({ message: `Remote "${id}" is not available yet.` }),
+    ),
+  )
 
 const callRemote = <A>(call: () => Promise<A>): Effect.Effect<A, RemoteUnavailable> =>
   Effect.tryPromise({
@@ -29,7 +23,7 @@ const callRemote = <A>(call: () => Promise<A>): Effect.Effect<A, RemoteUnavailab
   })
 
 export const RemoteHandlers = RemoteRpcs.toLayer({
-  'remote.list': () => Effect.sync(() => REMOTES.map((remote) => remote.id)),
+  'remote.list': () => Effect.sync(() => remoteService.remotes.map((remote) => remote.id)),
   'remote.controls': ({ remote }) =>
     resolveRemote(remote).pipe(Effect.map((driver) => driver.controls)),
   'remote.status': ({ remote }) =>

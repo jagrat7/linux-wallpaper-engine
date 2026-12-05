@@ -1,12 +1,15 @@
 import { KIND_RENDERERS, type RendererId } from '@wallpaperx/contracts/provider'
-import {
-  WINDOW_SCREEN,
-  type MutationResult,
-  type ScreenItem,
-  type WallpaperKind,
-} from '@wallpaperx/contracts/wallpaper'
-import { RENDERERS, type IRenderer, type StartFailureReason } from '../renderers/renderer'
-import type { PlacedItem, Placement, ScreenState, ShowResult } from './supervisor.types'
+import type { IRenderer, StartFailureReason } from '@wallpaperx/contracts/renderer'
+import type { Placement, ScreenState } from '@wallpaperx/contracts/supervisor'
+import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
+import { rendererService } from '../renderers/renderer'
+import type { PlacedItem } from './supervisor.types'
+
+/** Why a command is refused once the app is quitting. */
+export const QUITTING = 'The app is quitting'
+
+/** The screen an apply falls back to when the connected screens cannot be read. */
+export const FALLBACK_SCREEN = 'eDP-1'
 
 // ── Placements ─────────────────────────────────────────────────────────────
 
@@ -68,7 +71,7 @@ export const restartPlacements = (
   return [...playlists.values(), ...wallpapers.values()]
 }
 
-// ── Results, as the UI reads them ──────────────────────────────────────────
+// ── Results ─────────────────────────────────────────────────────────────────
 
 /**
  * Whether a start that failed for `reason` keeps what its screens showed,
@@ -78,30 +81,10 @@ export const restartPlacements = (
 export const keepsScreens = (reason: StartFailureReason): boolean =>
   reason === 'missing-backend' || reason === 'unusable-backend'
 
-/** How a `show` of one placement went: the screens it now shows on, or why it failed. */
-export const showOutcome = (result: ShowResult): MutationResult => {
-  if (result.shown.length > 0) return { success: true, screens: result.shown }
-  // The placement starts last, after the rest of any session it stopped
-  const last = result.failed.at(-1)
-  return {
-    success: false,
-    ...(last?.message && { error: last.message }),
-    ...(last?.reason === 'missing-backend' && { missingBackend: true }),
-  }
-}
-
-/** How a `restart` went: every start that failed and every screen that could not be paused again. */
-export const restartOutcome = (result: ShowResult): MutationResult => {
-  const errors = [
-    ...result.failed.map(
-      ({ screens, reason, message }) => `${screens.join(',')}: ${message ?? reason}`,
-    ),
-    ...result.pauseFailed.map((screen) => `${screen}: could not be paused again`),
-  ]
-  return errors.length > 0 ? { success: false, error: errors.join('; ') } : { success: true }
-}
-
 // ── Picking a renderer ─────────────────────────────────────────────────────
+
+// Every renderer by id, typed as any renderer rather than the ones this version lists
+const renderers = (): Readonly<Record<RendererId, IRenderer>> => rendererService.renderers
 
 /**
  * Which renderer shows this item: renderer `id`, as `chooseRenderer` names it
@@ -111,10 +94,31 @@ export const pickRenderer = (
   item: ScreenItem,
   id: RendererId | undefined,
 ): IRenderer | undefined => {
-  const renderer = id === undefined ? undefined : RENDERERS[id]
+  const renderer = id === undefined ? undefined : renderers()[id]
   return renderer?.kinds.includes(item.kind) ? renderer : undefined
 }
 
 /** Every renderer that can draw `kind`, whichever is chosen, so what any of them left can be cleared. */
 export const renderersFor = (kind: WallpaperKind): IRenderer[] =>
-  KIND_RENDERERS[kind].map((id) => RENDERERS[id])
+  KIND_RENDERERS[kind].map((id) => renderers()[id])
+
+/**
+ * The renderer that draws `kind` now, as `rendererService.detect` makes it
+ * active, and why it is not the chosen one. A kind with one renderer gets it
+ * without asking; the first renderer for the kind when detection fails.
+ */
+export const chooseRenderer = async (
+  kind: WallpaperKind,
+): Promise<{ id: RendererId | undefined; fallback?: string }> => {
+  const [first, ...others] = KIND_RENDERERS[kind]
+  if (others.length === 0) return { id: first }
+  try {
+    const found = (await rendererService.detect()).find((entry) => entry.kind === kind)
+    return found
+      ? { id: found.active, ...(found.fallback && { fallback: found.fallback }) }
+      : { id: first }
+  } catch (error) {
+    console.error(`Picking the renderer for ${kind} failed, using ${first}:`, error)
+    return { id: first }
+  }
+}

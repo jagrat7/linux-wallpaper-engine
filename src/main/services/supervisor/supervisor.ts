@@ -2,18 +2,22 @@ import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/
 import { databaseService } from '../database/database'
 import { displayService } from '../display'
 import { invalidationService } from '../invalidation'
-import { chooseRenderer, RENDERERS, type RenderSession } from '../renderers/renderer'
+import type { RenderSession } from '@wallpaperx/contracts/renderer'
+import { rendererService } from '../renderers/renderer'
 import { settingsService } from '../settings'
 import type { ISupervisorService } from './supervisor.interface'
 import type {
   Placements,
-  ScreenEntry,
   ScreenState,
   ShowResult,
   SupervisorCommand,
   SupervisorResults,
-} from './supervisor.types'
+} from '@wallpaperx/contracts/supervisor'
+import type { ScreenEntry, Start } from './supervisor.types'
 import {
+  FALLBACK_SCREEN,
+  QUITTING,
+  chooseRenderer,
   distinctPlacements,
   keepsScreens,
   onScreens,
@@ -22,19 +26,6 @@ import {
   restartPlacements,
 } from './supervisor.utils'
 import { saveScreens, savedScreens } from './supervisor.sql'
-
-const QUITTING = 'The app is quitting'
-
-// A start the supervisor makes: screens that should end up in one or more sessions
-interface Start {
-  screens: string[]
-  item: ScreenItem
-  /** Left out keeps each screen's paused mark */
-  paused?: boolean
-}
-
-// The screen an apply falls back to when the connected screens cannot be read
-const FALLBACK_SCREEN = 'eDP-1'
 
 /**
  * Tracks every session, remembers what each screen shows, and picks the
@@ -103,7 +94,7 @@ class SupervisorService implements ISupervisorService {
 
   shutdown(): void {
     this.closed = true
-    for (const renderer of Object.values(RENDERERS)) renderer.shutdown()
+    for (const renderer of Object.values(rendererService.renderers)) renderer.shutdown()
   }
 
   // ── Commands ───────────────────────────────────────────────────────────
@@ -383,13 +374,3 @@ class SupervisorService implements ISupervisorService {
 }
 
 export const supervisorService = SupervisorService.getInstance()
-
-export { restartOutcome, showOutcome } from './supervisor.utils'
-
-export type {
-  Placement,
-  ScreenState,
-  ShowResult,
-  SupervisorCommand,
-  SupervisorResults,
-} from './supervisor.types'

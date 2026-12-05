@@ -2,6 +2,8 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { expandPath, parseImageHeader } from '../provider.utils'
+import { settingsService } from '../../settings'
+import type { FolderList } from './local.types'
 
 // How many folders deep a scan looks below each folder the user added, so adding `~` stays bounded
 const MAX_DEPTH = 8
@@ -111,4 +113,18 @@ async function readImage(file: string): Promise<Wallpaper | null> {
     installed: true,
     path: file,
   }
+}
+
+export const NO_FOLDERS_MESSAGE = 'No folders added yet'
+
+export const NOT_IN_LIBRARY_MESSAGE = 'This image is not in a folder the app reads'
+
+/** Moves `file` to the desktop's trash. Electron loads on first use, so modules that read the library load without it. */
+export const moveToTrash = async (file: string): Promise<void> =>
+  (await import('electron')).shell.trashItem(file)
+
+/** The `localFolders` setting. */
+export const settingsFolders: FolderList = {
+  read: () => settingsService.getSetting('localFolders') ?? [],
+  write: (folders) => settingsService.setSetting('localFolders', folders),
 }

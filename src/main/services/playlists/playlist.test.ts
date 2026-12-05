@@ -238,7 +238,9 @@ describe('the playlist runner', () => {
     async () => {
       await seedLibrary()
       const { playlistService } = await app.load('playlists')
-      const { wallpaperEngineRenderer } = await app.load('renderer')
+      const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
+        'linux-wallpaperengine'
+      ]
       const screens = [env.screen('DP-1'), env.screen('HDMI-A-1')]
 
       await fc.assert(

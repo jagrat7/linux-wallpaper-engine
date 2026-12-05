@@ -94,11 +94,12 @@ export interface IRemote {
 ```ts
 // src/main/services/remotes/remote.ts
 
-/** Every remote. A static list, like providers and renderers; there is no registry service. */
-export const REMOTES: readonly IRemote[]
-
-export const remoteFor = (id: RemoteId): IRemote | undefined =>
-  REMOTES.find((remote) => remote.id === id)
+/** The remotes this version has. A static list, like providers and renderers; there is no registry. */
+export const remoteService = {
+  remotes: [steamRemote, wallhavenRemote, dharmxRemote, bjarneoRemote],
+  remoteFor(id: RemoteId): IRemote | undefined,
+  disposeRemotes(): void,
+} satisfies IRemoteService
 ```
 
 The provider keeps only the library, and says in `descriptor.hasRemote` whether it has a remote (ADR 0001). Its `mutate({ kind: 'remove' })` takes a wallpaper out of the library: a local folder deletes the file, and the Steam provider asks the Steam remote to unsubscribe.
@@ -107,7 +108,7 @@ Rules:
 
 - One Effect RPC group (`RemoteRpcs`: `remote.list`, `remote.controls`, `remote.status`, `remote.browse`, `remote.mutate`) serves every remote and takes `remote: RemoteId` on each call (ADR 0007).
 - A remote has no `subscribe`. When its status changes, it announces `'remote.status'` on the invalidation service, and the Browse page reads `status()` again.
-- `hasRemote` is true exactly when `remoteFor(provider.descriptor.id)` finds one. A test checks it (`remote.test.ts`).
+- `hasRemote` is true exactly when `remoteService.remoteFor(provider.descriptor.id)` finds one. A test checks it (`remote.test.ts`).
 - A remote's downloads land on disk, and its provider's file watcher picks them up. The remote never touches the library.
 - Per-item status is split. Download progress comes from `status().downloads`. Path, size and update time come from the library, because the wallpaper is on disk.
 - Rules decided while building the Steam remote:
@@ -131,7 +132,7 @@ Rules:
 ## Rejected
 
 - **`remote` inside the provider (ADR 0001).** Two jobs in one interface, and two `mutate`s.
-- **A remote service in front of all remotes**, as the supervisor is in front of renderers. The supervisor has its own work: the queue and what each screen shows. Nothing spans remotes, so a service in front would only pass calls through. The RPC handlers do that with `remoteFor`.
+- **A remote service in front of all remotes**, as the supervisor is in front of renderers. The supervisor has its own work: the queue and what each screen shows. Nothing spans remotes, so a service in front would only pass calls through. The RPC handlers do that with `remoteFor`. `remoteService` is not one: it only holds the static list, and callers talk to the `IRemote` it finds.
 - **`IRemoteService` as the name.** Renderers and providers are drivers named `IRenderer` and `IProvider`; a remote is the same kind of thing.
 - **Separate `download` and `remove` members.** One member per case, against AGENTS.md.
 - **`subscribe`.** Left out until a real problem needs it. See Still open.

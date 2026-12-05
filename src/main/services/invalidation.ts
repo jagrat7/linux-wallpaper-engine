@@ -1,26 +1,34 @@
 import { EventEmitter } from 'node:events'
-import type { PlaybackInvalidationKey } from '@wallpaperx/contracts/wallpaper'
+import type { InvalidationKey } from '@wallpaperx/contracts/app'
 
-export type InvalidationKey =
-  | 'wallpaper.getWallpapers'
-  | 'wallpaper.getCompatibilityMap'
-  | PlaybackInvalidationKey
-  | 'display.list'
-  | 'settings.systemTheme'
-  | 'app.updateStatus'
-  | 'remote.status'
-  | 'remote.controls'
+/**
+ * Announces that a query's data changed, so the renderer reads it again. Main
+ * services emit; the invalidation RPC stream and the tray subscribe.
+ */
+class InvalidationService {
+  private static instance: InvalidationService | null = null
 
-const emitter = new EventEmitter()
+  private emitter = new EventEmitter()
 
-export const invalidationService = {
-  emit(key: InvalidationKey) {
-    emitter.emit('invalidate', key)
-  },
-  subscribe(cb: (key: InvalidationKey) => void) {
-    emitter.on('invalidate', cb)
-    return () => {
-      emitter.off('invalidate', cb)
+  static getInstance(): InvalidationService {
+    if (!InvalidationService.instance) {
+      InvalidationService.instance = new InvalidationService()
     }
-  },
+    return InvalidationService.instance
+  }
+
+  /** Tells every subscriber that `key`'s data changed. */
+  emit(key: InvalidationKey) {
+    this.emitter.emit('invalidate', key)
+  }
+
+  /** Calls `cb` with each key emitted from now on. Returns a function that stops it. */
+  subscribe(cb: (key: InvalidationKey) => void) {
+    this.emitter.on('invalidate', cb)
+    return () => {
+      this.emitter.off('invalidate', cb)
+    }
+  }
 }
+
+export const invalidationService = InvalidationService.getInstance()
