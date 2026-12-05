@@ -56,7 +56,8 @@
     "icons:tray": "node scripts/generate-tray-icons.mjs",
     "postinstall": "bun2nix -o distro/nix/bun.nix -c ../../",
     "sync:repos": "bun scripts/sync-reference-repos.ts",
-    "test:e2e": "E2E_TELEMETRY_DISABLED=1 e2e run"
+    "test:e2e": "E2E_TELEMETRY_DISABLED=1 e2e run",
+    "test:bombadil": "bun scripts/ci/bombadil.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -101,6 +102,7 @@
     "zod": "^4.3.5"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "0.8.0",
     "@e2e-dev/electron": "0.1.0",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/router-plugin": "^1.147.2",

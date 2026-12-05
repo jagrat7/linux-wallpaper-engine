@@ -37,8 +37,9 @@ export default defineConfig({
   resolve: { alias: alias('./src/renderer') },
   test: {
     globals: true,
-    // e2e/ drives the packaged app, through `bun run test:e2e` only (docs/testing.md)
-    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**', 'e2e/**'],
+    // e2e/ and bombadil/ drive the packaged app, through `bun run test:e2e` and
+    // `bun run test:bombadil` only (docs/testing.md)
+    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**', 'e2e/**', 'bombadil/**'],
     // Logs of passing tests stay quiet; a failing test still prints its own (docs/testing.md)
     silent: 'passed-only',
     // Main-process code runs outside Electron in tests: `electron` is a stub whose
@@ -77,6 +78,7 @@ export default defineConfig({
       '.devin/**',
       '.repos/**',
       '.e2e/**',
+      'bombadil-output/**',
       '.github/ISSUE_TEMPLATE/**',
       'docs/**',
       '.impeccable.md',
@@ -122,6 +124,7 @@ export default defineConfig({
       '.devin/**',
       '.repos/**',
       '.e2e/**',
+      'bombadil-output/**',
       '**/*.gen.ts',
       '**/*.d.ts',
     ],

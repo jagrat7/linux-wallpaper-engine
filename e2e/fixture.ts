@@ -4,8 +4,8 @@ import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from 'node:sqli
 import { test as base, type Electron } from '@e2e-dev/electron'
 import { expect, type Screen } from 'e2e'
 import type { AppSettings } from '@wallpaperx/contracts/app'
-import { createTestEnv, type TestEnv, type TestEnvOptions } from '../test/helpers/test-env.ts'
-import type { FakeWallpaper } from '../test/helpers/steam-library.ts'
+import { createChildTestEnv, type TestEnv, type TestEnvOptions } from '../test/helpers/test-env.ts'
+import { SAMPLE_WALLPAPERS } from '../test/helpers/steam-library.ts'
 import type { RunProcess } from '../test/helpers/fake-commands.ts'
 
 // The packaged app on a throwaway machine (test/helpers/test-env.ts): its own
@@ -15,21 +15,7 @@ import type { RunProcess } from '../test/helpers/fake-commands.ts'
 // user-data folder from the engine, which is where `library.db` and
 // `settings.json` live.
 
-/** The wallpapers in every test's Steam library. */
-export const SAMPLE_WALLPAPERS = [
-  {
-    id: '3100000001',
-    title: 'Aurora Ridge',
-    tags: ['Landscape'],
-    contentrating: 'Everyone',
-    properties: {
-      showclock: { type: 'bool', text: 'Show clock', value: true, order: 1 },
-      speed: { type: 'slider', text: 'Snow speed', value: 5, min: 0, max: 10, order: 2 },
-    },
-  },
-  { id: '3100000002', title: 'Neon Harbor', tags: ['City'], contentrating: 'Everyone' },
-  { id: '3100000003', title: 'Paper Lanterns', tags: ['Relaxing'], contentrating: 'Everyone' },
-] as const satisfies readonly FakeWallpaper[]
+export { SAMPLE_WALLPAPERS }
 
 export type SampleWallpaper = (typeof SAMPLE_WALLPAPERS)[number]
 
@@ -68,16 +54,6 @@ export const isAlive = (pid: number): boolean => {
   } catch {
     return false
   }
-}
-
-// createTestEnv points this process at the machine too, for the in-process
-// tests. The runner keeps its own environment: only the app gets `vars`
-const createMachineEnv = (options: TestEnvOptions): TestEnv => {
-  const saved = { ...process.env }
-  const env = createTestEnv(options)
-  for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]
-  Object.assign(process.env, saved)
-  return env
 }
 
 const openMachine = (env: TestEnv, userData: string): Machine => {
@@ -120,7 +96,7 @@ export const machineTest = (options: TestEnvOptions = {}) =>
     // Every test runs on a machine, whether or not it reads it
     machine: [
       async ({ electron }, use) => {
-        const env = createMachineEnv({ wallpapers: SAMPLE_WALLPAPERS, ...options })
+        const env = createChildTestEnv({ wallpapers: SAMPLE_WALLPAPERS, ...options })
         try {
           await electron.launch({ env: { ...env.vars, BROWSER: 'true' } })
           await use(openMachine(env, electron.userDataDir))

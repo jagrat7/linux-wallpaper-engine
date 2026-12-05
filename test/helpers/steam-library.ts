@@ -48,6 +48,22 @@ export interface SteamLibrary {
   linkLibrary(library: string): void
 }
 
+/** The wallpapers in the e2e tests' and the UI checks' Steam library. */
+export const SAMPLE_WALLPAPERS = [
+  {
+    id: '3100000001',
+    title: 'Aurora Ridge',
+    tags: ['Landscape'],
+    contentrating: 'Everyone',
+    properties: {
+      showclock: { type: 'bool', text: 'Show clock', value: true, order: 1 },
+      speed: { type: 'slider', text: 'Snow speed', value: 5, min: 0, max: 10, order: 2 },
+    },
+  },
+  { id: '3100000002', title: 'Neon Harbor', tags: ['City'], contentrating: 'Everyone' },
+  { id: '3100000003', title: 'Paper Lanterns', tags: ['Relaxing'], contentrating: 'Everyone' },
+] as const satisfies readonly FakeWallpaper[]
+
 /** Write a Steam library at `root` holding `wallpapers`, with Wallpaper Engine's assets folder. */
 export const createSteamLibrary = (
   root: string,

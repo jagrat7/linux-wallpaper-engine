@@ -179,3 +179,15 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
     },
   }
 }
+
+/**
+ * A machine for a child process only, such as the packaged app: `env.vars`
+ * holds its variables, and this process's own environment is left as it was.
+ */
+export const createChildTestEnv = (options: TestEnvOptions = {}): TestEnv => {
+  const saved = { ...process.env }
+  const env = createTestEnv(options)
+  for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key]
+  Object.assign(process.env, saved)
+  return env
+}
