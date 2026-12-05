@@ -137,7 +137,7 @@ mip:
 - The reader rejects `width > 8192`, `height > 8192` or `depth > 128` ("Invalid texture resolution").
 - `lz4`: the data is one raw LZ4 block (no frame header), decoded with `LZ4_decompress_safe` into `decompressed_size` bytes. The compiler tries LZ4 only on levels of 16,384 bytes or more and keeps the raw bytes when LZ4 does not shrink them ("Discarding compression, not worth it."). `-nolz4` turns it off.
 - `decompressed_size`: the raw byte count for raw levels, also when `lz4` is 0 (all 4,321 raw levels in TEXB0002 and later); 0 for embedded images and video.
-- Mip levels halve with integer division (`333x246`, `166x123`, `83x61`, ...). The current compiler stops before the smaller side would drop below 5 pixels; older files go further. Embedded formats store each level as its own PNG/JPEG.
+- Mip levels halve with integer division (`333x246`, `166x123`, `83x61`, ...). The current compiler stops early: for RGBA the last level is the last one whose smaller side is still 4 pixels or more (512x512 ends at 4x4, 1920x1080 at 7x4, 300x200 at 9x6), and a 256x128 DXT5 test ended at 16x8. Older files go further. Embedded formats store each level as its own PNG/JPEG.
 - All 28 3D textures in the sample are the LUTs in `assets/materials/lut`, and all are embedded PNGs: a 32x1024 PNG for a 32x32x32 texture, mip `width, height, depth` = 32, 32, 32, and `image_width` 1024, `image_height` 32 in the header. A raw 3D mip would be `width * height * depth` pixels; no such file was seen.
 
 #### Variants (TEXB0004)

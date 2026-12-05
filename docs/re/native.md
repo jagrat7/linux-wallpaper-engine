@@ -1,6 +1,6 @@
 # Wallpaper Engine editor: native side
 
-What the native binaries of Wallpaper Engine 2.8.52 do when a wallpaper is authored: how images become `.tex`, how projects are packed, what the engine needs to load a project. Byte layouts live in [formats/tex.md](formats/tex.md) and [formats/pkg.md](formats/pkg.md).
+What the native binaries of Wallpaper Engine 2.8.52 do when a wallpaper is authored: how images become `.tex`, how projects are packed, what the engine needs to load a project. Byte layouts live in [formats/tex.md](formats/tex.md), [formats/pkg.md](formats/pkg.md) and [formats/mdl.md](formats/mdl.md). What the editor wrote for each UI action is in [live-editor.md](live-editor.md).
 
 Evidence comes from three places, and each claim below says which:
 
@@ -35,7 +35,7 @@ materials/gradient8.json       {"passes":[{"blending":"translucent","combos":{},
 models/gradient8.json          {"autosize":true,"material":"materials/gradient8.json"}
 ```
 
-The scene object then points at `models/gradient8.json`. An effect texture imported by an effect got `{"format":"rgba8888","nomip":true}` as its sidecar.
+The scene object then points at `models/gradient8.json`. Both test images got the same sidecar. The normal map that ships with the Water Ripple effect has its own: `{"format":"rgba8888","nomip":true}`.
 
 `nonpoweroftwo` is written by the UI but the 2.8.52 compiler never reads it (the string is absent from `resourcecompiler64.exe`). It can be left out.
 
@@ -43,7 +43,7 @@ The scene object then points at `models/gradient8.json`. An effect texture impor
 
 1. The editor JS calls a native handler in `wallpaperui.exe` (`FUN_140097a60`, registered from `FUN_14007e720`). It refuses with `'Compiler is busy.'` while the compile queue is not empty. Confidence: medium (code).
 2. The handler reads a JSON argument: `file` (source path) and `config` with `subdirectory`, `textureonly`, `ismodeltexture`, `croptransparent`, `croppadding`, `cropandresize`, `cropandresizestr`, `importAsImageSequence`, `imageList`, `imageListDuration`.
-3. It copies the source into `<project>/materials/[<subdirectory>/]` (`'Failed copying texture %s to %s.'`), writes `<source>.tex-json` (`'Failed writing texture config %s.'`), writes the material JSON (`'Failed writing material for: %s.'`) and, unless `textureonly`, the model JSON (`'Failed writing image model metadata to %S.'`). Model sources (`.obj`, `.fbx`, `.gltf` + `.bin`, `.mtl`) go to `models/` with their own sidecar (`normals`, `tangentspace`, `skinning`).
+3. It copies the source into `<project>/materials/[<subdirectory>/]` (`'Failed copying texture %s to %s.'`), writes the `.tex-json` sidecar (`'Failed writing texture config %s.'`), writes the material JSON (`'Failed writing material for: %s.'`) and, unless `textureonly`, the model JSON (`'Failed writing image model metadata to %S.'`). Model sources (`.obj`, `.fbx`, `.gltf` + `.bin`, `.mtl`) go to `models/` with their own sidecar (`normals`, `tangentspace`, `skinning`).
 4. It queues compile jobs. A tick function (`FUN_140088ad0`) runs one job at a time: output path is the source path with the extension replaced by `.tex` (or `.mdl`), and it starts the compiler with
 
    ```
@@ -89,7 +89,7 @@ Parsed by `FUN_140064fa0` into a map: an argument starting with `-` takes the ne
 | `-tex` | `-i <image> -o <out.tex>` `[-nolz4]` | Image, GIF or video → `.tex` (`FUN_14005db70`) |
 | `-mdl` | `-i <model> -o <out.mdl>` | Model or puppet → `.mdl` (`FUN_140020260`) |
 | `-pkg` | | Nothing. Returns -1. |
-| `-transcode` | `-i <in.tex> -o <out.tex>` `-f ETC2|ETC1|RGBA8` `[-c force]` `[-shrink <n>]` `[-maxmipmaps <n>]` | Re-encodes an existing `.tex`, used for the Android export (`FUN_140063c70`) |
+| `-transcode` | `-i <in.tex> -o <out.tex>` `-f <ETC2, ETC1 or RGBA8>` `[-c force]` `[-shrink <n>]` `[-maxmipmaps <n>]` | Re-encodes an existing `.tex`, used for the Android export (`FUN_140063c70`) |
 | `-generateDepthMap` | `-src <image> -dst <image>` `-blurSize` `-outlineCompensationPercent` `-autoContrast` `-invertDepth` `-quality` `[-dlc]` | Depth map for the depth parallax effect |
 | `-pngExport` | `-src <in.tex> -out <out.png>` | `.tex` → PNG. Swaps red and blue in the output (run). |
 
@@ -129,6 +129,8 @@ Confirmed by running `-tex`: a missing input returns 1; an empty file, a file wi
 
 The output path has no such rule (`-o sub\t3.tex` works). The editor never hits this because imports are copied into `<project>/materials/` first. A maker that calls the compiler must do the same, or set the working directory and pass bare file names, and should still run it with a timeout.
 
+`-mdl` has the same loop with a folder named `models`, and there a bare file name spins too: `-i models\tri.obj` works, `-i tri.obj` does not (run).
+
 ### `.tex-json` options
 
 Read with jsoncpp in `FUN_14005db70`. Strings are compared without case. Confidence: high for the ones marked run, medium for the rest (code only).
@@ -163,7 +165,7 @@ Behaviour confirmed by running the compiler:
 - `{"format":"rgba8888","forcerawcompression":true,"nomip":true}`: raw RGBA, byte-identical to `tex.py from-rgba` except flags and the colour field.
 - `bleedtransparentcolors` on a 64x64 test image (an opaque red square and a half-transparent blue square on fully transparent black): without the option the transparent pixels stay `0, 0, 0, 0`; with it they become red near the red square, blue near the blue one and a gradient in between, all still with alpha 0. The two squares are unchanged. This is what stops dark fringes when the texture is filtered or mip-mapped, and it is on in every image the editor imports. A writer that skips the compiler should fill transparent pixels from their nearest visible neighbours to get the same result.
 - GIF input: flag 0x4 plus a `TEXS0003` frame table. `.mp4` input: flag 0x20.
-- The mip chain stops before the smaller side drops under 5 px. LZ4 is tried only on levels of 16,384 bytes or more and dropped when it does not shrink.
+- The mip chain stops early. For RGBA the last level is the last one whose smaller side is still 4 px or more (512x512 ends at 4x4, 1920x1080 at 7x4, 300x200 at 9x6). The one DXT5 test, 256x128, ended at 16x8. LZ4 is tried only on levels of 16,384 bytes or more and dropped when it does not shrink.
 
 ## 3. Packing and publishing (question 4)
 
