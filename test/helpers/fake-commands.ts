@@ -35,6 +35,26 @@ const writeScript = (bin: FakeBin, name: string, body: string) => {
   return file
 }
 
+const fixture = (name: string) =>
+  fs.readFileSync(
+    new URL(`../../src/main/services/backends/fixtures/${name}`, import.meta.url),
+    'utf8',
+  )
+
+/**
+ * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
+ * `linux-wallpaperengine --help` as argparse prints it, from upstream's
+ * `ApplicationContext.cpp` (read 2026-10-28), listing every flag the renderer
+ * passes; and `awww img --help` as clap prints it, from awww 0.12.1.
+ */
+export const BACKEND_HELP = {
+  engine: fixture('linux-wallpaperengine-help.txt'),
+  awwwImg: fixture('awww-img-help.txt'),
+} as const
+
+/** Bash that prints `text` exactly, for a fake's help. */
+export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text}LWE_TEXT_END`
+
 /**
  * The fake `linux-wallpaperengine`. It writes its argv, NUL separated and ended
  * by a record separator, to `backend.<pid>.args`, then `exec`s `sleep` under the command line
@@ -43,11 +63,12 @@ const writeScript = (bin: FakeBin, name: string, body: string) => {
  * `--playlist` value holding `exit-early` dies at once, as a backend that cannot
  * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
  * that written to stderr, and one holding `backend-exits` dies after writing it.
- * `--help` prints its usage and exits, as the real one does, so the app's check
- * that it starts never leaves a backend running.
+ * `--help` prints the real help (`BACKEND_HELP.engine`) and exits, as the real one
+ * does, so the app's check of its version passes and never leaves a backend running.
  *
  * With `real`, the path of a real linux-wallpaperengine, it records its argv the
- * same way and then becomes that program, with the same pid and run marker.
+ * same way and then becomes that program, with the same pid and run marker, and
+ * `--help` reaches the real one.
  */
 export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
   writeScript(
@@ -55,9 +76,7 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
     'linux-wallpaperengine',
     [
       ...(real === undefined
-        ? [
-            'if [ "$*" = --help ]; then echo "Usage: linux-wallpaperengine [options] <background>"; exit 0; fi',
-          ]
+        ? [`if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi`]
         : []),
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       ...(real === undefined
@@ -203,6 +222,8 @@ export const GUARDED_COMMANDS = [
   'awww',
   'swww',
   'swaybg',
+  // Lists the user's own processes, such as their real swaybg; a test answers it with its own
+  'ps',
 ] as const
 
 /** The argv of every call of fake `name`, oldest first. */

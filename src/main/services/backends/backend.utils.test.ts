@@ -1,28 +1,49 @@
+import * as fs from 'node:fs'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   WALLPAPER_ENGINE_BACKEND,
+  type Backend,
   type BackendInstall,
   type InstallRoute,
 } from '@wallpaperx/contracts/provider'
-import type { HostFacts } from './backend.types'
+import type { HealthRun, HostFacts } from './backend.types'
 import {
+  acceptedFlags,
+  backendPackageNames,
   brokenReason,
+  helpArgs,
+  helpListsFlag,
+  inNixProfile,
   installFailure,
   installSteps,
+  missingFlags,
   outputLines,
+  packageBuilds,
+  parseNixStorePath,
   parseOsRelease,
+  parsePacmanOwner,
   pickInstallRoute,
+  programFacts,
   readInstallLine,
+  unusableReason,
 } from './backend.utils'
 
 const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
 const UBUNTU =
   'PRETTY_NAME="Ubuntu 24.04 LTS"\nNAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\nVERSION_ID="24.04"\n'
 
-const facts = (os: string, commands: string[], pacmanHasPackage = false): HostFacts => ({
+const facts = (
+  os: string,
+  commands: string[],
+  pacmanHasPackage = false,
+  more: Partial<HostFacts> = {},
+): HostFacts => ({
   os: parseOsRelease(os),
   commands: new Set(commands),
   pacmanHasPackage,
+  installedPackages: [],
+  provided: [],
+  ...more,
 })
 
 const route = (input: Partial<InstallRoute> = {}): InstallRoute => ({
@@ -106,6 +127,223 @@ describe('pickInstallRoute', () => {
     expect(
       pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts('ID=fedora\nNAME=Fedora Linux\n', ['dnf'])),
     ).toEqual({ unsupported: expect.stringContaining('no package for Fedora Linux') })
+  })
+})
+
+// awww as #201 describes it: in extra, and replacing swww
+const AWWW_PACKAGE: Backend = {
+  command: 'awww',
+  label: 'awww',
+  docsUrl: 'https://codeberg.org/LGFae/awww#installation',
+  packages: { pacman: 'awww', nix: 'awww' },
+  conflicts: ['swww'],
+}
+const ARCH_TOOLS = ['pacman', 'yay', 'pkexec']
+const NIXOS = 'NAME=NixOS\nID=nixos\n'
+
+describe('packageBuilds and backendPackageNames', () => {
+  it('lists a package with its -git and -bin builds, whichever it is given', () => {
+    expect(packageBuilds('awww')).toEqual(['awww', 'awww-git', 'awww-bin'])
+    expect(packageBuilds('linux-wallpaperengine-git')).toEqual([
+      'linux-wallpaperengine',
+      'linux-wallpaperengine-git',
+      'linux-wallpaperengine-bin',
+    ])
+  })
+
+  it('adds the packages the backend names as conflicts', () => {
+    expect(backendPackageNames(AWWW_PACKAGE)).toEqual(['awww', 'awww-git', 'awww-bin', 'swww'])
+    expect(backendPackageNames(WALLPAPER_ENGINE_BACKEND)).toEqual([
+      'linux-wallpaperengine',
+      'linux-wallpaperengine-git',
+      'linux-wallpaperengine-bin',
+    ])
+  })
+})
+
+describe('inNixProfile', () => {
+  const env = { HOME: '/home/u' }
+  it('tells the user profile from a system or Home Manager one', () => {
+    expect(inNixProfile('/home/u/.nix-profile/bin/awww', env)).toBe(true)
+    expect(inNixProfile('/home/u/.local/state/nix/profile/bin/awww', env)).toBe(true)
+    expect(inNixProfile('/run/current-system/sw/bin/awww', env)).toBe(false)
+    expect(inNixProfile('/etc/profiles/per-user/u/bin/awww', env)).toBe(false)
+    expect(inNixProfile('/home/u/.nix-profile/bin/awww', {})).toBe(false)
+  })
+})
+
+// The program on PATH, from `source`; in the user's own Nix profile when `profiled`
+const program = (source: NonNullable<HostFacts['program']>['source'], profiled = false) => ({
+  program: { source, inNixProfile: profiled },
+})
+
+describe('pickInstallRoute, with a build already installed', () => {
+  it('updates an AUR -git build through the AUR helper, never installing the repository package over it', () => {
+    expect(
+      pickInstallRoute(
+        AWWW_PACKAGE,
+        facts(OMARCHY, ARCH_TOOLS, true, {
+          ...program({ kind: 'aur', package: 'awww-git' }),
+          installedPackages: ['awww-git'],
+          provided: ['awww'],
+        }),
+      ),
+    ).toEqual({ route: { method: 'aur', tool: 'yay', package: 'awww-git', elevated: true } })
+    expect(
+      pickInstallRoute(
+        WALLPAPER_ENGINE_BACKEND,
+        facts(OMARCHY, ['pacman', 'paru', 'pkexec'], false, {
+          ...program({ kind: 'aur', package: 'linux-wallpaperengine-git' }),
+        }),
+      ),
+    ).toEqual({ route: route({ tool: 'paru' }) })
+  })
+
+  it("updates a repository package, such as chaotic-aur's -git build, with pacman", () => {
+    expect(
+      pickInstallRoute(
+        WALLPAPER_ENGINE_BACKEND,
+        facts(OMARCHY, ARCH_TOOLS, true, {
+          ...program({ kind: 'pacman', package: 'linux-wallpaperengine-git' }),
+        }),
+      ),
+    ).toEqual({
+      route: {
+        method: 'pacman',
+        tool: 'pacman',
+        package: 'linux-wallpaperengine-git',
+        elevated: true,
+      },
+    })
+  })
+
+  it('says how to update an AUR build when there is no helper or no pkexec', () => {
+    expect(
+      pickInstallRoute(
+        AWWW_PACKAGE,
+        facts(OMARCHY, ['pacman', 'pkexec'], true, program({ kind: 'aur', package: 'awww-git' })),
+      ),
+    ).toEqual({
+      unsupported:
+        'awww-git was built from the AUR. Install paru or yay, or update awww-git yourself.',
+    })
+    expect(
+      pickInstallRoute(
+        AWWW_PACKAGE,
+        facts(OMARCHY, ['pacman', 'yay'], true, program({ kind: 'aur', package: 'awww-git' })),
+      ),
+    ).toEqual({ unsupported: expect.stringContaining('pkexec is not installed') })
+  })
+
+  it("updates a package in the user's Nix profile from nixpkgs", () => {
+    expect(
+      pickInstallRoute(
+        WALLPAPER_ENGINE_BACKEND,
+        facts(
+          UBUNTU,
+          ['nix'],
+          false,
+          program({ kind: 'nix', package: 'linux-wallpaperengine' }, true),
+        ),
+      ),
+    ).toEqual({
+      route: { method: 'nix', tool: 'nix', package: 'linux-wallpaperengine', elevated: false },
+    })
+  })
+
+  it("updates a package in the user's own Nix profile on NixOS too, where the app installs it", () => {
+    expect(
+      pickInstallRoute(
+        WALLPAPER_ENGINE_BACKEND,
+        facts(
+          NIXOS,
+          ['nix'],
+          false,
+          program({ kind: 'nix', package: 'linux-wallpaperengine' }, true),
+        ),
+      ),
+    ).toEqual({
+      route: { method: 'nix', tool: 'nix', package: 'linux-wallpaperengine', elevated: false },
+    })
+  })
+
+  it('leaves a Nix package from a system or Home Manager configuration to that configuration', () => {
+    const fromSystem = program({ kind: 'nix', package: 'awww' }, false)
+    expect(pickInstallRoute(AWWW_PACKAGE, facts(NIXOS, ['nix'], false, fromSystem))).toEqual({
+      unsupported:
+        'awww comes from the Nix package awww in your system or Home Manager configuration. Update it there.',
+    })
+    expect(
+      pickInstallRoute(
+        AWWW_PACKAGE,
+        facts(UBUNTU, ['nix'], false, program({ kind: 'nix', package: 'awww-unstable' }, true)),
+      ),
+    ).toEqual({ unsupported: expect.stringContaining('`nix profile upgrade`') })
+  })
+
+  it('offers nothing over a build no package manager owns, as it would stay first on PATH', () => {
+    expect(
+      pickInstallRoute(
+        WALLPAPER_ENGINE_BACKEND,
+        facts(OMARCHY, ARCH_TOOLS, false, program({ kind: 'path' })),
+      ),
+    ).toEqual({
+      unsupported:
+        'The linux-wallpaperengine on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install linux-wallpaperengine.',
+    })
+  })
+})
+
+describe('pickInstallRoute, with another build installed but not on PATH', () => {
+  it('will not install awww while swww, which it replaces, is installed', () => {
+    expect(
+      pickInstallRoute(
+        AWWW_PACKAGE,
+        facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['swww'], provided: [] }),
+      ),
+    ).toEqual({
+      unsupported:
+        'swww is installed and holds another build of awww, so the app will not install awww over it. Remove swww first, or install awww yourself.',
+    })
+  })
+
+  it('will not install the repository package over a -git build, nor Nix beside a pacman one', () => {
+    expect(
+      pickInstallRoute(
+        AWWW_PACKAGE,
+        facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['awww-git', 'swww'] }),
+      ),
+    ).toEqual({
+      unsupported: expect.stringMatching(/^awww-git and swww are installed and hold another build/),
+    })
+    expect(
+      pickInstallRoute(
+        WALLPAPER_ENGINE_BACKEND,
+        facts(OMARCHY, ['pacman', 'nix'], false, {
+          installedPackages: ['linux-wallpaperengine-git'],
+        }),
+      ),
+    ).toEqual({
+      unsupported: expect.stringContaining('will not install linux-wallpaperengine over it'),
+    })
+  })
+
+  it('will not install a package another installed one provides under a name it does not know', () => {
+    expect(
+      pickInstallRoute(AWWW_PACKAGE, facts(OMARCHY, ARCH_TOOLS, true, { provided: ['awww'] })),
+    ).toEqual({
+      unsupported:
+        'An installed package already provides awww, so the app will not install awww over it. Remove that package first, or install awww yourself.',
+    })
+  })
+
+  it('reinstalls its own package when that is all that is installed', () => {
+    expect(
+      pickInstallRoute(
+        AWWW_PACKAGE,
+        facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['awww'], provided: ['awww'] }),
+      ),
+    ).toEqual({ route: { method: 'pacman', tool: 'pacman', package: 'awww', elevated: true } })
   })
 })
 
@@ -285,7 +523,7 @@ describe('installFailure', () => {
 })
 
 describe('brokenReason', () => {
-  const run = { code: 0, signal: null, timedOut: false, stderr: '' }
+  const run = { code: 0, signal: null, timedOut: false, stdout: '', stderr: '' }
 
   it('passes a backend that started, whatever its exit code, or that ran too long', () => {
     expect(brokenReason(run)).toBeUndefined()
@@ -318,5 +556,180 @@ describe('brokenReason', () => {
     expect(brokenReason({ ...run, code: null, errorCode: 'ENOEXEC' })).toBe(
       'it cannot be run (ENOEXEC)',
     )
+  })
+})
+
+// ── Versions ────────────────────────────────────────────────────────────────
+
+// linux-wallpaperengine's --help as argparse prints it, and awww's `img --help` as clap
+// prints it (fixtures/, shared with the fake programs in #test/helpers/fake-commands)
+const fixture = (name: string) =>
+  fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
+const ENGINE_HELP = fixture('linux-wallpaperengine-help.txt')
+const AWWW_IMG_HELP = fixture('awww-img-help.txt')
+
+// The same, from a build before --playlist and --disable-particles
+const OLD_ENGINE_HELP = ENGINE_HELP.split('\n')
+  .filter((line) => !/--playlist |--disable-particles /.test(line))
+  .join('\n')
+
+// The shape #201's awww check would take, to show it fits
+const AWWW: Backend = {
+  command: 'awww',
+  label: 'awww',
+  docsUrl: 'https://codeberg.org/LGFae/awww#installation',
+  packages: { pacman: 'awww' },
+  requires: {
+    helpArgs: ['img', '--help'],
+    flags: ['--namespace', '--outputs', '--resize', '--transition-type'],
+    optional: ['--no-cache'],
+    since: '0.12.0',
+  },
+}
+
+const ran = (stdout: string, extra: Partial<HealthRun> = {}): HealthRun => ({
+  code: 0,
+  signal: null,
+  timedOut: false,
+  stdout,
+  stderr: '',
+  ...extra,
+})
+
+describe('helpListsFlag', () => {
+  it('finds a long flag listed on its own or after its short form', () => {
+    expect(helpListsFlag(ENGINE_HELP, '--noautomute')).toBe(true)
+    expect(helpListsFlag(ENGINE_HELP, '--volume')).toBe(true)
+    expect(helpListsFlag(ENGINE_HELP, '--set-property')).toBe(true)
+    expect(helpListsFlag(AWWW_IMG_HELP, '--outputs')).toBe(true)
+  })
+
+  it('does not take a flag that only starts another', () => {
+    expect(helpListsFlag('  --screen-root    The screen', '--screen')).toBe(false)
+    expect(helpListsFlag('  --disable-mouse  Disables', '--disable')).toBe(false)
+    expect(helpListsFlag(AWWW_IMG_HELP, '--no-cache')).toBe(false)
+  })
+})
+
+describe('missingFlags', () => {
+  it('lists every required flag the help leaves out, in order', () => {
+    const { flags } = WALLPAPER_ENGINE_BACKEND.requires!
+    expect(missingFlags(ENGINE_HELP, flags)).toEqual([])
+    expect(missingFlags(OLD_ENGINE_HELP, flags)).toEqual(['--playlist', '--disable-particles'])
+  })
+})
+
+describe('unusableReason', () => {
+  it('passes a version whose help lists every flag the renderer passes', () => {
+    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toBeUndefined()
+  })
+
+  it('names the missing flags and the release that has them', () => {
+    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, ran(OLD_ENGINE_HELP))).toBe(
+      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist, --disable-particles. linux-wallpaperengine built on 2025-12-10 or later is needed.',
+    )
+    expect(
+      unusableReason(AWWW, ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>')),
+    ).toBe(
+      'This version of awww cannot be used: `awww img` has no --namespace, --resize, --transition-type. awww 0.12.0 or later is needed.',
+    )
+  })
+
+  it('reads help printed to stderr too', () => {
+    expect(
+      unusableReason(WALLPAPER_ENGINE_BACKEND, ran('', { code: 1, stderr: ENGINE_HELP })),
+    ).toBeUndefined()
+  })
+
+  it('says nothing when the help could not be read, or the backend requires nothing', () => {
+    const empty = ran('')
+    // Stopped from outside before it printed: the help says nothing, so no flag is missing
+    for (const signal of ['SIGTERM', 'SIGKILL', 'SIGHUP', 'SIGINT'] as const) {
+      expect(
+        unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, code: null, signal }),
+      ).toBeUndefined()
+      expect(acceptedFlags(AWWW, { ...empty, code: null, signal })).toBeUndefined()
+    }
+    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, timedOut: true })).toBeUndefined()
+    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, errorCode: 'ENOEXEC' })).toBe(
+      undefined,
+    )
+    expect(
+      unusableReason(WALLPAPER_ENGINE_BACKEND, {
+        ...empty,
+        code: 127,
+        stderr: 'error while loading shared libraries: libfoo.so',
+      }),
+    ).toBeUndefined()
+    const { requires: _none, ...bare } = WALLPAPER_ENGINE_BACKEND
+    expect(unusableReason(bare, empty)).toBeUndefined()
+  })
+})
+
+describe('acceptedFlags', () => {
+  it('lists the optional flags the help has, so a renderer passes only those', () => {
+    expect(acceptedFlags(AWWW, ran(AWWW_IMG_HELP))).toEqual([])
+    expect(
+      acceptedFlags(AWWW, ran(`${AWWW_IMG_HELP}      --no-cache  Do not write a cache entry\n`)),
+    ).toEqual(['--no-cache'])
+    expect(acceptedFlags(AWWW, ran('', { timedOut: true }))).toBeUndefined()
+    expect(acceptedFlags(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toBeUndefined()
+  })
+})
+
+describe('helpArgs', () => {
+  it('runs --help unless the backend names its own help command', () => {
+    expect(helpArgs(WALLPAPER_ENGINE_BACKEND)).toEqual(['--help'])
+    expect(helpArgs(AWWW)).toEqual(['img', '--help'])
+  })
+})
+
+describe('parsePacmanOwner', () => {
+  it('reads the package and its version without the release number', () => {
+    expect(parsePacmanOwner('/usr/bin/awww is owned by awww 0.12.1-2\n')).toEqual({
+      package: 'awww',
+      version: '0.12.1',
+    })
+    expect(
+      parsePacmanOwner(
+        '/usr/bin/linux-wallpaperengine is owned by linux-wallpaperengine-git r1520.a76a18a-1\n',
+      ),
+    ).toEqual({ package: 'linux-wallpaperengine-git', version: 'r1520.a76a18a' })
+    expect(parsePacmanOwner('1:2.3-4')).toBeUndefined()
+  })
+})
+
+describe('parseNixStorePath', () => {
+  it('splits the store name where the version starts', () => {
+    expect(
+      parseNixStorePath('/nix/store/0123456789abcdfghijklmnpqrsvwxyz-swaybg-1.2.1/bin/swaybg'),
+    ).toEqual({ package: 'swaybg', version: '1.2.1' })
+    expect(
+      parseNixStorePath(
+        '/nix/store/0123456789abcdfghijklmnpqrsvwxyz-linux-wallpaperengine-0-unstable-2026-10-28/bin/linux-wallpaperengine',
+      ),
+    ).toEqual({ package: 'linux-wallpaperengine', version: '0-unstable-2026-10-28' })
+    expect(
+      parseNixStorePath('/nix/store/0123456789abcdfghijklmnpqrsvwxyz-my-tool/bin/my-tool'),
+    ).toEqual({ package: 'my-tool' })
+    expect(parseNixStorePath('/usr/bin/swaybg')).toBeUndefined()
+  })
+})
+
+describe('programFacts', () => {
+  it('joins where it came from with what the help run said', () => {
+    const origin = {
+      source: { kind: 'aur', package: 'linux-wallpaperengine-git' } as const,
+      version: 'r1400.abc',
+    }
+    expect(programFacts(WALLPAPER_ENGINE_BACKEND, ran(OLD_ENGINE_HELP), origin)).toEqual({
+      ...origin,
+      unusable: expect.stringContaining('has no --playlist, --disable-particles'),
+    })
+    expect(
+      programFacts(WALLPAPER_ENGINE_BACKEND, ran('', { code: null, signal: 'SIGSEGV' }), {
+        source: { kind: 'path' },
+      }),
+    ).toEqual({ source: { kind: 'path' }, broken: 'it crashed (SIGSEGV)' })
   })
 })

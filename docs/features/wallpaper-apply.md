@@ -43,7 +43,7 @@ Preconditions:
 ## Gotchas
 
 - **Destructive to the user's desktop.** Apply in screen-root mode replaces whatever runs on that screen. Stop in window mode and the tray's `Stop Wallpaper` kill every `linux-wallpaperengine` on the machine. Always check `$LWE backends` first.
-- A failed spawn (missing backend, a broken wallpaper) shows an inline error under Apply, or the `Backend not installed` dialog. An early exit within about 1 s is reported as failure, which is the behavior under test, not a harness bug.
+- A failed spawn (missing backend, a broken wallpaper) shows an inline error under Apply, or the `Backend not installed` dialog. A `linux-wallpaperengine` whose `--help` lacks a flag the app passes is refused before it starts, with "This version of linux-wallpaperengine cannot be used: …" under Apply (ADR 0014). An early exit within about 1 s is reported as failure, which is the behavior under test, not a harness bug.
 - `Mute`, `Pause` and `Stop` in the footer are `[disabled]` while nothing is active, so assert them only after Apply.
 - The details-panel Apply button's name changes: `Apply`, then `Apply · DP-1` once a screen has been remembered, then the stop label while active. Match with `starts-with` or re-snapshot.
 - The tray can't be driven over CDP. Verify the tray only in the desktop target, by asking the user or with a desktop automation tool, and report it as such.

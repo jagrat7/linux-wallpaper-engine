@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import type { Backend, InstallRoute } from '@wallpaperx/contracts/provider'
+import type { Backend, BackendSource, InstallRoute } from '@wallpaperx/contracts/provider'
 
 /** What `/etc/os-release` says about the distribution. */
 export interface OsRelease {
@@ -18,6 +18,19 @@ export interface HostFacts {
   commands: ReadonlySet<string>
   /** Whether pacman's repositories have the backend's `pacman` package. */
   pacmanHasPackage: boolean
+  /** The program on PATH, when there is one: an install then updates it instead of adding another. */
+  program?: {
+    source: BackendSource
+    /** It is in the user's own Nix profile (`nix profile`), not a NixOS or Home Manager configuration. */
+    inNixProfile: boolean
+  }
+  /**
+   * The packages installed here that hold a build of the backend: its own
+   * packages, their `-git` and `-bin` builds, and its `conflicts` (`backendPackageNames`).
+   */
+  installedPackages: readonly string[]
+  /** The backend's pacman and AUR packages that an installed package provides, as `pacman -T` finds them. */
+  provided: readonly string[]
 }
 
 /** One program an install runs, with its argv. Never through a shell. */
@@ -44,7 +57,21 @@ export interface HealthRun {
   signal: NodeJS.Signals | null
   /** It was stopped for running too long, which means it started. */
   timedOut: boolean
+  /** The help it printed, cut to its last `HELP_OUTPUT_LIMIT` characters. */
+  stdout: string
   stderr: string
+}
+
+/** What one look at the program on PATH found, kept until the file changes. */
+export interface ProgramFacts {
+  source: BackendSource
+  version?: string
+  /** Why it does not start (`brokenReason`). */
+  broken?: string
+  /** Why the app cannot drive it (`unusableReason`). */
+  unusable?: string
+  /** The optional flags its help lists. Missing when the help could not be read. */
+  accepts?: string[]
 }
 
 /** How the app would install a backend here, or why it cannot. */

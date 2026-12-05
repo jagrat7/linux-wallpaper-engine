@@ -1,4 +1,12 @@
-export type StartFailureReason = 'missing-backend' | 'exited-early' | 'failed'
+/**
+ * Why a start failed:
+ * - `missing-backend`: its program is not on PATH. The UI offers Install.
+ * - `unusable-backend`: its program is a version the app cannot drive (`BackendState.unusable`).
+ *   The message says why. Like `missing-backend`, the screens keep what they showed.
+ * - `exited-early`: the program died at once, as one that cannot show the wallpaper does.
+ * - `failed`: anything else, with a message.
+ */
+export type StartFailureReason = 'missing-backend' | 'unusable-backend' | 'exited-early' | 'failed'
 
 export type StartResult =
   | { ok: true; sessions: RenderSession[] }
@@ -15,4 +23,34 @@ export interface RenderSession {
   /** Both missing when the backend cannot pause. False if it could not be reached. */
   pause?(): Promise<boolean>
   resume?(): Promise<boolean>
+}
+
+/** One process on this machine, as `ps` lists it. */
+export interface ProcessEntry {
+  pid: number
+  ppid: number
+  /** Its command line, the program first. */
+  args: string
+}
+
+/** The programs other than the app's that draw the desktop background, by the name they run as. */
+export type WallpaperToolCommand =
+  | 'swaybg'
+  | 'hyprpaper'
+  | 'swww-daemon'
+  | 'awww-daemon'
+  | 'mpvpaper'
+  | 'omarchy-shell'
+
+/**
+ * A program the app did not start that draws the desktop background, and so
+ * shares the screens with the app's wallpapers. The app never stops it.
+ */
+export interface WallpaperTool {
+  pid: number
+  command: WallpaperToolCommand
+  /** Who started it, when the app can tell from its command line. */
+  owner?: 'omarchy'
+  /** How the UI names it, such as "Omarchy's swaybg". */
+  label: string
 }

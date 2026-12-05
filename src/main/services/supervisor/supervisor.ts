@@ -13,7 +13,13 @@ import type {
   SupervisorCommand,
   SupervisorResults,
 } from './supervisor.types'
-import { distinctPlacements, onScreens, pickRenderer, restartPlacements } from './supervisor.utils'
+import {
+  distinctPlacements,
+  keepsScreens,
+  onScreens,
+  pickRenderer,
+  restartPlacements,
+} from './supervisor.utils'
 import { saveScreens, savedScreens } from './supervisor.sql'
 
 const QUITTING = 'The app is quitting'
@@ -135,8 +141,8 @@ class SupervisorService implements ISupervisorService {
     for (const placement of list) {
       if (await this.start(placement, result)) result.shown.push(...placement.screens)
     }
-    // What a placement moved away from stays saved while the backend is missing, as the placement could not start
-    const missing = result.failed.some((failed) => failed.reason === 'missing-backend')
+    // What a placement moved away from stays saved while the backend is missing or unusable, as the placement could not start
+    const missing = result.failed.some((failed) => keepsScreens(failed.reason))
     if (!missing && !this.closed) for (const screen of cleared) this.entries.delete(screen)
     await this.save()
     invalidationService.emit('wallpaper.applied')
@@ -258,8 +264,8 @@ class SupervisorService implements ISupervisorService {
 
     if (!started.ok) {
       result.failed.push({ screens, reason: started.reason, message: started.message })
-      // A missing backend or a quit keeps what the screens showed, so the next start brings it back
-      if (started.reason !== 'missing-backend' && !this.closed) {
+      // A missing or unusable backend, or a quit, keeps what the screens showed, so the next start brings it back
+      if (!keepsScreens(started.reason) && !this.closed) {
         for (const screen of screens) this.entries.delete(screen)
       }
       return false

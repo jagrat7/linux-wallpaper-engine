@@ -1,10 +1,16 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import fc from 'fast-check'
-import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
-import type { WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import {
+  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  type WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
-import { waitFor } from '#test/helpers/fake-commands'
+import { BACKEND_HELP, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 
 // The command lines the Wallpaper Engine renderer builds for linux-wallpaperengine,
@@ -171,4 +177,136 @@ it('reports a backend that dies at once, and records the wallpaper as broken', a
     (statuses) => statuses['steam:exit-early'] !== undefined,
   )
   expect(map['steam:exit-early']).toBe('broken')
+})
+
+// ── A version the app cannot drive ─────────────────────────────────────────
+// The renderer refuses a build whose help lacks a flag it passes, and the supervisor
+// keeps the screen for when it is updated
+
+const SCREEN = env.screen('DP-1')
+const BACKEND_FILE = path.join(env.bin.binDir, 'linux-wallpaperengine')
+// The fake backend as the test machine writes it, with the real help
+const CURRENT = fs.readFileSync(BACKEND_FILE, 'utf8')
+const FLAGS = WALLPAPER_ENGINE_BACKEND.requires?.flags ?? []
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** The fake backend of an older build, whose help leaves out `missing`. */
+const olderBuild = (missing: readonly string[]) =>
+  CURRENT.replace(
+    BACKEND_HELP.engine,
+    missing.reduce(
+      (help, flag) =>
+        help.replaceAll(
+          new RegExp(`(?<=^|[\\s,\\[(|])${escape(flag)}(?=[\\s,=<\\[\\])|]|$)`, 'gm'),
+          '',
+        ),
+      BACKEND_HELP.engine,
+    ),
+  )
+// A new file, as a package manager writes it, so the app reads its help again
+const writeBackend = (text: string) => {
+  fs.rmSync(BACKEND_FILE, { force: true })
+  fs.writeFileSync(BACKEND_FILE, text, { mode: 0o755 })
+}
+
+const savedScreens = () =>
+  app.sql<{ screen: string; wallpaper_id: string }>(
+    'SELECT screen, wallpaper_id FROM screen_state ORDER BY screen',
+  )
+const backendsOn = (screen: string) =>
+  env.liveBackends().filter(({ args }) => args[args.indexOf('--screen-root') + 1] === screen)
+
+describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', () => {
+  it(
+    'is refused at start with the flags it lacks, and the screen comes back once it is updated',
+    async () => {
+      const { supervisorService } = await app.load('supervisor')
+      const show = () =>
+        supervisorService.dispatch({
+          kind: 'show',
+          placements: [{ screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } }],
+        })
+
+      await fc.assert(
+        fc.asyncProperty(fc.subarray([...FLAGS]), async (missing) => {
+          await supervisorService.dispatch({ kind: 'stop' })
+          writeBackend(CURRENT)
+          expect(await show()).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
+          const before = await waitFor(
+            () => backendsOn(SCREEN),
+            (live) => live.length === 1,
+          )
+
+          writeBackend(olderBuild(missing))
+          const restarted = await supervisorService.dispatch({ kind: 'restart' })
+
+          if (missing.length === 0) {
+            expect(restarted).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
+          } else {
+            expect(restarted).toEqual({
+              shown: [],
+              failed: [
+                {
+                  screens: [SCREEN],
+                  reason: 'unusable-backend',
+                  message: `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no ${missing.join(', ')}. linux-wallpaperengine built on 2025-12-10 or later is needed.`,
+                },
+              ],
+              pauseFailed: [],
+            })
+            // The old build never runs a wallpaper, and the screen stays saved for later
+            expect(backendsOn(SCREEN).filter(({ pid }) => pid !== before[0].pid)).toEqual([])
+            expect(await savedScreens()).toEqual([{ screen: SCREEN, wallpaper_id: KEY }])
+
+            writeBackend(CURRENT)
+            expect(await supervisorService.dispatch({ kind: 'restart' })).toEqual({
+              shown: [SCREEN],
+              failed: [],
+              pauseFailed: [],
+            })
+          }
+          const after = await waitFor(
+            () => backendsOn(SCREEN),
+            (live) => live.length === 1,
+          )
+          expect(after[0].args.slice(0, 4)).toEqual(['--screen-root', SCREEN, '--bg', FOLDER])
+        }),
+        params(10),
+      )
+      await supervisorService.dispatch({ kind: 'stop' })
+    },
+    timeout(30_000),
+  )
+
+  it('is told apart from a missing one, which keeps the install dialog message', async () => {
+    const { supervisorService } = await app.load('supervisor')
+    await supervisorService.dispatch({ kind: 'stop' })
+    fs.rmSync(BACKEND_FILE)
+    // A relaunch, so the app looks PATH up again
+    await app.quit()
+    app = await bootApp(env)
+    try {
+      const { supervisorService: supervisor } = await app.load('supervisor')
+      expect(
+        await supervisor.dispatch({
+          kind: 'show',
+          placements: [{ screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } }],
+        }),
+      ).toEqual({
+        shown: [],
+        failed: [
+          {
+            screens: [SCREEN],
+            reason: 'missing-backend',
+            message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+          },
+        ],
+        pauseFailed: [],
+      })
+      expect(env.liveBackends()).toEqual([])
+    } finally {
+      writeBackend(CURRENT)
+    }
+  })
 })

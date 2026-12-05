@@ -1,0 +1,26 @@
+Usage: linux-wallpaperengine [--help] [--window VAR] [--screen-root VAR] [--bg VAR] [--playlist VAR] background id
+
+Positional arguments:
+  background id                 The background to use as default for screens with no background specified
+
+Optional arguments:
+  -h, --help                    shows help message and exits
+  -w, --window                  Window geometry to use for the given screen
+  -r, --screen-root             The screen the following settings will have an effect on
+  --screen-span                 Comma-separated list of screens to span a single wallpaper across
+  -b, --bg                      After --screen-root or --screen-span, specifies the background to use
+  --playlist                    Name of a Wallpaper Engine playlist to play
+  --scaling                     Scaling mode: stretch, fit, fill or default
+  --clamp                       Clamping mode
+  -f, --fps                     Limits the FPS to the given number
+  --no-fullscreen-pause         Prevents the background pausing when an app is fullscreen
+  -v, --volume                  Volume for all the sounds in the background
+  -s, --silent                  Mutes all the sound the wallpaper might produce
+  --noautomute                  Disables the automute when an app is playing sound
+  --no-audio-processing         Disables audio processing for backgrounds
+  --assets-dir                  Folder where the assets are stored
+  --disable-particles           Disables particles for the backgrounds
+  --disable-mouse               Disables mouse interaction with the backgrounds
+  --disable-parallax            Disables parallax effect for the backgrounds
+  -l, --list-properties         List all the available properties and their configuration
+  --set-property, --property    Overrides the default value of the given property

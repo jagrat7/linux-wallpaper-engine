@@ -1,7 +1,16 @@
 import type { ChildProcess, StdioOptions } from 'node:child_process'
+import * as path from 'node:path'
+import type { Backend, BackendState } from '@wallpaperx/contracts/provider'
 import type { DebugInfo } from '@wallpaperx/contracts/wallpaper'
+import { backendService } from '../backends/backend'
 import { settingsService } from '../settings'
 import { hostExecFileAsync, hostSpawn } from '../../utils/host'
+import type {
+  ProcessEntry,
+  StartResult,
+  WallpaperTool,
+  WallpaperToolCommand,
+} from './renderer.types'
 
 // ── Process helpers shared by every process-based renderer ─────────────────
 
@@ -192,6 +201,136 @@ export const pipeOutput = (proc: ChildProcess, addLine?: (line: string) => void)
   }
   proc.stdout?.resume()
   proc.stderr?.resume()
+}
+
+// ── The programs a user already has ────────────────────────────────────────
+
+/** What a start answers when `backend` is not on PATH. For Wallpaper Engine it is `BACKEND_NOT_INSTALLED_ERROR_MESSAGE`. */
+export const backendMissingMessage = (backend: Backend): string =>
+  `${backend.label} is not installed or is not available on PATH`
+
+/**
+ * The failed start for a backend in `state` that a renderer must not run:
+ * `missing-backend` when it is not on PATH, `unusable-backend` with the reason
+ * when it is a version the app cannot drive. Undefined when it can run. A
+ * broken backend is still run, so the start reports what the program says.
+ */
+export const backendRefusal = (
+  backend: Backend,
+  state: BackendState | undefined,
+): StartResult | undefined => {
+  if (!state?.installed) {
+    return { ok: false, reason: 'missing-backend', message: backendMissingMessage(backend) }
+  }
+  if (state.unusable) return { ok: false, reason: 'unusable-backend', message: state.unusable }
+  return undefined
+}
+
+/**
+ * Where `backend` stands, from the backend service, and the failed start when
+ * a renderer must not run it (`backendRefusal`). The first thing a `start`
+ * does. The service trusts its lookups for a few seconds and runs the help
+ * only once per file, so this is cheap at every start.
+ */
+export const checkBackend = async (
+  backend: Backend,
+): Promise<{ state: BackendState | undefined; refusal: StartResult | undefined }> => {
+  const state = (await backendService.query([backend])).get(backend.command)
+  return { state, refusal: backendRefusal(backend, state) }
+}
+
+/** The programs that draw the desktop background, found by the name they run as. */
+export const WALLPAPER_TOOL_COMMANDS = [
+  'swaybg',
+  'hyprpaper',
+  'swww-daemon',
+  'awww-daemon',
+  'mpvpaper',
+] as const satisfies readonly WallpaperToolCommand[]
+
+// The image Omarchy 3 starts its swaybg with: `swaybg -i ~/.config/omarchy/current/background -m fill`.
+// Omarchy 4 keeps it in ~/.local/state/omarchy/current/background
+const OMARCHY_BACKGROUND = /\/omarchy\/current\/background(\s|$)/
+// Omarchy 4 draws the background itself, from its Quickshell shell: `quickshell -n -p /usr/share/omarchy/shell`
+const OMARCHY_SHELL = /(^|\s)(-p|--path)[\s=]\S*\/omarchy\/shell\/?(\s|$)/
+
+/** Reads `ps -o pid=,ppid=,args=` output. Lines it cannot read are skipped. */
+export const parseProcessList = (stdout: string): ProcessEntry[] =>
+  stdout.split('\n').flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line)
+    return match ? [{ pid: Number(match[1]), ppid: Number(match[2]), args: match[3].trim() }] : []
+  })
+
+// Whether `pid` is `ancestor` or runs under it
+const descendsFrom = (
+  pid: number,
+  ancestor: number,
+  parents: ReadonlyMap<number, number>,
+): boolean => {
+  const seen = new Set<number>()
+  for (let current: number | undefined = pid; current && !seen.has(current);) {
+    if (current === ancestor) return true
+    seen.add(current)
+    current = parents.get(current)
+  }
+  return false
+}
+
+// The tool a process is, from its command line, or undefined when it draws no background
+const toolOf = (entry: ProcessEntry): Omit<WallpaperTool, 'pid'> | undefined => {
+  const program = path.basename(entry.args.split(/\s/, 1)[0] ?? '')
+  if ((program === 'quickshell' || program === 'qs') && OMARCHY_SHELL.test(entry.args)) {
+    return { command: 'omarchy-shell', owner: 'omarchy', label: "Omarchy's background" }
+  }
+  const command = WALLPAPER_TOOL_COMMANDS.find((name) => name === program)
+  if (!command) return undefined
+  return command === 'swaybg' && OMARCHY_BACKGROUND.test(entry.args)
+    ? { command, owner: 'omarchy', label: "Omarchy's swaybg" }
+    : { command, label: command }
+}
+
+/**
+ * The programs in `processes` that draw the desktop background and that the
+ * app did not start: not process `self` nor anything under it. One that a
+ * crashed run of the app left behind is listed too, until the supervisor
+ * clears it. Omarchy's own background is named as such.
+ */
+export const findWallpaperTools = (
+  processes: readonly ProcessEntry[],
+  self: number,
+): WallpaperTool[] => {
+  const parents = new Map(processes.map((entry) => [entry.pid, entry.ppid]))
+  return processes.flatMap((entry) => {
+    const tool = toolOf(entry)
+    if (!tool || descendsFrom(entry.pid, self, parents)) return []
+    return [{ pid: entry.pid, ...tool }]
+  })
+}
+
+/**
+ * The warning a renderer option shows while `tools` run, or undefined when
+ * none does. Each tool is named once, however many processes it runs.
+ */
+export const wallpaperToolsWarning = (tools: readonly WallpaperTool[]): string | undefined => {
+  const labels = [...new Set(tools.map((tool) => tool.label))]
+  if (labels.length === 0) return undefined
+  const names =
+    labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+  const one = labels.length === 1
+  return `${names} ${one ? 'is' : 'are'} also drawing the desktop background, so ${one ? 'it' : 'they'} may cover the app's wallpaper or show through it. The app leaves ${one ? 'it' : 'them'} running.`
+}
+
+/**
+ * The background programs running now that the app did not start
+ * (`findWallpaperTools`), read from `ps`. Empty when `ps` cannot be run. Reads
+ * only: the app never stops them.
+ */
+export const runningWallpaperTools = async (self = process.pid): Promise<WallpaperTool[]> => {
+  const listed = await hostExecFileAsync('ps', ['-e', '-ww', '-o', 'pid=,ppid=,args=']).then(
+    ({ stdout }) => stdout,
+    () => '',
+  )
+  return findWallpaperTools(parseProcessList(listed), self)
 }
 
 // ── Debug log ──────────────────────────────────────────────────────────────
