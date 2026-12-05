@@ -1,5 +1,15 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
+import {
+  KIND_BACKENDS,
+  PROVIDER_DESCRIPTORS,
+  providerDescriptor,
+  type Backend,
+  type BackendState,
+  type ProviderId,
+  type ProviderSnapshot,
+  type ProviderStatus,
+} from '@wallpaperx/contracts/provider'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { hostExecFileAsync } from '../../utils/host'
@@ -204,4 +214,45 @@ export async function detectResolution(
   }
 
   return { width: 0, height: 0 }
+}
+
+// ── Providers ──────────────────────────────────────────────────────────────
+
+/** The backends provider `id` needs, one per command, leaving out kinds whose backend is not chosen. */
+export const providerBackends = (id: ProviderId): Backend[] =>
+  uniqueBackends(providerDescriptor(id).kinds.map((kind) => KIND_BACKENDS[kind]))
+
+/** Every backend some wallpaper kind is drawn with, one per command. */
+export const chosenBackends = (): Backend[] => uniqueBackends(Object.values(KIND_BACKENDS))
+
+const uniqueBackends = (backends: readonly (Backend | null)[]): Backend[] => [
+  ...new Map(
+    backends.flatMap((backend) => (backend ? [[backend.command, backend] as const] : [])),
+  ).values(),
+]
+
+/**
+ * Every provider in `PROVIDER_DESCRIPTORS`, as the Providers section in Settings
+ * shows it: the status and wallpaper count of the ones this version has (`built`),
+ * and where each backend their kinds need stands (`backends`, by command).
+ */
+export const providerSnapshots = (input: {
+  built: readonly { id: ProviderId; status: ProviderStatus }[]
+  wallpapers: readonly Pick<Wallpaper, 'provider'>[]
+  backends: ReadonlyMap<string, BackendState>
+}): ProviderSnapshot[] => {
+  const counts = new Map<ProviderId, number>()
+  for (const { provider } of input.wallpapers) counts.set(provider, (counts.get(provider) ?? 0) + 1)
+  return PROVIDER_DESCRIPTORS.map(({ id, kinds }) => {
+    const built = input.built.find((provider) => provider.id === id)
+    return {
+      id,
+      ...(built && { built: { status: built.status, wallpaperCount: counts.get(id) ?? 0 } }),
+      backends: kinds.map((kind) => {
+        const backend = KIND_BACKENDS[kind]
+        const state = backend && input.backends.get(backend.command)
+        return { kind, backend, ...(state ?? { installed: false }) }
+      }),
+    }
+  })
 }

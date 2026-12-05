@@ -5,7 +5,7 @@ import {
   WINDOW_SCREEN,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { hostCommandExists } from '../../../utils/host'
 import { compatibilityService } from '../../compatibility'
@@ -31,7 +31,7 @@ import {
   wallpaperArgs,
 } from './wallpaper-engine.utils'
 
-const BACKEND = 'linux-wallpaperengine'
+const BACKEND = WALLPAPER_ENGINE_BACKEND.command
 
 // How long a compatibility probe runs before what it wrote counts as its verdict
 const PROBE_TIMEOUT_MS = 5000

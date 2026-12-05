@@ -11,9 +11,9 @@ import {
   EngineOverrides,
   type ActiveWallpaperEntry,
   type ApplyResult,
+  type Catalog,
   type DebugInfo,
   type MutationResult,
-  type Wallpaper,
   type WallpaperOverrides,
   type WallpaperProperty,
 } from '@wallpaperx/contracts/wallpaper'
@@ -28,7 +28,7 @@ export const WallpaperRpcs = RpcGroup.make(
   // Whether linux-wallpaperengine is on PATH
   Rpc.make('wallpaper.checkBackend', { success: Schema.Struct({ installed: Schema.Boolean }) }),
   Rpc.make('wallpaper.getWallpapers', {
-    success: contract<{ wallpapers: Wallpaper[] }>(),
+    success: contract<Catalog>(),
   }),
   // Start a fresh scan of every provider; the next getWallpapers waits for it
   Rpc.make('wallpaper.invalidateCache', { success: Success }),

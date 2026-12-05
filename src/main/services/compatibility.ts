@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from './renderers/renderer'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   type CompatibilityResult,
@@ -190,7 +190,7 @@ class CompatibilityService {
       return { total: this.scanProgress.total, scanned: this.scanProgress.scanned }
     }
 
-    const backendInstalled = await hostCommandExists('linux-wallpaperengine')
+    const backendInstalled = await hostCommandExists(WALLPAPER_ENGINE_BACKEND.command)
     if (!backendInstalled) {
       return { total: 0, scanned: 0 }
     }

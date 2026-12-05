@@ -1,4 +1,5 @@
 import { Schema } from 'effect'
+import type { WallpaperKind } from './wallpaper'
 
 /** Where the wallpapers in the library come from. See docs/adr/0001-one-provider-interface.md. */
 export const PROVIDER_IDS = ['steam', 'wallhaven', 'git', 'local'] as const
@@ -20,3 +21,172 @@ export const WallpaperKey = Schema.TemplateLiteral([
   Schema.String,
 ])
 export type WallpaperKey = typeof WallpaperKey.Type
+
+/**
+ * The packages that hold a backend, by the route that installs them. A route
+ * without a package here is not offered.
+ */
+export interface BackendPackages {
+  /** In a pacman repository the machine already has, such as chaotic-aur. */
+  pacman?: string
+  /** In the AUR, built by an AUR helper (paru or yay). */
+  aur?: string
+  /** The nixpkgs attribute, installed into the user's Nix profile. */
+  nix?: string
+}
+
+/** An outside program that draws wallpapers on a screen, such as `linux-wallpaperengine`. */
+export interface Backend {
+  /** The command looked up on PATH. */
+  command: string
+  label: string
+  /** How to install it by hand, when the app has no install route on this machine. */
+  docsUrl: string
+  /** Where the app can install it from. */
+  packages: BackendPackages
+}
+
+export const WALLPAPER_ENGINE_BACKEND: Backend = {
+  command: 'linux-wallpaperengine',
+  label: 'linux-wallpaperengine',
+  docsUrl:
+    'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-linux-wallpaperengine',
+  // Debian, Ubuntu and Fedora have no package; the upstream project publishes no binaries
+  packages: {
+    pacman: 'linux-wallpaperengine-git',
+    aur: 'linux-wallpaperengine-git',
+    nix: 'linux-wallpaperengine',
+  },
+}
+
+/** How the app can install a backend, in the order it tries them on Arch. */
+export const INSTALL_METHODS = ['pacman', 'aur', 'nix'] as const
+export type InstallMethod = (typeof INSTALL_METHODS)[number]
+
+/** How the app installs a backend on this machine. */
+export interface InstallRoute {
+  method: InstallMethod
+  /** The program it runs, such as `pacman`, `yay`, `paru` or `nix`. */
+  tool: string
+  package: string
+  /** Asks for an admin password through polkit (`pkexec`). The app never sees it. */
+  elevated: boolean
+}
+
+/** What `provider.mutate` does with a provider's backends. */
+export const BACKEND_ACTION_KINDS = ['install', 'reinstall', 'cancel'] as const
+export interface BackendAction {
+  kind: (typeof BACKEND_ACTION_KINDS)[number]
+}
+
+/** The step an install is on, read from what the package manager writes. */
+export type InstallPhase =
+  | 'starting'
+  | 'resolving'
+  | 'downloading'
+  | 'building'
+  | 'installing'
+  | 'verifying'
+
+/** An install the app started: the one running, or how the last one ended when it did not succeed. */
+export interface BackendInstall {
+  kind: 'install' | 'reinstall'
+  route: InstallRoute
+  state: 'running' | 'failed' | 'cancelled'
+  phase: InstallPhase
+  /** How far the phase is, 0 to 1, when the package manager says. */
+  progress?: number
+  /** The last lines it wrote, newest last. */
+  output: string[]
+  /** Why it failed. */
+  error?: string
+  startedAt: number
+}
+
+/** Where a backend stands on this machine. */
+export interface BackendState {
+  /** On PATH and runnable. */
+  installed: boolean
+  /** Why it does not start, when it is installed but broken, such as a missing library. Reinstall fixes it. */
+  broken?: string
+  /** How the app would install it here; set when it is missing or broken and the app can. */
+  route?: InstallRoute
+  /** Why the app cannot install it here, when it is missing or broken and has no route. Link `docsUrl`. */
+  unsupported?: string
+  /** The install running for it, or the last one that failed or was cancelled. */
+  install?: BackendInstall
+}
+
+/** The backend each wallpaper kind is drawn with; null until its renderer is chosen. */
+export const KIND_BACKENDS: Record<WallpaperKind, Backend | null> = {
+  'wallpaper-engine': WALLPAPER_ENGINE_BACKEND,
+  image: null,
+  video: null,
+}
+
+/** What a provider is, whether or not this version has it yet. */
+export interface ProviderDescriptor {
+  id: ProviderId
+  label: string
+  description: string
+  /** Has an online catalog to browse and download from. Its remote has the same id. */
+  hasRemote: boolean
+  /** The wallpaper kinds it gives, which decide the backends it needs. */
+  kinds: readonly WallpaperKind[]
+}
+
+const DESCRIPTORS: { [Id in ProviderId]: ProviderDescriptor & { id: Id } } = {
+  steam: {
+    id: 'steam',
+    label: 'Steam Wallpaper Engine',
+    description:
+      'Wallpapers you subscribe to on the Steam Workshop, and the presets Wallpaper Engine ships with.',
+    hasRemote: true,
+    kinds: ['wallpaper-engine'],
+  },
+  wallhaven: {
+    id: 'wallhaven',
+    label: 'Wallhaven',
+    description: 'Search wallhaven.cc and download images into your library.',
+    hasRemote: true,
+    kinds: ['image'],
+  },
+  git: {
+    id: 'git',
+    label: 'Git repositories',
+    description:
+      'Browse wallpaper repositories such as dharmx/walls and download the ones you pick.',
+    hasRemote: true,
+    kinds: ['image'],
+  },
+  local: {
+    id: 'local',
+    label: 'Local folders',
+    description: 'Images in folders you choose on this computer, read where they are.',
+    hasRemote: false,
+    kinds: ['image'],
+  },
+}
+
+/** Every provider, built or not, in the order the app lists them. */
+export const PROVIDER_DESCRIPTORS: readonly ProviderDescriptor[] = PROVIDER_IDS.map(
+  (id) => DESCRIPTORS[id],
+)
+
+/** The descriptor of `id`. */
+export const providerDescriptor = (id: ProviderId): ProviderDescriptor => DESCRIPTORS[id]
+
+/** One backend a provider needs, and where it stands on this machine. */
+export interface ProviderBackend extends BackendState {
+  kind: WallpaperKind
+  /** Null when the backend for this kind is not chosen yet. */
+  backend: Backend | null
+}
+
+/** One provider as the Providers section in Settings shows it. */
+export interface ProviderSnapshot {
+  id: ProviderId
+  /** Missing when this version does not have the provider yet. */
+  built?: { status: ProviderStatus; wallpaperCount: number }
+  backends: ProviderBackend[]
+}

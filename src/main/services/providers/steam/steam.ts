@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
-import type { ProviderStatus } from '@wallpaperx/contracts/provider'
+import { providerDescriptor, type ProviderStatus } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { invalidationService } from '../../invalidation'
 import { steamRemote } from '../../remotes/remote'
@@ -27,7 +27,7 @@ const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be
  * remembered scan and announces `wallpaper.getWallpapers`.
  */
 export class SteamProvider implements IProvider {
-  readonly descriptor = { id: 'steam', label: 'Steam Workshop', hasRemote: true } as const
+  readonly descriptor = providerDescriptor('steam')
 
   private remembered: { wallpapers: Wallpaper[]; at: number } | null = null
   // The scan in progress, shared by every caller until it settles

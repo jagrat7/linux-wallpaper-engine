@@ -43,6 +43,8 @@ const writeScript = (bin: FakeBin, name: string, body: string) => {
  * `--playlist` value holding `exit-early` dies at once, as a backend that cannot
  * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
  * that written to stderr, and one holding `backend-exits` dies after writing it.
+ * `--help` prints its usage and exits, as the real one does, so the app's check
+ * that it starts never leaves a backend running.
  *
  * With `real`, the path of a real linux-wallpaperengine, it records its argv the
  * same way and then becomes that program, with the same pid and run marker.
@@ -52,6 +54,11 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
     bin,
     'linux-wallpaperengine',
     [
+      ...(real === undefined
+        ? [
+            'if [ "$*" = --help ]; then echo "Usage: linux-wallpaperengine [options] <background>"; exit 0; fi',
+          ]
+        : []),
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       ...(real === undefined
         ? [
@@ -146,6 +153,8 @@ export interface StubAnswer {
   args?: string
   stdout?: string
   stderr?: string
+  /** Bash run after the output and before the exit, such as an installer writing the program it installs. */
+  script?: string
   exitCode?: number
 }
 
@@ -156,11 +165,12 @@ export interface StubAnswer {
  * test must never run for real, such as `pkexec` or `sudo`.
  */
 export const writeStub = (bin: FakeBin, name: string, answers: readonly StubAnswer[] = []) => {
-  const cases = answers.map(({ args, stdout = '', stderr = '', exitCode = 0 }) => {
+  const cases = answers.map(({ args, stdout = '', stderr = '', script = '', exitCode = 0 }) => {
     const pattern = args === undefined ? '*' : quote(args)
     const out = stdout ? `printf '%s' ${quote(stdout)}; ` : ''
     const err = stderr ? `printf '%s' ${quote(stderr)} >&2; ` : ''
-    return `  ${pattern}) ${out}${err}exit ${exitCode};;`
+    const run = script ? `${script}\n` : ''
+    return `  ${pattern}) ${out}${err}${run}exit ${exitCode};;`
   })
   writeScript(
     bin,

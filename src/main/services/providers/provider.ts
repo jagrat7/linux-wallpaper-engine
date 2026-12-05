@@ -15,7 +15,14 @@ import { steamProvider } from './steam/steam'
 
 export type { IProvider } from './provider.interface'
 export type { SavedWallpaper } from './provider.sql'
-export { folderExists, pickRandomWallpaper, readProjectSummary } from './provider.utils'
+export {
+  chosenBackends,
+  folderExists,
+  pickRandomWallpaper,
+  providerBackends,
+  providerSnapshots,
+  readProjectSummary,
+} from './provider.utils'
 export { steamProvider } from './steam/steam'
 
 /** Every provider. A static list; there is no registry service. */

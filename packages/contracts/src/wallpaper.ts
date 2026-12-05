@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import type { AppSettings } from './app'
 import { SCALING_OPTIONS, type ScalingOption } from './display'
-import type { ProviderId, WallpaperKey } from './provider'
+import type { ProviderId, ProviderSnapshot, WallpaperKey } from './provider'
 
 // Single source of truth for wallpaper filter/type options
 export const FILTER_TYPE_OPTIONS = [
@@ -70,6 +70,12 @@ export interface Wallpaper {
   path: string
   /** When it was last applied, in epoch ms; absent if never applied. Drives the "recent" sort. */
   lastAppliedAt?: number
+}
+
+/** The library, and every provider it could come from. */
+export interface Catalog {
+  wallpapers: Wallpaper[]
+  providers: ProviderSnapshot[]
 }
 
 // How the Wallpaper Engine renderer starts one wallpaper: its folder, where it draws, and the

@@ -1,4 +1,4 @@
-import type { ProviderId, ProviderStatus } from '@wallpaperx/contracts/provider'
+import type { ProviderDescriptor, ProviderStatus } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 /**
@@ -12,12 +12,8 @@ import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
  * remembered scan and announces `wallpaper.getWallpapers` on the invalidation service.
  */
 export interface IProvider {
-  readonly descriptor: {
-    id: ProviderId
-    label: string
-    /** Has an online catalog to browse and download from. Its remote has the same id. */
-    hasRemote: boolean
-  }
+  /** Its entry in `PROVIDER_DESCRIPTORS`, which also lists the providers not built yet. */
+  readonly descriptor: ProviderDescriptor
 
   /** Can it be used right now. Answers at once, from what the last scan found. */
   status(): ProviderStatus

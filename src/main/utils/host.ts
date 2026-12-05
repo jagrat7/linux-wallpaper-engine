@@ -1,3 +1,6 @@
+import { constants as fsConstants } from 'node:fs'
+import * as fs from 'node:fs/promises'
+import * as path from 'node:path'
 import { spawn, exec, execFile, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -31,9 +34,32 @@ export const hostExecFileAsync = (
   args: string[],
 ): Promise<{ stdout: string; stderr: string }> => execFilePromise(file, args)
 
-export const hostCommandExists = async (command: string): Promise<boolean> => {
+/**
+ * Where `command` is, found the way `spawn` finds it: a path is checked as it
+ * is, a bare name in each `PATH` folder in turn. A copy without execute
+ * permission is passed over, as `spawn` would. Undefined when there is none.
+ */
+export const resolveHostCommand = async (command: string): Promise<string | undefined> => {
+  const candidates = command.includes('/')
+    ? [command]
+    : (process.env.PATH ?? '')
+        .split(path.delimiter)
+        .filter(Boolean)
+        .map((folder) => path.join(folder, command))
+  for (const candidate of candidates) {
+    if (await isExecutableFile(candidate)) return candidate
+  }
+  return undefined
+}
+
+/** Whether `command` names a file this process can run; see `resolveHostCommand`. */
+export const hostCommandExists = async (command: string): Promise<boolean> =>
+  (await resolveHostCommand(command)) !== undefined
+
+const isExecutableFile = async (file: string): Promise<boolean> => {
   try {
-    await hostExecAsync(`command -v ${command}`)
+    if (!(await fs.stat(file)).isFile()) return false
+    await fs.access(file, fsConstants.X_OK)
     return true
   } catch {
     return false
