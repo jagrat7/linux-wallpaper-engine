@@ -14,3 +14,12 @@ Created a 1920×1080 8-bit RGB gradient PNG, chose Create Wallpaper, named the p
 The scene object was `{"id":17,"name":"gradient8","image":"models/gradient8.json","origin":"960.00000 540.00000 0.00000","size":"1920.00000 1080.00000","locktransforms":true,"disablepropagation":false}`. Its model contains `{"autosize":true,"material":"materials/gradient8.json"}`. The material uses `genericimage4`, translucent blending and texture `gradient8`. The texture settings specify `rgba8888`, `bleedtransparentcolors`, `clampuvs`, `halfmip` and `nonpoweroftwo` as true.
 
 An earlier attempt, `re-test-live`, produced only `project.json` and an empty `scene.json` before the editor became unresponsive. The cause is unknown; after restarting, the successful retry used an 8-bit PNG. Do not infer that PNG bit depth caused the failure. The failed attempt was captured before restart; it was not saved as a finished wallpaper.
+
+## 2. Water Ripple effect
+
+Selected the background layer, added built-in Water Ripple, changed Ripple strength from 0.1 to 0.25, blurred the input and saved. The file diff was:
+
+- Changed `scene.json`.
+- Added `effects/waterripple/effect.json`, `materials/effects/waterripple.json`, `materials/effects/waterripplenormal.png`, `.tex` and `.tex-json`, `shaders/effects/waterripple.frag` and `.vert`, and `shaders/blobsSM40/53662995fbf2b143f6f3248db287d3130d571ed6_EDIT.dxs`.
+
+The scene effect references `effects/waterripple/effect.json`, has ID 19, and its pass ID 20 has `constantshadervalues` containing `ripplestrength: 0.25`, `animationspeed: 0.15`, `ratio: 1.0`, `scale: 1.0`, `scrolldirection: 0.0`, and `scrollspeed: 0.0`. Its textures are `[null, null, "effects/waterripplenormal"]`. An initial save while the numeric field still had focus preserved 0.1; clicking away and saving again persisted 0.25.
