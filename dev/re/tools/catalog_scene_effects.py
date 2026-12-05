@@ -76,7 +76,7 @@ def classify_type(annotation):
 
 
 def texture_asset(assets, effect, name):
-    if not isinstance(name, str) or not name or name.startswith("_rt_"):
+    if not isinstance(name, str) or not name or name.startswith(("_alias_", "_rt_")):
         return None
     path = f"materials/{name}.tex"
     texture = find_file((effect, assets, effect / "preview"), path)
@@ -103,8 +103,13 @@ def collect_textures(assets, effect, material_pass, uniforms, effect_pass):
         defaults = list(dict.fromkeys(
             annotation["metadata"]["default"] for annotation in found
             if isinstance(annotation["metadata"].get("default"), str)
+            and annotation["metadata"]["default"]
         ))
-        if "render_target_bind" in slot or (isinstance(value, str) and value.startswith("_rt_")):
+        if "render_target_bind" in slot or (
+            isinstance(value, str) and value.startswith(("_alias_", "_rt_"))
+        ):
+            source = "render_target"
+        elif defaults and all(name.startswith(("_alias_", "_rt_")) for name in defaults):
             source = "render_target"
         elif value:
             source = "material"

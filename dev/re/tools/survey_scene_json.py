@@ -16,9 +16,11 @@ PATH_FIELDS = {
     "userproperties", "texturesbyname", "defines", "localization",
 }
 ENUM_FIELDS = {
-    "approved", "blending", "command", "contentrating", "cullmode", "depthtest",
-    "depthwrite", "format", "group", "interpolation", "mode", "type", "version",
-    "visibility",
+    "alignment", "anchor", "animationmode", "approved", "blending", "blockalign",
+    "camera", "command", "contentrating", "cullmode", "depthtest", "depthwrite",
+    "format", "group", "horizontalalign", "interpolation", "light", "mode",
+    "performance", "playbackmode", "ratingsex", "ratingviolence", "shape",
+    "type", "version", "verticalalign", "visibility",
 }
 TAGGED_ARRAYS = {"emitter", "initializer", "operator", "renderer"}
 JSON_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*.*?\*/', re.S)
@@ -115,7 +117,7 @@ class Survey:
         if path:
             self.fields[category][path][shape(value)] += 1
         field = path.rsplit("/", 1)[-1].lower()
-        if field in ENUM_FIELDS and isinstance(value, (str, int, float, bool)):
+        if (field in ENUM_FIELDS or path == "/tags/[]") and isinstance(value, (str, int, float, bool)):
             literal = value if isinstance(value, str) else json.dumps(value)
             if len(literal) <= 100:
                 self.literals[category][path][literal] += 1
