@@ -10,13 +10,15 @@ import {
   isMakerPropertyActive,
   makerEffectValue,
   nextMakerId,
-  type MakerDocument,
+  MakerDocument,
+  MakerProjectId,
   type MakerEffectInstance,
   type MakerLayer,
   type MakerProject,
   type MakerUserProperty,
   type MakerValue,
-} from '../../shared/constants/maker'
+} from '@wallpaperx/contracts/maker'
+import { Schema } from 'effect'
 import { hostSpawn } from './host'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
@@ -381,6 +383,20 @@ export async function writeProject(
   }
 }
 
+/** A maker document decoded from disk, using the same schema as save requests. */
+export async function readProject(id: string, dir: string): Promise<MakerProject> {
+  Schema.decodeUnknownSync(MakerProjectId)(id)
+  const document = Schema.decodeUnknownSync(MakerDocument)(
+    JSON.parse(await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')),
+  )
+  const thumbnail = path.join(dir, MAKER_PREVIEW_FILE)
+  const hasThumbnail = await fs.access(thumbnail).then(
+    () => true,
+    () => false,
+  )
+  return { id, path: dir, document, ...(hasThumbnail && { thumbnail }) }
+}
+
 /** Projects the maker wrote under a root: folders with its prefix that hold a readable document. */
 export async function readProjects(root: string): Promise<MakerProject[]> {
   const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => [])
@@ -389,23 +405,9 @@ export async function readProjects(root: string): Promise<MakerProject[]> {
     if (!entry.isDirectory() || !entry.name.startsWith(MAKER_PROJECT_PREFIX)) continue
     const projectPath = path.join(root, entry.name)
     try {
-      const document: MakerDocument = JSON.parse(
-        await fs.readFile(path.join(projectPath, MAKER_DOCUMENT_FILE), 'utf8'),
-      )
-      if (document.version !== MAKER_DOCUMENT_VERSION) continue
-      const thumbnail = path.join(projectPath, MAKER_PREVIEW_FILE)
-      const hasThumbnail = await fs.access(thumbnail).then(
-        () => true,
-        () => false,
-      )
-      projects.push({
-        id: entry.name,
-        path: projectPath,
-        document,
-        ...(hasThumbnail && { thumbnail }),
-      })
+      projects.push(await readProject(entry.name, projectPath))
     } catch {
-      /* not a maker project, or a document it can't read */
+      continue
     }
   }
   return projects.toSorted((a, b) => a.document.title.localeCompare(b.document.title))

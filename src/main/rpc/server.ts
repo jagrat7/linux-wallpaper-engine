@@ -5,6 +5,7 @@ import { AppRpcs, HealthRpcs } from '../../shared/rpc'
 import { AppInfoHandlers } from './routes/app'
 import { DisplayHandlers } from './routes/display'
 import { InvalidationHandlers } from './routes/invalidation'
+import { MakerHandlers } from './routes/maker'
 import { PlaylistHandlers } from './routes/playlist'
 import { ProviderHandlers } from './routes/provider'
 import { RemoteHandlers } from './routes/remote'
@@ -22,6 +23,7 @@ export const AppHandlers = Layer.mergeAll(
   AppInfoHandlers,
   DisplayHandlers,
   InvalidationHandlers,
+  MakerHandlers,
   PlaylistHandlers,
   ProviderHandlers,
   RemoteHandlers,

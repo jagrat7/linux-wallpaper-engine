@@ -1,4 +1,9 @@
-import type { MakerAction, MakerRender, MakerResult, MakerSnapshot } from './maker.types'
+import type {
+  MakerAction,
+  MakerRender,
+  MakerResult,
+  MakerSnapshot,
+} from '@wallpaperx/contracts/maker'
 
 // ── Maker service — scene projects built in this app ───────────────────────
 

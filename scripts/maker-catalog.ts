@@ -16,12 +16,12 @@ import type {
   MakerEffectProperty,
   MakerEffectSupport,
   MakerParticlePreset,
-} from '../src/shared/constants/maker.ts'
+} from '@wallpaperx/contracts/maker'
 
 const root = join(import.meta.dirname, '..')
 const SURVEY = 'docs/re/data/effects-catalog.json'
 const SUPPORT = 'scripts/maker-support.json'
-const OUT = 'src/shared/constants/maker-catalog.gen.ts'
+const OUT = 'packages/contracts/src/maker-catalog.gen.ts'
 
 const assetsFlag = process.argv.indexOf('--assets')
 const assets =

@@ -8,20 +8,25 @@ import {
   type MakerEffectInstance,
   type MakerEffectProperty,
   type MakerLayer,
+  type MakerImageInput,
   type MakerUserProperty,
   type MakerValue,
-} from '../../shared/constants/maker'
+} from '@wallpaperx/contracts/maker'
 
 // Edits to a maker document. Each returns a new document and leaves the one it was given
 // alone, so the editor can hand the result to React and to the save in one go.
 
 /** A picked file the way the maker service takes it: its name and base64 contents. */
-export const readImage = (file: File): Promise<{ name: string; data: string }> =>
+export const readImage = (file: File): Promise<MakerImageInput> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.addEventListener('load', () => {
       // A data URL: everything after the comma is the base64 payload
-      resolve({ name: file.name, data: String(reader.result).split(',')[1] ?? '' })
+      if (typeof reader.result !== 'string') {
+        reject(new Error('The file could not be read'))
+        return
+      }
+      resolve({ name: file.name, data: reader.result.split(',')[1] ?? '' })
     })
     reader.addEventListener('error', () => {
       reject(reader.error ?? new Error('The file could not be read'))
@@ -169,9 +174,7 @@ export function setEffectValue(
   return {
     ...next,
     properties: next.properties.map((userProperty) =>
-      userProperty.name === bound
-        ? { ...userProperty, value: propertyValue(value) }
-        : userProperty,
+      userProperty.name === bound ? { ...userProperty, value: propertyValue(value) } : userProperty,
     ),
   }
 }

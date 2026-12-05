@@ -15,7 +15,7 @@ import {
   MAKER_PARTICLE_PRESETS,
   nextMakerId,
   type MakerEffectSupport,
-} from '../../src/shared/constants/maker.ts'
+} from '@wallpaperx/contracts/maker'
 import {
   buildProject,
   newDocument,
