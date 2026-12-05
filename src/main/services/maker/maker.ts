@@ -42,8 +42,8 @@ import type {
 export type { MakerAction, MakerRender, MakerResult, MakerSnapshot } from './maker.types'
 
 const THUMBNAIL_WIDTH = 512
-// Particles need a couple of seconds on screen before a frame shows them
-const PARTICLE_DELAY_FRAMES = 75
+// Particles need a few seconds on screen before a frame shows them
+const PARTICLE_SETTLE_MS = 2500
 
 /** A decoded picture and the file it came from. */
 interface Picture {
@@ -271,7 +271,7 @@ class MakerService implements IMakerService {
         projectDir: dir,
         assetsDir,
         ...previewSize(document.width, document.height),
-        ...(hasParticles && { delayFrames: PARTICLE_DELAY_FRAMES }),
+        ...(hasParticles && { settleMs: PARTICLE_SETTLE_MS }),
       })
       return { success: true, image: `data:image/png;base64,${png.toString('base64')}` }
     } catch (error) {

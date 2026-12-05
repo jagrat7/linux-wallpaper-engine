@@ -307,8 +307,8 @@ interface PresetVariant {
 }
 
 /** Particle presets whose variant is a single particle system and nothing else. */
-function particlePresets(): MakerParticlePreset[] {
-  const presets: MakerParticlePreset[] = []
+function particlePresets(): Array<Omit<MakerParticlePreset, 'support'>> {
+  const presets: Array<Omit<MakerParticlePreset, 'support'>> = []
   for (const directory of readdirSync(join(assets, 'presets')).toSorted()) {
     const file = join(assets, 'presets', directory, 'preset.json')
     if (!existsSync(file)) continue
@@ -348,9 +348,12 @@ function particlePresets(): MakerParticlePreset[] {
 }
 
 const survey: { effects: SurveyEffect[] } = JSON.parse(readFileSync(join(root, SURVEY), 'utf8'))
-const support: Record<string, MakerEffectSupport> = existsSync(join(root, SUPPORT))
+const support: {
+  effects: Record<string, MakerEffectSupport>
+  particles: Record<string, MakerEffectSupport>
+} = existsSync(join(root, SUPPORT))
   ? JSON.parse(readFileSync(join(root, SUPPORT), 'utf8'))
-  : {}
+  : { effects: {}, particles: {} }
 
 const effects: MakerEffectDefinition[] = survey.effects
   .filter((effect) => !SKIPPED_EFFECTS.has(effect.id))
@@ -362,10 +365,13 @@ const effects: MakerEffectDefinition[] = survey.effects
     passes: effectPasses(effect),
     files: effectFiles(effect),
     properties: properties(effect),
-    support: support[effect.id] ?? 'neutral',
+    support: support.effects[effect.id] ?? 'neutral',
   }))
 
-const particles = particlePresets()
+const particles = particlePresets().map((preset) => ({
+  ...preset,
+  support: support.particles[preset.id] ?? 'neutral',
+}))
 // One entry per line keeps the file small and its diffs readable
 const lines = (entries: unknown[]) =>
   entries.map((entry) => `    ${JSON.stringify(entry)},`).join('\n')

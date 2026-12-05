@@ -33,7 +33,10 @@ export type MakerEffectProperty = MakerEffectPropertyBase &
     | { control: 'vector'; default: string; size: number }
   )
 
-/** How well a built-in effect plays in linux-wallpaperengine with its default settings. */
+/**
+ * What linux-wallpaperengine drew for a built-in effect or particle preset on its own with
+ * default settings: a visible change, no visible change, or a blank or failed frame.
+ */
 export const MAKER_EFFECT_SUPPORT = ['works', 'neutral', 'broken'] as const
 export type MakerEffectSupport = (typeof MAKER_EFFECT_SUPPORT)[number]
 
@@ -68,6 +71,7 @@ export interface MakerParticlePreset {
   particle: string
   /** Files the project needs, copied from the Wallpaper Engine assets directory. */
   files: Array<{ from: string; to: string }>
+  support: MakerEffectSupport
 }
 
 export const MAKER_PARTICLE_PRESETS = MAKER_CATALOG.particles

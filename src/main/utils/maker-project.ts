@@ -71,9 +71,10 @@ const vector = (...components: number[]) =>
 
 /**
  * The installed renderer splits a text value on ASCII spaces and reads it as a vector, so a
- * caption with a space draws nothing. A no-break space keeps the words apart and survives.
+ * caption with a space draws nothing. It draws a tab as a blank of the same width, and reads
+ * text byte by byte, so a no-break space or any other non-ASCII stand-in comes out as garbage.
  */
-const captionText = (text: string) => text.replaceAll(' ', ' ')
+const captionText = (text: string) => text.replaceAll(' ', '\t')
 
 // A literal, or the `{ user, value }` wrapper when a user property drives the field
 const bound = (value: MakerValue, userProperty: string | undefined, known: ReadonlySet<string>) =>
@@ -159,7 +160,9 @@ function layerObject(
       limitwidth: false,
       maxrows: 1,
       maxwidth: 500,
-      padding: vector(32, 32),
+      // The editor writes a two-component string here ("32.00000 32.00000"); the installed
+      // renderer aborts on anything but a number, and older editor projects use one too
+      padding: 32,
       pointsize: layer.pointSize,
       spacing: vector(0, 0),
       text: captionText(layer.text),
@@ -416,10 +419,14 @@ export interface RenderOptions {
   /** Size of the capture in pixels. */
   width: number
   height: number
-  /** Frames the renderer draws before it captures; animated layers need time to show. */
-  delayFrames?: number
+  /** How long the scene plays before the capture; particles need a few seconds to show. */
+  settleMs?: number
   timeoutMs?: number
 }
+
+// The renderer captures its fifth frame at the latest, whatever --screenshot-delay asks for
+// beyond that, so the frame rate is what decides how much time passes before the capture
+const CAPTURE_FRAME = 5
 
 /** The largest size with the canvas's aspect ratio that fits the preview bounds. */
 export function previewSize(width: number, height: number, longestSide = 960) {
@@ -442,9 +449,10 @@ export async function renderProject({
   assetsDir,
   width,
   height,
-  delayFrames = 20,
+  settleMs = 250,
   timeoutMs = 20_000,
 }: RenderOptions): Promise<Buffer> {
+  const fps = Math.min(60, Math.max(1, Math.round((CAPTURE_FRAME * 1000) / settleMs)))
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-'))
   const screenshot = path.join(scratch, 'frame.png')
   const args = [
@@ -458,7 +466,9 @@ export async function renderProject({
     '--screenshot',
     screenshot,
     '--screenshot-delay',
-    String(delayFrames),
+    String(CAPTURE_FRAME),
+    '--fps',
+    String(fps),
     projectDir,
   ]
 
