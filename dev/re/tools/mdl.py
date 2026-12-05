@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Wallpaper Engine model / puppet (.mdl) reader.
 
-Decodes the mesh block, the skeleton (MDLS), animation tracks (MDLA) and
-attachments (MDAT), and walks every section by its stored end offset. Parts that are not
-decoded are reported as such, never guessed. Layout: docs/re/formats/mdl.md.
+Decodes the mesh block, skeleton (MDLS), animation tracks (MDLA), attachments
+(MDAT) and original bone matrices (MDLE), walking sections by stored end offsets.
+Undecoded parts are reported as such. Layout: docs/re/formats/mdl.md.
 
 Writers cover static meshes (MDLV0023), version 13 and 23 puppets and a minimal
 editable PUED0002 source accepted by resourcecompiler64.exe.
@@ -293,6 +293,12 @@ def parse(data):
                     section.update(read_animations(body, section_version, end))
                 elif tag.startswith("MDAT"):
                     section.update(read_attachments(body, end))
+                elif tag == "MDLE0002":
+                    matrices = body.blob()
+                    if len(matrices) % 64 or body.offset != end:
+                        raise MdlError("MDLE0002 must contain one blob of 64-byte matrices")
+                    section["original_matrices"] = list(struct.iter_unpack("<16f", matrices))
+                    section["decoded_to_end"] = True
             except MdlError as error:
                 section["error"] = str(error)
             model["sections"].append(section)
@@ -493,13 +499,15 @@ def _animations_v6(animations, bone_count):
     return b"".join(body)
 
 
-def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None):
+def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None,
+                         original_matrices=None):
     """Write one MDLV0023 skinned mesh, MDLS0004 and optional sampled MDLA0006 clips.
 
     Vertices are 80-byte position/normal/tangent/indices/weights/UV records. Skeleton
     fields are the decoded MDLS0004 fields; omitted metadata uses compiler defaults.
-    Tracks contain little-endian local transforms, not source keyframes. Blend rules,
-    IK sets, expressions, morphs and nonempty animation tails are outside this writer.
+    Tracks contain little-endian local transforms, not source keyframes.
+    Original pre-reference-pose local matrices can be emitted as MDLE0002. Blend rules,
+    IK sets, morphs and nonempty animation tails are outside this writer.
     """
     mesh = mesh or {}
     if not vertices or len(vertices) % 80 or len(indices) % 6:
@@ -531,6 +539,13 @@ def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), m
     vertex_set = mesh.get("vertex_set")
     header.append(struct.pack("<B", vertex_set is not None))
     if vertex_set is not None:
+        if vertex_set["count"] != 1:
+            raise UnsupportedMdlError("the modern puppet writer supports one extra vertex set")
+        if len(vertex_set["data"]) != vertex_count * 12 or any(
+            not math.isfinite(value) for vector in struct.iter_unpack("<3f", vertex_set["data"])
+            for value in vector
+        ):
+            raise MdlError("the extra vertex set must contain one finite xyz record per vertex")
         header.append(struct.pack("<I", vertex_set["count"]) + _blob(vertex_set["data"]))
     parts = mesh.get("parts", [(0, 0, 0, len(indices) // 2)])
     header.append(struct.pack("<B", parts is not None))
@@ -543,6 +558,15 @@ def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), m
     sections = [(b"MDLS0004\0", _skeleton_v4(skeleton))]
     if animations:
         sections.append((b"MDLA0006\0", _animations_v6(animations, len(skeleton["bones"]))))
+    if original_matrices is not None:
+        if len(original_matrices) != len(skeleton["bones"]) or any(
+            len(matrix) != 16 or any(not math.isfinite(value) for value in matrix)
+            for matrix in original_matrices
+        ):
+            raise MdlError("MDLE0002 needs one finite 4x4 matrix per bone")
+        sections.append((b"MDLE0002\0", _blob(b"".join(
+            struct.pack("<16f", *matrix) for matrix in original_matrices
+        ))))
     for tag, body in sections:
         result += tag + struct.pack("<I", len(result) + len(tag) + 4 + len(body)) + body
     return result + b"\0"
@@ -570,10 +594,15 @@ def rebuild_puppet_v23(data, model):
     if model["version"] != 23 or len(model["meshes"]) != 1 or model["skin_count"] != 1:
         raise UnsupportedMdlError("modern rebuild needs a version-23 single-mesh single-skin puppet")
     tags = [section["tag"] for section in model["sections"]]
-    if tags not in (["MDLS0004"], ["MDLS0004", "MDLA0006"]) or any(
+    allowed_tags = [["MDLS0004"], ["MDLS0004", "MDLA0006"]]
+    allowed_tags += [tags + ["MDLE0002"] for tags in allowed_tags]
+    for section in model["sections"]:
+        if section["tag"] == "MDLE0002" and "error" in section:
+            raise MdlError(section["error"])
+    if tags not in allowed_tags or any(
         not section.get("decoded_to_end") for section in model["sections"]
     ):
-        raise UnsupportedMdlError("modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only")
+        raise UnsupportedMdlError("modern rebuild needs fully decoded MDLS0004/MDLA0006/MDLE0002 sections only")
     mesh = {**model["meshes"][0], "header_format": model["vertex_format"]}
     if "vertex_set_count" in mesh:
         mesh["vertex_set"] = {"count": mesh["vertex_set_count"],
@@ -592,6 +621,7 @@ def rebuild_puppet_v23(data, model):
         data[mesh["vertex_offset"]:mesh["vertex_offset"] + mesh["vertex_count"] * mesh["stride"]],
         data[mesh["index_offset"]:mesh["index_offset"] + mesh["index_count"] * 2],
         skeleton, animations, mesh,
+        next((section["original_matrices"] for section in model["sections"] if section["tag"] == "MDLE0002"), None),
     ) + bytes(model["padding"])
 
 
@@ -655,9 +685,11 @@ def describe(model):
         state = "decoded" if section.get("decoded_to_end") else "partly decoded"
         if "error" in section:
             state = f"not decoded ({section['error']})"
-        elif section["tag"][:4] not in ("MDLS", "MDLA", "MDAT"):
+        elif section["tag"][:4] not in ("MDLS", "MDLA", "MDAT", "MDLE"):
             state = "not decoded"
         lines.append(f"  {section['tag']}: {size} bytes, {state}")
+        if "original_matrices" in section:
+            lines.append(f"    {len(section['original_matrices'])} original local bone matrices")
         for bone_index, bone in enumerate(section.get("bones", [])):
             position = bone["matrix"][12:15]
             extra = " simulated" if bone["simulation"] else ""
@@ -704,7 +736,7 @@ def stats(paths):
             formats[f"{mesh['vertex_format']:#x}/{mesh['stride']}"] += 1
         for section in model["sections"]:
             sections[section["tag"]] += 1
-            if section["tag"][:4] in ("MDLS", "MDLA", "MDAT"):
+            if section["tag"][:4] in ("MDLS", "MDLA", "MDAT", "MDLE"):
                 key = "decoded" if section.get("decoded_to_end") else "partly decoded"
                 states[f"{section['tag'][:4]} {key}"] += 1
     print(f"files: {total}, parsed: {total - sum(failures.values())}")

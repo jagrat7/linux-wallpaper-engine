@@ -15,9 +15,10 @@ All values are little endian. A "string" is zero-terminated UTF-8. A "blob" is a
 | `MDLS` skeleton | Decoded for 63 of 64 files. |
 | `MDLA` animations | Header and bone tracks decoded for all 61 files. The optional data after each animation's tracks is not decoded (it is empty in 59 files). |
 | `MDAT` attachments | Decoded (5 files). |
-| `MDLE`, `MDMP` | Not decoded. Can be skipped by their end offset. |
+| `MDLE0002` | Decoded: original local bone matrices before applying the source reference pose. All 22 corpus sections decode. |
+| `MDMP` | Not decoded. Can be skipped by its end offset. |
 | Version 13 puppets | Fully decoded: all 10 files rebuild byte for byte from their decoded fields (`mdl.py stats`). |
-| Common version 23 puppets | Direct writer for one 80-byte skinned mesh, `MDLS0004` and sampled `MDLA0006` clips. Eighteen workshop files rebuild byte for byte; advanced sections remain unsupported. |
+| Common version 23 puppets | Direct writer for one 80-byte skinned mesh, `MDLS0004`, sampled `MDLA0006` clips and optional `MDLE0002`. Thirty workshop files rebuild byte for byte; other sections remain unsupported. |
 | Versions 24 to 26 | Parse with one assumption, see below. The 2.8.52 engine was not checked for whether it accepts them. |
 
 ## File layout
@@ -45,7 +46,7 @@ blob     vertices                 size is a multiple of the vertex stride
 blob     indices                  u16 triangle list
 u8       has_vertex_set           version >= 21
   u32    vertex_set_count         when set: 1 in all 23 files that have it
-  blob   vertex_set               12 bytes per vertex (meaning not confirmed)
+  blob   vertex_set               12 bytes per vertex (original xyz positions in reference-pose fixtures)
 u8       has_parts                version >= 21
   blob   parts                    when set: 16-byte records
 u32      part_group_count         version >= 23. 0 in every file; the record layout is not decoded
@@ -171,6 +172,16 @@ attachment[count]:
     f32[16] matrix
 ```
 
+### `MDLE` original bone matrices (version 2)
+
+```
+blob     original_matrices     one f32[16] local matrix per skeleton bone
+```
+
+The native writer (`resourcecompiler64.exe`, `FUN_140020260`) writes a single blob whose size is the matrix-vector size rounded down to a multiple of 64. All 22 corpus sections contain exactly `bone_count * 64` bytes plus the four-byte blob length.
+
+The puppet loader (`FUN_14000e2c0`, reference-pose block near `0x1400183cf`) copies the original bone matrices into this array before replacing `MDLS` transforms with the source reference pose. Native probes verify both single-bone and parented cases, with and without animation. A source root at x=10 plus a reference translation of 20 produces an `MDLS` translation of 30 and an `MDLE` translation of 10. The mesh moves by 20; the extra vertex set preserves the original positions. Sampled animation translations remain based at 10. An unmatched source bone ID produces no `MDLE` section. See [puppet-source.md](puppet-source.md#reference-pose) for source syntax and limits.
+
 ## How a puppet is wired into a project
 
 From workshop files (all 67 puppet models in the corpus follow this naming):
@@ -228,9 +239,9 @@ The engine's reader has explicit branches for these old versions and ten subscri
 
 ### Modern direct writer
 
-`serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None)` writes a modern puppet directly, without Wine or a compiler. Geometry is supplied as 80-byte skinned vertices and u16 triangles. The skeleton uses the decoded version-4 fields above; clips take already sampled 36-byte local-transform records. This is a binary writer, not a source-keyframe interpolator, rigging solver or normal/tangent generator.
+`serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None, original_matrices=None)` writes a modern puppet directly, without Wine or a compiler. Geometry is supplied as 80-byte skinned vertices and u16 triangles. The skeleton uses the decoded version-4 fields above; clips take already sampled 36-byte local-transform records. Optional original matrices emit `MDLE0002` after the animation section. This is a binary writer, not a source-keyframe interpolator, rigging solver or normal/tangent generator.
 
-The default output has one skin and one mesh, zero puppet mesh bounds, one part covering the index buffer, no opaque vertex set, and compiler-shaped default bone metadata. Explicit mesh metadata can retain a decoded vertex-set blob and part ranges. Parent cycles, nonexistent weighted bones, nonfinite vertex data, invalid weight sums and out-of-range triangle indices are rejected. Unsupported advanced skeleton/animation content is rejected rather than omitted by the rebuild helper.
+The default output has one skin and one mesh, zero puppet mesh bounds, one part covering the index buffer, no extra vertex set, and compiler-shaped default bone metadata. Explicit mesh metadata can retain a vertex-set blob and part ranges. A vertex set must contain one finite xyz record per mesh vertex; original matrices must contain one finite 4×4 matrix per bone. Parent cycles, nonexistent weighted bones, nonfinite vertex data, invalid weight sums and out-of-range triangle indices are rejected. Unsupported advanced skeleton/animation content is rejected rather than omitted by the rebuild helper.
 
 ```sh
 python3 -I -B dev/re/tools/mdl.py sample-v23 out.mdl
@@ -239,9 +250,9 @@ python3 -I -B dev/re/tools/mdl.py verify <folder-or-file> [...]
 python3 -I -B dev/re/tools/puppet_probe.py
 ```
 
-Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. The probe also compares rebuilt sampled clips, a two-bone hierarchy, reordered draw priorities and negative draw offsets against native output.
+Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. The probe independently constructs a third fixture with shifted vertices, original vertex positions and original/posed bone matrices; it also matches native output exactly. Fourteen native positive fixtures rebuild byte for byte, covering sampled clips, a two-bone hierarchy, reordered draw priorities, negative draw offsets and reference poses.
 
-Across 67 workshop puppets, `verify` rebuilt 28 whole files byte for byte: ten version-13 files and eighteen version-23 files. It preserves the old files' trailing zero padding. Thirty-nine files are reported as unsupported: 22 use other outer versions, and 17 modern files contain sections or optional data the writer does not cover. This is not a claim that all workshop puppets can be edited or regenerated. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file results. The command fails on corrupt supported inputs and returns a separate unsupported count.
+Across 67 workshop puppets, `verify` rebuilt 40 whole files byte for byte: ten version-13 files and thirty version-23 files. It preserves the old files' trailing zero padding. Twenty-seven files are reported as unsupported: 22 use other outer versions, and five modern files contain attachments, IK, morphs or optional animation data the writer does not cover. This is not a claim that all workshop puppets can be edited or regenerated. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file results. The command fails on corrupt supported inputs and returns a separate unsupported count.
 
 ## The compiler's `-mdl` mode
 
@@ -257,8 +268,8 @@ Puppets go through the same mode. When the input's extension is `.json`, the com
 
 ## Not confirmed
 
-- Meaning of the 12-byte-per-vertex extra set, of mesh flag 0x1000, and of bone `kind`.
+- Uses of the 12-byte-per-vertex extra set outside the verified reference-pose case, mesh flag 0x1000, and bone `kind`.
 - The part group records (`part_group_count` is 0 in every file).
 - The older version-2/3 skeleton tail semantics, nonempty blend rules and IK blocks, and the runtime meaning of the optional extra matrices. Controller layout is read from code but not independently generated by the source probe.
-- The animation tail (events and extra tracks are the likely content), `MDLE` and `MDMP`. The tag `PUED0002` exists in the binaries but in no `.mdl` of the corpus.
+- The animation tail (events and extra tracks are the likely content) and `MDMP`. The tag `PUED0002` exists in the binaries but in no `.mdl` of the corpus.
 - The eight bytes added in version 24 and whether engine 2.8.52 loads versions above 23.

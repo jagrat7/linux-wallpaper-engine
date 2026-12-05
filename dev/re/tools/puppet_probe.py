@@ -37,7 +37,8 @@ def main():
     source = mdl.sample_puppet_source()
     results = {}
     for name in ("rest", "linear", "step", "rest-origin", "rotation", "warp", "warp-rest",
-                 "hierarchy", "draw-order", "negative-offset", "wrong-version"):
+                 "hierarchy", "draw-order", "negative-offset", "reference-pose",
+                 "reference-animation", "reference-hierarchy", "reference-unmatched", "wrong-version"):
         document = copy.deepcopy(source)
         if name in ("rest", "warp-rest"):
             document["animations"] = []
@@ -49,7 +50,7 @@ def main():
             document["animations"][0]["bones"][0]["angles"] = {
                 "c2": [{"frame": 0, "value": 0}, {"frame": 2, "value": math.pi / 2}],
             }
-        elif name in ("hierarchy", "draw-order"):
+        elif name in ("hierarchy", "draw-order", "reference-hierarchy"):
             document["puppet"]["bones"] = [
                 {"id": 11, "name": "Root", "origin": "10 0 0", "angles": "0 0 0", "parent": -1},
                 {"id": 22, "name": "Child", "origin": "20 0 0", "angles": "0 0 0", "parent": 0},
@@ -64,6 +65,14 @@ def main():
             document["puppet"]["bones"][0]["priorityoffset"] = -4
         elif name == "wrong-version":
             document["version"] = "PUED0001"
+        if name.startswith("reference-"):
+            if name != "reference-animation":
+                document["animations"] = []
+            document["puppet"]["bones"][0]["origin"] = "10 0 0"
+            document["puppet"]["referencepose"] = [{
+                "id": 22 if name == "reference-hierarchy" else 999 if name == "reference-unmatched" else 0,
+                "transform": "1 0 0 0 0 1 0 0 0 0 1 0 20 0 0 1", "alpha": 1,
+            }]
         if name in ("warp", "warp-rest"):
             document["puppet"]["vertices"][2]["position"] = "0 32 0"
         source_file = project / "models" / f"{name}.json"
@@ -89,9 +98,11 @@ def main():
         for index, (x, y) in enumerate([(-32, -32), (32, -32), (32, 32), (-32, 32)]):
             if name in ("warp", "warp-rest") and index == 2:
                 x = 0
+            if name.startswith("reference-") and name != "reference-unmatched":
+                x += 20
             start = mesh["vertex_offset"] + index * mesh["stride"]
             assert struct.unpack_from("<3f", data, start) == (x, y, 0)
-            bone_index = 1 if name in ("hierarchy", "draw-order") else 0
+            bone_index = 1 if name in ("hierarchy", "draw-order", "reference-hierarchy") else 0
             assert struct.unpack_from("<4I", data, start + attributes["blend_indices"]) == (bone_index, 0, 0, 0)
             assert struct.unpack_from("<4f", data, start + attributes["blend_weights"]) == (1, 0, 0, 0)
         result.update(version=model["version"], vertex_format=mesh["vertex_format"],
@@ -106,6 +117,43 @@ def main():
         result.update(priority_order=skeleton["priority_order"], draw_priorities=skeleton["draw_priorities"])
         if name == "negative-offset":
             assert skeleton["draw_priorities"] == [-4]
+        if name.startswith("reference-"):
+            if name == "reference-unmatched":
+                assert result["sections"] == ["MDLS0004"]
+                assert skeleton["bones"][0]["matrix"][12] == 10
+                continue
+            original = model["sections"][-1]
+            assert original["tag"] == "MDLE0002" and original["decoded_to_end"]
+            original_x = [matrix[12] for matrix in original["original_matrices"]]
+            posed_x = [bone["matrix"][12] for bone in skeleton["bones"]]
+            original_vertices = b"".join(struct.pack("<3f", x, y, 0)
+                                         for x, y in [(-32, -32), (32, -32), (32, 32), (-32, 32)])
+            assert mesh["vertex_set_count"] == 1
+            assert data[mesh["vertex_set_offset"]:mesh["vertex_set_offset"] + mesh["vertex_set_bytes"]] == original_vertices
+            assert original_x == ([10, 10] if name == "reference-hierarchy" else [10])
+            assert posed_x == ([10, 30] if name == "reference-hierarchy" else [30])
+            result.update(original_local_x=original_x, posed_local_x=posed_x, vertex_shift_x=20,
+                          original_vertex_set_equal=True)
+            if name == "reference-pose":
+                base = mdl.sample_puppet_v23()
+                base_mesh = mdl.parse(base)["meshes"][0]
+                vertices = bytearray(base[base_mesh["vertex_offset"]:base_mesh["vertex_offset"] + 4 * 80])
+                for index in range(4):
+                    struct.pack_into("<f", vertices, index * 80, (-32, 32, 32, -32)[index] + 20)
+                identity = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0)
+                independent = mdl.serialize_puppet_v23(
+                    "materials/picture.json", vertices, struct.pack("<6H", 0, 1, 2, 0, 2, 3),
+                    {"bones": [{"name": "Root", "kind": 1, "parent": -1,
+                                "matrix": (*identity, 30, 0, 0, 1)}]},
+                    mesh={"vertex_set": {"count": 1, "data": original_vertices}},
+                    original_matrices=[(*identity, 10, 0, 0, 1)],
+                )
+                assert independent == data, "from-memory reference-pose sample differs from native compiler"
+                result["independent_writer_equal"] = True
+                (project / "models/reference-pose-independent.mdl").write_bytes(independent)
+            if name != "reference-animation":
+                assert result["sections"] == ["MDLS0004", "MDLE0002"]
+                continue
         if name in ("rest", "warp-rest"):
             assert result["sections"] == ["MDLS0004"]
             independent = mdl.sample_puppet_v23(warp=name == "warp-rest")
@@ -113,7 +161,7 @@ def main():
             (project / "models" / f"{name}-independent.mdl").write_bytes(independent)
             result["independent_writer_equal"] = True
             continue
-        skeleton, animations = model["sections"]
+        skeleton, animations = model["sections"][:2]
         assert skeleton["tag"] == "MDLS0004" and skeleton["bones"][0]["parent"] == -1
         animation = animations["animations"][0]
         assert animation["id"] == 101 and animation["frames"] == 2 and animation["fps"] == 30
@@ -122,7 +170,7 @@ def main():
         frames = [struct.unpack_from("<9f", data, track["offset"] + index * 36)
                   for index in range(track["frames"])]
         translation = [frame[0] for frame in frames]
-        rest = 10 if name in ("rest-origin", "hierarchy", "draw-order") else 0
+        rest = 10 if name in ("rest-origin", "hierarchy", "draw-order", "reference-animation") else 0
         assert translation[0] == rest and translation[-1] == rest + 20
         assert abs(translation[1] - (rest + (0 if name == "step" else 10))) < 0.05
         if name == "rotation":

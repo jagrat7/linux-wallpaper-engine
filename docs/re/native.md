@@ -278,8 +278,9 @@ Textures are named without folder or extension: a material's `"textures": ["grad
 Byte layout and status: [formats/mdl.md](formats/mdl.md). Reader and static-mesh writer: `dev/re/tools/mdl.py`.
 
 - The mesh block, the section framing, the skeleton and the animation tracks are decoded and checked against all 95 files on this machine. A static mesh written by `mdl.py from-obj` is byte-identical to the compiler's output for a test quad.
-- Version 13 puppets (mesh, bones, animations) are decoded completely: all 10 in the corpus rebuild byte for byte, including trailing zero padding, and `mdl.py` can write that layout. The installed Linux renderer rejects version 13. A direct version-23 writer now reproduces native fixtures and 18 workshop files byte for byte; it covers common skeleton/clip metadata, not advanced expressions or IK. See [formats/mdl.md](formats/mdl.md#modern-direct-writer).
-- Not decoded: the optional data after each animation's tracks in newer versions, `MDLE`, `MDMP`.
+- Version 13 puppets (mesh, bones, animations) are decoded completely: all 10 in the corpus rebuild byte for byte, including trailing zero padding, and `mdl.py` can write that layout. The installed Linux renderer rejects version 13. A direct version-23 writer now reproduces native fixtures and 30 workshop files byte for byte; it covers common skeleton/clip metadata and original reference-pose matrices, not IK or morphs. See [formats/mdl.md](formats/mdl.md#modern-direct-writer).
+- `MDLE0002` stores original local bone matrices when a source reference pose changes the compiled skeleton. Native single-bone and parented fixtures verify the layout, mesh displacement and original-position vertex set; all 22 corpus sections decode.
+- Not decoded: the optional data after each animation's tracks in newer versions and `MDMP`.
 - The engine's reader is `wallpaper64.exe` `FUN_14025d920`. The compiler's writer side is `FUN_140020260` (`-mdl`) and `FUN_14000e2c0` (puppets).
 - `-mdl` needs the input path to contain a folder named `models`, or it loops forever, the same way `-tex` needs `materials` (run). Its options come from `<model name>.json` next to the source.
 - The engine recompiles a `.mdl` that does not start with `MDLV0023` when its source is present.

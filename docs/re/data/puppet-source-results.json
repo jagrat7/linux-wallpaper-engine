@@ -280,6 +280,121 @@
         0.0
       ]
     },
+    "reference-pose": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLE0002"
+      ],
+      "sha256": "cc04fd1cf25e44c3913150d6bc2df1229ffded67500acab8eb3839d77bf72827",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "original_local_x": [
+        10.0
+      ],
+      "posed_local_x": [
+        30.0
+      ],
+      "vertex_shift_x": 20,
+      "original_vertex_set_equal": true,
+      "independent_writer_equal": true
+    },
+    "reference-animation": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006",
+        "MDLE0002"
+      ],
+      "sha256": "d94812ab11ef96d4a17b38272c2910516ad5d0296db0209a805edd784e32d16c",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "original_local_x": [
+        10.0
+      ],
+      "posed_local_x": [
+        30.0
+      ],
+      "vertex_shift_x": 20,
+      "original_vertex_set_equal": true,
+      "translation_x": [
+        10.0,
+        19.985000610351562,
+        30.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "reference-hierarchy": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLE0002"
+      ],
+      "sha256": "e3a850fcb3df17040c512b053f70827f91557cd41558a043fdb02399bc5a8cc6",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0,
+        1
+      ],
+      "draw_priorities": [
+        0,
+        100
+      ],
+      "original_local_x": [
+        10.0,
+        10.0
+      ],
+      "posed_local_x": [
+        10.0,
+        30.0
+      ],
+      "vertex_shift_x": 20,
+      "original_vertex_set_equal": true
+    },
+    "reference-unmatched": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "153ab9ea9bbf80f070ca44a0dfc9ec2af382e5a9499b16f0b68e28540cde5e92",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ]
+    },
     "wrong-version": {
       "exit": 24
     }

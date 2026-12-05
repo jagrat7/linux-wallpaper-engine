@@ -11,7 +11,7 @@ Evidence: REA 7.0.0 with Ghidra 12.2, `FUN_14000e2c0` (67,286 bytes); channel he
 | Location | Fields verified by compilation |
 |---|---|
 | root | `version: "PUED0002"`, `skinning: true`, `materialbasedirectory: "materials/"`, `puppet`, `animations[]` |
-| `puppet` | `texture: "../materials/picture"`, `material: "picture"`, `vertices[]`, `faces[]`, `bones[]` |
+| `puppet` | `texture: "../materials/picture"`, `material: "picture"`, `vertices[]`, `faces[]`, `bones[]`, optional `referencepose[]` |
 | vertex | integer `id`; string vectors `position`, `offset`, `uvs`, `indices`, `weights`; integer `vertexisland` |
 | face | three zero-based offsets into `vertices[]` |
 | bone | `name`, string vectors `origin`, `angles`, integer `parent` (`-1` for the root) |
@@ -64,6 +64,24 @@ REA_GHIDRA_DECOMPILE_MAX_PAYLOAD_MIB=256 dev/re/rea.sh function \
 ```
 
 That produced 451,300 characters of pseudocode; the default 50 MiB allowance produced assembly and references but no pseudocode. Raw decompiles remain ignored.
+
+## Reference pose
+
+An optional `referencepose` array belongs inside `puppet`. Its entries match source bone IDs:
+
+```json
+{
+  "id": 0,
+  "transform": "1 0 0 0 0 1 0 0 0 0 1 0 20 0 0 1",
+  "alpha": 1
+}
+```
+
+The string is a 16-float matrix; the example adds a translation of 20 along x. With a root origin of 10, native output has a posed local matrix at 30 in `MDLS0004` and the original local matrix at 10 in a new `MDLE0002` section. Mesh vertices move by 20, while an extra 12-byte-per-vertex set stores their original xyz positions. The animation probe still samples translations `[10, 19.985..., 30]` from the original rest pose, even though the compiled skeleton is posed at 30.
+
+A second fixture uses source IDs 11 and 22, root/child origins 10/20 and a reference entry targeting ID 22. It produces local skeleton translations `[10, 30]` and original translations `[10, 10]`, with the mesh weighted to the child moving by 20. An unmatched ID produces no `MDLE` and leaves the mesh and skeleton unchanged. These translation fixtures establish the field location, ID mapping and binary layout; arbitrary reference rotations, scales, alpha blending and Windows runtime/editor playback remain unverified.
+
+`puppet_probe.py` checks all three positive reference fixtures and the unmatched-ID control against native output. It also builds the one-bone reference fixture independently from known geometry and matrices, and compares every byte. The probe has 15 cases in total: fourteen successful compilations that rebuild identically and one rejected source version. Results are recorded in [../data/puppet-source-results.json](../data/puppet-source-results.json).
 
 ## Installed Linux renderer
 
