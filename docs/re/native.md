@@ -197,7 +197,7 @@ What it follows:
 | object | `particle` | particle JSON → `material`, `children` |
 | object | `sprite` | material |
 | object | `sound[]` | sound files |
-| object | `text` + `font` | font file |
+| object | `text` + `font` | font file, only if it exists in the project. A missing one is not an error, so `systemfont_arial` packs nothing (`FUN_1402069e0`). |
 | object | `light` + `cookie` | texture |
 | object | `instance` | a nested scene, prefix `instance:` |
 | object | `dependencies[]`, `effects[]` | effect JSON (`file`) → `passes[]` → `material`; per-pass `textures[]` overrides |
@@ -272,12 +272,13 @@ Textures are named without folder or extension: a material's `"textures": ["grad
 
 ## 5. `.mdl`
 
-Not analysed beyond locating the code. Known so far:
+Byte layout and status: [formats/mdl.md](formats/mdl.md). Reader and static-mesh writer: `dev/re/tools/mdl.py`.
 
-- Tags in the files: `MDLV0023` (container), `MDLS0004` (skeleton), `MDLA0006` (animations), `MDAT0001`, `MDMP0001`, `MDLE0002`, `PUED0002` (puppet editor data).
-- The compiler's `-mdl` path is `FUN_140020260` (options `materialbasedirectory`, `materialdirectory`, `normals`, `tangentspace`, `seconduvchannel`, `skinning`, `normalizeuvs`, `skins`; default material folder `materials/models/`), with the puppet path in `FUN_14000e2c0` (decompile timed out).
+- The mesh block, the section framing, the skeleton and the animation tracks are decoded and checked against all 95 files on this machine. A static mesh written by `mdl.py from-obj` is byte-identical to the compiler's output for a test quad.
+- Not decoded: the optional data after each animation's tracks, `MDLE`, `MDMP`.
+- The engine's reader is `wallpaper64.exe` `FUN_14025d920`. The compiler's writer side is `FUN_140020260` (`-mdl`) and `FUN_14000e2c0` (puppets).
+- `-mdl` needs the input path to contain a folder named `models`, or it loops forever, the same way `-tex` needs `materials` (run). Its options come from `<model name>.json` next to the source.
 - The engine recompiles a `.mdl` that does not start with `MDLV0023` when its source is present.
-- Corpus: 67 `.mdl` inside workshop packages, 28 in the install.
 
 A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` and `material` is enough (section 1).
 
@@ -286,11 +287,10 @@ A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` 
 - Exit codes other than 0, 1, 6, 9 and 10 by execution (the table is from the UI's code).
 - Texture flag 0x10, the dominant-colour algorithm (`FUN_1400962f0`) and whether the engine uses that field for anything visible; see tex.md.
 - `bleedtransparentcolors`, the crop options and the bilateral filter were read from code or seen in files, not measured.
-- How the packer treats `"font": "systemfont_arial"` on a text layer (the editor copied no font file for it; `FUN_1402069e0` not read).
 - The extra file list passed to `FUN_140208d80` at publish (probably files referenced by user properties and scripts).
 - Publish (`FUN_140074aa0`, `FUN_140082590`) and `packProject` were read, not run.
 - Whether the engine's recompile-on-load is limited to editor sessions (an early return through a virtual call in `FUN_140275830` was not resolved).
-- `.mdl` byte layout.
+- The undecoded `.mdl` parts listed in formats/mdl.md.
 
 ## Tools
 
@@ -298,6 +298,7 @@ A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` 
 |---|---|
 | `dev/re/tools/tex.py` | Parse, verify, export and write `.tex` (`from-png`, `from-rgba`, `selftest`) |
 | `dev/re/tools/pkg.py` | List, unpack, pack and verify `.pkg` |
+| `dev/re/tools/mdl.py` | Read `.mdl`, census, write a static mesh from an OBJ |
 | `dev/re/tools/rc.sh` | Run the real compiler under Wine from a private copy |
 | `dev/re/tools/peread.py` | Read strings and bytes at a virtual address of a PE file |
 | `dev/re/tools/ghidra/query.sh` | Strings, references, callers and decompiles from the Ghidra projects in `/var/tmp/we-re-ghidra` |

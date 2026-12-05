@@ -1,0 +1,194 @@
+# `.mdl` model and puppet format
+
+Wallpaper Engine 2.8.52. A `.mdl` holds one or more meshes and, for puppets, a skeleton, animations and editor data. The compiler writes `MDLV0023`. Tool: `dev/re/tools/mdl.py`.
+
+Sources: the engine's reader `wallpaper64.exe` `FUN_14025d920` (code), 95 files on this machine (28 in the install, 67 in workshop packages; versions 4, 13, 14, 16, 17, 19, 21, 23, 26), and files freshly built with the real compiler from known OBJ input (run).
+
+All values are little endian. A "string" is zero-terminated UTF-8. A "blob" is a `u32` byte count followed by that many bytes.
+
+## Status
+
+| Part | State |
+|---|---|
+| Header and mesh block | Decoded. All 95 files parse; a writer for static meshes reproduces the compiler's output byte for byte on a test quad. |
+| Section framing | Decoded. Every file walks cleanly from section to section to the end. |
+| `MDLS` skeleton | Decoded for 63 of 64 files. |
+| `MDLA` animations | Header and bone tracks decoded for all 61 files. The optional data after each animation's tracks is not decoded (it is empty in 59 files). |
+| `MDAT` attachments | Decoded (5 files). |
+| `MDLE`, `MDMP` | Not decoded. Can be skipped by their end offset. |
+| Versions 24 to 26 | Parse with one assumption, see below. The 2.8.52 engine was not checked for whether it accepts them. |
+
+## File layout
+
+```
+char[9]  "MDLVnnnn\0"         version = the four digits
+u32      vertex_format        used for every mesh when version < 15
+u32      skin_count           materials per mesh (1 in 94 files, 2 in one)
+u32      mesh_count
+mesh[mesh_count]
+u8[8]    unknown              version >= 24 only (zero in all 4 files; an assumption from data)
+sections                      version >= 13 only
+```
+
+### Mesh
+
+```
+string   material[skin_count]     material JSON path, e.g. "materials/models/sphere/sphere.json"
+u32      flags                    version >= 4. 0 in 111 of 112 meshes, 0x1000 in one
+u32      flags_extra              only when flags & 2
+f32[3]   bounds_min               version >= 17
+f32[3]   bounds_max               version >= 17 (all zero in puppets)
+u32      vertex_format            version >= 15
+blob     vertices                 size is a multiple of the vertex stride
+blob     indices                  u16 triangle list
+u8       has_vertex_set           version >= 21
+  u32    vertex_set_count         when set: 1 in all 23 files that have it
+  blob   vertex_set               12 bytes per vertex (meaning not confirmed)
+u8       has_parts                version >= 21
+  blob   parts                    when set: 16-byte records
+u32      part_group_count         version >= 23. 0 in every file; the record layout is not decoded
+```
+
+A part record is `u32 id, u32 unknown (0), u32 first_index, u32 index_count`. In all 43 files that have parts, the ranges are contiguous and add up to the whole index buffer. These are the puppet's layers.
+
+### Vertex format
+
+The format is a bit mask. Attributes are stored in the order of this table, which is the engine's own table (`wallpaper64.exe` data at `0x1404809a0` sizes and `0x140480a10` masks).
+
+| Bit | Bytes | Content |
+|---|---|---|
+| 0x1 | 12 | position, 3 floats |
+| 0x10000 | 16 | unknown (one file, which has it instead of 0x1) |
+| 0x2000000 | 12 | unknown |
+| 0x2 | 12 | normal, 3 floats |
+| 0x4 | 16 | tangent, 4 floats (w is the handedness, ±1) |
+| 0x800000 | 16 | bone indices, 4 `u32` |
+| 0x1000000 | 16 | bone weights, 4 floats |
+| 0x8 / 0x10 / 0x20 | 8 / 12 / 16 | texture coordinate 0 as 2, 3 or 4 floats |
+| 0x40 / 0x80 / 0x100 | 8 / 12 / 16 | texture coordinate 1 (names inferred from the pattern) |
+| 0x200 / 0x400 / 0x800 | 8 / 12 / 16 | texture coordinate 2 |
+| 0x1000 / 0x2000 / 0x4000 | 8 / 12 / 16 | texture coordinate 3 |
+| 0x20000 / 0x40000 / 0x80000 | 8 / 12 / 16 | unknown |
+| 0x100000 / 0x200000 / 0x400000 | 8 / 12 / 16 | unknown |
+| 0x8000 | 16 | unknown |
+
+Formats in the corpus:
+
+| Format | Stride | Use |
+|---|---|---|
+| 0x9 | 20 | static: position, uv |
+| 0xb | 32 | static: position, normal, uv |
+| 0xf | 48 | static: position, normal, tangent, uv |
+| 0x27 | 56 | static with a 4-float uv |
+| 0x1800009 | 52 | puppet, versions 13 to 16: position, bone indices, bone weights, uv |
+| 0x180000f | 80 | puppet, version 19 and later: position, normal, tangent, bone indices, bone weights, uv |
+
+Texture coordinates are stored with v pointing down: the compiler writes `1 - v` of the OBJ value (run).
+
+## Sections
+
+After the meshes, files of version 13 or later hold a list of sections:
+
+```
+repeat:
+    string  tag          "" ends the list; otherwise four letters and four digits
+    u32     end          absolute file offset of the end of this section
+    ...                  section body, up to end
+```
+
+The engine compares only the four letters. A file without a skeleton still has the single terminating zero byte. Nine old files are padded with zeros to exactly 1 MiB after that terminator.
+
+Sections seen, in file order: `MDLS`, `MDAT`, `MDLA`, `MDMP`, `MDLE`.
+
+### `MDLS` skeleton (versions 1 to 4)
+
+```
+u32      bone_count
+bone[bone_count]:
+    string  name              empty in most files
+    u32     kind              1 in 745 bones, 0 in 21, 3 in 3
+    i32     parent            -1 for a root
+    blob    matrix            64 bytes: 4x4 float matrix, translation in elements 12..14 (local to the parent)
+    string  simulation        JSON text with physics settings, or empty
+-- version >= 2 --
+u16      unknown_count        0 in 53 of 54 files; when non-zero the rest is not decoded
+u8       has_a                when set: 64 bytes per bone
+u32      n                    then 12 * n bytes
+u32      unknown
+u8       has_b                when set: 76 bytes per bone (3 floats and a 4x4 matrix)
+u8       has_c                when set: 4 bytes per bone
+-- version >= 3 --
+u8       has_d                when set: 4 bytes per bone
+```
+
+The tail after the bones is sized correctly for every file but one; what the values mean is not confirmed.
+
+### `MDLA` animations (versions 1, 3, 5, 6)
+
+```
+u32      animation_count
+animation[animation_count]:
+    u64     id
+    string  name
+    string  mode              "loop" in 95 of 96 animations, "single" in one
+    f32     fps
+    u32     frame_count
+    u32     unknown           0 everywhere
+    u32     track_count       equals the bone count in every file
+    track[track_count]:
+        u32   unknown         0 everywhere
+        blob  frames          (frame_count + 1) records of 36 bytes
+    ...     tail              not decoded
+```
+
+A frame is nine floats: position xyz, rotation xyz (Euler angles in radians), scale xyz.
+
+The tail holds optional per-animation data. When it is empty it is all zeros and has a fixed size: 4 bytes in `MDLA0001`, 9 in `MDLA0003`, 34 in `MDLA0005`, 35 in `MDLA0006`. Two files have data there; `mdl.py` stops decoding that section when it sees non-zero bytes.
+
+### `MDAT` attachments (version 1)
+
+```
+u16      count
+attachment[count]:
+    u16     bone
+    string  name
+    f32[16] matrix
+```
+
+## Writing
+
+A static mesh is enough for a 3D model layer and is simple to write. `mdl.py from-obj` emits:
+
+```
+"MDLV0023\0"
+u32 0x9, u32 1, u32 1
+string material
+u32 0                      flags
+f32[6] bounds
+u32 0x9
+blob vertices              position (3 floats), uv (2 floats, v flipped)
+blob indices               u16
+u8 0, u8 0                 no vertex set, no parts
+u32 0                      no part groups
+u8 0                       end of sections
+```
+
+For a one-quad OBJ this is byte-identical to what `resourcecompiler64.exe -mdl` writes. For a cube the compiler keeps 24 vertices where `mdl.py` merges them to 20; the geometry is the same.
+
+Puppets are not something a maker needs to write by hand: an image layer without warp needs no `.mdl` at all (see [../native.md](../native.md)), and puppet files carry sections (`MDLE`, the animation tails) that are not decoded.
+
+## The compiler's `-mdl` mode
+
+Confirmed by running it:
+
+- The input path must contain a folder named `models`. Without one the process loops forever, even for a bare file name. `-i models\tri.obj -o models\tri.mdl` with the working directory one level up works.
+- Options come from `<model name>.json` next to the source (`models/tri.json`). `{"normals": true, "tangentspace": true}` changes the vertex format from 0x9 to 0xf. Other keys read by the compiler (`FUN_140020260`, code only): `skinning`, `seconduvchannel`, `normalizeuvs`, `skins`, `materialbasedirectory`, `materialdirectory`.
+- The material path written into the file is `materials/models/` + `materialdirectory` + the OBJ material name + `.json`. The compiler does not create that material file.
+
+## Not confirmed
+
+- Meaning of the 12-byte-per-vertex extra set, of mesh flag 0x1000, and of bone `kind`.
+- The part group records (`part_group_count` is 0 in every file).
+- The skeleton tail fields and the one file with `unknown_count` 2.
+- The animation tail (events and extra tracks are the likely content), `MDLE` and `MDMP`. The tag `PUED0002` exists in the binaries but in no `.mdl` of the corpus.
+- The eight bytes added in version 24 and whether engine 2.8.52 loads versions above 23.
