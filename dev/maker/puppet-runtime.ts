@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { homedir } from 'node:os'
+import { resolveHostCommand } from '../../src/main/utils/host'
 import {
   buildProject,
   makerJson,
@@ -40,7 +41,15 @@ const assetsDir = path.join(
   '.local/share/Steam/steamapps/common/wallpaper_engine/assets',
 )
 const captures = new Map<string, Pixels>()
-const cases = ['plain', 'rest', 'linear', 'warp', 'warp-v13', 'missing'] as const
+const cases = [
+  'plain',
+  'rest',
+  'linear',
+  'warp',
+  'warp-v13',
+  'missing',
+  ...(process.argv.includes('--morphs') ? ['morph-position', 'morph-alpha', 'morph-animated'] : []),
+]
 for (const name of cases) {
   const projectDir = path.join(output, name)
   const document = newDocument(name, 256, 256, 'picture')
@@ -92,6 +101,7 @@ for (const name of cases) {
   await fs.writeFile(path.join(output, `${name}.png`), png)
   const pixels = decodePng(png)
   assert(distinctColors(pixels) > 1, `${name} produced a blank frame`)
+  assert(redBounds(pixels).count > 0, `${name} did not render the fixture image`)
   captures.set(name, pixels)
 }
 const baseline = captures.get('plain')
@@ -103,9 +113,13 @@ const differences = Object.fromEntries(
     return [name, differingShare(baseline, pixels)]
   }),
 )
-const library = '/opt/linux-wallpaperengine/liblinux-wallpaperengine-lib.so'
+const library =
+  process.env.WE_RE_RENDERER_LIBRARY ?? '/opt/linux-wallpaperengine/liblinux-wallpaperengine-lib.so'
 const libraryBytes = await fs.readFile(library).catch(() => null)
 const result = {
+  rendererLabel: process.env.WE_RE_RENDERER_LABEL ?? 'installed',
+  rendererExecutable: await resolveHostCommand('linux-wallpaperengine'),
+  rendererLibrary: library,
   rendererLibrarySha256: libraryBytes
     ? createHash('sha256').update(libraryBytes).digest('hex')
     : null,
