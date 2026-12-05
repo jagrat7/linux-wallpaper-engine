@@ -1,6 +1,6 @@
 # Wallpaper Engine editor bridge
 
-Scope is Wallpaper Engine 2.8.52 and the [bundle fingerprint and line-number recipe](editor-ui.md#evidence-and-reproduction). An AST pass inventoried calls to `host.callEditor`, `host.callUI`, `host.callDeferred` and direct calls to browser globals. A source pass examined forwarding via `apply`, dynamic arguments, helpers, and native-to-JS functions exported on globals. For a cross-check, ASCII strings in `bin/wallpaperui.exe` include `editorObject` at decimal file offset 11286664, a large block of method names immediately after it, and editor callback names before and after that block. Names and payloads observed statically describe the frontend build. Native validation rules and actual runtime call order were not captured.
+Scope is Wallpaper Engine 2.8.52 and the [bundle fingerprint and line-number recipe](editor-ui.md#evidence-and-reproduction). An AST pass inventoried calls to `host.callEditor`, `host.callUI`, `host.callDeferred` and direct calls to browser globals. The inventory covers all 170 literal editor method names, 65 literal generic scene actions and 15 literal model actions. A source pass examined forwarding via `apply`, dynamic arguments, helpers, and native-to-JS functions exported on globals. For a cross-check, ASCII strings in `bin/wallpaperui.exe` include `editorObject` at decimal file offset 11286664, a large block of method names immediately after it, and editor callback names before and after that block. Names and payloads observed statically describe the frontend build. Native validation rules and actual runtime call order were not captured.
 
 ## Transport
 
@@ -52,8 +52,8 @@ The following tables use positional argument order. `json(T)` means the frontend
 | `validateVideoFile` | `[videoPath]`. Failure can drive a video-size dialog. | 13902, 10090 |
 | `getDominantColorFromFile` | `[sourcePath]` → `{schemecolor}`. | 13828 |
 | `getResizeRecommendationsFromFile` | `[sourcePath]` → `{width,height,options,enabled,portraitwarning}`. | 13925–13945 |
-| `checkBadGIF` | `[sourcePath]` → condition consumed by import warnings. | 13919, 17001, 19144 |
-| `importImage` | `[path?, importParameter?, options?]`. Main importer supplies a path or opens a picker. Texture workflow can add the two context parameters. → import info with `config`, `materials` and file metadata. | 8862–8872, 11917–11939 |
+| `checkBadGIF` | `[sourcePath]` → `{error}` for import-warning logic. | 13919, 17001, 19144 |
+| `importImage` | `[pathOrPaths?, textureFormat?, options?]`. Main importer supplies a path or opens a picker. The texture route can supply an array of paths and options such as `subDirectory`, `ismodeltexture` or importer config overrides. → import info with `config`, `materials` and file metadata. | 8862–8872, 11917–11939 |
 | `importModel` | `[modelPath]` → importer input including model config, materials and file metadata. | 8840–8845, 16875–16916 |
 | `importSound` | `[sourcePath?]` → `{file}` for `addSound`. | 8903, 10536, 12210 |
 | `importFontFile` | `[path?]`. Passes first dropped path or opens picker. | 12716–12718 |
@@ -62,7 +62,7 @@ The following tables use positional argument order. `json(T)` means the frontend
 | `importAssetCopyFiles` | Dynamic `[json(importInfo)]` → destination path. JS uses `importInfo.config.copycommand`; executable labels this entry `importAssetCopyFiles`. | 16928–16945, exe 11287072 |
 | `importModelAddToScene` | Dynamic `[destinationPath, importInfo.jsonConfig?]` → insertion result. JS uses `importInfo.config.addcommand` after successful compilation; executable labels this entry `importModelAddToScene`. | 16954–16966, exe 11287096 |
 | `replaceTexture` | `[json(templateProperty.parameters ?? {})]` → chosen replacement source. | 19139–19146 |
-| `replaceTextureCopyFiles` | `[sourcePath, json(templateProperty)]` → replacement texture path tracked until compile finishes. | 19159–19165 |
+| `replaceTextureCopyFiles` | `[sourcePath, json(templateProperty)]` Starts replacement processing. The UI tracks the source path from the previous picker call. | 19159–19165 |
 | `getTextureSize` | `[texturePath]` → `{width,height}`. | 19177 |
 | `findRenderableByMaterial` | `[materialPath]` → result consumed as `{id}`. | 19185–19189 |
 | `getTexturePreview` | `[{path,size?: number,id?,isasync?: boolean}]` → `{data}` for synchronous requests. Async updates use `utilsService.updateTexturePreview`. | 16893, 18203, 21409 |
@@ -71,7 +71,7 @@ The following tables use positional argument order. `json(T)` means the frontend
 | `markResourceSelected` | `[assetPath]`. | 12728 |
 | `createAsset` | `[{type: "material", path}]`. | 12760 |
 | `importTextureFile` | `[{material,texture,texturepath?,component?,tag}]`. Missing `texturepath` for reset. A render target can use `"_rt_imageLayerComposite_" + layerId + "_a"`. | 11942–11978, 12051 |
-| `exportTextureFile` | `[material, textureIndex]`. | 11951–11952 |
+| `exportTextureFile` | `[texturePath, isComponent]` from the texture menu. | 11951–11952, 18173–18179 |
 | `duplicateTextureFile` | `[{material,texture,tag}]`. | 11982–11994 |
 | `selectExternalApp` | `[appKind]` → executable path saved into an editor setting. | 14064–14067 |
 | `checkExternalApp` | `[configuredExecutablePath]`. A rejection can open the external-app picker. | 14069–14085 |
@@ -337,7 +337,7 @@ These are reachable from the editor route, its modals or the shared app shell. B
 | Target | Arguments and observed result | Source |
 | --- | --- | --- |
 | `global.jsInit` | Direct, no args. | 352 |
-| `global._wpxLocale` | Direct, `[localeKey]` → translated bundle in the native loader, when provided. | 277 |
+| `global._wpxLocale` | Direct, `[localeKey]` → `{success,translations}`, with translations supplied as JSON text. | 277 |
 | `ui.close` | Direct, no args. | 444, 9475 |
 | `ui.maximize`, `ui.minimize` | Direct, no args from title-bar template. | 31710 |
 | `ui.refreshSkin` | Direct, no args from common skin service. | 507 |
@@ -357,8 +357,8 @@ These are reachable from the editor route, its modals or the shared app shell. B
 | `ui.checkWorkshopAgreementRequired` | No args. → whether to prompt. | 15511, 31169 |
 | `ui.publishToSteam` | `[projectData, dependentProject?]` → `{needsToAcceptAgreement,id,workshopurl}`. | 15534–15540 |
 | `ui.cancelPublishToSteam` | No args. → truthy means cancellation accepted. | 15549 |
-| `ui.takeSnapshot` | `[{format,overlay}]` from Publish, or no args from Project Settings. → preview metadata. | 15638–15645, 18716 |
-| `ui.importSnapshot` | No args. → imported preview metadata. | 15652, 18727 |
+| `ui.takeSnapshot` | `[{format,overlay}]` from Publish, or no args from Project Settings. → `{preview,format,overlay}`. | 15638–15647, 18716–18724 |
+| `ui.importSnapshot` | No args. → imported preview path. | 15652, 18707–18727 |
 | `ui.refreshAuthToken` | No args from common Steam-auth helper. No editor call to the helper was found. | 14090–14133 |
 
 ## Native → UI
@@ -382,7 +382,8 @@ Deferred callbacks use the generated global names above for every deferred comma
 | `editorCtrl.onGizmoActivated` | `[active: boolean]`. Adjusts counter used to suppress feedback while native gizmo edits. | 10120, exe 11295688 |
 | `editorCtrl.updateUndoState` | `[{canundo,canredo}]`. | 12239, exe 11285984–11286000 |
 | `editorCtrl.updatePaintHistoryState` | `[{canundo,canrepeat}]`. | 11815, 31746, exe 11291856 |
-| `editorCtrl.updateEyeDropperValue` | `[value]`. | 11832, exe 11291944 |
+| `editorCtrl.updateEyeDropperValue` | `[normalizedValue]`, converted to a clamped 0–255 brush value. | 11832, exe 11291944 |
+| `editorCtrl.endMaskEyeDropper` | No args. Candidate push to clear the crosshair and ask the host to end picking. | 11826–11831, exe 11295712 |
 | `editorCtrl.updateAnimationPreviewPlaybackFrames` | `[[{id,key,frame}, …]]`. Finds matching curve pane by tag. | 10980–10985, exe 11291904 |
 | `editorCtrl.updateRenderStats` | `[stats]`; visible keys include `drawcalls`, `programcount`, `renderedprimitives`, `framebuffercopies`, `rendertargetstatechanges`, `texturememory`, `lightcount`, `particlecount`, `particlememory`, `particlesimulationtime`, `scriptexecutiontime`, `videotexturecount`, `clippingmaskpasses`. | 12236, 31746, exe 11286024–11286376 |
 | `editorCtrl.updateScriptMessages` | `[[{name?,message,line?,column?,errorlevel?, …}, …]]`. Broadcasts a local `onScriptMessage` per entry. | 12242, 10714, 25722, exe 11286400–11286440 |
@@ -419,7 +420,7 @@ Shared startup, settings and shell messages reachable on the editor route:
 | Receiver | Arguments and effect | Evidence |
 | --- | --- | --- |
 | `utilsService.cppInit` | `[language, steamLanguage]`. | 16204, exe 11306112 |
-| `utilsService.setAvailableLanguages` | `[languages]`. | 16333, exe 11306288 |
+| `utilsService.setAvailableLanguages` | `[[{label,value, …}, …]]`. | 16333, exe 11306288 |
 | `utilsService.setKnownExtensions` | `[{[extensionCategory]: extensions[]}]`. Used to validate drops. | 16355–16360, exe 11306336 |
 | `utilsService.setAvailableTags` | `[tags, additionalTagList?, additionalTagList?]`. | 15852, exe 11202344 |
 | `utilsService.setAvailableAssetTags` | `[typeTags, genreTags]`. | 15855–15862, exe 11290256 |
@@ -427,7 +428,7 @@ Shared startup, settings and shell messages reachable on the editor route:
 | `utilsService.lockAgeRating` | No args. | 16213, exe 11306136 |
 | `utilsService.showError`, `utilsService.showSuccess` | `[text, timeoutMs?]` for errors and `[text]` for success. | 15925, 15933, exe 11291168 and 11291320 |
 | `utilsService.showBuildVersionError`, `utilsService.showAvailableDistroUpdate` | `[callerVersion, appVersion]` and `[updateInfo]`, respectively. | 15936, 15954, exe 11306176 and 11306232 |
-| `utilsService.onHotkeyUpdate` | `[hotkey]`, delivered to registered listener. | 16627, exe 11305360 |
+| `utilsService.onHotkeyUpdate` | `[hotkey]`, delivered to the registered listener. `hotkey.cancel` or `hotkey.finished` ends capture. | 16627, exe 11305360 |
 | `skinService.setWindowsVersion` | `[version,build,bitness]`. | 485, exe 11306088 |
 | `skinService.setMaximized`, `skinService.setMaximizeEnabled` | `[boolean]`. | 509–514, exe 11305208 and 11306048 |
 | `skinService.flashWindow` | No args. | 515, exe 11305392 |
