@@ -66,6 +66,18 @@ It logs `Recompiling texture: %S`. Models work the same way with a `MDLV0023` ch
 
 Consequence for a Linux maker: if the project folder keeps sources next to the `.tex` files, Wallpaper Engine on Windows will rebuild any `.tex` that looks older than its source. Write the `.tex` after the source and sidecar, or do not ship sources. Published packages never contain sources (see section 3). Confidence: high (code in both binaries; files show the editor's `.tex` is newer than its `.tex-json`).
 
+### Built-in effects and presets are copied into the project
+
+A built-in effect is a bundle: `assets/effects/<name>/effect.json` plus its own `materials/` and `shaders/` trees inside that folder (all 46 bundled effects have this shape). Those inner paths are not reachable through the engine's file lookup (section 4), which only sees `assets/` itself. So when an effect is added, the editor copies files into the project. For Water Ripple (files, and the diff recorded in [live-editor.md](live-editor.md)):
+
+- `assets/effects/waterripple/effect.json` → `<project>/effects/waterripple/effect.json` (identical bytes)
+- every entry of the effect's `dependencies` array, relative to the bundle → the same path under the project root: `materials/effects/waterripple.json`, `materials/effects/waterripplenormal.png`, `materials/effects/waterripplenormal.tex-json`, `shaders/effects/waterripple.frag`, `shaders/effects/waterripple.vert` (identical bytes)
+- `materials/effects/waterripplenormal.tex` is then compiled inside the project from the copied `.png` and sidecar. The bundle ships no `.tex` outside its `preview/` folder.
+
+The bundle's `preview/` folder is not copied. Presets work the same way: `assets/presets/<group>/preset.json` lists `variants[].dependencies`, and adding the DNA preset copied `materials/presets/dna.json`, `particles/presets/dna.json` and `presets/abstract/preset.json`.
+
+A maker has to do this copy itself. It is also why packages are full of effect JSON and `.vert`/`.frag` files even for wallpapers that only use stock effects. Confidence: high for the observed files, medium for "every dependency entry is copied" (two bundles checked).
+
 ## 2. `resourcecompiler64.exe`
 
 ### Command line
@@ -229,7 +241,7 @@ The smallest project the editor itself writes (files, `re-test-live`):
 }
 ```
 
-After a later save it also had `"tags": ["Unspecified"]`, `"type": "scene"`, `"version": 0`.
+The second test project later also had `"type": "scene"` and `"version": 0`, and gained `"tags": ["Unspecified"]` when the Workshop share dialog was opened (live-editor.md).
 
 Across 182 workshop items the keys are: `preview`, `tags`, `title` (all), `file`, `general`, `type` (180), `contentrating` (178), `version` (163), `description` (139), `ratingsex`, `ratingviolence` (131), `visibility` (99), `workshopid` (89), `workshopurl` (80), `approved` (37), and a few rare ones. Everything beyond `file` is metadata for the browser and the workshop.
 
@@ -274,6 +286,7 @@ A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` 
 - Exit codes other than 0, 1, 6, 9 and 10 by execution (the table is from the UI's code).
 - Texture flag 0x10, the dominant-colour algorithm (`FUN_1400962f0`) and whether the engine uses that field for anything visible; see tex.md.
 - `bleedtransparentcolors`, the crop options and the bilateral filter were read from code or seen in files, not measured.
+- How the packer treats `"font": "systemfont_arial"` on a text layer (the editor copied no font file for it; `FUN_1402069e0` not read).
 - The extra file list passed to `FUN_140208d80` at publish (probably files referenced by user properties and scripts).
 - Publish (`FUN_140074aa0`, `FUN_140082590`) and `packProject` were read, not run.
 - Whether the engine's recompile-on-load is limited to editor sessions (an early return through a virtual call in `FUN_140275830` was not resolved).
