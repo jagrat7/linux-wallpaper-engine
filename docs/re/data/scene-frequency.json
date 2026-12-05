@@ -409,6 +409,10 @@
           }
         },
         "/performance": {
+          "literals": {
+            "expensive": 121,
+            "veryexpensive": 6
+          },
           "shapes": {
             "string": 127
           }
@@ -442,6 +446,10 @@
       },
       "fields": {
         "/alignment": {
+          "literals": {
+            "bottomleft": 4,
+            "center": 21
+          },
           "shapes": {
             "string": 25
           }
@@ -675,6 +683,11 @@
           }
         },
         "/effects/[]/passes/[]/combos/SHAPE": {
+          "literals": {
+            "1": 3,
+            "5": 1,
+            "8": 2
+          },
           "shapes": {
             "integer": 6
           }
@@ -2103,6 +2116,9 @@
       },
       "fields": {
         "/alignment": {
+          "literals": {
+            "center": 24
+          },
           "shapes": {
             "string": 24
           }
@@ -3277,6 +3293,9 @@
           }
         },
         "/effects/[]/passes/[]/combos/SHAPE": {
+          "literals": {
+            "7": 1
+          },
           "shapes": {
             "integer": 1
           }
@@ -3723,6 +3742,12 @@
       },
       "fields": {
         "/alignment": {
+          "literals": {
+            "bottomleft": 3,
+            "center": 16,
+            "left": 7,
+            "right": 7
+          },
           "shapes": {
             "string": 33
           }
@@ -4071,6 +4096,9 @@
           }
         },
         "/effects/[]/passes/[]/combos/SHAPE": {
+          "literals": {
+            "7": 4
+          },
           "shapes": {
             "integer": 4
           }
@@ -5961,6 +5989,9 @@
           }
         },
         "/passes/[]/constantshadervalues/Light": {
+          "literals": {
+            "0": 5
+          },
           "shapes": {
             "integer": 5
           }
@@ -6543,6 +6574,9 @@
           }
         },
         "/camera": {
+          "literals": {
+            "default": 2
+          },
           "shapes": {
             "string": 2
           }
@@ -7101,6 +7135,13 @@
       },
       "fields": {
         "/alignment": {
+          "literals": {
+            "bottomleft": 7,
+            "center": 290,
+            "left": 7,
+            "right": 9,
+            "top": 1
+          },
           "shapes": {
             "string": 314
           }
@@ -7881,6 +7922,12 @@
           }
         },
         "/effects/[]/passes/[]/combos/SHAPE": {
+          "literals": {
+            "1": 3,
+            "5": 1,
+            "7": 5,
+            "8": 2
+          },
           "shapes": {
             "integer": 11
           }
@@ -8544,6 +8591,9 @@
           }
         },
         "/effects/[]/passes/[]/constantshadervalues/Light": {
+          "literals": {
+            "1": 1
+          },
           "shapes": {
             "integer": 1
           }
@@ -12115,6 +12165,10 @@
           }
         },
         "/light": {
+          "literals": {
+            "lpoint": 3,
+            "point": 6
+          },
           "shapes": {
             "string": 9
           }
@@ -13728,6 +13782,9 @@
           }
         },
         "/shape": {
+          "literals": {
+            "quad": 21
+          },
           "shapes": {
             "string": 21
           }
@@ -13811,6 +13868,11 @@
           }
         },
         "/playbackmode": {
+          "literals": {
+            "loop": 64,
+            "random": 5,
+            "single": 6
+          },
           "shapes": {
             "string": 75
           }
@@ -14173,6 +14235,14 @@
           }
         },
         "/anchor": {
+          "literals": {
+            "center": 27,
+            "left": 2,
+            "none": 210,
+            "right": 4,
+            "top": 3,
+            "topright": 2
+          },
           "shapes": {
             "string": 248
           }
@@ -14193,6 +14263,10 @@
           }
         },
         "/blockalign": {
+          "literals": {
+            "false": 230,
+            "true": 4
+          },
           "shapes": {
             "false": 230,
             "true": 4
@@ -14902,6 +14976,11 @@
           }
         },
         "/horizontalalign": {
+          "literals": {
+            "center": 284,
+            "left": 46,
+            "right": 21
+          },
           "shapes": {
             "string": 351
           }
@@ -15303,6 +15382,11 @@
           }
         },
         "/verticalalign": {
+          "literals": {
+            "bottom": 7,
+            "center": 332,
+            "top": 12
+          },
           "shapes": {
             "string": 351
           }
@@ -15496,6 +15580,10 @@
       },
       "fields": {
         "/animationmode": {
+          "literals": {
+            "randomframe": 140,
+            "sequence": 51
+          },
           "shapes": {
             "null": 340,
             "string": 191
@@ -18776,6 +18864,9 @@
           }
         },
         "/preset/alignment": {
+          "literals": {
+            "0": 2
+          },
           "shapes": {
             "integer": 2
           }
@@ -19572,11 +19663,18 @@
           }
         },
         "/ratingsex": {
+          "literals": {
+            "none": 131
+          },
           "shapes": {
             "string": 131
           }
         },
         "/ratingviolence": {
+          "literals": {
+            "included": 2,
+            "none": 129
+          },
           "shapes": {
             "string": 131
           }
@@ -19597,6 +19695,23 @@
           }
         },
         "/tags/[]": {
+          "literals": {
+            "Abstract": 7,
+            "Anime": 91,
+            "Cartoon": 4,
+            "Cyberpunk": 9,
+            "Fantasy": 6,
+            "Game": 11,
+            "Landscape": 9,
+            "Nature": 10,
+            "Pixel art": 3,
+            "Relaxing": 6,
+            "Retro": 1,
+            "Sci-Fi": 13,
+            "Television": 3,
+            "Unspecified": 4,
+            "Vehicle": 7
+          },
           "shapes": {
             "string": 184
           }
@@ -20676,6 +20791,13 @@
           }
         },
         "/objects/[]/alignment": {
+          "literals": {
+            "bottomleft": 7,
+            "center": 290,
+            "left": 7,
+            "right": 9,
+            "top": 1
+          },
           "shapes": {
             "string": 314
           }
@@ -20858,6 +20980,14 @@
           }
         },
         "/objects/[]/anchor": {
+          "literals": {
+            "center": 27,
+            "left": 2,
+            "none": 210,
+            "right": 4,
+            "top": 3,
+            "topright": 2
+          },
           "shapes": {
             "string": 248
           }
@@ -21005,6 +21135,10 @@
           }
         },
         "/objects/[]/blockalign": {
+          "literals": {
+            "false": 230,
+            "true": 4
+          },
           "shapes": {
             "false": 230,
             "true": 4
@@ -21054,6 +21188,9 @@
           }
         },
         "/objects/[]/camera": {
+          "literals": {
+            "default": 2
+          },
           "shapes": {
             "string": 2
           }
@@ -21578,6 +21715,12 @@
           }
         },
         "/objects/[]/effects/[]/passes/[]/combos/SHAPE": {
+          "literals": {
+            "1": 3,
+            "5": 1,
+            "7": 5,
+            "8": 2
+          },
           "shapes": {
             "integer": 11
           }
@@ -22241,6 +22384,9 @@
           }
         },
         "/objects/[]/effects/[]/passes/[]/constantshadervalues/Light": {
+          "literals": {
+            "1": 1
+          },
           "shapes": {
             "integer": 1
           }
@@ -25115,6 +25261,11 @@
           }
         },
         "/objects/[]/horizontalalign": {
+          "literals": {
+            "center": 284,
+            "left": 46,
+            "right": 21
+          },
           "shapes": {
             "string": 351
           }
@@ -26146,6 +26297,10 @@
           }
         },
         "/objects/[]/light": {
+          "literals": {
+            "lpoint": 3,
+            "point": 6
+          },
           "shapes": {
             "string": 9
           }
@@ -26772,6 +26927,11 @@
           }
         },
         "/objects/[]/playbackmode": {
+          "literals": {
+            "loop": 64,
+            "random": 5,
+            "single": 6
+          },
           "shapes": {
             "string": 75
           }
@@ -27126,6 +27286,9 @@
           }
         },
         "/objects/[]/shape": {
+          "literals": {
+            "quad": 21
+          },
           "shapes": {
             "string": 21
           }
@@ -27242,6 +27405,11 @@
           }
         },
         "/objects/[]/verticalalign": {
+          "literals": {
+            "bottom": 7,
+            "center": 332,
+            "top": 12
+          },
           "shapes": {
             "string": 351
           }

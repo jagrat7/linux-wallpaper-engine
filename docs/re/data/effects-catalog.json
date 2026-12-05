@@ -8822,7 +8822,7 @@
                 },
                 {
                   "index": 6,
-                  "source_kind": "shader_default",
+                  "source_kind": "render_target",
                   "shader_defaults": [
                     "_rt_shadowAtlas"
                   ],
@@ -8849,7 +8849,7 @@
                 },
                 {
                   "index": 7,
-                  "source_kind": "shader_default",
+                  "source_kind": "render_target",
                   "shader_defaults": [
                     "_alias_lightCookie"
                   ],
@@ -10355,7 +10355,7 @@
                 },
                 {
                   "index": 2,
-                  "source_kind": "shader_default",
+                  "source_kind": "render_target",
                   "shader_defaults": [
                     "_rt_FullFrameBuffer"
                   ],
@@ -13295,12 +13295,9 @@
                 {
                   "index": 1,
                   "source_kind": "material",
-                  "shader_defaults": [
-                    ""
-                  ],
+                  "shader_defaults": [],
                   "resolved_default_tex": {
-                    "effects/refractnormal": "effects/refraction/preview/materials/effects/refractnormal.tex",
-                    "": null
+                    "effects/refractnormal": "effects/refraction/preview/materials/effects/refractnormal.tex"
                   },
                   "enabling_combos": [],
                   "material_texture": "effects/refractnormal",
@@ -14967,7 +14964,7 @@
                 },
                 {
                   "index": 2,
-                  "source_kind": "shader_default",
+                  "source_kind": "render_target",
                   "shader_defaults": [
                     "_rt_FullFrameBuffer"
                   ],
