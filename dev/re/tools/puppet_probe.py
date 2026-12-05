@@ -36,9 +36,10 @@ def main():
     (project / "materials/picture.tex").write_bytes(tex.serialize(tex.from_rgba(rgba, 64, 64)))
     source = mdl.sample_puppet_source()
     results = {}
-    for name in ("rest", "linear", "step", "rest-origin", "rotation", "warp", "wrong-version"):
+    for name in ("rest", "linear", "step", "rest-origin", "rotation", "warp", "warp-rest",
+                 "hierarchy", "draw-order", "negative-offset", "wrong-version"):
         document = copy.deepcopy(source)
-        if name == "rest":
+        if name in ("rest", "warp-rest"):
             document["animations"] = []
         elif name == "step":
             document["animations"][0]["bones"][0]["origin"]["c0"][1]["step"] = True
@@ -48,10 +49,23 @@ def main():
             document["animations"][0]["bones"][0]["angles"] = {
                 "c2": [{"frame": 0, "value": 0}, {"frame": 2, "value": math.pi / 2}],
             }
-        elif name == "warp":
-            document["puppet"]["vertices"][2]["position"] = "0 32 0"
+        elif name in ("hierarchy", "draw-order"):
+            document["puppet"]["bones"] = [
+                {"id": 11, "name": "Root", "origin": "10 0 0", "angles": "0 0 0", "parent": -1},
+                {"id": 22, "name": "Child", "origin": "20 0 0", "angles": "0 0 0", "parent": 0},
+            ]
+            for vertex in document["puppet"]["vertices"]:
+                vertex["indices"] = "22 0 0 0"
+            document["animations"][0]["bones"][0]["id"] = 22
+            if name == "draw-order":
+                document["puppet"]["bones"][0].update(priority=7, priorityoffset=3)
+                document["puppet"]["bones"][1].update(priority=2, priorityoffset=4)
+        elif name == "negative-offset":
+            document["puppet"]["bones"][0]["priorityoffset"] = -4
         elif name == "wrong-version":
             document["version"] = "PUED0001"
+        if name in ("warp", "warp-rest"):
+            document["puppet"]["vertices"][2]["position"] = "0 32 0"
         source_file = project / "models" / f"{name}.json"
         source_file.write_text(json.dumps(document, indent=2) + "\n")
         run = subprocess.run([
@@ -73,32 +87,51 @@ def main():
         assert mesh["materials"] == ["materials/picture.json"]
         attributes = {key: offset for key, offset, _ in mesh["layout"]}
         for index, (x, y) in enumerate([(-32, -32), (32, -32), (32, 32), (-32, 32)]):
-            if name == "warp" and index == 2:
+            if name in ("warp", "warp-rest") and index == 2:
                 x = 0
             start = mesh["vertex_offset"] + index * mesh["stride"]
             assert struct.unpack_from("<3f", data, start) == (x, y, 0)
-            assert struct.unpack_from("<4I", data, start + attributes["blend_indices"]) == (0, 0, 0, 0)
+            bone_index = 1 if name in ("hierarchy", "draw-order") else 0
+            assert struct.unpack_from("<4I", data, start + attributes["blend_indices"]) == (bone_index, 0, 0, 0)
             assert struct.unpack_from("<4f", data, start + attributes["blend_weights"]) == (1, 0, 0, 0)
         result.update(version=model["version"], vertex_format=mesh["vertex_format"],
                       vertex_count=mesh["vertex_count"], triangles=mesh["index_count"] // 3,
                       sections=[section["tag"] for section in model["sections"]],
                       sha256=hashlib.sha256(data).hexdigest())
-        if name == "rest":
+        rebuilt = mdl.rebuild_puppet_v23(data, model)
+        assert rebuilt == data, f"modern writer differs from the native compiler for {name}"
+        (project / "models" / f"{name}-rebuilt.mdl").write_bytes(rebuilt)
+        result["modern_writer_equal"] = True
+        skeleton = model["sections"][0]
+        result.update(priority_order=skeleton["priority_order"], draw_priorities=skeleton["draw_priorities"])
+        if name == "negative-offset":
+            assert skeleton["draw_priorities"] == [-4]
+        if name in ("rest", "warp-rest"):
             assert result["sections"] == ["MDLS0004"]
+            independent = mdl.sample_puppet_v23(warp=name == "warp-rest")
+            assert independent == data, f"from-memory sample differs from the native compiler for {name}"
+            (project / "models" / f"{name}-independent.mdl").write_bytes(independent)
+            result["independent_writer_equal"] = True
             continue
         skeleton, animations = model["sections"]
         assert skeleton["tag"] == "MDLS0004" and skeleton["bones"][0]["parent"] == -1
         animation = animations["animations"][0]
         assert animation["id"] == 101 and animation["frames"] == 2 and animation["fps"] == 30
-        track = animation["tracks"][0]
+        target_bone = 1 if name in ("hierarchy", "draw-order") else 0
+        track = animation["tracks"][target_bone]
         frames = [struct.unpack_from("<9f", data, track["offset"] + index * 36)
                   for index in range(track["frames"])]
         translation = [frame[0] for frame in frames]
-        rest = 10 if name == "rest-origin" else 0
+        rest = 10 if name in ("rest-origin", "hierarchy", "draw-order") else 0
         assert translation[0] == rest and translation[-1] == rest + 20
         assert abs(translation[1] - (rest + (0 if name == "step" else 10))) < 0.05
         if name == "rotation":
             assert abs(frames[-1][5] - math.pi / 2) < 0.00001
+        if name in ("hierarchy", "draw-order"):
+            assert len(skeleton["bones"]) == 2
+            assert skeleton["bones"][1]["parent"] == 0
+            assert skeleton["bones"][1]["matrix"][12] == 10
+            assert skeleton["priority_order"] == ([1, 0] if name == "draw-order" else [0, 1])
         result.update(translation_x=translation, rotation_z=[frame[5] for frame in frames])
         if name == "warp":
             vertices = b"".join(

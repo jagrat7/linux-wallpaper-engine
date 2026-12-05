@@ -15,7 +15,15 @@
       "sections": [
         "MDLS0004"
       ],
-      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f"
+      "sha256": "2d7fb25efdf0cdb00644612d6ca6cd7880a5a59a2ff97d568b3c0c15fd9b451f",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "independent_writer_equal": true
     },
     "linear": {
       "exit": 0,
@@ -28,6 +36,13 @@
         "MDLA0006"
       ],
       "sha256": "12272358b43344cf5fb9e55b1fad5ca23f90ae0b923839868868779bd7c77240",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
       "translation_x": [
         0.0,
         9.984999656677246,
@@ -50,6 +65,13 @@
         "MDLA0006"
       ],
       "sha256": "458ba143311f5e7e050fca52da613441ae2b41e184c88bf4dd54f8d9d80088c5",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
       "translation_x": [
         0.0,
         0.0,
@@ -72,6 +94,13 @@
         "MDLA0006"
       ],
       "sha256": "99a3187281d4b2c066317a9c52d13b8e00c6513d7052c146a535d2c8507f377f",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
       "translation_x": [
         10.0,
         19.985000610351562,
@@ -94,6 +123,13 @@
         "MDLA0006"
       ],
       "sha256": "c3ba055c66cd2ff7aa85352a8e446304897f127520f4f7af875733d6670bbd98",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
       "translation_x": [
         0.0,
         9.984999656677246,
@@ -116,6 +152,123 @@
         "MDLA0006"
       ],
       "sha256": "8dda359629d2f591bbcf31b12cf85358c0ea628d0ec78a020898245032552688",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "translation_x": [
+        0.0,
+        9.984999656677246,
+        20.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "warp-rest": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004"
+      ],
+      "sha256": "31ebbbdf205593d1cd521cc5b9c1cfa4d02327e3f854842798a5a0b4ed070cee",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        0
+      ],
+      "independent_writer_equal": true
+    },
+    "hierarchy": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "ea15e59e203976aa31dba60cc9a07a62c1675e808b452b82891af7cabca5a210",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0,
+        1
+      ],
+      "draw_priorities": [
+        0,
+        100
+      ],
+      "translation_x": [
+        10.0,
+        19.985000610351562,
+        30.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "draw-order": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "b6b6f3aa8d62c3e91ce3acbf78801f8032c182b237df86ce6dedef32fa700036",
+      "modern_writer_equal": true,
+      "priority_order": [
+        1,
+        0
+      ],
+      "draw_priorities": [
+        103,
+        7
+      ],
+      "translation_x": [
+        10.0,
+        19.985000610351562,
+        30.0
+      ],
+      "rotation_z": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "negative-offset": {
+      "exit": 0,
+      "version": 23,
+      "vertex_format": 25165839,
+      "vertex_count": 4,
+      "triangles": 2,
+      "sections": [
+        "MDLS0004",
+        "MDLA0006"
+      ],
+      "sha256": "9bc81d3c424cd6468a91c2c8e5f82fc3d1168e7a1e2c893b145e12b38888a65e",
+      "modern_writer_equal": true,
+      "priority_order": [
+        0
+      ],
+      "draw_priorities": [
+        -4
+      ],
       "translation_x": [
         0.0,
         9.984999656677246,

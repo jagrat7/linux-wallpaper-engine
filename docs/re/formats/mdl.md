@@ -17,6 +17,7 @@ All values are little endian. A "string" is zero-terminated UTF-8. A "blob" is a
 | `MDAT` attachments | Decoded (5 files). |
 | `MDLE`, `MDMP` | Not decoded. Can be skipped by their end offset. |
 | Version 13 puppets | Fully decoded: all 10 files rebuild byte for byte from their decoded fields (`mdl.py stats`). |
+| Common version 23 puppets | Direct writer for one 80-byte skinned mesh, `MDLS0004` and sampled `MDLA0006` clips. Eighteen workshop files rebuild byte for byte; advanced sections remain unsupported. |
 | Versions 24 to 26 | Parse with one assumption, see below. The 2.8.52 engine was not checked for whether it accepts them. |
 
 ## File layout
@@ -111,18 +112,32 @@ bone[bone_count]:
     i32     parent            -1 for a root
     blob    matrix            64 bytes: 4x4 float matrix, translation in elements 12..14 (local to the parent)
     string  simulation        JSON text with physics settings, or empty
--- version >= 2 --
-u16      unknown_count        0 in 53 of 54 files; when non-zero the rest is not decoded
-u8       has_a                when set: 64 bytes per bone
-u32      n                    then 12 * n bytes
-u32      unknown
-u8       has_b                when set: 76 bytes per bone (3 floats and a 4x4 matrix)
-u8       has_c                when set: 4 bytes per bone
--- version >= 3 --
-u8       has_d                when set: 4 bytes per bone
 ```
 
-The tail after the bones is sized correctly for every file but one; what the values mean is not confirmed.
+For `MDLS0004`, the tail is now decoded against the compiler writer (`FUN_140020260`) and native fixtures:
+
+```
+u16      controller_count
+controller[controller_count]:
+    string  name
+    i32     parent
+    u32     kind
+    f32[16] matrix             no blob length prefix here
+u8       extra_matrices       when set: one f32[16] matrix per bone; compiler writes 0
+u32      blend_rule_count     nonzero rules are outside the current decoder/writer
+u16      ik_base_count        nonzero records are outside the current decoder/writer
+u16      ik_set_count         nonzero records are outside the current decoder/writer
+u8       has_bone_bounds
+    bone_count records: f32[3] half_size, f32[16] matrix
+u8       has_priority_order
+    bone_count u32 entries    bone indices sorted for drawing
+u8       has_draw_priorities
+    bone_count i32 entries    computed priorities, not the raw source priorityoffset fields
+```
+
+Controller fields and the optional extra matrix array come from code; the normal compiler fixtures have no controllers or extra matrices. The 76-byte bound records are computed from weighted vertices in the loader, with a 0.5 half-size and identity-plus-0.5-translation fallback. The priority arrays are verified by changing source priorities and offsets, including a negative value. The writer accepts explicit decoded metadata; its defaults reproduce the simple compiler fixtures.
+
+The older version-2/3 tail remains only structurally sized by the reader. Its field meanings have not been brought up to the version-4 evidence standard. A nonempty IK block remains undecoded even when the preceding controller records can be read.
 
 ### `MDLA` animations (versions 1, 3, 5, 6)
 
@@ -193,7 +208,7 @@ For a one-quad OBJ this is byte-identical to what `resourcecompiler64.exe -mdl` 
 
 An image layer without warp needs no `.mdl` at all (see [../native.md](../native.md)).
 
-For a puppet, the oldest layout is the only one decoded completely, and `mdl.py` has a writer for it (`serialize_puppet_v13`):
+The oldest puppet writer (`serialize_puppet_v13`) emits:
 
 ```
 "MDLV0013\0"
@@ -211,6 +226,23 @@ In the corpus the first frame of each track equals the bone's rest translation, 
 
 The engine's reader has explicit branches for these old versions and ten subscribed workshop wallpapers still ship version 13 puppets, so the engine is expected to load such a file. That was not tested in the Windows renderer. The installed Linux renderer rejects version 13 and falls back to a flat image; version 23 static deformations work, but skeletal animation does not. See [puppet-source.md](puppet-source.md#installed-linux-renderer). Newer puppet files add normals and tangents, the part table, the 12-byte vertex set and the `MDLE` section, none of which a version 13 file has.
 
+### Modern direct writer
+
+`serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None)` writes a modern puppet directly, without Wine or a compiler. Geometry is supplied as 80-byte skinned vertices and u16 triangles. The skeleton uses the decoded version-4 fields above; clips take already sampled 36-byte local-transform records. This is a binary writer, not a source-keyframe interpolator, rigging solver or normal/tangent generator.
+
+The default output has one skin and one mesh, zero puppet mesh bounds, one part covering the index buffer, no opaque vertex set, and compiler-shaped default bone metadata. Explicit mesh metadata can retain a decoded vertex-set blob and part ranges. Parent cycles, nonexistent weighted bones, nonfinite vertex data, invalid weight sums and out-of-range triangle indices are rejected. Unsupported advanced skeleton/animation content is rejected rather than omitted by the rebuild helper.
+
+```sh
+python3 -I -B dev/re/tools/mdl.py sample-v23 out.mdl
+python3 -I -B dev/re/tools/mdl.py sample-v23 warped.mdl --warp
+python3 -I -B dev/re/tools/mdl.py verify <folder-or-file> [...]
+python3 -I -B dev/re/tools/puppet_probe.py
+```
+
+Both `sample-v23` outputs are constructed from in-memory geometry and a rest skeleton, without reading a compiler-generated template. They are byte-identical to matching native compiler fixtures. The probe also compares rebuilt sampled clips, a two-bone hierarchy, reordered draw priorities and negative draw offsets against native output.
+
+Across 67 workshop puppets, `verify` rebuilt 28 whole files byte for byte: ten version-13 files and eighteen version-23 files. It preserves the old files' trailing zero padding. Thirty-nine files are reported as unsupported: 22 use other outer versions, and 17 modern files contain sections or optional data the writer does not cover. This is not a claim that all workshop puppets can be edited or regenerated. See [../data/mdl-roundtrip-results.json](../data/mdl-roundtrip-results.json) for hashes and per-file results. The command fails on corrupt supported inputs and returns a separate unsupported count.
+
 ## The compiler's `-mdl` mode
 
 Confirmed by running it:
@@ -227,6 +259,6 @@ Puppets go through the same mode. When the input's extension is `.json`, the com
 
 - Meaning of the 12-byte-per-vertex extra set, of mesh flag 0x1000, and of bone `kind`.
 - The part group records (`part_group_count` is 0 in every file).
-- The skeleton tail fields and the one file with `unknown_count` 2.
+- The older version-2/3 skeleton tail semantics, nonempty blend rules and IK blocks, and the runtime meaning of the optional extra matrices. Controller layout is read from code but not independently generated by the source probe.
 - The animation tail (events and extra tracks are the likely content), `MDLE` and `MDMP`. The tag `PUED0002` exists in the binaries but in no `.mdl` of the corpus.
 - The eight bytes added in version 24 and whether engine 2.8.52 loads versions above 23.

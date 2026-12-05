@@ -15,7 +15,11 @@ dev/re/rea.sh function dev/re/out/bin/resourcecompiler64.exe 0x140020260 \
   --provider ghidra --detail summary --json \
   --evidence_output dev/re/out/model-compiler-evidence.json
 python3 -I -B dev/re/tools/puppet_probe.py
+python3 -I -B dev/re/tools/mdl.py sample-v23 dev/re/out/direct-puppet.mdl --warp
+python3 -I -B dev/re/tools/mdl.py verify dev/re/out/direct-puppet.mdl
 ```
+
+The direct `.mdl` writer uses only Python's standard library; it does not need REA, Wine or the resource compiler at runtime. The compiler probe is the independent oracle used to check its output. Its supported layout and corpus coverage are recorded in [formats/mdl.md](formats/mdl.md#modern-direct-writer).
 
 `function` also reports missing facets. The large puppet loader (`0x14000e2c0`, 67,286 bytes) exceeds Ghidra's default 50 MiB decompiler response limit. Its assembly and referenced strings are available even when pseudocode is absent. A higher response limit can be requested with `REA_GHIDRA_DECOMPILE_MAX_PAYLOAD_MIB`; an absent pseudocode result must not be treated as a complete decompile.
 

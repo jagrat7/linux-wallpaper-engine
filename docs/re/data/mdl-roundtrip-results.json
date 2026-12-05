@@ -1,0 +1,552 @@
+{
+  "command": "python3 -I -B dev/re/tools/mdl.py verify dev/re/out/unpacked",
+  "total": 67,
+  "byte_identical_by_version": {
+    "13": 10,
+    "23": 18
+  },
+  "unsupported": {
+    "version 16 has no supported puppet rebuild": 4,
+    "version 19 has no supported puppet rebuild": 7,
+    "version 21 has no supported puppet rebuild": 11,
+    "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only": 17
+  },
+  "results": [
+    {
+      "file": "2460965167/models/Saber alter blade_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 782105,
+      "status": "byte-identical",
+      "sha256": "1d33b29f9d474cc80b42a8ef5e1cec5010956312db53097441f779b40d980fb9"
+    },
+    {
+      "file": "2460965167/models/Saber alter body_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 848296,
+      "status": "byte-identical",
+      "sha256": "42819891d3c6d989deec391bc3e39bdab94d10a49a03e94bcfd43264756cd56b"
+    },
+    {
+      "file": "2460965167/models/Saber alter hair_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 970319,
+      "status": "byte-identical",
+      "sha256": "19e86e5405bd827a879c7349744fa950665249d5648ed4795cee2d24dbfd0f06"
+    },
+    {
+      "file": "2460965167/models/Saber blade wave_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 1019951,
+      "status": "byte-identical",
+      "sha256": "abd151842fddd65b49a6ba668d02a394dd02c4d6de2d11f0d30a917a370d381d"
+    },
+    {
+      "file": "2534352251/models/LED_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 1033686,
+      "status": "byte-identical",
+      "sha256": "fefc50689cc73b9eceede844cd663a136ef3ce8ee4b38112d9e286a29d85e865"
+    },
+    {
+      "file": "2534352251/models/Person_01 Arm_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 1033872,
+      "status": "byte-identical",
+      "sha256": "e2d556c0957bb317358c4cc8283c46dd087a6b522c7e8fc0932ed7d67db8a5f9"
+    },
+    {
+      "file": "2534352251/models/Person_01 Aten_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 1024971,
+      "status": "byte-identical",
+      "sha256": "290e3a3f75a68712919e24fecfe8a260236d59fb2f0947695f99e377993b3465"
+    },
+    {
+      "file": "2534352251/models/Person_02 Arm_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 1026174,
+      "status": "byte-identical",
+      "sha256": "bee72687c8666af8c0c6a99fbf75bf776452365c0fc1706fe251e955704cb219"
+    },
+    {
+      "file": "2534352251/models/Plant_13_puppet.mdl",
+      "version": 13,
+      "bytes": 1048576,
+      "zero_padding_bytes": 1033351,
+      "status": "byte-identical",
+      "sha256": "82770292c318b64548f9ecb84d09573636d438e127e6359f149ecb38601a802f"
+    },
+    {
+      "file": "2696556416/models/Giyuu Bodies_puppet.mdl",
+      "version": 13,
+      "bytes": 597306,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "b1d372a147c1d8c38b4fc08bf7cf8a52359411417e163acbb821dfe4514a0310"
+    },
+    {
+      "file": "2900431360/models/sky2_PSD555_puppet.mdl",
+      "version": 16,
+      "bytes": 24701,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 16 has no supported puppet rebuild"
+    },
+    {
+      "file": "2900431360/models/sky2_PSD_puppet.mdl",
+      "version": 16,
+      "bytes": 157372,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 16 has no supported puppet rebuild"
+    },
+    {
+      "file": "2986534954/models/template_puppet.mdl",
+      "version": 16,
+      "bytes": 137166,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 16 has no supported puppet rebuild"
+    },
+    {
+      "file": "3028090166/models/5TianNan2_3c719 \u62f7\u8d1dy_puppet.mdl",
+      "version": 16,
+      "bytes": 1138645,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 16 has no supported puppet rebuild"
+    },
+    {
+      "file": "3189665546/models/1_puppet.mdl",
+      "version": 19,
+      "bytes": 25076,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 19 has no supported puppet rebuild"
+    },
+    {
+      "file": "3189665546/models/2-1_puppet.mdl",
+      "version": 19,
+      "bytes": 21250,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 19 has no supported puppet rebuild"
+    },
+    {
+      "file": "3189665546/models/C12_puppet.mdl",
+      "version": 19,
+      "bytes": 22378,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 19 has no supported puppet rebuild"
+    },
+    {
+      "file": "3189665546/models/C1_puppet.mdl",
+      "version": 19,
+      "bytes": 27677,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 19 has no supported puppet rebuild"
+    },
+    {
+      "file": "3189665546/models/C21_puppet.mdl",
+      "version": 19,
+      "bytes": 26086,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 19 has no supported puppet rebuild"
+    },
+    {
+      "file": "3189665546/models/C2_puppet.mdl",
+      "version": 19,
+      "bytes": 19487,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 19 has no supported puppet rebuild"
+    },
+    {
+      "file": "3189665546/models/C3_puppet.mdl",
+      "version": 19,
+      "bytes": 31065,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 19 has no supported puppet rebuild"
+    },
+    {
+      "file": "3189665546/models/cuerpo copia_puppet.mdl",
+      "version": 21,
+      "bytes": 42555,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3266108571/models/solo-leveling-arise-igris-blood-red-commander_puppet.mdl",
+      "version": 21,
+      "bytes": 13481,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3296768869/models/goku-by-bosslogic-4k-on-3840x2160_sheet_puppet.mdl",
+      "version": 23,
+      "bytes": 846900,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3357402729/models/_LXR3185-221_puppet.mdl",
+      "version": 21,
+      "bytes": 13328,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3367091987/models/Vi Character Sheet_puppet.mdl",
+      "version": 21,
+      "bytes": 193567,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3367091987/models/Warwick Character Sheet_puppet.mdl",
+      "version": 21,
+      "bytes": 249323,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3373892087/models/MelChar_puppet.mdl",
+      "version": 21,
+      "bytes": 25737,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3385666989/models/Fern_puppet.mdl",
+      "version": 21,
+      "bytes": 221119,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3385666989/models/Frieren_puppet.mdl",
+      "version": 21,
+      "bytes": 131594,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3385666989/models/Kraft_puppet.mdl",
+      "version": 21,
+      "bytes": 159798,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3385666989/models/Stark_puppet.mdl",
+      "version": 21,
+      "bytes": 183860,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3422387055/models/Character Sheet1_puppet.mdl",
+      "version": 21,
+      "bytes": 65854,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "version 21 has no supported puppet rebuild"
+    },
+    {
+      "file": "3426865175/models/XME_puppet.mdl",
+      "version": 23,
+      "bytes": 977876,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3426865175/models/fll_puppet.mdl",
+      "version": 23,
+      "bytes": 885362,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3426865175/models/\u56fe\u5c42 2_puppet.mdl",
+      "version": 23,
+      "bytes": 30806,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3428443753/models/\u5973_puppet.mdl",
+      "version": 23,
+      "bytes": 412103,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3428443753/models/\u732b_puppet.mdl",
+      "version": 23,
+      "bytes": 43221,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3428443753/models/\u7537_puppet.mdl",
+      "version": 23,
+      "bytes": 253253,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3451208575/models/20250324_183922_puppet.mdl",
+      "version": 23,
+      "bytes": 390019,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "15c26406d9dc610f57ef96c7357d69f020fac49423412e5eb486b92c303053c0"
+    },
+    {
+      "file": "3458890119/models/Jin Woo cloth1_puppet.mdl",
+      "version": 23,
+      "bytes": 130058,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "9c1fd03cc9d1ecab1d3a6682e5fd092cb64719b6e3c5726f413bffde490946fd"
+    },
+    {
+      "file": "3458890119/models/Jin Woo cloth_puppet.mdl",
+      "version": 23,
+      "bytes": 315261,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "09b9f79f266e9b92346e5510ced98dde63039bb817a58d070438d2bb94337dc0"
+    },
+    {
+      "file": "3458890119/models/axe dude axe_puppet.mdl",
+      "version": 23,
+      "bytes": 104442,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "d3e2311b39e8218a3be6e5fc90a5b5bd151d4cd10235e23f411c69ee885984f2"
+    },
+    {
+      "file": "3458890119/models/axe dude body_puppet.mdl",
+      "version": 23,
+      "bytes": 126355,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "e2b32b0a92e9775fe3b66f5f482f20668a5bef64b91510d0a4fa75dab506aefb"
+    },
+    {
+      "file": "3458890119/models/big dude body_puppet.mdl",
+      "version": 23,
+      "bytes": 168837,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "d2ba4cb3852dfb0f818a5dfdac7521b28ef63856978eba37a66c5d4cf67ab9f1"
+    },
+    {
+      "file": "3458890119/models/big dude flame experiment_puppet.mdl",
+      "version": 23,
+      "bytes": 38443,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "44445b3e21b226e30319ef8f66304908d008326d6f091216fd1403fb8a4523a8"
+    },
+    {
+      "file": "3458890119/models/igris body1_puppet.mdl",
+      "version": 23,
+      "bytes": 138331,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "1bd544999ddfe4c075def5eba430a5aaac657e12734a51de290f37656adc95fd"
+    },
+    {
+      "file": "3458890119/models/igris cape1_puppet.mdl",
+      "version": 23,
+      "bytes": 115001,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "a0409c22e4bef45bf883dd67946da2d6132f211f1654b7520b0d4b3d69f35de2"
+    },
+    {
+      "file": "3458890119/models/igris hand1_puppet.mdl",
+      "version": 23,
+      "bytes": 75001,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "ca5cace664b7a3f98ad2dfd2ad989a78f6df83ca55a86692167c75618bb26613"
+    },
+    {
+      "file": "3458890119/models/igris sword1_puppet.mdl",
+      "version": 23,
+      "bytes": 108492,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "3f7b005c2235880ae7520c878a901d25534826049f004bdf23d88b1beb0c3115"
+    },
+    {
+      "file": "3458890119/models/jin woo hand_puppet.mdl",
+      "version": 23,
+      "bytes": 109452,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "4d82c13944c7a4a1324a3f25f505c3a849b12c9b751b0dc9c8fb1cd960a82cc3"
+    },
+    {
+      "file": "3458890119/models/tank1_puppet.mdl",
+      "version": 23,
+      "bytes": 125133,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "e8a67c0ed5aedcf39dc42f23b422cb570058b744acf2b2900ee1a46128b178db"
+    },
+    {
+      "file": "3483582101/models/Mountain Top Back_puppet.mdl",
+      "version": 23,
+      "bytes": 20994,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3521337568/models/Lucy_puppet.mdl",
+      "version": 23,
+      "bytes": 1487355,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3572321895/models/Adobe Express - file (1)_puppet.mdl",
+      "version": 23,
+      "bytes": 198188,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "a9a086b0441b6a61fbc9ff5cec51b095cc0015af0c5dc429a2d2c4621eba7a94"
+    },
+    {
+      "file": "3669680904/models/rw_puppet.mdl",
+      "version": 23,
+      "bytes": 1780535,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3669680904/models/\u53f3\u4e0b\u5154\u5b50_puppet.mdl",
+      "version": 23,
+      "bytes": 266312,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3669680904/models/\u540e\u51541_puppet.mdl",
+      "version": 23,
+      "bytes": 76642,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "55b56ddfce0a517d71b0c10f327a08a1bc3988616ac6157acb6604b29f254be2"
+    },
+    {
+      "file": "3669680904/models/\u540e\u51542_puppet.mdl",
+      "version": 23,
+      "bytes": 97729,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "c992db82836733c69ccd0a6bdfbcfb766658443e82f010de6ab9b6c47f5bd27e"
+    },
+    {
+      "file": "3669680904/models/\u540e\u51543_puppet.mdl",
+      "version": 23,
+      "bytes": 118152,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3669680904/models/\u540e\u51544_puppet.mdl",
+      "version": 23,
+      "bytes": 43206,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "0ac4c4fab15941d6a440a38be0931b53ec9a21f966a8e3b45daa99e418cefc09"
+    },
+    {
+      "file": "3669680904/models/\u540e\u51545_puppet.mdl",
+      "version": 23,
+      "bytes": 193249,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3675966045/models/RW_puppet.mdl",
+      "version": 23,
+      "bytes": 4385329,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3687241338/models/Makimapw_puppet.mdl",
+      "version": 23,
+      "bytes": 131404,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3687241338/models/denji_puppet.mdl",
+      "version": 23,
+      "bytes": 41523,
+      "zero_padding_bytes": 0,
+      "status": "byte-identical",
+      "sha256": "0585ef38fdd69f49e970879c68d801293f2a321bd73a6c3adb3660eeb31bd508"
+    },
+    {
+      "file": "3687818927/models/\u4eba\u7269_puppet.mdl",
+      "version": 23,
+      "bytes": 1631916,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    },
+    {
+      "file": "3687818927/models/\u51f3\u5b50\u732b_puppet.mdl",
+      "version": 23,
+      "bytes": 102983,
+      "zero_padding_bytes": 0,
+      "status": "unsupported",
+      "reason": "modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only"
+    }
+  ]
+}

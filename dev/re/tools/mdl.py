@@ -5,18 +5,21 @@ Decodes the mesh block, the skeleton (MDLS), animation tracks (MDLA) and
 attachments (MDAT), and walks every section by its stored end offset. Parts that are not
 decoded are reported as such, never guessed. Layout: docs/re/formats/mdl.md.
 
-Writers cover static meshes (MDLV0023), version 13 puppets and a minimal editable
-PUED0002 source accepted by resourcecompiler64.exe.
+Writers cover static meshes (MDLV0023), version 13 and 23 puppets and a minimal
+editable PUED0002 source accepted by resourcecompiler64.exe.
 
 Usage:
     python3 -I mdl.py info     model.mdl
     python3 -I mdl.py stats    dir_or_file [...]   # census and self-check over every .mdl
     python3 -I mdl.py from-obj in.obj out.mdl [material.json]
     python3 -I mdl.py sample-source out_puppet.json
+    python3 -I mdl.py sample-v23 out_puppet.mdl [--warp]
+    python3 -I mdl.py verify dir_or_file [...]    # byte checks on supported puppet layouts
 """
 import collections
 import os
 import json
+import math
 import struct
 import sys
 
@@ -57,6 +60,10 @@ FRAME = struct.Struct("<9f")  # position xyz, rotation xyz (radians), scale xyz
 
 
 class MdlError(ValueError):
+    pass
+
+
+class UnsupportedMdlError(MdlError):
     pass
 
 
@@ -142,6 +149,7 @@ def read_mesh(reader, version, header_format, skin_count):
     if version >= 21:
         if reader.u8():
             mesh["vertex_set_count"] = reader.u32()
+            mesh["vertex_set_offset"] = reader.offset + 4
             mesh["vertex_set_bytes"] = len(reader.blob())
         if reader.u8():
             ranges = reader.blob()
@@ -156,6 +164,8 @@ def read_mesh(reader, version, header_format, skin_count):
 
 
 def read_skeleton(reader, section_version, end):
+    if section_version not in (1, 2, 3, 4):
+        raise MdlError(f"skeleton version {section_version} is not decoded")
     bone_count = reader.u32()
     bones = []
     for _ in range(bone_count):
@@ -171,7 +181,27 @@ def read_skeleton(reader, section_version, end):
         })
     skeleton = {"bones": bones, "decoded_to_end": False}
     try:
-        if section_version >= 2:
+        if section_version == 4:
+            controllers = []
+            for _ in range(reader.u16()):
+                controllers.append({
+                    "name": reader.cstring(), "parent": reader.i32(), "kind": reader.u32(),
+                    "matrix": reader.floats(16),
+                })
+            skeleton["controllers"] = controllers
+            skeleton["extra_matrices"] = [reader.floats(16) for _ in bones] if reader.u8() else None
+            if reader.u32():
+                raise MdlError("skeleton blend rules are present; not decoded")
+            if reader.u16():
+                raise MdlError("skeleton IK bases are present; not decoded")
+            if reader.u16():
+                raise MdlError("skeleton IK sets are present; not decoded")
+            skeleton["bone_bounds"] = [
+                {"half_size": reader.floats(3), "matrix": reader.floats(16)} for _ in bones
+            ] if reader.u8() else None
+            skeleton["priority_order"] = [reader.u32() for _ in bones] if reader.u8() else None
+            skeleton["draw_priorities"] = [reader.i32() for _ in bones] if reader.u8() else None
+        elif section_version >= 2:
             skeleton["unknown_count"] = reader.u16()
             if skeleton["unknown_count"]:
                 raise MdlError("extra skeleton records are present; not decoded")
@@ -184,11 +214,11 @@ def read_skeleton(reader, section_version, end):
                 reader.offset += 76 * bone_count
             if reader.u8():
                 reader.offset += 4 * bone_count
-        if section_version >= 3 and reader.u8():
+        if section_version == 3 and reader.u8():
             reader.offset += 4 * bone_count
         skeleton["decoded_to_end"] = reader.offset == end
-    except MdlError:
-        pass
+    except MdlError as error:
+        skeleton["error"] = str(error)
     return skeleton
 
 
@@ -379,6 +409,192 @@ def serialize_puppet_v13(material, vertices, indices, bones, animations):
     ])
 
 
+def _cstring(value):
+    encoded = value.encode("utf-8")
+    if b"\0" in encoded:
+        raise MdlError("strings cannot contain a NUL byte")
+    return encoded + b"\0"
+
+
+def _blob(value):
+    return struct.pack("<I", len(value)) + value
+
+
+def _skeleton_v4(skeleton):
+    if skeleton.get("decoded_to_end") is False:
+        raise UnsupportedMdlError("the skeleton contains metadata this writer does not support")
+    bones = skeleton["bones"]
+    if not bones:
+        raise MdlError("a skinned puppet needs at least one bone")
+    for index, bone in enumerate(bones):
+        seen = {index}
+        parent = bone["parent"]
+        while parent != -1:
+            if not 0 <= parent < len(bones) or parent in seen:
+                raise MdlError("bone parents must form an acyclic hierarchy of valid indices")
+            seen.add(parent)
+            parent = bones[parent]["parent"]
+    body = [struct.pack("<I", len(bones))]
+    for bone in bones:
+        body.append(_cstring(bone["name"]) + struct.pack("<Ii", bone["kind"], bone["parent"])
+                    + _blob(struct.pack("<16f", *bone["matrix"]))
+                    + _cstring(bone.get("simulation", "")))
+    controllers = skeleton.get("controllers", [])
+    body.append(struct.pack("<H", len(controllers)))
+    for controller in controllers:
+        body.append(_cstring(controller["name"])
+                    + struct.pack("<iI16f", controller["parent"], controller["kind"], *controller["matrix"]))
+    matrices = skeleton.get("extra_matrices")
+    body.append(struct.pack("<B", matrices is not None))
+    if matrices is not None:
+        if len(matrices) != len(bones):
+            raise MdlError("extra matrices must have one entry per bone")
+        body.extend(struct.pack("<16f", *matrix) for matrix in matrices)
+    body.append(struct.pack("<IHH", 0, 0, 0))
+    default_bounds = {"half_size": (0.5, 0.5, 0.5), "matrix": (
+        1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5, 0.5, 0.5, 1,
+    )}
+    arrays = [
+        (skeleton.get("bone_bounds", [default_bounds] * len(bones)), "<19f"),
+        (skeleton.get("priority_order", list(range(len(bones)))), "<I"),
+        (skeleton.get("draw_priorities", [index * 100 for index in range(len(bones))]), "<i"),
+    ]
+    for entries, fmt in arrays:
+        body.append(struct.pack("<B", entries is not None))
+        if entries is None:
+            continue
+        if len(entries) != len(bones):
+            raise MdlError("skeleton metadata arrays must have one entry per bone")
+        for entry in entries:
+            if fmt == "<19f":
+                body.append(struct.pack(fmt, *entry["half_size"], *entry["matrix"]))
+            else:
+                body.append(struct.pack(fmt, entry))
+    return b"".join(body)
+
+
+def _animations_v6(animations, bone_count):
+    body = [struct.pack("<I", len(animations))]
+    for animation in animations:
+        tracks = animation["tracks"]
+        if len(tracks) != bone_count:
+            raise MdlError("every animation needs one track per bone")
+        if not math.isfinite(animation["fps"]) or animation["fps"] <= 0 or animation["frames"] < 0:
+            raise MdlError("animations need a positive finite fps and non-negative frame count")
+        body.append(struct.pack("<Q", animation["id"]) + _cstring(animation["name"])
+                    + _cstring(animation["mode"])
+                    + struct.pack("<fIII", animation["fps"], animation["frames"],
+                                  animation.get("unknown", 0), bone_count))
+        for track in tracks:
+            if len(track) != (animation["frames"] + 1) * FRAME.size:
+                raise MdlError("a track must hold frames + 1 records of 36 bytes")
+            body.append(struct.pack("<I", 0) + _blob(track))
+        body.append(bytes(EMPTY_ANIMATION_TAIL[6]))
+    return b"".join(body)
+
+
+def serialize_puppet_v23(material, vertices, indices, skeleton, animations=(), mesh=None):
+    """Write one MDLV0023 skinned mesh, MDLS0004 and optional sampled MDLA0006 clips.
+
+    Vertices are 80-byte position/normal/tangent/indices/weights/UV records. Skeleton
+    fields are the decoded MDLS0004 fields; omitted metadata uses compiler defaults.
+    Tracks contain little-endian local transforms, not source keyframes. Blend rules,
+    IK sets, expressions, morphs and nonempty animation tails are outside this writer.
+    """
+    mesh = mesh or {}
+    if not vertices or len(vertices) % 80 or len(indices) % 6:
+        raise MdlError("vertices must be 80-byte records and indices whole u16 triangles")
+    vertex_count = len(vertices) // 80
+    if vertex_count > 65536 or any(index >= vertex_count for index in struct.unpack(f"<{len(indices) // 2}H", indices)):
+        raise MdlError("indices must address at most 65536 vertices")
+    if mesh.get("vertex_format", 0x180000f) != 0x180000f:
+        raise UnsupportedMdlError("the modern puppet writer supports only the 80-byte skinned vertex format")
+    for start in range(0, len(vertices), 80):
+        bone_indices = struct.unpack_from("<4I", vertices, start + 40)
+        weights = struct.unpack_from("<4f", vertices, start + 56)
+        values = (*struct.unpack_from("<10f", vertices, start), *weights,
+                  *struct.unpack_from("<2f", vertices, start + 72))
+        if any(not math.isfinite(value) for value in values):
+            raise MdlError("vertex attributes must be finite")
+        if any(weight < 0 for weight in weights) or abs(sum(weights) - 1) > 0.0001:
+            raise MdlError("vertex weights must be non-negative and sum to one")
+        if any(weight > 0 and index >= len(skeleton["bones"]) for index, weight in zip(bone_indices, weights)):
+            raise MdlError("weighted vertex indices must refer to existing bones")
+    header = [b"MDLV0023\0", struct.pack("<3I", mesh.get("header_format", 0x1800009), 1, 1),
+              _cstring(material), struct.pack("<I", mesh.get("flags", 0))]
+    if mesh.get("flags", 0) & 2:
+        header.append(struct.pack("<I", mesh["flags_extra"]))
+    header.extend([
+        struct.pack("<6f", *mesh.get("bounds_min", (0, 0, 0)), *mesh.get("bounds_max", (0, 0, 0))),
+        struct.pack("<I", 0x180000f), _blob(vertices), _blob(indices),
+    ])
+    vertex_set = mesh.get("vertex_set")
+    header.append(struct.pack("<B", vertex_set is not None))
+    if vertex_set is not None:
+        header.append(struct.pack("<I", vertex_set["count"]) + _blob(vertex_set["data"]))
+    parts = mesh.get("parts", [(0, 0, 0, len(indices) // 2)])
+    header.append(struct.pack("<B", parts is not None))
+    if parts is not None:
+        if any(part[2] + part[3] > len(indices) // 2 for part in parts):
+            raise MdlError("mesh parts must fit inside the index buffer")
+        header.append(_blob(b"".join(struct.pack("<4I", *part) for part in parts)))
+    header.append(struct.pack("<I", 0))
+    result = b"".join(header)
+    sections = [(b"MDLS0004\0", _skeleton_v4(skeleton))]
+    if animations:
+        sections.append((b"MDLA0006\0", _animations_v6(animations, len(skeleton["bones"]))))
+    for tag, body in sections:
+        result += tag + struct.pack("<I", len(result) + len(tag) + 4 + len(body)) + body
+    return result + b"\0"
+
+
+def sample_puppet_v23(warp=False):
+    """A modern static puppet built entirely from memory, without resourcecompiler or a template."""
+    source = sample_puppet_source()
+    if warp:
+        source["puppet"]["vertices"][2]["position"] = "0 32 0"
+    vertices = b"".join(
+        struct.pack("<10f4I6f", *map(float, vertex["position"].split()), 0, 0, 1, 1, 0, 0, 1,
+                    0, 0, 0, 0, 1, 0, 0, 0, *map(float, vertex["uvs"].split()))
+        for vertex in source["puppet"]["vertices"]
+    )
+    indices = struct.pack("<6H", *(index for face in source["puppet"]["faces"] for index in face))
+    skeleton = {"bones": [{"name": "Root", "kind": 1, "parent": -1, "matrix": (
+        1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
+    )}]}
+    return serialize_puppet_v23("materials/picture.json", vertices, indices, skeleton)
+
+
+def rebuild_puppet_v23(data, model):
+    """Re-encode a supported modern puppet from decoded structure and raw vertex/track records."""
+    if model["version"] != 23 or len(model["meshes"]) != 1 or model["skin_count"] != 1:
+        raise UnsupportedMdlError("modern rebuild needs a version-23 single-mesh single-skin puppet")
+    tags = [section["tag"] for section in model["sections"]]
+    if tags not in (["MDLS0004"], ["MDLS0004", "MDLA0006"]) or any(
+        not section.get("decoded_to_end") for section in model["sections"]
+    ):
+        raise UnsupportedMdlError("modern rebuild needs fully decoded MDLS0004/MDLA0006 sections only")
+    mesh = {**model["meshes"][0], "header_format": model["vertex_format"]}
+    if "vertex_set_count" in mesh:
+        mesh["vertex_set"] = {"count": mesh["vertex_set_count"],
+                              "data": data[mesh["vertex_set_offset"]:mesh["vertex_set_offset"] + mesh["vertex_set_bytes"]]}
+    mesh.setdefault("parts", None)
+    skeleton = next((section for section in model["sections"] if section["tag"] == "MDLS0004"), None)
+    if skeleton is None:
+        raise UnsupportedMdlError("modern rebuild needs a skeleton")
+    parsed = next((section["animations"] for section in model["sections"] if section["tag"] == "MDLA0006"), [])
+    if "MDLA0006" in tags and not parsed:
+        raise UnsupportedMdlError("the modern writer does not emit an empty animation section")
+    animations = [dict(animation, tracks=[data[track["offset"]:track["offset"] + track["frames"] * FRAME.size]
+                                          for track in animation["tracks"]]) for animation in parsed]
+    return serialize_puppet_v23(
+        mesh["materials"][0],
+        data[mesh["vertex_offset"]:mesh["vertex_offset"] + mesh["vertex_count"] * mesh["stride"]],
+        data[mesh["index_offset"]:mesh["index_offset"] + mesh["index_count"] * 2],
+        skeleton, animations, mesh,
+    ) + bytes(model["padding"])
+
+
 def rebuild_puppet_v13(data, model):
     """Re-serialises a parsed MDLV0013 puppet from its decoded fields (used as a self-check)."""
     mesh = model["meshes"][0]
@@ -388,7 +604,7 @@ def rebuild_puppet_v13(data, model):
     parsed = next(section["animations"] for section in model["sections"] if section["tag"].startswith("MDLA"))
     animations = [dict(animation, tracks=[data[track["offset"]:track["offset"] + track["frames"] * FRAME.size]
                                           for track in animation["tracks"]]) for animation in parsed]
-    return serialize_puppet_v13(mesh["materials"][0], vertices, indices, bones, animations)
+    return serialize_puppet_v13(mesh["materials"][0], vertices, indices, bones, animations) + bytes(model["padding"])
 
 
 def obj_to_mdl(text, material=None):
@@ -482,7 +698,7 @@ def stats(paths):
             continue
         versions[f"MDLV{model['version']:04d}"] += 1
         if model["version"] == 13 and [section["tag"] for section in model["sections"]] == ["MDLS0001", "MDLA0001"]:
-            same = rebuild_puppet_v13(data, model) == data[:model["end"]]
+            same = rebuild_puppet_v13(data, model) == data
             states["MDLV0013 rebuilt " + ("byte-identical" if same else "DIFFERENT")] += 1
         for mesh in model["meshes"]:
             formats[f"{mesh['vertex_format']:#x}/{mesh['stride']}"] += 1
@@ -501,7 +717,50 @@ def stats(paths):
     return 1 if failures else 0
 
 
+def verify(paths):
+    verified, unsupported, failures = 0, collections.Counter(), []
+    for filename in find_files(paths):
+        try:
+            with open(filename, "rb") as handle:
+                data = handle.read()
+            model = parse(data)
+        except (OSError, MdlError) as error:
+            failures.append(f"{filename}: {error}")
+            continue
+        try:
+            if model["version"] == 13 and len(model["meshes"]) == 1 and model["skin_count"] == 1 and [
+                section["tag"] for section in model["sections"]
+            ] == ["MDLS0001", "MDLA0001"]:
+                rebuilt = rebuild_puppet_v13(data, model)
+            elif model["version"] == 23:
+                rebuilt = rebuild_puppet_v23(data, model)
+            else:
+                raise UnsupportedMdlError(f"version {model['version']} has no supported puppet rebuild")
+        except UnsupportedMdlError as error:
+            unsupported[str(error)] += 1
+            continue
+        except MdlError as error:
+            failures.append(f"{filename}: {error}")
+            continue
+        if rebuilt != data:
+            failures.append(f"{filename}: rebuild differs from input")
+        else:
+            verified += 1
+    print(f"byte-identical: {verified}; unsupported: {sum(unsupported.values())}; failed: {len(failures)}")
+    for reason, count in unsupported.items():
+        print(f"UNSUPPORTED {count}: {reason}")
+    for failure in failures:
+        print("FAILED", failure)
+    return 1 if failures else 0 if verified else 2
+
+
 def main(argv):
+    if len(argv) >= 3 and argv[1] == "verify":
+        return verify(argv[2:])
+    if len(argv) >= 3 and argv[1] == "sample-v23":
+        with open(argv[2], "wb") as handle:
+            handle.write(sample_puppet_v23(warp="--warp" in argv[3:]))
+        return 0
     if len(argv) >= 3 and argv[1] == "sample-source":
         with open(argv[2], "w", encoding="utf-8") as handle:
             json.dump(sample_puppet_source(), handle, indent=2)

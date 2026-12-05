@@ -21,6 +21,10 @@ Evidence: REA 7.0.0 with Ghidra 12.2, `FUN_14000e2c0` (67,286 bytes); channel he
 
 `animations` belongs at the root, beside `puppet`. An `animations` member inside `puppet` does not produce an animation section.
 
+Multi-bone probes distinguish identifiers from indices. A vertex's `indices` string and an animation bone's `id` refer to source bone IDs, which the compiler maps to output array indices. A bone's `parent` is already a zero-based array index. With source bone IDs 11 and 22, the child's parent must be 0, not 11. Passing 11 compiled without an error but produced an invalid parent and uninitialized transform values. The direct writer rejects such hierarchies.
+
+Source bone origins are absolute within the source pose: a root at x=10 and its child at x=20 compile to local matrix translations of 10 and 10. The child's animation keys are added to its local rest translation. The hierarchy probe verifies the remapped skin index, parent index, local rest matrix and resulting sampled track together.
+
 The texture reference is resolved relative to the source file's directory and `.tex` is appended. `models/quad.json` with `texture: "../materials/picture"` therefore opens `materials/picture.tex`. Using `materials/picture` attempts to open `models/materials/picture.tex`; including `.tex` in the value adds it again. This was checked through Wine file traces as well as successful compilation. `WE_WINEDEBUG=+file dev/re/tools/rc.sh ...` enables those traces without changing the user's Wine prefix.
 
 `materialbasedirectory: "materials/"` makes `material: "picture"` become `materials/picture.json` inside the mesh. Without that root option, the default base is `materials/models/`. The compiler does not create the material JSON.
@@ -49,7 +53,7 @@ The scalar keyframe reader also reads optional `back` and `front` tangent object
 
 ## Reproducing and limits
 
-The probe checks actual compiled geometry, skin weights, bone/animation sections, translation sampling, rest-pose addition, rotation values, held segments and the wrong-version exit code. It retains the generated sources, compiled files, compiler logs and `results.json` under a fresh `dev/re/out/puppet-source-*` directory. A checked-in measurement is in [../data/puppet-source-results.json](../data/puppet-source-results.json).
+The probe checks actual compiled geometry, skin weights, bone/animation sections, translation sampling, rest-pose addition, rotation values, held segments, multi-bone parenting, drawing metadata and the wrong-version exit code. Every supported native file is also rebuilt with the direct modern writer and compared byte for byte. Two static samples are generated entirely from memory and compared with native files. It retains sources, native/rebuilt/independent files, logs and `results.json` under a fresh `dev/re/out/puppet-source-*` directory. A checked-in measurement is in [../data/puppet-source-results.json](../data/puppet-source-results.json).
 
 The full loader's pseudocode is available through REA with a larger payload allowance:
 
@@ -82,4 +86,4 @@ The source at the installed package's commit explains this. [`CImage::loadPuppet
 
 Consequences for the maker backend: a version-13 writer is useful for format research but cannot preview a warp through this installed renderer. A version-23 writer can preview static deformations. Skeletal animation needs renderer support, and placement compatibility needs resolving before promising editor-equivalent output. The generated files should not be distorted to conceal a renderer mismatch.
 
-Not verified: reopening the generated source in the Windows puppet editor or playing it in the Windows renderer, multiple bones and parenting, clipping masks, simulation/IK, expressions, blend shapes, animation events, or editing and recompiling an existing workshop puppet. The loader references those additional structures, but the sample does not reconstruct them.
+Not verified: reopening generated source in the Windows puppet editor or playing it in the Windows renderer, parenting with nonzero rest rotations or more than two bones, clipping masks, simulation/IK, expressions, blend shapes, animation events, or editing and recompiling an existing workshop puppet through the editor. The two-bone source and compiled hierarchy are now checked by native probes; the direct modern binary writer is documented in [mdl.md](mdl.md#modern-direct-writer).
