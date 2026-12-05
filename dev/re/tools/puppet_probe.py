@@ -1,0 +1,100 @@
+"""Compile a generated PUED0002 puppet and verify geometry, skinning and keyframes.
+
+Run with python3 -I -B dev/re/tools/puppet_probe.py. Outputs stay in dev/re/out/.
+Uses the real resourcecompiler64.exe through rc.sh, never the editor's project folder.
+"""
+
+import copy
+import hashlib
+import importlib.util
+import json
+import math
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def main():
+    mdl, tex = load("mdl"), load("tex")
+    output_root = HERE.parent / "out"
+    output_root.mkdir(exist_ok=True)
+    project = Path(tempfile.mkdtemp(prefix="puppet-source-", dir=output_root))
+    (project / "models").mkdir()
+    (project / "materials").mkdir()
+    rgba = bytes([220, 70, 40, 255]) * 64 * 64
+    (project / "materials/picture.tex").write_bytes(tex.serialize(tex.from_rgba(rgba, 64, 64)))
+    source = mdl.sample_puppet_source()
+    results = {}
+    for name in ("linear", "step", "rest-origin", "rotation", "wrong-version"):
+        document = copy.deepcopy(source)
+        if name == "step":
+            document["animations"][0]["bones"][0]["origin"]["c0"][1]["step"] = True
+        elif name == "rest-origin":
+            document["puppet"]["bones"][0]["origin"] = "10 0 0"
+        elif name == "rotation":
+            document["animations"][0]["bones"][0]["angles"] = {
+                "c2": [{"frame": 0, "value": 0}, {"frame": 2, "value": math.pi / 2}],
+            }
+        elif name == "wrong-version":
+            document["version"] = "PUED0001"
+        source_file = project / "models" / f"{name}.json"
+        source_file.write_text(json.dumps(document, indent=2) + "\n")
+        run = subprocess.run([
+            "bash", str(HERE / "rc.sh"), "-mdl", "-i", f"models\\{name}.json",
+            "-o", f"models\\{name}.mdl",
+        ], cwd=project, capture_output=True, timeout=20)
+        (project / f"{name}.log").write_bytes(run.stdout + run.stderr)
+        result = {"exit": run.returncode}
+        results[name] = result
+        if name == "wrong-version":
+            assert run.returncode == 24, run.stdout
+            continue
+        assert run.returncode == 0, run.stdout
+        data = (project / "models" / f"{name}.mdl").read_bytes()
+        model = mdl.parse(data)
+        mesh = model["meshes"][0]
+        assert model["version"] == 23
+        assert mesh["vertex_count"] == 4 and mesh["index_count"] == 6
+        assert mesh["materials"] == ["materials/picture.json"]
+        attributes = {key: offset for key, offset, _ in mesh["layout"]}
+        for index, (x, y) in enumerate([(-32, -32), (32, -32), (32, 32), (-32, 32)]):
+            start = mesh["vertex_offset"] + index * mesh["stride"]
+            assert struct.unpack_from("<3f", data, start) == (x, y, 0)
+            assert struct.unpack_from("<4I", data, start + attributes["blend_indices"]) == (0, 0, 0, 0)
+            assert struct.unpack_from("<4f", data, start + attributes["blend_weights"]) == (1, 0, 0, 0)
+        skeleton, animations = model["sections"]
+        assert skeleton["tag"] == "MDLS0004" and skeleton["bones"][0]["parent"] == -1
+        animation = animations["animations"][0]
+        assert animation["id"] == 101 and animation["frames"] == 2 and animation["fps"] == 30
+        track = animation["tracks"][0]
+        frames = [struct.unpack_from("<9f", data, track["offset"] + index * 36)
+                  for index in range(track["frames"])]
+        translation = [frame[0] for frame in frames]
+        rest = 10 if name == "rest-origin" else 0
+        assert translation[0] == rest and translation[-1] == rest + 20
+        assert abs(translation[1] - (rest + (0 if name == "step" else 10))) < 0.05
+        if name == "rotation":
+            assert abs(frames[-1][5] - math.pi / 2) < 0.00001
+        result.update(version=model["version"], vertex_format=mesh["vertex_format"],
+                      vertex_count=mesh["vertex_count"], triangles=mesh["index_count"] // 3,
+                      sections=[section["tag"] for section in model["sections"]],
+                      translation_x=translation, rotation_z=[frame[5] for frame in frames],
+                      sha256=hashlib.sha256(data).hexdigest())
+    (project / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+    print(json.dumps(results, indent=2))
+    print(f"Evidence: {project}")
+
+
+if __name__ == "__main__":
+    main()

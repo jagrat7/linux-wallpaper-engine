@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """Wallpaper Engine model / puppet (.mdl) reader.
 
-Read-only. Decodes the mesh block, the skeleton (MDLS), animation tracks (MDLA) and
+Decodes the mesh block, the skeleton (MDLS), animation tracks (MDLA) and
 attachments (MDAT), and walks every section by its stored end offset. Parts that are not
 decoded are reported as such, never guessed. Layout: docs/re/formats/mdl.md.
 
-The writer covers static meshes only (MDLV0023, position + texcoord0, one material), which
-is what resourcecompiler64.exe -mdl emits for an OBJ without a sidecar.
+Writers cover static meshes (MDLV0023), version 13 puppets and a minimal editable
+PUED0002 source accepted by resourcecompiler64.exe.
 
 Usage:
     python3 -I mdl.py info     model.mdl
     python3 -I mdl.py stats    dir_or_file [...]   # census and self-check over every .mdl
     python3 -I mdl.py from-obj in.obj out.mdl [material.json]
+    python3 -I mdl.py sample-source out_puppet.json
 """
 import collections
 import os
+import json
 import struct
 import sys
 
@@ -302,6 +304,37 @@ def serialize_static(material, positions, texcoords, indices):
     ])
 
 
+def sample_puppet_source(width=64, height=64):
+    """An editable PUED0002 quad with a root bone and a sampled translation clip.
+
+    The source belongs under models/. It reads materials/picture.tex and uses
+    materials/picture.json, both relative to the project root.
+    """
+    vertices = []
+    corners = [(-width / 2, -height / 2, 0, 1), (width / 2, -height / 2, 1, 1),
+               (width / 2, height / 2, 1, 0), (-width / 2, height / 2, 0, 0)]
+    for index, (x, y, u, v) in enumerate(corners):
+        vertices.append({
+            "id": index, "position": f"{x} {y} 0", "offset": "0 0 0",
+            "uvs": f"{u} {v}", "indices": "0 0 0 0", "weights": "1 0 0 0",
+            "vertexisland": 0,
+        })
+    return {
+        "version": "PUED0002", "skinning": True, "materialbasedirectory": "materials/",
+        "puppet": {
+            "texture": "../materials/picture", "material": "picture",
+            "vertices": vertices, "faces": [[0, 1, 2], [0, 2, 3]],
+            "bones": [{"name": "Root", "origin": "0 0 0", "angles": "0 0 0", "parent": -1}],
+        },
+        "animations": [{
+            "id": 101, "name": "Move", "mode": "single", "fps": 30, "length": 2,
+            "bones": [{"id": 0, "origin": {"c0": [
+                {"frame": 0, "value": 0}, {"frame": 2, "value": 20},
+            ], "c1": [], "c2": []}}],
+        }],
+    }
+
+
 def serialize_puppet_v13(material, vertices, indices, bones, animations):
     """Builds a MDLV0013 puppet, the oldest and simplest puppet layout.
 
@@ -469,6 +502,11 @@ def stats(paths):
 
 
 def main(argv):
+    if len(argv) >= 3 and argv[1] == "sample-source":
+        with open(argv[2], "w", encoding="utf-8") as handle:
+            json.dump(sample_puppet_source(), handle, indent=2)
+            handle.write("\n")
+        return 0
     if len(argv) >= 3 and argv[1] == "info":
         with open(argv[2], "rb") as handle:
             print(describe(parse(handle.read())))

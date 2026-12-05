@@ -294,7 +294,7 @@ A flat image layer does not need a `.mdl`: `models/<name>.json` with `autosize` 
 - The extra file list passed to `FUN_140208d80` at publish (probably files referenced by user properties and scripts).
 - Publish (`FUN_140074aa0`, `FUN_140082590`) and `packProject` were read, not run.
 - Whether the engine's recompile-on-load is limited to editor sessions (an early return through a virtual call in `FUN_140275830` was not resolved).
-- The undecoded `.mdl` parts listed in formats/mdl.md.
+- The undecoded `.mdl` parts listed in formats/mdl.md. A minimal editable puppet source and keyframe sampling are now verified in [formats/puppet-source.md](formats/puppet-source.md).
 
 ## Tools
 

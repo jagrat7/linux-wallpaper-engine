@@ -13,6 +13,7 @@ case $program in
   *) file=$program.dll ;;
 esac
 export JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk}
+export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Duser.home=${WE_RE_OUT:-$here/../../out}/java-home"
 "${GHIDRA_INSTALL_DIR:-/opt/ghidra}/support/analyzeHeadless" "$project_dir" "$program" \
   -process "$file" -noanalysis -readOnly -scriptPath "$here" \
   -postScript WeQuery.java "$out_dir" "$@" 2>&1 | grep -E 'WeQuery.java>|ERROR' | sed 's/^INFO  WeQuery.java> //; s/ (GhidraScript) *$//'

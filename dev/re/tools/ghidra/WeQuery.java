@@ -18,6 +18,9 @@ import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Data;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.InstructionIterator;
 import ghidra.program.model.mem.Memory;
 import ghidra.program.model.symbol.Reference;
 
@@ -50,6 +53,8 @@ public class WeQuery extends GhidraScript {
 				callees(toAddr(value));
 			} else if (kind.equals("refs")) {
 				refs(toAddr(value));
+			} else if (kind.equals("literals")) {
+				literals(toAddr(value));
 			}
 		}
 	}
@@ -104,6 +109,23 @@ public class WeQuery extends GhidraScript {
 		}
 		for (Function callee : function.getCalledFunctions(monitor)) {
 			println("  " + callee.getName() + " @ " + callee.getEntryPoint());
+		}
+	}
+
+	private void literals(Address address) {
+		Function function = getFunctionContaining(address);
+		if (function == null) {
+			println("  no function at " + address);
+			return;
+		}
+		InstructionIterator instructions = currentProgram.getListing().getInstructions(function.getBody(), true);
+		for (Instruction instruction : instructions) {
+			for (Reference reference : instruction.getReferencesFrom()) {
+				Data data = getDataAt(reference.getToAddress());
+				if (data != null && data.getValue() instanceof String) {
+					println("  " + instruction.getAddress() + " -> " + data.getAddress() + " " + data.getDefaultValueRepresentation());
+				}
+			}
 		}
 	}
 

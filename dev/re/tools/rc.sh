@@ -14,5 +14,5 @@ mkdir -p "$out/rc" "$out/wineprefix"
 for file in resourcecompiler64.exe FreeImage64.dll assimp-vc143-mt64.dll; do
   [ -e "$out/rc/$file" ] || cp "$we/bin/$file" "$out/rc/$file"
 done
-export WINEPREFIX="$out/wineprefix" WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
+export WINEPREFIX="$out/wineprefix" WINEDEBUG=${WE_WINEDEBUG:--all} WINEDLLOVERRIDES="mscoree,mshtml="
 exec "$wine" "$out/rc/resourcecompiler64.exe" "$@"

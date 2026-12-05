@@ -2,6 +2,21 @@
 
 This branch only. Findings about how Wallpaper Engine's editor (2.8.52, run under Proton) builds wallpapers, collected with [REA](https://github.com/morluto/rea) and Ghidra.
 
-- `dev/re/rea.sh`: runs the REA CLI with Ghidra (`/opt/ghidra`) and JDK 21. REA needs Node 22.23.4+, 24.22.1+ or 26.12.1+, so the script uses mise's Node 26.14.
+- `dev/re/setup.sh`: installs pinned REA 7.0.0, Ghidra 12.2 and Temurin JDK 25 under the ignored `dev/re/out/`. Downloads are checked against SHA-256 digests. This Linux x64 setup uses the existing mise Node 26.14; override its directory with `WE_RE_NODE_DIR`.
+- `dev/re/rea.sh`: runs that project-local REA with its own config, cache, Java home directory and Ghidra analysis checkpoints. No global MCP registration or provider settings are written. Ghidra and Java can be overridden with `GHIDRA_INSTALL_DIR` and `JAVA_HOME`.
 - `.mcp.json`: registers REA as a project-level MCP server for agents working on this branch.
 - Large raw outputs (decompilations, dumps) go in `dev/re/out/`, which is gitignored.
+
+REA 7 rejects the machine's Ghidra 12.1.2, and Ghidra 12.2 requires Java 25 or newer. The setup script keeps the compatible tools in this checkout rather than changing the system installs. `dev/re/tools/ghidra/query.sh` can still read the pre-existing 12.1.2 projects under `/var/tmp/we-re-ghidra`.
+
+```sh
+dev/re/setup.sh
+dev/re/rea.sh function dev/re/out/bin/resourcecompiler64.exe 0x140020260 \
+  --provider ghidra --detail summary --json \
+  --evidence_output dev/re/out/model-compiler-evidence.json
+python3 -I -B dev/re/tools/puppet_probe.py
+```
+
+`function` also reports missing facets. The large puppet loader (`0x14000e2c0`, 67,286 bytes) exceeds Ghidra's default 50 MiB decompiler response limit. Its assembly and referenced strings are available even when pseudocode is absent. A higher response limit can be requested with `REA_GHIDRA_DECOMPILE_MAX_PAYLOAD_MIB`; an absent pseudocode result must not be treated as a complete decompile.
+
+[prototype.md](prototype.md) records backend verification. [formats/puppet-source.md](formats/puppet-source.md) records the editable puppet source and measured animation behavior.
