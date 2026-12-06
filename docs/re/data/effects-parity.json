@@ -1,0 +1,990 @@
+{
+ "wallpaper_engine_version": "2.8.52",
+ "renderer_commit": "523db5f04e7107d019baf40c27b46a1853a4c10e",
+ "effects": [
+  {
+   "effect": "blendgradient",
+   "verdict": "broken",
+   "user_impact": "The supplied animated gradient reveal stays fully blended; Write Alpha also disables the effect.",
+   "findings": [
+    {
+     "title": "Write Alpha variant fails because input is a GLSL reserved word",
+     "severity": "medium",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/blendgradient-writealpha.log:9",
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/effects/blendgradient/shaders/effects/blendgradient.frag",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Shaders/ShaderUnit.cpp:90",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Shaders/GLSLContext.cpp:179"
+     ],
+     "we_behavior": "The supplied HLSL-compatible WRITEALPHA branch blends RGB and writes interpolated alpha.",
+     "our_behavior": "GLSL parsing rejects the local variable named input; CImage catches the error and skips the entire effect.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    },
+    {
+     "title": "Effect constant keyframe timelines are never registered for playback",
+     "severity": "high",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/blendgradient-animation.log:22",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Wallpapers/CScene.cpp:540",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/CImage.cpp:148",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401a0e80.c:153",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401a5780.c:31"
+     ],
+     "we_behavior": "Animation values have a channel timeline and options; mirror mode folds playback over the configured length/fps. The preview animates multiply 1→0 over 30 frames at 15fps, mirrored.",
+     "our_behavior": "The value object is parsed, but effect constant timelines are not queued. g_Multiply stays exactly 1 for the full 5s capture; the gradient transition stays at its endpoint.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Blend Gradient",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "cursorripple",
+   "verdict": "broken",
+   "findings": [
+    {
+     "title": "FBO `fit` is not parsed; sim grid is layer-sized instead of the 512 fit",
+     "severity": "high",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Data/Parsers/EffectParser.cpp:parseFBOs",
+      "dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:34",
+      "0x1401e3240",
+      "dev/re/out/effects-audit/sonnet55/cursorripple-fit-compare.png"
+     ],
+     "we_behavior": "Effect loader reads fbo key fit (u16, default 0xffff = unset) alongside scale/width/height/clear/uvs/conditions; shader moves 100 texels/s so grid size sets wave speed and width",
+     "our_behavior": "fit ignored, grid = layer size/scale (1): ripple spreads about 2x slower on a 512 grid than on the 256 grid in the preview; exact meaning of fit unconfirmed (assumed longest side)",
+     "confidence": "likely"
+    },
+    {
+     "title": "g_EffectTextureProjectionMatrix and its inverse are identity",
+     "severity": "high",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1388",
+      "0x1401e8030",
+      "0x1400d8250"
+     ],
+     "we_behavior": "Per-pass matrices built from the layer transform and half extents (ctx+0x9b0 / 0x9f0) are used to unproject the pointer into layer UV",
+     "our_behavior": "identity, so pointer UV equals screen UV; wrong whenever the layer is not 1:1 with the full screen",
+     "confidence": "confirmed"
+    },
+    {
+     "title": "g_PointerState is never set, click ripples missing",
+     "severity": "medium",
+     "evidence": [
+      "0x1400d8250 (case 0x6a)",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1385-1387"
+     ],
+     "we_behavior": "vec4 with x=y=pointer-down, z=1 on the press frame, w=0; shader adds z*5 to impulse strength",
+     "our_behavior": "uniform absent (0), ripples only from pointer movement",
+     "confidence": "confirmed"
+    },
+    {
+     "title": "alphawriting material key not parsed",
+     "severity": "low",
+     "evidence": [
+      "0x140153ba0",
+      "dev/re/renderer/src/WallpaperEngine (no alphawriting handling)"
+     ],
+     "we_behavior": "Material parses alphawriting disabled/enabled",
+     "our_behavior": "Always writes RGBA; harmless for cursorripple, default semantics elsewhere unknown",
+     "confidence": "unsure"
+    },
+    {
+     "title": "Self-referencing _rt_imageLayerComposite_<ownId>_a override fails to resolve",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Wallpapers/CScene.cpp:1631-1655",
+      "dev/re/out/effects-audit/sonnet55/cursorripple.log"
+     ],
+     "we_behavior": "slot is rebound by bind previous",
+     "our_behavior": "collectSharedComposites skips own-id refs so the layer is pooled and the name is never registered; error logged and slot skipped",
+     "confidence": "confirmed"
+    }
+   ],
+   "name": "Cursor Ripple",
+   "audited_by": "pilot (Sonnet 5.5, cross-checked by Sol 6.1 and Terra 6.1)",
+   "user_impact": "Ripples run, but clicks make no ripples, the pointer lands in the wrong place on layers that are not 1:1 with the screen, and ripples spread at a speed that depends on layer size because fit:512 is ignored."
+  },
+  {
+   "effect": "fluidsimulation",
+   "verdict": "broken",
+   "user_impact": "Broken flowing smoke: this preview produces a frozen orange emitter strip; signed simulation data and history swaps are lost.",
+   "findings": [
+    {
+     "title": "Effect FBO format loses HDR or signed precision",
+     "severity": "high",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:54-68",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:229",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e1470.c:221",
+      "assets/effects/fluidsimulation/effect.json"
+     ],
+     "we_behavior": "rgba_backbuffer selects format 0xe in HDR and 0 otherwise; explicit rg1616f/r16f retain signed fluid values.",
+     "our_behavior": "Effect FBOs always use RGBA8; fluid negative velocities/pressure are clamped and values above 1 saturate. Other listed effects clip HDR intermediates.",
+     "confidence": "confirmed",
+     "cross_cutting": "FBO format"
+    },
+    {
+     "title": "Fluid velocity and dye swap commands are skipped",
+     "severity": "high",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Data/Parsers/EffectParser.cpp:71",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/CImage.cpp:733",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:496",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e8030.c:64",
+      "dev/re/out/effects-audit/full/fluidsimulation.log:15",
+      "dev/re/out/effects-audit/full/we-command-evidence-b1.json"
+     ],
+     "we_behavior": "copy=1 and swap=2; swap rewrites target/source indices and all pass binds for subsequent passes/frames (0x1401e8030).",
+     "our_behavior": "Both swaps are rejected. _rt_SmokeDye1 remains its cleared initial state, so advection restarts from zero and the emitter strip does not develop flowing smoke.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    },
+    {
+     "title": "Effect pass, bind and FBO conditions are ignored",
+     "severity": "medium",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Data/Parsers/EffectParser.cpp:51",
+      "dev/re/renderer/src/WallpaperEngine/Data/Parsers/EffectParser.cpp:88",
+      "dev/re/renderer/src/WallpaperEngine/Data/Parsers/EffectParser.cpp:103",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:196",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:441",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:607",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e2480.c:186"
+     ],
+     "we_behavior": "Evaluates effect-level combos against conditions before allocating FBOs, materials or binds.",
+     "our_behavior": "Normal-generation FBO and pass run with LIGHTING=0; conditional slots 2 and 4 bind unconditionally. Extra work for the default, optional-variant ordering/output not validated.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    },
+    {
+     "title": "Declared effect clear functions are not loaded",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Data/Parsers/EffectParser.cpp:23",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:760",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:845"
+     ],
+     "we_behavior": "Parses named functions with action clear and resolves listed FBOs.",
+     "our_behavior": "clearVelocity and clearDye are absent from the effect model. Runtime invocation from scripts was not exercised.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    },
+    {
+     "title": "Fluid simulation fit ignored",
+     "severity": "medium",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Data/Parsers/EffectParser.cpp:103",
+      "dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:54",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:363"
+     ],
+     "we_behavior": "Reads fit=256; exact longest-side fitting semantics remain unconfirmed in the pilot.",
+     "our_behavior": "Uses layer size. Coincidentally 256x256 in this preview; non-256 layers change grid size, force spread and performance.",
+     "confidence": "confirmed",
+     "cross_cutting": "FBO fit"
+    },
+    {
+     "title": "Fluid click impulse unavailable",
+     "severity": "medium",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1385",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1400d8250.c:967",
+      "assets/effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.frag"
+     ],
+     "we_behavior": "g_PointerState.z is 1 on a mouse-down edge.",
+     "our_behavior": "Uniform is unset (zero), so the stationary click impulse is absent. Pointer input was not driven in headless mode.",
+     "confidence": "confirmed",
+     "cross_cutting": "g_PointerState"
+    },
+    {
+     "title": "Fluid pointer unprojection uses identity",
+     "severity": "medium",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1388",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e8030.c:226",
+      "assets/effects/fluidsimulation/shaders/effects/fluidsimulation_vorticity.vert"
+     ],
+     "we_behavior": "Builds projection/inverse from the effect layer transform.",
+     "our_behavior": "Identity instead of the layer-space inverse misplaces pointer forces on offset, scaled or rotated layers.",
+     "confidence": "confirmed",
+     "cross_cutting": "g_EffectTextureProjectionMatrix"
+    }
+   ],
+   "name": "Advanced Fluid Simulation",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "foliagesway",
+   "verdict": "broken",
+   "user_impact": "Default UV sway is slower and more uniform than intended; vertex sway disappears when followed by another effect.",
+   "findings": [
+    {
+     "title": "Inactive vertex metadata shadows UV-mode speed and phase defaults",
+     "severity": "high",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Shaders/ShaderUnit.cpp:201-242",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1591-1613",
+      "assets/effects/foliagesway/shaders/effects/foliagesway.vert:6-9",
+      "assets/effects/foliagesway/shaders/effects/foliagesway.frag:16-18",
+      "dev/re/out/effects-audit/full/foliagesway-default.log:18-21",
+      "WE 0x1400d4fc0:527-586; 0x1400daa90:145-165,593-605; 0x14015fa60:198-211"
+     ],
+     "we_behavior": "Shader stages are reflected separately; material parameters are associated with used reflected uniforms. In default MODE=0 the active fragment shader uses speeduv default 5 and phase default .5. The corresponding vertex uniforms are unused.",
+     "our_behavior": "Metadata is scanned without evaluating #if and vertex defaults are inserted first by uniform name. The live log shows g_Speed=1 and g_Phase=0, so sway is five times slower and loses its default spatial phase variation. Explicit speeduv/phase overrides restore the intended values.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    },
+    {
+     "title": "Vertex sway disappears when an additional effect follows",
+     "severity": "high",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/CImage.cpp:387-390",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/CImage.cpp:871-876",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/CImage.cpp:894-904",
+      "assets/effects/foliagesway/shaders/effects/foliagesway.vert:78-79",
+      "dev/re/out/effects-audit/full/foliagesway-vertex-follow.log:12-25",
+      "dev/re/out/effects-audit/full/foliagesway-vertex-follow-f5.png",
+      "dev/re/out/effects-audit/full/foliagesway-vertex-f5.png",
+      "WE 0x1401e8030:208-233 (layer-dependent pass transform); exact vertex-buffer path unconfirmed"
+     ],
+     "we_behavior": "Vertex shader expresses displacement in layer pixel units (strength * 100); this remains a modest displacement on a hundreds-of-pixels layer. WE constructs layer-dependent effect transforms in 0x1401e8030; the exact vertex buffer path was not fully traced.",
+     "our_behavior": "An effect that is no longer last uses [-1,1] pass vertices with identity projection. The same pixel displacement pushes the foliage out of the intermediate target; adding a zero-speed Scroll pass produces flat background and zero inter-frame RMSE. The final-effect path instead uses scene positions and a pixel-to-clip projection.",
+     "confidence": "likely",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Foliage Sway",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "opacity",
+   "verdict": "broken",
+   "user_impact": "Painted opacity masks work, but the effect Alpha slider does nothing when layer alpha is unchanged.",
+   "findings": [
+    {
+     "title": "Effect Alpha is overwritten by the layer alpha every draw",
+     "severity": "high",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:669",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:787",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/opacity-alpha0-f5.png",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/opacity-alpha05-f5.png",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/opacity-alpha1-f5.png",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x14015fa60.c:152"
+     ],
+     "we_behavior": "g_UserAlpha is annotated as the effect material parameter alpha; the shader multiplies input alpha by mask times that parameter. WE maps annotated uniforms to material keys (0x14015fa60) and loads constantshadervalues (0x140150840).",
+     "our_behavior": "CPass uploads the annotated alpha, then setupRenderableUniforms overwrites g_UserAlpha with the layer alpha. Alpha=0, 0.5 and 1 produce byte-identical images.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Opacity",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "refraction",
+   "verdict": "broken",
+   "user_impact": "The old RGBA-normal preview refracts, but current two-channel normal maps produce a constant horizontal shift instead of the correct normal-driven X distortion.",
+   "findings": [
+    {
+     "title": "TEX1FORMAT is not generated for normal maps",
+     "severity": "high",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1000-1010",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Shaders/ShaderUnit.cpp:775-924",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401a1d10.c:699-739",
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/effects/refraction/materials/effects/refractnormal.tex-json",
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/shaders/common_fragment.h:19-31",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/refraction-rg-normal-f5.png",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/refraction-rg-normal-format8-f5.png"
+     ],
+     "we_behavior": "Per-slot texture format is inserted into shader combos; RG88 normals decode normal.rg*2-1.",
+     "our_behavior": "Only TEX0FORMAT is generated, for two formats. TEX1FORMAT defaults to 0, selecting normal.wy. A GL_RG8 sample has alpha=1, so normal.x is constantly +1.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    },
+    {
+     "title": "Empty shader texture defaults are resolved as file names",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Shaders/ShaderUnit.cpp:920-924",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1149-1164",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/refraction.log:11"
+     ],
+     "we_behavior": "Exact handling of an empty default is unconfirmed; the template uses an empty normal default with a material-provided texture.",
+     "our_behavior": "Attempts to load the empty path and logs an error, then the valid material/override texture is used. No extra visible damage shown.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Refraction",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "blend",
+   "verdict": "minor",
+   "user_impact": "Normal blending works; Write Alpha disables the effect, and reduced texture inputs can shift transformed blend offsets.",
+   "findings": [
+    {
+     "title": "Write Alpha variant fails because input is a GLSL reserved word",
+     "severity": "medium",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/blend-writealpha.log:9",
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/effects/blend/shaders/effects/blend.frag",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Shaders/ShaderUnit.cpp:90",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Shaders/GLSLContext.cpp:179"
+     ],
+     "we_behavior": "The supplied HLSL-compatible WRITEALPHA branch blends RGB and writes interpolated alpha.",
+     "our_behavior": "GLSL parsing rejects the local variable named input; CImage catches the error and skips the entire effect.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    },
+    {
+     "title": "Texture reduction compensation is hardcoded to 1",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1268",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1400d8250.c:708",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x140182d60.c:658",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x14017a7e0.c:20",
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/effects/blend/shaders/effects/blend.vert"
+     ],
+     "we_behavior": "g_TextureReductionScale is a scene-context integer converted to float (case 0x5c). It starts at 1 and can become 2 according to texture reduction flags and layer/texture area.",
+     "our_behavior": "Always uploads 1. Reduced-resolution inputs therefore lack compensation in pixel blend offsets or vertex skew distance.",
+     "confidence": "likely",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Blend",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "blur",
+   "verdict": "minor",
+   "user_impact": "Masked blur works in LDR; HDR blur can clip and logs include an unnecessary own-layer texture error.",
+   "findings": [
+    {
+     "title": "Effect FBO format loses HDR or signed precision",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:54-68",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:229",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e1470.c:221",
+      "assets/effects/blur/effect.json"
+     ],
+     "we_behavior": "rgba_backbuffer selects format 0xe in HDR and 0 otherwise; explicit rg1616f/r16f retain signed fluid values.",
+     "our_behavior": "Effect FBOs always use RGBA8; fluid negative velocities/pressure are clamped and values above 1 saturate. Other listed effects clip HDR intermediates.",
+     "confidence": "confirmed",
+     "cross_cutting": "FBO format"
+    },
+    {
+     "title": "Self-composite override produces a redundant unresolved-texture error",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Wallpapers/CScene.cpp:1631",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:163",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1234",
+      "dev/re/out/effects-audit/full/blur.log:12"
+     ],
+     "we_behavior": "Current template binds previous at slot 2; the old own-layer override is superseded.",
+     "our_behavior": "Attempts the stale override first and logs failure; bind previous then supplies the correct source. No visible failure in the masked blur render.",
+     "confidence": "likely",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Blur",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "blurprecise",
+   "verdict": "minor",
+   "user_impact": "Precise Gaussian blur works in LDR; HDR blur intermediates lose range and precision.",
+   "findings": [
+    {
+     "title": "Effect FBO format loses HDR or signed precision",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:54-68",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:229",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e1470.c:221",
+      "assets/effects/blurprecise/effect.json"
+     ],
+     "we_behavior": "rgba_backbuffer selects format 0xe in HDR and 0 otherwise; explicit rg1616f/r16f retain signed fluid values.",
+     "our_behavior": "Effect FBOs always use RGBA8; fluid negative velocities/pressure are clamped and values above 1 saturate. Other listed effects clip HDR intermediates.",
+     "confidence": "confirmed",
+     "cross_cutting": "FBO format"
+    }
+   ],
+   "name": "Blur (Precise)",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "clouds",
+   "verdict": "minor",
+   "user_impact": "Ordinary clouds animate, but enabling perspective makes the clouds completely stationary.",
+   "findings": [
+    {
+     "title": "Perspective clouds freeze because vec2 speed metadata shadows active vec4 speed",
+     "severity": "medium",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Shaders/ShaderUnit.cpp:201-242",
+      "dev/re/renderer/src/WallpaperEngine/Render/Shaders/Shader.cpp:48-68",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1591-1613",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1640-1656",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:631-633",
+      "assets/effects/clouds/shaders/effects/clouds.vert:22",
+      "assets/effects/clouds/shaders/effects/clouds.frag:32",
+      "dev/re/out/effects-audit/full/clouds-perspective.log:20-21",
+      "dev/re/out/effects-audit/full/b3-options-statistics.json",
+      "WE 0x1400d4fc0:527-586; 0x1400daa90:145-165,593-605; 0x14015fa60:198-211"
+     ],
+     "we_behavior": "PERSPECTIVE=1 uses fragment g_CloudSpeeds as vec4 (default .01 .01 -.02 -.02), separately reflected from the inactive vertex branch. The shader scrolls two noise layers with time.",
+     "our_behavior": "The inactive vertex vec2 declaration is registered first, and findParameter also chooses its speed identifier for explicit overrides. The live log uploads only two components to a vec4 uniform, which leaves the uniform zero. Frames 5/60/150 are identical even with explicit nonzero vec4 speed. Ordinary PERSPECTIVE=0 animates.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Clouds",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "depthparallax",
+   "verdict": "minor",
+   "user_impact": "Depth displacement and smoothed pointer response work; rotated layers respond along screen axes instead of their local axes.",
+   "findings": [
+    {
+     "title": "Layer texture projection is identity",
+     "severity": "medium",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1388-1389",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e8030.c:226-324"
+     ],
+     "we_behavior": "Builds texture projection and inverse from the image transform.",
+     "our_behavior": "Depthparallax normalizes inverse-projected X/Y directions. Identity leaves both axes unrotated, so a rotated layer gets the wrong parallax direction. Axis-aligned images work because translation is discarded and scaling is normalized.",
+     "confidence": "confirmed",
+     "cross_cutting": "g_EffectTextureProjectionMatrix"
+    }
+   ],
+   "name": "Depth Parallax",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "godrays",
+   "verdict": "minor",
+   "findings": [
+    {
+     "title": "FBO format rgba_backbuffer ignored, always 8-bit",
+     "severity": "medium",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:46-52",
+      "0x1401e3240"
+     ],
+     "we_behavior": "rgba_backbuffer resolves to 16-bit float when render flag 0x2000 (HDR) is set, else format 0",
+     "our_behavior": "always ARGB8888; rays clip in HDR/bloom scenes",
+     "confidence": "likely"
+    },
+    {
+     "title": "Own-layer composite override unresolved (log error)",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Wallpapers/CScene.cpp:1631",
+      "dev/re/out/effects-audit/sonnet55/godrays.log"
+     ],
+     "we_behavior": "bind previous provides slot 1 anyway",
+     "our_behavior": "error logged, no visible effect",
+     "confidence": "confirmed"
+    },
+    {
+     "title": "Preview folder ships stale shaders; rendering it tests the old effect",
+     "severity": "low",
+     "evidence": [
+      "~/.local/share/Steam/steamapps/common/wallpaper_engine/assets/effects/godrays/preview/shaders/effects/godrays_downsample2.frag",
+      "dev/re/out/effects-audit/sonnet55/README.md"
+     ],
+     "we_behavior": "current template has NOISE, COPYBG and new uniform keys",
+     "our_behavior": "project dir wins over global assets, so the preview renders the old version",
+     "confidence": "confirmed"
+    },
+    {
+     "title": "COPYBG y flip (#if HLSL) not reproduced; no artefact seen",
+     "severity": "low",
+     "evidence": [
+      "dev/re/out/effects-audit/sonnet55/godrays-copybg-compare.png",
+      "strings_wallpaper64.txt:66561"
+     ],
+     "we_behavior": "shaders compiled with HLSL 1 and HLSL_SM40 1",
+     "our_behavior": "GLSL header defines GLSL 1 only; COPYBG=1 render equals COPYBG=0",
+     "confidence": "unsure"
+    }
+   ],
+   "name": "God Rays",
+   "audited_by": "pilot (Sonnet 5.5, cross-checked by Sol 6.1 and Terra 6.1)",
+   "user_impact": "Rays render and animate; in HDR scenes the 8-bit intermediates clip bright rays."
+  },
+  {
+   "effect": "lightshafts",
+   "verdict": "minor",
+   "user_impact": "Moving colored light shafts work; one-channel gradient textures turn red instead of grayscale.",
+   "findings": [
+    {
+     "title": "TEX2FORMAT is missing for gradient decoding",
+     "severity": "medium",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1000-1010",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Shaders/ShaderUnit.cpp:775-924",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401a1d10.c:699-739",
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/effects/lightshafts/shaders/effects/lightshafts.frag:143-149",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/lightshafts-r8-gradient-f5.png",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/lightshafts-r8-gradient-format9-f5.png"
+     ],
+     "we_behavior": "The shader selects .rrr for R8/RG88 gradient textures using a per-slot TEX2FORMAT combo. WE 0x1401a1d10 generates TEX + slot + FORMAT from texture metadata.",
+     "our_behavior": "TEX2FORMAT is never emitted. It defaults to 0; sampling GL_R8 as .rgb gives (r,0,0), visibly red.",
+     "confidence": "confirmed",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Light Shafts",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "motionblur",
+   "verdict": "minor",
+   "user_impact": "Moving images leave accumulation trails; HDR history is restricted to 8-bit values.",
+   "findings": [
+    {
+     "title": "Effect FBO format loses HDR or signed precision",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:54-68",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:229",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e1470.c:221",
+      "assets/effects/motionblur/effect.json"
+     ],
+     "we_behavior": "rgba_backbuffer selects format 0xe in HDR and 0 otherwise; explicit rg1616f/r16f retain signed fluid values.",
+     "our_behavior": "Effect FBOs always use RGBA8; fluid negative velocities/pressure are clamped and values above 1 saturate. Other listed effects clip HDR intermediates.",
+     "confidence": "confirmed",
+     "cross_cutting": "FBO format"
+    }
+   ],
+   "name": "Motion Blur",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "pulse",
+   "verdict": "minor",
+   "user_impact": "Time-based color and alpha pulses animate; left-only and right-only audio responses cannot differ.",
+   "findings": [
+    {
+     "title": "Stereo response selectors receive the same mono spectrum",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1392",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1400d8250.c:818",
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/effects/pulse/shaders/effects/pulse.vert:24"
+     ],
+     "we_behavior": "Distinct left and right spectrum buffers feed AUDIOPROCESSING=1/2; combined mode averages both.",
+     "our_behavior": "Left and right names receive one mono spectrum buffer. Left-only and right-only pulsing become identical.",
+     "confidence": "confirmed",
+     "cross_cutting": "g_AudioSpectrum*Left and *Right get the same mono buffer"
+    }
+   ],
+   "name": "Pulse",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "shake",
+   "verdict": "minor",
+   "findings": [
+    {
+     "title": "Left/right audio spectrum uniforms are the same buffer",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1392-1393",
+      "0x1400026e0"
+     ],
+     "we_behavior": "separate g_AudioSpectrum16Left and Right names registered",
+     "our_behavior": "both point at recorder.audio16, AUDIOPROCESSING modes 1/2/3 identical; not testable headless",
+     "confidence": "likely"
+    }
+   ],
+   "name": "Shake",
+   "audited_by": "pilot (Sonnet 5.5, cross-checked by Sol 6.1 and Terra 6.1)",
+   "user_impact": "The image shakes with its mask; in audio-response mode, left-only and right-only responses cannot differ."
+  },
+  {
+   "effect": "shine",
+   "verdict": "minor",
+   "user_impact": "Animated orange star rays render; HDR rays lose brightness and range in 8-bit intermediate buffers.",
+   "findings": [
+    {
+     "title": "Effect FBO formats ignored",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:54-66",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e3240.c:204-235"
+     ],
+     "we_behavior": "rgba_backbuffer follows backbuffer precision, including float HDR.",
+     "our_behavior": "Always RGBA8; shine intermediate RGB can exceed 1 and clips before blur/combine in HDR.",
+     "confidence": "confirmed",
+     "cross_cutting": "FBO format"
+    }
+   ],
+   "name": "Shine",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "skew",
+   "verdict": "minor",
+   "user_impact": "Vertex and UV skew work; geometry displacement can be too small for reduced textures.",
+   "findings": [
+    {
+     "title": "Texture reduction compensation is hardcoded to 1",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1268",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1400d8250.c:708",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x140182d60.c:658",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x14017a7e0.c:20",
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/effects/skew/shaders/effects/skew.vert"
+     ],
+     "we_behavior": "g_TextureReductionScale is a scene-context integer converted to float (case 0x5c). It starts at 1 and can become 2 according to texture reduction flags and layer/texture area.",
+     "our_behavior": "Always uploads 1. Reduced-resolution inputs therefore lack compensation in pixel blend offsets or vertex skew distance.",
+     "confidence": "likely",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Skew",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "xray",
+   "verdict": "minor",
+   "user_impact": "The reveal follows the pointer on full-screen, untransformed layers; on scaled, offset or rotated layers it is displaced because the effect texture projection is identity.",
+   "findings": [
+    {
+     "title": "g_PointerPosition Y convention is inverted",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Wallpapers/CScene.cpp:1528-1570",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1385",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401104d0.c:400-407,746-756",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x140109e00.c:13-19",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1400d8250.c:963-965",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/xray-pointer-top-f5.png",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/full/xray-pointer-bottom-f5.png"
+     ],
+     "we_behavior": "Windows gets client-space cursor coordinates, divides by client dimensions, and stores them at manager+0x9c = embedded context+0x8c (context begins at manager+0x10). g_PointerPosition is read from context+0x8c: Y increases downward.",
+     "our_behavior": "Live Wayland and GLFW input already reach g_PointerPosition Y-down, like Wallpaper Engine (CScene.cpp:1546-1570, WaylandMouseInput.cpp:107-120). Only the LWE_MOUSE_POS test hook (CScene.cpp:1527-1542) flips Y, which is what the audit drove. Fix the hook so headless pointer tests match live input.",
+     "confidence": "refuted",
+     "cross_cutting": null
+    },
+    {
+     "title": "Layer texture projection is identity",
+     "severity": "medium",
+     "evidence": [
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1388-1389",
+      "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-9df1cac6-01f3ce218b814820/dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1401e8030.c:226-324"
+     ],
+     "we_behavior": "Builds texture projection and inverse from the image transform.",
+     "our_behavior": "Scaled/offset/rotated image-space pointer unprojection is missing. This is separate from the Y convention issue.",
+     "confidence": "confirmed",
+     "cross_cutting": "g_EffectTextureProjectionMatrix"
+    }
+   ],
+   "name": "X-Ray",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "blurradial",
+   "verdict": "unverified",
+   "user_impact": "Unmasked radial blur works; masked-mode parity could not be established because the template reads an unbound texture-resolution slot.",
+   "findings": [
+    {
+     "title": "Masked radial variant depends on an unbound resolution slot",
+     "severity": "medium",
+     "evidence": [
+      "assets/effects/blurradial/shaders/effects/blur_radial_gaussian.vert:14",
+      "assets/effects/blurradial/shaders/effects/blur_radial_gaussian.frag:9",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1272",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1400d8250.c:613",
+      "dev/re/out/effects-audit/full/blurradial-mask-f5.png",
+      "dev/re/out/effects-audit/full/blurradial-mask-slot2-f5.png",
+      "dev/re/out/effects-audit/full/blurradial-mask-slot2.log:18"
+     ],
+     "we_behavior": "Current template reads g_Texture2Resolution for mask coordinates while the mask sampler is g_Texture1. Real-engine unset-slot fallback was not established.",
+     "our_behavior": "Sets texture resolution only for populated texture slots; g_Texture2Resolution can remain zero. Default unmasked render works; masked parity is unresolved.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Radial Blur",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "shimmer",
+   "verdict": "unverified",
+   "user_impact": "Default settings produce a moving cyan highlight; the supplied painted-mask preview is visually unchanged and its WE parity remains unconfirmed.",
+   "findings": [
+    {
+     "title": "HDR HSL blend-mode parity is unconfirmed",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/shaders/common_blending.h:12",
+      "dev/re/out/effects-audit/full/shimmer.md"
+     ],
+     "we_behavior": "common_blending.h conditionally saturates RGBToHSL input under HDR; the WE define path was not recovered.",
+     "our_behavior": "No engine HDR define found in CPass/ShaderUnit. LDR renders work, but exact behavior for optional HSL modes on HDR inputs has not been established.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    },
+    {
+     "title": "Supplied painted-mask preview is visually unchanged",
+     "severity": "low",
+     "evidence": [
+      "dev/re/out/effects-audit/full/shimmer-f5.png",
+      "dev/re/out/effects-audit/full/shimmer-f60.png",
+      "dev/re/out/effects-audit/full/shimmer-f150.png",
+      "dev/re/out/effects-audit/full/shimmer-noeffect-f5.png",
+      "dev/re/out/effects-audit/full/shimmer-default-f5.png"
+     ],
+     "we_behavior": "Unconfirmed: no WE reference render for the painted-mask/direction combination.",
+     "our_behavior": "Primary frames equal effect-off; g_Time advances and no shader fails. Resetting to current-template properties and disabling masks reveals an animated cyan band.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Shimmer",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "tint",
+   "verdict": "unverified",
+   "user_impact": "Red multiply tint works; exact HDR behavior of the optional HSL blend modes remains unconfirmed.",
+   "findings": [
+    {
+     "title": "HDR HSL blend-mode parity is unconfirmed",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/shaders/common_blending.h:12",
+      "dev/re/out/effects-audit/full/tint.md"
+     ],
+     "we_behavior": "common_blending.h conditionally saturates RGBToHSL input under HDR; the WE define path was not recovered.",
+     "our_behavior": "No engine HDR define found in CPass/ShaderUnit. LDR renders work, but exact behavior for optional HSL modes on HDR inputs has not been established.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Tint",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "chromaticaberration",
+   "verdict": "match",
+   "user_impact": "Colored channel fringes render, including the preview’s exaggerated strength.",
+   "findings": [],
+   "name": "Chromatic Aberration",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "cloudmotion",
+   "verdict": "match",
+   "user_impact": "Perlin-noise cloud distortion animates inside the painted mask.",
+   "findings": [],
+   "name": "Cloud Motion",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "colorkey",
+   "verdict": "match",
+   "user_impact": "The chosen key color becomes transparent, exposing the grey background.",
+   "findings": [],
+   "name": "Color Key",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "edgedetection",
+   "verdict": "match",
+   "user_impact": "Black outlines on a white background render correctly from the Sobel kernel.",
+   "findings": [],
+   "name": "Edge Detection",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "filmgrain",
+   "verdict": "match",
+   "user_impact": "Animated fine grain renders over the image.",
+   "findings": [],
+   "name": "Film Grain",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "fire",
+   "verdict": "match",
+   "user_impact": "The flow-painted fire colors and refracts the image and changes over time.",
+   "findings": [],
+   "name": "Fire",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "fisheye",
+   "verdict": "match",
+   "user_impact": "The image bulges inside a circular lens and preserves the surrounding background.",
+   "findings": [],
+   "name": "Fisheye",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "glitter",
+   "verdict": "match",
+   "user_impact": "Fine white sparkles visibly change over time and tile correctly.",
+   "findings": [],
+   "name": "Glitter",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "iris",
+   "verdict": "match",
+   "user_impact": "The masked iris region shifts naturally over time while the surrounding image stays still.",
+   "findings": [],
+   "name": "Iris Movement",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "localcontrast",
+   "verdict": "match",
+   "findings": [
+    {
+     "title": "Effect FBO size uses truncation for non-multiples of the scale",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/FBOProvider.cpp:34",
+      "dev/re/renderer/src/WallpaperEngine/Render/CFBO.cpp:12"
+     ],
+     "we_behavior": "WE rounding rule for scale not located",
+     "our_behavior": "size/scale as float cast to int (truncates)",
+     "confidence": "unsure"
+    },
+    {
+     "title": "Own-layer composite override unresolved (log error)",
+     "severity": "low",
+     "evidence": [
+      "dev/re/renderer/src/WallpaperEngine/Render/Wallpapers/CScene.cpp:1631",
+      "dev/re/out/effects-audit/sonnet55/localcontrast.log"
+     ],
+     "we_behavior": "bind previous provides slot 2",
+     "our_behavior": "error logged, no visible effect",
+     "confidence": "confirmed"
+    }
+   ],
+   "name": "Local Contrast",
+   "audited_by": "pilot (Sonnet 5.5, cross-checked by Sol 6.1 and Terra 6.1)",
+   "user_impact": "Sharpening halos render as expected."
+  },
+  {
+   "effect": "nitro",
+   "verdict": "match",
+   "user_impact": "Animated cyan/white electrical-looking streaks render and move.",
+   "findings": [],
+   "name": "Nitro",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "perspective",
+   "verdict": "match",
+   "user_impact": "Current four-corner UV perspective warps render; identity and inset/trapezoid controls also work.",
+   "findings": [],
+   "name": "Perspective",
+   "audited_by": "Sol 6.1 batch b1"
+  },
+  {
+   "effect": "reflection",
+   "verdict": "match",
+   "user_impact": "A faded, vertically reflected image appears beneath the source; perspective mode also renders.",
+   "findings": [],
+   "name": "Reflection",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "scroll",
+   "verdict": "match",
+   "user_impact": "The image scrolls horizontally and wraps as requested by the scene.",
+   "findings": [],
+   "name": "Scroll",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "spin",
+   "verdict": "match",
+   "user_impact": "The image rotates inside the small circular masked area; elliptical and noisy variants also animate.",
+   "findings": [],
+   "name": "Spin",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "swing",
+   "verdict": "match",
+   "user_impact": "The chosen region swings around its configured axis; double-sided/noisy variants also animate.",
+   "findings": [],
+   "name": "Swing",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "transform",
+   "verdict": "match",
+   "user_impact": "Offset, rotation, scaling and repeat visibly transform the image in UV and vertex modes.",
+   "findings": [],
+   "name": "Transform",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "twirl",
+   "verdict": "match",
+   "user_impact": "The image visibly twists in time, including elliptical/noise/mask variants.",
+   "findings": [],
+   "name": "Twirl",
+   "audited_by": "Sol 6.1 batch b4"
+  },
+  {
+   "effect": "vhs",
+   "verdict": "match",
+   "user_impact": "Animated tracking bands, distortion and separated color edges render.",
+   "findings": [],
+   "name": "VHS",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "watercaustics",
+   "verdict": "match",
+   "user_impact": "Moving blue/green water-light patterns render; perspective and illustrative modes compile.",
+   "findings": [],
+   "name": "Water Caustics",
+   "audited_by": "Sol 6.1 batch b2"
+  },
+  {
+   "effect": "waterflow",
+   "verdict": "match",
+   "user_impact": "The painted flow map produces a continuously cycling water flow.",
+   "findings": [],
+   "name": "Water Flow",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "waterripple",
+   "verdict": "match",
+   "user_impact": "Animated normal-map water refraction and the painted mask work; the tested perspective/specular branch also renders.",
+   "findings": [],
+   "name": "Water Ripple",
+   "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "waterwaves",
+   "verdict": "match",
+   "user_impact": "Masked sinusoidal water waves animate; perspective, dual waves and time-offset options compile and render.",
+   "findings": [],
+   "name": "Water Waves",
+   "audited_by": "Sol 6.1 batch b3"
+  }
+ ]
+}

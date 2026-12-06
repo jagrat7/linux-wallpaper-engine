@@ -142,3 +142,7 @@ For development use, prepend `dev/re/out/renderer-build/output` to `PATH` when l
 5. Profile representative heavy scenes before choosing GPU optimizations. Per-frame allocations, VBO uploads and GL state queries are candidates to measure, not established bottlenecks.
 
 Keep reusable fixes as small commits on the fork. The existing fork supplies substantial implementation work, but source claims and its own feature list do not replace Linux playback tests with our generated fixtures.
+
+## No playlists in the engine
+
+WallpaperX owns playlists, so the fork's own playlist system is removed ([`66c3634`](https://github.com/jagrat7/wallpaperengine/commit/66c3634e)…[`5f26cd5`](https://github.com/jagrat7/wallpaperengine/commit/5f26cd59)). Gone: the lane system (`rotate-set`, `playlist-set`, `lanes-set`, `schedule-set`, `next`, `prev`, timed advance, rotation state), upstream's `--playlist`/`--steamplaylist`, and the `lwe-ui/` control panel. The daemon keeps `show` and its other verbs, and restores only the current wallpaper. Old state files with lane fields still load; those fields are dropped on the next save. No rendering code changed. All 218 remaining engine tests pass.
