@@ -21,10 +21,11 @@ Two traps for anyone repeating this:
 
 | Verdict | Count | Effects |
 |---|---|---|
-| Broken | 6 | Advanced Fluid Simulation, Blend Gradient, Cursor Ripple, Foliage Sway, Opacity, Refraction |
-| Minor | 13 | Blend, Blur, Blur (Precise), Clouds, Depth Parallax, God Rays, Light Shafts, Motion Blur, Pulse, Shake, Shine, Skew, X-Ray |
-| Unverified | 3 | Radial Blur (masked mode), Shimmer (painted-mask preview), Tint (HDR HSL modes) |
-| Match | 23 | Chromatic Aberration, Cloud Motion, Color Key, Edge Detection, Film Grain, Fire, Fisheye, Glitter, Iris Movement, Local Contrast, Nitro, Perspective, Reflection, Scroll, Spin, Swing, Transform, Twirl, VHS, Water Caustics, Water Flow, Water Ripple, Water Waves |
+| Broken | 7 | Advanced Fluid Simulation, Blend Gradient, Cursor Ripple, Foliage Sway, Opacity, Radial Blur (masked mode), Refraction |
+| Minor | 14 | Blend, Blur, Blur (Precise), Clouds, Depth Parallax, God Rays, Light Shafts, Motion Blur, Pulse, Shake, Shine, Skew, Tint (HSL modes in HDR scenes), X-Ray |
+| Match | 24 | Chromatic Aberration, Cloud Motion, Color Key, Edge Detection, Film Grain, Fire, Fisheye, Glitter, Iris Movement, Local Contrast, Nitro, Perspective, Reflection, Scroll, Shimmer, Spin, Swing, Transform, Twirl, VHS, Water Caustics, Water Flow, Water Ripple, Water Waves |
+
+The first pass left Radial Blur, Shimmer and Tint unverified. A follow-up settled them from the decompile and renders ([report](../../dev/re/out/effects-audit/full/settled-unverified.md), ignored folder): Shimmer's apparent "no change" was frames sampled at the same phase of its 1.63 s sweep.
 
 ## Engine gaps behind the verdicts
 
@@ -47,13 +48,34 @@ Ordered by user impact. Paths are under `dev/re/renderer/src/WallpaperEngine/`; 
 | `conditions` ignored on passes, binds and FBOs | Not parsed (`Data/Parsers/EffectParser.cpp:51,88,103`) | Evaluated against combos | Fluid Simulation runs its lighting passes and binds even with lighting off |
 | Effect `functions` not loaded | Not parsed (`Data/Parsers/EffectParser.cpp:23`) | Loaded (`0x1401e3240`) | Fluid Simulation's `clearVelocity`/`clearDye` from scripts |
 | Texture reduction scale fixed at 1 | `g_TextureReductionScale` is always 1 (`Render/Objects/Effects/CPass.cpp:1268`) | 1 or 2 from texture reduction (`0x1400d8250` case 0x5c) | Blend offsets and Skew distance on reduced textures |
-| Resolution uniforms only for filled slots | `g_Texture<n>Resolution` stays zero for empty slots (`Render/Objects/Effects/CPass.cpp:1272`) | Unconfirmed | Radial Blur's masked mode |
+| Resolution uniforms only for filled slots | `g_Texture<n>Resolution` stays zero for empty slots (`Render/Objects/Effects/CPass.cpp:1272-1281`) | (2,2,2,2) for an unbound slot (`0x1400d8250` cases 0x3e-0x47) | Radial Blur ignores its mask: the mask UV becomes NaN |
+| `HDR` shader define never set | No `HDR` combo; our HDR condition is `bloom && hdr` (`Render/Wallpapers/CScene.cpp:117`) | Defined scene-wide when render flag 0x2000 is set (`0x1401a27e9`), from `general.bloom`, `general.hdr` and the user's post-processing quality (`0x14010dde0`) | Tint's Hue/Saturation/Color/Luminosity modes in HDR scenes |
 
 Smaller notes:
 - Several effects log "Cannot resolve `_rt_imageLayerComposite_<own id>_a`" (`Render/Wallpapers/CScene.cpp:1631`). A `previous` bind then supplies the right texture, so nothing breaks, but the lookup is wasted.
 - Empty shader texture defaults are looked up as file names and log an error before the material's texture wins.
-- The `LWE_MOUSE_POS` test hook (`Render/Wallpapers/CScene.cpp:1527-1542`) sends Y-up pointer positions, while live Wayland and GLFW input are Y-down like Wallpaper Engine. The audit first reported X-Ray's pointer as vertically mirrored; that came from the hook, not live input. Fix the hook before relying on it for pointer tests.
+- The `LWE_MOUSE_POS` test hook used to send Y-up pointer positions, while live Wayland and GLFW input are Y-down like Wallpaper Engine. The audit's report that X-Ray's pointer was vertically mirrored came from the hook, not live input. The hook is now Y-down, and `LWE_MOUSE_CLICK=<frame>` or `<from>-<to>` scripts a button press for headless tests.
+
+## Fix status
+
+Renderer [`c3bc7977`](https://github.com/jagrat7/wallpaperengine/commit/c3bc7977) closes every gap in the table above except where noted, plus a few found while fixing:
+
+- The seven broken effects now render as Wallpaper Engine's code says they should. Fluid Simulation's `clearVelocity`/`clearDye` still can't be called, because scripts have no `getEffect`. Wallpaper Engine's own version clears the wrong FBOs (`0x1401ea510`).
+- Vertex displacement when an effect isn't last was left as is: Wallpaper Engine draws intermediate passes the same way (inferred from `0x1401e8030`).
+- `g_TextureReductionScale` stays 1, because our renderer never reduces textures.
+- Also fixed: `g_EffectModelMatrix` and `g_EffectModelViewProjectionMatrix` on intermediate passes (`0x1401e8030`), `g_Texture<n>Texel` (`0x1400d8250` cases 0x48-0x51), half-float textures (`0x1400d2970`), includes before an `#if` on line 1, and `TEX<slot>FORMAT` for framebuffer binds (`0x1401a1d10`).
+- Not modeled: the user's post-processing quality in the `HDR` condition.
+
+No pixel comparison with the real editor was made. "Fixed" means the code follows the decompile and a render shows the effect.
 
 ## Relation to performance
 
 The FBO gaps also cost memory and draw time. Honouring `fit` and per-FBO `scale` keeps simulation buffers small. Evaluating `conditions` skips passes for disabled options; Fluid Simulation has 20 passes. Correct `format`s let 8-bit effects stay 8-bit while HDR ones get 16-bit float, instead of guessing one size for all. These should be fixed with performance in mind.
+
+The same renderer version also loads scenes faster, with no change to what it draws:
+- Shader compatibility rewrites are kept per scene load.
+- The texture cache key is skipped while the cache folder is empty.
+- Text objects share one read of the same font.
+- The preview stream reads frames back through a pixel buffer.
+
+Startup on ten test scenes dropped by 15-55% (guts 1.83 s → 0.82 s, the maker preview 0.59 s → 0.31 s). A 97-text scene went from 1011 MB to 365 MB of RAM. Frame times didn't change, because playback is GPU-bound. LTO with `-O3` gave nothing measurable and LTO reports ODR conflicts between the vendored glslang and SPIRV-Cross, so the build stays plain Release. Raw numbers are in the ignored `dev/re/out/perf/`.

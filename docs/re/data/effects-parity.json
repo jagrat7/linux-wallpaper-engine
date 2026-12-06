@@ -41,6 +41,33 @@
    "audited_by": "Sol 6.1 batch b4"
   },
   {
+   "effect": "blurradial",
+   "verdict": "broken",
+   "user_impact": "Unmasked radial blur works; with a mask the mask is ignored, because g_Texture2Resolution stays 0 for the empty slot (Wallpaper Engine uses 2,2,2,2) and the mask UV becomes NaN.",
+   "findings": [
+    {
+     "title": "Masked radial variant depends on an unbound resolution slot",
+     "severity": "medium",
+     "evidence": [
+      "assets/effects/blurradial/shaders/effects/blur_radial_gaussian.vert:14",
+      "assets/effects/blurradial/shaders/effects/blur_radial_gaussian.frag:9",
+      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1272",
+      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1400d8250.c:613",
+      "dev/re/out/effects-audit/full/blurradial-mask-f5.png",
+      "dev/re/out/effects-audit/full/blurradial-mask-slot2-f5.png",
+      "dev/re/out/effects-audit/full/blurradial-mask-slot2.log:18"
+     ],
+     "we_behavior": "Current template reads g_Texture2Resolution for mask coordinates while the mask sampler is g_Texture1. Real-engine unset-slot fallback was not established.",
+     "our_behavior": "Sets texture resolution only for populated texture slots; g_Texture2Resolution can remain zero. Default unmasked render works; masked parity is unresolved.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Radial Blur",
+   "audited_by": "Sol 6.1 batch b1",
+   "settled_by": "decompile and renders, dev/re/out/effects-audit/full/settled-unverified.md"
+  },
+  {
    "effect": "cursorripple",
    "verdict": "broken",
    "findings": [
@@ -659,6 +686,28 @@
    "audited_by": "Sol 6.1 batch b4"
   },
   {
+   "effect": "tint",
+   "verdict": "minor",
+   "user_impact": "LDR and the default mode match; in HDR scenes the Hue, Saturation, Color and Luminosity modes differ because the HDR shader define is never set.",
+   "findings": [
+    {
+     "title": "HDR HSL blend-mode parity is unconfirmed",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/shaders/common_blending.h:12",
+      "dev/re/out/effects-audit/full/tint.md"
+     ],
+     "we_behavior": "common_blending.h conditionally saturates RGBToHSL input under HDR; the WE define path was not recovered.",
+     "our_behavior": "No engine HDR define found in CPass/ShaderUnit. LDR renders work, but exact behavior for optional HSL modes on HDR inputs has not been established.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Tint",
+   "audited_by": "Sol 6.1 batch b4",
+   "settled_by": "decompile and renders, dev/re/out/effects-audit/full/settled-unverified.md"
+  },
+  {
    "effect": "xray",
    "verdict": "minor",
    "user_impact": "The reveal follows the pointer on full-screen, untransformed layers; on scaled, offset or rotated layers it is displaced because the effect texture projection is identity.",
@@ -695,89 +744,6 @@
    ],
    "name": "X-Ray",
    "audited_by": "Sol 6.1 batch b2"
-  },
-  {
-   "effect": "blurradial",
-   "verdict": "unverified",
-   "user_impact": "Unmasked radial blur works; masked-mode parity could not be established because the template reads an unbound texture-resolution slot.",
-   "findings": [
-    {
-     "title": "Masked radial variant depends on an unbound resolution slot",
-     "severity": "medium",
-     "evidence": [
-      "assets/effects/blurradial/shaders/effects/blur_radial_gaussian.vert:14",
-      "assets/effects/blurradial/shaders/effects/blur_radial_gaussian.frag:9",
-      "dev/re/renderer/src/WallpaperEngine/Render/Objects/Effects/CPass.cpp:1272",
-      "dev/re/out/effects-audit/sonnet55/decomp-all/functions/0x1400d8250.c:613",
-      "dev/re/out/effects-audit/full/blurradial-mask-f5.png",
-      "dev/re/out/effects-audit/full/blurradial-mask-slot2-f5.png",
-      "dev/re/out/effects-audit/full/blurradial-mask-slot2.log:18"
-     ],
-     "we_behavior": "Current template reads g_Texture2Resolution for mask coordinates while the mask sampler is g_Texture1. Real-engine unset-slot fallback was not established.",
-     "our_behavior": "Sets texture resolution only for populated texture slots; g_Texture2Resolution can remain zero. Default unmasked render works; masked parity is unresolved.",
-     "confidence": "unsure",
-     "cross_cutting": null
-    }
-   ],
-   "name": "Radial Blur",
-   "audited_by": "Sol 6.1 batch b1"
-  },
-  {
-   "effect": "shimmer",
-   "verdict": "unverified",
-   "user_impact": "Default settings produce a moving cyan highlight; the supplied painted-mask preview is visually unchanged and its WE parity remains unconfirmed.",
-   "findings": [
-    {
-     "title": "HDR HSL blend-mode parity is unconfirmed",
-     "severity": "low",
-     "evidence": [
-      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/shaders/common_blending.h:12",
-      "dev/re/out/effects-audit/full/shimmer.md"
-     ],
-     "we_behavior": "common_blending.h conditionally saturates RGBToHSL input under HDR; the WE define path was not recovered.",
-     "our_behavior": "No engine HDR define found in CPass/ShaderUnit. LDR renders work, but exact behavior for optional HSL modes on HDR inputs has not been established.",
-     "confidence": "unsure",
-     "cross_cutting": null
-    },
-    {
-     "title": "Supplied painted-mask preview is visually unchanged",
-     "severity": "low",
-     "evidence": [
-      "dev/re/out/effects-audit/full/shimmer-f5.png",
-      "dev/re/out/effects-audit/full/shimmer-f60.png",
-      "dev/re/out/effects-audit/full/shimmer-f150.png",
-      "dev/re/out/effects-audit/full/shimmer-noeffect-f5.png",
-      "dev/re/out/effects-audit/full/shimmer-default-f5.png"
-     ],
-     "we_behavior": "Unconfirmed: no WE reference render for the painted-mask/direction combination.",
-     "our_behavior": "Primary frames equal effect-off; g_Time advances and no shader fails. Resetting to current-template properties and disabling masks reveals an animated cyan band.",
-     "confidence": "unsure",
-     "cross_cutting": null
-    }
-   ],
-   "name": "Shimmer",
-   "audited_by": "Sol 6.1 batch b4"
-  },
-  {
-   "effect": "tint",
-   "verdict": "unverified",
-   "user_impact": "Red multiply tint works; exact HDR behavior of the optional HSL blend modes remains unconfirmed.",
-   "findings": [
-    {
-     "title": "HDR HSL blend-mode parity is unconfirmed",
-     "severity": "low",
-     "evidence": [
-      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/shaders/common_blending.h:12",
-      "dev/re/out/effects-audit/full/tint.md"
-     ],
-     "we_behavior": "common_blending.h conditionally saturates RGBToHSL input under HDR; the WE define path was not recovered.",
-     "our_behavior": "No engine HDR define found in CPass/ShaderUnit. LDR renders work, but exact behavior for optional HSL modes on HDR inputs has not been established.",
-     "confidence": "unsure",
-     "cross_cutting": null
-    }
-   ],
-   "name": "Tint",
-   "audited_by": "Sol 6.1 batch b4"
   },
   {
    "effect": "chromaticaberration",
@@ -913,6 +879,43 @@
    "findings": [],
    "name": "Scroll",
    "audited_by": "Sol 6.1 batch b3"
+  },
+  {
+   "effect": "shimmer",
+   "verdict": "match",
+   "user_impact": "The shimmer band sweeps across the masked areas with a 1.63 s period; the earlier \"no change\" came from sampling frames at the same phase.",
+   "findings": [
+    {
+     "title": "HDR HSL blend-mode parity is unconfirmed",
+     "severity": "low",
+     "evidence": [
+      "/home/jagrat/.local/share/Steam/steamapps/common/wallpaper_engine/assets/shaders/common_blending.h:12",
+      "dev/re/out/effects-audit/full/shimmer.md"
+     ],
+     "we_behavior": "common_blending.h conditionally saturates RGBToHSL input under HDR; the WE define path was not recovered.",
+     "our_behavior": "No engine HDR define found in CPass/ShaderUnit. LDR renders work, but exact behavior for optional HSL modes on HDR inputs has not been established.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    },
+    {
+     "title": "Supplied painted-mask preview is visually unchanged",
+     "severity": "low",
+     "evidence": [
+      "dev/re/out/effects-audit/full/shimmer-f5.png",
+      "dev/re/out/effects-audit/full/shimmer-f60.png",
+      "dev/re/out/effects-audit/full/shimmer-f150.png",
+      "dev/re/out/effects-audit/full/shimmer-noeffect-f5.png",
+      "dev/re/out/effects-audit/full/shimmer-default-f5.png"
+     ],
+     "we_behavior": "Unconfirmed: no WE reference render for the painted-mask/direction combination.",
+     "our_behavior": "Primary frames equal effect-off; g_Time advances and no shader fails. Resetting to current-template properties and disabling masks reveals an animated cyan band.",
+     "confidence": "unsure",
+     "cross_cutting": null
+    }
+   ],
+   "name": "Shimmer",
+   "audited_by": "Sol 6.1 batch b4",
+   "settled_by": "decompile and renders, dev/re/out/effects-audit/full/settled-unverified.md"
   },
   {
    "effect": "spin",
