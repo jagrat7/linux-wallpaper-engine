@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { nextMakerId, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { Sortable } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { addEffect, reorderEffects } from '@/lib/maker'
-import { AddEffectMenu } from './add-effect-menu'
-import { EffectCard } from './effect-card'
+import { addEffect, changeEffect, removeEffect, reorderEffects } from '@/lib/maker'
+import { EffectPalette } from './effect-palette'
+import { EffectSettings } from './effect-settings'
+import { EffectTile } from './effect-tile'
 
 type ImageLayer = Extract<MakerLayer, { kind: 'image' }>
 
@@ -16,51 +17,85 @@ interface EffectsPanelProps {
   disabled?: boolean
 }
 
-/** The effects of an image layer, top of the stack applied last: add, order, toggle and tune them. */
+/**
+ * The effects of an image layer as tiles, first applied first: add one from the palette, drag
+ * to reorder, and open one to tune it below.
+ */
 export function EffectsPanel({ layer, change, disabled }: EffectsPanelProps) {
-  // The effect just added opens; the others keep whatever the user left them at
-  const [opened, setOpened] = useState<number | null>(null)
+  const [openId, setOpenId] = useState<number | null>(layer.effects[0]?.id ?? null)
+  const open = layer.effects.find((effect) => effect.id === openId)
+
+  const toggle = (effectId: number) =>
+    change((document) =>
+      changeEffect(document, layer.id, effectId, (effect) => ({
+        ...effect,
+        visible: !effect.visible,
+      })),
+    )
+
+  const remove = (effectId: number) => {
+    const index = layer.effects.findIndex((effect) => effect.id === effectId)
+    if (effectId === openId) {
+      setOpenId((layer.effects[index + 1] ?? layer.effects[index - 1])?.id ?? null)
+    }
+    change((document) => removeEffect(document, layer.id, effectId))
+  }
+
+  const add = (effect: string) =>
+    change((document) => {
+      // addEffect gives the new effect the document's next id
+      setOpenId(nextMakerId(document))
+      return addEffect(document, layer.id, effect)
+    })
 
   return (
     <section className="space-y-2" aria-label="Effects">
-      <div className="flex items-center justify-between">
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-          Effects
-        </h3>
-        <AddEffectMenu
-          disabled={disabled}
-          onAdd={(effect) =>
-            change((document) => {
-              // addEffect gives the new effect the document's next id
-              setOpened(nextMakerId(document))
-              return addEffect(document, layer.id, effect)
-            })
-          }
-        />
-      </div>
+      <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        Effects
+      </h3>
 
       {layer.effects.length === 0 ? (
-        <p className="text-muted-foreground border-border flex items-center justify-center gap-2 rounded-lg border border-dashed py-6 text-xs">
-          <Sparkles className="size-3.5" aria-hidden />
-          No effects
-        </p>
+        <EffectPalette wide disabled={disabled} onAdd={add} />
       ) : (
         <Sortable
+          orientation="grid"
           value={layer.effects.map((effect) => String(effect.id))}
           onValueChange={(ids) => change((document) => reorderEffects(document, layer.id, ids))}
-          className="gap-1.5"
+          className="grid grid-cols-5 gap-0.5"
         >
           {layer.effects.map((instance) => (
-            <EffectCard
+            <EffectTile
               key={instance.id}
-              layerId={layer.id}
               instance={instance}
-              change={change}
-              defaultOpen={opened === instance.id || layer.effects.length === 1}
+              open={instance.id === open?.id}
+              onSelect={() => setOpenId(instance.id === open?.id ? null : instance.id)}
+              onToggle={() => toggle(instance.id)}
+              onRemove={() => remove(instance.id)}
             />
           ))}
+          <EffectPalette disabled={disabled} onAdd={add} />
         </Sortable>
       )}
+
+      <AnimatePresence mode="wait" initial={false}>
+        {open && (
+          <motion.div
+            key={open.id}
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.14 }}
+          >
+            <EffectSettings
+              layerId={layer.id}
+              instance={open}
+              change={change}
+              onToggle={() => toggle(open.id)}
+              onRemove={() => remove(open.id)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   )
 }

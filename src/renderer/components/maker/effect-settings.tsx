@@ -1,4 +1,4 @@
-import { ChevronRight, Eye, EyeOff, SlidersHorizontal, X } from 'lucide-react'
+import { Eye, EyeOff, SlidersHorizontal, Trash2 } from 'lucide-react'
 import {
   findMakerEffect,
   isMakerPropertyActive,
@@ -6,23 +6,28 @@ import {
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { IconButton } from '@/components/ui/icon-button'
-import { SortableHandle, SortableItem } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeEffect, isBindable, removeEffect, setEffectValue, toggleBinding } from '@/lib/maker'
-import { cn } from '@/lib/utils'
+import { isBindable, setEffectValue, toggleBinding } from '@/lib/maker'
+import { EffectIcon } from './effect-icons'
 import { EffectPropertyControl } from './effect-property-control'
 
-interface EffectCardProps {
+interface EffectSettingsProps {
   layerId: number
   instance: MakerEffectInstance
   change: MakerChange
-  defaultOpen: boolean
+  onToggle: () => void
+  onRemove: () => void
 }
 
-/** One effect on a layer: its header to drag, toggle and remove it, and its properties. */
-export function EffectCard({ layerId, instance, change, defaultOpen }: EffectCardProps) {
+/** The open effect: its name, to hide or remove it, and a control per property it uses. */
+export function EffectSettings({
+  layerId,
+  instance,
+  change,
+  onToggle,
+  onRemove,
+}: EffectSettingsProps) {
   const definition = findMakerEffect(instance.effect)
   const name = definition?.name ?? instance.effect
   const properties =
@@ -31,46 +36,37 @@ export function EffectCard({ layerId, instance, change, defaultOpen }: EffectCar
     ) ?? []
 
   return (
-    <SortableItem value={String(instance.id)}>
-      <Collapsible
-        defaultOpen={defaultOpen}
-        className={cn(
-          'bg-card border-border rounded-lg border transition-opacity',
-          !instance.visible && 'opacity-60',
-        )}
-      >
-        <div className="flex items-center gap-1 py-1 pr-1 pl-1.5">
-          <SortableHandle aria-label={`Move ${name}`} />
-          <CollapsibleTrigger className="group/trigger flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-sm font-medium">
-            <ChevronRight
-              className="text-muted-foreground size-3.5 shrink-0 transition-transform group-data-[state=open]/trigger:rotate-90"
-              aria-hidden
-            />
-            <span className="truncate">{name}</span>
-          </CollapsibleTrigger>
-          <IconButton
-            icon={instance.visible ? Eye : EyeOff}
-            size="sm"
-            aria-label={instance.visible ? `Hide ${name}` : `Show ${name}`}
-            title={instance.visible ? 'Hide' : 'Show'}
-            onClick={() =>
-              change((document) =>
-                changeEffect(document, layerId, instance.id, (effect) => ({
-                  ...effect,
-                  visible: !effect.visible,
-                })),
-              )
-            }
-          />
-          <IconButton
-            icon={X}
-            size="sm"
-            aria-label={`Remove ${name}`}
-            title="Remove"
-            onClick={() => change((document) => removeEffect(document, layerId, instance.id))}
-          />
-        </div>
-        <CollapsibleContent className="border-border space-y-0.5 border-t px-1 py-1.5">
+    <div
+      role="group"
+      aria-label={`${name} settings`}
+      className="bg-card border-border rounded-lg border"
+    >
+      <div className="flex items-center gap-2 py-1 pr-1 pl-1.5">
+        <span
+          className="bg-muted/60 size-7 shrink-0 rounded-md p-0.5"
+          data-play={instance.visible ? 'always' : 'never'}
+        >
+          <EffectIcon effect={instance.effect} className="size-full" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+        <IconButton
+          icon={instance.visible ? Eye : EyeOff}
+          size="sm"
+          aria-label={instance.visible ? `Hide ${name}` : `Show ${name}`}
+          title={instance.visible ? 'Hide' : 'Show'}
+          onClick={onToggle}
+        />
+        <IconButton
+          icon={Trash2}
+          size="sm"
+          aria-label={`Remove ${name}`}
+          title="Remove"
+          className="hover:text-destructive"
+          onClick={onRemove}
+        />
+      </div>
+      {properties.length > 0 && (
+        <div className="border-border space-y-0.5 border-t px-1 py-1.5">
           {properties.map((property) => {
             const changed = Object.hasOwn(instance.values, property.key)
             const bound = Boolean(instance.bindings?.[property.key])
@@ -115,8 +111,8 @@ export function EffectCard({ layerId, instance, change, defaultOpen }: EffectCar
               </SettingRow>
             )
           })}
-        </CollapsibleContent>
-      </Collapsible>
-    </SortableItem>
+        </div>
+      )}
+    </div>
   )
 }

@@ -5,7 +5,9 @@ import {
   MAKER_PARTICLE_OPTIONS,
   addParticleLayer,
   addTextLayer,
+  makerEffectSummary,
   reorderLayers,
+  searchMakerEffects,
 } from './maker'
 
 const picture = {
@@ -48,5 +50,29 @@ describe('what the editor offers', () => {
         .toSorted(),
     )
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
+  })
+})
+
+const ids = (groups: typeof MAKER_EFFECT_GROUPS) =>
+  groups.flatMap(({ effects }) => effects.map(({ id }) => id))
+
+describe('finding an effect', () => {
+  it('offers everything for an empty query', () => {
+    expect(searchMakerEffects('  ')).toBe(MAKER_EFFECT_GROUPS)
+  })
+
+  it('matches names, descriptions and groups, every word, ignoring case', () => {
+    expect(ids(searchMakerEffects('RIPPLE'))).toEqual(
+      expect.arrayContaining(['waterripple', 'cursorripple']),
+    )
+    expect(ids(searchMakerEffects('water ripple'))).toEqual(['waterripple'])
+    expect(searchMakerEffects('blur').map(({ group }) => group)).toContain('blur')
+    expect(searchMakerEffects('nothing like this')).toEqual([])
+  })
+
+  it('reads descriptions as plain text', () => {
+    const parallax = MAKER_EFFECTS.find(({ id }) => id === 'depthparallax')
+    expect(parallax?.description).toMatch(/<b>/)
+    expect(parallax && makerEffectSummary(parallax)).not.toMatch(/[<>]/)
   })
 })
