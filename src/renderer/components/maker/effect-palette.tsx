@@ -114,12 +114,19 @@ export function EffectPalette({ onAdd, disabled, wide }: EffectPaletteProps) {
             <p className="text-muted-foreground py-8 text-center text-xs">No effects match</p>
           )}
         </div>
-        {hovered && (
-          <p className="text-muted-foreground border-t px-3 py-2 text-xs">
-            <span className="text-foreground font-medium">{hovered.name}</span>{' '}
-            {makerEffectSummary(hovered)}
-          </p>
-        )}
+        <p
+          className="text-muted-foreground line-clamp-2 h-12 shrink-0 border-t px-3 py-2 text-xs/4"
+          title={hovered ? makerEffectSummary(hovered) : undefined}
+        >
+          {hovered ? (
+            <>
+              <span className="text-foreground font-medium">{hovered.name}</span>{' '}
+              {makerEffectSummary(hovered)}
+            </>
+          ) : (
+            'Point at an effect to see what it does'
+          )}
+        </p>
       </PopoverContent>
     </Popover>
   )
