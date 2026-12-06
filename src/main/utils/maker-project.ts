@@ -19,7 +19,7 @@ import {
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
 import { Schema } from 'effect'
-import { hostSpawn } from './host'
+import { hostExecFileAsync, hostSpawn } from './host'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
 //
@@ -466,6 +466,37 @@ export function previewSize(width: number, height: number, longestSide = 960) {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const HYPRLAND_PREVIEW_RULE = {
+  on: 'hl.window_rule({ name = "lwe-maker-preview", enabled = true, match = { title = "^wallpaperengine$", class = "^$" }, workspace = "special:lwe-maker-preview silent", no_focus = true, no_initial_focus = true, render_unfocused = true, no_anim = true })',
+  off: 'hl.window_rule({ name = "lwe-maker-preview", enabled = false })',
+}
+let previewsRendering = 0
+let previewRuleChange: Promise<unknown> = Promise.resolve()
+
+const setHyprlandPreviewRule = (state: keyof typeof HYPRLAND_PREVIEW_RULE) => {
+  previewRuleChange = previewRuleChange
+    .then(() => hostExecFileAsync('hyprctl', ['eval', HYPRLAND_PREVIEW_RULE[state]]))
+    .catch(() => undefined)
+  return previewRuleChange
+}
+
+/**
+ * linux-wallpaperengine can only draw in a real window, so on Hyprland its preview windows are
+ * sent to a hidden special workspace without focus while any preview renders. The window shares
+ * its title with window-mode wallpapers, which is why the rule is only on for that time. Other
+ * desktops still show the window briefly until the renderer gains an offscreen mode.
+ */
+async function keepPreviewsOffScreen(): Promise<() => Promise<void>> {
+  if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return async () => undefined
+  previewsRendering += 1
+  if (previewsRendering === 1) await setHyprlandPreviewRule('on')
+  else await previewRuleChange
+  return async () => {
+    previewsRendering -= 1
+    if (previewsRendering === 0) await setHyprlandPreviewRule('off')
+  }
+}
+
 /**
  * Renders a project off the desktop and returns one frame as PNG bytes. It runs the renderer in
  * its screenshot mode in a window of its own, never on a screen's background, and stops it as
@@ -499,6 +530,7 @@ export async function renderProject({
     projectDir,
   ]
 
+  const showPreviewsAgain = await keepPreviewsOffScreen()
   const proc = hostSpawn('linux-wallpaperengine', args, { stdio: ['ignore', 'ignore', 'pipe'] })
   let stderr = ''
   let exited = false
@@ -542,6 +574,7 @@ export async function renderProject({
       await spawnError
       clearTimeout(forced)
     }
+    await showPreviewsAgain()
     await fs.rm(scratch, { recursive: true, force: true })
   }
 }
