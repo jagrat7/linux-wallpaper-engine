@@ -6,7 +6,7 @@ source_dir=$out/fork-portghost
 build_dir=$out/fork-portghost-build
 renderer_commit=b7e2297601d8a81a12615822e2011410d3bff164
 glm_commit=0af55ccecd98d4e5a8d1fad7de25ba429d60e863
-patch_file=$here/../patches/portghost-puppet-runtime.patch
+patch_file=$here/../patches/portghost-headless.patch
 case ${1:-} in
   setup)
     mkdir -p "$out"
@@ -28,7 +28,7 @@ case ${1:-} in
       :
     else
       upgraded=false
-      for previous in "$here/../patches/portghost-puppet-parser.patch" "$here/../patches/portghost-named-bones.patch"; do
+      for previous in "$here/../patches/portghost-puppet-runtime.patch" "$here/../patches/portghost-puppet-parser.patch" "$here/../patches/portghost-named-bones.patch"; do
         if git -C "$source_dir" apply --reverse --check "$previous" 2>/dev/null; then
           git -C "$source_dir" apply --reverse "$previous"
           if ! git -C "$source_dir" apply --check "$patch_file"; then

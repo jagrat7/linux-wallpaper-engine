@@ -71,6 +71,32 @@ python3 -I -B dev/re/tools/puppet_blending_verify.py <native-fixture-directory> 
 
 The baseline probe is compiled from the pinned source plus the immutable parser checkpoint patch, using that version's actual header/layout. It does not link a new `ActiveLayer` against an older ABI. `puppet-runtime.ts --blending` adds five frame assertions; put `stacking.mdl` and `layers.mdl` from the blending helper's output alongside the native fixtures. With `--morphs --tracks --blending`, also include `multi-tail-playback.mdl` from the parser verification helper.
 
+## Off-screen previews
+
+The maker needs preview frames without a window. Before this, previews opened a real renderer window, and Hyprland was told to move it to a hidden special workspace. That rule is Hyprland-only, still maps a window, and depends on the compositor presenting frames. The [headless patch](../../dev/re/patches/portghost-headless.patch) builds on the runtime patch and adds two flags:
+
+- `--headless` renders into an EGL pbuffer of the `--window` size (1920×1080 by default) and never connects to a display server. Combined with `--screenshot`, it draws the scene for `--screenshot-delay` frames, writes the PNG, and exits on its own.
+- `--frame-stream <file>` (needs `--headless`) keeps rendering at `--fps` and writes each frame to `<file>`. Each frame is a 16-byte header (`LWEF`, then width, height and frame number as little-endian uint32), followed by RGBA pixels, top row first. Writes are non-blocking: while the reader is behind, the engine stops drawing until it catches up. When the reader goes away, the engine exits. `/dev/fd/N` duplicates an inherited descriptor rather than reopening it, so pipes and socketpairs both work.
+
+EGL is reached through `EGL_EXT_platform_device`, preferring a hardware device over Mesa's software one. It falls back to `EGL_MESA_platform_surfaceless`, then to the default display. Nothing depends on Wayland, X11 or presentation. On this machine, every run used the RTX 5070 on the proprietary driver (`Rendering off screen at 960x540 on NVIDIA GeForce RTX 5070/PCIe/SSE2`). The new driver is built only when CMake finds EGL (`ENABLE_HEADLESS`). Headless refuses `--screen-root`/background mode and `--daemon`, needs `--screenshot` or `--frame-stream`, and turns off the fullscreen pause.
+
+A windowed render sizes its intermediate targets by the monitor; a headless one sizes them by its own viewport. That is cheaper and right for previews, but it softens some effects slightly. Setting `LWE_CLAMPOUTPUT=1920x1080` restores pixel parity, which was used to prove that the remaining differences come from this size alone.
+
+[headless_verify.py](../../dev/re/tools/headless_verify.py) checks the build against windowed captures on a private Xvfb. Spec and evidence are under ignored `dev/re/out/headless/` (`spec.json`, `run/results.json`, `run/clamp-parity.json`, per-scene PNGs and logs). All runs were at 960×540.
+
+| Scene | Headless exit (session, X11, no display) | Windows mapped / focus changes | Mean abs diff, window vs window / headless vs window / with clamp | Stream at 20 fps: measured, engine CPU streaming / paused, RSS |
+|---|---|---|---|---|
+| wpx-wallhaven-yqm7lk (maker) | 0.91–0.92 s | 0 / 0 | 0.001 / 5.82 / 0.001 | 19.95, 2.3% / 0.0%, 302 MiB |
+| 1139304621 Forest River | 0.76–0.83 s | 0 / 0 | 0.647 / 3.89 / 0.040 | 19.96, 2.3% / 0.0%, 215 MiB |
+| 1457581889 Long train | 1.24–1.35 s | 0 / 0 | 0.003 / 3.60 / 0.026 | 19.96, 3.3% / 0.0%, 222 MiB |
+| 2696556416 Giyuu (puppet) | 1.16–1.28 s | 0 / 0 | 0.006 / 1.02 / 0.016 | 19.97, 3.7% / 0.5%, 230 MiB |
+| 2986534954 Edgerunners | 0.64–0.72 s | 0 / 0 | 0.002 / 0.77 / 0.002 | 19.95, 2.3% / 0.5%, 200 MiB |
+| 1714139291 (video) | 0.73–0.74 s | 0 / 0 | 0 / 0 / — | 18.84, 52% / 42%, 677 MiB |
+
+Windowed baselines take 0.9–1.7 s, and the screenshot mode only finishes when killed. Each headless run was polled at least 86 times with `hyprctl clients -j` and `activewindow -j`. Every stream numbered its frames in sequence, resumed after a 2 s unread pause with the next numbers, and exited with status 0 within 0.17 s of the reader closing (0.41 s for the video). Frame 5 of a stream matches the frame-5 screenshot (mean diff 0.035). The video wallpaper's screenshot is black in both modes, a gap that predates this patch, and mpv keeps decoding while the stream is paused.
+
+The same change rebased onto upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) `a0ddce586e9ff12e9d31ca6b103f6036cc1b68fe` is [upstream-almamu-headless.patch](../../dev/re/patches/upstream-almamu-headless.patch). It adds 608 lines and removes 3 across 10 files, including README docs. It leaves out the fork-only pieces and builds with upstream's `-Werror`. Its evidence is in `dev/re/out/headless/upstream/results.json`: three scenes, no windows, exit in about 0.6 s, diffs within window-to-window noise, and streams in sequence. It has not been offered upstream.
+
 ## Reproduce
 
 ```sh
@@ -78,11 +104,14 @@ dev/re/tools/renderer-fork.sh setup
 dev/re/tools/renderer-fork.sh patch
 dev/re/tools/renderer-fork.sh build
 dev/re/tools/renderer-fork.sh probe <model.mdl> [...]
+python3 -I -B dev/re/tools/headless_verify.py dev/re/out/headless/spec.json
 ```
+
+The headless check needs a private Xvfb on the spec's `xvfb_display`. It never touches the running desktop wallpaper.
 
 Unsupported container/section versions still reject the puppet and let the caller use its flat-image fallback; no corpus model regresses, but this can sacrifice a warped bind pose for an unsupported future file.
 
-The patch command applies the consolidated runtime patch to the pinned base, accepts an already patched checkout, and upgrades either the earlier named-bone-only or bounded-parser state. It rejects unrelated source changes.
+The patch command applies the consolidated headless patch to the pinned base, accepts an already patched checkout, and upgrades the earlier runtime, bounded-parser or named-bone-only state. It rejects unrelated source changes.
 
 The helper pins the renderer and GLM 1.0.1 (`0af55ccecd98d4e5a8d1fad7de25ba429d60e863`) under this checkout. Other development libraries already present on this machine are required by CMake; no system packages are installed by the helper. The CEF distribution is downloaded by the fork's CMake configuration into its build directory. Builds default to two jobs; `WE_RE_BUILD_JOBS` changes this. Keep the patch state explicit when comparing an unpatched build.
 
