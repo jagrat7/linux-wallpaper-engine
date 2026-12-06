@@ -37,7 +37,7 @@ export function LayerList({
   const layers = document.layers.toReversed()
 
   return (
-    <section className="flex min-h-0 flex-col gap-2" aria-label="Layers">
+    <section className="flex flex-col gap-2" aria-label="Layers">
       <div className="flex items-center justify-between">
         <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
           Layers
@@ -66,24 +66,22 @@ export function LayerList({
         </DropdownMenu>
       </div>
 
-      <div className="scrollbar-styled min-h-0 overflow-y-auto">
-        <Sortable
-          value={layers.map((layer) => String(layer.id))}
-          onValueChange={(ids) => change((current) => reorderLayers(current, ids))}
-          className="gap-1"
-        >
-          {layers.map((layer) => (
-            <LayerRow
-              key={layer.id}
-              layer={layer}
-              selected={layer.id === selected}
-              onSelect={() => onSelect(layer.id)}
-              change={change}
-              removable={document.layers.length > 1}
-            />
-          ))}
-        </Sortable>
-      </div>
+      <Sortable
+        value={layers.map((layer) => String(layer.id))}
+        onValueChange={(ids) => change((current) => reorderLayers(current, ids))}
+        className="gap-1"
+      >
+        {layers.map((layer) => (
+          <LayerRow
+            key={layer.id}
+            layer={layer}
+            selected={layer.id === selected}
+            onSelect={() => onSelect(layer.id)}
+            change={change}
+            removable={document.layers.length > 1}
+          />
+        ))}
+      </Sortable>
     </section>
   )
 }

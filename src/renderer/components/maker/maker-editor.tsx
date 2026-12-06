@@ -18,13 +18,12 @@ import {
 import { Input } from '@/components/ui/input'
 import { useGlass } from '@/hooks/use-glass'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
-import { addParticleLayer, addTextLayer, layerLabel, pickImage } from '@/lib/maker'
+import { addParticleLayer, addTextLayer, pickImage } from '@/lib/maker'
 import { rpcCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
 import { EffectsPanel } from './effects-panel'
-import { LAYER_ICONS } from './layer-icons'
 import { LayerInspector } from './layer-inspector'
 import { LayerList } from './layer-list'
 import { MakerPreview } from './maker-preview'
@@ -54,7 +53,6 @@ export function MakerEditor({
   // The picked layer, else the top one
   const selected =
     document.layers.find((layer) => layer.id === selectedId) ?? document.layers.at(-1) ?? null
-  const SelectedIcon = LAYER_ICONS[selected?.kind ?? 'image']
   const hasAssets = snapshot.assetsDir !== null
   // What the title field shows while it is being typed in, even when emptied
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
@@ -149,27 +147,7 @@ export function MakerEditor({
 
       <ErrorMessage message={message} setMessage={setMessage} className="bg-destructive/10 mb-0" />
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[15rem_minmax(0,1fr)_21rem]">
-        <aside
-          className={cn('border-border bg-card flex min-h-0 flex-col rounded-xl border p-3', glass)}
-        >
-          <LayerList
-            document={document}
-            selected={selected?.id ?? null}
-            onSelect={setSelectedId}
-            change={change}
-            onAdd={addLayer}
-            canAddParticles={hasAssets}
-            addingImage={addingImage}
-          />
-          {addingImage && (
-            <p className="text-muted-foreground mt-2 flex items-center gap-1.5 text-xs">
-              <Loader2 className="size-3 animate-spin" aria-hidden />
-              Adding image
-            </p>
-          )}
-        </aside>
-
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-h-64 min-w-0">
           <MakerPreview
             project={project}
@@ -187,17 +165,28 @@ export function MakerEditor({
             glass,
           )}
         >
+          <LayerList
+            document={document}
+            selected={selected?.id ?? null}
+            onSelect={setSelectedId}
+            change={change}
+            onAdd={addLayer}
+            canAddParticles={hasAssets}
+            addingImage={addingImage}
+          />
+          {addingImage && (
+            <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+              <Loader2 className="size-3 animate-spin" aria-hidden />
+              Adding image
+            </p>
+          )}
           {selected && (
-            <>
-              <h2 className="flex min-w-0 items-center gap-2 px-1 text-sm font-semibold">
-                <SelectedIcon className="text-muted-foreground size-4 shrink-0" aria-hidden />
-                <span className="truncate">{layerLabel(selected)}</span>
-              </h2>
+            <div className="border-border space-y-4 border-t pt-4">
               <LayerInspector document={document} layer={selected} change={change} />
               {selected.kind === 'image' && (
                 <EffectsPanel layer={selected} change={change} disabled={!hasAssets} />
               )}
-            </>
+            </div>
           )}
         </aside>
       </div>
