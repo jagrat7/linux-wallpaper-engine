@@ -184,7 +184,12 @@ export function MakerEditor({
             <div className="border-border space-y-4 border-t pt-4">
               <LayerInspector document={document} layer={selected} change={change} />
               {selected.kind === 'image' && (
-                <EffectsPanel layer={selected} change={change} disabled={!hasAssets} />
+                <EffectsPanel
+                  key={selected.id}
+                  layer={selected}
+                  change={change}
+                  disabled={!hasAssets}
+                />
               )}
             </div>
           )}
