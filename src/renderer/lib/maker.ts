@@ -265,6 +265,30 @@ export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDef
     ),
   ).map(([group, effects = []]) => ({ group, effects }))
 
+/** A catalog group's name as a heading: `colorize` → `Colorize`. */
+export const groupLabel = (group: string): string => group.charAt(0).toUpperCase() + group.slice(1)
+
+/** An effect's description as plain text; a few catalog descriptions carry HTML tags. */
+export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
+  effect.description
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** The offered effects whose name, description or group holds every word of `query`. */
+export function searchMakerEffects(query: string): typeof MAKER_EFFECT_GROUPS {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return MAKER_EFFECT_GROUPS
+  return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) => {
+    const matches = effects.filter((effect) => {
+      const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+    return matches.length > 0 ? [{ group, effects: matches }] : []
+  })
+}
+
 /** Particle presets the editor offers, leaving out those the renderer cannot draw. */
 export const MAKER_PARTICLE_OPTIONS = MAKER_PARTICLE_PRESETS.filter(
   (preset) => preset.support !== 'broken',
