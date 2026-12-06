@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, ImagePlus, Loader2 } from 'lucide-react'
-import type { MakerProject } from '@wallpaperx/contracts/maker'
+import { makerPreviewUrl, type MakerProject } from '@wallpaperx/contracts/maker'
 import { useImageDrop } from '@/hooks/use-image-drop'
-import { mediaUrl } from '@/lib/platform'
-import { invalidate, rpcCall, rpcKey } from '@/lib/rpc'
+import { usePreviewStream } from '@/hooks/use-preview-stream'
+import { isElectronRenderer, mediaUrl } from '@/lib/platform'
+import { invalidate, rpcCall, rpcKey, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 interface MakerPreviewProps {
@@ -21,8 +22,10 @@ interface MakerPreviewProps {
 }
 
 /**
- * One frame of the project as linux-wallpaperengine draws it, rendered again after every save.
- * The last good frame stays up while the next renders, so the preview never blanks or flickers.
+ * The project as linux-wallpaperengine draws it. Where the renderer can stream frames off
+ * screen, the preview plays live and starts again after every save; otherwise it is one frame,
+ * rendered again after every save. The last good frame stays up while the next renders, so the
+ * preview never blanks or flickers.
  */
 export function MakerPreview({
   project,
@@ -51,10 +54,19 @@ export function MakerPreview({
   const [frame, setFrame] = useState<string | null>(null)
   if (render.data?.success && render.data.image !== frame) setFrame(render.data.image)
 
+  // The live preview, fetched through the app's own protocol, so only in the app window
+  const { data: snapshot } = useQuery(rpcQuery('maker.snapshot'))
+  const canStream = canRender && Boolean(snapshot?.canStream) && isElectronRenderer()
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const live = usePreviewStream(
+    canvas,
+    canStream ? makerPreviewUrl(project.id, project.updatedAt) : null,
+  )
+
   const { dragging, dropProps } = useImageDrop(onDropImage)
   const shown = frame ?? (project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null)
-  const busy = canRender && (pending || render.isFetching)
-  const error = render.data && !render.data.success ? render.data.error : null
+  const busy = canRender && (pending || (live.showing ? live.starting : render.isFetching))
+  const error = live.error ?? (render.data && !render.data.success ? render.data.error : null)
 
   return (
     <div
@@ -84,6 +96,17 @@ export function MakerPreview({
           />
         ) : (
           <div className="size-full" />
+        )}
+
+        {canStream && (
+          <canvas
+            ref={canvas}
+            aria-label={`Live preview of ${project.document.title}`}
+            className={cn(
+              'absolute inset-0 size-full object-contain',
+              !live.showing && 'invisible',
+            )}
+          />
         )}
 
         {dragging && (

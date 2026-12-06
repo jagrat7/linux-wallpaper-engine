@@ -15,9 +15,9 @@ export interface IMakerService {
   mutate(action: MakerAction): Promise<MakerResult>
 
   /**
-   * One frame of a project as linux-wallpaperengine plays it. Drawn in a window of the
-   * renderer's own, never on a screen's background; renders run one at a time. The frame
-   * also replaces the project's preview image.
+   * One frame of a project as linux-wallpaperengine plays it. Drawn off screen where the
+   * renderer takes `--headless`, else in a window of its own, never on a screen's background;
+   * renders run one at a time. The frame also replaces the project's preview image.
    */
   render(id: string): Promise<MakerRender>
 }

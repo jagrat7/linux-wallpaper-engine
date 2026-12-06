@@ -6,7 +6,9 @@ import {
   makerTextureStem,
   type MakerImageInput,
 } from '@wallpaperx/contracts/maker'
+import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { MAKER_TEXTURE_SETTINGS, makerJson } from '../../utils/maker-project'
+import { backendService } from '../backends/backend'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 interface Picture {
   image: Electron.NativeImage
@@ -92,4 +94,13 @@ export async function writeTexture(dir: string, input: MakerImageInput, picture:
     }),
   )
   return texture
+}
+
+/**
+ * The optional flags the installed linux-wallpaperengine's help lists (`BackendState.accepts`),
+ * read once per build of the program by the backend service.
+ */
+export async function rendererAccepts(): Promise<string[]> {
+  const states = await backendService.query([WALLPAPER_ENGINE_BACKEND])
+  return states.get(WALLPAPER_ENGINE_BACKEND.command)?.accepts ?? []
 }

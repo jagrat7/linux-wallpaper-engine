@@ -1,0 +1,95 @@
+import { useEffect, useState, type RefObject } from 'react'
+import { frameSplitter } from '@/lib/frame-stream'
+
+interface PreviewStream {
+  /** The canvas holds a frame, from this stream or the one before it. */
+  showing: boolean
+  /** This stream has not drawn its first frame yet. */
+  starting: boolean
+  /** Why this stream stopped early. */
+  error: string | null
+}
+
+/**
+ * Plays the live preview at `url` (`maker-preview://`) on `canvasRef`: the renderer's raw
+ * frames, drawn as they arrive. Reading stops while the window is hidden or the canvas is off
+ * screen, and a renderer whose frames are not read waits without drawing. A new `url` (after a
+ * save) or unmounting cancels the fetch, which stops the renderer. The canvas keeps the last
+ * frame until the next stream draws over it.
+ */
+export function usePreviewStream(
+  canvasRef: RefObject<HTMLCanvasElement | null>,
+  url: string | null,
+): PreviewStream {
+  const [drawn, setDrawn] = useState<{ url: string | null; any: boolean }>({
+    url: null,
+    any: false,
+  })
+  const [failure, setFailure] = useState<{ url: string; error: string } | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const context = canvas?.getContext('2d')
+    if (!url || !canvas || !context) return undefined
+
+    const controller = new AbortController()
+    const { signal } = controller
+    let onScreen = true
+    let wake: (() => void) | null = null
+    const visible = () => document.visibilityState === 'visible' && onScreen
+    const maybeWake = () => {
+      if (!visible() && !signal.aborted) return
+      wake?.()
+      wake = null
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen = entry?.isIntersecting ?? true
+      maybeWake()
+    })
+    observer.observe(canvas)
+    document.addEventListener('visibilitychange', maybeWake, { signal })
+    signal.addEventListener('abort', maybeWake)
+
+    let first = true
+    const push = frameSplitter((frame) => {
+      if (canvas.width !== frame.width) canvas.width = frame.width
+      if (canvas.height !== frame.height) canvas.height = frame.height
+      context.putImageData(new ImageData(frame.pixels, frame.width, frame.height), 0, 0)
+      if (first) {
+        first = false
+        setDrawn({ url, any: true })
+      }
+    })
+
+    const play = async () => {
+      const response = await fetch(url, { signal, cache: 'no-store' })
+      if (!response.ok || !response.body) throw new Error(await response.text())
+      const reader = response.body.getReader()
+      for (;;) {
+        if (!visible()) await new Promise<void>((resolve) => (wake = resolve))
+        const { done, value } = await reader.read()
+        if (done) return
+        push(value)
+      }
+    }
+    play().catch((error: unknown) => {
+      if (signal.aborted) return
+      setFailure({
+        url,
+        error: error instanceof Error && error.message ? error.message : 'The live preview stopped',
+      })
+    })
+
+    return () => {
+      controller.abort()
+      observer.disconnect()
+    }
+  }, [canvasRef, url])
+
+  const error = failure && failure.url === url ? failure.error : null
+  return {
+    showing: drawn.any && error === null,
+    starting: url !== null && drawn.url !== url && error === null,
+    error,
+  }
+}

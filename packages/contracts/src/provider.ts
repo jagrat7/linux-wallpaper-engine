@@ -108,6 +108,8 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       '--disable-particles',
       '--set-property',
     ],
+    // Off-screen previews in the maker; without them a preview renders in a window
+    optional: ['--headless', '--frame-stream'],
     since: 'built on 2025-12-10',
   },
 }
