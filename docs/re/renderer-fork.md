@@ -97,6 +97,21 @@ Windowed baselines take 0.9–1.7 s, and the screenshot mode only finishes when 
 
 The same change rebased onto upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) `a0ddce586e9ff12e9d31ca6b103f6036cc1b68fe` is [upstream-almamu-headless.patch](../../dev/re/patches/upstream-almamu-headless.patch). It adds 608 lines and removes 3 across 10 files, including README docs. It leaves out the fork-only pieces and builds with upstream's `-Werror`. Its evidence is in `dev/re/out/headless/upstream/results.json`: three scenes, no windows, exit in about 0.6 s, diffs within window-to-window noise, and streams in sequence. It has not been offered upstream.
 
+## Effect render targets
+
+An effect's `fbos` entries can set `width`, `height` and `uvs`, but the renderer read only `name`, `format`, `scale` and `unique`. Every FBO was sized to the image divided by `scale`, and it took the image's texture flags, usually clamp-to-edge. Upstream Almamu `a0ddce5` has the same gap.
+
+Among the installed effects, only Glitter uses these fields: `_rt_GlitterTiles` is `256×256` with `"uvs": "repeat"`. Its combine pass samples the tiles at `uv.x × aspect × granularity`, which passes 1 on any wide image. With clamping, every column past that point repeated the last one, so the right part of the image showed horizontal streaks instead of sparkles.
+
+The [effect FBO patch](../../dev/re/patches/portghost-effect-fbos.patch) builds on the headless patch:
+
+- `width` and `height` together give a fixed size that replaces the image size.
+- `"uvs": "repeat"` drops the clamp flags so the target wraps.
+
+`format` is still ignored. Every FBO is RGBA8, which is enough for Glitter's `r8` tiles because the shader reads only `.r`.
+
+Checked on the maker's `wpx-wallhaven-yqm7lk` (960×409, granularity 1), first with Glitter alone and then with its full stack of five effects. Sparkles cover the whole image, there are no streaks, and they twinkle: 26,202 pixels changed by more than 20 between frames 209 and 223. Cursor Ripple's `fit` remains unhandled.
+
 ## Reproduce
 
 ```sh
