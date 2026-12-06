@@ -4,6 +4,8 @@ import * as path from 'node:path'
 import {
   MAKER_DOCUMENT_FILE,
   MAKER_DOCUMENT_VERSION,
+  MAKER_FRAME_HEADER_BYTES,
+  MAKER_PREVIEW_FPS,
   MAKER_PARTICLE_PRESETS,
   MAKER_PROJECT_PREFIX,
   findMakerEffect,
@@ -15,11 +17,14 @@ import {
   type MakerEffectInstance,
   type MakerLayer,
   type MakerProject,
+  type MakerSnapshot,
   type MakerUserProperty,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
 import { Schema } from 'effect'
-import { hostSpawn } from './host'
+import type { ChildProcess } from 'node:child_process'
+import { Readable } from 'node:stream'
+import { hostExecFileAsync, hostSpawn } from './host'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
 //
@@ -70,6 +75,19 @@ export const makerJson = (value: unknown) => `${JSON.stringify(sorted(value), nu
 
 const vector = (...components: number[]) =>
   components.map((component) => component.toFixed(5)).join(' ')
+
+/**
+ * A unit-range colour as the editor writes one, every channel with decimals. The installed
+ * renderer reads a colour without a decimal point, such as `1 1 1`, as 0-255 channels, so
+ * white text drew black.
+ */
+const unitColor = (color: string) =>
+  vector(
+    ...color
+      .trim()
+      .split(/\s+/)
+      .map((channel) => Number(channel) || 0),
+  )
 
 /**
  * The installed renderer splits a text value on ASCII spaces and reads it as a vector, so a
@@ -152,7 +170,7 @@ function layerObject(
   if (layer.kind === 'text') {
     return {
       ...base,
-      color: bound(layer.color, layer.bindings?.color, known),
+      color: bound(unitColor(layer.color), layer.bindings?.color, known),
       // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
       // from the assets directory draws in both
       font: layer.font,
@@ -383,6 +401,12 @@ export async function writeProject(
   }
 }
 
+const modified = (file: string) =>
+  fs.stat(file).then(
+    (stat) => stat.mtimeMs,
+    () => null,
+  )
+
 /** A maker document decoded from disk, using the same schema as save requests. */
 export async function readProject(id: string, dir: string): Promise<MakerProject> {
   Schema.decodeUnknownSync(MakerProjectId)(id)
@@ -390,11 +414,17 @@ export async function readProject(id: string, dir: string): Promise<MakerProject
     JSON.parse(await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')),
   )
   const thumbnail = path.join(dir, MAKER_PREVIEW_FILE)
-  const hasThumbnail = await fs.access(thumbnail).then(
-    () => true,
-    () => false,
-  )
-  return { id, path: dir, document, ...(hasThumbnail && { thumbnail }) }
+  const [saved, previewed] = await Promise.all([
+    modified(path.join(dir, MAKER_DOCUMENT_FILE)),
+    modified(thumbnail),
+  ])
+  return {
+    id,
+    path: dir,
+    document,
+    ...(previewed !== null && { thumbnail }),
+    updatedAt: Math.max(saved ?? 0, previewed ?? 0),
+  }
 }
 
 /** Projects the maker wrote under a root: folders with its prefix that hold a readable document. */
@@ -424,6 +454,11 @@ export interface RenderOptions {
   /** How long the scene plays before the capture; particles need a few seconds to show. */
   settleMs?: number
   timeoutMs?: number
+  /**
+   * The renderer takes `--headless`: it draws off screen, with no window on any desktop, and
+   * exits once the capture is written. Without it the capture is drawn in a window.
+   */
+  headless?: boolean
 }
 
 // The renderer captures its fifth frame at the latest, whatever --screenshot-delay asks for
@@ -441,10 +476,84 @@ export function previewSize(width: number, height: number, longestSide = 960) {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const HYPRLAND_PREVIEW_RULE = {
+  on: 'hl.window_rule({ name = "lwe-maker-preview", enabled = true, match = { title = "^wallpaperengine$", class = "^$" }, workspace = "special:lwe-maker-preview silent", no_focus = true, no_initial_focus = true, render_unfocused = true, no_anim = true })',
+  off: 'hl.window_rule({ name = "lwe-maker-preview", enabled = false })',
+}
+let previewsRendering = 0
+let previewRuleChange: Promise<unknown> = Promise.resolve()
+
+const setHyprlandPreviewRule = (state: keyof typeof HYPRLAND_PREVIEW_RULE) => {
+  previewRuleChange = previewRuleChange
+    .then(() => hostExecFileAsync('hyprctl', ['eval', HYPRLAND_PREVIEW_RULE[state]]))
+    .catch(() => undefined)
+  return previewRuleChange
+}
+
 /**
- * Renders a project off the desktop and returns one frame as PNG bytes. It runs the renderer in
- * its screenshot mode in a window of its own, never on a screen's background, and stops it as
- * soon as the capture is on disk (the renderer keeps running after writing it).
+ * A renderer without `--headless` can only draw in a real window, so on Hyprland its preview
+ * windows are sent to a hidden special workspace without focus while any preview renders. The
+ * window shares its title with window-mode wallpapers, which is why the rule is only on for that
+ * time. Other desktops still show the window briefly.
+ */
+async function keepPreviewsOffScreen(): Promise<() => Promise<void>> {
+  if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return async () => undefined
+  previewsRendering += 1
+  if (previewsRendering === 1) await setHyprlandPreviewRule('on')
+  else await previewRuleChange
+  return async () => {
+    previewsRendering -= 1
+    if (previewsRendering === 0) await setHyprlandPreviewRule('off')
+  }
+}
+
+/** The renderer arguments every preview shares: its size, frame rate, and nothing audible. */
+const previewArgs = (options: {
+  assetsDir: string | null
+  width: number
+  height: number
+  fps: number
+}): string[] => [
+  '--window',
+  `0x0x${options.width}x${options.height}`,
+  '--silent',
+  '--no-audio-processing',
+  '--no-fullscreen-pause',
+  '--disable-mouse',
+  ...(options.assetsDir ? ['--assets-dir', options.assetsDir] : []),
+  '--fps',
+  String(options.fps),
+]
+
+/** Stops a renderer that is still running: SIGTERM, then SIGKILL if it ignores that. */
+async function stopRenderer(proc: ChildProcess, exited: Promise<unknown>) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return
+  proc.kill('SIGTERM')
+  const forced = setTimeout(() => proc.kill('SIGKILL'), 2000)
+  await exited
+  clearTimeout(forced)
+}
+
+/** Follows a renderer's exit, and keeps the end of its stderr for the error it ends with. */
+function watchRenderer(proc: ChildProcess) {
+  let stderr = ''
+  proc.stderr?.on('data', (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString()).slice(-4000)
+  })
+  const exited = new Promise<{ code: number | null; error: Error | null }>((resolve) => {
+    proc.once('error', (error) => resolve({ code: null, error }))
+    proc.once('exit', (code) => resolve({ code, error: null }))
+  })
+  const detail = (error: Error | null) =>
+    error?.message ?? stderr.trim().split('\n').slice(-3).join('\n')
+  return { exited, detail }
+}
+
+/**
+ * Renders a project off the desktop and returns one frame as PNG bytes, never on a screen's
+ * background. With `headless` the renderer draws it off screen and exits once the file is
+ * written. Otherwise it draws in a window of its own and is stopped as soon as the capture is
+ * on disk, as it keeps running after writing it.
  */
 export async function renderProject({
   projectDir,
@@ -453,45 +562,37 @@ export async function renderProject({
   height,
   settleMs = 250,
   timeoutMs = 20_000,
+  headless = false,
 }: RenderOptions): Promise<Buffer> {
   const fps = Math.min(60, Math.max(1, Math.round((CAPTURE_FRAME * 1000) / settleMs)))
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-'))
   const screenshot = path.join(scratch, 'frame.png')
   const args = [
-    '--window',
-    `0x0x${width}x${height}`,
-    '--silent',
-    '--no-audio-processing',
-    '--no-fullscreen-pause',
-    '--disable-mouse',
-    ...(assetsDir ? ['--assets-dir', assetsDir] : []),
+    ...(headless ? ['--headless'] : []),
+    ...previewArgs({ assetsDir, width, height, fps }),
     '--screenshot',
     screenshot,
     '--screenshot-delay',
     String(CAPTURE_FRAME),
-    '--fps',
-    String(fps),
     projectDir,
   ]
 
+  const showPreviewsAgain = headless ? async () => undefined : await keepPreviewsOffScreen()
   const proc = hostSpawn('linux-wallpaperengine', args, { stdio: ['ignore', 'ignore', 'pipe'] })
-  let stderr = ''
-  let exited = false
-  proc.stderr?.on('data', (chunk: Buffer) => {
-    stderr = (stderr + chunk.toString()).slice(-4000)
-  })
-  const spawnError = new Promise<Error | null>((resolve) => {
-    proc.once('error', (error) => {
-      exited = true
-      resolve(error)
-    })
-    proc.once('exit', () => {
-      exited = true
-      resolve(null)
-    })
-  })
+  const { exited, detail } = watchRenderer(proc)
+  let done = false
+  void exited.then(() => (done = true))
+  const timeout = wait(timeoutMs).then(() => 'timeout' as const)
 
   try {
+    if (headless) {
+      const result = await Promise.race([exited, timeout])
+      if (result === 'timeout') throw new Error('The renderer did not draw a frame in time')
+      const png = await fs.readFile(screenshot).catch(() => null)
+      if (result.code === 0 && png && png.length > 0) return png
+      throw new Error(`The renderer stopped before it drew a frame. ${detail(result.error)}`.trim())
+    }
+
     const deadline = Date.now() + timeoutMs
     let lastSize = -1
     while (Date.now() < deadline) {
@@ -502,21 +603,138 @@ export async function renderProject({
       )
       if (size > 0 && size === lastSize) return await fs.readFile(screenshot)
       lastSize = size
-      if (exited) {
-        const error = await spawnError
-        const detail = error?.message ?? stderr.trim().split('\n').slice(-3).join('\n')
-        throw new Error(`The renderer stopped before it drew a frame. ${detail}`.trim())
+      if (done) {
+        const { error } = await exited
+        throw new Error(`The renderer stopped before it drew a frame. ${detail(error)}`.trim())
       }
       await wait(100)
     }
     throw new Error('The renderer did not draw a frame in time')
   } finally {
-    if (!exited) {
-      proc.kill('SIGTERM')
-      const forced = setTimeout(() => proc.kill('SIGKILL'), 2000)
-      await spawnError
-      clearTimeout(forced)
-    }
+    await stopRenderer(proc, exited)
+    await showPreviewsAgain()
     await fs.rm(scratch, { recursive: true, force: true })
   }
+}
+
+export interface StreamOptions {
+  projectDir: string
+  assetsDir: string | null
+  /** Size of each frame in pixels. */
+  width: number
+  height: number
+  fps: number
+}
+
+/**
+ * Plays a project off screen and streams every frame it draws, for a live preview. The bytes
+ * are the renderer's `--frame-stream`: per frame a 16-byte header (`LWEF`, then width, height
+ * and frame number as little-endian uint32) and the RGBA pixels, top row first. The renderer
+ * must take `--headless`.
+ *
+ * The stream holds about one frame. A reader that stops reading leaves the renderer waiting
+ * without drawing, so a paused preview costs no frames; cancelling the stream stops it.
+ */
+export function streamProject({
+  projectDir,
+  assetsDir,
+  width,
+  height,
+  fps,
+}: StreamOptions): ReadableStream<Uint8Array> {
+  const args = [
+    '--headless',
+    ...previewArgs({ assetsDir, width, height, fps }),
+    // Node hands the child a socket as its fourth descriptor; the renderer writes to it as is
+    '--frame-stream',
+    '/dev/fd/3',
+    projectDir,
+  ]
+  const proc = hostSpawn('linux-wallpaperengine', args, {
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+  })
+  const { exited, detail } = watchRenderer(proc)
+  const frames = proc.stdio[3]
+  if (!(frames instanceof Readable)) {
+    void stopRenderer(proc, exited)
+    throw new Error('The renderer was started without a frame stream')
+  }
+  const frameBytes = MAKER_FRAME_HEADER_BYTES + width * height * 4
+  let finished = false
+
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        // The socket reads about 64 KiB at a time; handing on whole frames instead costs one
+        // copy, and spares the page hundreds of small chunks a second
+        let frame = Buffer.allocUnsafeSlow(frameBytes)
+        let filled = 0
+        frames.on('data', (chunk: Buffer) => {
+          if (finished) return
+          let offset = 0
+          while (offset < chunk.length) {
+            const taken = chunk.copy(frame, filled, offset)
+            filled += taken
+            offset += taken
+            if (filled < frameBytes) continue
+            controller.enqueue(frame)
+            frame = Buffer.allocUnsafeSlow(frameBytes)
+            filled = 0
+          }
+          if ((controller.desiredSize ?? 0) <= 0) frames.pause()
+        })
+        void exited.then(({ code, error }) => {
+          if (finished) return
+          finished = true
+          if (code === 0) controller.close()
+          else controller.error(new Error(`The renderer stopped. ${detail(error)}`.trim()))
+        })
+      },
+      pull() {
+        frames.resume()
+      },
+      async cancel() {
+        finished = true
+        frames.destroy()
+        await stopRenderer(proc, exited)
+      },
+    },
+    { highWaterMark: frameBytes, size: (chunk) => chunk.byteLength },
+  )
+}
+
+/**
+ * Answers `maker-preview://project/<id>` with the project's live preview, given the maker's
+ * current snapshot: the renderer's frame stream at the preview size (`streamProject`), until
+ * the page stops fetching it. Only a renderer whose help lists `--headless` and
+ * `--frame-stream` can stream; the page shows still frames otherwise.
+ */
+export async function makerPreviewResponse(
+  request: Request,
+  { root, assetsDir, canStream }: MakerSnapshot,
+): Promise<Response> {
+  const headers = { 'access-control-allow-origin': '*' }
+  const id = decodeURIComponent(new URL(request.url).pathname.replace(/^\//, ''))
+  if (!Schema.is(MakerProjectId)(id))
+    return new Response('Not a maker project', { status: 400, headers })
+  if (!canStream) {
+    return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
+  }
+  const dir = path.join(root, id)
+  const project = await readProject(id, dir).catch(() => null)
+  if (!project) return new Response('No such project', { status: 404, headers })
+  const { width, height } = project.document
+  const body = streamProject({
+    projectDir: dir,
+    assetsDir,
+    ...previewSize(width, height),
+    fps: MAKER_PREVIEW_FPS,
+  })
+  return new Response(body, {
+    headers: {
+      ...headers,
+      'content-type': 'application/octet-stream',
+      'cache-control': 'no-store',
+    },
+  })
 }

@@ -21,6 +21,9 @@ import { supervisorService } from './services/supervisor/supervisor.ts'
 import { systemThemeService } from './services/system-theme/system-theme.ts'
 import { databaseService } from './services/database/database.ts'
 import { playlistService } from './services/playlists/playlist.ts'
+import { makerService } from './services/maker/maker.ts'
+import { makerPreviewResponse } from './utils/maker-project.ts'
+import { MAKER_PREVIEW_SCHEME } from '@wallpaperx/contracts/maker'
 import { DEV_TARGETS, type DevTarget } from '@wallpaperx/contracts/development'
 import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
@@ -68,6 +71,17 @@ protocol.registerSchemesAsPrivileged([
       secure: true,
       supportFetchAPI: true,
       bypassCSP: true,
+      stream: true,
+    },
+  },
+  // The maker's live preview: a fetch whose body is the renderer's frame stream
+  {
+    scheme: MAKER_PREVIEW_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
       stream: true,
     },
   },
@@ -147,10 +161,14 @@ void app.whenReady().then(() => {
 
   // Register protocol handler for local files
   protocol.handle('local-file', (request) => {
-    // URL format: local-file:///path/to/file
-    const filePath = decodeURIComponent(request.url.replace('local-file://', ''))
+    // URL format: local-file:///path/to/file, with an optional `?v=` the renderer adds so a file
+    // rewritten in place loads again. A `?` in the path itself arrives encoded as %3F
+    const filePath = decodeURIComponent(request.url.replace('local-file://', '').split('?')[0])
     return net.fetch(`file://${filePath}`)
   })
+  protocol.handle(MAKER_PREVIEW_SCHEME, async (request) =>
+    makerPreviewResponse(request, await makerService.snapshot()),
+  )
 
   if (opensWindow) {
     const mainWindow = createWindow(launchPage)

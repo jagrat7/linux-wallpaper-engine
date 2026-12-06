@@ -15,7 +15,9 @@ import { Route as DisplaysRouteImport } from './routes/displays'
 import { Route as DesignRouteImport } from './routes/design'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as PlaylistsIndexRouteImport } from './routes/playlists/index'
+import { Route as CreateIndexRouteImport } from './routes/create/index'
 import { Route as PlaylistsEditorRouteImport } from './routes/playlists/editor'
+import { Route as CreateEditorRouteImport } from './routes/create/editor'
 
 const WorkshopRoute = WorkshopRouteImport.update({
   id: '/workshop',
@@ -47,9 +49,19 @@ const PlaylistsIndexRoute = PlaylistsIndexRouteImport.update({
   path: '/playlists/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CreateIndexRoute = CreateIndexRouteImport.update({
+  id: '/create/',
+  path: '/create/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlaylistsEditorRoute = PlaylistsEditorRouteImport.update({
   id: '/playlists/editor',
   path: '/playlists/editor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CreateEditorRoute = CreateEditorRouteImport.update({
+  id: '/create/editor',
+  path: '/create/editor',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -59,7 +71,9 @@ export interface FileRoutesByFullPath {
   '/displays': typeof DisplaysRoute
   '/settings': typeof SettingsRoute
   '/workshop': typeof WorkshopRoute
+  '/create/editor': typeof CreateEditorRoute
   '/playlists/editor': typeof PlaylistsEditorRoute
+  '/create': typeof CreateIndexRoute
   '/playlists': typeof PlaylistsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -68,7 +82,9 @@ export interface FileRoutesByTo {
   '/displays': typeof DisplaysRoute
   '/settings': typeof SettingsRoute
   '/workshop': typeof WorkshopRoute
+  '/create/editor': typeof CreateEditorRoute
   '/playlists/editor': typeof PlaylistsEditorRoute
+  '/create': typeof CreateIndexRoute
   '/playlists': typeof PlaylistsIndexRoute
 }
 export interface FileRoutesById {
@@ -78,7 +94,9 @@ export interface FileRoutesById {
   '/displays': typeof DisplaysRoute
   '/settings': typeof SettingsRoute
   '/workshop': typeof WorkshopRoute
+  '/create/editor': typeof CreateEditorRoute
   '/playlists/editor': typeof PlaylistsEditorRoute
+  '/create/': typeof CreateIndexRoute
   '/playlists/': typeof PlaylistsIndexRoute
 }
 export interface FileRouteTypes {
@@ -89,7 +107,9 @@ export interface FileRouteTypes {
     | '/displays'
     | '/settings'
     | '/workshop'
+    | '/create/editor'
     | '/playlists/editor'
+    | '/create'
     | '/playlists'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -98,7 +118,9 @@ export interface FileRouteTypes {
     | '/displays'
     | '/settings'
     | '/workshop'
+    | '/create/editor'
     | '/playlists/editor'
+    | '/create'
     | '/playlists'
   id:
     | '__root__'
@@ -107,7 +129,9 @@ export interface FileRouteTypes {
     | '/displays'
     | '/settings'
     | '/workshop'
+    | '/create/editor'
     | '/playlists/editor'
+    | '/create/'
     | '/playlists/'
   fileRoutesById: FileRoutesById
 }
@@ -117,7 +141,9 @@ export interface RootRouteChildren {
   DisplaysRoute: typeof DisplaysRoute
   SettingsRoute: typeof SettingsRoute
   WorkshopRoute: typeof WorkshopRoute
+  CreateEditorRoute: typeof CreateEditorRoute
   PlaylistsEditorRoute: typeof PlaylistsEditorRoute
+  CreateIndexRoute: typeof CreateIndexRoute
   PlaylistsIndexRoute: typeof PlaylistsIndexRoute
 }
 
@@ -165,11 +191,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlaylistsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/create/': {
+      id: '/create/'
+      path: '/create'
+      fullPath: '/create'
+      preLoaderRoute: typeof CreateIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/playlists/editor': {
       id: '/playlists/editor'
       path: '/playlists/editor'
       fullPath: '/playlists/editor'
       preLoaderRoute: typeof PlaylistsEditorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/create/editor': {
+      id: '/create/editor'
+      path: '/create/editor'
+      fullPath: '/create/editor'
+      preLoaderRoute: typeof CreateEditorRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -181,7 +221,9 @@ const rootRouteChildren: RootRouteChildren = {
   DisplaysRoute: DisplaysRoute,
   SettingsRoute: SettingsRoute,
   WorkshopRoute: WorkshopRoute,
+  CreateEditorRoute: CreateEditorRoute,
   PlaylistsEditorRoute: PlaylistsEditorRoute,
+  CreateIndexRoute: CreateIndexRoute,
   PlaylistsIndexRoute: PlaylistsIndexRoute,
 }
 export const routeTree = rootRouteImport

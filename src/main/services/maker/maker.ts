@@ -1,3 +1,4 @@
+import { nativeImage } from 'electron'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import {
@@ -35,6 +36,7 @@ import {
   decodePicture,
   freeName,
   message,
+  rendererAccepts,
   writeTexture,
 } from './maker.utils'
 
@@ -43,8 +45,9 @@ import {
  * `projects/myprojects` (or the app's data folder without an install) holding the editable
  * `maker.json` and the files the editor itself would write for it: project.json, scene.json,
  * models, materials and compiled `.tex` textures (docs/re/). The library finds them like any
- * other local scene. Previews are single frames drawn by linux-wallpaperengine in a window of
- * its own, one at a time.
+ * other local scene. Previews are drawn by linux-wallpaperengine off screen (`--headless`) where
+ * it can, as single frames one at a time and as a live stream (`makerPreviewResponse` in maker.utils); an older
+ * renderer draws single frames in a window of its own.
  */
 class MakerService implements IMakerService {
   private static instance: MakerService | null = null
@@ -71,11 +74,13 @@ class MakerService implements IMakerService {
         )
       : null
     const root = assetsDir ? installProjectsDir(assetsDir) : fallbackProjectsDir()
-    const [canRender, projects] = await Promise.all([
+    const [canRender, accepts, projects] = await Promise.all([
       hostCommandExists('linux-wallpaperengine'),
+      rendererAccepts(),
       readProjects(root),
     ])
-    return { root, sharedWithEditor: assetsDir !== null, assetsDir, canRender, projects }
+    const canStream = accepts.includes('--headless') && accepts.includes('--frame-stream')
+    return { root, sharedWithEditor: assetsDir !== null, assetsDir, canRender, canStream, projects }
   }
 
   /** Serializes edits and captures so file writes cannot overlap or race a preview. */
@@ -144,7 +149,7 @@ class MakerService implements IMakerService {
     }
   }
 
-  /** Captures one frame without applying the project to a desktop. */
+  /** Captures one frame without applying the project to a desktop, and keeps it as the project's preview. */
   render(id: string): Promise<MakerRender> {
     const waiting = this.waitingRenders.get(id)
     if (waiting) return waiting
@@ -161,7 +166,16 @@ class MakerService implements IMakerService {
           assetsDir,
           ...previewSize(document.width, document.height),
           ...(hasParticles && { settleMs: PARTICLE_SETTLE_MS }),
+          headless: (await rendererAccepts()).includes('--headless'),
         })
+        // The library and the project list show the wallpaper as it now looks
+        const frame = nativeImage.createFromBuffer(png)
+        await fs.writeFile(
+          path.join(dir, MAKER_PREVIEW_FILE),
+          frame
+            .resize({ width: Math.min(frame.getSize().width, THUMBNAIL_WIDTH), quality: 'good' })
+            .toJPEG(85),
+        )
         return { success: true, image: `data:image/png;base64,${png.toString('base64')}` }
       } catch (error) {
         return { success: false, error: message(error, 'The preview could not be rendered') }

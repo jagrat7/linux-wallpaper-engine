@@ -190,6 +190,8 @@ export interface MakerProject {
   document: MakerDocument
   /** Absolute path of the preview image, when the project has one. */
   thumbnail?: string
+  /** When the document or the preview image last changed, in milliseconds since the epoch. */
+  updatedAt: number
 }
 
 // ── Maker service input and results ────────────────────────────────────────
@@ -223,6 +225,11 @@ export interface MakerSnapshot {
   assetsDir: string | null
   /** Whether linux-wallpaperengine is installed, so previews can render. */
   canRender: boolean
+  /**
+   * Whether the installed linux-wallpaperengine can render off screen and stream its frames
+   * (`--headless --frame-stream`), so the preview plays live from `makerPreviewUrl`.
+   */
+  canStream: boolean
   projects: MakerProject[]
 }
 
@@ -235,6 +242,20 @@ export type MakerRender =
   { success: true; image: string } | { success: false; error: string }
 
 export const MAKER_DOCUMENT_FILE = 'maker.json'
+
+/** The protocol the live preview's frames are fetched from. */
+export const MAKER_PREVIEW_SCHEME = 'maker-preview'
+/** Frames a second the live preview plays at. */
+export const MAKER_PREVIEW_FPS = 30
+/**
+ * Bytes before each frame's pixels in the live preview: `LWEF`, then the width, height and
+ * frame number as little-endian uint32. The pixels follow as RGBA, top row first.
+ */
+export const MAKER_FRAME_HEADER_BYTES = 16
+
+/** Where the page fetches a project's live preview; `version` starts a new stream after a save. */
+export const makerPreviewUrl = (id: string, version: number): string =>
+  `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}`
 export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg'] as const
 /** The .tex reader rejects anything larger on either side. */
 export const MAKER_MAX_IMAGE_SIDE = 8192

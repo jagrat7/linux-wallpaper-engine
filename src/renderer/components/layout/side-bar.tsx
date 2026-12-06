@@ -1,5 +1,5 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { Compass, Download, ListVideo, Monitor, Settings } from 'lucide-react'
+import { Compass, Download, ListVideo, Monitor, Settings, WandSparkles } from 'lucide-react'
 import logoImage from '../../../../assets/transparent-logo.png'
 import {
   Sidebar as SidebarPrimitive,
@@ -19,6 +19,7 @@ const navItems = [
   { to: '/', icon: Download, label: 'Installed' },
   { to: '/workshop', icon: Compass, label: 'Browse' },
   { to: '/playlists', icon: ListVideo, label: 'Playlists' },
+  { to: '/create', icon: WandSparkles, label: 'Create' },
   { to: '/displays', icon: Monitor, label: 'Displays' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ] as const
@@ -52,7 +53,10 @@ export function Sidebar({ className }: SidebarProps) {
           <SidebarGroupContent>
             <SidebarMenu>
               {navItems.map((item) => {
-                const isActive = currentPath === item.to
+                // A page's own sub-pages, such as the playlist or project editor, keep it lit
+                const isActive =
+                  currentPath === item.to ||
+                  (item.to !== '/' && currentPath.startsWith(`${item.to}/`))
                 return (
                   <SidebarMenuItem key={item.to}>
                     <SidebarMenuButton
