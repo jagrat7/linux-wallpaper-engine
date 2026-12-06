@@ -18,11 +18,13 @@ import {
   SortableContext,
   arrayMove,
   horizontalListSortingStrategy,
+  rectSortingStrategy,
   sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { Slot } from '@radix-ui/react-slot'
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
@@ -30,6 +32,18 @@ import { cn } from '@/lib/utils'
 // A list whose items drag into a new order. Built on dnd-kit, the way shadcn's own blocks do
 // drag. An item moves by its SortableHandle: with a pointer, or from the keyboard (space to
 // pick up, arrow keys to move, space to drop).
+
+const strategies = {
+  vertical: verticalListSortingStrategy,
+  horizontal: horizontalListSortingStrategy,
+  grid: rectSortingStrategy,
+}
+
+const modifiers = {
+  vertical: [restrictToVerticalAxis, restrictToParentElement],
+  horizontal: [restrictToHorizontalAxis, restrictToParentElement],
+  grid: [restrictToParentElement],
+}
 
 function Sortable({
   value,
@@ -42,15 +56,18 @@ function Sortable({
   /** The items' ids, in order. Each SortableItem's `value` is one of them. */
   value: string[]
   onValueChange: (value: string[]) => void
-  orientation?: 'vertical' | 'horizontal'
+  /** `grid` lets items wrap and move in both directions. */
+  orientation?: 'vertical' | 'horizontal' | 'grid'
 }) {
   // Fixed ids, so the server and the browser agree on dnd-kit's ARIA attributes.
   const id = React.useId()
   const sensors = useSensors(
-    useSensor(PointerSensor),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] },
+    }),
   )
-  const vertical = orientation === 'vertical'
 
   function onDragEnd({ active, over }: DragEndEvent) {
     if (!over || active.id === over.id) return
@@ -64,16 +81,10 @@ function Sortable({
       id={id}
       sensors={sensors}
       collisionDetection={closestCenter}
-      modifiers={[
-        vertical ? restrictToVerticalAxis : restrictToHorizontalAxis,
-        restrictToParentElement,
-      ]}
+      modifiers={modifiers[orientation]}
       onDragEnd={onDragEnd}
     >
-      <SortableContext
-        items={value}
-        strategy={vertical ? verticalListSortingStrategy : horizontalListSortingStrategy}
-      >
+      <SortableContext items={value} strategy={strategies[orientation]}>
         <div
           data-slot="sortable"
           data-orientation={orientation}
@@ -128,20 +139,33 @@ function SortableItem({
   )
 }
 
-function SortableHandle({ className, children, ...props }: React.ComponentProps<'button'>) {
+function SortableHandle({
+  className,
+  children,
+  asChild,
+  ...props
+}: React.ComponentProps<'button'> & {
+  /** Make the one child the handle, so a whole button (a tile, a chip) can be dragged. */
+  asChild?: boolean
+}) {
   const handle = React.use(SortableItemContext)
   if (!handle) throw new Error('SortableHandle must be inside a SortableItem')
   const { attributes, listeners, setActivatorNodeRef } = handle
+  const Comp = asChild ? Slot : 'button'
 
   return (
-    <button
+    <Comp
       type="button"
       ref={setActivatorNodeRef}
       data-slot="sortable-handle"
-      className={cn(
-        "text-muted-foreground hover:text-foreground focus-visible:border-ring focus-visible:ring-ring/50 flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm border border-transparent transition-colors outline-none focus-visible:ring-1 active:cursor-grabbing [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-3.5",
-        className,
-      )}
+      className={
+        asChild
+          ? cn('touch-none', className)
+          : cn(
+              "text-muted-foreground hover:text-foreground focus-visible:border-ring focus-visible:ring-ring/50 flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-sm border border-transparent transition-colors outline-none focus-visible:ring-1 active:cursor-grabbing [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-3.5",
+              className,
+            )
+      }
       {...attributes}
       {...listeners}
       {...props}
@@ -156,7 +180,7 @@ function SortableHandle({ className, children, ...props }: React.ComponentProps<
           <circle cx="15" cy="19" r="1.5" />
         </svg>
       )}
-    </button>
+    </Comp>
   )
 }
 
