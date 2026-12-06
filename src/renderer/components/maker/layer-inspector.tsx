@@ -23,7 +23,7 @@ const row = (label: string, control: ReactNode, reset?: () => void) => (
     changed={reset !== undefined}
     onClear={reset}
     clearLabel="Reset to default"
-    className="gap-3 px-2 py-1.5"
+    className="gap-3 bg-transparent px-2 py-1.5 ring-0"
   >
     {control}
   </SettingRow>

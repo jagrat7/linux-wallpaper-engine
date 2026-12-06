@@ -85,7 +85,7 @@ export function EffectCard({ layerId, instance, change, defaultOpen }: EffectCar
                     setEffectValue(document, layerId, instance, property, property.default),
                   )
                 }
-                className="gap-3 px-2 py-1.5"
+                className="gap-3 bg-transparent px-2 py-1.5 ring-0"
               >
                 <EffectPropertyControl
                   property={property}
