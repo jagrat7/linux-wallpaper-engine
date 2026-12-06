@@ -74,7 +74,10 @@ export function EffectPalette({ onAdd, disabled, wide }: EffectPaletteProps) {
           />
           <Input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setHovered(null)
+            }}
             placeholder="Search effects"
             aria-label="Search effects"
             className="h-8 pl-8"
