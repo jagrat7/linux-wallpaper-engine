@@ -19,11 +19,11 @@ interface AddLayerMenuProps {
 
 /** Adds a picture, caption or particle layer; it spins while a picture is being added. */
 export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLayerMenuProps) {
-  // Set when a kind is picked, so focus stays where the new layer puts it (a caption's text)
-  // instead of going back to Add
+  // Set when a caption is picked, so focus stays in its text instead of going back to Add; other
+  // kinds put focus nowhere, so it goes back to Add
   const picked = useRef(false)
   const add = (kind: MakerLayerKind) => {
-    picked.current = true
+    picked.current = kind === 'text'
     onAdd(kind)
   }
 
