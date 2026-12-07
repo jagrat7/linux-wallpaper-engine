@@ -3,7 +3,13 @@ import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { MAKER_PARTICLE_OPTIONS, changeLayer, coversCanvas, moveLayer } from '@/lib/maker'
+import {
+  MAKER_PARTICLE_OPTIONS,
+  changeLayer,
+  coversCanvas,
+  moveLayer,
+  particleNote,
+} from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { EffectsPanel } from './effects-panel'
 import { InspectorRow } from './inspector-row'
@@ -228,6 +234,9 @@ export function LayerInspector({
               />
             )}
           </InspectorRow>
+          {particleNote(layer.preset) && (
+            <p className="text-muted-foreground px-1 text-xs">{particleNote(layer.preset)}</p>
+          )}
         </InspectorSection>
       )}
 

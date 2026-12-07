@@ -7,7 +7,13 @@ import {
 } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { effectNote, isBindable, setEffectValue, toggleBinding } from '@/lib/maker'
+import {
+  effectNote,
+  isBindable,
+  makerPropertyLabel,
+  setEffectValue,
+  toggleBinding,
+} from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { EffectIcon } from './effect-icons'
 import { EffectPropertyControl } from './effect-property-control'
@@ -33,9 +39,9 @@ export function EffectSettings({
   const definition = findMakerEffect(instance.effect)
   const name = definition?.name ?? instance.effect
   const properties =
-    definition?.properties.filter((property) =>
-      isMakerPropertyActive(instance, definition, property),
-    ) ?? []
+    definition?.properties
+      .filter((property) => isMakerPropertyActive(instance, definition, property))
+      .map((property) => ({ ...property, label: makerPropertyLabel(definition, property) })) ?? []
 
   // Rows keep a slot for the toggle when any row in the card has one, so controls line up
   const exposable = properties.some(isBindable)

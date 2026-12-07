@@ -34,6 +34,7 @@ export function NumberField({
   prefix?: string
   /** A unit inside the field after the number. */
   suffix?: string
+  /** How far the arrow keys move it; by default fine for small values and whole for large ones. */
   step?: number
   /** The lowest value it takes; a lower one typed is raised to it. */
   min?: number
@@ -66,7 +67,7 @@ export function NumberField({
       )}
       <Input
         type="number"
-        step={step ?? 'any'}
+        step={step ?? (Math.abs(value) < 10 ? 0.01 : 1)}
         value={draft ?? shown(value)}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}

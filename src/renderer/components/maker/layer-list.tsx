@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Sortable } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { layerLabel, removeLayer, reorderLayers } from '@/lib/maker'
+import { layerLabel, layerReplacing, removeLayer, reorderLayers } from '@/lib/maker'
 import { LayerRow } from './layer-row'
 
 interface LayerListProps {
@@ -39,10 +39,9 @@ export function LayerList({
   const layers = document.layers.toReversed()
   const section = useRef<HTMLElement>(null)
 
-  // The layer below takes its place, picked and focused, or the one above when it was last
+  // The layer that takes its place is picked and focused
   const remove = (layer: MakerLayer) => {
-    const index = layers.indexOf(layer)
-    const next = layers[index + 1] ?? layers[index - 1]
+    const next = layerReplacing(document, layer.id)
     flushSync(() =>
       change((current) => removeLayer(current, layer.id), { removed: layerLabel(layer) }),
     )

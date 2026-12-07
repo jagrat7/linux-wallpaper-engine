@@ -105,6 +105,12 @@ export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocu
 export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
   pruneProperties({ ...document, layers: document.layers.filter((layer) => layer.id !== id) })
 
+/** The layer that takes a removed one's place: the one under it, or the one over it when it was lowest. */
+export function layerReplacing(document: MakerDocument, id: number): MakerLayer | undefined {
+  const index = document.layers.findIndex((layer) => layer.id === id)
+  return document.layers[index - 1] ?? document.layers[index + 1]
+}
+
 /** A new caption's size: about a twelfth of the canvas height, so it reads at preview scale. */
 export const defaultTextSize = (document: MakerDocument): number =>
   Math.max(16, Math.round(document.height / 12))
@@ -142,7 +148,9 @@ export const addTextLayer = (document: MakerDocument): MakerDocument => ({
 })
 
 export const addParticleLayer = (document: MakerDocument): MakerDocument => {
+  // Snow storm shows at once in the preview; many presets fade in slowly
   const preset =
+    MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === 'snow-2') ??
     MAKER_PARTICLE_PRESETS.find((candidate) => candidate.support === 'works') ??
     MAKER_PARTICLE_PRESETS[0]
   return {
@@ -331,6 +339,22 @@ const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean }> = {
   motionblur: { text: 'Only shows on a picture that moves' },
 }
 
+const CORNERS = ['Top left', 'Top right', 'Bottom right', 'Bottom left']
+
+/**
+ * A property's name as the editor shows it: the catalog's p0 to p3 read as the corners of the
+ * area they frame, or as a line's start and end when an effect has only two.
+ */
+export function makerPropertyLabel(
+  definition: MakerEffectDefinition,
+  property: MakerEffectProperty,
+): string {
+  const point = /^p([0-3])$/.exec(property.label)
+  if (!point) return property.label
+  const corners = definition.properties.some(({ label }) => label === 'p3')
+  return (corners ? CORNERS : ['Start', 'End'])[Number(point[1])] ?? property.label
+}
+
 /**
  * What to expect from an effect that shows nothing in the preview: one that starts as a no-op,
  * until a setting is changed, or one the preview cannot show.
@@ -405,6 +429,13 @@ export function searchMakerEffects(query: string): typeof MAKER_EFFECT_GROUPS {
 export const MAKER_PARTICLE_OPTIONS = MAKER_PARTICLE_PRESETS.filter(
   (preset) => preset.support !== 'broken',
 )
+
+/** A caveat for a particle preset the preview may show slowly or barely, if it is one. */
+export function particleNote(preset: string): string | undefined {
+  return MAKER_PARTICLE_PRESETS.find(({ id }) => id === preset)?.support === 'neutral'
+    ? 'May take a while to appear, or show little in this preview'
+    : undefined
+}
 
 /** What the layer list calls a layer: its caption, its preset, or its picture's name. */
 export function layerLabel(layer: MakerLayer): string {

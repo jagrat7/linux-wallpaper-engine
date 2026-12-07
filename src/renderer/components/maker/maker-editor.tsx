@@ -232,8 +232,8 @@ export function MakerEditor({
             <WallpaperSettingsMenu document={document} change={change} />
             <IconButton
               icon={panelOpen ? PanelRightClose : PanelRightOpen}
-              aria-label={panelOpen ? 'Hide the side panel' : 'Show the side panel'}
-              title={panelOpen ? 'Hide panel' : 'Show panel'}
+              aria-label="Side panel"
+              title="Side panel"
               aria-pressed={panelOpen}
               onClick={() => setPanelOpen(!panelOpen)}
             />

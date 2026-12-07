@@ -189,7 +189,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
       </div>
 
       <div className="h-20 shrink-0 border-t px-3 py-2 text-xs" aria-hidden>
-        {shown && (
+        {shown ? (
           <>
             <p className="font-medium">{shown.name}</p>
             <p className="text-muted-foreground line-clamp-2 leading-4">
@@ -197,6 +197,8 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
             </p>
             <p className="truncate leading-4">{effectNote(shown.id)}</p>
           </>
+        ) : (
+          <p className="text-muted-foreground">Point at an effect to see what it does</p>
         )}
       </div>
     </div>

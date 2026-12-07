@@ -6,6 +6,7 @@ import {
   layerAt,
   layerBox,
   layerLabel,
+  layerReplacing,
   moveLayer,
   removeLayer,
   type CanvasBox,
@@ -75,7 +76,19 @@ export function LayerOverlay({
   const [dropped, setDropped] = useState<number | null>(null)
   // The canvas's centre lines the dragged layer snapped to
   const [snapped, setSnapped] = useState({ x: false, y: false })
-  if (dropped !== null && !catchingUp) setDropped(null)
+  // Where the preview last drew the moving layer, so only that spot is dimmed while it catches up
+  const [drawnAt, setDrawnAt] = useState<readonly [number, number] | null>(null)
+  const moving = document.layers.find((layer) => layer.id === (dragging ?? dropped))
+  if (!catchingUp) {
+    if (dropped !== null) setDropped(null)
+    if (moving && (drawnAt?.[0] !== moving.origin[0] || drawnAt[1] !== moving.origin[1])) {
+      setDrawnAt(moving.origin)
+    }
+  }
+  const stale =
+    catchingUp && moving && drawnAt && !coversCanvas(moving, document)
+      ? layerBox({ ...moving, origin: [drawnAt[0], drawnAt[1]] }, document)
+      : null
 
   // A pointer position as canvas pixels from the top left
   const canvasPoint = (event: PointerEvent<HTMLDivElement>): [number, number] => {
@@ -140,6 +153,10 @@ export function LayerOverlay({
         ) {
           return
         }
+        if (dragging === null) {
+          const layer = document.layers.find(({ id }) => id === current.id)
+          if (layer) setDrawnAt(layer.origin)
+        }
         setDragging(current.id)
         const [x, y] = canvasPoint(event)
         const target: [number, number] = [x + current.offset[0], y + current.offset[1]]
@@ -158,8 +175,11 @@ export function LayerOverlay({
       onPointerLeave={() => setHovered(null)}
     >
       {/* The frame still shows the layer where it was; dimmed, the stand-in reads as the real one */}
-      {!backdrop && (dragging !== null || dropped !== null) && (
-        <div className="bg-background/40 pointer-events-none absolute inset-0" />
+      {stale && (
+        <div
+          className="bg-background/60 pointer-events-none absolute"
+          style={asPercent(stale, document)}
+        />
       )}
       {dragging !== null && snapped.x && (
         <div className="bg-primary/80 pointer-events-none absolute inset-y-0 left-1/2 w-px" />
@@ -184,7 +204,12 @@ export function LayerOverlay({
               document.layers.length > 1
             ) {
               event.preventDefault()
-              change((next) => removeLayer(next, selected.id), { removed: layerLabel(selected) })
+              // As in the layer list, the layer under it takes its place, and keeps the keyboard
+              const next = layerReplacing(document, selected.id)
+              change((current) => removeLayer(current, selected.id), {
+                removed: layerLabel(selected),
+              })
+              if (next) onSelect(next.id)
               return
             }
             const arrow = ARROWS[event.key]

@@ -10,8 +10,11 @@ import {
   isAngleProperty,
   layerAt,
   layerBox,
+  layerReplacing,
   makerEffectSummary,
+  makerPropertyLabel,
   moveLayer,
+  particleNote,
   removeUserProperty,
   renameUserProperty,
   reorderLayers,
@@ -50,6 +53,17 @@ describe('reorderLayers', () => {
   })
 })
 
+describe('removing a layer', () => {
+  it('hands its place to the layer under it, or over it when it was lowest', () => {
+    const document = addParticleLayer(addTextLayer(structuredClone(picture)))
+    const [image, text, particle] = document.layers
+    expect(layerReplacing(document, particle?.id ?? 0)).toBe(text)
+    expect(layerReplacing(document, text?.id ?? 0)).toBe(image)
+    expect(layerReplacing(document, image?.id ?? 0)).toBe(text)
+    expect(layerReplacing(structuredClone(picture), 17)).toBeUndefined()
+  })
+})
+
 describe('what the editor offers', () => {
   it('offers every effect the renderer draws, once, and none it draws blank or needs a mask for', () => {
     const offered = MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id))
@@ -76,6 +90,26 @@ describe('what the editor offers', () => {
       'Adds a reflection effect to the image.',
     )
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
+  })
+
+  it('starts particles on a preset the preview shows at once, and warns about slow ones', () => {
+    const particle = addParticleLayer(structuredClone(picture)).layers.at(-1)
+    const preset = particle?.kind === 'particle' ? particle.preset : ''
+    expect(preset).toBe('snow-2')
+    expect(particleNote(preset)).toBeUndefined()
+    expect(particleNote('snow-0')).toMatch(/while/)
+  })
+
+  it("names an area's points as its corners, and a line's as its ends", () => {
+    const label = (effect: string, key: string) => {
+      const definition = findMakerEffect(effect)
+      const property = definition?.properties.find((candidate) => candidate.key === key)
+      return definition && property && makerPropertyLabel(definition, property)
+    }
+    expect(label('perspective', 'point0')).toBe('Top left')
+    expect(label('perspective', 'point2')).toBe('Bottom right')
+    expect(label('swing', 'point1')).toBe('End')
+    expect(label('swing', 'speed')).toBe('Speed')
   })
 })
 
