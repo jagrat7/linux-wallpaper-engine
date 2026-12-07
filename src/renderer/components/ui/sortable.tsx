@@ -9,6 +9,7 @@ import {
   useSensors,
   type CollisionDetection,
   type DragEndEvent,
+  type KeyboardCoordinateGetter,
 } from '@dnd-kit/core'
 import {
   restrictToHorizontalAxis,
@@ -59,6 +60,35 @@ const closestStart: CollisionDetection = ({ collisionRect, droppableRects, dropp
     })
     .toSorted((a, b) => a.data.value - b.data.value)
 
+const STEPS: Record<string, { axis: 'top' | 'left'; sign: 1 | -1 }> = {
+  ArrowDown: { axis: 'top', sign: 1 },
+  ArrowUp: { axis: 'top', sign: -1 },
+  ArrowRight: { axis: 'left', sign: 1 },
+  ArrowLeft: { axis: 'left', sign: -1 },
+}
+
+// Moves a dragged item's start edge onto the next item's, to go with closestStart: the stock
+// getter lines up end edges going down, which leaves a tall item's start nearest its own place
+const startKeyboardCoordinates: KeyboardCoordinateGetter = (
+  event,
+  { currentCoordinates, context: { collisionRect, droppableRects, droppableContainers } },
+) => {
+  const step = STEPS[event.code]
+  if (!step || !collisionRect) return undefined
+  event.preventDefault()
+  const from = collisionRect[step.axis]
+  const next = droppableContainers
+    .getEnabled()
+    .flatMap((container) => droppableRects.get(container.id) ?? [])
+    .filter((rect) => (rect[step.axis] - from) * step.sign > 1)
+    .toSorted((a, b) => Math.abs(a[step.axis] - from) - Math.abs(b[step.axis] - from))[0]
+  if (!next) return currentCoordinates
+  return {
+    x: currentCoordinates.x + (next.left - collisionRect.left),
+    y: currentCoordinates.y + (next.top - collisionRect.top),
+  }
+}
+
 function Sortable({
   value,
   onValueChange,
@@ -90,7 +120,7 @@ function Sortable({
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
+      coordinateGetter: match === 'start' ? startKeyboardCoordinates : sortableKeyboardCoordinates,
       keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Tab'] },
     }),
   )
