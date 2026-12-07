@@ -85,15 +85,16 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   const descriptionId = useId()
 
   return (
+    // In a short pane the whole palette scrolls, so a row of tiles can always be reached
     <div
-      className="flex h-full min-h-0 flex-col"
+      className="scrollbar-styled flex h-full min-h-0 flex-col overflow-y-auto"
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
         event.stopPropagation()
         onClose()
       }}
     >
-      <div className="flex items-center gap-1 border-b p-2">
+      <div className="flex shrink-0 items-center gap-1 border-b p-2">
         <IconButton icon={ArrowLeft} size="sm" aria-label="Back to the layer" onClick={onClose} />
         <div className="relative flex-1">
           <Search
@@ -137,7 +138,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
 
       <div
         ref={grid}
-        className="scrollbar-styled min-h-0 flex-1 space-y-3 overflow-y-auto p-2"
+        className="scrollbar-styled min-h-28 flex-1 space-y-3 overflow-y-auto p-2"
         onKeyDown={(event) => {
           if (!event.key.startsWith('Arrow') || !(event.target instanceof HTMLElement)) return
           const tiles = tilesIn(event.currentTarget)
