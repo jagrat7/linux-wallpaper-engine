@@ -5,10 +5,11 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels'
 import {
   ArrowLeft,
+  Eye,
+  EyeOff,
   MoreVertical,
   PanelRightClose,
   PanelRightOpen,
-  Plus,
   Redo2,
   Trash2,
   Undo2,
@@ -41,7 +42,18 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
-import { addEffect, addParticleLayer, addTextLayer, pickImage } from '@/lib/maker'
+import {
+  addEffect,
+  addParticleLayer,
+  addTextLayer,
+  layerParts,
+  partReplacing,
+  partTitle,
+  pickImage,
+  removeEffect,
+  toggleEffect,
+  type LayerPart,
+} from '@/lib/maker'
 import { rpcCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
@@ -63,12 +75,6 @@ const DIVIDER = 'border-border/65'
 // The lines that can be dragged, which light up under the pointer
 const HANDLE =
   'bg-border/65 hover:bg-primary/50 data-[separator=active]:bg-primary transition-colors'
-// What the top section holds for each kind of layer: a picture's effects first
-const SETTINGS_TITLES = {
-  image: 'Effects',
-  text: 'Caption',
-  particle: 'Particles',
-} as const satisfies Record<MakerLayerKind, string>
 
 // Typing in a field keeps the field's own undo
 const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'url', 'tel', 'password'])
@@ -80,9 +86,9 @@ const isTyping = (target: EventTarget | null) =>
 
 /**
  * The editor for one project: the live preview, where layers are picked and moved, and a
- * resizable side panel docked beside it with three sections that fold and resize: the picked
- * layer's effects and settings, the scene's options, and the layer list. Edits save on their
- * own and can be undone.
+ * resizable side panel docked beside it with three sections that fold and resize: the layers,
+ * each with rows for its position, its own settings and a picture's effects; the settings of
+ * the picked row; and the scene's options. Edits save on their own and can be undone.
  */
 export function MakerEditor({
   project,
@@ -95,6 +101,8 @@ export function MakerEditor({
   const editor = useMakerEditor(project)
   const { document, change } = editor
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  // The row picked under the layer; unset, or gone after an undo, it is the layer's first
+  const [pickedPart, setPickedPart] = useState<LayerPart | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [addingImage, setAddingImage] = useState(false)
@@ -109,8 +117,8 @@ export function MakerEditor({
   // Room a folded section gives up goes to the picked layer's settings
   const spare = { ref: sectionGroup, spare: 'settings' }
   const sections = useDefaultLayout({
-    id: 'maker-sections',
-    panelIds: ['settings', 'scene', 'layers'],
+    id: 'maker-tree',
+    panelIds: ['layers', 'settings', 'scene'],
   })
   // A caption just added, whose text field takes focus
   const [newText, setNewText] = useState<number | null>(null)
@@ -128,18 +136,42 @@ export function MakerEditor({
   const assetsMissing = snapshot.assetsDir === null ? NEEDS_ASSETS : undefined
   // An undo that takes the picture away, or picks another layer, closes its palette
   const palette = selected?.kind === 'image' && browsing === selected.id ? selected : null
-  const effects = selected?.kind === 'image' ? selected.effects : undefined
+  const parts = selected ? layerParts(selected) : []
+  const part = pickedPart !== null && parts.includes(pickedPart) ? pickedPart : (parts[0] ?? null)
+  const effect =
+    selected?.kind === 'image' && typeof part === 'number'
+      ? selected.effects.find(({ id }) => id === part)
+      : undefined
 
-  const select = (id: number) => {
+  // Picking a layer again keeps its row; another layer opens on its first
+  const select = (id: number, nextPart?: LayerPart) => {
+    if (nextPart !== undefined || id !== selected?.id) setPickedPart(nextPart ?? null)
     setSelectedId(id)
     setBrowsing(null)
     setNewText(null)
   }
 
-  // Closing the palette puts focus back on the button that opened it
+  const focusRow = (row: string) =>
+    sidebar.current?.querySelector<HTMLElement>(`[data-part="${row}"]`)?.focus()
+
+  // Closing the palette puts focus back on the row that opened it
   const closePalette = () => {
     flushSync(() => setBrowsing(null))
-    sidebar.current?.querySelector<HTMLElement>('[data-effects-add]')?.focus()
+    if (selected) focusRow(`${selected.id}:add`)
+  }
+
+  // The row that takes a removed effect's place is picked and focused
+  const removeEffectFrom = (layerId: number, effectId: number) => {
+    const layer = document.layers.find(({ id }) => id === layerId)
+    if (!layer) return
+    const next = partReplacing(layer, effectId)
+    flushSync(() => {
+      change((current) => removeEffect(current, layerId, effectId), {
+        removed: partTitle(layer, effectId),
+      })
+      select(layerId, next)
+    })
+    focusRow(`${layerId}:${next}`)
   }
 
   // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields
@@ -192,7 +224,7 @@ export function MakerEditor({
     change((current) => {
       const next = kind === 'text' ? addTextLayer(current) : addParticleLayer(current)
       const id = next.layers.at(-1)?.id ?? null
-      select(id ?? 0)
+      select(id ?? 0, 'settings')
       if (kind === 'text') setNewText(id)
       return next
     })
@@ -383,50 +415,99 @@ export function MakerEditor({
                 onLayoutChanged={sections.onLayoutChanged}
               >
                 <SidebarSection
-                  id="settings"
-                  title={selected ? SETTINGS_TITLES[selected.kind] : 'Effects'}
-                  count={effects?.length || undefined}
+                  id="layers"
+                  title="Layers"
+                  count={document.layers.length}
                   action={
-                    effects &&
-                    effects.length > 0 &&
+                    <AddLayerMenu
+                      onAdd={addLayer}
+                      particlesUnavailable={assetsMissing}
+                      addingImage={addingImage}
+                    />
+                  }
+                  defaultSize="40%"
+                  minSize="6rem"
+                  group={spare}
+                >
+                  <LayerList
+                    document={document}
+                    selected={selected?.id ?? null}
+                    part={part}
+                    onSelect={select}
+                    change={change}
+                    onAddEffect={(layerId) => {
+                      select(layerId)
+                      setBrowsing(layerId)
+                    }}
+                    effectsUnavailable={assetsMissing}
+                    onRemoveEffect={removeEffectFrom}
+                  />
+                </SidebarSection>
+
+                <ResizableHandle aria-label="Resize sections" className={HANDLE} />
+
+                <SidebarSection
+                  id="settings"
+                  title={
+                    palette
+                      ? 'Add effect'
+                      : selected && part !== null
+                        ? partTitle(selected, part)
+                        : 'Settings'
+                  }
+                  action={
+                    selected &&
+                    effect &&
                     !palette && (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => selected && setBrowsing(selected.id)}
-                        disabled={assetsMissing !== undefined}
-                        title={assetsMissing}
-                        data-effects-add
-                      >
-                        <Plus />
-                        Add
-                      </Button>
+                      <div className="flex items-center">
+                        <IconButton
+                          icon={effect.visible ? Eye : EyeOff}
+                          size="sm"
+                          aria-label={effect.visible ? 'Hide effect' : 'Show effect'}
+                          title={effect.visible ? 'Hide' : 'Show'}
+                          onClick={() =>
+                            change((current) => toggleEffect(current, selected.id, effect.id))
+                          }
+                        />
+                        <IconButton
+                          icon={Trash2}
+                          size="sm"
+                          className="hover:text-destructive"
+                          aria-label="Remove effect"
+                          title="Remove"
+                          onClick={() => removeEffectFrom(selected.id, effect.id)}
+                        />
+                      </div>
                     )
                   }
-                  defaultSize="55%"
+                  defaultSize="40%"
                   minSize="8rem"
                 >
                   {palette && (
                     <EffectPalette
                       onClose={closePalette}
-                      onAdd={(effect) => {
-                        change((current) => addEffect(current, palette.id, effect))
-                        setBrowsing(null)
-                      }}
+                      onAdd={(name) =>
+                        change((current) => {
+                          const next = addEffect(current, palette.id, name)
+                          const added = next.layers.find(({ id }) => id === palette.id)
+                          const id = added?.kind === 'image' ? added.effects.at(-1)?.id : undefined
+                          select(palette.id, id)
+                          return next
+                        })
+                      }
                     />
                   )}
                   <div
                     hidden={palette !== null}
                     className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3"
                   >
-                    {selected && (
+                    {selected && part !== null && (
                       <LayerInspector
-                        key={selected.id}
+                        key={`${selected.id}:${part}`}
                         document={document}
                         layer={selected}
+                        part={part}
                         change={change}
-                        onBrowseEffects={() => setBrowsing(selected.id)}
-                        effectsUnavailable={assetsMissing}
                         focusText={newText === selected.id}
                       />
                     )}
@@ -438,38 +519,13 @@ export function MakerEditor({
                 <SidebarSection
                   id="scene"
                   title="Scene"
-                  defaultSize="25%"
+                  defaultSize="20%"
                   minSize="6rem"
                   group={spare}
                 >
                   <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3">
                     <SceneSettings document={document} change={change} />
                   </div>
-                </SidebarSection>
-
-                <ResizableHandle aria-label="Resize sections" className={HANDLE} />
-
-                <SidebarSection
-                  id="layers"
-                  title="Layers"
-                  count={document.layers.length}
-                  action={
-                    <AddLayerMenu
-                      onAdd={addLayer}
-                      particlesUnavailable={assetsMissing}
-                      addingImage={addingImage}
-                    />
-                  }
-                  defaultSize="20%"
-                  minSize="6rem"
-                  group={spare}
-                >
-                  <LayerList
-                    document={document}
-                    selected={selected?.id ?? null}
-                    onSelect={select}
-                    change={change}
-                  />
                 </SidebarSection>
               </ResizablePanelGroup>
             </aside>

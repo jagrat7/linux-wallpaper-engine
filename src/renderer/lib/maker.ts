@@ -519,6 +519,52 @@ export function layerLabel(layer: MakerLayer): string {
   return layer.name
 }
 
+/**
+ * A row under a layer in the layer list, whose settings the side panel shows: the layer's own
+ * settings (a caption's text, a particle preset), where it sits, or one of a picture's effects
+ * by its id.
+ */
+export type LayerPart = 'settings' | 'position' | number
+
+// A particle layer's position is where its preset emits from
+const POSITION_TITLES = {
+  image: 'Position and size',
+  text: 'Position',
+  particle: 'Emitter position',
+} as const satisfies Record<MakerLayer['kind'], string>
+
+const SETTINGS_TITLES = { text: 'Caption', particle: 'Particles' } as const
+
+/**
+ * A layer's rows, in the order the list shows them. A picture has no settings of its own, so
+ * its position comes first, then its effects, first applied first.
+ */
+export const layerParts = (layer: MakerLayer): LayerPart[] =>
+  layer.kind === 'image'
+    ? ['position', ...layer.effects.map((effect) => effect.id)]
+    : ['settings', 'position']
+
+/** What a row under a layer is called: its effect's name, or the group of settings it holds. */
+export function partTitle(layer: MakerLayer, part: LayerPart): string {
+  if (typeof part === 'number') {
+    const effect = layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
+  }
+  if (part === 'position' || layer.kind === 'image') return POSITION_TITLES[layer.kind]
+  return SETTINGS_TITLES[layer.kind]
+}
+
+/** The row picked after an effect is removed: the effect under it, else over it, else the position. */
+export function partReplacing(layer: MakerLayer, effectId: number): LayerPart {
+  if (layer.kind !== 'image') return 'position'
+  const index = layer.effects.findIndex(({ id }) => id === effectId)
+  return (layer.effects[index + 1] ?? layer.effects[index - 1])?.id ?? 'position'
+}
+
+/** Shows a hidden effect, or hides a shown one. */
+export const toggleEffect = (document: MakerDocument, layerId: number, effectId: number) =>
+  changeEffect(document, layerId, effectId, (effect) => ({ ...effect, visible: !effect.visible }))
+
 // ── Where layers sit on the canvas ─────────────────────────────────────────
 
 /** A rectangle on the canvas in pixels from the top left, the way the preview draws it. */

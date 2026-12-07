@@ -10,10 +10,13 @@ import {
   isAngleProperty,
   layerAt,
   layerBox,
+  layerParts,
   layerReplacing,
   makerEffectSummary,
   makerPropertyLabel,
   moveLayer,
+  partReplacing,
+  partTitle,
   particleNote,
   removeUserProperty,
   renameUserProperty,
@@ -21,6 +24,7 @@ import {
   searchMakerEffects,
   setSceneValue,
   toggleBinding,
+  toggleEffect,
   toggleSceneBinding,
   unzoomPoint,
   zoomBox,
@@ -65,6 +69,46 @@ describe('removing a layer', () => {
     expect(layerReplacing(document, text?.id ?? 0)).toBe(image)
     expect(layerReplacing(document, image?.id ?? 0)).toBe(text)
     expect(layerReplacing(structuredClone(picture), 17)).toBeUndefined()
+  })
+})
+
+describe('rows under a layer', () => {
+  const [first, second] = MAKER_EFFECTS
+  const withEffects = addEffect(
+    addEffect(structuredClone(picture), 17, first?.id ?? ''),
+    17,
+    second?.id ?? '',
+  )
+  const image = withEffects.layers[0]
+  const ids = image?.kind === 'image' ? image.effects.map(({ id }) => id) : []
+
+  it('lists a picture’s position, then its effects in the order they apply', () => {
+    expect(image && layerParts(image)).toEqual(['position', ...ids])
+  })
+
+  it('lists a caption’s own settings before its position', () => {
+    const caption = addTextLayer(structuredClone(picture)).layers.at(-1)
+    expect(caption && layerParts(caption)).toEqual(['settings', 'position'])
+    expect(caption && partTitle(caption, 'settings')).toBe('Caption')
+    expect(caption && partTitle(caption, 'position')).toBe('Position')
+  })
+
+  it('names an effect row after its effect', () => {
+    expect(image && partTitle(image, ids[0] ?? 0)).toBe(first?.name)
+    expect(image && partTitle(image, 'position')).toBe('Position and size')
+  })
+
+  it('picks the effect under a removed one, else the one over it, else the position', () => {
+    expect(image && partReplacing(image, ids[0] ?? 0)).toBe(ids[1])
+    expect(image && partReplacing(image, ids[1] ?? 0)).toBe(ids[0])
+    const single = addEffect(structuredClone(picture), 17, first?.id ?? '').layers[0]
+    const only = single?.kind === 'image' ? single.effects[0]?.id : undefined
+    expect(single && partReplacing(single, only ?? 0)).toBe('position')
+  })
+
+  it('hides and shows an effect', () => {
+    const hidden = toggleEffect(withEffects, 17, ids[0] ?? 0).layers[0]
+    expect(hidden?.kind === 'image' && hidden.effects[0]?.visible).toBe(false)
   })
 })
 
