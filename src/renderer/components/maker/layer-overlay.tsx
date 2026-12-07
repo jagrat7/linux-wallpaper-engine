@@ -57,9 +57,8 @@ const asPercent = (box: CanvasBox, document: MakerDocument) => ({
  * Lays the layers over the preview: click one to pick it, drag it to move it, and with the
  * picked one focused, nudge it with the arrow keys (Shift for bigger steps) or remove it with
  * Delete. A picture that fills the canvas is the backdrop: a click picks it, and only a picked
- * backdrop drags. A dragged layer snaps to the canvas's centre lines, unless Alt is held. While a
- * caption is dragged, its text follows the pointer, and stays where it was let go until the
- * preview draws it there.
+ * backdrop drags. A dragged layer snaps to the canvas's centre lines, unless Alt is held. However
+ * the picked layer moves, a stand-in shows it in its new place until the preview draws it there.
  */
 export function LayerOverlay({
   document,
@@ -72,22 +71,25 @@ export function LayerOverlay({
   const handle = useRef<HTMLButtonElement>(null)
   const [hovered, setHovered] = useState<MakerLayer | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
-  // A layer let go of while the preview still draws it where it was
-  const [dropped, setDropped] = useState<number | null>(null)
   // The canvas's centre lines the dragged layer snapped to
   const [snapped, setSnapped] = useState({ x: false, y: false })
-  // Where the preview last drew the moving layer, so only that spot is dimmed while it catches up
-  const [drawnAt, setDrawnAt] = useState<readonly [number, number] | null>(null)
-  const moving = document.layers.find((layer) => layer.id === (dragging ?? dropped))
-  if (!catchingUp) {
-    if (dropped !== null) setDropped(null)
-    if (moving && (drawnAt?.[0] !== moving.origin[0] || drawnAt[1] !== moving.origin[1])) {
-      setDrawnAt(moving.origin)
-    }
+  // Where the preview last drew the picked layer. However it moved since (a drag, a nudge, typed
+  // X/Y, an undo), that spot is veiled and a stand-in shows the layer's new place until it catches up
+  const [drawn, setDrawn] = useState<{ id: number; x: number; y: number } | null>(null)
+  if (
+    !catchingUp &&
+    selected &&
+    (drawn?.id !== selected.id || drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1])
+  ) {
+    setDrawn({ id: selected.id, x: selected.origin[0], y: selected.origin[1] })
   }
   const stale =
-    catchingUp && moving && drawnAt && !coversCanvas(moving, document)
-      ? layerBox({ ...moving, origin: [drawnAt[0], drawnAt[1]] }, document)
+    catchingUp &&
+    selected &&
+    drawn?.id === selected.id &&
+    (drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1]) &&
+    !coversCanvas(selected, document)
+      ? layerBox({ ...selected, origin: [drawn.x, drawn.y] }, document)
       : null
 
   // A pointer position as canvas pixels from the top left
@@ -103,7 +105,6 @@ export function LayerOverlay({
 
   const endDrag = () => {
     drag.current = null
-    if (dragging !== null) setDropped(dragging)
     setDragging(null)
     setSnapped({ x: false, y: false })
   }
@@ -152,10 +153,6 @@ export function LayerOverlay({
             DRAG_THRESHOLD
         ) {
           return
-        }
-        if (dragging === null) {
-          const layer = document.layers.find(({ id }) => id === current.id)
-          if (layer) setDrawnAt(layer.origin)
         }
         setDragging(current.id)
         const [x, y] = canvasPoint(event)
@@ -216,11 +213,6 @@ export function LayerOverlay({
             if (!arrow) return
             event.preventDefault()
             const step = event.shiftKey ? NUDGE.large : NUDGE.small
-            // A nudge gets the drag's stand-in too, until the preview draws the layer there
-            if (dropped !== selected.id) {
-              setDrawnAt(selected.origin)
-              setDropped(selected.id)
-            }
             change(
               (next) =>
                 moveLayer(next, selected.id, [
@@ -240,9 +232,7 @@ export function LayerOverlay({
           )}
           style={backdrop ? undefined : asPercent(selectedBox, document)}
         >
-          {!backdrop && (dragging === selected.id || dropped === selected.id) && (
-            <DragGhost layer={selected} document={document} />
-          )}
+          {stale && <DragGhost layer={selected} document={document} />}
           {selected.kind === 'particle' && (
             <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />
           )}
