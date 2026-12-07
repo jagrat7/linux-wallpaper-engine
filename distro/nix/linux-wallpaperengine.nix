@@ -49,11 +49,11 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "linux-wallpaperengine";
-  version = "1.3.1";
+  version = "1.3.2";
 
   src = fetchurl {
     url = "https://github.com/jagrat7/wallpaperengine/releases/download/v${finalAttrs.version}/linux-wallpaperengine-${finalAttrs.version}-linux-x86_64.tar.gz";
-    hash = "sha256-GCPZY0hRWQKSNHF4rD7/+Q32/8rY29ahs310Zf+qE3c=";
+    hash = "sha256-Lqy8S4psHTVHTwsX/tpE9VcN8gBMRgbrHjGaQPKWZqk=";
   };
 
   nativeBuildInputs = [ autoPatchelfHook ];
