@@ -25,3 +25,4 @@ The direct `.mdl` writer uses only Python's standard library; it does not need R
 
 [prototype.md](prototype.md) records backend verification. [formats/puppet-source.md](formats/puppet-source.md) records the editable puppet source and measured animation behavior. [renderer-fork.md](renderer-fork.md) records the selected Linux renderer development base, our renderer commits, pose-preserving blend checks and measured remaining gaps.
 Effect parity: [effects-parity.md](effects-parity.md) checks all 45 built-in effects in our renderer against Wallpaper Engine and lists the engine gaps behind each difference.
+Editor parity: [editor-parity.md](editor-parity.md) records the large remaining editor gaps and why scene gravity and wind are left out.
