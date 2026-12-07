@@ -1,0 +1,3 @@
+[submodule "dev/re/renderer"]
+	path = dev/re/renderer
+	url = https://github.com/jagrat7/wallpaperengine.git
