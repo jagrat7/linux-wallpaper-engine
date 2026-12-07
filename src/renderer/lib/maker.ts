@@ -335,7 +335,7 @@ const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean }> = {
   skew: { text: UNCHANGED, untilChanged: true },
   transform: { text: UNCHANGED, untilChanged: true },
   colorkey: { text: UNCHANGED, untilChanged: true },
-  cursorripple: { text: 'Reacts to the pointer on the desktop, not in this preview' },
+  cursorripple: { text: 'Follows the desktop cursor, not this preview' },
   motionblur: { text: 'Only shows on a picture that moves' },
 }
 
