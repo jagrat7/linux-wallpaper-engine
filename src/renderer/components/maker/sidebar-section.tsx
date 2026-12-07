@@ -17,6 +17,8 @@ interface SidebarSectionProps {
   action?: ReactNode
   defaultSize: string
   minSize: string
+  /** Always open: it has no fold, and dragging can't shut it. */
+  fixed?: boolean
   /** The group the section is in, with the section that takes or gives the room it folds. */
   group?: { ref: RefObject<GroupImperativeHandle | null>; spare: string }
   className?: string
@@ -25,7 +27,8 @@ interface SidebarSectionProps {
 
 /**
  * One section of the editor's side panel, inside a vertical `ResizablePanelGroup`: its edges
- * drag to resize it, and its header folds it down to just the header and opens it again.
+ * drag to resize it, and unless it is fixed, its header folds it down to just the header and
+ * opens it again.
  */
 export function SidebarSection({
   id,
@@ -34,6 +37,7 @@ export function SidebarSection({
   action,
   defaultSize,
   minSize,
+  fixed,
   group,
   className,
   children,
@@ -41,6 +45,16 @@ export function SidebarSection({
   const panel = usePanelRef()
   const [folded, setFolded] = useState(false)
   const contentId = useId()
+  const heading = (
+    <>
+      {title}
+      {count !== undefined && (
+        <span className="bg-muted text-muted-foreground rounded-full px-1.5 text-[10px] font-medium tabular-nums">
+          {count}
+        </span>
+      )}
+    </>
+  )
 
   // Folding hands the room to the spare section, and opening takes it back from there, rather
   // than from whichever section is next to this one
@@ -62,35 +76,38 @@ export function SidebarSection({
       panelRef={panel}
       defaultSize={defaultSize}
       minSize={minSize}
-      collapsible
+      collapsible={!fixed}
       collapsedSize={HEADER_HEIGHT}
       // Dragging a section shut folds it too
       onResize={() => setFolded(panel.current?.isCollapsed() ?? false)}
     >
       <section aria-label={title} className="flex h-full min-h-0 flex-col">
         <div className="flex h-10 shrink-0 items-center justify-between gap-2 pr-2 pl-2">
-          <h3 className="text-xs font-semibold tracking-wide uppercase">
-            <button
-              type="button"
-              aria-expanded={!folded}
-              aria-controls={contentId}
-              onClick={toggle}
-              className="hover:text-foreground focus-visible:ring-ring/50 text-foreground/85 flex items-center gap-1.5 rounded px-1 uppercase outline-none focus-visible:ring-2"
-            >
-              <ChevronRight
-                className={cn(
-                  'text-muted-foreground size-3.5 transition-transform',
-                  !folded && 'rotate-90',
-                )}
-                aria-hidden
-              />
-              {title}
-              {count !== undefined && (
-                <span className="bg-muted text-muted-foreground rounded-full px-1.5 text-[10px] font-medium tabular-nums">
-                  {count}
-                </span>
-              )}
-            </button>
+          <h3 className="text-foreground/85 text-xs font-semibold tracking-wide uppercase">
+            {fixed ? (
+              // Where the fold's arrow would be stays empty, so titles line up
+              <span className="flex items-center gap-1.5 px-1">
+                <span className="size-3.5" aria-hidden />
+                {heading}
+              </span>
+            ) : (
+              <button
+                type="button"
+                aria-expanded={!folded}
+                aria-controls={contentId}
+                onClick={toggle}
+                className="hover:text-foreground focus-visible:ring-ring/50 flex items-center gap-1.5 rounded px-1 uppercase outline-none focus-visible:ring-2"
+              >
+                <ChevronRight
+                  className={cn(
+                    'text-muted-foreground size-3.5 transition-transform',
+                    !folded && 'rotate-90',
+                  )}
+                  aria-hidden
+                />
+                {heading}
+              </button>
+            )}
           </h3>
           {!folded && action}
         </div>

@@ -86,9 +86,9 @@ const isTyping = (target: EventTarget | null) =>
 
 /**
  * The editor for one project: the live preview, where layers are picked and moved, and a
- * resizable side panel docked beside it with three sections that fold and resize: the layers,
- * each with rows for its position, its own settings and a picture's effects; the settings of
- * the picked row; and the scene's options. Edits save on their own and can be undone.
+ * resizable side panel docked beside it with three sections that resize: the settings of the
+ * picked row and the scene's options, which fold, over the layers, each with rows for its
+ * position, its own settings and a picture's effects. Edits save on their own and can be undone.
  */
 export function MakerEditor({
   project,
@@ -117,8 +117,8 @@ export function MakerEditor({
   // Room a folded section gives up goes to the picked layer's settings
   const spare = { ref: sectionGroup, spare: 'settings' }
   const sections = useDefaultLayout({
-    id: 'maker-tree',
-    panelIds: ['layers', 'settings', 'scene'],
+    id: 'maker-panel',
+    panelIds: ['settings', 'scene', 'layers'],
   })
   // A caption just added, whose text field takes focus
   const [newText, setNewText] = useState<number | null>(null)
@@ -415,38 +415,6 @@ export function MakerEditor({
                 onLayoutChanged={sections.onLayoutChanged}
               >
                 <SidebarSection
-                  id="layers"
-                  title="Layers"
-                  count={document.layers.length}
-                  action={
-                    <AddLayerMenu
-                      onAdd={addLayer}
-                      particlesUnavailable={assetsMissing}
-                      addingImage={addingImage}
-                    />
-                  }
-                  defaultSize="40%"
-                  minSize="6rem"
-                  group={spare}
-                >
-                  <LayerList
-                    document={document}
-                    selected={selected?.id ?? null}
-                    part={part}
-                    onSelect={select}
-                    change={change}
-                    onAddEffect={(layerId) => {
-                      select(layerId)
-                      setBrowsing(layerId)
-                    }}
-                    effectsUnavailable={assetsMissing}
-                    onRemoveEffect={removeEffectFrom}
-                  />
-                </SidebarSection>
-
-                <ResizableHandle aria-label="Resize sections" className={HANDLE} />
-
-                <SidebarSection
                   id="settings"
                   title={
                     palette
@@ -480,7 +448,7 @@ export function MakerEditor({
                       </div>
                     )
                   }
-                  defaultSize="40%"
+                  defaultSize="45%"
                   minSize="8rem"
                 >
                   {palette && (
@@ -526,6 +494,38 @@ export function MakerEditor({
                   <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3">
                     <SceneSettings document={document} change={change} />
                   </div>
+                </SidebarSection>
+
+                <ResizableHandle aria-label="Resize sections" className={HANDLE} />
+
+                <SidebarSection
+                  id="layers"
+                  title="Layers"
+                  count={document.layers.length}
+                  action={
+                    <AddLayerMenu
+                      onAdd={addLayer}
+                      particlesUnavailable={assetsMissing}
+                      addingImage={addingImage}
+                    />
+                  }
+                  defaultSize="35%"
+                  minSize="6rem"
+                  fixed
+                >
+                  <LayerList
+                    document={document}
+                    selected={selected?.id ?? null}
+                    part={part}
+                    onSelect={select}
+                    change={change}
+                    onAddEffect={(layerId) => {
+                      select(layerId)
+                      setBrowsing(layerId)
+                    }}
+                    effectsUnavailable={assetsMissing}
+                    onRemoveEffect={removeEffectFrom}
+                  />
                 </SidebarSection>
               </ResizablePanelGroup>
             </aside>
