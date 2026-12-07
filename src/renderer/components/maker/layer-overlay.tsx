@@ -23,6 +23,9 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 }
 
+// How close to a centre line, as a share of the canvas, a dragged layer snaps to it
+const SNAP = 0.015
+
 interface LayerOverlayProps {
   document: MakerDocument
   selected: MakerLayer | null
@@ -53,8 +56,9 @@ const asPercent = (box: CanvasBox, document: MakerDocument) => ({
  * Lays the layers over the preview: click one to pick it, drag it to move it, and with the
  * picked one focused, nudge it with the arrow keys (Shift for bigger steps) or remove it with
  * Delete. A picture that fills the canvas is the backdrop: a click picks it, and only a picked
- * backdrop drags. While a caption is dragged, its text follows the pointer, and stays where it
- * was let go until the preview draws it there.
+ * backdrop drags. A dragged layer snaps to the canvas's centre lines, unless Alt is held. While a
+ * caption is dragged, its text follows the pointer, and stays where it was let go until the
+ * preview draws it there.
  */
 export function LayerOverlay({
   document,
@@ -69,6 +73,8 @@ export function LayerOverlay({
   const [dragging, setDragging] = useState<number | null>(null)
   // A layer let go of while the preview still draws it where it was
   const [dropped, setDropped] = useState<number | null>(null)
+  // The canvas's centre lines the dragged layer snapped to
+  const [snapped, setSnapped] = useState({ x: false, y: false })
   if (dropped !== null && !catchingUp) setDropped(null)
 
   // A pointer position as canvas pixels from the top left
@@ -86,6 +92,7 @@ export function LayerOverlay({
     drag.current = null
     if (dragging !== null) setDropped(dragging)
     setDragging(null)
+    setSnapped({ x: false, y: false })
   }
 
   const traced = hovered && hovered.id !== selected?.id && !coversCanvas(hovered, document)
@@ -132,15 +139,27 @@ export function LayerOverlay({
         }
         setDragging(current.id)
         const [x, y] = canvasPoint(event)
-        change(
-          (next) => moveLayer(next, current.id, [x + current.offset[0], y + current.offset[1]]),
-          { group: `move:${current.id}` },
-        )
+        const target: [number, number] = [x + current.offset[0], y + current.offset[1]]
+        // Near the canvas's centre lines the layer snaps to them, unless Alt is held
+        const snap = {
+          x: !event.altKey && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
+          y: !event.altKey && Math.abs(target[1] - document.height / 2) < document.height * SNAP,
+        }
+        if (snap.x) target[0] = document.width / 2
+        if (snap.y) target[1] = document.height / 2
+        if (snap.x !== snapped.x || snap.y !== snapped.y) setSnapped(snap)
+        change((next) => moveLayer(next, current.id, target), { group: `move:${current.id}` })
       }}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       onPointerLeave={() => setHovered(null)}
     >
+      {dragging !== null && snapped.x && (
+        <div className="bg-primary/80 pointer-events-none absolute inset-y-0 left-1/2 w-px" />
+      )}
+      {dragging !== null && snapped.y && (
+        <div className="bg-primary/80 pointer-events-none absolute inset-x-0 top-1/2 h-px" />
+      )}
       {traced && dragging === null && (
         <div
           className="border-foreground/60 pointer-events-none absolute border border-dashed"

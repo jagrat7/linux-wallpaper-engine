@@ -305,14 +305,17 @@ export const renameUserProperty = (
 
 // ── What the editor offers ─────────────────────────────────────────────────
 
+// Effects that only act where a mask is painted, which the editor has no tool for yet
+const NEEDS_MASK = new Set(['shake', 'waterflow', 'iris'])
+
 /**
  * Built-in effects the editor offers, by catalog group in catalog order. Effects the installed
- * renderer draws as a blank or failed frame are left out.
+ * renderer draws as a blank or failed frame are left out, and so are those that need a mask.
  */
 export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDefinition[] }> =
   Object.entries(
     Object.groupBy(
-      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken'),
+      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken' && !NEEDS_MASK.has(effect.id)),
       (effect) => effect.group,
     ),
   ).map(([group, effects = []]) => ({ group, effects }))
@@ -320,12 +323,20 @@ export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDef
 /** A catalog group's name as a heading: `colorize` → `Colorize`. */
 export const groupLabel = (group: string): string => group.charAt(0).toUpperCase() + group.slice(1)
 
-/** An effect's description as plain text; a few catalog descriptions carry HTML tags. */
+// Sentences about painting a mask, which the editor has no tool for
+const MASK_SENTENCE =
+  /[^.]*\b(optional mask|draw a mask|masked areas|paint in the editor)\b[^.]*\.\s*/gi
+
+/**
+ * An effect's description as plain text, without the catalog's HTML tags or its sentences about
+ * painting a mask.
+ */
 export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
   effect.description
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ')
+    .replace(MASK_SENTENCE, '')
     .trim()
 
 /** The offered effects whose name, description or group holds every word of `query`. */

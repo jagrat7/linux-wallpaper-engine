@@ -51,12 +51,17 @@ describe('reorderLayers', () => {
 })
 
 describe('what the editor offers', () => {
-  it('offers every effect the renderer draws, once, and none it draws blank', () => {
+  it('offers every effect the renderer draws, once, and none it draws blank or needs a mask for', () => {
     const offered = MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id))
     expect(offered.toSorted()).toEqual(
       MAKER_EFFECTS.filter(({ support }) => support !== 'broken')
         .map(({ id }) => id)
+        .filter((id) => !['shake', 'waterflow', 'iris'].includes(id))
         .toSorted(),
+    )
+    const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
+    expect(reflection && makerEffectSummary(reflection)).toBe(
+      'Adds a reflection effect to the image.',
     )
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
   })

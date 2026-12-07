@@ -46,7 +46,14 @@ export function EffectSettings({
       aria-label={`${name} settings`}
       className="bg-muted/30 border-border rounded-lg border"
     >
-      <div className="flex items-center gap-2 py-1 pr-1 pl-1.5">
+      {/* Stays in view while the rows scroll, so the open effect's name and actions do too */}
+      <div
+        className={cn(
+          // -top-3 takes up the scrolling panel's padding, so no row shows above it
+          'bg-card sticky -top-3 z-10 flex items-center gap-2 rounded-t-lg py-1 pr-1 pl-1.5',
+          properties.length > 0 && 'border-border border-b',
+        )}
+      >
         <span
           className="bg-muted/60 size-7 shrink-0 rounded-md p-0.5"
           data-play={instance.visible ? 'always' : 'never'}
@@ -78,7 +85,12 @@ export function EffectSettings({
         />
       </div>
       {properties.length > 0 && (
-        <div className="border-border border-t px-1.5 py-1.5">
+        <div className="px-1.5 py-1.5">
+          {definition?.support === 'neutral' && Object.keys(instance.values).length === 0 && (
+            <p className="text-muted-foreground px-1 pb-1 text-xs">
+              No visible change until you adjust it
+            </p>
+          )}
           {properties.map((property) => {
             const changed = Object.hasOwn(instance.values, property.key)
             const bound = Boolean(instance.bindings?.[property.key])
