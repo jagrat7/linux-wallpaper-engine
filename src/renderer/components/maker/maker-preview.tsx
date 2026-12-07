@@ -98,12 +98,12 @@ export function MakerPreview({
   return (
     <div
       {...dropProps}
-      // A size container, so the frame can fit both its width and its height; top-aligned with the panel
-      className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-start justify-center"
+      // A size container, so the frame can fit both its width and its height
+      className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
     >
       <div
         className={cn(
-          'bg-muted ring-border relative overflow-hidden rounded-lg shadow-sm ring-1',
+          'bg-muted relative overflow-hidden rounded-lg shadow-sm',
           dragging && 'ring-primary ring-2',
         )}
         style={{
