@@ -1,0 +1,71 @@
+import { SlidersHorizontal, X } from 'lucide-react'
+import type { MakerDocument } from '@wallpaperx/contracts/maker'
+import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/ui/icon-button'
+import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import type { MakerChange } from '@/hooks/use-maker-editor'
+import { removeUserProperty, renameUserProperty } from '@/lib/maker'
+
+/**
+ * The settings the finished wallpaper offers, picked from effect rows: rename how each one reads
+ * in the wallpaper's settings, or take it out. Shown only once there is one.
+ */
+export function WallpaperSettingsMenu({
+  document,
+  change,
+}: {
+  document: MakerDocument
+  change: MakerChange
+}) {
+  const { properties } = document
+  if (properties.length === 0) return null
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="ghost" aria-label="Wallpaper settings">
+          <SlidersHorizontal className="size-4" />
+          <span className="tabular-nums">{properties.length}</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 p-0">
+        <div className="border-b px-3 py-2">
+          <p className="text-sm font-medium">Wallpaper settings</p>
+          <p className="text-muted-foreground text-xs">Changeable after applying</p>
+        </div>
+        <ul className="space-y-1 p-2">
+          {properties.map((property) => (
+            <li key={property.name} className="flex items-center gap-1">
+              <Input
+                defaultValue={property.text}
+                onBlur={(event) => {
+                  const text = event.target.value.trim()
+                  if (text && text !== property.text) {
+                    change((current) => renameUserProperty(current, property.name, text))
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur()
+                }}
+                aria-label={`Name of ${property.text}`}
+                className="h-8 text-xs"
+              />
+              <IconButton
+                icon={X}
+                size="sm"
+                aria-label={`Remove ${property.text} from the wallpaper's settings`}
+                title="Remove"
+                onClick={() =>
+                  change((current) => removeUserProperty(current, property.name), {
+                    removed: property.text,
+                  })
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  )
+}

@@ -7,6 +7,9 @@ import {
   WALLPAPER_APPLY_FAILED_MESSAGE,
 } from '@wallpaperx/contracts/wallpaper'
 import { ErrorMessage } from '@/components/error-message'
+import { Monitor } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ApplyButton } from '@/components/wallpaper/apply-button'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
 import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
@@ -17,7 +20,8 @@ export function ApplyProjectButton({
   flush,
 }: {
   project: MakerProject
-  flush: () => Promise<unknown>
+  /** Saves waiting edits; resolves to whether the project on disk is current. */
+  flush: () => Promise<boolean>
 }) {
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -33,13 +37,33 @@ export function ApplyProjectButton({
     .map((entry) => entry.screen)
 
   // The library only finds projects in a Steam library's Wallpaper Engine folder
-  if (!isSteamProject(project.path)) return null
+  if (!isSteamProject(project.path)) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          {/* A disabled button gets no pointer events, so the tooltip hangs on its wrapper */}
+          <span tabIndex={0} className="rounded-md">
+            <Button size="sm" disabled>
+              <Monitor className="size-4" />
+              Apply
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-60">
+          Install Wallpaper Engine through Steam to put wallpapers you make on the desktop
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
 
   const handleApply = async (screen?: string) => {
     setApplying(true)
     setError(null)
     try {
-      await flush()
+      if (!(await flush())) {
+        setError('The latest edits aren’t saved yet, so they can’t be applied')
+        return
+      }
       const result = await apply.mutateAsync({ backgroundId: project.path, screen })
       if (!result.success) {
         if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {

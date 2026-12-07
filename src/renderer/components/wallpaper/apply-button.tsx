@@ -117,6 +117,7 @@ export function ApplyButton({
                   : 'border-primary-foreground/20',
               )}
               disabled={isApplying}
+              aria-label="Choose a display"
             >
               <ChevronDown className="size-4" />
             </Button>

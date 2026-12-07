@@ -12,6 +12,8 @@ interface SelectControlProps<V extends string> {
   value: V
   onChange: (value: V) => void
   triggerClassName?: string
+  /** The id of a visible label that names the select. */
+  labelledBy?: string
 }
 
 export function SelectControl<V extends string>({
@@ -19,6 +21,7 @@ export function SelectControl<V extends string>({
   value,
   onChange,
   triggerClassName,
+  labelledBy,
 }: SelectControlProps<V>) {
   return (
     <Select
@@ -28,7 +31,7 @@ export function SelectControl<V extends string>({
         if (option) onChange(option)
       }}
     >
-      <SelectTrigger className={cn('max-w-48', triggerClassName)}>
+      <SelectTrigger className={cn('max-w-48', triggerClassName)} aria-labelledby={labelledBy}>
         {/* The trigger's built-in line-clamp doesn't apply (its value
                     slot is forced to display:flex), so truncate explicitly. */}
         <span className="min-w-0 truncate">

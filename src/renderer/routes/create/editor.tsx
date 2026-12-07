@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, Loader2, SearchX } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Loader2, RotateCcw, SearchX } from 'lucide-react'
 import { EmptyState } from '@/components/empty-state'
 import { MakerEditor } from '@/components/maker/maker-editor'
 import { Button } from '@/components/ui/button'
@@ -20,10 +20,17 @@ export const Route = createFileRoute('/create/editor')({
 function MakerEditorPage() {
   const { id } = Route.useSearch()
   const navigate = useNavigate()
-  const { data: snapshot, isLoading } = useQuery(rpcQuery('maker.snapshot'))
+  const query = useQuery(rpcQuery('maker.snapshot'))
+  const snapshot = query.data
   const project = snapshot?.projects.find((candidate) => candidate.id === id)
+  const back = (
+    <Button size="sm" variant="outline" onClick={() => void navigate({ to: '/create' })}>
+      <ArrowLeft className="size-4" />
+      All projects
+    </Button>
+  )
 
-  if (isLoading) {
+  if (query.isLoading) {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="text-muted-foreground size-8 animate-spin" />
@@ -31,18 +38,32 @@ function MakerEditorPage() {
     )
   }
 
-  if (!snapshot || !project) {
+  if (query.isError || !snapshot) {
+    return (
+      <EmptyState
+        icon={AlertCircle}
+        title="This project couldn’t be loaded"
+        description={query.error?.message}
+        action={
+          <div className="flex gap-2">
+            {back}
+            <Button size="sm" onClick={() => void query.refetch()}>
+              <RotateCcw className="size-4" />
+              Try again
+            </Button>
+          </div>
+        }
+      />
+    )
+  }
+
+  if (!project) {
     return (
       <EmptyState
         icon={SearchX}
         title="This project is gone"
         description="It may have been deleted or moved."
-        action={
-          <Button size="sm" variant="outline" onClick={() => void navigate({ to: '/create' })}>
-            <ArrowLeft className="size-4" />
-            All projects
-          </Button>
-        }
+        action={back}
       />
     )
   }

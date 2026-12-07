@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, ImagePlus, Loader2 } from 'lucide-react'
+import { AlertCircle, ImagePlus, Loader2, RotateCcw } from 'lucide-react'
 import { makerPreviewUrl, type MakerProject } from '@wallpaperx/contracts/maker'
 import { useImageDrop } from '@/hooks/use-image-drop'
 import { usePreviewStream } from '@/hooks/use-preview-stream'
@@ -19,6 +19,8 @@ interface MakerPreviewProps {
   pending: boolean
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
+  /** Drawn over the frame, at its size: the layer outlines. */
+  children?: ReactNode
 }
 
 /**
@@ -34,6 +36,7 @@ export function MakerPreview({
   canRender,
   pending,
   onDropImage,
+  children,
 }: MakerPreviewProps) {
   const render = useQuery({
     queryKey: rpcKey('maker.render', { id: project.id }),
@@ -109,6 +112,8 @@ export function MakerPreview({
           />
         )}
 
+        {children}
+
         {dragging && (
           <div className="bg-background/70 absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
             <ImagePlus className="size-8 opacity-70" aria-hidden />
@@ -116,7 +121,7 @@ export function MakerPreview({
           </div>
         )}
 
-        <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
+        <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-1.5">
           {busy && (
             <span
               className="bg-background/80 text-muted-foreground flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs shadow-sm backdrop-blur"
@@ -133,12 +138,20 @@ export function MakerPreview({
           )}
           {!busy && error && (
             <span
-              className="bg-background/90 text-destructive flex max-w-72 items-start gap-1.5 rounded-md px-2.5 py-1.5 text-xs shadow-sm"
+              className="bg-background/90 text-destructive pointer-events-auto flex max-w-72 items-start gap-1.5 rounded-md py-1.5 pr-1 pl-2.5 text-xs shadow-sm"
               role="alert"
               title={error}
             >
               <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />
-              <span className="line-clamp-3">{error}</span>
+              <span className="line-clamp-3 flex-1">{error}</span>
+              <button
+                type="button"
+                onClick={() => void render.refetch()}
+                className="hover:bg-destructive/10 -my-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium"
+              >
+                <RotateCcw className="size-3" aria-hidden />
+                Retry
+              </button>
             </span>
           )}
         </div>

@@ -1,6 +1,15 @@
-import { useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, Loader2, MoreVertical, Trash2 } from 'lucide-react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  ArrowLeft,
+  MoreVertical,
+  PanelRightClose,
+  PanelRightOpen,
+  Redo2,
+  Trash2,
+  Undo2,
+} from 'lucide-react'
 import {
   MAKER_IMAGE_TYPES,
   type MakerLayerKind,
@@ -15,23 +24,35 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { useGlass } from '@/hooks/use-glass'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
-import { addParticleLayer, addTextLayer, pickImage } from '@/lib/maker'
+import { addEffect, addParticleLayer, addTextLayer, pickImage } from '@/lib/maker'
 import { rpcCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
-import { EffectsPanel } from './effects-panel'
+import { EffectPalette } from './effect-palette'
 import { LayerInspector } from './layer-inspector'
 import { LayerList } from './layer-list'
+import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
 import { SaveStatus } from './save-status'
+import { WallpaperSettingsMenu } from './wallpaper-settings-menu'
+
+const NEEDS_ASSETS = 'Needs Wallpaper Engine installed through Steam'
+const PANEL = 'border-border bg-card min-h-0 overflow-hidden rounded-xl border'
+
+// Typing in a field keeps the field's own undo
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 
 /**
- * The editor for one project: its layers on the left, the live preview in the middle, and the
- * selected layer's settings and effects on the right. Edits save on their own.
+ * The editor for one project: the live preview, where layers are picked and moved, and a side
+ * panel with the layer list over the picked layer's settings and effects. Edits save on their
+ * own and can be undone.
  */
 export function MakerEditor({
   project,
@@ -48,14 +69,38 @@ export function MakerEditor({
   const [message, setMessage] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [addingImage, setAddingImage] = useState(false)
+  // The effect palette replaces the layer's settings in the side panel while it is open
+  const [browsing, setBrowsing] = useState(false)
+  const [panelOpen, setPanelOpen] = useState(true)
+  // A caption just added, whose text field takes focus
+  const [newText, setNewText] = useState<number | null>(null)
+  // What the title field shows while it is being typed in, even when emptied
+  const [titleDraft, setTitleDraft] = useState<string | null>(null)
   const imageInput = useRef<HTMLInputElement>(null)
 
   // The picked layer, else the top one
   const selected =
     document.layers.find((layer) => layer.id === selectedId) ?? document.layers.at(-1) ?? null
-  const hasAssets = snapshot.assetsDir !== null
-  // What the title field shows while it is being typed in, even when emptied
-  const [titleDraft, setTitleDraft] = useState<string | null>(null)
+  const assetsMissing = snapshot.assetsDir === null ? NEEDS_ASSETS : undefined
+
+  const select = (id: number) => {
+    setSelectedId(id)
+    setBrowsing(false)
+  }
+
+  // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (!(event.ctrlKey || event.metaKey) || isTyping(event.target)) return
+    const key = event.key.toLowerCase()
+    if (key === 'z' && !event.shiftKey) editor.undo()
+    else if ((key === 'z' && event.shiftKey) || key === 'y') editor.redo()
+    else return
+    event.preventDefault()
+  })
+  useEffect(() => {
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const addImage = async (file: File) => {
     setMessage(null)
@@ -63,7 +108,10 @@ export function MakerEditor({
     try {
       const picked = await pickImage(file)
       // The service adds the layer to the document on disk, so every edit must be there first
-      await editor.flush()
+      if (!(await editor.flush())) {
+        setMessage('The latest edits aren’t saved yet, so the image can’t be added')
+        return
+      }
       const result = await rpcCall('maker.mutate', {
         kind: 'addImage',
         id: project.id,
@@ -74,7 +122,7 @@ export function MakerEditor({
         return
       }
       editor.replace(result.project.document)
-      setSelectedId(result.project.document.layers.at(-1)?.id ?? null)
+      select(result.project.document.layers.at(-1)?.id ?? 0)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The image could not be added')
     } finally {
@@ -89,18 +137,20 @@ export function MakerEditor({
     }
     change((current) => {
       const next = kind === 'text' ? addTextLayer(current) : addParticleLayer(current)
-      setSelectedId(next.layers.at(-1)?.id ?? null)
+      const id = next.layers.at(-1)?.id ?? null
+      select(id ?? 0)
+      if (kind === 'text') setNewText(id)
       return next
     })
   }
 
   const leave = async () => {
-    await editor.flush()
-    void navigate({ to: '/create' })
+    // A failed save keeps the editor open, where the header offers to try again
+    if (await editor.flush()) void navigate({ to: '/create' })
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 pt-4">
+    <div className="flex h-full min-h-0 flex-col gap-3 pt-4">
       <header className="flex items-center gap-2">
         <Button
           size="icon-sm"
@@ -121,11 +171,37 @@ export function MakerEditor({
           }}
           onBlur={() => setTitleDraft(null)}
           aria-label="Title"
-          className="hover:border-input focus-visible:border-ring [field-sizing:content] h-9 w-auto max-w-md min-w-24 shrink-0 border-transparent bg-transparent px-2 text-xl font-bold shadow-none md:text-xl dark:bg-transparent"
+          title="Rename"
+          className="hover:border-input focus-visible:border-ring [field-sizing:content] h-9 w-auto max-w-md min-w-24 shrink border-transparent bg-transparent px-2 text-xl font-bold shadow-none md:text-xl dark:bg-transparent"
         />
         <SaveStatus saving={editor.saving} error={editor.error} onRetry={editor.retry} />
-        <div className="ml-auto flex items-center gap-1">
-          <ApplyProjectButton project={project} flush={editor.flush} />
+
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <IconButton
+            icon={Undo2}
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+            disabled={!editor.canUndo}
+            onClick={editor.undo}
+          />
+          <IconButton
+            icon={Redo2}
+            aria-label="Redo"
+            title="Redo (Ctrl+Shift+Z)"
+            disabled={!editor.canRedo}
+            onClick={editor.redo}
+          />
+          <WallpaperSettingsMenu document={document} change={change} />
+          <IconButton
+            icon={panelOpen ? PanelRightClose : PanelRightOpen}
+            aria-label={panelOpen ? 'Hide the side panel' : 'Show the side panel'}
+            title={panelOpen ? 'Hide panel' : 'Show panel'}
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen(!panelOpen)}
+          />
+          <div className="ml-1">
+            <ApplyProjectButton project={project} flush={editor.flush} />
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button size="icon-sm" variant="ghost" aria-label="More actions">
@@ -147,8 +223,13 @@ export function MakerEditor({
 
       <ErrorMessage message={message} setMessage={setMessage} className="bg-destructive/10 mb-0" />
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="flex min-h-64 min-w-0">
+      <div
+        className={cn(
+          'grid min-h-0 flex-1 grid-cols-1 gap-3 pb-3',
+          panelOpen && 'md:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_22rem]',
+        )}
+      >
+        <div className="relative flex min-h-64 min-w-0">
           <MakerPreview
             project={project}
             width={document.width}
@@ -156,44 +237,84 @@ export function MakerEditor({
             canRender={snapshot.canRender}
             pending={editor.saving}
             onDropImage={(file) => void addImage(file)}
-          />
+          >
+            <LayerOverlay
+              document={document}
+              selected={selected}
+              onSelect={select}
+              change={change}
+            />
+          </MakerPreview>
+
+          <AnimatePresence>
+            {editor.removed && (
+              <motion.div
+                key={editor.removed.at}
+                role="status"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.15 }}
+                className="bg-popover text-popover-foreground absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border py-1 pr-1 pl-4 text-sm shadow-lg"
+              >
+                <span className="max-w-60 truncate">Removed {editor.removed.label}</span>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  className="rounded-full"
+                  onClick={editor.undo}
+                >
+                  <Undo2 />
+                  Undo
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
-        <aside
-          className={cn(
-            'border-border bg-card scrollbar-styled min-h-0 space-y-4 overflow-y-auto rounded-xl border p-3',
-            glass,
-          )}
-        >
-          <LayerList
-            document={document}
-            selected={selected?.id ?? null}
-            onSelect={setSelectedId}
-            change={change}
-            onAdd={addLayer}
-            canAddParticles={hasAssets}
-            addingImage={addingImage}
-          />
-          {addingImage && (
-            <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-              <Loader2 className="size-3 animate-spin" aria-hidden />
-              Adding image
-            </p>
-          )}
-          {selected && (
-            <div className="border-border space-y-4 border-t pt-4">
-              <LayerInspector document={document} layer={selected} change={change} />
-              {selected.kind === 'image' && (
-                <EffectsPanel
-                  key={selected.id}
-                  layer={selected}
-                  change={change}
-                  disabled={!hasAssets}
+        {panelOpen && (
+          <aside className="flex min-h-0 flex-col gap-3" aria-label="Layers and settings">
+            <div className={cn(PANEL, 'flex max-h-[38%] shrink-0 flex-col', glass)}>
+              <LayerList
+                document={document}
+                selected={selected?.id ?? null}
+                onSelect={select}
+                change={change}
+                onAdd={addLayer}
+                particlesUnavailable={assetsMissing}
+                addingImage={addingImage}
+              />
+            </div>
+
+            <div className={cn(PANEL, 'relative flex flex-1 flex-col', glass)}>
+              {browsing && selected?.kind === 'image' && (
+                <EffectPalette
+                  onClose={() => setBrowsing(false)}
+                  onAdd={(effect) => {
+                    change((current) => addEffect(current, selected.id, effect))
+                    setBrowsing(false)
+                  }}
                 />
               )}
+              <div
+                hidden={browsing}
+                className="scrollbar-styled min-h-0 flex-1 overflow-y-auto p-3"
+              >
+                {selected && (
+                  <LayerInspector
+                    key={selected.id}
+                    document={document}
+                    layer={selected}
+                    change={change}
+                    onBrowseEffects={() => setBrowsing(true)}
+                    effectsUnavailable={assetsMissing}
+                    focusText={newText === selected.id}
+                  />
+                )}
+              </div>
             </div>
-          )}
-        </aside>
+          </aside>
+        )}
       </div>
 
       <input

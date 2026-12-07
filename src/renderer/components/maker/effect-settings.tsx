@@ -1,16 +1,18 @@
-import { Eye, EyeOff, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import {
   findMakerEffect,
   isMakerPropertyActive,
   makerEffectValue,
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
-import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { isBindable, setEffectValue, toggleBinding } from '@/lib/maker'
+import { cn } from '@/lib/utils'
 import { EffectIcon } from './effect-icons'
 import { EffectPropertyControl } from './effect-property-control'
+import { ExposeToggle } from './expose-toggle'
+import { InspectorRow } from './inspector-row'
 
 interface EffectSettingsProps {
   layerId: number
@@ -39,7 +41,7 @@ export function EffectSettings({
     <div
       role="group"
       aria-label={`${name} settings`}
-      className="bg-card border-border rounded-lg border"
+      className="bg-muted/30 border-border rounded-lg border"
     >
       <div className="flex items-center gap-2 py-1 pr-1 pl-1.5">
         <span
@@ -48,7 +50,14 @@ export function EffectSettings({
         >
           <EffectIcon effect={instance.effect} className="size-full" />
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate text-sm font-medium',
+            !instance.visible && 'text-muted-foreground',
+          )}
+        >
+          {name}
+        </span>
         <IconButton
           icon={instance.visible ? Eye : EyeOff}
           size="sm"
@@ -66,49 +75,50 @@ export function EffectSettings({
         />
       </div>
       {properties.length > 0 && (
-        <div className="border-border space-y-0.5 border-t px-1 py-1.5">
+        <div className="border-border border-t px-1.5 py-1.5">
           {properties.map((property) => {
             const changed = Object.hasOwn(instance.values, property.key)
             const bound = Boolean(instance.bindings?.[property.key])
             return (
-              <SettingRow
+              <InspectorRow
                 key={property.key}
                 label={property.label}
-                changed={changed}
-                clearLabel="Reset to default"
-                onClear={() =>
-                  change((document) =>
-                    setEffectValue(document, layerId, instance, property, property.default),
+                stacked={property.control === 'vector'}
+                onReset={
+                  changed
+                    ? () =>
+                        change((document) =>
+                          setEffectValue(document, layerId, instance, property, property.default),
+                        )
+                    : undefined
+                }
+                trailing={
+                  isBindable(property) ? (
+                    <ExposeToggle
+                      label={property.label}
+                      exposed={bound}
+                      onToggle={() =>
+                        change((document) => toggleBinding(document, layerId, instance, property))
+                      }
+                    />
+                  ) : (
+                    <span className="size-6" aria-hidden />
                   )
                 }
-                className="gap-3 bg-transparent px-2 py-1.5 ring-0"
               >
-                <EffectPropertyControl
-                  property={property}
-                  value={makerEffectValue(instance, property)}
-                  onChange={(value) =>
-                    change((document) =>
-                      setEffectValue(document, layerId, instance, property, value),
-                    )
-                  }
-                />
-                {isBindable(property) && (
-                  <IconButton
-                    icon={SlidersHorizontal}
-                    size="sm"
-                    pressed={bound}
-                    aria-label={`Let people change ${property.label} in the wallpaper's settings`}
-                    title={
-                      bound
-                        ? 'Shown in the wallpaper’s settings'
-                        : 'Show in the wallpaper’s settings'
-                    }
-                    onClick={() =>
-                      change((document) => toggleBinding(document, layerId, instance, property))
+                {(labelId) => (
+                  <EffectPropertyControl
+                    property={property}
+                    value={makerEffectValue(instance, property)}
+                    labelledBy={labelId}
+                    onChange={(value) =>
+                      change((document) =>
+                        setEffectValue(document, layerId, instance, property, value),
+                      )
                     }
                   />
                 )}
-              </SettingRow>
+              </InspectorRow>
             )
           })}
         </div>

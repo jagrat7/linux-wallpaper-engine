@@ -1,4 +1,4 @@
-import { Image as ImageIcon, Plus, Sparkles, Type } from 'lucide-react'
+import { Image as ImageIcon, Loader2, Plus, Sparkles, Type } from 'lucide-react'
 import type { MakerDocument, MakerLayerKind } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
@@ -19,8 +19,8 @@ interface LayerListProps {
   change: MakerChange
   /** Adds a layer of a kind; an image one asks for a picture first. */
   onAdd: (kind: MakerLayerKind) => void
-  /** Particles copy their files from Wallpaper Engine's assets; without them none can be added. */
-  canAddParticles: boolean
+  /** Why particles cannot be added, when they cannot: they copy Wallpaper Engine's files. */
+  particlesUnavailable?: string
   addingImage: boolean
 }
 
@@ -31,16 +31,17 @@ export function LayerList({
   onSelect,
   change,
   onAdd,
-  canAddParticles,
+  particlesUnavailable,
   addingImage,
 }: LayerListProps) {
   const layers = document.layers.toReversed()
 
   return (
-    <section className="flex flex-col gap-2" aria-label="Layers">
-      <div className="flex items-center justify-between">
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+    <section className="flex min-h-0 flex-col gap-1.5" aria-label="Layers">
+      <div className="flex min-h-7 items-center justify-between px-3 pt-2">
+        <h3 className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase">
           Layers
+          {addingImage && <Loader2 className="size-3 animate-spin" aria-label="Adding image" />}
         </h3>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -58,9 +59,20 @@ export function LayerList({
               <Type className="size-4" />
               Text
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!canAddParticles} onClick={() => onAdd('particle')}>
-              <Sparkles className="size-4" />
-              Particles
+            <DropdownMenuItem
+              disabled={particlesUnavailable !== undefined}
+              onClick={() => onAdd('particle')}
+              className="items-start"
+            >
+              <Sparkles className="mt-0.5 size-4" />
+              <span>
+                Particles
+                {particlesUnavailable && (
+                  <span className="text-muted-foreground block max-w-48 text-xs">
+                    {particlesUnavailable}
+                  </span>
+                )}
+              </span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -69,7 +81,7 @@ export function LayerList({
       <Sortable
         value={layers.map((layer) => String(layer.id))}
         onValueChange={(ids) => change((current) => reorderLayers(current, ids))}
-        className="gap-1"
+        className="scrollbar-styled min-h-0 gap-1 overflow-y-auto px-2 pb-2"
       >
         {layers.map((layer) => (
           <LayerRow

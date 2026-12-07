@@ -8,13 +8,21 @@ import { EffectIcon } from './effect-icons'
 interface EffectTileProps {
   instance: MakerEffectInstance
   open: boolean
+  autoFocus?: boolean
   onSelect: () => void
   onToggle: () => void
   onRemove: () => void
 }
 
 /** An effect on the layer as a tile: click to open it, drag to reorder, the eye to hide it. */
-export function EffectTile({ instance, open, onSelect, onToggle, onRemove }: EffectTileProps) {
+export function EffectTile({
+  instance,
+  open,
+  autoFocus,
+  onSelect,
+  onToggle,
+  onRemove,
+}: EffectTileProps) {
   const name = findMakerEffect(instance.effect)?.name ?? instance.effect
 
   return (
@@ -27,6 +35,7 @@ export function EffectTile({ instance, open, onSelect, onToggle, onRemove }: Eff
           dimmed={!instance.visible}
           aria-label={instance.visible ? name : `${name}, hidden`}
           aria-expanded={open}
+          autoFocus={autoFocus}
           className="cursor-pointer active:cursor-grabbing"
           onClick={onSelect}
           onKeyDown={(event) => {

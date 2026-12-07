@@ -105,6 +105,24 @@ export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocu
 export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
   pruneProperties({ ...document, layers: document.layers.filter((layer) => layer.id !== id) })
 
+/** A new caption's size: about a twelfth of the canvas height, so it reads at preview scale. */
+export const defaultTextSize = (document: MakerDocument): number =>
+  Math.max(16, Math.round(document.height / 12))
+
+/** Moves a layer's centre to a point on the canvas, in pixels from the top left. */
+export const moveLayer = (
+  document: MakerDocument,
+  id: number,
+  origin: readonly [number, number],
+): MakerDocument =>
+  changeLayer(document, id, (layer) => ({
+    ...layer,
+    origin: [
+      Math.round(Math.min(document.width, Math.max(0, origin[0]))),
+      Math.round(Math.min(document.height, Math.max(0, origin[1]))),
+    ],
+  }))
+
 export const addTextLayer = (document: MakerDocument): MakerDocument => ({
   ...document,
   layers: [
@@ -117,7 +135,7 @@ export const addTextLayer = (document: MakerDocument): MakerDocument => ({
       origin: [document.width / 2, document.height / 2],
       text: 'Text',
       font: MAKER_FONTS[0].value,
-      pointSize: 32,
+      pointSize: defaultTextSize(document),
       color: '1 1 1',
     },
   ],
@@ -251,6 +269,40 @@ export function toggleBinding(
   return { ...next, properties: [...next.properties, userProperty] }
 }
 
+/** Takes a user property out of the wallpaper's settings, unbinding whatever drove it. */
+export function removeUserProperty(document: MakerDocument, name: string): MakerDocument {
+  const unbind = <T extends { bindings?: Record<string, string> }>(owner: T): T =>
+    owner.bindings && Object.values(owner.bindings).includes(name)
+      ? {
+          ...owner,
+          bindings: Object.fromEntries(
+            Object.entries(owner.bindings).filter(([, bound]) => bound !== name),
+          ),
+        }
+      : owner
+  return pruneProperties({
+    ...document,
+    layers: document.layers.map((layer) => {
+      const unbound = unbind(layer)
+      return unbound.kind === 'image'
+        ? { ...unbound, effects: unbound.effects.map(unbind) }
+        : unbound
+    }),
+  })
+}
+
+/** Renames a user property where the wallpaper's settings show it. */
+export const renameUserProperty = (
+  document: MakerDocument,
+  name: string,
+  text: string,
+): MakerDocument => ({
+  ...document,
+  properties: document.properties.map((property) =>
+    property.name === name ? { ...property, text } : property,
+  ),
+})
+
 // ── What the editor offers ─────────────────────────────────────────────────
 
 /**
@@ -301,4 +353,85 @@ export function layerLabel(layer: MakerLayer): string {
     return MAKER_PARTICLE_PRESETS.find((preset) => preset.id === layer.preset)?.label ?? layer.name
   }
   return layer.name
+}
+
+// ── Where layers sit on the canvas ─────────────────────────────────────────
+
+/** A rectangle on the canvas in pixels from the top left, the way the preview draws it. */
+export interface CanvasBox {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+// The renderer draws a caption about this wide and tall per point of size and character
+const TEXT_WIDTH_PER_POINT = 0.6
+const TEXT_HEIGHT_PER_POINT = 1.3
+// A particle layer has no size of its own; it is picked within this share of the canvas
+const PARTICLE_REACH = 0.04
+
+/**
+ * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
+ * or a small square around a particle emitter.
+ */
+export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
+  const [x, y] = layer.origin
+  const [width, height] =
+    layer.kind === 'image'
+      ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
+      : layer.kind === 'text'
+        ? textExtent(layer.text, layer.pointSize)
+        : [
+            Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+            Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+          ]
+  return { left: x - width / 2, top: y - height / 2, width, height }
+}
+
+const textExtent = (text: string, pointSize: number): [number, number] => {
+  const lines = text.split('\n')
+  const longest = Math.max(1, ...lines.map((line) => line.length))
+  return [
+    longest * pointSize * TEXT_WIDTH_PER_POINT,
+    lines.length * pointSize * TEXT_HEIGHT_PER_POINT,
+  ]
+}
+
+/** The top visible layer under a point on the canvas, in pixels from the top left. */
+export function layerAt(document: MakerDocument, x: number, y: number): MakerLayer | null {
+  return (
+    document.layers.findLast((layer) => {
+      if (!layer.visible) return false
+      const box = layerBox(layer, document)
+      return x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height
+    }) ?? null
+  )
+}
+
+// ── How effect values are shown ────────────────────────────────────────────
+
+/**
+ * Whether an effect property is an angle the catalog keeps in radians: a direction or angle
+ * typed as a number, or on a slider that spans a half or full turn.
+ */
+export const isAngleProperty = (property: MakerEffectProperty): boolean =>
+  /angle|direction/i.test(property.label) &&
+  (property.control === 'number' || (property.control === 'slider' && property.max > 3))
+
+export const toDegrees = (radians: number): number => Math.round((radians * 180) / Math.PI)
+
+export const toRadians = (degrees: number): number => (degrees * Math.PI) / 180
+
+/** A short "edited" time for a project card: `just now`, `5 min ago`, `yesterday`, `12 Mar`. */
+export function editedAgo(time: number, now = Date.now()): string {
+  const minutes = Math.round((now - time) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.round(hours / 24)
+  if (days === 1) return 'yesterday'
+  if (days < 7) return `${days} days ago`
+  return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }

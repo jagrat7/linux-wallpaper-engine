@@ -7,8 +7,9 @@ import { changeLayer, layerLabel, removeLayer } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { LAYER_ICONS } from './layer-icons'
 
-// Row actions take no room until the row is hovered or focused, so the name has it
-const REVEAL = 'hidden group-focus-within:inline-flex group-hover:inline-flex'
+// Row actions stay faint until the row is pointed at, focused or picked
+const REVEAL =
+  'opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 group-data-selected:opacity-100'
 
 /** One layer in the layer list: drag it, pick it, hide it or remove it. */
 export function LayerRow({
@@ -30,6 +31,7 @@ export function LayerRow({
   return (
     <SortableItem
       value={String(layer.id)}
+      data-selected={selected || undefined}
       className={cn(
         'group flex items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-1 transition-colors',
         selected ? 'border-primary/50 bg-primary/10' : 'hover:bg-accent/50 border-transparent',
@@ -70,7 +72,7 @@ export function LayerRow({
           className={REVEAL}
           aria-label={`Remove ${label}`}
           title="Remove"
-          onClick={() => change((document) => removeLayer(document, layer.id))}
+          onClick={() => change((document) => removeLayer(document, layer.id), { removed: label })}
         />
       )}
     </SortableItem>

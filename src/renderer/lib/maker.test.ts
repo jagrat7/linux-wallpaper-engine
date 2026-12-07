@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { MAKER_EFFECTS } from '@wallpaperx/contracts/maker'
+import { MAKER_EFFECTS, findMakerEffect } from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
+  addEffect,
   addParticleLayer,
   addTextLayer,
+  editedAgo,
+  isAngleProperty,
+  layerAt,
+  layerBox,
   makerEffectSummary,
+  moveLayer,
+  removeUserProperty,
+  renameUserProperty,
   reorderLayers,
   searchMakerEffects,
+  toggleBinding,
 } from './maker'
 
 const picture = {
@@ -74,5 +83,87 @@ describe('finding an effect', () => {
     const parallax = MAKER_EFFECTS.find(({ id }) => id === 'depthparallax')
     expect(parallax?.description).toMatch(/<b>/)
     expect(parallax && makerEffectSummary(parallax)).not.toMatch(/[<>]/)
+  })
+})
+
+describe('layers on the canvas', () => {
+  it('starts a caption big enough to read at preview size', () => {
+    const text = addTextLayer(structuredClone(picture)).layers.at(-1)
+    expect(text?.kind === 'text' && text.pointSize).toBe(90)
+  })
+
+  it('places a picture by its centre, as a box from the top left', () => {
+    const moved = moveLayer(structuredClone(picture), 17, [500, 300])
+    const layer = moved.layers[0]
+    expect(layer && layerBox(layer, moved)).toEqual({
+      left: 500 - 960,
+      top: 300 - 540,
+      width: 1920,
+      height: 1080,
+    })
+  })
+
+  it('keeps a moved layer on the canvas, in whole pixels', () => {
+    expect(moveLayer(structuredClone(picture), 17, [-40, 2000.6]).layers[0]?.origin).toEqual([
+      0, 1080,
+    ])
+  })
+
+  it('picks the top visible layer under a point', () => {
+    const document = addTextLayer(structuredClone(picture))
+    const text = document.layers.at(-1)
+    // The caption sits in the middle; a corner only has the picture
+    expect(layerAt(document, 960, 540)?.id).toBe(text?.id)
+    expect(layerAt(document, 10, 10)?.id).toBe(17)
+    const hidden = {
+      ...document,
+      layers: document.layers.map((layer) => ({ ...layer, visible: layer.id === 17 })),
+    }
+    expect(layerAt(hidden, 960, 540)?.id).toBe(17)
+  })
+})
+
+describe('effect values', () => {
+  it('shows directions and turning sliders in degrees, and leaves other sliders alone', () => {
+    const angles = MAKER_EFFECTS.flatMap((effect) =>
+      effect.properties.filter(isAngleProperty).map((property) => `${effect.id}.${property.key}`),
+    )
+    expect(angles).toContain('cloudmotion.ui_editor_properties_direction')
+    expect(angles).toContain('spin.angle')
+    // The light shafts' start and end angles are a 0 to 1 share, not radians
+    expect(angles).not.toContain('lightshafts.rayzstartangle')
+    expect(angles.some((key) => key.endsWith('.speed'))).toBe(false)
+  })
+})
+
+describe('wallpaper settings', () => {
+  it('renames a setting, and taking it out unbinds the effect that drove it', () => {
+    const withBlur = addEffect(structuredClone(picture), 17, 'blur')
+    const layer = withBlur.layers[0]
+    const instance = layer?.kind === 'image' ? layer.effects[0] : undefined
+    const property = findMakerEffect('blur')?.properties.find(
+      (candidate) => candidate.control === 'slider',
+    )
+    if (!instance || !property) throw new Error('blur has no slider')
+    const bound = toggleBinding(withBlur, 17, instance, property)
+    const name = bound.properties[0]?.name ?? ''
+    expect(renameUserProperty(bound, name, 'Softness').properties[0]?.text).toBe('Softness')
+
+    const removed = removeUserProperty(bound, name)
+    const after = removed.layers[0]
+    expect(removed.properties).toEqual([])
+    expect(after?.kind === 'image' && after.effects[0]?.bindings).toEqual({})
+  })
+})
+
+describe('editedAgo', () => {
+  const now = Date.UTC(2026, 2, 20, 12)
+  it('reads recent edits in minutes and hours, then days, then a date', () => {
+    expect(editedAgo(now - 20_000, now)).toBe('just now')
+    expect(editedAgo(now - 5 * 60_000, now)).toBe('5 min ago')
+    expect(editedAgo(now - 3 * 3_600_000, now)).toBe('3 h ago')
+    expect(editedAgo(now - 26 * 3_600_000, now)).toBe('yesterday')
+    expect(editedAgo(now - 4 * 86_400_000, now)).toBe('4 days ago')
+    expect(editedAgo(now - 40 * 86_400_000, now)).toMatch(/9|Feb/)
   })
 })
