@@ -505,6 +505,8 @@ export const MAKER_PREVIEW_FPS = 30
  * frame number as little-endian uint32. The pixels follow as RGBA, top row first.
  */
 export const MAKER_FRAME_HEADER_BYTES = 16
+/** Two big-endian uint16 canvas fractions and one byte for left, right and presence. */
+export const MAKER_POINTER_SAMPLE_BYTES = 5
 
 /** Where the page fetches a project's live preview; `version` starts a new stream after a save. */
 export const makerPreviewUrl = (id: string, version: number): string =>

@@ -5,6 +5,7 @@ import {
   MAKER_DOCUMENT_FILE,
   MAKER_DOCUMENT_VERSION,
   MAKER_FRAME_HEADER_BYTES,
+  MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
   MAKER_PARTICLE_PRESETS,
   MAKER_PROJECT_PREFIX,
@@ -25,7 +26,7 @@ import {
 } from '@wallpaperx/contracts/maker'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
-import { Readable } from 'node:stream'
+import { Duplex } from 'node:stream'
 import { hostExecFileAsync, hostSpawn } from './host'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
@@ -512,12 +513,13 @@ const previewArgs = (options: {
   width: number
   height: number
   fps: number
+  mouse?: boolean
 }): string[] => [
   '--window',
   `0x0x${options.width}x${options.height}`,
   '--silent',
   '--no-fullscreen-pause',
-  '--disable-mouse',
+  ...(options.mouse ? [] : ['--disable-mouse']),
   ...(options.assetsDir ? ['--assets-dir', options.assetsDir] : []),
   '--fps',
   String(options.fps),
@@ -622,7 +624,11 @@ export interface StreamOptions {
   width: number
   height: number
   fps: number
+  /** The preview URL which owns the socket and can send pointer samples to it. */
+  pointerSession?: string
 }
+
+const pointerStreams = new Map<string, Duplex>()
 
 /**
  * Plays a project off screen and streams every frame it draws, for a live preview. The bytes
@@ -639,10 +645,11 @@ export function streamProject({
   width,
   height,
   fps,
+  pointerSession,
 }: StreamOptions): ReadableStream<Uint8Array> {
   const args = [
     '--headless',
-    ...previewArgs({ assetsDir, width, height, fps }),
+    ...previewArgs({ assetsDir, width, height, fps, mouse: Boolean(pointerSession) }),
     // Node hands the child a socket as its fourth descriptor; the renderer writes to it as is
     '--frame-stream',
     '/dev/fd/3',
@@ -653,12 +660,19 @@ export function streamProject({
   })
   const { exited, detail } = watchRenderer(proc)
   const frames = proc.stdio[3]
-  if (!(frames instanceof Readable)) {
+  if (!(frames instanceof Duplex)) {
     void stopRenderer(proc, exited)
     throw new Error('The renderer was started without a frame stream')
   }
   const frameBytes = MAKER_FRAME_HEADER_BYTES + width * height * 4
   let finished = false
+  if (pointerSession) pointerStreams.set(pointerSession, frames)
+  const forgetPointer = () => {
+    if (pointerSession && pointerStreams.get(pointerSession) === frames) {
+      pointerStreams.delete(pointerSession)
+    }
+  }
+  frames.on('error', () => void stopRenderer(proc, exited))
 
   return new ReadableStream<Uint8Array>(
     {
@@ -682,6 +696,7 @@ export function streamProject({
           if ((controller.desiredSize ?? 0) <= 0) frames.pause()
         })
         void exited.then(({ code, error }) => {
+          forgetPointer()
           if (finished) return
           finished = true
           if (code === 0) controller.close()
@@ -693,6 +708,7 @@ export function streamProject({
       },
       async cancel() {
         finished = true
+        forgetPointer()
         frames.destroy()
         await stopRenderer(proc, exited)
       },
@@ -702,19 +718,29 @@ export function streamProject({
 }
 
 /**
- * Answers `maker-preview://project/<id>` with the project's live preview, given the maker's
- * current snapshot: the renderer's frame stream at the preview size (`streamProject`), until
- * the page stops fetching it. Only a renderer whose help lists `--headless` and
- * `--frame-stream` can stream; the page shows still frames otherwise.
+ * Streams frames from `maker-preview://project/<id>` until the page stops fetching it.
+ * Pointer samples go back to the same stream with POSTs to its session URL.
  */
 export async function makerPreviewResponse(
   request: Request,
-  { root, assetsDir, canStream }: MakerSnapshot,
+  snapshot: () => Promise<MakerSnapshot>,
 ): Promise<Response> {
   const headers = { 'access-control-allow-origin': '*' }
-  const id = decodeURIComponent(new URL(request.url).pathname.replace(/^\//, ''))
+  if (request.method === 'POST') {
+    const frames = pointerStreams.get(request.url)
+    if (!frames) return new Response(null, { status: 404, headers })
+    const sample = Buffer.from(await request.arrayBuffer())
+    if (sample.length !== MAKER_POINTER_SAMPLE_BYTES || sample[4] > 7) {
+      return new Response(null, { status: 400, headers })
+    }
+    if (!frames.destroyed && !frames.writableNeedDrain) frames.write(sample)
+    return new Response(null, { status: 204, headers })
+  }
+  const url = new URL(request.url)
+  const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
+  const { root, assetsDir, canStream } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
@@ -727,6 +753,7 @@ export async function makerPreviewResponse(
     assetsDir,
     ...previewSize(width, height),
     fps: MAKER_PREVIEW_FPS,
+    pointerSession: url.searchParams.has('session') ? request.url : undefined,
   })
   return new Response(body, {
     headers: {

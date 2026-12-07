@@ -1,4 +1,5 @@
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { MAKER_POINTER_SAMPLE_BYTES } from '@wallpaperx/contracts/maker'
 import { frameSplitter } from '@/lib/frame-stream'
 
 interface PreviewStream {
@@ -8,6 +9,8 @@ interface PreviewStream {
   starting: boolean
   /** Why this stream stopped early. */
   error: string | null
+  /** Report a position relative to the drawn scene, with a mouse button mask. */
+  setPointer: (x: number, y: number, buttons: number) => void
 }
 
 /**
@@ -26,6 +29,24 @@ export function usePreviewStream(
     any: false,
   })
   const [failure, setFailure] = useState<{ url: string; error: string } | null>(null)
+  const pointer = useRef({
+    latest: null as Uint8Array<ArrayBuffer> | null,
+    edges: [] as Uint8Array<ArrayBuffer>[],
+  })
+
+  const setPointer = (x: number, y: number, buttons: number) => {
+    const sample = new Uint8Array(MAKER_POINTER_SAMPLE_BYTES)
+    const view = new DataView(sample.buffer)
+    view.setUint16(0, Math.round(x * 65535))
+    view.setUint16(2, Math.round(y * 65535))
+    sample[4] = buttons
+    const { latest, edges } = pointer.current
+    if (((latest?.[4] ?? 0) & 3) !== (buttons & 3)) {
+      if (edges.length >= 8) edges.splice(0, 2)
+      edges.push(sample)
+    }
+    pointer.current.latest = sample
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -34,6 +55,8 @@ export function usePreviewStream(
 
     const controller = new AbortController()
     const { signal } = controller
+    const input = pointer.current
+    const session = `${url}&session=${crypto.randomUUID()}`
     let onScreen = true
     let wake: (() => void) | null = null
     const visible = () => document.visibilityState === 'visible' && onScreen
@@ -62,15 +85,21 @@ export function usePreviewStream(
     })
 
     const play = async () => {
-      const response = await fetch(url, { signal, cache: 'no-store' })
+      const response = await fetch(session, { signal, cache: 'no-store' })
       if (!response.ok || !response.body) throw new Error(await response.text())
       const reader = response.body.getReader()
+      let sent: Uint8Array | null = null
       for (;;) {
         if (!visible()) await new Promise<void>((resolve) => (wake = resolve))
         const { done, value } = await reader.read()
         // The renderer stopping on its own leaves a frozen frame, so it counts as a failure
         if (done) throw new Error('The live preview stopped')
         push(value)
+        const sample = input.edges.shift() ?? input.latest
+        if (sample && sample !== sent) {
+          sent = sample
+          await fetch(session, { method: 'POST', body: sample, signal }).catch(() => undefined)
+        }
       }
     }
     play().catch((error: unknown) => {
@@ -84,6 +113,7 @@ export function usePreviewStream(
     return () => {
       controller.abort()
       observer.disconnect()
+      input.edges.length = 0
     }
   }, [canvasRef, url])
 
@@ -92,5 +122,6 @@ export function usePreviewStream(
     showing: drawn.any && error === null,
     starting: url !== null && drawn.url !== url && error === null,
     error,
+    setPointer,
   }
 }

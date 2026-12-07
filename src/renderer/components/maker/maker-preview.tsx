@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, ImagePlus, Loader2, RotateCcw } from 'lucide-react'
 import { makerPreviewUrl, type MakerProject } from '@wallpaperx/contracts/maker'
@@ -84,6 +91,18 @@ export function MakerPreview({
     canvas,
     canStream ? `${makerPreviewUrl(project.id, streamed.at)}&attempt=${attempt}` : null,
   )
+  const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (!canStream || !event.isPrimary) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const x = (event.clientX - rect.left) / rect.width
+    const y = (event.clientY - rect.top) / rect.height
+    const inside = x >= 0 && x <= 1 && y >= 0 && y <= 1 && event.type !== 'pointerleave'
+    live.setPointer(
+      Math.max(0, Math.min(1, x)),
+      Math.max(0, Math.min(1, y)),
+      inside ? (event.buttons & 3) | 4 : 0,
+    )
+  }
 
   const { dragging, dropProps } = useImageDrop(onDropImage)
   const shown = frame ?? (project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null)
@@ -102,6 +121,11 @@ export function MakerPreview({
       className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
     >
       <div
+        onPointerDown={forwardPointer}
+        onPointerMove={forwardPointer}
+        onPointerUp={forwardPointer}
+        onPointerLeave={forwardPointer}
+        onPointerCancel={() => live.setPointer(0.5, 0.5, 0)}
         className={cn('bg-muted relative overflow-hidden', dragging && 'ring-primary ring-2')}
         style={{
           aspectRatio: `${width} / ${height}`,
