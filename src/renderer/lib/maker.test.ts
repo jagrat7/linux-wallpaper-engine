@@ -22,6 +22,8 @@ import {
   setSceneValue,
   toggleBinding,
   toggleSceneBinding,
+  unzoomPoint,
+  zoomBox,
 } from './maker'
 
 const picture = {
@@ -265,6 +267,20 @@ describe('scene options', () => {
     const removed = removeUserProperty(bound, 'scene_clearcolor')
     expect(removed.properties).toEqual([])
     expect(removed.scene?.bindings).toEqual({})
+  })
+})
+
+describe('scene zoom', () => {
+  const zoomed = setSceneValue(structuredClone(picture), sceneOption('zoom'), 2)
+
+  it('shows a box magnified about the canvas centre, and maps a point back', () => {
+    const box = { left: 1160, top: 540, width: 100, height: 100 }
+    expect(zoomBox(box, zoomed)).toEqual({ left: 1360, top: 540, width: 200, height: 200 })
+    expect(unzoomPoint(zoomed, 1360, 540)).toEqual([1160, 540])
+  })
+
+  it('leaves an unzoomed scene alone', () => {
+    expect(unzoomPoint(structuredClone(picture), 100, 200)).toEqual([100, 200])
   })
 })
 

@@ -322,9 +322,19 @@ export const setEffectValue = (
   value: MakerValue,
 ): MakerDocument => setValue(document, effectOwner(layerId, instance), property, value)
 
-/** Whether an effect property can be handed to a user property: sliders and colours can. */
+// Scene options the renderer reads only as plain numbers, so a user property cannot drive them
+const UNBINDABLE = new Set([
+  'bloomhdriterations',
+  'bloomhdrscatter',
+  'bloomhdrthreshold',
+  'bloomhdrfeather',
+])
+
+/** Whether a property can be handed to a user property: sliders and colours can, with exceptions. */
 export const isBindable = (property: MakerEffectProperty) =>
-  property.target === 'value' && (property.control === 'slider' || property.control === 'color')
+  property.target === 'value' &&
+  (property.control === 'slider' || property.control === 'color') &&
+  !UNBINDABLE.has(property.key)
 
 /** Exposes an effect property as a user property, or takes it back; see `toggleOwnerBinding`. */
 export const toggleBinding = (
@@ -552,6 +562,30 @@ const textExtent = (text: string, pointSize: number): [number, number] => {
   return [
     longest * pointSize * TEXT_WIDTH_PER_POINT,
     lines.length * pointSize * TEXT_HEIGHT_PER_POINT,
+  ]
+}
+
+/** The scene's zoom: the renderer magnifies the canvas this much about its centre. */
+export const sceneZoom = (document: MakerDocument): number =>
+  Number(document.scene?.values.zoom ?? 1) || 1
+
+/** Where a box on the canvas shows in the zoomed preview, in canvas pixels. */
+export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
+  const zoom = sceneZoom(document)
+  return {
+    left: document.width / 2 + (box.left - document.width / 2) * zoom,
+    top: document.height / 2 + (box.top - document.height / 2) * zoom,
+    width: box.width * zoom,
+    height: box.height * zoom,
+  }
+}
+
+/** The canvas point under a point of the zoomed preview, both in canvas pixels. */
+export function unzoomPoint(document: MakerDocument, x: number, y: number): [number, number] {
+  const zoom = sceneZoom(document)
+  return [
+    document.width / 2 + (x - document.width / 2) / zoom,
+    document.height / 2 + (y - document.height / 2) / zoom,
   ]
 }
 

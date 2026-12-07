@@ -9,6 +9,8 @@ import {
   layerReplacing,
   moveLayer,
   removeLayer,
+  unzoomPoint,
+  zoomBox,
   type CanvasBox,
 } from '@/lib/maker'
 import { cn } from '@/lib/utils'
@@ -46,12 +48,16 @@ interface Drag {
   movable: boolean
 }
 
-const asPercent = (box: CanvasBox, document: MakerDocument) => ({
-  left: `${(box.left / document.width) * 100}%`,
-  top: `${(box.top / document.height) * 100}%`,
-  width: `${(box.width / document.width) * 100}%`,
-  height: `${(box.height / document.height) * 100}%`,
-})
+// Where a canvas box shows over the preview, which the scene's zoom magnifies about its centre
+const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
+  const box = zoomBox(canvasBox, document)
+  return {
+    left: `${(box.left / document.width) * 100}%`,
+    top: `${(box.top / document.height) * 100}%`,
+    width: `${(box.width / document.width) * 100}%`,
+    height: `${(box.height / document.height) * 100}%`,
+  }
+}
 
 /**
  * Lays the layers over the preview: click one to pick it, drag it to move it, and with the
@@ -92,13 +98,14 @@ export function LayerOverlay({
       ? layerBox({ ...selected, origin: [drawn.x, drawn.y] }, document)
       : null
 
-  // A pointer position as canvas pixels from the top left
+  // A pointer position as canvas pixels from the top left, undoing the scene's zoom
   const canvasPoint = (event: PointerEvent<HTMLDivElement>): [number, number] => {
     const rect = event.currentTarget.getBoundingClientRect()
-    return [
+    return unzoomPoint(
+      document,
       ((event.clientX - rect.left) / rect.width) * document.width,
       ((event.clientY - rect.top) / rect.height) * document.height,
-    ]
+    )
   }
 
   const movable = (layer: MakerLayer) => layer.id === selected?.id || !coversCanvas(layer, document)
