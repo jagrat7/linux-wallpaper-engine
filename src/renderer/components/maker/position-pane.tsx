@@ -26,6 +26,10 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
   }
 
   const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
+  const depth =
+    layer.kind !== 'text' && document.scene?.values.cameraparallax === true
+      ? (layer.parallaxDepth ?? [1, 1])
+      : null
   const setScale = (scale: number, group?: string) =>
     change(
       (current) =>
@@ -93,6 +97,46 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
               labelledBy={labelId}
               onChange={(scale) => setScale(scale, 'scale')}
             />
+          )}
+        </InspectorRow>
+      )}
+      {depth && (
+        <InspectorRow
+          label="Parallax depth"
+          onReset={
+            depth[0] === 1 && depth[1] === 1
+              ? undefined
+              : () =>
+                  change((current) =>
+                    changeLayer(current, layer.id, (edit) =>
+                      edit.kind === 'text' ? edit : { ...edit, parallaxDepth: undefined },
+                    ),
+                  )
+          }
+        >
+          {(labelId) => (
+            <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
+              {(['X', 'Y'] as const).map((axis, index) => (
+                <NumberField
+                  key={axis}
+                  label={`Parallax depth ${axis}`}
+                  prefix={axis}
+                  value={depth[index]}
+                  step={0.05}
+                  className="flex-1"
+                  onChange={(value) =>
+                    change((current) =>
+                      changeLayer(current, layer.id, (edit) => {
+                        if (edit.kind === 'text') return edit
+                        const parallaxDepth: [number, number] = [...(edit.parallaxDepth ?? [1, 1])]
+                        parallaxDepth[index] = value
+                        return { ...edit, parallaxDepth }
+                      }),
+                    )
+                  }
+                />
+              ))}
+            </div>
           )}
         </InspectorRow>
       )}

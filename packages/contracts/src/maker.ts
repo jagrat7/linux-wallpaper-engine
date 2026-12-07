@@ -418,6 +418,7 @@ export const MakerLayer = Schema.Union([
     /** The picture's size in pixels. */
     size: Pair,
     scale: Pair,
+    parallaxDepth: Schema.optional(Pair),
     rotation: Schema.optional(Schema.Finite),
     alpha: Schema.optional(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
     brightness: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -435,7 +436,12 @@ export const MakerLayer = Schema.Union([
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
     color: Schema.String,
   }),
-  Schema.Struct({ ...MakerLayerBase, kind: Schema.Literal('particle'), preset: Stem }),
+  Schema.Struct({
+    ...MakerLayerBase,
+    kind: Schema.Literal('particle'),
+    preset: Stem,
+    parallaxDepth: Schema.optional(Pair),
+  }),
 ])
 export type MakerLayer = typeof MakerLayer.Type
 

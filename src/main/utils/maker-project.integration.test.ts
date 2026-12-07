@@ -202,6 +202,28 @@ describe('scene project generator', () => {
     })
   })
 
+  it('writes each layer’s non-default parallax depth independently of the scene toggle', () => {
+    const document = newDocument('layer depths', WIDTH, HEIGHT)
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected an image layer')
+    document.layers[0] = { ...layer, parallaxDepth: [1, 1] }
+    document.layers.push({
+      kind: 'particle',
+      id: nextMakerId(document),
+      name: 'Snow',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      preset: 'snow-2',
+      parallaxDepth: [0, 0.5],
+    })
+
+    const [image, particle] = scene(document).objects
+    expect(image).not.toHaveProperty('parallaxDepth')
+    expect(particle.parallaxDepth).toBe('0.00000 0.50000')
+    document.layers[0] = { ...layer, parallaxDepth: [-1, 2] }
+    expect(scene(document).objects[0].parallaxDepth).toBe('-1.00000 2.00000')
+  })
+
   it('writes changed scene options, and bound ones as user values', () => {
     const document: MakerDocument = {
       ...newDocument('scene', WIDTH, HEIGHT),

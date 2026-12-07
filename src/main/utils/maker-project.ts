@@ -171,11 +171,13 @@ function layerObject(
 ): Record<string, unknown> | null {
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one
   const visible = bound(layer.visible, layer.bindings?.visible, known)
+  const depth = layer.kind === 'text' ? undefined : layer.parallaxDepth
   const base = {
     disablepropagation: false,
     id: layer.id,
     name: layer.name,
     origin: vector(layer.origin[0], layer.origin[1], 0),
+    ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
     ...(visible !== true && { visible }),
   }
 
