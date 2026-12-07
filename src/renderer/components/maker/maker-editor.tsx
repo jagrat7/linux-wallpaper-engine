@@ -2,14 +2,13 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels'
+import { useDefaultLayout, usePanelRef } from 'react-resizable-panels'
 import {
   ArrowLeft,
-  Eye,
-  EyeOff,
   MoreVertical,
   PanelRightClose,
   PanelRightOpen,
+  Plus,
   Redo2,
   Trash2,
   Undo2,
@@ -51,7 +50,6 @@ import {
   partTitle,
   pickImage,
   removeEffect,
-  toggleEffect,
   type LayerPart,
 } from '@/lib/maker'
 import { rpcCall } from '@/lib/rpc'
@@ -59,22 +57,19 @@ import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
-import { EffectPalette } from './effect-palette'
-import { LayerInspector } from './layer-inspector'
+import { DockPanes } from './dock-panes'
+import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
-import { SidebarSection } from './sidebar-section'
+import { HANDLE, SidebarSection } from './sidebar-section'
 import { WallpaperSettingsMenu } from './wallpaper-settings-menu'
 
 const NEEDS_ASSETS = 'Needs Wallpaper Engine installed through Steam'
 // Lines between the editor's bars and the side panel's sections, as in the app's own sidebar
 const DIVIDER = 'border-border/65'
-// The lines that can be dragged, which light up under the pointer
-const HANDLE =
-  'bg-border/65 hover:bg-primary/50 data-[separator=active]:bg-primary transition-colors'
 
 // Typing in a field keeps the field's own undo
 const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'url', 'tel', 'password'])
@@ -86,9 +81,10 @@ const isTyping = (target: EventTarget | null) =>
 
 /**
  * The editor for one project: the live preview, where layers are picked and moved, and a
- * resizable side panel docked beside it with three sections that resize: the settings of the
- * picked row and the scene's options, which fold, over the layers, each with rows for its
- * position, its own settings and a picture's effects. Edits save on their own and can be undone.
+ * resizable side panel docked beside it. Up top, the Effects pane, with the settings of the row
+ * picked in the layers and Add for a picture's effects, and the Scene pane drag to stack, swap
+ * or share tabs; the layers, with rows for each one's position, own settings and effects, stay
+ * below. Edits save on their own and can be undone.
  */
 export function MakerEditor({
   project,
@@ -113,18 +109,13 @@ export function MakerEditor({
   const sidePanel = usePanelRef()
   // The side panel keeps its width, and its sections their heights, across projects and restarts
   const layout = useDefaultLayout({ id: 'maker-editor', panelIds: ['preview', 'side'] })
-  const sectionGroup = useGroupRef()
-  // Room a folded section gives up goes to the picked layer's settings
-  const spare = { ref: sectionGroup, spare: 'settings' }
-  const sections = useDefaultLayout({
-    id: 'maker-panel',
-    panelIds: ['settings', 'scene', 'layers'],
-  })
+  const sections = useDefaultLayout({ id: 'maker-panel', panelIds: ['panes', 'layers'] })
   // A caption just added, whose text field takes focus
   const [newText, setNewText] = useState<number | null>(null)
   // What the title field shows while it is being typed in, even when emptied
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
   const imageInput = useRef<HTMLInputElement>(null)
+  const addEffectButton = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const deleted = useRef(false)
   // Set by Escape, so leaving the title field drops what was typed
@@ -138,10 +129,8 @@ export function MakerEditor({
   const palette = selected?.kind === 'image' && browsing === selected.id ? selected : null
   const parts = selected ? layerParts(selected) : []
   const part = pickedPart !== null && parts.includes(pickedPart) ? pickedPart : (parts[0] ?? null)
-  const effect =
-    selected?.kind === 'image' && typeof part === 'number'
-      ? selected.effects.find(({ id }) => id === part)
-      : undefined
+  const addEffectUnavailable =
+    assetsMissing ?? (selected?.kind === 'image' ? undefined : 'Effects go on pictures')
 
   // Picking a layer again keeps its row; another layer opens on its first
   const select = (id: number, nextPart?: LayerPart) => {
@@ -154,10 +143,10 @@ export function MakerEditor({
   const focusRow = (row: string) =>
     sidebar.current?.querySelector<HTMLElement>(`[data-part="${row}"]`)?.focus()
 
-  // Closing the palette puts focus back on the row that opened it
+  // Closing the palette puts focus back on the Add that opened it
   const closePalette = () => {
     flushSync(() => setBrowsing(null))
-    if (selected) focusRow(`${selected.id}:add`)
+    addEffectButton.current?.focus()
   }
 
   // The row that takes a removed effect's place is picked and focused
@@ -410,91 +399,69 @@ export function MakerEditor({
             >
               <ResizablePanelGroup
                 orientation="vertical"
-                groupRef={sectionGroup}
                 defaultLayout={sections.defaultLayout}
                 onLayoutChanged={sections.onLayoutChanged}
               >
-                <SidebarSection
-                  id="settings"
-                  title={
-                    palette
-                      ? 'Add effect'
-                      : selected && part !== null
-                        ? partTitle(selected, part)
-                        : 'Settings'
-                  }
-                  action={
-                    selected &&
-                    effect &&
-                    !palette && (
-                      <div className="flex items-center">
-                        <IconButton
-                          icon={effect.visible ? Eye : EyeOff}
-                          size="sm"
-                          aria-label={effect.visible ? 'Hide effect' : 'Show effect'}
-                          title={effect.visible ? 'Hide' : 'Show'}
-                          onClick={() =>
-                            change((current) => toggleEffect(current, selected.id, effect.id))
-                          }
-                        />
-                        <IconButton
-                          icon={Trash2}
-                          size="sm"
-                          className="hover:text-destructive"
-                          aria-label="Remove effect"
-                          title="Remove"
-                          onClick={() => removeEffectFrom(selected.id, effect.id)}
-                        />
-                      </div>
-                    )
-                  }
-                  defaultSize="45%"
-                  minSize="8rem"
-                >
-                  {palette && (
-                    <EffectPalette
-                      onClose={closePalette}
-                      onAdd={(name) =>
-                        change((current) => {
-                          const next = addEffect(current, palette.id, name)
-                          const added = next.layers.find(({ id }) => id === palette.id)
-                          const id = added?.kind === 'image' ? added.effects.at(-1)?.id : undefined
-                          select(palette.id, id)
-                          return next
-                        })
-                      }
-                    />
-                  )}
-                  <div
-                    hidden={palette !== null}
-                    className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3"
-                  >
-                    {selected && part !== null && (
-                      <LayerInspector
-                        key={`${selected.id}:${part}`}
-                        document={document}
-                        layer={selected}
-                        part={part}
-                        change={change}
-                        focusText={newText === selected.id}
-                      />
-                    )}
-                  </div>
-                </SidebarSection>
-
-                <ResizableHandle aria-label="Resize sections" className={HANDLE} />
-
-                <SidebarSection
-                  id="scene"
-                  title="Scene"
-                  defaultSize="20%"
-                  minSize="6rem"
-                  group={spare}
-                >
-                  <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-                    <SceneSettings document={document} change={change} />
-                  </div>
-                </SidebarSection>
+                <ResizablePanel id="panes" defaultSize="65%" minSize="6rem">
+                  <DockPanes
+                    panes={[
+                      {
+                        id: 'effects',
+                        title: 'Effects',
+                        size: 70,
+                        action: palette ? null : (
+                          <span title={addEffectUnavailable}>
+                            <Button
+                              ref={addEffectButton}
+                              size="xs"
+                              variant="ghost"
+                              disabled={addEffectUnavailable !== undefined}
+                              onClick={() => selected && setBrowsing(selected.id)}
+                            >
+                              <Plus />
+                              Add
+                            </Button>
+                          </span>
+                        ),
+                        children: (
+                          <EffectsPane
+                            document={document}
+                            layer={selected}
+                            part={part}
+                            change={change}
+                            browsing={palette !== null}
+                            onAddEffect={(name) =>
+                              palette &&
+                              change((current) => {
+                                const next = addEffect(current, palette.id, name)
+                                const added = next.layers.find(({ id }) => id === palette.id)
+                                const id =
+                                  added?.kind === 'image' ? added.effects.at(-1)?.id : undefined
+                                select(palette.id, id)
+                                return next
+                              })
+                            }
+                            onClosePalette={closePalette}
+                            onRemoveEffect={(effectId) =>
+                              selected && removeEffectFrom(selected.id, effectId)
+                            }
+                            focusText={newText === selected?.id}
+                          />
+                        ),
+                      },
+                      {
+                        id: 'scene',
+                        title: 'Scene',
+                        size: 30,
+                        children: (
+                          <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+                            <SceneSettings document={document} change={change} />
+                          </div>
+                        ),
+                      },
+                    ]}
+                  />
+                </ResizablePanel>
 
                 <ResizableHandle aria-label="Resize sections" className={HANDLE} />
 
@@ -511,7 +478,6 @@ export function MakerEditor({
                   }
                   defaultSize="35%"
                   minSize="6rem"
-                  fixed
                 >
                   <LayerList
                     document={document}
@@ -519,11 +485,6 @@ export function MakerEditor({
                     part={part}
                     onSelect={select}
                     change={change}
-                    onAddEffect={(layerId) => {
-                      select(layerId)
-                      setBrowsing(layerId)
-                    }}
-                    effectsUnavailable={assetsMissing}
                     onRemoveEffect={removeEffectFrom}
                   />
                 </SidebarSection>

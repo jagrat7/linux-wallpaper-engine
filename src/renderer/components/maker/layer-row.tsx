@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronRight, Eye, EyeOff, Move, Plus, Trash2 } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Move, Trash2 } from 'lucide-react'
 import { MAKER_FONTS, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { Sortable, SortableHandle, SortableItem } from '@/components/ui/sortable'
@@ -31,10 +31,6 @@ interface LayerRowProps {
   change: MakerChange
   /** Absent when the layer is the last one, which a wallpaper needs. */
   onRemove?: () => void
-  /** Opens the effect palette for a picture. */
-  onAddEffect: () => void
-  /** Why effects cannot be added, when they cannot. */
-  effectsUnavailable?: string
   onRemoveEffect: (effectId: number) => void
 }
 
@@ -51,8 +47,6 @@ export function LayerRow({
   onSelect,
   change,
   onRemove,
-  onAddEffect,
-  effectsUnavailable,
   onRemoveEffect,
 }: LayerRowProps) {
   const Icon = LAYER_ICONS[layer.kind]
@@ -158,15 +152,6 @@ export function LayerRow({
                   />
                 ))}
               </Sortable>
-              <PartRow
-                part={`${layer.id}:add`}
-                icon={<Plus className={ROW_ICON} aria-hidden />}
-                label="Add effect"
-                selected={false}
-                unavailable={effectsUnavailable}
-                onSelect={onAddEffect}
-                className="text-muted-foreground hover:text-foreground"
-              />
             </>
           )}
           {layer.kind === 'text' &&

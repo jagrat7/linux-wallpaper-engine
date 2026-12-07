@@ -15,10 +15,6 @@ interface LayerListProps {
   /** Picks a layer, on one of its rows or, without one, its first. */
   onSelect: (id: number, part?: LayerPart) => void
   change: MakerChange
-  /** Opens the effect palette for a picture. */
-  onAddEffect: (layerId: number) => void
-  /** Why effects cannot be added, when they cannot. */
-  effectsUnavailable?: string
   onRemoveEffect: (layerId: number, effectId: number) => void
 }
 
@@ -32,8 +28,6 @@ export function LayerList({
   part,
   onSelect,
   change,
-  onAddEffect,
-  effectsUnavailable,
   onRemoveEffect,
 }: LayerListProps) {
   const layers = document.layers.toReversed()
@@ -84,8 +78,6 @@ export function LayerList({
             onSelect={(row) => onSelect(layer.id, row)}
             change={change}
             onRemove={document.layers.length > 1 ? () => remove(layer) : undefined}
-            onAddEffect={() => onAddEffect(layer.id)}
-            effectsUnavailable={effectsUnavailable}
             onRemoveEffect={(effectId) => onRemoveEffect(layer.id, effectId)}
           />
         ))}
