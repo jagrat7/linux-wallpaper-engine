@@ -1,6 +1,6 @@
 - dont shared redfine types, look at /packages/contracts/src (imported as `@wallpaperx/contracts/<file>`) to see if it already exists
 - add jsdocs for services
-- For services, do not force it into a class. If there is no benefit from a constructor and attributes, use a plain object with `satisfies`
+- A main-process service is an Effect `Context.Service` class: its shape inline with jsdoc on each member, its implementation a `static readonly layer` that `yield*`s the services it needs and keeps its state in the layer's closure. Add its layer to `src/main/runtime.ts`. A member that does I/O returns an Effect (`fromPromise` in `src/main/utils/effect.ts` wraps promise code); in-memory reads stay plain functions. Drivers (renderers, providers, remotes) are classes their parent service's layer constructs. See docs/adr/0015-services-are-context-services-on-one-runtime.md
 - Avoid litering services with one of files, try to see if you can add it to utils first
 - Adding new members (methods or properties) to a service interface is heavily discouraged. First see whether the behavior fits an existing member, for example as a new `kind` of an existing action or a field on an existing result
 - Keep service interfaces small, like the APIs of Effect RPC, React Query, React hooks, Zod or the AI SDK: a few verbs that take a typed input, not one method per case
