@@ -319,6 +319,53 @@ describe('scene project generator', () => {
     })
   })
 
+  it('writes a dropdown and a text box, and the layers they drive', () => {
+    const document = newDocument('settings', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'text',
+      id: nextMakerId(document),
+      name: 'Caption',
+      visible: true,
+      origin: [320, 180],
+      text: 'Good evening',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      bindings: { text: 'caption', visible: { name: 'choice', condition: '2' } },
+    })
+    document.layers[0] = {
+      ...document.layers[0],
+      visible: false,
+      bindings: { visible: { name: 'choice', condition: '1' } },
+    }
+    document.properties.push(
+      {
+        name: 'choice',
+        text: 'Choice',
+        type: 'combo',
+        value: '2',
+        options: [
+          { label: 'Picture', value: '1' },
+          { label: 'Caption', value: '2' },
+        ],
+      },
+      { name: 'caption', text: 'Caption', type: 'textinput', value: 'Good evening' },
+    )
+    const build = buildProject(document)
+    const project = JSON.parse(build.files.find((file) => file.path === 'project.json')?.data ?? '')
+    expect(project.general.properties).toMatchObject({
+      choice: { type: 'combo', value: '2', options: [{ label: 'Picture', value: '1' }, {}] },
+      caption: { type: 'textinput', value: 'Good evening' },
+    })
+    const [picture, caption] = scene(document).objects
+    // Hidden in the editor, the picture stays hidden whichever choice is picked
+    expect(picture.visible).toBe(false)
+    expect(caption).toMatchObject({
+      text: { user: 'caption', value: 'Good\tevening' },
+      visible: { user: { name: 'choice', condition: '2' }, value: true },
+    })
+  })
+
   it.skipIf(!canRender)(
     'renders a project with two effects to a frame that shows them',
     async () => {

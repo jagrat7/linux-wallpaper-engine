@@ -1,17 +1,16 @@
-import { SlidersHorizontal, X } from 'lucide-react'
+import { Circle, CircleDot, SlidersHorizontal, X } from 'lucide-react'
 import type { MakerDocument } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
-import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { removeUserProperty, renameUserProperty } from '@/lib/maker'
-import { cn } from '@/lib/utils'
-import { PANEL_FIELD } from './number-field'
+import { changeUserProperty, removeUserProperty } from '@/lib/maker'
+import { NameField } from './name-field'
 
 /**
  * The settings the finished wallpaper offers, picked from effect rows: rename how each one reads
- * in the wallpaper's settings, or take it out. Shown only once there is one.
+ * in the wallpaper's settings, or take it out, and name a dropdown's choices and pick the one it
+ * starts on. Shown only once there is one.
  */
 export function WallpaperSettingsMenu({
   document,
@@ -56,39 +55,73 @@ export function WallpaperSettingsMenu({
         </div>
         <ul className="scrollbar-styled max-h-72 space-y-1 overflow-y-auto p-2">
           {properties.map((property) => (
-            <li key={property.name} className="flex items-center gap-1">
-              <Input
-                // Shows the name again after an undo, or after an emptied field is left
-                key={property.text}
-                defaultValue={property.text}
-                onBlur={(event) => {
-                  const text = event.target.value.trim()
-                  if (text && text !== property.text) {
-                    change((current) => renameUserProperty(current, property.name, text))
-                  } else {
-                    event.target.value = property.text
+            <li key={property.name}>
+              <div className="flex items-center gap-1">
+                <NameField
+                  text={property.text}
+                  label={`Name of ${property.text}`}
+                  onRename={(text) =>
+                    change((current) =>
+                      changeUserProperty(current, property.name, (edit) => ({ ...edit, text })),
+                    )
                   }
-                }}
-                onKeyDown={(event) => {
-                  // Escape puts the name back before the popover closes and the blur saves it
-                  if (event.key === 'Escape') event.currentTarget.value = property.text
-                  if (event.key === 'Enter') event.currentTarget.blur()
-                }}
-                aria-label={`Name of ${property.text}`}
-                // Filled like the side panel's fields, so the name reads as one to edit
-                className={cn(PANEL_FIELD, 'h-8 text-xs')}
-              />
-              <IconButton
-                icon={X}
-                size="sm"
-                aria-label={`Remove ${property.text} from the wallpaper's settings`}
-                title="Remove"
-                onClick={() =>
-                  change((current) => removeUserProperty(current, property.name), {
-                    removed: property.text,
-                  })
-                }
-              />
+                />
+                <IconButton
+                  icon={X}
+                  size="sm"
+                  aria-label={`Remove ${property.text} from the wallpaper's settings`}
+                  title="Remove"
+                  onClick={() =>
+                    change((current) => removeUserProperty(current, property.name), {
+                      removed: property.text,
+                    })
+                  }
+                />
+              </div>
+              {property.options && (
+                <div
+                  role="radiogroup"
+                  aria-label={`${property.text} choices`}
+                  // Indented under the dropdown, and ending where its name does
+                  className="space-y-1 py-1 pr-8 pl-2"
+                >
+                  {property.options.map((option) => (
+                    <div key={option.value} className="flex items-center gap-1">
+                      <IconButton
+                        icon={option.value === property.value ? CircleDot : Circle}
+                        size="sm"
+                        role="radio"
+                        aria-checked={option.value === property.value}
+                        aria-label={`Pick ${option.label} at first`}
+                        title="Picked at first"
+                        className="[&>svg]:size-3.5"
+                        onClick={() =>
+                          change((current) =>
+                            changeUserProperty(current, property.name, (edit) => ({
+                              ...edit,
+                              value: option.value,
+                            })),
+                          )
+                        }
+                      />
+                      <NameField
+                        text={option.label}
+                        label={`Name of the ${option.label} choice`}
+                        onRename={(label) =>
+                          change((current) =>
+                            changeUserProperty(current, property.name, (edit) => ({
+                              ...edit,
+                              options: edit.options?.map((entry) =>
+                                entry.value === option.value ? { ...entry, label } : entry,
+                              ),
+                            })),
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ul>

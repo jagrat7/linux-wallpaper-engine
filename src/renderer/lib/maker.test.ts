@@ -24,9 +24,13 @@ import {
   partReplacing,
   partTitle,
   particleNote,
+  changeUserProperty,
+  removeLayer,
   removeUserProperty,
-  renameUserProperty,
   reorderLayers,
+  setCaption,
+  showLayerWhen,
+  toggleCaptionInput,
   searchMakerEffects,
   setSceneValue,
   toggleBinding,
@@ -298,12 +302,53 @@ describe('wallpaper settings', () => {
     if (!instance || !property) throw new Error('blur has no slider')
     const bound = toggleBinding(withBlur, 17, instance, property)
     const name = bound.properties[0]?.name ?? ''
-    expect(renameUserProperty(bound, name, 'Softness').properties[0]?.text).toBe('Softness')
+    const renamed = changeUserProperty(bound, name, (edit) => ({ ...edit, text: 'Softness' }))
+    expect(renamed.properties[0]?.text).toBe('Softness')
 
     const removed = removeUserProperty(bound, name)
     const after = removed.layers[0]
     expect(removed.properties).toEqual([])
     expect(after?.kind === 'image' && after.effects[0]?.bindings).toEqual({})
+  })
+})
+
+describe('dropdowns and text boxes', () => {
+  it('shows layers for choices of a dropdown, and drops choices no layer uses', () => {
+    const document = addParticleLayer(addTextLayer(structuredClone(picture)))
+    const [image, text, particle] = document.layers.map(({ id }) => id)
+    const picked = showLayerWhen(document, image, {})
+    expect(picked.properties).toEqual([
+      {
+        name: 'choice',
+        text: 'Choice',
+        type: 'combo',
+        value: '1',
+        options: [{ label: 'dusk', value: '1' }],
+      },
+    ])
+    const both = showLayerWhen(picked, text, { name: 'choice' })
+    expect(both.properties[0]?.options).toEqual([
+      { label: 'dusk', value: '1' },
+      { label: 'Caption', value: '2' },
+    ])
+    const shared = showLayerWhen(both, particle, { name: 'choice', condition: '2' })
+    expect(shared.layers[2]?.bindings?.visible).toEqual({ name: 'choice', condition: '2' })
+
+    // The picture shown always, its choice goes and the dropdown starts on the one left
+    const always = showLayerWhen(shared, image)
+    expect(always.properties[0]).toMatchObject({ value: '2', options: [{ value: '2' }] })
+    expect(removeLayer(removeLayer(always, text), particle).properties).toEqual([])
+  })
+
+  it('lets a caption be typed in the settings, and keeps the text box in step', () => {
+    const document = addTextLayer(structuredClone(picture))
+    const id = document.layers[1]?.id ?? 0
+    const exposed = toggleCaptionInput(document, id)
+    expect(exposed.properties).toEqual([
+      { name: 'caption', text: 'Caption', type: 'textinput', value: 'Caption' },
+    ])
+    expect(setCaption(exposed, id, 'Hello there').properties[0]?.value).toBe('Hello there')
+    expect(toggleCaptionInput(exposed, id).properties).toEqual([])
   })
 })
 

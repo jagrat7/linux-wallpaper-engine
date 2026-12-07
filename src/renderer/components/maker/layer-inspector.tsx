@@ -9,9 +9,18 @@ import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { MAKER_PARTICLE_OPTIONS, changeLayer, particleNote, type LayerPart } from '@/lib/maker'
+import {
+  MAKER_PARTICLE_OPTIONS,
+  changeLayer,
+  particleNote,
+  setCaption,
+  showLayerWhen,
+  toggleCaptionInput,
+  type LayerPart,
+} from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { EffectSettings } from './effect-settings'
+import { ExposeToggle } from './expose-toggle'
 import { InspectorRow } from './inspector-row'
 import { PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
@@ -39,6 +48,32 @@ const PARTICLE_VALUES = [
   { field: 'lifetime', label: 'Lifetime' },
   { field: 'alpha', label: 'Opacity' },
 ] as const
+
+// The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, or a
+// new dropdown `=`
+const ALWAYS = 'always'
+
+const shownValue = (layer: MakerLayer): string => {
+  const binding = layer.bindings?.visible
+  return typeof binding === 'object' ? `${binding.name}=${binding.condition}` : ALWAYS
+}
+
+/** Always, or while a choice of one of the wallpaper's dropdowns is picked, or a new one. */
+const shownOptions = (document: MakerDocument) => [
+  { label: 'Always', value: ALWAYS },
+  ...document.properties.flatMap((property) =>
+    property.type === 'combo'
+      ? [
+          ...(property.options ?? []).map((option) => ({
+            label: `${property.text}: ${option.label}`,
+            value: `${property.name}=${option.value}`,
+          })),
+          { label: `${property.text}: new choice`, value: `${property.name}=` },
+        ]
+      : [],
+  ),
+  { label: 'New dropdown in settings', value: '=' },
+]
 
 interface LayerInspectorProps {
   document: MakerDocument
@@ -127,7 +162,17 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
 
       {layer.kind === 'text' && (
         <>
-          <InspectorRow label="Text" stacked>
+          <InspectorRow
+            label="Text"
+            stacked
+            trailing={
+              <ExposeToggle
+                label="Text"
+                exposed={Boolean(layer.bindings?.text)}
+                onToggle={() => change((current) => toggleCaptionInput(current, layer.id))}
+              />
+            }
+          >
             {(labelId) => (
               <Input
                 autoFocus={focusText}
@@ -137,11 +182,12 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                   event.currentTarget.select()
                 }}
                 value={layer.text}
-                onChange={(event) =>
-                  update('text', (current) =>
-                    current.kind === 'text' ? { ...current, text: event.target.value } : current,
-                  )
-                }
+                onChange={(event) => {
+                  const text = event.target.value
+                  change((current) => setCaption(current, layer.id, text), {
+                    group: `${layer.id}:text`,
+                  })
+                }}
                 placeholder="Type a caption"
                 aria-labelledby={labelId}
                 className={cn(PANEL_FIELD, 'h-8')}
@@ -279,6 +325,28 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           </InspectorRow>
         </>
       )}
+      <InspectorRow label="Shown">
+        {(labelId) => (
+          <SelectControl
+            options={shownOptions(document)}
+            value={shownValue(layer)}
+            labelledBy={labelId}
+            onChange={(value) => {
+              const [name, condition] = value.split('=')
+              change((current) =>
+                showLayerWhen(
+                  current,
+                  layer.id,
+                  value === ALWAYS
+                    ? undefined
+                    : { name: name || undefined, condition: condition || undefined },
+                ),
+              )
+            }}
+            triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+          />
+        )}
+      </InspectorRow>
     </div>
   )
 }

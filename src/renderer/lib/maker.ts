@@ -4,8 +4,10 @@ import {
   MAKER_IMAGE_TYPES,
   MAKER_PARTICLE_PRESETS,
   findMakerEffect,
+  makerBindingName,
   makerEffectValue,
   nextMakerId,
+  type MakerBinding,
   type MakerDocument,
   type MakerEffectDefinition,
   type MakerEffectInstance,
@@ -72,9 +74,9 @@ export const inOrder = <T extends { id: number }>(items: T[], ids: string[]): T[
 const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([entry]) => entry !== key))
 
-// A user property lives only as long as something is bound to it
+// A user property lives only as long as something is bound to it, and so does a dropdown's choice
 const pruneProperties = (document: MakerDocument): MakerDocument => {
-  const bound = new Set([
+  const bindings = [
     ...Object.values(document.scene?.bindings ?? {}),
     ...document.layers.flatMap((layer) => [
       ...Object.values(layer.bindings ?? {}),
@@ -82,11 +84,33 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
         ? layer.effects.flatMap((effect) => Object.values(effect.bindings ?? {}))
         : []),
     ]),
-  ])
+  ]
+  const bound = new Set(bindings.map(makerBindingName))
+  const chosen = (name: string, value: string) =>
+    bindings.some(
+      (binding) =>
+        typeof binding === 'object' && binding.name === name && binding.condition === value,
+    )
   return {
     ...document,
-    properties: document.properties.filter((property) => bound.has(property.name)),
+    properties: document.properties.flatMap((property) => {
+      if (!bound.has(property.name)) return []
+      if (property.type !== 'combo') return [property]
+      const options = property.options?.filter(({ value }) => chosen(property.name, value)) ?? []
+      const value = options.some((option) => option.value === property.value)
+        ? property.value
+        : (options[0]?.value ?? property.value)
+      return [{ ...property, options, value }]
+    }),
   }
+}
+
+// A user property name no other uses: `base`, else `base_2`, `base_3` and so on
+const freeName = (document: MakerDocument, base: string): string => {
+  const taken = new Set(document.properties.map((userProperty) => userProperty.name))
+  let name = base
+  for (let attempt = 2; taken.has(name); attempt++) name = `${base}_${attempt}`
+  return name
 }
 
 export const changeLayer = (
@@ -279,14 +303,11 @@ function setValue<S extends MakerSceneSettings>(
     values: value === property.default ? rest : { ...rest, [property.key]: value },
   }))
   const bound = owner.settings.bindings?.[property.key]
-  if (!bound) return next
-  return {
-    ...next,
-    properties: next.properties.map((userProperty) =>
-      userProperty.name === bound ? { ...userProperty, value: propertyValue(value) } : userProperty,
-    ),
-  }
+  return bound ? setUserValue(next, makerBindingName(bound), propertyValue(value)) : next
 }
+
+const setUserValue = (document: MakerDocument, name: string, value: string): MakerDocument =>
+  changeUserProperty(document, name, (property) => ({ ...property, value }))
 
 /**
  * Exposes a value as a user property of the wallpaper, or takes it back when it already is
@@ -306,10 +327,10 @@ function toggleOwnerBinding<S extends MakerSceneSettings>(
     )
   }
 
-  const taken = new Set(document.properties.map((userProperty) => userProperty.name))
-  const base = `${owner.name}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_')
-  let name = base
-  for (let attempt = 2; taken.has(name); attempt++) name = `${base}_${attempt}`
+  const name = freeName(
+    document,
+    `${owner.name}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+  )
 
   const userProperty: MakerUserProperty = {
     name,
@@ -373,12 +394,13 @@ export const toggleSceneBinding = (
 
 /** Takes a user property out of the wallpaper's settings, unbinding whatever drove it. */
 export function removeUserProperty(document: MakerDocument, name: string): MakerDocument {
-  const unbind = <T extends { bindings?: Record<string, string> }>(owner: T): T =>
-    owner.bindings && Object.values(owner.bindings).includes(name)
+  const unbind = <T extends { bindings?: Record<string, MakerBinding> }>(owner: T): T =>
+    owner.bindings &&
+    Object.values(owner.bindings).some((bound) => makerBindingName(bound) === name)
       ? {
           ...owner,
           bindings: Object.fromEntries(
-            Object.entries(owner.bindings).filter(([, bound]) => bound !== name),
+            Object.entries(owner.bindings).filter(([, bound]) => makerBindingName(bound) !== name),
           ),
         }
       : owner
@@ -394,17 +416,102 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
   })
 }
 
-/** Renames a user property where the wallpaper's settings show it. */
-export const renameUserProperty = (
+/** Changes a user property: how the wallpaper's settings name it, its value or its choices. */
+export const changeUserProperty = (
   document: MakerDocument,
   name: string,
-  text: string,
+  change: (property: MakerUserProperty) => MakerUserProperty,
 ): MakerDocument => ({
   ...document,
   properties: document.properties.map((property) =>
-    property.name === name ? { ...property, text } : property,
+    property.name === name ? change(property) : property,
   ),
 })
+
+/** Sets a caption's text, and the text box in the wallpaper's settings that drives it. */
+export function setCaption(document: MakerDocument, layerId: number, text: string): MakerDocument {
+  const next = changeLayer(document, layerId, (layer) =>
+    layer.kind === 'text' ? { ...layer, text } : layer,
+  )
+  const bound = document.layers.find(({ id }) => id === layerId)?.bindings?.text
+  return bound ? setUserValue(next, makerBindingName(bound), text) : next
+}
+
+/**
+ * Lets a caption's text be typed in the wallpaper's settings, as a text box that starts at the
+ * caption, or takes the text box back.
+ */
+export function toggleCaptionInput(document: MakerDocument, layerId: number): MakerDocument {
+  const layer = document.layers.find(({ id }) => id === layerId)
+  if (layer?.kind !== 'text') return document
+  if (layer.bindings?.text) {
+    return pruneProperties(
+      changeLayer(document, layerId, (current) => ({
+        ...current,
+        bindings: without(current.bindings, 'text'),
+      })),
+    )
+  }
+  const name = freeName(document, 'caption')
+  const next = changeLayer(document, layerId, (current) => ({
+    ...current,
+    bindings: { ...current.bindings, text: name },
+  }))
+  return {
+    ...next,
+    properties: [
+      ...next.properties,
+      { name, text: 'Caption', type: 'textinput', value: layer.text },
+    ],
+  }
+}
+
+/**
+ * Shows a layer only while a dropdown in the wallpaper's settings has one of its choices
+ * picked, or always when `when` is absent. Without a `condition` the layer gets a new choice of
+ * its own, named after it, and without a `name` a new dropdown too. Choices no layer uses go.
+ */
+export function showLayerWhen(
+  document: MakerDocument,
+  layerId: number,
+  when?: { name?: string; condition?: string },
+): MakerDocument {
+  const layer = document.layers.find(({ id }) => id === layerId)
+  if (!layer) return document
+  let next = document
+  let binding: MakerBinding | undefined
+  if (when) {
+    const name = when.name ?? freeName(document, 'choice')
+    if (!when.name) {
+      next = {
+        ...next,
+        properties: [
+          ...next.properties,
+          { name, text: 'Choice', type: 'combo', value: '1', options: [] },
+        ],
+      }
+    }
+    let condition = when.condition
+    if (condition === undefined) {
+      const options = next.properties.find((property) => property.name === name)?.options ?? []
+      const added = String(Math.max(0, ...options.map(({ value }) => Number(value) || 0)) + 1)
+      condition = added
+      next = changeUserProperty(next, name, (property) => ({
+        ...property,
+        options: [...options, { label: layerLabel(layer), value: added }],
+      }))
+    }
+    binding = { name, condition }
+  }
+  return pruneProperties(
+    changeLayer(next, layerId, (current) => ({
+      ...current,
+      bindings: binding
+        ? { ...current.bindings, visible: binding }
+        : without(current.bindings, 'visible'),
+    })),
+  )
+}
 
 // ── What the editor offers ─────────────────────────────────────────────────
 

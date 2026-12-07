@@ -14,10 +14,12 @@ import {
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
   isMakerPropertyActive,
+  makerBindingName,
   makerEffectValue,
   nextMakerId,
   MakerDocument,
   MakerProjectId,
+  type MakerBinding,
   type MakerEffectInstance,
   type MakerLayer,
   type MakerProject,
@@ -104,8 +106,8 @@ const WHITE = unitColor('1 1 1')
 const captionText = (text: string) => text.replaceAll(' ', '\t')
 
 // A literal, or the `{ user, value }` wrapper when a user property drives the field
-const bound = (value: MakerValue, userProperty: string | undefined, known: ReadonlySet<string>) =>
-  userProperty && known.has(userProperty) ? { user: userProperty, value } : value
+const bound = (value: MakerValue, binding: MakerBinding | undefined, known: ReadonlySet<string>) =>
+  binding && known.has(makerBindingName(binding)) ? { user: binding, value } : value
 
 /** Every scene option as scene.json's `general` block writes it, defaults included. */
 function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<string>) {
@@ -171,8 +173,14 @@ function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
 ): Record<string, unknown> | null {
-  // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one
-  const visible = bound(layer.visible, layer.bindings?.visible, known)
+  // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
+  // layer hidden in the editor stays hidden whichever dropdown choice is picked
+  const shownWhen = layer.bindings?.visible
+  const visible = bound(
+    layer.visible,
+    typeof shownWhen === 'object' && !layer.visible ? undefined : shownWhen,
+    known,
+  )
   const depth = layer.kind === 'text' ? undefined : layer.parallaxDepth
   const base = {
     disablepropagation: false,
@@ -229,7 +237,7 @@ function layerObject(
       padding: 32,
       pointsize: layer.pointSize,
       spacing: vector(0, 0),
-      text: captionText(layer.text),
+      text: bound(captionText(layer.text), layer.bindings?.text, known),
       verticalalign: 'center',
     }
   }
@@ -255,7 +263,9 @@ function layerObject(
 function propertyEntry(property: MakerUserProperty, index: number) {
   const base = { index, order: 100 + index, text: property.text, type: property.type }
   if (property.type === 'bool') return { ...base, value: property.value === '1' }
-  if (property.type === 'color') return { ...base, value: property.value }
+  if (property.type === 'combo')
+    return { ...base, options: property.options ?? [], value: property.value }
+  if (property.type !== 'slider') return { ...base, value: property.value }
   return {
     ...base,
     fraction: true,
