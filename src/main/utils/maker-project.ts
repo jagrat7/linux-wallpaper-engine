@@ -277,12 +277,17 @@ export function buildProject(document: MakerDocument): MakerBuild {
   document.properties.forEach((property, index) => {
     properties[property.name] = propertyEntry(property, index)
   })
+  const audioReactive = document.layers.some(
+    (layer) =>
+      layer.kind === 'image' &&
+      layer.effects.some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
+  )
 
   files.push({
     path: 'project.json',
     data: makerJson({
       file: 'scene.json',
-      general: { properties },
+      general: { properties, ...(audioReactive && { supportsaudioprocessing: true }) },
       // Not written by the editor until a wallpaper is shared; this app's library shows it
       preview: MAKER_PREVIEW_FILE,
       tags: ['Unspecified'],
@@ -511,7 +516,6 @@ const previewArgs = (options: {
   '--window',
   `0x0x${options.width}x${options.height}`,
   '--silent',
-  '--no-audio-processing',
   '--no-fullscreen-pause',
   '--disable-mouse',
   ...(options.assetsDir ? ['--assets-dir', options.assetsDir] : []),

@@ -177,7 +177,13 @@ function control(property: SurveyProperty): ControlShape | null {
         options: BLEND_MODES.map((label, value) => ({ label, value })),
       }
     }
-    if (type === 'audioprocessingoptions') return null
+    if (type === 'audioprocessingoptions') {
+      return {
+        control: 'combo',
+        default: fallback,
+        options: ['Off', 'Left', 'Right', 'Both'].map((label, value) => ({ label, value })),
+      }
+    }
     if (property.options?.length) {
       return { control: 'combo', default: fallback, options: property.options }
     }
@@ -210,7 +216,7 @@ function properties(effect: SurveyEffect): MakerEffectProperty[] {
     pass.material_passes.flatMap((material) => material.properties),
   )
   // Combos the page has a control for. Any other combo stays at its default: 0 unless the
-  // shader says otherwise (a mask or audio response switches on with input this app lacks)
+  // shader says otherwise (for example a mask switches on with input this app lacks)
   const offered = new Set(
     declared.filter((property) => property.directive && control(property)).map(({ id }) => id),
   )
