@@ -146,11 +146,18 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           else if (event.key === 'ArrowUp') search.current?.focus()
         }}
       >
-        {groups.map(({ group, effects }) => (
-          <section key={group} aria-label={groupLabel(group)}>
-            <h4 className="text-muted-foreground px-1 pb-1 text-[10px] font-semibold tracking-wide uppercase">
-              {groupLabel(group)}
-            </h4>
+        {/* A search shows its matches as one grid, best first, rather than a row per group */}
+        {(searching ? [{ group: null, effects: listed }] : groups).map(({ group, effects }) => (
+          <section
+            key={group ?? 'matches'}
+            aria-label={group ? groupLabel(group) : 'Matches'}
+            hidden={effects.length === 0}
+          >
+            {group && (
+              <h4 className="text-muted-foreground px-1 pb-1 text-[10px] font-semibold tracking-wide uppercase">
+                {groupLabel(group)}
+              </h4>
+            )}
             <div className="grid grid-cols-5 gap-0.5">
               {effects.map((effect) => (
                 <IconTile

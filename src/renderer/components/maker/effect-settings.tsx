@@ -101,7 +101,8 @@ export function EffectSettings({
               <InspectorRow
                 key={property.key}
                 label={property.label}
-                stacked={property.control === 'vector'}
+                // A pair sits beside its label, as Position's does; longer vectors need the full width
+                stacked={property.control === 'vector' && property.size > 2}
                 onReset={
                   changed
                     ? () =>

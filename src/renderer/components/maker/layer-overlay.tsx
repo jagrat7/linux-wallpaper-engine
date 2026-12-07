@@ -216,6 +216,11 @@ export function LayerOverlay({
             if (!arrow) return
             event.preventDefault()
             const step = event.shiftKey ? NUDGE.large : NUDGE.small
+            // A nudge gets the drag's stand-in too, until the preview draws the layer there
+            if (dropped !== selected.id) {
+              setDrawnAt(selected.origin)
+              setDropped(selected.id)
+            }
             change(
               (next) =>
                 moveLayer(next, selected.id, [
