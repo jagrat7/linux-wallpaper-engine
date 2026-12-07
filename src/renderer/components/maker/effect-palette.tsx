@@ -100,7 +100,11 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           <Input
             ref={search}
             autoFocus
-            onFocus={() => setInSearch(true)}
+            onFocus={() => {
+              // Back in the search, the footer describes what Enter would add
+              setInSearch(true)
+              setPointed(null)
+            }}
             onBlur={() => setInSearch(false)}
             value={query}
             onChange={(event) => {

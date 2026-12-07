@@ -63,9 +63,15 @@ export function MakerPreview({
   const canvas = useRef<HTMLCanvasElement>(null)
   // Bumped by Retry: a new address starts the stream again
   const [attempt, setAttempt] = useState(0)
+  // The saved document the stream plays. The still render rewriting the preview image makes the
+  // project newer too, but leaves its document the same object, so the stream plays on
+  const [streamed, setStreamed] = useState({ document: project.document, at: project.updatedAt })
+  if (project.document !== streamed.document) {
+    setStreamed({ document: project.document, at: project.updatedAt })
+  }
   const live = usePreviewStream(
     canvas,
-    canStream ? `${makerPreviewUrl(project.id, project.updatedAt)}&attempt=${attempt}` : null,
+    canStream ? `${makerPreviewUrl(project.id, streamed.at)}&attempt=${attempt}` : null,
   )
 
   const { dragging, dropProps } = useImageDrop(onDropImage)

@@ -101,17 +101,18 @@ describe('what the editor offers', () => {
   })
 
   it("names an area's points as its corners, and a line's as its ends", () => {
-    const label = (effect: string, key: string) => {
-      const definition = findMakerEffect(effect)
-      const property = definition?.properties.find((candidate) => candidate.key === key)
-      return definition && property && makerPropertyLabel(definition, property)
-    }
     expect(label('perspective', 'point0')).toBe('Top left')
     expect(label('perspective', 'point2')).toBe('Bottom right')
     expect(label('swing', 'point1')).toBe('End')
     expect(label('swing', 'speed')).toBe('Speed')
   })
 })
+
+const label = (effect: string, key: string) => {
+  const definition = findMakerEffect(effect)
+  const property = definition?.properties.find((candidate) => candidate.key === key)
+  return definition && property && makerPropertyLabel(definition, property)
+}
 
 const ids = (groups: typeof MAKER_EFFECT_GROUPS) =>
   groups.flatMap(({ effects }) => effects.map(({ id }) => id))
