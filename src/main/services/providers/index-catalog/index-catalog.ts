@@ -10,7 +10,6 @@ import {
 import type { RemoteAction } from '@wallpaperx/contracts/remote'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
-import { invalidationService } from '../../invalidation'
 import type { IProvider } from '../provider.interface'
 import { CHANGE_DEBOUNCE_MS } from '../provider.utils'
 import { readCatalogDownloads } from './index-catalog.utils'
@@ -38,10 +37,14 @@ export class IndexCatalogProvider implements IProvider {
   private watchers: fs.FSWatcher[] = []
   private changeTimer: ReturnType<typeof setTimeout> | undefined
 
-  /** `remote` deletes downloads, and `folder` is where they land; tests pass their own. */
+  /**
+   * `remote` deletes downloads, `announce` tells the UI the library changed, and
+   * `folder` is where downloads land; tests pass their own.
+   */
   constructor(
     private readonly id: IndexCatalogId,
     private readonly remote: { mutate(action: RemoteAction): Promise<MutationResult> },
+    private readonly announce: () => void,
     private readonly folder: () => Promise<string> = () => downloadFolder(id),
   ) {
     this.descriptor = providerDescriptor(id)
@@ -140,7 +143,7 @@ export class IndexCatalogProvider implements IProvider {
     clearTimeout(this.changeTimer)
     this.changeTimer = setTimeout(() => {
       this.forget()
-      invalidationService.emit('wallpaper.getWallpapers')
+      this.announce()
     }, CHANGE_DEBOUNCE_MS)
   }
 }

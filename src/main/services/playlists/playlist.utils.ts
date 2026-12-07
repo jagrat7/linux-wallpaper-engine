@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomInt } from 'node:crypto'
 import { glob } from 'glob'
-import { Predicate } from 'effect'
+import { Effect, Predicate } from 'effect'
 import { CACHE_TTL, STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
 import type { PlaylistOrder, SteamConfig, SteamPlaylist } from '@wallpaperx/contracts/playlist'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
@@ -225,3 +225,14 @@ export function writeFailure(error: unknown, fallback: string): MutationResult {
   console.error(`${fallback}:`, error)
   return { success: false, error: error instanceof Error ? error.message : fallback }
 }
+
+/** `write`, answering with its failure as the result the UI shows. */
+export const answer = <A extends MutationResult>(
+  write: Effect.Effect<A, unknown>,
+  fallback: string,
+): Effect.Effect<A | MutationResult> =>
+  Effect.catch(write, (error) => Effect.sync(() => writeFailure(error, fallback)))
+
+/** `resolveWallpaperEngineAssetsDir` as an Effect. */
+export const findAssetsDir = (basePaths?: string[]): Effect.Effect<string | null> =>
+  Effect.promise(() => resolveWallpaperEngineAssetsDir(basePaths))

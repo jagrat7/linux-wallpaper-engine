@@ -75,20 +75,20 @@ export default {
     messages: {
       type: "Move '{{id}}' to {{name}}.types.ts, or to packages/contracts/src/ when other layers share it. A service's public file holds only imports and one service.",
       helper:
-        "Move '{{id}}' to {{name}}.utils.ts, or make it a method of the service. A service's public file holds only imports and one service.",
+        "Move '{{id}}' to {{name}}.utils.ts, or into the service's layer. A service's public file holds only imports and one service.",
       constant:
         "Move '{{id}}' to {{name}}.utils.ts when only this service folder reads it, or to packages/contracts/src/ when another layer or service does. A service's public file holds only imports and one service.",
       state:
-        "Make '{{id}}' a field of the service. A service's public file holds no module-level mutable state.",
+        "Move '{{id}}' into the service's layer, so each runtime gets its own. A service's public file holds no module-level mutable state.",
       extraService:
-        "A service's public file holds one service: one class (plus one const holding its instance) or one const object. Move '{{id}}' to a sibling file.",
+        "A service's public file holds one service: one `Context.Service` class with its layer (or a driver class, plus one const holding its instance, or one const object). Move '{{id}}' to a sibling file.",
       reexport:
         "Export only the service from a service's public file. Callers use the service's methods, and {{name}}.utils.ts holds helpers for the folder.",
       typeExport:
         "Don't export types from a service's public file. Callers get them from the service's methods' return types, or from packages/contracts/src/ when they need one by name.",
       defaultExport: "Export the service by name; a service's public file has no default export.",
       sideEffect:
-        "Move this top-level statement into the service (its constructor or a method). A service's public file runs no code at import.",
+        "Move this top-level statement into the service's layer. A service's public file runs no code at import.",
     },
   },
   create(context) {

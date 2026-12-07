@@ -5,6 +5,7 @@ import { bootApp, type TestApp } from '#test/helpers/app'
 import { params } from '#test/helpers/arbitraries'
 import { engineFlags } from '#test/helpers/engine-flags'
 import { createTestEnv } from '#test/helpers/test-env'
+import { SettingsService } from './settings'
 
 // The backend flags the settings service builds from the global settings.
 
@@ -38,8 +39,8 @@ const settings: fc.Arbitrary<AppSettings> = fc
   )
   .map((changed): AppSettings => ({ ...DEFAULT_SETTINGS, ...changed }))
 
-it('turns every global setting into the documented backend flags', async () => {
-  const { settingsService } = await app.load('settings')
+it('turns every global setting into the documented backend flags', () => {
+  const settingsService = app.service(SettingsService)
   fc.assert(
     fc.property(settings, (value) => {
       expect(settingsService.settingsToArgs(value)).toEqual(engineFlags({}, value))

@@ -3,10 +3,13 @@ import { WebSocketServer } from 'ws'
 import { acceptSocket } from '../rpc/server.ts'
 import { DEV_API_PATH, DEV_MEDIA_PATH, devBackendPort } from '@wallpaperx/contracts/development'
 import { serveMedia } from './media.ts'
+import { serviceOf, type AppRuntime } from '../runtime.ts'
+import { ProviderService } from '../services/providers/provider.ts'
 
 // Dev only: lets the renderer dev server opened in a browser tab use this backend.
 // Serves the RPC group over WebSocket and wallpaper media over HTTP.
-export async function startDevGateway(devServerUrl: string) {
+export async function startDevGateway(devServerUrl: string, runtime: AppRuntime) {
+  const provider = serviceOf(runtime, ProviderService)
   const allowedOrigin = new URL(devServerUrl).origin
   const server = http.createServer((req, res) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
@@ -14,7 +17,7 @@ export async function startDevGateway(devServerUrl: string) {
       res.writeHead(404).end()
       return
     }
-    void serveMedia(req, res).catch(() => {
+    void serveMedia(provider, req, res).catch(() => {
       if (!res.headersSent) res.writeHead(500).end()
       else res.destroy()
     })

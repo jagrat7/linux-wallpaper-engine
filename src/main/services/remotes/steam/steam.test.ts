@@ -12,6 +12,7 @@ import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
 import { fakeSteam, resetFakeSteam, type FakeWorkshopItem } from '#test/helpers/steamworks'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../../invalidation'
 
 // The Steam remote through its RPC routes, against the fake `steamworks.js` in
 // test/helpers/steamworks.ts: a Workshop held in memory that answers queries by
@@ -29,21 +30,22 @@ const steamRuns = (running: boolean) => {
 /** A fresh app process: the remote, its routes and the invalidation service, none connected yet. */
 const launch = async () => {
   vi.resetModules()
+  const { makeAppRuntime, serviceOf } = await import('../../../runtime')
   const { inProcessCaller } = await import('../../../rpc/client')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
-  const { remoteService } = await import('../remote')
-  const { invalidationService } = await import('../../invalidation')
+  const runtime = makeAppRuntime()
   const announced = { status: 0 }
-  invalidationService.subscribe((key) => {
+  serviceOf(runtime, InvalidationService).subscribe((key) => {
     if (key === 'remote.status') announced.status++
   })
-  disposers.push(() => remoteService.disposeRemotes())
-  return { call: inProcessCaller(RemoteRpcs, RemoteHandlers), announced }
+  // Disposing the runtime disposes the remotes, as quitting does
+  disposers.push(() => runtime.dispose())
+  return { call: inProcessCaller(RemoteRpcs, RemoteHandlers, runtime), announced }
 }
-const disposers: (() => void)[] = []
-afterEach(() => {
-  for (const dispose of disposers.splice(0)) dispose()
+const disposers: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const dispose of disposers.splice(0)) await dispose()
   resetFakeSteam()
 })
 

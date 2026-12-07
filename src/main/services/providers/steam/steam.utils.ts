@@ -8,7 +8,6 @@ import {
   type Wallpaper,
   type WallpaperType,
 } from '@wallpaperx/contracts/wallpaper'
-import { playlistService } from '../../playlists/playlist'
 import { detectResolution, diskUsage } from '../provider.utils'
 
 export const NO_LIBRARY_MESSAGE = 'No Steam library with Wallpaper Engine wallpapers was found'
@@ -23,14 +22,6 @@ const PRESETS = 'steamapps/common/wallpaper_engine/assets/presets'
 export interface WallpaperFolder {
   path: string
   preset: boolean
-}
-
-/**
- * Every Steam library on this machine: Steam's usual roots and Snap installs,
- * with the other libraries each one's `libraryfolders.vdf` lists.
- */
-export function steamLibraryRoots(): Promise<string[]> {
-  return playlistService.resolveSteamLibraryPaths()
 }
 
 /** The folders under `roots` that hold wallpapers, Workshop downloads before presets in each library. */

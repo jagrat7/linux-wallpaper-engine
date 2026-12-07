@@ -2,7 +2,8 @@ import { KIND_RENDERERS, type RendererId } from '@wallpaperx/contracts/provider'
 import type { IRenderer, StartFailureReason } from '@wallpaperx/contracts/renderer'
 import type { Placement, ScreenState } from '@wallpaperx/contracts/supervisor'
 import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
-import { rendererService } from '../renderers/renderer'
+import { Effect } from 'effect'
+import type { RendererService } from '../renderers/renderer'
 import type { PlacedItem } from './supervisor.types'
 
 /** Why a command is refused once the app is quitting. */
@@ -83,37 +84,38 @@ export const keepsScreens = (reason: StartFailureReason): boolean =>
 
 // ── Picking a renderer ─────────────────────────────────────────────────────
 
-// Every renderer by id, typed as any renderer rather than the ones this version lists
-const renderers = (): Readonly<Record<RendererId, IRenderer>> => rendererService.renderers
-
 /**
  * Which renderer shows this item: renderer `id`, as `chooseRenderer` names it
  * for the item's kind, when it draws that kind. Only the supervisor decides.
  */
 export const pickRenderer = (
+  renderers: Readonly<Record<RendererId, IRenderer>>,
   item: ScreenItem,
   id: RendererId | undefined,
 ): IRenderer | undefined => {
-  const renderer = id === undefined ? undefined : renderers()[id]
+  const renderer = id === undefined ? undefined : renderers[id]
   return renderer?.kinds.includes(item.kind) ? renderer : undefined
 }
 
 /** Every renderer that can draw `kind`, whichever is chosen, so what any of them left can be cleared. */
-export const renderersFor = (kind: WallpaperKind): IRenderer[] =>
-  KIND_RENDERERS[kind].map((id) => renderers()[id])
+export const renderersFor = (
+  renderers: Readonly<Record<RendererId, IRenderer>>,
+  kind: WallpaperKind,
+): IRenderer[] => KIND_RENDERERS[kind].map((id) => renderers[id])
 
 /**
- * The renderer that draws `kind` now, as `rendererService.detect` makes it
+ * The renderer that draws `kind` now, as the renderer service's `detect` makes it
  * active, and why it is not the chosen one. A kind with one renderer gets it
  * without asking; the first renderer for the kind when detection fails.
  */
 export const chooseRenderer = async (
+  renderer: RendererService['Service'],
   kind: WallpaperKind,
 ): Promise<{ id: RendererId | undefined; fallback?: string }> => {
   const [first, ...others] = KIND_RENDERERS[kind]
   if (others.length === 0) return { id: first }
   try {
-    const found = (await rendererService.detect()).find((entry) => entry.kind === kind)
+    const found = (await Effect.runPromise(renderer.detect())).find((entry) => entry.kind === kind)
     return found
       ? { id: found.active, ...(found.fallback && { fallback: found.fallback }) }
       : { id: first }

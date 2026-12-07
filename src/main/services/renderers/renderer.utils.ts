@@ -20,12 +20,17 @@ import {
   type DebugInfo,
   type WallpaperKind,
 } from '@wallpaperx/contracts/wallpaper'
-import { backendService } from '../backends/backend'
-import { providerService } from '../providers/provider'
-import { settingsService } from '../settings'
+import { Effect } from 'effect'
+import type { BackendService } from '../backends/backend'
+import type { SettingsService } from '../settings'
 import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
 import { awwwNamespace } from './awww/awww.utils'
-import type { ProcessEntry, WallpaperTool, WallpaperToolCommand } from './renderer.types'
+import type {
+  ProcessEntry,
+  RendererDeps,
+  WallpaperTool,
+  WallpaperToolCommand,
+} from './renderer.types'
 
 // ── Process helpers shared by every process-based renderer ─────────────────
 
@@ -257,9 +262,10 @@ export const backendRefusal = (
  * only once per file, so this is cheap at every start.
  */
 export const checkBackend = async (
+  deps: Pick<RendererDeps, 'backend'>,
   backend: Backend,
 ): Promise<{ state: BackendState | undefined; refusal: StartResult | undefined }> => {
-  const state = (await backendService.query([backend])).get(backend.command)
+  const state = (await Effect.runPromise(deps.backend.query([backend]))).get(backend.command)
   return { state, refusal: backendRefusal(backend, state) }
 }
 
@@ -366,42 +372,47 @@ export const runningWallpaperTools = async (self = process.pid): Promise<Wallpap
 
 // ── Debug log ──────────────────────────────────────────────────────────────
 
-const debugEntries = new Map<string, DebugInfo>()
-
 /**
- * The debug log every renderer writes to. One entry per screen; a new run
- * replaces it. Shared state, so every renderer's output lands in one place and
- * Clear in the UI works whichever renderer drew the screen.
+ * The debug log every renderer writes to, kept while `settings` has debug mode
+ * on. One entry per screen; a new run replaces it. The renderer service makes
+ * one and hands it to every renderer, so every renderer's output lands in one
+ * place and Clear in the UI works whichever renderer drew the screen.
  */
-export const debugLog = {
-  /**
-   * Begin a run's entry, in debug mode only. Returns the function that adds a
-   * line, or nothing outside debug mode, so a renderer can skip piping output.
-   */
-  open(screen: string, command: string): ((line: string) => void) | undefined {
-    if (!settingsService.getSetting('debugMode')) return undefined
-    const logs: string[] = []
-    debugEntries.set(screen, { command, logs })
-    return (line) => {
-      logs.push(line)
-    }
-  },
+export const makeDebugLog = (settings: SettingsService['Service']) => {
+  const debugEntries = new Map<string, DebugInfo>()
+  return {
+    /**
+     * Begin a run's entry, in debug mode only. Returns the function that adds a
+     * line, or nothing outside debug mode, so a renderer can skip piping output.
+     */
+    open(screen: string, command: string): ((line: string) => void) | undefined {
+      if (!settings.getSetting('debugMode')) return undefined
+      const logs: string[] = []
+      debugEntries.set(screen, { command, logs })
+      return (line) => {
+        logs.push(line)
+      }
+    },
 
-  read(screen: string): DebugInfo | undefined {
-    return debugEntries.get(screen)
-  },
+    read(screen: string): DebugInfo | undefined {
+      return debugEntries.get(screen)
+    },
 
-  clear(screen: string): void {
-    debugEntries.delete(screen)
-  },
+    clear(screen: string): void {
+      debugEntries.delete(screen)
+    },
+  }
 }
 
 // ── Still images: the file and overrides a renderer shows ───────────────────
 
 /** The file the library saved for `wallpaperId`. Null when it has none or cannot be read. */
-export const savedImageFile = async (wallpaperId: WallpaperKey): Promise<string | null> => {
+export const savedImageFile = async (
+  deps: Pick<RendererDeps, 'provider'>,
+  wallpaperId: WallpaperKey,
+): Promise<string | null> => {
   try {
-    return (await providerService.findWallpapers([wallpaperId]))[0]?.folder ?? null
+    return (await Effect.runPromise(deps.provider.findWallpapers([wallpaperId])))[0]?.folder ?? null
   } catch (error) {
     console.error(`Finding the file of ${wallpaperId} failed:`, error)
     return null
@@ -412,22 +423,33 @@ export const savedImageFile = async (wallpaperId: WallpaperKey): Promise<string 
  * The file wallpaper `wallpaperId` is. When the library has none for it, or the
  * saved one is gone, the library is scanned first. Null when it still has none.
  */
-export const imageFileOf = async (wallpaperId: WallpaperKey): Promise<string | null> => {
-  const saved = await savedImageFile(wallpaperId)
+export const imageFileOf = async (
+  deps: Pick<RendererDeps, 'provider'>,
+  wallpaperId: WallpaperKey,
+): Promise<string | null> => {
+  const saved = await savedImageFile(deps, wallpaperId)
   if (saved !== null && (await folderExists(saved))) return saved
-  const library = await providerService.readLibrary({ settled: true }).catch((error: unknown) => {
-    console.error(`Scanning the library for ${wallpaperId} failed:`, error)
-    return []
-  })
+  const library = await Effect.runPromise(deps.provider.readLibrary({ settled: true })).catch(
+    (error: unknown) => {
+      console.error(`Scanning the library for ${wallpaperId} failed:`, error)
+      return []
+    },
+  )
   const scanned = library.find(({ provider, id }) => wallpaperKey(provider, id) === wallpaperId)
   return scanned?.path ?? saved
 }
 
 /** The scaling `wallpaperId` shows with: its override, else the setting. The setting alone when the overrides cannot be read. */
-export const imageScalingOf = async (wallpaperId: WallpaperKey): Promise<ScalingOption> => {
-  const settings = await settingsService.loadSettings()
+export const imageScalingOf = async (
+  deps: Pick<RendererDeps, 'provider' | 'settings'>,
+  wallpaperId: WallpaperKey,
+): Promise<ScalingOption> => {
+  const settings = await Effect.runPromise(deps.settings.loadSettings)
   try {
-    return (await providerService.readOverrides(wallpaperId)).scaling ?? settings.defaultScaling
+    return (
+      (await Effect.runPromise(deps.provider.readOverrides(wallpaperId))).scaling ??
+      settings.defaultScaling
+    )
   } catch (error) {
     console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
     return settings.defaultScaling
@@ -563,6 +585,7 @@ export const CHOOSABLE_KINDS = WALLPAPER_KINDS.filter((kind) => KIND_RENDERERS[k
  * running (`runningWallpaperTools`) add theirs to swaybg's and awww's.
  */
 export const detectRenderers = async (
+  deps: { backend: BackendService['Service']; settings: SettingsService['Service'] },
   options: { wallpaperEngineShowing?: boolean; env?: NodeJS.ProcessEnv } = {},
 ): Promise<KindRenderers[]> => {
   const backends = [
@@ -575,8 +598,8 @@ export const detectRenderers = async (
   ]
   const daemons = backends.flatMap((backend) => backend.daemon ?? [])
   const [states, settings, found, tools] = await Promise.all([
-    backendService.query(backends),
-    settingsService.loadSettings(),
+    Effect.runPromise(deps.backend.query(backends)),
+    Effect.runPromise(deps.settings.loadSettings),
     Promise.all(daemons.map(async (daemon) => [daemon, await hostCommandExists(daemon)] as const)),
     runningWallpaperTools(),
   ])

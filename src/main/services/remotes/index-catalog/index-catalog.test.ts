@@ -26,6 +26,8 @@ import {
   type FakeTrouble,
 } from '#test/helpers/index-catalogs'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../../invalidation'
+import { ProviderService } from '../../providers/provider'
 
 // The index catalogs, dharmx and bjarneo (JAG-231, ADR 0012), against the fake
 // catalogs in test/helpers/index-catalogs.ts: a server on 127.0.0.1 that `fetch`
@@ -80,15 +82,16 @@ const catalogId = fc.constantFrom(...INDEX_CATALOG_IDS)
 const launchRemotes = async () => {
   await quitPrevious()
   vi.resetModules()
+  const { makeAppRuntime, serviceOf } = await import('../../../runtime')
   const { inProcessCaller } = await import('../../../rpc/client')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
-  const { remoteService } = await import('../remote')
-  const { invalidationService } = await import('../../invalidation')
+  const runtime = makeAppRuntime()
   const announced: string[] = []
-  invalidationService.subscribe((key) => announced.push(key))
-  disposers.push(() => remoteService.disposeRemotes())
-  return { remote: inProcessCaller(RemoteRpcs, RemoteHandlers), announced }
+  serviceOf(runtime, InvalidationService).subscribe((key) => announced.push(key))
+  // Disposing the runtime disposes the remotes, as quitting does
+  disposers.push(() => runtime.dispose())
+  return { remote: inProcessCaller(RemoteRpcs, RemoteHandlers, runtime), announced }
 }
 
 /** A fresh launch of the whole app on the test machine's database. */
@@ -103,25 +106,22 @@ const launchApp = async () => {
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
   const { ProviderHandlers } = await import('../../../rpc/routes/provider')
   const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
-  const { remoteService } = await import('../remote')
-  disposers.push(() => remoteService.disposeRemotes())
-  const { invalidationService } = await app.load('invalidation')
   const announced: string[] = []
-  invalidationService.subscribe((key) => announced.push(key))
-  const { providerService: providers } = await app.load('providers')
+  app.service(InvalidationService).subscribe((key) => announced.push(key))
+  const providers = app.service(ProviderService)
   return {
     app,
     announced,
-    remote: inProcessCaller(RemoteRpcs, RemoteHandlers),
-    provider: inProcessCaller(ProviderRpcs, ProviderHandlers),
-    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers),
+    remote: inProcessCaller(RemoteRpcs, RemoteHandlers, app.runtime),
+    provider: inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime),
+    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime),
     /**
      * `id`'s downloads in the library, from a fresh scan or what the provider
      * remembers, each checked to say when it was added, then without it.
      */
     library: async (id: IndexCatalogId, fresh = true): Promise<Omit<Wallpaper, 'dateAdded'>[]> => {
       if (fresh) providers.refreshLibrary()
-      const library = await providers.readLibrary({ settled: true })
+      const library = await app.run(providers.readLibrary({ settled: true }))
       return library
         .filter((wallpaper) => wallpaper.provider === id)
         .toSorted(byId)
@@ -1336,7 +1336,6 @@ describe('downloads', () => {
       }
       fake.bjarneo.files = [file]
       const s = await launchApp()
-      await s.app.load('supervisor')
       const screen = env.screen('CAT-1')
       expect(
         await s.remote('remote.mutate', {

@@ -6,7 +6,6 @@ import {
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { invalidationService } from '../../invalidation'
 import type { IProvider } from '../provider.interface'
 import { CHANGE_DEBOUNCE_MS } from '../provider.utils'
 import type { FolderList } from './local.types'
@@ -17,7 +16,6 @@ import {
   NO_FOLDERS_MESSAGE,
   NOT_IN_LIBRARY_MESSAGE,
   moveToTrash,
-  settingsFolders,
 } from './local.utils'
 
 /**
@@ -42,9 +40,13 @@ export class LocalProvider implements IProvider {
   private watchers: fs.FSWatcher[] = []
   private changeTimer: ReturnType<typeof setTimeout> | undefined
 
-  /** `folders` holds the folder list and `trash` moves a file to the trash; tests pass their own. */
+  /**
+   * `folders` holds the folder list, `announce` tells the UI the library changed,
+   * and `trash` moves a file to the trash; tests pass their own.
+   */
   constructor(
-    private readonly folders: FolderList = settingsFolders,
+    private readonly folders: FolderList,
+    private readonly announce: () => void,
     private readonly trash: (file: string) => Promise<void> = moveToTrash,
   ) {}
 
@@ -182,8 +184,6 @@ export class LocalProvider implements IProvider {
   private changedNow(): void {
     clearTimeout(this.changeTimer)
     this.forget()
-    invalidationService.emit('wallpaper.getWallpapers')
+    this.announce()
   }
 }
-
-export const localProvider = new LocalProvider()

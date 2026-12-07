@@ -775,3 +775,16 @@ export const programFacts = (
     ...(accepts && { accepts }),
   }
 }
+
+/**
+ * Waits until no process of the cancelled step's group `pgid` is left, and
+ * answers whether one outlived the signal, as pacman under pkexec does.
+ */
+export const waitForGroup = async (pgid: number): Promise<boolean> => {
+  let outlived = false
+  while ((await groupProcesses(pgid)).length > 0) {
+    outlived = true
+    await new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS))
+  }
+  return outlived
+}

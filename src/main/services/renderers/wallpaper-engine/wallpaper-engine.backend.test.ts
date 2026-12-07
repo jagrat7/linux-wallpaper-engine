@@ -3,6 +3,8 @@ import * as path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { createTestEnv, type TestEnv } from '#test/helpers/test-env'
+import { SettingsService } from '../../settings'
+import { RendererService } from '../renderer'
 
 // The Wallpaper Engine renderer with the real linux-wallpaperengine, on a virtual
 // display with software OpenGL. The release workflow runs these through
@@ -42,14 +44,13 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
   })
 
   const start = async (screens: string[], windowed?: { width: number; height: number }) => {
-    const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
-      'linux-wallpaperengine'
-    ]
-    const { settingsService } = await app.load('settings')
-    await settingsService.saveSettings({
-      silent: true,
-      windowGeometry: windowed ? `${windowed.width}x${windowed.height}` : null,
-    })
+    const wallpaperEngineRenderer = app.service(RendererService).renderers['linux-wallpaperengine']
+    await app.run(
+      app.service(SettingsService).saveSettings({
+        silent: true,
+        windowGeometry: windowed ? `${windowed.width}x${windowed.height}` : null,
+      }),
+    )
     return wallpaperEngineRenderer.start({
       screens,
       item: { kind: 'wallpaper-engine', wallpaperId: `steam:${PLAYS}` },
@@ -89,12 +90,11 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
   )
 
   it('probes a wallpaper that plays as running, and one it cannot load as dead', async () => {
-    const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
-      'linux-wallpaperengine'
-    ]
+    // The renderer service's probe is the Wallpaper Engine renderer's
+    const renderer = app.service(RendererService)
     const [plays, broken] = await Promise.all([
-      wallpaperEngineRenderer.probe(folder(PLAYS)),
-      wallpaperEngineRenderer.probe(folder(BROKEN)),
+      app.run(renderer.probe(folder(PLAYS))),
+      app.run(renderer.probe(folder(BROKEN))),
     ])
     // On failure, show what the backend wrote, as the scan report would
     expect(plays, plays?.stderr).toMatchObject({ exitedEarly: false })

@@ -19,6 +19,3 @@ export class DharmxRemote extends IndexCatalogRemote {
     return parseWallsManifest(raw)
   }
 }
-
-/** The one dharmx remote. */
-export const dharmxRemote = new DharmxRemote()

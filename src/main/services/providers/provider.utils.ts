@@ -15,7 +15,7 @@ import {
 import type { RemoteAction, RemoteId } from '@wallpaperx/contracts/remote'
 import type { MutationResult, Wallpaper, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import { hostExecFileAsync } from '../../utils/host'
-import { remoteService } from '../remotes/remote'
+import type { RemoteService } from '../remotes/remote'
 
 // ── The library ────────────────────────────────────────────────────────────
 
@@ -250,23 +250,10 @@ export const noRemote = (id: ProviderId): MutationResult => ({
  * used, so a provider can be built before the remotes are. Answers `noRemote`
  * when this version has none.
  */
-export const remoteOf = (id: RemoteId) => ({
+export const remoteOf = (remotes: RemoteService['Service'], id: RemoteId) => ({
   mutate: (action: RemoteAction): Promise<MutationResult> =>
-    remoteService.remoteFor(id)?.mutate(action) ?? Promise.resolve(noRemote(id)),
+    remotes.remoteFor(id)?.mutate(action) ?? Promise.resolve(noRemote(id)),
 })
 
 // How long the folders may stay quiet before a change counts as finished
 export const CHANGE_DEBOUNCE_MS = 500
-
-/**
- * The renderer and supervisor services, loaded on first use: the renderers read
- * the library through the provider service, so a static import of either from
- * the providers would be an import cycle that breaks whichever module loads first.
- */
-export const screenServices = async () => {
-  const [{ rendererService }, { supervisorService }] = await Promise.all([
-    import('../renderers/renderer'),
-    import('../supervisor/supervisor'),
-  ])
-  return { rendererService, supervisorService }
-}

@@ -14,6 +14,7 @@ import { params, timeout } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../../services/invalidation'
 
 // provider.mutate and the catalog wallpaper.getWallpapers gives, on the real app, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs, so nothing
@@ -54,9 +55,9 @@ describe('provider.mutate and the catalog', () => {
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { ProviderHandlers } = await import('./provider')
       const { WallpaperHandlers } = await import('./wallpaper')
-      const { invalidationService } = await import('../../services/invalidation')
-      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
-      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      const invalidationService = app.service(InvalidationService)
+      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime)
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
       const announced: string[] = []
       invalidationService.subscribe((key) => announced.push(key))
       const steam = async () => (await wallpaper('wallpaper.getWallpapers')).providers[0]
@@ -128,8 +129,8 @@ describe('provider.mutate and the catalog', () => {
       const { SettingsRpcs } = await import('../../../shared/rpc/settings')
       const { ProviderHandlers } = await import('./provider')
       const { SettingsHandlers } = await import('./settings')
-      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
-      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers)
+      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime)
+      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers, app.runtime)
       const folderAction = fc.record({
         kind: fc.constantFrom('add-folder' as const, 'remove-folder' as const),
         path: fc.constantFrom(env.home, '~/Pictures', 'Pictures'),
@@ -187,7 +188,7 @@ describe('the catalog for the image providers', () => {
       const { inProcessCaller } = await import('../client')
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { WallpaperHandlers } = await import('./wallpaper')
-      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
       try {
         await fc.assert(
           fc.asyncProperty(fc.constantFrom('missing', 'healthy', 'broken'), async (swaybg) => {
@@ -269,9 +270,9 @@ describe('the image renderer the user picks', () => {
       const { ProviderHandlers } = await import('./provider')
       const { SettingsHandlers } = await import('./settings')
       const { WallpaperHandlers } = await import('./wallpaper')
-      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
-      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers)
-      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime)
+      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers, app.runtime)
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
       try {
         await fc.assert(
           fc.asyncProperty(

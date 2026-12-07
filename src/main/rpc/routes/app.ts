@@ -2,7 +2,7 @@ import { Effect, Schema } from 'effect'
 import { app } from 'electron'
 import { AppInfoRpcs } from '../../../shared/rpc/app'
 import { GITHUB_REPO, type UpdateCheck } from '@wallpaperx/contracts/app'
-import { updaterService } from '../../services/updater'
+import { UpdaterService } from '../../services/updater'
 import { isNewerVersion, stripVersionPrefix } from '../../utils/version'
 
 const decodeGithubRelease = Schema.decodeUnknownSync(
@@ -42,11 +42,11 @@ const checkGithubRelease = async (): Promise<UpdateCheck> => {
   }
 }
 
-const checkUpdate = async (): Promise<UpdateCheck> => {
-  if (updaterService.canAutoUpdate) {
+const checkUpdate = async (updater: UpdaterService['Service']): Promise<UpdateCheck> => {
+  if (updater.canAutoUpdate) {
     // The AppImage asks its update feed, so it only offers what it can install
     try {
-      const { latestVersion, hasUpdate } = await updaterService.check()
+      const { latestVersion, hasUpdate } = await Effect.runPromise(updater.check)
       return {
         currentVersion: app.getVersion(),
         hasUpdate,
@@ -61,9 +61,15 @@ const checkUpdate = async (): Promise<UpdateCheck> => {
   return checkGithubRelease()
 }
 
-export const AppInfoHandlers = AppInfoRpcs.toLayer({
-  'app.checkUpdate': () => Effect.promise(checkUpdate),
-  'app.updateStatus': () => Effect.sync(() => updaterService.getStatus()),
-  'app.downloadUpdate': () => Effect.sync(() => void updaterService.download()),
-  'app.installUpdate': () => Effect.sync(() => updaterService.install()),
-})
+export const AppInfoHandlers = AppInfoRpcs.toLayer(
+  Effect.gen(function* () {
+    const updater = yield* UpdaterService
+    return {
+      'app.checkUpdate': () => Effect.promise(() => checkUpdate(updater)),
+      'app.updateStatus': () => Effect.sync(() => updater.getStatus()),
+      // Answers at once; the download reports through `app.updateStatus`
+      'app.downloadUpdate': () => Effect.asVoid(Effect.forkDetach(updater.download)),
+      'app.installUpdate': () => Effect.sync(() => updater.install()),
+    }
+  }),
+)

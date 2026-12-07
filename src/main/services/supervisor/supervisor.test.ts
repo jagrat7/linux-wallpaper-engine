@@ -7,6 +7,9 @@ import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { processAlive, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../invalidation'
+import { SettingsService } from '../settings'
+import { SupervisorService } from './supervisor'
 
 // The supervisor and the Wallpaper Engine renderer, driven by random command
 // sequences against a model of which backend draws which screens. After every
@@ -100,11 +103,9 @@ const release = (model: Model, screens: readonly string[]) => {
 
 // ── The real system ────────────────────────────────────────────────────────
 
-const loadSupervisor = async (app: TestApp) => (await app.load('supervisor')).supervisorService
-
 interface Real {
   app: TestApp
-  supervisor: Awaited<ReturnType<typeof loadSupervisor>>
+  supervisor: SupervisorService['Service']
   /** How often `wallpaper.stopped` was announced. */
   stopped: number
 }
@@ -117,9 +118,8 @@ const item = (wallpaper: number): ScreenItem => ({
 /** Launches the app on the database file, counting `wallpaper.stopped` into `real`. */
 const launch = async (real: Pick<Real, 'stopped'>): Promise<Real> => {
   const app = await bootApp(env)
-  const launched = Object.assign(real, { app, supervisor: await loadSupervisor(app) })
-  const { invalidationService } = await app.load('invalidation')
-  invalidationService.subscribe((key) => {
+  const launched = Object.assign(real, { app, supervisor: app.service(SupervisorService) })
+  app.service(InvalidationService).subscribe((key) => {
     if (key === 'wallpaper.stopped' && launched.app === app) launched.stopped++
   })
   return launched
@@ -219,7 +219,7 @@ class Apply implements Command {
           item: item(this.wallpaper),
           paused: false,
         }))
-    const result = await real.supervisor.dispatch({ kind: 'show', placements })
+    const result = await real.app.run(real.supervisor.dispatch({ kind: 'show', placements }))
 
     release(model, this.screens)
     const next = { wallpaper: this.wallpaper, silent: model.silent, paused: false }
@@ -237,10 +237,10 @@ class Apply implements Command {
 class ToggleSound implements Command {
   check = (model: Readonly<Model>) => model.sessions.length > 0
   async run(model: Model, real: Real) {
-    const { settingsService } = await real.app.load('settings')
+    const settingsService = real.app.service(SettingsService)
     model.silent = !model.silent
-    await settingsService.saveSettings({ silent: model.silent })
-    const result = await real.supervisor.dispatch({ kind: 'restart' })
+    await real.app.run(settingsService.saveSettings({ silent: model.silent }))
+    const result = await real.app.run(real.supervisor.dispatch({ kind: 'restart' }))
 
     const screens = knownScreens(model)
     restartModel(model)
@@ -261,10 +261,12 @@ class SetPaused implements Command {
   ) {}
   check = () => true
   async run(model: Model, real: Real) {
-    const result = await real.supervisor.dispatch({
-      kind: this.paused ? 'pause' : 'resume',
-      screens: this.screens,
-    })
+    const result = await real.app.run(
+      real.supervisor.dispatch({
+        kind: this.paused ? 'pause' : 'resume',
+        screens: this.screens,
+      }),
+    )
 
     const known = new Set(knownScreens(model))
     const targets = (this.screens ?? [...known]).filter((screen) => known.has(screen))
@@ -289,7 +291,9 @@ class Stop implements Command {
   constructor(readonly screens: string[] | undefined) {}
   check = () => true
   async run(model: Model, real: Real) {
-    const result = await real.supervisor.dispatch({ kind: 'stop', screens: this.screens })
+    const result = await real.app.run(
+      real.supervisor.dispatch({ kind: 'stop', screens: this.screens }),
+    )
 
     const known = new Set(knownScreens(model))
     const stopped = [...new Set(this.screens ?? known)].filter((screen) => known.has(screen))
@@ -346,7 +350,7 @@ class Relaunch implements Command {
 
     await launch(real)
 
-    const result = await real.supervisor.dispatch({ kind: 'restart' })
+    const result = await real.app.run(real.supervisor.dispatch({ kind: 'restart' }))
 
     restartModel(model)
     expect({ shown: result.shown.toSorted(), failed: result.failed }).toEqual({
@@ -405,7 +409,7 @@ it(
           fs.rmSync(env.dbPath, { force: true })
           respawnDecoys()
           const launched = await launch({ stopped: 0 })
-          await (await launched.app.load('settings')).settingsService.resetSettings()
+          await launched.app.run(launched.app.service(SettingsService).resetSettings)
           real = launched
           await launched.app.seedLibrary(
             WALLPAPERS.map((id, index) => ({ id: `steam:${id}`, path: folderOf(index) })),
@@ -434,9 +438,9 @@ it(
 // mode puts everything into one window. Read from the supervisor, the live fake
 // backends' argv and the connected monitors.
 
-const loadServices = async (of: TestApp) => ({
-  supervisor: (await of.load('supervisor')).supervisorService,
-  settings: (await of.load('settings')).settingsService,
+const loadServices = (of: TestApp) => ({
+  supervisor: of.service(SupervisorService),
+  settings: of.service(SettingsService),
 })
 
 /** Each live backend's screens and wallpaper, from its argv. */
@@ -460,7 +464,7 @@ const settle = (want: unknown) =>
 describe('which screens a command means', () => {
   const MONITORS = ['DP-1', 'DP-2', 'HDMI-A-1'].map((name) => env.screen(name))
   let app: TestApp
-  let services: Awaited<ReturnType<typeof loadServices>>
+  let services: ReturnType<typeof loadServices>
 
   beforeAll(async () => {
     fs.rmSync(env.dbPath, { force: true })
@@ -468,14 +472,14 @@ describe('which screens a command means', () => {
     await app.seedLibrary(
       WALLPAPERS.map((id, index) => ({ id: `steam:${id}`, path: folderOf(index) })),
     )
-    services = await loadServices(app)
-    await services.settings.resetSettings()
+    services = loadServices(app)
+    await app.run(services.settings.resetSettings)
   })
   afterAll(() => app.quit())
 
   const reset = async () => {
-    await services.supervisor.dispatch({ kind: 'stop' })
-    await services.settings.saveSettings({ windowMode: false })
+    await app.run(services.supervisor.dispatch({ kind: 'stop' }))
+    await app.run(services.settings.saveSettings({ windowMode: false }))
     expect(env.liveBackends()).toEqual([])
   }
 
@@ -497,10 +501,12 @@ describe('which screens a command means', () => {
               })),
             )
 
-            const result = await services.supervisor.dispatch({
-              kind: 'show',
-              placements: [{ item: item(shown) }],
-            })
+            const result = await app.run(
+              services.supervisor.dispatch({
+                kind: 'show',
+                placements: [{ item: item(shown) }],
+              }),
+            )
 
             expect(result).toEqual({ shown: connected, failed: [], pauseFailed: [] })
             expect(await settle([{ screens: connected, wallpaper: shown, paused: false }])).toEqual(
@@ -538,16 +544,19 @@ describe('which screens a command means', () => {
           async (shown, named) => {
             await reset()
             for (const { screen, wallpaper: shownWallpaper, paused } of shown) {
-              await services.supervisor.dispatch({
-                kind: 'show',
-                placements: [{ screens: [screen], item: item(shownWallpaper) }],
-              })
-              if (paused) await services.supervisor.dispatch({ kind: 'pause', screens: [screen] })
+              await app.run(
+                services.supervisor.dispatch({
+                  kind: 'show',
+                  placements: [{ screens: [screen], item: item(shownWallpaper) }],
+                }),
+              )
+              if (paused)
+                await app.run(services.supervisor.dispatch({ kind: 'pause', screens: [screen] }))
             }
 
             // On: the window shows what the first screen showed, paused if that was
-            await services.settings.saveSettings({ windowMode: true })
-            const on = await services.supervisor.dispatch({ kind: 'restart' })
+            await app.run(services.settings.saveSettings({ windowMode: true }))
+            const on = await app.run(services.supervisor.dispatch({ kind: 'restart' }))
             const first = shown[0]
             expect(on).toEqual({ shown: [WINDOW_SCREEN], failed: [], pauseFailed: [] })
             const window = [{ screens: [], wallpaper: first.wallpaper, paused: first.paused }]
@@ -556,17 +565,19 @@ describe('which screens a command means', () => {
 
             // A show in window mode goes into the window, whichever screens it names
             const other = 1 - first.wallpaper
-            const moved = await services.supervisor.dispatch({
-              kind: 'show',
-              placements: [{ screens: named, item: item(other), paused: false }],
-            })
+            const moved = await app.run(
+              services.supervisor.dispatch({
+                kind: 'show',
+                placements: [{ screens: named, item: item(other), paused: false }],
+              }),
+            )
             expect(moved.shown).toEqual([WINDOW_SCREEN])
             const replaced = [{ screens: [], wallpaper: other, paused: false }]
             expect(await settle(replaced)).toEqual(replaced)
 
             // Off: nothing draws on a real screen, so the window goes and nothing comes back
-            await services.settings.saveSettings({ windowMode: false })
-            const off = await services.supervisor.dispatch({ kind: 'restart' })
+            await app.run(services.settings.saveSettings({ windowMode: false }))
+            const off = await app.run(services.supervisor.dispatch({ kind: 'restart' }))
             expect(off).toEqual({ shown: [], failed: [], pauseFailed: [] })
             expect(await settle([])).toEqual([])
             expect([...services.supervisor.screens().keys()]).toEqual([])
@@ -585,11 +596,15 @@ describe('which screens a command means', () => {
       await fc.assert(
         fc.asyncProperty(fc.subarray(MONITORS, { minLength: 1 }), async (named) => {
           await reset()
-          await services.settings.saveSettings({ windowMode: true })
-          await services.supervisor.dispatch({ kind: 'show', placements: [{ item: item(0) }] })
+          await app.run(services.settings.saveSettings({ windowMode: true }))
+          await app.run(
+            services.supervisor.dispatch({ kind: 'show', placements: [{ item: item(0) }] }),
+          )
           expect(await settle([{ screens: [], wallpaper: 0, paused: false }])).toHaveLength(1)
 
-          const { stopped } = await services.supervisor.dispatch({ kind: 'stop', screens: named })
+          const { stopped } = await app.run(
+            services.supervisor.dispatch({ kind: 'stop', screens: named }),
+          )
           expect(stopped).toEqual([WINDOW_SCREEN])
           expect(await settle([])).toEqual([])
         }),

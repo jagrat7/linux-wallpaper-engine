@@ -18,7 +18,6 @@ import {
 } from '@wallpaperx/contracts/wallhaven'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
-import { invalidationService } from '../../invalidation'
 import type { IRemote } from '../remote.interface'
 import type { WallhavenDownload, WallhavenOutage, WallhavenRemoteDeps } from './wallhaven.types'
 import {
@@ -81,7 +80,7 @@ export class WallhavenRemote implements IRemote {
     this.deps = {
       fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
       folder: deps.folder ?? (() => downloadFolder('wallhaven')),
-      emitStatusChange: deps.emitStatusChange ?? (() => invalidationService.emit('remote.status')),
+      emitStatusChange: deps.emitStatusChange ?? (() => {}),
       now: deps.now ?? Date.now,
       sleep: deps.sleep ?? ((ms) => sleep(ms)),
       timeoutMs: deps.timeoutMs ?? WALLHAVEN_REQUEST_TIMEOUT_MS,
@@ -371,5 +370,3 @@ export class WallhavenRemote implements IRemote {
     return names.find((name) => parseWallhavenFileName(name) === id) ?? null
   }
 }
-
-export const wallhavenRemote = new WallhavenRemote()

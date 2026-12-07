@@ -1,4 +1,4 @@
-import type { Effect } from 'effect'
+import type { Effect, Exit } from 'effect'
 import type * as SqlClient from 'effect/sql/SqlClient'
 
 /**
@@ -47,6 +47,9 @@ export interface Database {
    * Rejects with the program's error, and once the database is closed.
    */
   run<A, E>(program: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A>
+
+  /** Runs a query program as `run` does, and resolves with how it ended instead of rejecting. */
+  runExit<A, E>(program: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<Exit.Exit<A, E | Error>>
 
   /** Closes the file. Waits for running queries. */
   close(): Promise<void>

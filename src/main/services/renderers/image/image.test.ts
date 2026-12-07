@@ -9,6 +9,10 @@ import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../../invalidation'
+import { SettingsService } from '../../settings'
+import { SupervisorService } from '../../supervisor/supervisor'
+import { RendererService } from '../renderer'
 
 // Still images on screen (ADR 0010): the supervisor with both renderers, the
 // Wallpaper Engine one and swaybg, one process per screen. The fake swaybg records
@@ -175,16 +179,14 @@ const expectedRows = (model: Model) =>
 
 interface Real {
   app: TestApp
-  supervisor: Awaited<ReturnType<typeof loadSupervisor>>
+  supervisor: SupervisorService['Service']
   stopped: number
 }
-const loadSupervisor = async (app: TestApp) => (await app.load('supervisor')).supervisorService
 
 const launch = async (real: Pick<Real, 'stopped'>): Promise<Real> => {
   const app = await bootApp(env)
-  const launched = Object.assign(real, { app, supervisor: await loadSupervisor(app) })
-  const { invalidationService } = await app.load('invalidation')
-  invalidationService.subscribe((key) => {
+  const launched = Object.assign(real, { app, supervisor: app.service(SupervisorService) })
+  app.service(InvalidationService).subscribe((key) => {
     if (key === 'wallpaper.stopped' && launched.app === app) launched.stopped++
   })
   return launched
@@ -240,7 +242,7 @@ class Apply implements Command {
     const placements = this.shared
       ? [{ screens: this.screens, item: ITEMS[this.item], paused: false }]
       : this.screens.map((screen) => ({ screens: [screen], item: ITEMS[this.item], paused: false }))
-    const result = await real.supervisor.dispatch({ kind: 'show', placements })
+    const result = await real.app.run(real.supervisor.dispatch({ kind: 'show', placements }))
 
     release(model, this.screens)
     // swaybg draws one screen per process, shared placement or not
@@ -264,10 +266,12 @@ class SetPaused implements Command {
   ) {}
   check = () => true
   async run(model: Model, real: Real) {
-    const result = await real.supervisor.dispatch({
-      kind: this.paused ? 'pause' : 'resume',
-      screens: this.screens,
-    })
+    const result = await real.app.run(
+      real.supervisor.dispatch({
+        kind: this.paused ? 'pause' : 'resume',
+        screens: this.screens,
+      }),
+    )
 
     const screens = new Set(known(model))
     const changed: string[] = []
@@ -291,7 +295,9 @@ class Stop implements Command {
   constructor(readonly screens: string[] | undefined) {}
   check = () => true
   async run(model: Model, real: Real) {
-    const result = await real.supervisor.dispatch({ kind: 'stop', screens: this.screens })
+    const result = await real.app.run(
+      real.supervisor.dispatch({ kind: 'stop', screens: this.screens }),
+    )
     const screens = new Set(known(model))
     const stopped = [...new Set(this.screens ?? screens)].filter((screen) => screens.has(screen))
     release(model, stopped)
@@ -306,7 +312,7 @@ class Restart implements Command {
   check = (model: Readonly<Model>) => model.sessions.length > 0
   async run(model: Model, real: Real) {
     const screens = known(model)
-    const result = await real.supervisor.dispatch({ kind: 'restart' })
+    const result = await real.app.run(real.supervisor.dispatch({ kind: 'restart' }))
     restartModel(model)
     expect({ ...result, shown: result.shown.toSorted() }).toEqual({
       shown: screens.toSorted(),
@@ -373,7 +379,7 @@ class Relaunch implements Command {
       })
 
     await launch(real)
-    const result = await real.supervisor.dispatch({ kind: 'restart' })
+    const result = await real.app.run(real.supervisor.dispatch({ kind: 'restart' }))
 
     restartModel(model)
     expect({ shown: result.shown.toSorted(), failed: result.failed }).toEqual({
@@ -417,7 +423,7 @@ describe('still images beside Wallpaper Engine projects', () => {
             fs.rmSync(env.dbPath, { force: true })
             respawnDecoys()
             const launched = await launch({ stopped: 0 })
-            await (await launched.app.load('settings')).settingsService.resetSettings()
+            await launched.app.run(launched.app.service(SettingsService).resetSettings)
             await seed(launched.app)
             real = launched
             const sequence = function* () {
@@ -464,19 +470,19 @@ describe('swaybg', () => {
     await app.quit()
   })
 
-  const supervisor = async () => (await app.load('supervisor')).supervisorService
+  const supervisor = () => app.service(SupervisorService)
   const reset = async () => {
-    await (await supervisor()).dispatch({ kind: 'stop' })
+    await app.run(supervisor().dispatch({ kind: 'stop' }))
     await app.sql('DELETE FROM wallpaper_overrides')
-    await (await app.load('settings')).settingsService.resetSettings()
+    await app.run(app.service(SettingsService).resetSettings)
     writeSwaybg(BACKEND_HELP.swaybg)
   }
 
   it(
     'draws each screen with its own swaybg, scaled as the wallpaper override, then the setting, say',
     async () => {
-      const { settingsService } = await app.load('settings')
-      const { debugLog } = (await app.load('renderer')).rendererService
+      const settingsService = app.service(SettingsService)
+      const { debugLog } = app.service(RendererService)
       const scaling = fc.constantFrom('default', 'fill', 'fit', 'stretch')
       await fc.assert(
         fc.asyncProperty(
@@ -493,14 +499,16 @@ describe('swaybg', () => {
                 [ITEMS[item].wallpaperId, JSON.stringify({ scaling: override })],
               )
             }
-            await settingsService.saveSettings({ ...DEFAULT_SETTINGS, defaultScaling, debugMode })
+            await app.run(
+              settingsService.saveSettings({ ...DEFAULT_SETTINGS, defaultScaling, debugMode }),
+            )
 
-            const result = await (
-              await supervisor()
-            ).dispatch({
-              kind: 'show',
-              placements: [{ screens, item: ITEMS[item] }],
-            })
+            const result = await app.run(
+              supervisor().dispatch({
+                kind: 'show',
+                placements: [{ screens, item: ITEMS[item] }],
+              }),
+            )
             expect(result).toEqual({ shown: screens, failed: [], pauseFailed: [] })
 
             // swaybg's own default stretches, so the app's default fills
@@ -545,14 +553,16 @@ describe('swaybg', () => {
           fc.constantFrom(BACKEND_HELP.swaybg, BACKEND_HELP.swaybgArgNames),
           async (missing, help) => {
             await reset()
-            const service = await supervisor()
+            const service = supervisor()
             const [screen] = SCREENS
             writeSwaybg(help)
             expect(
-              await service.dispatch({
-                kind: 'show',
-                placements: [{ screens: [screen], item: ITEMS[2] }],
-              }),
+              await app.run(
+                service.dispatch({
+                  kind: 'show',
+                  placements: [{ screens: [screen], item: ITEMS[2] }],
+                }),
+              ),
             ).toEqual({ shown: [screen], failed: [], pauseFailed: [] })
 
             writeSwaybg(
@@ -561,7 +571,7 @@ describe('swaybg', () => {
                 .filter((line) => !missing.some((flag) => line.includes(`${flag} `)))
                 .join('\n'),
             )
-            const restarted = await service.dispatch({ kind: 'restart' })
+            const restarted = await app.run(service.dispatch({ kind: 'restart' }))
 
             if (missing.length === 0) {
               expect(restarted).toEqual({ shown: [screen], failed: [], pauseFailed: [] })
@@ -582,7 +592,7 @@ describe('swaybg', () => {
                 expect.objectContaining({ screen, wallpaper_id: ITEMS[2].wallpaperId }),
               )
               writeSwaybg(help)
-              expect(await service.dispatch({ kind: 'restart' })).toEqual({
+              expect(await app.run(service.dispatch({ kind: 'restart' }))).toEqual({
                 shown: [screen],
                 failed: [],
                 pauseFailed: [],
@@ -605,16 +615,20 @@ describe('swaybg', () => {
     // The backend service trusts a PATH lookup for a few seconds, so look again as a relaunch does
     await app.quit()
     app = await bootApp(env)
-    const service = await supervisor()
+    const service = supervisor()
     const [screen, other] = SCREENS
     try {
-      await service.dispatch({ kind: 'show', placements: [{ screens: [other], item: ITEMS[1] }] })
+      await app.run(
+        service.dispatch({ kind: 'show', placements: [{ screens: [other], item: ITEMS[1] }] }),
+      )
       const engine = await waitFor(engines, (live) => live.length === 1)
       expect(
-        await service.dispatch({
-          kind: 'show',
-          placements: [{ screens: [screen], item: ITEMS[3] }],
-        }),
+        await app.run(
+          service.dispatch({
+            kind: 'show',
+            placements: [{ screens: [screen], item: ITEMS[3] }],
+          }),
+        ),
       ).toEqual({
         shown: [],
         failed: [
@@ -637,10 +651,12 @@ describe('swaybg', () => {
 
   it('reports an image swaybg cannot show as exited early, leaving nothing drawn or saved', async () => {
     await reset()
-    const service = await supervisor()
+    const service = supervisor()
     const screens = SCREENS.slice(0, 2)
     expect(
-      await service.dispatch({ kind: 'show', placements: [{ screens, item: EXIT_EARLY }] }),
+      await app.run(
+        service.dispatch({ kind: 'show', placements: [{ screens, item: EXIT_EARLY }] }),
+      ),
     ).toMatchObject({ shown: [], failed: [{ screens, reason: 'exited-early' }] })
     expect(swaybgs()).toEqual([])
     expect([...service.screens().keys()]).toEqual([])
@@ -648,11 +664,11 @@ describe('swaybg', () => {
 
   it('refuses window mode, since swaybg has no window', async () => {
     await reset()
-    const { settingsService } = await app.load('settings')
-    await settingsService.saveSettings({ windowMode: true })
+    const settingsService = app.service(SettingsService)
+    await app.run(settingsService.saveSettings({ windowMode: true }))
     try {
       expect(
-        await (await supervisor()).dispatch({ kind: 'show', placements: [{ item: ITEMS[2] }] }),
+        await app.run(supervisor().dispatch({ kind: 'show', placements: [{ item: ITEMS[2] }] })),
       ).toEqual({
         shown: [],
         failed: [

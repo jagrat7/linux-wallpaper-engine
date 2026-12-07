@@ -1,12 +1,13 @@
 import { IndexCatalogProvider } from '../index-catalog'
-import { remoteOf } from '../../provider.utils'
+import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import type { RemoteAction } from '@wallpaperx/contracts/remote'
 
 /** The images downloaded from bjarneo's catalog (bjarneo/wallpapers), in `downloads/bjarneo`. */
-class BjarneoProvider extends IndexCatalogProvider {
-  constructor() {
-    super('bjarneo', remoteOf('bjarneo'))
+export class BjarneoProvider extends IndexCatalogProvider {
+  constructor(
+    remote: { mutate(action: RemoteAction): Promise<MutationResult> },
+    announce: () => void,
+  ) {
+    super('bjarneo', remote, announce)
   }
 }
-
-/** The one bjarneo provider. */
-export const bjarneoProvider = new BjarneoProvider()

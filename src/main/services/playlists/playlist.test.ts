@@ -8,6 +8,8 @@ import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 import { engineFlags } from '#test/helpers/engine-flags'
+import { RendererService } from '../renderers/renderer'
+import { PlaylistService } from './playlist'
 
 // The playlist service on real SQLite, and the playlist runner starting the fake
 // backend through the Wallpaper Engine renderer, writing Wallpaper Engine's config.json.
@@ -83,12 +85,10 @@ const anyKey = fc.oneof(
   { weight: 1, arbitrary: fc.constant(UNKNOWN) },
 )
 
-const loadPlaylists = async (of: TestApp) => (await of.load('playlists')).playlistService
-
 type Model = Map<string, PlaylistDraft>
 interface Real {
   app: TestApp
-  service: Awaited<ReturnType<typeof loadPlaylists>>
+  service: PlaylistService['Service']
 }
 
 /** What a write must answer for `draft` saved as `id` over `model`, by the documented checks in order. */
@@ -102,7 +102,7 @@ const refusal = (model: Model, id: string | null, next: PlaylistDraft) => {
 }
 
 const checkPlaylists = async (model: Model, real: Real) => {
-  const saved = await real.service.getPlaylists()
+  const saved = await real.app.run(real.service.getPlaylists)
   expect(
     saved.map(({ id, name, items, settings: s }) => ({ id, name, items, settings: s })),
   ).toEqual(
@@ -111,7 +111,7 @@ const checkPlaylists = async (model: Model, real: Real) => {
       .toSorted((a, b) => byBytes(a.name, b.name)),
   )
   for (const [id, playlist] of model) {
-    expect(await real.service.getPlaylist({ id })).toMatchObject({ id, ...playlist })
+    expect(await real.app.run(real.service.getPlaylist({ id }))).toMatchObject({ id, ...playlist })
   }
 }
 
@@ -119,7 +119,7 @@ class Create implements fc.AsyncCommand<Model, Real> {
   constructor(readonly draft: PlaylistDraft) {}
   check = () => true
   async run(model: Model, real: Real) {
-    const result = await real.service.createPlaylist(this.draft)
+    const result = await real.app.run(real.service.createPlaylist(this.draft))
     const refused = refusal(model, null, this.draft)
     if (refused === null) {
       expect(result).toMatchObject({ success: true })
@@ -142,7 +142,7 @@ class Update implements fc.AsyncCommand<Model, Real> {
     const ids = [...model.keys()]
     // Past the end names a playlist that is not there
     const id = ids[this.pick] ?? 'gone'
-    const result = await real.service.updatePlaylist(id, this.draft)
+    const result = await real.app.run(real.service.updatePlaylist(id, this.draft))
     const refused = refusal(model, id, this.draft)
     if (refused === null) {
       expect(result).toEqual({ success: true })
@@ -160,7 +160,7 @@ class Delete implements fc.AsyncCommand<Model, Real> {
   check = () => true
   async run(model: Model, real: Real) {
     const id = [...model.keys()][this.pick] ?? 'gone'
-    const result = await real.service.deletePlaylist(id)
+    const result = await real.app.run(real.service.deletePlaylist(id))
     if (model.delete(id)) expect(result).toEqual({ success: true })
     else expect(result).toEqual({ success: false, error: 'Playlist not found' })
     await checkPlaylists(model, real)
@@ -173,7 +173,7 @@ class Relaunch implements fc.AsyncCommand<Model, Real> {
   async run(model: Model, real: Real) {
     await real.app.quit()
     real.app = app = await bootApp(env)
-    real.service = await loadPlaylists(real.app)
+    real.service = real.app.service(PlaylistService)
     await checkPlaylists(model, real)
   }
   toString = () => 'relaunch'
@@ -184,7 +184,7 @@ describe('playlists', () => {
     'save, refuse, order and survive a relaunch as a model of the rules says',
     async () => {
       await seedLibrary()
-      const real: Real = { app, service: await loadPlaylists(app) }
+      const real: Real = { app, service: app.service(PlaylistService) }
       await fc.assert(
         fc.asyncProperty(
           fc.commands(
@@ -237,10 +237,9 @@ describe('the playlist runner', () => {
     "starts the backend on the playlist and writes it into Steam's config, keeping everything else",
     async () => {
       await seedLibrary()
-      const { playlistService } = await app.load('playlists')
-      const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
-        'linux-wallpaperengine'
-      ]
+      const playlistService = app.service(PlaylistService)
+      const wallpaperEngineRenderer =
+        app.service(RendererService).renderers['linux-wallpaperengine']
       const screens = [env.screen('DP-1'), env.screen('HDMI-A-1')]
 
       await fc.assert(
@@ -252,7 +251,7 @@ describe('the playlist runner', () => {
             for (const { pid } of env.liveBackends()) process.kill(pid, 'SIGKILL')
             await waitFor(env.liveBackends, (live) => live.length === 0)
             await app.sql('DELETE FROM playlists')
-            const created = await playlistService.createPlaylist(playlist)
+            const created = await app.run(playlistService.createPlaylist(playlist))
             expect(created.success).toBe(true)
             const config = {
               '?installdirectory': 'Z:\\steam',
