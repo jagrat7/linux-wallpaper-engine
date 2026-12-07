@@ -500,6 +500,8 @@ export const MAKER_DOCUMENT_FILE = 'maker.json'
 export const MAKER_PREVIEW_SCHEME = 'maker-preview'
 /** Frames a second the live preview plays at. */
 export const MAKER_PREVIEW_FPS = 30
+export const MAKER_PREVIEW_SIDE = 960
+export const MAKER_ZOOMED_PREVIEW_SIDE = 2560
 /**
  * Bytes before each frame's pixels in the live preview: `LWEF`, then the width, height and
  * frame number as little-endian uint32. The pixels follow as RGBA, top row first.

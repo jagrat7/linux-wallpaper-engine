@@ -7,6 +7,8 @@ import {
   MAKER_FRAME_HEADER_BYTES,
   MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
+  MAKER_PREVIEW_SIDE,
+  MAKER_ZOOMED_PREVIEW_SIDE,
   MAKER_PARTICLE_PRESETS,
   MAKER_PROJECT_PREFIX,
   MAKER_SCENE_OPTIONS,
@@ -466,7 +468,7 @@ export interface RenderOptions {
 const CAPTURE_FRAME = 5
 
 /** The largest size with the canvas's aspect ratio that fits the preview bounds. */
-export function previewSize(width: number, height: number, longestSide = 960) {
+export function previewSize(width: number, height: number, longestSide = MAKER_PREVIEW_SIDE) {
   const scale = Math.min(1, longestSide / Math.max(width, height))
   return {
     width: Math.max(2, Math.round(width * scale)),
@@ -748,11 +750,12 @@ export async function makerPreviewResponse(
   const project = await readProject(id, dir).catch(() => null)
   if (!project) return new Response('No such project', { status: 404, headers })
   const { width, height } = project.document
+  const zoomed = url.searchParams.get('detail') === 'high'
   const body = streamProject({
     projectDir: dir,
     assetsDir,
-    ...previewSize(width, height),
-    fps: MAKER_PREVIEW_FPS,
+    ...previewSize(width, height, zoomed ? MAKER_ZOOMED_PREVIEW_SIDE : MAKER_PREVIEW_SIDE),
+    fps: zoomed ? MAKER_PREVIEW_FPS / 2 : MAKER_PREVIEW_FPS,
     pointerSession: url.searchParams.has('session') ? request.url : undefined,
   })
   return new Response(body, {
