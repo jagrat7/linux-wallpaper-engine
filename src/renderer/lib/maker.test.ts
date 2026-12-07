@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { MAKER_EFFECTS, MAKER_SCENE_OPTIONS, findMakerEffect } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_EFFECTS,
+  MAKER_SCENE_OPTIONS,
+  findMakerEffect,
+  isMakerPropertyActive,
+} from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
@@ -7,6 +12,7 @@ import {
   addParticleLayer,
   addTextLayer,
   editedAgo,
+  effectNote,
   isAngleProperty,
   layerAt,
   layerBox,
@@ -111,24 +117,12 @@ describe('rows under a layer', () => {
 })
 
 describe('what the editor offers', () => {
-  it('offers every effect the renderer draws, once, and none it draws blank or needs a mask for', () => {
+  it('offers every effect the renderer draws with picture inputs, leaving out only Refraction', () => {
     const offered = MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id))
     expect(offered.toSorted()).toEqual(
-      MAKER_EFFECTS.filter(({ support }) => support !== 'broken')
+      MAKER_EFFECTS.filter(({ id, support }) => support !== 'broken' || id === 'blendgradient')
         .map(({ id }) => id)
-        .filter(
-          (id) =>
-            ![
-              'shake',
-              'waterflow',
-              'iris',
-              'blend',
-              'xray',
-              'depthparallax',
-              'refraction',
-              'fire',
-            ].includes(id),
-        )
+        .filter((id) => id !== 'refraction')
         .toSorted(),
     )
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
@@ -144,6 +138,13 @@ describe('what the editor offers', () => {
     expect(preset).toBe('snow-2')
     expect(particleNote(preset)).toBeUndefined()
     expect(particleNote('snow-0')).toMatch(/while/)
+  })
+
+  it('keeps asking for the texture an effect needs until that one is picked', () => {
+    expect(effectNote('blend', { values: {} })).toMatch(/blend texture/)
+    expect(effectNote('blend', { values: { texture_7: 'mask' } })).toMatch(/blend texture/)
+    expect(effectNote('blend', { values: { texture_1: 'clouds' } })).toBeUndefined()
+    expect(effectNote('skew', { values: { amount: 1 } })).toBeUndefined()
   })
 
   it("names an area's points as its corners, and a line's as its ends", () => {
@@ -256,6 +257,23 @@ describe('effect values', () => {
     // The light shafts' start and end angles are a 0 to 1 share, not radians
     expect(angles).not.toContain('lightshafts.rayzstartangle')
     expect(angles.some((key) => key.endsWith('.speed'))).toBe(false)
+  })
+
+  it('shows texture-gated properties only when the texture is set, and honours >= combo bounds', () => {
+    const iris = findMakerEffect('iris')
+    const eyeColor = iris?.properties.find(({ key }) => key === 'color')
+    if (!iris || !eyeColor) throw new Error('iris is missing color')
+    expect(isMakerPropertyActive({ values: { BACKGROUND: true } }, iris, eyeColor)).toBe(false)
+    expect(
+      isMakerPropertyActive({ values: { BACKGROUND: true, texture_1: 'mask' } }, iris, eyeColor),
+    ).toBe(true)
+
+    const blend = findMakerEffect('blend')
+    const secondTex = blend?.properties.find(({ key }) => key === 'texture_2')
+    if (!blend || !secondTex) throw new Error('blend is missing texture_2')
+    expect(isMakerPropertyActive({ values: {} }, blend, secondTex)).toBe(false)
+    expect(isMakerPropertyActive({ values: { NUMBLENDTEXTURES: 2 } }, blend, secondTex)).toBe(true)
+    expect(isMakerPropertyActive({ values: { NUMBLENDTEXTURES: 4 } }, blend, secondTex)).toBe(true)
   })
 })
 

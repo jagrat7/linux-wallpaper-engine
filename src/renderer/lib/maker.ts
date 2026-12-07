@@ -392,30 +392,36 @@ export const renameUserProperty = (
 
 // ── What the editor offers ─────────────────────────────────────────────────
 
-// Effects that need something the editor cannot supply yet: a painted mask, a second picture,
-// a normal or depth map, or the scene's parallax option
-const NEEDS_INPUT = new Set([
-  'shake',
-  'waterflow',
-  'iris',
-  'blend',
-  'xray',
-  'depthparallax',
-  'refraction',
-  'fire',
-])
+// Effects whose texture input still needs an encoding this importer does not write:
+// Refraction's DecompressNormal expects an RG88 normal map and reads .wy on RGBA8, shifting sideways
+const NEEDS_INPUT = new Set(['refraction'])
+
+// Blend Gradient fills solid white until a blend texture is picked, so the default sweep marks it broken
+const OFFERED_DESPITE_DEFAULT = new Set(['blendgradient'])
 
 const UNCHANGED = 'No visible change until you adjust it'
 
 // What to expect from effects that show nothing in the preview at first
-const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean }> = {
-  opacity: { text: UNCHANGED, untilChanged: true },
-  perspective: { text: UNCHANGED, untilChanged: true },
-  skew: { text: UNCHANGED, untilChanged: true },
-  transform: { text: UNCHANGED, untilChanged: true },
-  colorkey: { text: UNCHANGED, untilChanged: true },
-  motionblur: { text: 'Only shows on a picture that moves' },
-}
+const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean; untilPicked?: string }> =
+  {
+    blend: { text: 'Pick a blend texture to blend over the picture', untilPicked: 'texture_1' },
+    blendgradient: {
+      text: 'Pick a blend texture to reveal over the picture',
+      untilPicked: 'texture_1',
+    },
+    fire: { text: 'Pick a flow map to place the fire', untilPicked: 'texture_1' },
+    opacity: { text: UNCHANGED, untilChanged: true },
+    perspective: { text: UNCHANGED, untilChanged: true },
+    shake: {
+      text: 'Pick a shake direction map to move part of the picture',
+      untilPicked: 'texture_1',
+    },
+    skew: { text: UNCHANGED, untilChanged: true },
+    transform: { text: UNCHANGED, untilChanged: true },
+    waterflow: { text: 'Pick a flow map to animate water movement', untilPicked: 'texture_1' },
+    colorkey: { text: UNCHANGED, untilChanged: true },
+    motionblur: { text: 'Only shows on a picture that moves' },
+  }
 
 const CORNERS = ['Top left', 'Top right', 'Bottom right', 'Bottom left']
 
@@ -435,12 +441,18 @@ export function makerPropertyLabel(
 
 /**
  * What to expect from an effect that shows nothing in the preview: one that starts as a no-op,
- * until a setting is changed, or one the preview cannot show.
+ * until a setting is changed or a texture picked for it, or one the preview cannot show.
  */
-export function effectNote(effect: string, changed = false): string | undefined {
+export function effectNote(
+  effect: string,
+  instance?: Pick<MakerEffectInstance, 'values'>,
+): string | undefined {
   const note = EFFECT_NOTES[effect]
-  if (!note || (note.untilChanged && changed)) return undefined
-  return note.text
+  if (!note || !instance) return note?.text
+  const settled = note.untilPicked
+    ? Boolean(instance.values[note.untilPicked])
+    : note.untilChanged && Object.keys(instance.values).length > 0
+  return settled ? undefined : note.text
 }
 
 /**
@@ -451,7 +463,11 @@ export function effectNote(effect: string, changed = false): string | undefined 
 export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDefinition[] }> =
   Object.entries(
     Object.groupBy(
-      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken' && !NEEDS_INPUT.has(effect.id)),
+      MAKER_EFFECTS.filter(
+        (effect) =>
+          (effect.support !== 'broken' || OFFERED_DESPITE_DEFAULT.has(effect.id)) &&
+          !NEEDS_INPUT.has(effect.id),
+      ),
       (effect) => effect.group,
     ),
   ).map(([group, effects = []]) => ({ group, effects }))

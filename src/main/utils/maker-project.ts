@@ -126,11 +126,19 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
   const passes = definition.passes.map((pass, passIndex) => {
     const combos: Record<string, number> = {}
     const constantshadervalues: Record<string, unknown> = {}
+    const textures: Array<string | null> = [...(pass.textures ?? [])]
     for (const property of definition.properties) {
       if (!property.passes.includes(passIndex)) continue
       if (property.target === 'combo') {
         const value = instance.values[property.key]
         if (value !== undefined) combos[property.key] = Number(value)
+      } else if (property.control === 'texture') {
+        if (!isMakerPropertyActive(instance, definition, property)) continue
+        const value = instance.values[property.key]
+        if (typeof value !== 'string' || value.length === 0) continue
+        while (textures.length <= property.slot) textures.push(null)
+        textures[property.slot] = value
+        if (property.combo) combos[property.combo] = 1
       } else if (isMakerPropertyActive(instance, definition, property)) {
         constantshadervalues[property.key] = bound(
           makerEffectValue(instance, property),
@@ -144,7 +152,7 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
       ...(Object.keys(constantshadervalues).length > 0 && { constantshadervalues }),
       // Pass ids follow the effect's own
       id: instance.id + 1 + passIndex,
-      ...(pass.textures && { textures: pass.textures }),
+      ...(textures.some((texture) => texture !== null) && { textures }),
     }
   })
 

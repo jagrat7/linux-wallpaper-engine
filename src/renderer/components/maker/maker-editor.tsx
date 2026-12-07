@@ -57,6 +57,7 @@ import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
+import { ImportTextureContext } from './texture-control'
 import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
@@ -192,6 +193,27 @@ export function MakerEditor({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  const importTexture = async (file: File): Promise<string | null> => {
+    setMessage(null)
+    try {
+      const picked = await pickImage(file)
+      const result = await rpcCall('maker.mutate', {
+        kind: 'addImage',
+        id: project.id,
+        image: picked.image,
+        target: 'texture',
+      })
+      if (!result.success || !result.texture) {
+        setMessage(result.success ? 'The picture could not be added' : result.error)
+        return null
+      }
+      return result.texture
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'The picture could not be added')
+      return null
+    }
+  }
+
   const addImage = async (file: File) => {
     setMessage(null)
     setAddingImage(true)
@@ -259,7 +281,7 @@ export function MakerEditor({
   })
 
   return (
-    <>
+    <ImportTextureContext value={importTexture}>
       {/* Held still while a picture is added, since the document it comes back in replaces this one */}
       <div className="flex h-full min-h-0 flex-col" inert={addingImage}>
         <header className={cn('flex h-12 shrink-0 items-center gap-2 border-b px-3', DIVIDER)}>
@@ -575,6 +597,6 @@ export function MakerEditor({
       <p role="status" className="sr-only">
         {addingImage && 'Adding picture'}
       </p>
-    </>
+    </ImportTextureContext>
   )
 }

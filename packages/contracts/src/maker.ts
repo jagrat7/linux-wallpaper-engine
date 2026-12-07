@@ -8,14 +8,15 @@ export interface MakerCondition {
   key: string
   value: number
   negate?: boolean
+  atLeast?: boolean
 }
 
 interface MakerEffectPropertyBase {
-  /** The key written to scene.json: a `constantshadervalues` id or a `combos` name. */
+  /** The key written to scene.json: a `constantshadervalues` id, a `combos` name, or a texture slot key. */
   key: string
   label: string
   /** Which override block of the effect instance the value goes in. */
-  target: 'value' | 'combo'
+  target: 'value' | 'combo' | 'texture'
   /** Indexes of the effect's material passes that declare this property. */
   passes: number[]
   when?: MakerCondition[]
@@ -31,6 +32,8 @@ export type MakerEffectProperty = MakerEffectPropertyBase &
     | { control: 'color'; default: string }
     /** Space-separated components. */
     | { control: 'vector'; default: string; size: number }
+    /** Imported texture stem under materials/, or empty for the effect's own default. */
+    | { control: 'texture'; default: string; slot: number; combo?: string }
   )
 
 /**
@@ -460,8 +463,13 @@ export const MakerAction = Schema.Union([
     title: Schema.Trim.check(Schema.isNonEmpty()),
     image: MakerImageInput,
   }),
-  /** Another picture as a new image layer on top of an existing project */
-  Schema.Struct({ kind: Schema.Literal('addImage'), id: MakerProjectId, image: MakerImageInput }),
+  /** Another picture as a new image layer, or as a texture file for an effect slot */
+  Schema.Struct({
+    kind: Schema.Literal('addImage'),
+    id: MakerProjectId,
+    image: MakerImageInput,
+    target: Schema.optional(Schema.Literals(['layer', 'texture'])),
+  }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Remove a project folder the maker wrote */
@@ -487,8 +495,8 @@ export interface MakerSnapshot {
 }
 
 export type MakerResult =
-  /** The project as it is on disk now; absent after a delete */
-  { success: true; project?: MakerProject } | { success: false; error: string }
+  /** The project as it is on disk now (absent after a delete or texture import), or the imported texture stem. */
+  { success: true; project?: MakerProject; texture?: string } | { success: false; error: string }
 
 export type MakerRender =
   /** One frame as a PNG data URL */
@@ -558,7 +566,7 @@ export const makerEffectValue = (
   property: MakerEffectProperty,
 ): MakerValue => instance.values[property.key] ?? property.default
 
-/** Whether a property's conditions hold for an effect instance's current combo values. */
+/** Whether a property's conditions hold for an effect instance's current combo and texture values. */
 export const isMakerPropertyActive = (
   instance: Pick<MakerEffectInstance, 'values'>,
   definition: Pick<MakerEffectDefinition, 'properties'>,
@@ -566,7 +574,20 @@ export const isMakerPropertyActive = (
 ): boolean =>
   (property.when ?? []).every((condition) => {
     const combo = definition.properties.find((candidate) => candidate.key === condition.key)
-    const raw = instance.values[condition.key] ?? combo?.default ?? 0
-    const matches = Number(raw) === condition.value
+    // A combo with no control of its own is on while a picture is picked for the slot it gates
+    const picked = definition.properties.some(
+      (candidate) =>
+        candidate.control === 'texture' &&
+        candidate.combo === condition.key &&
+        Boolean(instance.values[candidate.key]),
+    )
+    const raw = combo
+      ? (instance.values[condition.key] ?? combo.default)
+      : picked
+        ? 1
+        : (instance.values[condition.key] ?? 0)
+    const matches = condition.atLeast
+      ? Number(raw) >= condition.value
+      : Number(raw) === condition.value
     return condition.negate ? !matches : matches
   })

@@ -126,8 +126,9 @@ class MakerService implements IMakerService {
       if (action.kind === 'addImage') {
         const picture = decodePicture(action.image)
         if ('error' in picture) return { success: false, error: picture.error }
-        const { document } = await readProject(action.id, dir)
         const texture = await writeTexture(dir, action.image, picture)
+        if (action.target === 'texture') return { success: true, texture }
+        const { document } = await readProject(action.id, dir)
         const layer = imageLayer(
           document,
           nextMakerId(document),

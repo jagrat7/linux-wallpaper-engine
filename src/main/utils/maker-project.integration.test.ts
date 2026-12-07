@@ -185,6 +185,37 @@ describe('scene project generator', () => {
     })
   })
 
+  it('writes effect texture overrides into pass textures and switches on mask combos', () => {
+    const document = newDocument('masked', WIDTH, HEIGHT)
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected an image layer')
+    layer.effects.push(
+      {
+        id: nextMakerId(document),
+        effect: 'waterripple',
+        visible: true,
+        values: { texture_1: 'ripple_mask' },
+      },
+      {
+        id: 25,
+        effect: 'iris',
+        visible: true,
+        values: { texture_1: 'eye_mask', BACKGROUND: true, color: '1 0 0' },
+      },
+    )
+
+    const [ripple, iris] = scene(document).objects[0].effects
+    expect(ripple.passes[0]).toMatchObject({
+      combos: { MASK: 1 },
+      textures: [null, 'ripple_mask', 'effects/waterripplenormal'],
+    })
+    expect(iris.passes[0]).toMatchObject({
+      combos: { BACKGROUND: 1, MASK: 1 },
+      constantshadervalues: { color: '1 0 0' },
+      textures: [null, 'eye_mask'],
+    })
+  })
+
   it.skipIf(!canRender)(
     'renders a project with two effects to a frame that shows them',
     async () => {
