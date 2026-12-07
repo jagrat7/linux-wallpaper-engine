@@ -63,7 +63,8 @@ export function ColorControl({ value, onChange, labelledBy }: ColorControlProps)
   }
 
   return (
-    <Popover>
+    // A picker opened again starts from the value, which an undo may have changed since
+    <Popover onOpenChange={(open) => open && setSeed((s) => ({ ...s, hex: null }))}>
       <PopoverTrigger asChild>
         <button
           type="button"

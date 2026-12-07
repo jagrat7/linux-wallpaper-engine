@@ -173,6 +173,8 @@ export function useMakerEditor(project: MakerProject) {
   /** Takes a document the service wrote itself, such as after it added a picture. */
   const replace = (next: MakerDocument) => {
     record(latest.current)
+    // The notice's Undo would now undo this instead of the removal it names
+    setRemoved(null)
     latest.current = next
     setDocument(next)
     void invalidate('maker.render', { id: project.id })

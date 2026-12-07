@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { MAKER_FONTS, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
@@ -51,6 +52,8 @@ export function LayerInspector({
   // `field` groups quick edits to one field, such as a slider drag, into one undo step
   const update = (field: string, edit: (layer: MakerLayer) => MakerLayer) =>
     change((current) => changeLayer(current, layer.id, edit), { group: `${layer.id}:${field}` })
+  // A new caption's text is selected the first time it takes focus, so typing replaces it
+  const selectText = useRef(focusText)
   const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
 
   const position = (
@@ -154,7 +157,9 @@ export function LayerInspector({
               <Input
                 autoFocus={focusText}
                 onFocus={(event) => {
-                  if (focusText) event.currentTarget.select()
+                  if (!selectText.current) return
+                  selectText.current = false
+                  event.currentTarget.select()
                 }}
                 value={layer.text}
                 onChange={(event) =>

@@ -167,6 +167,25 @@ describe('layers on the canvas', () => {
     ])
   })
 
+  it('keeps the exact centre and an untouched axis on an odd-sized canvas', () => {
+    const odd = {
+      ...structuredClone(picture),
+      width: 1001,
+      layers: [{ ...structuredClone(picture.layers[0]), origin: [300, 540] as [number, number] }],
+    }
+    expect(moveLayer(odd, 17, [500.5, 540]).layers[0]?.origin).toEqual([500.5, 540])
+    const centred = moveLayer(odd, 17, [500.5, 540])
+    expect(moveLayer(centred, 17, [500.5, 700]).layers[0]?.origin).toEqual([500.5, 700])
+  })
+
+  it('leaves the document as it was when a move changes nothing', () => {
+    const document = structuredClone(picture)
+    // A nudge against the left edge, and a layer that is gone
+    const atEdge = moveLayer(document, 17, [0, 540])
+    expect(moveLayer(atEdge, 17, [-10, 540])).toBe(atEdge)
+    expect(moveLayer(document, 99, [10, 10])).toBe(document)
+  })
+
   it('picks the top visible layer under a point', () => {
     const document = addTextLayer(structuredClone(picture))
     const text = document.layers.at(-1)

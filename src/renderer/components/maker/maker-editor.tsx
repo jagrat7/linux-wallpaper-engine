@@ -83,8 +83,8 @@ export function MakerEditor({
   const [message, setMessage] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [addingImage, setAddingImage] = useState(false)
-  // The effect palette replaces the layer's settings in the side panel while it is open
-  const [browsing, setBrowsing] = useState(false)
+  // The picture whose effect palette replaces its settings in the side panel, while it is open
+  const [browsing, setBrowsing] = useState<number | null>(null)
   const [panelOpen, setPanelOpen] = useState(true)
   // A caption just added, whose text field takes focus
   const [newText, setNewText] = useState<number | null>(null)
@@ -100,16 +100,18 @@ export function MakerEditor({
   const selected =
     document.layers.find((layer) => layer.id === selectedId) ?? document.layers.at(-1) ?? null
   const assetsMissing = snapshot.assetsDir === null ? NEEDS_ASSETS : undefined
+  // An undo that takes the picture away, or picks another layer, closes its palette
+  const palette = selected?.kind === 'image' && browsing === selected.id ? selected : null
 
   const select = (id: number) => {
     setSelectedId(id)
-    setBrowsing(false)
+    setBrowsing(null)
     setNewText(null)
   }
 
   // Closing the palette puts focus back on the button that opened it
   const closePalette = () => {
-    flushSync(() => setBrowsing(false))
+    flushSync(() => setBrowsing(null))
     inspector.current?.querySelector<HTMLElement>('[data-effects-add]')?.focus()
   }
 
@@ -169,10 +171,25 @@ export function MakerEditor({
     })
   }
 
+  // A typed title is taken on leaving the field, or the page; a project always has a title, so
+  // an emptied field keeps the last one
+  const commitTitle = () => {
+    const title = titleDraft?.trim()
+    if (!titleCancelled.current && title) {
+      change((current) => (current.title === title ? current : { ...current, title }))
+    }
+    titleCancelled.current = false
+    setTitleDraft(null)
+  }
+
   // Leaving saves first; when the save fails, it asks before the edits are left behind
   const blocker = useBlocker({
     // A deleted project has nothing left to save
-    shouldBlockFn: async () => !deleted.current && !(await editor.flush()),
+    shouldBlockFn: async () => {
+      if (deleted.current) return false
+      commitTitle()
+      return !(await editor.flush())
+    },
     enableBeforeUnload: false,
     withResolver: true,
   })
@@ -194,16 +211,7 @@ export function MakerEditor({
           <Input
             value={titleDraft ?? document.title}
             onChange={(event) => setTitleDraft(event.target.value)}
-            // Taken once on leaving the field; a project always has a title, so an emptied
-            // field keeps the last one
-            onBlur={() => {
-              const title = titleDraft?.trim()
-              if (!titleCancelled.current && title && title !== document.title) {
-                change((current) => ({ ...current, title }))
-              }
-              titleCancelled.current = false
-              setTitleDraft(null)
-            }}
+            onBlur={commitTitle}
             onKeyDown={(event) => {
               if (event.key === 'Escape') titleCancelled.current = true
               if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
@@ -335,18 +343,18 @@ export function MakerEditor({
               </div>
 
               <div className={cn(PANEL, 'relative flex flex-1 flex-col', glass)}>
-                {browsing && selected?.kind === 'image' && (
+                {palette && (
                   <EffectPalette
                     onClose={closePalette}
                     onAdd={(effect) => {
-                      change((current) => addEffect(current, selected.id, effect))
-                      setBrowsing(false)
+                      change((current) => addEffect(current, palette.id, effect))
+                      setBrowsing(null)
                     }}
                   />
                 )}
                 <div
                   ref={inspector}
-                  hidden={browsing}
+                  hidden={palette !== null}
                   className="scrollbar-styled min-h-0 flex-1 overflow-y-auto p-3"
                 >
                   {selected && (
@@ -355,7 +363,7 @@ export function MakerEditor({
                       document={document}
                       layer={selected}
                       change={change}
-                      onBrowseEffects={() => setBrowsing(true)}
+                      onBrowseEffects={() => setBrowsing(selected.id)}
                       effectsUnavailable={assetsMissing}
                       focusText={newText === selected.id}
                     />

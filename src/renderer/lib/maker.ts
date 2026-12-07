@@ -115,19 +115,27 @@ export function layerReplacing(document: MakerDocument, id: number): MakerLayer 
 export const defaultTextSize = (document: MakerDocument): number =>
   Math.max(16, Math.round(document.height / 12))
 
-/** Moves a layer's centre to a point on the canvas, in pixels from the top left. */
-export const moveLayer = (
+// One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
+const placeOnAxis = (value: number, current: number, size: number) =>
+  value === current || value === size / 2 ? value : Math.round(Math.min(size, Math.max(0, value)))
+
+/**
+ * Moves a layer's centre to a point on the canvas, in whole pixels from the top left. The exact
+ * centre and an axis left as it was are kept, even off the pixel grid on an odd-sized canvas. A
+ * move that changes nothing returns the same document, so it is not an edit.
+ */
+export function moveLayer(
   document: MakerDocument,
   id: number,
   origin: readonly [number, number],
-): MakerDocument =>
-  changeLayer(document, id, (layer) => ({
-    ...layer,
-    origin: [
-      Math.round(Math.min(document.width, Math.max(0, origin[0]))),
-      Math.round(Math.min(document.height, Math.max(0, origin[1]))),
-    ],
-  }))
+): MakerDocument {
+  const layer = document.layers.find((candidate) => candidate.id === id)
+  if (!layer) return document
+  const x = placeOnAxis(origin[0], layer.origin[0], document.width)
+  const y = placeOnAxis(origin[1], layer.origin[1], document.height)
+  if (x === layer.origin[0] && y === layer.origin[1]) return document
+  return changeLayer(document, id, (current) => ({ ...current, origin: [x, y] }))
+}
 
 export const addTextLayer = (document: MakerDocument): MakerDocument => ({
   ...document,
