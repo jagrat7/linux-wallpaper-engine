@@ -1,5 +1,10 @@
 import { useRef } from 'react'
-import { MAKER_FONTS, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_BLEND_MODES,
+  MAKER_FONTS,
+  type MakerDocument,
+  type MakerLayer,
+} from '@wallpaperx/contracts/maker'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
@@ -10,6 +15,22 @@ import { EffectSettings } from './effect-settings'
 import { InspectorRow } from './inspector-row'
 import { PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
+
+const BLEND_OPTIONS = MAKER_BLEND_MODES.map((label, value) => ({ label, value: String(value) }))
+const IMAGE_VALUES = [
+  { field: 'rotation', label: 'Rotation', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
+  {
+    field: 'alpha',
+    label: 'Opacity',
+    initial: 1,
+    min: 0,
+    max: 1,
+    step: 0.01,
+    floor: 0,
+    ceiling: 1,
+  },
+  { field: 'brightness', label: 'Brightness', initial: 1, min: 0, max: 2, step: 0.01, floor: 0 },
+] as const
 
 interface LayerInspectorProps {
   document: MakerDocument
@@ -22,8 +43,7 @@ interface LayerInspectorProps {
 }
 
 /**
- * The settings of the row picked under a layer: one of a picture's effects, a caption's text
- * and look, or a particle layer's preset.
+ * The settings of the row picked under a layer: its own settings or one of a picture's effects.
  */
 export function LayerInspector({ document, layer, part, change, focusText }: LayerInspectorProps) {
   // `field` groups quick edits to one field, such as a slider drag, into one undo step
@@ -42,6 +62,61 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
 
   return (
     <div>
+      {layer.kind === 'image' && (
+        <>
+          {IMAGE_VALUES.map(({ field, label, initial, ...range }) => {
+            const value = layer[field] ?? initial
+            const set = (next: number | undefined) =>
+              update(field, (current) =>
+                current.kind === 'image' ? { ...current, [field]: next } : current,
+              )
+            return (
+              <InspectorRow
+                key={field}
+                label={label}
+                onReset={value === initial ? undefined : () => set(undefined)}
+              >
+                {(labelId) => (
+                  <ValueSlider {...range} value={value} labelledBy={labelId} onChange={set} />
+                )}
+              </InspectorRow>
+            )
+          })}
+          <InspectorRow label="Tint">
+            {(labelId) => (
+              <ColorControl
+                value={propertyColorToHex(layer.color ?? '1 1 1')}
+                labelledBy={labelId}
+                onChange={(hex) =>
+                  update('color', (current) =>
+                    current.kind === 'image'
+                      ? { ...current, color: hexToPropertyColor(hex) }
+                      : current,
+                  )
+                }
+              />
+            )}
+          </InspectorRow>
+          <InspectorRow label="Blend mode">
+            {(labelId) => (
+              <SelectControl
+                options={BLEND_OPTIONS}
+                value={String(layer.colorBlendMode ?? 0)}
+                labelledBy={labelId}
+                onChange={(mode) =>
+                  update('colorBlendMode', (current) =>
+                    current.kind === 'image'
+                      ? { ...current, colorBlendMode: Number(mode) }
+                      : current,
+                  )
+                }
+                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+              />
+            )}
+          </InspectorRow>
+        </>
+      )}
+
       {layer.kind === 'text' && (
         <>
           <InspectorRow label="Text" stacked>

@@ -56,6 +56,7 @@ const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
     top: `${(box.top / document.height) * 100}%`,
     width: `${(box.width / document.width) * 100}%`,
     height: `${(box.height / document.height) * 100}%`,
+    rotate: box.rotation ? `${box.rotation}deg` : undefined,
   }
 }
 

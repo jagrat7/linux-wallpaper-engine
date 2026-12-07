@@ -10,12 +10,13 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
-import type {
-  MakerCondition,
-  MakerEffectDefinition,
-  MakerEffectProperty,
-  MakerEffectSupport,
-  MakerParticlePreset,
+import {
+  MAKER_BLEND_MODES,
+  type MakerCondition,
+  type MakerEffectDefinition,
+  type MakerEffectProperty,
+  type MakerEffectSupport,
+  type MakerParticlePreset,
 } from '@wallpaperx/contracts/maker'
 
 const root = join(import.meta.dirname, '..')
@@ -38,43 +39,6 @@ const locale: Record<string, string> = JSON.parse(
 const RUNTIME_EXTENSIONS = new Set(['.json', '.vert', '.frag', '.h', '.tex'])
 // Internal, or unusable without input this prototype has no editor for
 const SKIPPED_EFFECTS = new Set(['_empty', 'fluidsimulation'])
-
-// BLENDMODE values, in the order of ApplyBlending in assets/shaders/common_blending.h
-const BLEND_MODES = [
-  'Normal',
-  'Darken',
-  'Multiply',
-  'Color burn',
-  'Subtract',
-  'Min',
-  'Lighten',
-  'Screen',
-  'Color dodge',
-  'Add',
-  'Max',
-  'Overlay',
-  'Soft light',
-  'Hard light',
-  'Vivid light',
-  'Linear light',
-  'Pin light',
-  'Hard mix',
-  'Difference',
-  'Exclusion',
-  'Linear burn',
-  'Reflect',
-  'Glow',
-  'Phoenix',
-  'Average',
-  'Negation',
-  'Hue',
-  'Saturation',
-  'Color',
-  'Luminosity',
-  'Tint',
-  'Linear add',
-  'Multiply add',
-]
 
 interface SurveyProperty {
   id: string
@@ -208,7 +172,7 @@ function control(property: SurveyProperty): ControlShape | null {
       return {
         control: 'combo',
         default: fallback,
-        options: BLEND_MODES.map((label, value) => ({ label, value })),
+        options: MAKER_BLEND_MODES.map((label, value) => ({ label, value })),
       }
     }
     if (type === 'audioprocessingoptions') {

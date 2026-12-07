@@ -182,9 +182,15 @@ function layerObject(
   if (layer.kind === 'image') {
     const effects = layer.effects.flatMap((instance) => effectObject(instance, known) ?? [])
     const scaled = layer.scale[0] !== 1 || layer.scale[1] !== 1
+    const alpha = bound(layer.alpha ?? 1, layer.bindings?.alpha, known)
+    const color = unitColor(layer.color ?? '1 1 1')
     return {
       ...base,
-      ...(layer.bindings?.alpha && { alpha: bound(1, layer.bindings.alpha, known) }),
+      ...(alpha !== 1 && { alpha }),
+      ...(layer.rotation && { angles: vector(0, 0, (-layer.rotation * Math.PI) / 180) }),
+      ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
+      ...(color !== unitColor('1 1 1') && { color }),
+      ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
       ...(effects.length > 0 && { effects }),
       image: `models/${layer.texture}.json`,
       ...(scaled && { scale: vector(layer.scale[0], layer.scale[1], 1) }),

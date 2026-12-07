@@ -156,6 +156,38 @@ describe('scene project generator', () => {
     expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
   })
 
+  it('writes changed picture settings and keeps a bound opacity', () => {
+    const document = newDocument('picture settings', WIDTH, HEIGHT)
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected an image layer')
+    const original = scene(document).objects
+    Object.assign(layer, {
+      rotation: 0,
+      alpha: 1,
+      brightness: 1,
+      color: '1 1 1',
+      colorBlendMode: 0,
+    })
+    expect(scene(document).objects).toEqual(original)
+
+    document.properties.push({ name: 'opacity', text: 'Opacity', type: 'slider', value: '0.5' })
+    Object.assign(layer, {
+      rotation: 90,
+      alpha: 0.5,
+      bindings: { alpha: 'opacity' },
+      brightness: 1.5,
+      color: '1 0.5 0',
+      colorBlendMode: 2,
+    })
+    expect(scene(document).objects[0]).toMatchObject({
+      angles: '0.00000 0.00000 -1.57080',
+      alpha: { user: 'opacity', value: 0.5 },
+      brightness: 1.5,
+      color: '1.00000 0.50000 0.00000',
+      colorBlendMode: 2,
+    })
+  })
+
   it('writes the editor’s scene defaults for a document with no scene options', () => {
     expect(scene(newDocument('plain', WIDTH, HEIGHT)).general).toMatchObject({
       bloom: false,

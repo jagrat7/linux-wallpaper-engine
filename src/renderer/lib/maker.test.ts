@@ -89,7 +89,8 @@ describe('rows under a layer', () => {
   const ids = image?.kind === 'image' ? image.effects.map(({ id }) => id) : []
 
   it('lists a picture’s effects in the order they apply', () => {
-    expect(image && layerParts(image)).toEqual(ids)
+    expect(image && layerParts(image)).toEqual(['settings', ...ids])
+    expect(image && partTitle(image, 'settings')).toBe('Look')
   })
 
   it('lists a caption’s own settings', () => {
@@ -244,6 +245,15 @@ describe('layers on the canvas', () => {
       layers: document.layers.map((layer) => ({ ...layer, visible: layer.id === 17 })),
     }
     expect(layerAt(hidden, 960, 540)?.id).toBe(17)
+  })
+
+  it('picks a rotated picture inside its outline', () => {
+    const document = {
+      ...structuredClone(picture),
+      layers: [{ ...picture.layers[0], size: [120, 40] as [number, number], rotation: 45 }],
+    }
+    expect(layerAt(document, 995, 575)?.id).toBe(17)
+    expect(layerAt(document, 995, 505)).toBeNull()
   })
 })
 

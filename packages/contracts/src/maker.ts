@@ -79,6 +79,43 @@ export interface MakerParticlePreset {
 
 export const MAKER_PARTICLE_PRESETS = MAKER_CATALOG.particles
 
+// BLENDMODE values, in the order of ApplyBlending in assets/shaders/common_blending.h
+export const MAKER_BLEND_MODES = [
+  'Normal',
+  'Darken',
+  'Multiply',
+  'Color burn',
+  'Subtract',
+  'Min',
+  'Lighten',
+  'Screen',
+  'Color dodge',
+  'Add',
+  'Max',
+  'Overlay',
+  'Soft light',
+  'Hard light',
+  'Vivid light',
+  'Linear light',
+  'Pin light',
+  'Hard mix',
+  'Difference',
+  'Exclusion',
+  'Linear burn',
+  'Reflect',
+  'Glow',
+  'Phoenix',
+  'Average',
+  'Negation',
+  'Hue',
+  'Saturation',
+  'Color',
+  'Luminosity',
+  'Tint',
+  'Linear add',
+  'Multiply add',
+] as const
+
 export const MAKER_FONTS = [
   { label: 'Roboto Mono', value: 'fonts/RobotoMono-Regular.ttf' },
   { label: 'Noto Sans', value: 'fonts/NotoSans-Regular.ttf' },
@@ -381,6 +418,13 @@ export const MakerLayer = Schema.Union([
     /** The picture's size in pixels. */
     size: Pair,
     scale: Pair,
+    rotation: Schema.optional(Schema.Finite),
+    alpha: Schema.optional(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+    brightness: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+    color: Schema.optional(Schema.String),
+    colorBlendMode: Schema.optional(
+      Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAKER_BLEND_MODES.length - 1 })),
+    ),
     effects: Schema.mutable(Schema.Array(MakerEffectInstance)),
   }),
   Schema.Struct({

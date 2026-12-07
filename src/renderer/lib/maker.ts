@@ -541,14 +541,14 @@ export function layerLabel(layer: MakerLayer): string {
  */
 export type LayerPart = 'settings' | number
 
-const SETTINGS_TITLES = { text: 'Caption', particle: 'Particles' } as const
+const SETTINGS_TITLES = { image: 'Look', text: 'Caption', particle: 'Particles' } as const
 
 /**
  * A layer's rows, in the order the list shows them: a picture's effects, first applied first,
  * or a caption's or particle layer's own settings.
  */
 export const layerParts = (layer: MakerLayer): LayerPart[] =>
-  layer.kind === 'image' ? layer.effects.map((effect) => effect.id) : ['settings']
+  layer.kind === 'image' ? ['settings', ...layer.effects.map((effect) => effect.id)] : ['settings']
 
 /** What a row under a layer is called: its effect's name, or the group of settings it holds. */
 export function partTitle(layer: MakerLayer, part: LayerPart): string {
@@ -556,7 +556,7 @@ export function partTitle(layer: MakerLayer, part: LayerPart): string {
     const effect = layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
     return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
   }
-  return layer.kind === 'image' ? 'Effect' : SETTINGS_TITLES[layer.kind]
+  return SETTINGS_TITLES[layer.kind]
 }
 
 /** The row picked after an effect is removed: the effect under it, else over it, else none. */
@@ -578,6 +578,7 @@ export interface CanvasBox {
   top: number
   width: number
   height: number
+  rotation?: number
 }
 
 // The renderer draws a caption about this wide and tall per point of size and character
@@ -601,7 +602,13 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
             Math.min(document.width, document.height) * PARTICLE_REACH * 2,
             Math.min(document.width, document.height) * PARTICLE_REACH * 2,
           ]
-  return { left: x - width / 2, top: y - height / 2, width, height }
+  return {
+    left: x - width / 2,
+    top: y - height / 2,
+    width,
+    height,
+    ...(layer.kind === 'image' && layer.rotation && { rotation: layer.rotation }),
+  }
 }
 
 const textExtent = (text: string, pointSize: number): [number, number] => {
@@ -621,6 +628,7 @@ export const sceneZoom = (document: MakerDocument): number =>
 export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
   const zoom = sceneZoom(document)
   return {
+    ...box,
     left: document.width / 2 + (box.left - document.width / 2) * zoom,
     top: document.height / 2 + (box.top - document.height / 2) * zoom,
     width: box.width * zoom,
@@ -642,6 +650,7 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
   if (layer.kind !== 'image') return false
   const box = layerBox(layer, document)
   return (
+    !box.rotation &&
     box.left <= 0 &&
     box.top <= 0 &&
     box.left + box.width >= document.width &&
@@ -655,7 +664,15 @@ export function layerAt(document: MakerDocument, x: number, y: number): MakerLay
     document.layers.findLast((layer) => {
       if (!layer.visible) return false
       const box = layerBox(layer, document)
-      return x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height
+      const dx = x - layer.origin[0]
+      const dy = y - layer.origin[1]
+      const angle = toRadians(box.rotation ?? 0)
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      return (
+        Math.abs(dx * cos + dy * sin) <= box.width / 2 &&
+        Math.abs(dy * cos - dx * sin) <= box.height / 2
+      )
     }) ?? null
   )
 }
