@@ -424,6 +424,7 @@ export async function readProject(id: string, dir: string): Promise<MakerProject
     document,
     ...(previewed !== null && { thumbnail }),
     updatedAt: Math.max(saved ?? 0, previewed ?? 0),
+    thumbnailStale: previewed === null || previewed < (saved ?? 0),
   }
 }
 

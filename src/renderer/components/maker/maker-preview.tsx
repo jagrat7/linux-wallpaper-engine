@@ -71,10 +71,10 @@ export function MakerPreview({
   if (project.document !== streamed.document) {
     setStreamed({ document: project.document, at: project.updatedAt })
   }
-  // Leaving after an edit takes the still the project list shows
-  const [opened] = useState(project.document)
+  // Leaving takes the still the project list shows, when it lacks edits saved since, even ones
+  // from a session that ended without leaving the editor
   const leave = useEffectEvent(() => {
-    if (!canStream || streamed.document === opened) return
+    if (!canStream || !project.thumbnailStale) return
     void rpcCall('maker.render', { id: project.id }).then((result) => {
       if (result.success) void invalidate('maker.snapshot')
     })

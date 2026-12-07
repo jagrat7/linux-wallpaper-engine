@@ -192,6 +192,8 @@ export interface MakerProject {
   thumbnail?: string
   /** When the document or the preview image last changed, in milliseconds since the epoch. */
   updatedAt: number
+  /** The preview image is missing or older than the document, so it lacks the latest edits. */
+  thumbnailStale: boolean
 }
 
 // ── Maker service input and results ────────────────────────────────────────
