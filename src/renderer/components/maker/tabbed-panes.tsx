@@ -1,32 +1,29 @@
 import type { Ref } from 'react'
 import { ResizableHandle } from '@/components/ui/resizable'
-import { TABBED_ID, type SidePane } from './pane-arrangement'
-import { PaneDropZone } from './pane-drop-zone'
-import { PaneTabList, panePanelId } from './pane-tab-list'
+import { sectionId, type PaneSection, type SidePane } from './pane-arrangement'
+import { PaneTabList, panePanelId, paneTitles } from './pane-tab-list'
+import { SectionDropZones } from './section-drop-zones'
 import { HANDLE, SidebarSection, type SectionHandle } from './sidebar-section'
 
 interface TabbedPanesProps {
+  section: PaneSection
+  /** The section's panes, left first. */
   panes: SidePane[]
-  /** The pane whose tab is picked. */
-  tab: string
   sectionRef: Ref<SectionHandle>
   onSelect: (id: string) => void
 }
 
-/**
- * The movable panes sharing one section as tabs, followed by its resize line. A tab dragged onto
- * the section's top or bottom half splits the panes again, that pane on that side.
- */
-export function TabbedPanes({ panes, tab, sectionRef, onSelect }: TabbedPanesProps) {
-  const shown = panes.find((pane) => pane.id === tab) ?? panes[0]
+/** Panes sharing one section as tabs, followed by its resize line. */
+export function TabbedPanes({ section, panes, sectionRef, onSelect }: TabbedPanesProps) {
+  const shown = panes.find((pane) => pane.id === section.tab) ?? panes[0]
   // Before any size is kept, it starts as tall as the panes would be stacked
   const stacked = panes.reduce((sum, pane) => sum + Number.parseFloat(pane.defaultSize), 0)
 
   return (
     <>
       <SidebarSection
-        id={TABBED_ID}
-        label={panes.map((pane) => pane.title).join(' and ')}
+        id={sectionId(section)}
+        label={paneTitles(panes)}
         header={<PaneTabList panes={panes} shown={shown?.id ?? ''} onSelect={onSelect} />}
         action={shown?.action}
         defaultSize={Number.isFinite(stacked) && stacked > 0 ? `${stacked}%` : '65%'}
@@ -34,22 +31,7 @@ export function TabbedPanes({ panes, tab, sectionRef, onSelect }: TabbedPanesPro
         foldable
         divided
         sectionRef={sectionRef}
-        overlay={
-          <>
-            <PaneDropZone
-              id="split:top"
-              zone={{ kind: 'split', edge: 'top' }}
-              className="inset-x-0 top-10 h-[calc(50%-1.25rem)]"
-              indicator="inset-x-1 top-10 h-[calc(50%-1.5rem)]"
-            />
-            <PaneDropZone
-              id="split:bottom"
-              zone={{ kind: 'split', edge: 'bottom' }}
-              className="inset-x-0 bottom-0 h-[calc(50%-1.25rem)]"
-              indicator="inset-x-1 bottom-1 h-[calc(50%-1.5rem)]"
-            />
-          </>
-        }
+        overlay={<SectionDropZones section={section} />}
       >
         {panes.map((pane) => (
           <div

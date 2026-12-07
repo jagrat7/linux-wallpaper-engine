@@ -16,56 +16,89 @@ export interface SidePane {
   children: ReactNode
 }
 
-/** How the movable panes sit: stacked as sections, or sharing one section as tabs. */
-export interface Arrangement {
-  /** Top first while stacked; left first while they share tabs. */
-  order: string[]
-  tabbed: boolean
-  /** The tab showing while they share tabs. */
+/** One section of the side panel: a single pane, or several sharing it as tabs. */
+export interface PaneSection {
+  /** Left first while they share tabs. */
+  panes: string[]
+  /** The pane showing while they share tabs. */
   tab: string
 }
 
-/** Where a dragged pane can be dropped. */
+/** How the movable panes sit: the side panel's sections, top first. */
+export interface Arrangement {
+  sections: PaneSection[]
+}
+
+/** Where a dragged pane can be dropped, by a pane in the section it lands on. */
 export type Zone =
   | { kind: 'merge'; target: string }
-  | { kind: 'move'; target: string }
   | { kind: 'tab'; target: string }
-  | { kind: 'split'; edge: 'top' | 'bottom' }
+  | { kind: 'split'; target: string; edge: 'top' | 'bottom' }
 
-const ZONE_KINDS = new Set(['merge', 'move', 'tab', 'split'])
+const ZONE_KINDS = new Set(['merge', 'tab', 'split'])
 
 export const isZone = (data: unknown): data is Zone =>
   typeof data === 'object' && data !== null && 'kind' in data && ZONE_KINDS.has(String(data.kind))
 
 const STORAGE_KEY = 'maker-panel-arrangement'
 
-/** The panel the panes share while they are tabs. */
-export const TABBED_ID = 'panes'
+const single = (id: string): PaneSection => ({ panes: [id], tab: id })
 
-/** The arrangement kept from last time, while it still holds every pane. */
-export function savedArrangement(ids: string[]): Arrangement {
-  const fallback = { order: ids, tabbed: false, tab: ids[0] ?? '' }
-  try {
-    const saved: Partial<Arrangement> | null = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) ?? 'null',
-    )
-    const order = saved?.order
-    if (
-      !saved ||
-      !Array.isArray(order) ||
-      order.length !== ids.length ||
-      !ids.every((id) => order.includes(id))
-    ) {
-      return fallback
-    }
-    return {
-      order,
-      tabbed: saved.tabbed === true,
-      tab: typeof saved.tab === 'string' && ids.includes(saved.tab) ? saved.tab : order[0],
-    }
-  } catch {
-    return fallback
+/**
+ * Names a section's size in the layout: its pane's id, or one for the panes sharing it as tabs
+ * whichever tab is picked or leftmost.
+ */
+export const sectionId = (section: PaneSection) =>
+  section.panes.length === 1
+    ? (section.panes[0] ?? '')
+    : `tabs-${section.panes.toSorted().join('-')}`
+
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+
+const tabOf = (section: object, panes: string[]) =>
+  'tab' in section && typeof section.tab === 'string' ? section.tab : (panes[0] ?? '')
+
+// The sections as kept, or as kept before there were more than two panes: all stacked or all tabs
+function keptSections(saved: unknown): PaneSection[] {
+  if (typeof saved !== 'object' || saved === null) return []
+  if ('order' in saved) {
+    const order = strings(saved.order)
+    return 'tabbed' in saved && saved.tabbed === true
+      ? [{ panes: order, tab: tabOf(saved, order) }]
+      : order.map(single)
   }
+  if (!('sections' in saved) || !Array.isArray(saved.sections)) return []
+  return saved.sections.flatMap((section: unknown) => {
+    if (typeof section !== 'object' || section === null || !('panes' in section)) return []
+    const panes = strings(section.panes)
+    return [{ panes, tab: tabOf(section, panes) }]
+  })
+}
+
+/**
+ * The arrangement kept from last time, without panes that are gone. A pane new since then joins
+ * the first section of tabs, or gets its own section under the rest.
+ */
+export function savedArrangement(ids: string[]): Arrangement {
+  let saved: unknown = null
+  try {
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
+  } catch {
+    // Without storage, or with something unreadable in it, every pane gets its own section
+  }
+  const placed = new Set<string>()
+  const sections = keptSections(saved).flatMap((section) => {
+    const panes = section.panes.filter((id) => ids.includes(id) && !placed.has(id))
+    for (const id of panes) placed.add(id)
+    if (panes.length === 0) return []
+    return [{ panes, tab: panes.includes(section.tab) ? section.tab : (panes[0] ?? '') }]
+  })
+  const added = ids.filter((id) => !placed.has(id))
+  const tabs = sections.find((section) => section.panes.length > 1)
+  if (tabs) tabs.panes.push(...added)
+  else sections.push(...added.map(single))
+  return { sections }
 }
 
 export function saveArrangement(arrangement: Arrangement) {
@@ -76,53 +109,83 @@ export function saveArrangement(arrangement: Arrangement) {
   }
 }
 
-/** The arrangement after `moved` is dropped on `zone`. */
-export function dropped(arrangement: Arrangement, moved: string, zone: Zone): Arrangement {
-  const others = arrangement.order.filter((id) => id !== moved)
-  const swap = (target: string) =>
-    arrayMove(
-      arrangement.order,
-      arrangement.order.indexOf(moved),
-      arrangement.order.indexOf(target),
-    )
-  switch (zone.kind) {
-    case 'merge':
-      return { order: [...others, moved], tabbed: true, tab: moved }
-    case 'move':
-      return { ...arrangement, order: swap(zone.target) }
-    case 'tab':
-      return { ...arrangement, order: swap(zone.target), tab: moved }
-  }
-  return {
-    ...arrangement,
-    order: zone.edge === 'top' ? [moved, ...others] : [...others, moved],
-    tabbed: false,
-  }
+// The section without the pane, its tab passing to the pane that took the removed one's place
+function without(section: PaneSection, id: string): PaneSection {
+  const index = section.panes.indexOf(id)
+  if (index < 0) return section
+  const panes = section.panes.filter((pane) => pane !== id)
+  return { panes, tab: section.tab === id ? (panes[index] ?? panes.at(-1) ?? '') : section.tab }
 }
 
 /**
- * The section sizes once the panes move: the shared section takes both panes' height, splitting
- * halves it between them, and swapping stacked panes keeps each one's height (the group would
- * otherwise start them over at their default sizes). Null when the sections stay as they were.
+ * The arrangement after `moved` is dropped on `zone`: onto a section's header it joins that
+ * section as its last tab, onto a tab it takes that tab's place, and onto the top or bottom half
+ * of a section it gets a section of its own above or below that one.
+ */
+export function dropped(arrangement: Arrangement, moved: string, zone: Zone): Arrangement {
+  const at = arrangement.sections.findIndex((section) => section.panes.includes(zone.target))
+  const target = arrangement.sections[at]
+  if (!target || !arrangement.sections.some((section) => section.panes.includes(moved))) {
+    return arrangement
+  }
+  // Its own section's header is where it already is
+  if (zone.kind === 'merge' && target.panes.includes(moved)) return arrangement
+  if (zone.kind === 'tab' && target.panes.includes(moved)) {
+    const panes = arrayMove(
+      target.panes,
+      target.panes.indexOf(moved),
+      target.panes.indexOf(zone.target),
+    )
+    return { sections: arrangement.sections.with(at, { panes, tab: moved }) }
+  }
+  // Emptied sections stay until the end, so `at` still finds the target's
+  const sections = arrangement.sections.map((section) => without(section, moved))
+  const landing = sections[at] ?? target
+  if (zone.kind === 'merge') {
+    sections[at] = { panes: [...landing.panes, moved], tab: moved }
+  } else if (zone.kind === 'tab') {
+    const panes = landing.panes.toSpliced(landing.panes.indexOf(zone.target), 0, moved)
+    sections[at] = { panes, tab: moved }
+  } else {
+    sections.splice(zone.edge === 'top' ? at : at + 1, 0, single(moved))
+  }
+  return { sections: sections.filter((section) => section.panes.length > 0) }
+}
+
+const shape = (arrangement: Arrangement) =>
+  JSON.stringify(arrangement.sections.map((section) => section.panes))
+
+/** Whether dropping `moved` on `zone` moves any pane, rather than leaving them where they are. */
+export const moves = (arrangement: Arrangement, moved: string, zone: Zone) =>
+  shape(dropped(arrangement, moved, zone)) !== shape(arrangement)
+
+/**
+ * The section sizes once the panes move. Each pane brings its share of the height, its section's
+ * split evenly between that section's tabs: panes that join as tabs add up their heights, a pane
+ * split off takes its share, and sections that only swap keep theirs (the group would otherwise
+ * start them over at their default sizes). Null when the sections stay as they were.
  */
 export function rearrangedLayout(
   layout: Layout,
-  ids: string[],
   from: Arrangement,
   to: Arrangement,
 ): Layout | null {
-  if (from.tabbed === to.tabbed) {
-    const moved = from.order.some((id, index) => to.order[index] !== id)
-    return !to.tabbed && moved ? layout : null
-  }
-  const rest = Object.fromEntries(
-    Object.entries(layout).filter(([id]) => id !== TABBED_ID && !ids.includes(id)),
+  const before = from.sections.map(sectionId)
+  const after = to.sections.map(sectionId)
+  if (before.join() === after.join()) return null
+  const shares = new Map(
+    from.sections.flatMap((section) =>
+      section.panes.map((id) => [id, (layout[sectionId(section)] ?? 0) / section.panes.length]),
+    ),
   )
-  if (to.tabbed) {
-    return { ...rest, [TABBED_ID]: ids.reduce((sum, id) => sum + (layout[id] ?? 0), 0) }
-  }
-  const share = (layout[TABBED_ID] ?? 0) / ids.length
-  return { ...rest, ...Object.fromEntries(ids.map((id) => [id, share])) }
+  const rest = Object.entries(layout).filter(([id]) => !before.includes(id))
+  return Object.fromEntries([
+    ...rest,
+    ...to.sections.map((section) => [
+      sectionId(section),
+      section.panes.reduce((sum, id) => sum + (shares.get(id) ?? 0), 0),
+    ]),
+  ])
 }
 
 const centre = (rect: { top: number; left: number; width: number; height: number }) => ({
@@ -189,13 +252,8 @@ export const toNextZone: KeyboardCoordinateGetter = (
 
 /** What a screen reader hears while a pane is over a zone. */
 export function describeZone(zone: Zone, titleOf: (id: string) => string): string {
-  switch (zone.kind) {
-    case 'merge':
-      return `${titleOf(zone.target)}'s header, to share it as tabs`
-    case 'move':
-      return `${titleOf(zone.target)}, to swap places`
-    case 'tab':
-      return `the ${titleOf(zone.target)} tab, to swap tabs`
-  }
-  return `the ${zone.edge} half, to split the tabs`
+  const title = titleOf(zone.target)
+  if (zone.kind === 'merge') return `${title}'s header, to share it as tabs`
+  if (zone.kind === 'tab') return `the ${title} tab, to take its place`
+  return `the ${zone.edge} half of ${title}, to sit ${zone.edge === 'top' ? 'above' : 'below'} it`
 }

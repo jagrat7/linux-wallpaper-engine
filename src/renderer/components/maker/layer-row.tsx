@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronRight, Eye, EyeOff, Move, Trash2 } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Trash2 } from 'lucide-react'
 import { MAKER_FONTS, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { Sortable, SortableHandle, SortableItem } from '@/components/ui/sortable'
@@ -36,7 +36,7 @@ interface LayerRowProps {
 
 /**
  * One layer in the layer list, with the rows that open its settings under it: a picture's
- * position and its effects, or a caption's or particle layer's own settings and position.
+ * effects, or a caption's or particle layer's own settings.
  * The layer drags as a whole; a picture's effects drag among themselves.
  */
 export function LayerRow({
@@ -62,7 +62,6 @@ export function LayerRow({
       onSelect={() => onSelect(row)}
     />
   )
-  const position = own('position', <Move className={ROW_ICON} aria-hidden />)
 
   return (
     <SortableItem value={String(layer.id)}>
@@ -129,30 +128,25 @@ export function LayerRow({
       {open && (
         <div className="border-border/65 mt-0.5 ml-[2.375rem] space-y-0.5 border-l pl-1">
           {layer.kind === 'image' && (
-            <>
-              {position}
-              <Sortable
-                value={effects.map((effect) => String(effect.id))}
-                onValueChange={(ids) =>
-                  change((document) => reorderEffects(document, layer.id, ids))
-                }
-                className="gap-0.5"
-              >
-                {effects.map((instance) => (
-                  <EffectRow
-                    key={instance.id}
-                    layerId={layer.id}
-                    instance={instance}
-                    selected={part === instance.id}
-                    onSelect={() => onSelect(instance.id)}
-                    onToggle={() =>
-                      change((document) => toggleEffect(document, layer.id, instance.id))
-                    }
-                    onRemove={() => onRemoveEffect(instance.id)}
-                  />
-                ))}
-              </Sortable>
-            </>
+            <Sortable
+              value={effects.map((effect) => String(effect.id))}
+              onValueChange={(ids) => change((document) => reorderEffects(document, layer.id, ids))}
+              className="gap-0.5"
+            >
+              {effects.map((instance) => (
+                <EffectRow
+                  key={instance.id}
+                  layerId={layer.id}
+                  instance={instance}
+                  selected={part === instance.id}
+                  onSelect={() => onSelect(instance.id)}
+                  onToggle={() =>
+                    change((document) => toggleEffect(document, layer.id, instance.id))
+                  }
+                  onRemove={() => onRemoveEffect(instance.id)}
+                />
+              ))}
+            </Sortable>
           )}
           {layer.kind === 'text' &&
             own(
@@ -161,7 +155,6 @@ export function LayerRow({
               `${MAKER_FONTS.find(({ value }) => value === layer.font)?.label ?? 'Font'} · ${layer.pointSize}`,
             )}
           {layer.kind === 'particle' && own('settings', <Icon className={ROW_ICON} aria-hidden />)}
-          {layer.kind !== 'image' && position}
         </div>
       )}
     </SortableItem>

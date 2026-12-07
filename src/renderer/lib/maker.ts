@@ -520,29 +520,20 @@ export function layerLabel(layer: MakerLayer): string {
 }
 
 /**
- * A row under a layer in the layer list, whose settings the side panel shows: the layer's own
- * settings (a caption's text, a particle preset), where it sits, or one of a picture's effects
- * by its id.
+ * A row under a layer in the layer list, whose settings the Effects pane shows: the layer's own
+ * settings (a caption's text, a particle preset), or one of a picture's effects by its id.
+ * Where a layer sits is in its own pane, so it has no row.
  */
-export type LayerPart = 'settings' | 'position' | number
-
-// A particle layer's position is where its preset emits from
-const POSITION_TITLES = {
-  image: 'Position and size',
-  text: 'Position',
-  particle: 'Emitter position',
-} as const satisfies Record<MakerLayer['kind'], string>
+export type LayerPart = 'settings' | number
 
 const SETTINGS_TITLES = { text: 'Caption', particle: 'Particles' } as const
 
 /**
- * A layer's rows, in the order the list shows them. A picture has no settings of its own, so
- * its position comes first, then its effects, first applied first.
+ * A layer's rows, in the order the list shows them: a picture's effects, first applied first,
+ * or a caption's or particle layer's own settings.
  */
 export const layerParts = (layer: MakerLayer): LayerPart[] =>
-  layer.kind === 'image'
-    ? ['position', ...layer.effects.map((effect) => effect.id)]
-    : ['settings', 'position']
+  layer.kind === 'image' ? layer.effects.map((effect) => effect.id) : ['settings']
 
 /** What a row under a layer is called: its effect's name, or the group of settings it holds. */
 export function partTitle(layer: MakerLayer, part: LayerPart): string {
@@ -550,15 +541,14 @@ export function partTitle(layer: MakerLayer, part: LayerPart): string {
     const effect = layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
     return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
   }
-  if (part === 'position' || layer.kind === 'image') return POSITION_TITLES[layer.kind]
-  return SETTINGS_TITLES[layer.kind]
+  return layer.kind === 'image' ? 'Effect' : SETTINGS_TITLES[layer.kind]
 }
 
-/** The row picked after an effect is removed: the effect under it, else over it, else the position. */
-export function partReplacing(layer: MakerLayer, effectId: number): LayerPart {
-  if (layer.kind !== 'image') return 'position'
+/** The row picked after an effect is removed: the effect under it, else over it, else none. */
+export function partReplacing(layer: MakerLayer, effectId: number): LayerPart | null {
+  if (layer.kind !== 'image') return null
   const index = layer.effects.findIndex(({ id }) => id === effectId)
-  return (layer.effects[index + 1] ?? layer.effects[index - 1])?.id ?? 'position'
+  return (layer.effects[index + 1] ?? layer.effects[index - 1])?.id ?? null
 }
 
 /** Shows a hidden effect, or hides a shown one. */

@@ -3,7 +3,12 @@ import type { SidePane } from './pane-arrangement'
 import { PaneTab } from './pane-tab'
 import { useSectionFold } from './sidebar-section'
 
-/** The id of a pane's tab panel while the panes share a section. */
+const LIST = new Intl.ListFormat('en', { type: 'conjunction' })
+
+/** Names the panes sharing a section, as in “Effects, Position & size, and Scene”. */
+export const paneTitles = (panes: SidePane[]) => LIST.format(panes.map((pane) => pane.title))
+
+/** The id of a pane's tab panel while panes share a section. */
 export const panePanelId = (id: string) => `side-pane-${id}`
 
 interface PaneTabListProps {
@@ -12,7 +17,7 @@ interface PaneTabListProps {
   onSelect: (id: string) => void
 }
 
-/** The header of the section the panes share: its fold arrow, then a tab for each pane. */
+/** The header of a section panes share: its fold arrow, then a tab for each pane. */
 export function PaneTabList({ panes, shown, onSelect }: PaneTabListProps) {
   const fold = useSectionFold()
   return (
@@ -21,7 +26,7 @@ export function PaneTabList({ panes, shown, onSelect }: PaneTabListProps) {
         type="button"
         aria-expanded={!fold.folded}
         aria-controls={fold.contentId}
-        aria-label={`${fold.folded ? 'Unfold' : 'Fold'} ${panes.map((pane) => pane.title).join(' and ')}`}
+        aria-label={`${fold.folded ? 'Unfold' : 'Fold'} ${paneTitles(panes)}`}
         onClick={fold.toggle}
         className="hover:bg-muted focus-visible:ring-ring/50 flex size-7 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-2"
       >

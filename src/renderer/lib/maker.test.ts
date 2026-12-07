@@ -82,28 +82,26 @@ describe('rows under a layer', () => {
   const image = withEffects.layers[0]
   const ids = image?.kind === 'image' ? image.effects.map(({ id }) => id) : []
 
-  it('lists a picture’s position, then its effects in the order they apply', () => {
-    expect(image && layerParts(image)).toEqual(['position', ...ids])
+  it('lists a picture’s effects in the order they apply', () => {
+    expect(image && layerParts(image)).toEqual(ids)
   })
 
-  it('lists a caption’s own settings before its position', () => {
+  it('lists a caption’s own settings', () => {
     const caption = addTextLayer(structuredClone(picture)).layers.at(-1)
-    expect(caption && layerParts(caption)).toEqual(['settings', 'position'])
+    expect(caption && layerParts(caption)).toEqual(['settings'])
     expect(caption && partTitle(caption, 'settings')).toBe('Caption')
-    expect(caption && partTitle(caption, 'position')).toBe('Position')
   })
 
   it('names an effect row after its effect', () => {
     expect(image && partTitle(image, ids[0] ?? 0)).toBe(first?.name)
-    expect(image && partTitle(image, 'position')).toBe('Position and size')
   })
 
-  it('picks the effect under a removed one, else the one over it, else the position', () => {
+  it('picks the effect under a removed one, else the one over it, else none', () => {
     expect(image && partReplacing(image, ids[0] ?? 0)).toBe(ids[1])
     expect(image && partReplacing(image, ids[1] ?? 0)).toBe(ids[0])
     const single = addEffect(structuredClone(picture), 17, first?.id ?? '').layers[0]
     const only = single?.kind === 'image' ? single.effects[0]?.id : undefined
-    expect(single && partReplacing(single, only ?? 0)).toBe('position')
+    expect(single && partReplacing(single, only ?? 0)).toBeNull()
   })
 
   it('hides and shows an effect', () => {

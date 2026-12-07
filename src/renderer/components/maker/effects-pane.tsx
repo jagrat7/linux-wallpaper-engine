@@ -43,7 +43,9 @@ export function EffectsPane({
   if (!layer || part === null) {
     return (
       <p className="text-muted-foreground px-4 py-6 text-center text-xs">
-        Pick a layer to change it
+        {layer
+          ? 'No effects yet. Add one to change how the picture looks'
+          : 'Pick a layer to change it'}
       </p>
     )
   }

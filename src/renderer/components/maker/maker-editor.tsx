@@ -63,6 +63,7 @@ import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
+import { PositionPane } from './position-pane'
 import { SidePanes, type SidePanesHandle } from './side-panes'
 import { SectionHeading } from './section-heading'
 import { HANDLE, SECTION_TITLE, SidebarSection } from './sidebar-section'
@@ -110,10 +111,10 @@ export function MakerEditor({
   const sidePanel = usePanelRef()
   // The side panel keeps its width, and its sections their heights, across projects and restarts
   const layout = useDefaultLayout({ id: 'maker-editor', panelIds: ['preview', 'side'] })
-  // Without panel ids the sizes are kept under one name, however Effects and Scene are arranged
+  // Without panel ids the sizes are kept under one name, however the panes are arranged
   const sections = useDefaultLayout({ id: 'maker-panel' })
   const sectionGroup = useGroupRef()
-  // Effects and Scene, stacked or as tabs; Layers stays under them
+  // Effects, Position & size and Scene, stacked or as tabs; Layers stays under them
   const sidePanes = useRef<SidePanesHandle>(null)
   // A caption just added, whose text field takes focus
   const [newText, setNewText] = useState<number | null>(null)
@@ -171,9 +172,10 @@ export function MakerEditor({
       change((current) => removeEffect(current, layerId, effectId), {
         removed: partTitle(layer, effectId),
       })
-      select(layerId, next)
+      select(layerId, next ?? undefined)
     })
-    focusRow(`${layerId}:${next}`)
+    // With no effect left, focus goes to the picture's own row
+    focusRow(next === null ? String(layerId) : `${layerId}:${next}`)
   }
 
   // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields
@@ -425,7 +427,7 @@ export function MakerEditor({
                     {
                       id: 'effects',
                       title: 'Effects',
-                      defaultSize: '45%',
+                      defaultSize: '35%',
                       minSize: '8rem',
                       action: (
                         <span title={addEffectUnavailable}>
@@ -473,9 +475,18 @@ export function MakerEditor({
                       ),
                     },
                     {
+                      id: 'position',
+                      title: 'Position & size',
+                      defaultSize: '15%',
+                      minSize: '6rem',
+                      children: (
+                        <PositionPane document={document} layer={selected} change={change} />
+                      ),
+                    },
+                    {
                       id: 'scene',
                       title: 'Scene',
-                      defaultSize: '20%',
+                      defaultSize: '15%',
                       minSize: '6rem',
                       children: (
                         <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">

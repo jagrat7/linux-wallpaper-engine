@@ -4,17 +4,11 @@ import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import {
-  MAKER_PARTICLE_OPTIONS,
-  changeLayer,
-  moveLayer,
-  particleNote,
-  type LayerPart,
-} from '@/lib/maker'
+import { MAKER_PARTICLE_OPTIONS, changeLayer, particleNote, type LayerPart } from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { EffectSettings } from './effect-settings'
 import { InspectorRow } from './inspector-row'
-import { NumberField, PANEL_FIELD } from './number-field'
+import { PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
 
 interface LayerInspectorProps {
@@ -29,7 +23,7 @@ interface LayerInspectorProps {
 
 /**
  * The settings of the row picked under a layer: one of a picture's effects, a caption's text
- * and look, a particle layer's preset, or where the layer sits.
+ * and look, or a particle layer's preset.
  */
 export function LayerInspector({ document, layer, part, change, focusText }: LayerInspectorProps) {
   // `field` groups quick edits to one field, such as a slider drag, into one undo step
@@ -37,7 +31,6 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
     change((current) => changeLayer(current, layer.id, edit), { group: `${layer.id}:${field}` })
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
-  const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
 
   if (typeof part === 'number') {
     const instance =
@@ -45,85 +38,6 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
     return instance ? (
       <EffectSettings layerId={layer.id} instance={instance} change={change} />
     ) : null
-  }
-
-  if (part === 'position') {
-    return (
-      <div>
-        <InspectorRow
-          label="X / Y"
-          onReset={
-            centred
-              ? undefined
-              : () =>
-                  change((current) =>
-                    moveLayer(current, layer.id, [document.width / 2, document.height / 2]),
-                  )
-          }
-        >
-          {(labelId) => (
-            <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
-              <NumberField
-                label="X"
-                prefix="x"
-                value={Math.round(layer.origin[0])}
-                step={1}
-                min={0}
-                max={document.width}
-                className="flex-1"
-                onChange={(x) =>
-                  change((current) => moveLayer(current, layer.id, [x, layer.origin[1]]))
-                }
-              />
-              <NumberField
-                label="Y"
-                prefix="y"
-                value={Math.round(layer.origin[1])}
-                step={1}
-                min={0}
-                max={document.height}
-                className="flex-1"
-                onChange={(y) =>
-                  change((current) => moveLayer(current, layer.id, [layer.origin[0], y]))
-                }
-              />
-            </div>
-          )}
-        </InspectorRow>
-        {layer.kind === 'image' && (
-          <InspectorRow
-            label="Scale"
-            onReset={
-              layer.scale[0] === 1 && layer.scale[1] === 1
-                ? undefined
-                : // Its own undo step, apart from the slider's drags
-                  () =>
-                    change((current) =>
-                      changeLayer(current, layer.id, (edit) =>
-                        edit.kind === 'image' ? { ...edit, scale: [1, 1] } : edit,
-                      ),
-                    )
-            }
-          >
-            {(labelId) => (
-              <ValueSlider
-                min={0.1}
-                max={3}
-                step={0.05}
-                floor={0.05}
-                value={layer.scale[0]}
-                labelledBy={labelId}
-                onChange={(scale) =>
-                  update('scale', (current) =>
-                    current.kind === 'image' ? { ...current, scale: [scale, scale] } : current,
-                  )
-                }
-              />
-            )}
-          </InspectorRow>
-        )}
-      </div>
-    )
   }
 
   return (

@@ -24,49 +24,57 @@ import {
   describeZone,
   dropped,
   isZone,
+  moves,
   rearrangedLayout,
   saveArrangement,
   savedArrangement,
+  sectionId,
   toNextZone,
   zoneUnder,
   type Arrangement,
+  type PaneSection,
   type SidePane,
+  type Zone,
 } from './pane-arrangement'
-import { PaneDropZone } from './pane-drop-zone'
+import { PaneDropContext } from './pane-drop-zone'
 import { PaneHeader } from './pane-header'
+import { SectionDropZones } from './section-drop-zones'
 import { HANDLE, SidebarSection, type SectionHandle } from './sidebar-section'
 import { TabbedPanes } from './tabbed-panes'
 
-/** Lets the editor bring a pane into view: unfolded, and its tab picked when the panes share one. */
+/** Lets the editor bring a pane into view: unfolded, and its tab picked when it shares a section. */
 export interface SidePanesHandle {
   show: (id: string) => void
 }
 
 interface SidePanesProps {
   panes: SidePane[]
-  /** The resizable group the panes sit in, whose sizes carry over when they merge or split. */
+  /** The resizable group the panes sit in, whose sizes carry over when panes move. */
   group: RefObject<GroupImperativeHandle | null>
   panesRef?: Ref<SidePanesHandle>
 }
 
 /**
  * The side panel's movable panes, as sections of a vertical `ResizablePanelGroup`, each followed
- * by its resize line. Dragging a pane's header onto the other's header puts them in one section
- * as tabs, and onto the rest of the other pane swaps them. Dragging a tab onto the top or bottom
- * half of that section splits them again, and onto the other tab swaps the tabs. Every
- * arrangement folds from its header, and it is kept across projects and restarts.
+ * by its resize line. Dragging a pane's header or tab onto another section's header adds it there
+ * as a tab, onto a tab takes that tab's place, and onto a section's top or bottom half gives it a
+ * section of its own above or below. Every section folds from its header, and the arrangement is
+ * kept across projects and restarts.
  */
 export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
   const ids = panes.map((pane) => pane.id)
   const [arrangement, setArrangement] = useState(() => savedArrangement(ids))
   const [dragging, setDragging] = useState<string | null>(null)
   const sections = useRef(new Map<string, SectionHandle>())
-  const tabbedSection = useRef<SectionHandle>(null)
-  // Sizes to give the sections once a merge or split has rendered them
+  // Sizes to give the sections once a move has rendered them
   const [pendingLayout, setPendingLayout] = useState<Layout | null>(null)
   const byId = new Map(panes.map((pane) => [pane.id, pane]))
-  const ordered = arrangement.order.flatMap((id) => byId.get(id) ?? [])
   const titleOf = (id: unknown) => byId.get(String(id))?.title ?? 'Section'
+  const lands = (zone: Zone) => dragging !== null && moves(arrangement, dragging, zone)
+  const sectionRef = (section: PaneSection) => (handle: SectionHandle | null) => {
+    if (handle) sections.current.set(sectionId(section), handle)
+    else sections.current.delete(sectionId(section))
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -83,7 +91,7 @@ export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
 
   const rearrange = (next: Arrangement) => {
     const layout = group.current?.getLayout()
-    if (layout) setPendingLayout(rearrangedLayout(layout, ids, arrangement, next))
+    if (layout) setPendingLayout(rearrangedLayout(layout, arrangement, next))
     save(next)
   }
 
@@ -100,16 +108,20 @@ export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
     }
   }, [pendingLayout, group])
 
-  useImperativeHandle(panesRef, () => ({
-    show: (id) => {
-      if (!arrangement.tabbed) {
-        sections.current.get(id)?.unfold()
-        return
-      }
-      if (arrangement.tab !== id) save({ ...arrangement, tab: id })
-      tabbedSection.current?.unfold()
-    },
-  }))
+  // Shows a pane's tab, and unfolds its section
+  const show = (id: string) => {
+    const section = arrangement.sections.find(({ panes: shared }) => shared.includes(id))
+    if (!section) return
+    if (section.tab !== id) {
+      save({
+        sections: arrangement.sections.map((each) =>
+          each === section ? { ...each, tab: id } : each,
+        ),
+      })
+    }
+    sections.current.get(sectionId(section))?.unfold()
+  }
+  useImperativeHandle(panesRef, () => ({ show }))
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     setDragging(null)
@@ -138,59 +150,42 @@ export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
       onDragCancel={() => setDragging(null)}
       onDragEnd={onDragEnd}
     >
-      {arrangement.tabbed ? (
-        <TabbedPanes
-          panes={ordered}
-          tab={arrangement.tab}
-          sectionRef={tabbedSection}
-          onSelect={(id) => {
-            if (id !== arrangement.tab) save({ ...arrangement, tab: id })
-            tabbedSection.current?.unfold()
-          }}
-        />
-      ) : (
-        ordered.map((pane, index) => (
-          <Fragment key={pane.id}>
-            <SidebarSection
-              id={pane.id}
-              label={pane.title}
-              header={<PaneHeader pane={pane} />}
-              action={pane.action}
-              defaultSize={pane.defaultSize}
-              minSize={pane.minSize}
-              foldable
-              sectionRef={(handle) => {
-                if (handle) sections.current.set(pane.id, handle)
-                else sections.current.delete(pane.id)
-              }}
-              overlay={
-                <>
-                  <PaneDropZone
-                    id={`merge:${pane.id}`}
-                    zone={{ kind: 'merge', target: pane.id }}
-                    className="inset-x-0 top-0 h-10"
-                    indicator="inset-x-1 top-1 h-8"
-                  />
-                  <PaneDropZone
-                    id={`move:${pane.id}`}
-                    zone={{ kind: 'move', target: pane.id }}
-                    className="inset-x-0 top-10 bottom-0"
-                    // The dragged pane takes this one's place, so the mark sits on the side it lands
-                    indicator={
-                      dragging !== null && arrangement.order.indexOf(dragging) < index
-                        ? 'inset-x-1 bottom-1 h-1/2'
-                        : 'inset-x-1 top-1 h-1/2'
-                    }
-                  />
-                </>
-              }
-            >
-              {pane.children}
-            </SidebarSection>
-            <ResizableHandle aria-label="Resize sections" className={HANDLE} />
-          </Fragment>
-        ))
-      )}
+      <PaneDropContext value={lands}>
+        {arrangement.sections.map((section) => {
+          const shared = section.panes.flatMap((id) => byId.get(id) ?? [])
+          const [pane] = shared
+          if (!pane) return null
+          if (shared.length > 1) {
+            return (
+              <TabbedPanes
+                key={sectionId(section)}
+                section={section}
+                panes={shared}
+                sectionRef={sectionRef(section)}
+                onSelect={show}
+              />
+            )
+          }
+          return (
+            <Fragment key={pane.id}>
+              <SidebarSection
+                id={pane.id}
+                label={pane.title}
+                header={<PaneHeader pane={pane} />}
+                action={pane.action}
+                defaultSize={pane.defaultSize}
+                minSize={pane.minSize}
+                foldable
+                sectionRef={sectionRef(section)}
+                overlay={<SectionDropZones section={section} />}
+              >
+                {pane.children}
+              </SidebarSection>
+              <ResizableHandle aria-label="Resize sections" className={HANDLE} />
+            </Fragment>
+          )
+        })}
+      </PaneDropContext>
       {createPortal(
         <DragOverlay dropAnimation={null}>
           {dragging && (
