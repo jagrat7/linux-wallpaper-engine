@@ -291,18 +291,15 @@ export function MakerEditor({
               pending={editor.saving}
               onDropImage={(file) => void addImage(file)}
             >
-              {(busy) =>
-                // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
-                panelOpen && (
-                  <LayerOverlay
-                    document={document}
-                    selected={selected}
-                    onSelect={select}
-                    change={change}
-                    catchingUp={busy}
-                  />
-                )
-              }
+              {/* Hiding the panel shows the wallpaper as it will look, with nothing drawn over it */}
+              {panelOpen && (
+                <LayerOverlay
+                  document={document}
+                  selected={selected}
+                  onSelect={select}
+                  change={change}
+                />
+              )}
             </MakerPreview>
 
             <AnimatePresence>

@@ -19,8 +19,8 @@ interface MakerPreviewProps {
   pending: boolean
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
-  /** Drawn over the frame, at its size: the layer outlines. Told whether the frame is behind. */
-  children?: (busy: boolean) => ReactNode
+  /** Drawn over the frame, at its size: the layer outlines. */
+  children?: ReactNode
 }
 
 /**
@@ -102,7 +102,7 @@ export function MakerPreview({
       className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
     >
       <div
-        className={cn('bg-muted relative overflow-hidden', dragging && 'ring-primary ring-2')}
+        className={cn('relative overflow-hidden', dragging && 'ring-primary ring-2')}
         style={{
           aspectRatio: `${width} / ${height}`,
           width: `min(100cqw, calc(100cqh * ${width / height}))`,
@@ -113,10 +113,7 @@ export function MakerPreview({
             src={shown}
             alt={`Preview of ${project.document.title}`}
             draggable={false}
-            className={cn(
-              'size-full object-contain',
-              !frame && canRender && 'opacity-60 blur-[1px]',
-            )}
+            className="size-full object-contain"
           />
         ) : (
           <div className="size-full" />
@@ -133,7 +130,7 @@ export function MakerPreview({
           />
         )}
 
-        {children?.(busy)}
+        {children}
 
         {dragging && (
           <div className="bg-background/70 absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
