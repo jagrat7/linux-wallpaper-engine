@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type ReactNode, type RefObject } from 'react'
 import {
   normalizeWorkspaceModel,
-  useWorkspaceRef,
   Workspace,
   type DisableDropArgs,
   type TabsetNode,
+  type WorkspaceImperativeHandle,
   type WorkspaceModel,
   type WorkspaceModelInput,
   type WorkspaceNode,
@@ -83,14 +83,28 @@ function saved(panes: DockPane[]): WorkspaceModel | null {
   }
 }
 
+/** Shows a pane: picks its tab, and unfolds its pane if it is folded. */
+export function showPane(dock: WorkspaceImperativeHandle | null, id: string) {
+  const tabset =
+    dock && tabsetsIn(dock.getModel().root).find(({ tabs }) => tabs.some((tab) => tab.id === id))
+  if (!dock || !tabset) return
+  dock.selectTab(id)
+  if (tabset.collapsed) dock.expandTabset(tabset.id)
+}
+
+interface DockPanesProps {
+  panes: DockPane[]
+  /** Lets the editor show a pane, with `showPane`. */
+  workspaceRef: RefObject<WorkspaceImperativeHandle | null>
+}
+
 /**
  * The upper panes of the editor's side panel. Dragging a pane's header onto the other's merges
  * them into tabs, and dragging a tab to the top or bottom edge of a pane splits them again;
  * stacked, each folds from its header and the line between them resizes them. The arrangement
  * is kept across projects and restarts.
  */
-export function DockPanes({ panes }: { panes: DockPane[] }) {
-  const workspace = useWorkspaceRef()
+export function DockPanes({ panes, workspaceRef: workspace }: DockPanesProps) {
   const [initial] = useState(() => saved(panes) ?? stacked(panes))
   const byId = new Map(panes.map((pane) => [pane.id, pane]))
 

@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useDefaultLayout, usePanelRef } from 'react-resizable-panels'
+import { useDefaultLayout, usePanelRef, useWorkspaceRef } from 'react-resizable-panels'
 import {
   ArrowLeft,
   MoreVertical,
@@ -57,7 +57,7 @@ import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
-import { DockPanes } from './dock-panes'
+import { DockPanes, showPane } from './dock-panes'
 import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
@@ -110,6 +110,7 @@ export function MakerEditor({
   // The side panel keeps its width, and its sections their heights, across projects and restarts
   const layout = useDefaultLayout({ id: 'maker-editor', panelIds: ['preview', 'side'] })
   const sections = useDefaultLayout({ id: 'maker-panel', panelIds: ['panes', 'layers'] })
+  const dock = useWorkspaceRef()
   // A caption just added, whose text field takes focus
   const [newText, setNewText] = useState<number | null>(null)
   // What the title field shows while it is being typed in, even when emptied
@@ -138,6 +139,13 @@ export function MakerEditor({
     setSelectedId(id)
     setBrowsing(null)
     setNewText(null)
+  }
+
+  // A row picked in the layer list, or a layer just added, shows its settings in Effects, even
+  // when that pane is folded or behind Scene's tab
+  const pick = (id: number, nextPart?: LayerPart) => {
+    showPane(dock.current, 'effects')
+    select(id, nextPart)
   }
 
   const focusRow = (row: string) =>
@@ -197,7 +205,7 @@ export function MakerEditor({
         return
       }
       editor.replace(result.project.document)
-      select(result.project.document.layers.at(-1)?.id ?? 0)
+      pick(result.project.document.layers.at(-1)?.id ?? 0)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The picture could not be added')
     } finally {
@@ -210,6 +218,7 @@ export function MakerEditor({
       imageInput.current?.click()
       return
     }
+    showPane(dock.current, 'effects')
     change((current) => {
       const next = kind === 'text' ? addTextLayer(current) : addParticleLayer(current)
       const id = next.layers.at(-1)?.id ?? null
@@ -404,6 +413,7 @@ export function MakerEditor({
               >
                 <ResizablePanel id="panes" defaultSize="65%" minSize="6rem">
                   <DockPanes
+                    workspaceRef={dock}
                     panes={[
                       {
                         id: 'effects',
@@ -430,17 +440,22 @@ export function MakerEditor({
                             part={part}
                             change={change}
                             browsing={palette !== null}
-                            onAddEffect={(name) =>
-                              palette &&
-                              change((current) => {
-                                const next = addEffect(current, palette.id, name)
-                                const added = next.layers.find(({ id }) => id === palette.id)
-                                const id =
-                                  added?.kind === 'image' ? added.effects.at(-1)?.id : undefined
-                                select(palette.id, id)
-                                return next
-                              })
-                            }
+                            onAddEffect={(name) => {
+                              if (!palette) return
+                              // Focus follows the new effect to its row, as the palette closes
+                              let id: number | undefined
+                              flushSync(() =>
+                                change((current) => {
+                                  const next = addEffect(current, palette.id, name)
+                                  const added = next.layers.find((layer) => layer.id === palette.id)
+                                  id =
+                                    added?.kind === 'image' ? added.effects.at(-1)?.id : undefined
+                                  select(palette.id, id)
+                                  return next
+                                }),
+                              )
+                              if (id !== undefined) focusRow(`${palette.id}:${id}`)
+                            }}
                             onClosePalette={closePalette}
                             onRemoveEffect={(effectId) =>
                               selected && removeEffectFrom(selected.id, effectId)
@@ -483,7 +498,7 @@ export function MakerEditor({
                     document={document}
                     selected={selected?.id ?? null}
                     part={part}
-                    onSelect={select}
+                    onSelect={pick}
                     change={change}
                     onRemoveEffect={removeEffectFrom}
                   />
