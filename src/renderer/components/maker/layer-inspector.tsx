@@ -17,6 +17,13 @@ import { InspectorSection } from './inspector-section'
 import { NumberField, PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
 
+// A particle layer's position is where its preset emits from
+const POSITION_TITLES = {
+  image: 'Position and size',
+  text: 'Position',
+  particle: 'Emitter position',
+} as const satisfies Record<MakerLayer['kind'], string>
+
 interface LayerInspectorProps {
   document: MakerDocument
   layer: MakerLayer
@@ -49,7 +56,7 @@ export function LayerInspector({
   const position = (
     <InspectorSection
       key={`position-${layer.id}`}
-      title={layer.kind === 'image' ? 'Position and size' : 'Position'}
+      title={POSITION_TITLES[layer.kind]}
       // Folded for the backdrop, whose effects come first; open for a smaller picture
       defaultOpen={layer.kind !== 'image' || !coversCanvas(layer, document)}
     >
