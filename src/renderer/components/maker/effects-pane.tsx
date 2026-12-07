@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Move, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
@@ -6,9 +6,6 @@ import { layerLabel, partTitle, toggleEffect, type LayerPart } from '@/lib/maker
 import { EffectIcon } from './effect-icons'
 import { EffectPalette } from './effect-palette'
 import { LayerInspector } from './layer-inspector'
-import { LAYER_ICONS } from './layer-icons'
-
-const ROW_ICON = 'text-muted-foreground size-3.5 shrink-0'
 
 interface EffectsPaneProps {
   document: MakerDocument
@@ -55,24 +52,17 @@ export function EffectsPane({
     layer.kind === 'image' && typeof part === 'number'
       ? layer.effects.find(({ id }) => id === part)
       : undefined
-  const LayerIcon = LAYER_ICONS[layer.kind]
-  const icon = effect ? (
-    <span className="bg-muted/60 size-5 shrink-0 rounded p-px" data-play="hover">
-      <EffectIcon effect={effect.effect} className="size-full" />
-    </span>
-  ) : part === 'position' ? (
-    <Move className={ROW_ICON} aria-hidden />
-  ) : (
-    <LayerIcon className={ROW_ICON} aria-hidden />
-  )
-
   return (
     <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-      <div className="flex h-8 items-center gap-2 border-b pr-0.5 pl-1">
-        {icon}
-        <span className="truncate text-sm font-medium">{partTitle(layer, part)}</span>
-        <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
-          {layerLabel(layer)}
+      {/* The layer is the one picked in the list, so its name is only in the tooltip */}
+      <div className="flex h-9 items-center gap-2 pt-1 pl-1" title={layerLabel(layer)}>
+        {effect && (
+          <span className="bg-muted/60 size-4 shrink-0 rounded p-px" data-play="hover">
+            <EffectIcon effect={effect.effect} className="size-full" />
+          </span>
+        )}
+        <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs font-medium">
+          {partTitle(layer, part)}
         </span>
         {effect && (
           <>

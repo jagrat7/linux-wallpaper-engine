@@ -61,6 +61,8 @@ interface SidebarSectionProps {
    * the panel reports its new size, so a field in it can take focus as it mounts.
    */
   sectionRef?: Ref<SectionHandle>
+  /** Draws a line under the header, as under a row of tabs. */
+  divided?: boolean
   /** Drawn over the whole section, such as where a dragged pane would land. */
   overlay?: ReactNode
   className?: string
@@ -80,6 +82,7 @@ export function SidebarSection({
   minSize,
   foldable,
   sectionRef,
+  divided,
   overlay,
   className,
   children,
@@ -112,7 +115,12 @@ export function SidebarSection({
       onResize={() => setFolded(panel.current?.isCollapsed() ?? false)}
     >
       <section aria-label={label} className="bg-sidebar relative flex h-full min-h-0 flex-col">
-        <div className="flex h-10 shrink-0 items-center justify-between gap-2 pr-2 pl-2">
+        <div
+          className={cn(
+            'flex h-10 shrink-0 items-center justify-between gap-2 pr-2 pl-2',
+            divided && !folded && 'border-border/65 border-b',
+          )}
+        >
           <SectionFoldContext value={fold}>{header}</SectionFoldContext>
           {!folded && action}
         </div>

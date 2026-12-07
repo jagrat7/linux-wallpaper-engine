@@ -32,6 +32,7 @@ export function TabbedPanes({ panes, tab, sectionRef, onSelect }: TabbedPanesPro
         defaultSize={Number.isFinite(stacked) && stacked > 0 ? `${stacked}%` : '65%'}
         minSize="8rem"
         foldable
+        divided
         sectionRef={sectionRef}
         overlay={
           <>
