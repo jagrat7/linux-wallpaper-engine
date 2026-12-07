@@ -30,6 +30,14 @@ const isScrollbarClass = (token, allow) => {
   )
 }
 
+/** A class that lets an element scroll, e.g. `overflow-y-auto` or `md:overflow-scroll`. */
+const scrolls = (token) =>
+  /^!?overflow-(?:[xy]-)?(?:auto|scroll)!?$/.test(splitVariants(token).at(-1))
+
+/** Whether any class in the list is an allowed scrollbar utility, under any variant. */
+const styled = (tokens, allow) =>
+  tokens.some((token) => allow.includes(splitVariants(token).at(-1).replace(/^!|!$/g, '')))
+
 export default {
   meta: {
     type: 'problem',
@@ -45,6 +53,8 @@ export default {
     messages: {
       useScrollbarStyled:
         "Use the scrollbar-styled utility instead of '{{className}}', so every scrollbar looks the same.",
+      styleScroller:
+        "Add the scrollbar-styled utility next to '{{className}}', so this scrollbar looks like every other one.",
     },
   },
   create(context) {
@@ -59,9 +69,27 @@ export default {
       }
     }
 
+    // A class list that scrolls has to style its scrollbar too; a template literal's parts are
+    // read as one list, so `scrollbar-styled ${extra} overflow-auto` passes
+    const checkScroller = (node, text) => {
+      if (typeof text !== 'string' || !text.includes('overflow-')) return
+      const tokens = text.split(/\s+/).filter(Boolean)
+      const scroller = tokens.find(scrolls)
+      if (scroller && !styled(tokens, allow)) {
+        context.report({ node, messageId: 'styleScroller', data: { className: scroller } })
+      }
+    }
+
     return {
       Literal(node) {
         check(node, node.value)
+        checkScroller(node, node.value)
+      },
+      TemplateLiteral(node) {
+        checkScroller(
+          node,
+          node.quasis.map((quasi) => quasi.value.cooked ?? quasi.value.raw).join(' '),
+        )
       },
       TemplateElement(node) {
         check(node, node.value.cooked ?? node.value.raw)
