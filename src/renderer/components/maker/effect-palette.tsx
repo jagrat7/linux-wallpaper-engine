@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useId, useState, type CSSProperties } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { IconTile } from '@/components/ui/icon-tile'
 import { Input } from '@/components/ui/input'
@@ -34,6 +34,7 @@ export function EffectPalette({ onAdd, disabled, wide }: EffectPaletteProps) {
   const [query, setQuery] = useState('')
   const [hovered, setHovered] = useState<MakerEffectDefinition | null>(null)
   const groups = searchMakerEffects(query)
+  const descriptionId = useId()
 
   return (
     <Popover
@@ -96,6 +97,7 @@ export function EffectPalette({ onAdd, disabled, wide }: EffectPaletteProps) {
                     icon={<EffectIcon effect={effect.id} />}
                     label={effect.name}
                     aria-label={`Add ${effect.name}`}
+                    aria-describedby={`${descriptionId}-${effect.id}`}
                     style={LOOP_OFFSETS.get(effect.id)}
                     onPointerEnter={() => setHovered(effect)}
                     onFocus={() => setHovered(effect)}
@@ -110,6 +112,15 @@ export function EffectPalette({ onAdd, disabled, wide }: EffectPaletteProps) {
               </div>
             </section>
           ))}
+          <div hidden>
+            {groups.flatMap(({ effects }) =>
+              effects.map((effect) => (
+                <span key={effect.id} id={`${descriptionId}-${effect.id}`}>
+                  {makerEffectSummary(effect)}
+                </span>
+              )),
+            )}
+          </div>
           {groups.length === 0 && (
             <p className="text-muted-foreground py-8 text-center text-xs">No effects match</p>
           )}
