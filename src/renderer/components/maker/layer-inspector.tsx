@@ -4,13 +4,7 @@ import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import {
-  MAKER_PARTICLE_OPTIONS,
-  changeLayer,
-  coversCanvas,
-  moveLayer,
-  particleNote,
-} from '@/lib/maker'
+import { MAKER_PARTICLE_OPTIONS, changeLayer, moveLayer, particleNote } from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { EffectsPanel } from './effects-panel'
 import { InspectorRow } from './inspector-row'
@@ -57,12 +51,7 @@ export function LayerInspector({
   const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
 
   const position = (
-    <InspectorSection
-      key={`position-${layer.id}`}
-      title={POSITION_TITLES[layer.kind]}
-      // Folded for the backdrop, whose effects come first; open for a smaller picture
-      defaultOpen={layer.kind !== 'image' || !coversCanvas(layer, document)}
-    >
+    <InspectorSection key={`position-${layer.id}`} title={POSITION_TITLES[layer.kind]}>
       <InspectorRow
         label="X / Y"
         onReset={

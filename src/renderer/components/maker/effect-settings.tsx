@@ -45,16 +45,11 @@ export function EffectSettings({
   const note = effectNote(instance.effect, Object.keys(instance.values).length > 0)
 
   return (
-    <div
-      role="group"
-      aria-label={`${name} settings`}
-      className="bg-muted/30 border-border rounded-lg border"
-    >
+    <div role="group" aria-label={`${name} settings`}>
       {/* Stays in view while the rows scroll, so the open effect's name and actions do too */}
       <div
         className={cn(
-          // -top-3 takes up the scrolling panel's padding, so no row shows above it
-          'bg-sidebar sticky -top-3 z-10 flex items-center gap-2 rounded-t-lg py-1 pr-1 pl-1.5',
+          'bg-sidebar sticky top-0 z-10 flex items-center gap-2 py-1.5',
           properties.length > 0 && 'border-border border-b',
         )}
       >
@@ -89,7 +84,7 @@ export function EffectSettings({
         />
       </div>
       {properties.length > 0 && (
-        <div className="px-1.5 py-1.5">
+        <div className="py-1.5">
           {note && <p className="text-muted-foreground px-1 pb-1 text-xs">{note}</p>}
           {properties.map((property) => (
             <PropertyRow
