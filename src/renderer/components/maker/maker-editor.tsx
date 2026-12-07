@@ -45,6 +45,7 @@ import { useMakerEditor } from '@/hooks/use-maker-editor'
 import {
   addEffect,
   addParticleLayer,
+  addGroupLayer,
   addSolidLayer,
   addTextLayer,
   layerParts,
@@ -265,9 +266,11 @@ export function MakerEditor({
       const next =
         kind === 'text'
           ? addTextLayer(current)
-          : kind === 'solid'
-            ? addSolidLayer(current)
-            : addParticleLayer(current)
+          : kind === 'group'
+            ? addGroupLayer(current)
+            : kind === 'solid'
+              ? addSolidLayer(current)
+              : addParticleLayer(current)
       const id = next.layers.at(-1)?.id ?? null
       select(id ?? 0, 'settings')
       if (kind === 'text') setNewText(id)

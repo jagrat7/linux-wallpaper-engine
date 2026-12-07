@@ -13,8 +13,10 @@ import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
   changeLayer,
+  layerLabel,
   particleNote,
   setCaption,
+  setLayerGroup,
   showLayerWhen,
   toggleCaptionInput,
   type LayerPart,
@@ -364,7 +366,29 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         </>
       )}
 
-      {layer.kind !== 'sound' && (
+      {layer.kind === 'group' &&
+        document.layers.toReversed().map(
+          (member) =>
+            (member.kind === 'image' || member.kind === 'solid') && (
+              <InspectorRow key={member.id} label={layerLabel(member)}>
+                {(labelId) => (
+                  <Switch
+                    checked={member.parent === layer.id}
+                    onCheckedChange={(inGroup) =>
+                      change((current) =>
+                        setLayerGroup(current, member.id, inGroup ? layer.id : undefined),
+                      )
+                    }
+                    aria-labelledby={labelId}
+                    className="ml-auto"
+                  />
+                )}
+              </InspectorRow>
+            ),
+        )}
+
+      {/* A dropdown cannot keep a sound quiet or hide a group's layers, so neither has Shown */}
+      {layer.kind !== 'sound' && layer.kind !== 'group' && (
         <InspectorRow label="Shown">
           {(labelId) => (
             <SelectControl

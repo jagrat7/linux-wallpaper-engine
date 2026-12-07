@@ -30,6 +30,8 @@ interface LayerRowProps {
   change: MakerChange
   /** Absent when the layer is the last one, which a wallpaper needs. */
   onRemove?: () => void
+  /** Indented under the group it is in. */
+  nested?: boolean
   onRemoveEffect: (effectId: number) => void
 }
 
@@ -47,6 +49,7 @@ export function LayerRow({
   change,
   onRemove,
   onRemoveEffect,
+  nested,
 }: LayerRowProps) {
   const Icon = LAYER_ICONS[layer.kind]
   const label = layerLabel(layer)
@@ -64,7 +67,7 @@ export function LayerRow({
         : undefined
 
   return (
-    <SortableItem value={String(layer.id)}>
+    <SortableItem value={String(layer.id)} className={cn(nested && 'ml-5')}>
       <PartRow
         part={String(layer.id)}
         icon={<Icon className={ROW_ICON} aria-hidden />}
@@ -96,21 +99,24 @@ export function LayerRow({
         }
         actions={
           <>
-            <IconButton
-              icon={layer.visible ? Shown : Hidden}
-              size="sm"
-              className={cn(layer.visible && REVEAL)}
-              aria-label={`${layer.visible ? hide : show} ${label}`}
-              title={layer.visible ? hide : show}
-              onClick={() =>
-                change((document) =>
-                  changeLayer(document, layer.id, (current) => ({
-                    ...current,
-                    visible: !current.visible,
-                  })),
-                )
-              }
-            />
+            {/* The renderer draws a hidden group's layers all the same, so a group has no eye */}
+            {layer.kind !== 'group' && (
+              <IconButton
+                icon={layer.visible ? Shown : Hidden}
+                size="sm"
+                className={cn(layer.visible && REVEAL)}
+                aria-label={`${layer.visible ? hide : show} ${label}`}
+                title={layer.visible ? hide : show}
+                onClick={() =>
+                  change((document) =>
+                    changeLayer(document, layer.id, (current) => ({
+                      ...current,
+                      visible: !current.visible,
+                    })),
+                  )
+                }
+              />
+            )}
             {onRemove && (
               <IconButton
                 icon={Trash2}

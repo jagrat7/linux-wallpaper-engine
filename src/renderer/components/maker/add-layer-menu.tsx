@@ -1,5 +1,14 @@
 import { useRef } from 'react'
-import { Image as ImageIcon, Loader2, Music, Plus, Sparkles, Square, Type } from 'lucide-react'
+import {
+  Folder,
+  Image as ImageIcon,
+  Loader2,
+  Music,
+  Plus,
+  Sparkles,
+  Square,
+  Type,
+} from 'lucide-react'
 import type { MakerLayerKind } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
@@ -60,6 +69,10 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
           <DropdownMenuItem onClick={() => add('text')}>
             <Type className="size-4" />
             Caption
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('group')}>
+            <Folder className="size-4" />
+            Group
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('sound')}>
             <Music className="size-4" />

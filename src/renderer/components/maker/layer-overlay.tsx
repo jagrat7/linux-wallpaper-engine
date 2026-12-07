@@ -132,7 +132,7 @@ export function LayerOverlay({
       onPointerDown={(event) => {
         if (event.button !== 0) return
         const point = canvasPoint(event)
-        const layer = layerAt(document, point[0], point[1])
+        const layer = layerAt(document, point[0], point[1], selected)
         if (!layer) return
         onSelect(layer.id)
         // The picked layer takes the keyboard, so arrow keys nudge it straight away
@@ -150,7 +150,7 @@ export function LayerOverlay({
         const current = drag.current
         if (!current) {
           const [x, y] = canvasPoint(event)
-          const under = layerAt(document, x, y)
+          const under = layerAt(document, x, y, selected)
           if (under?.id !== hovered?.id) setHovered(under)
           return
         }
@@ -241,7 +241,7 @@ export function LayerOverlay({
           style={backdrop ? undefined : asPercent(selectedBox, document)}
         >
           {stale && <DragGhost layer={selected} document={document} />}
-          {selected.kind === 'particle' && (
+          {(selected.kind === 'particle' || selected.kind === 'group') && (
             <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />
           )}
         </button>

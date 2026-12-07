@@ -330,6 +330,31 @@ describe('scene project generator', () => {
     })
   })
 
+  it('writes a group, and the layers in it relative to it', () => {
+    const document = newDocument('group', WIDTH, HEIGHT)
+    document.layers.push(
+      { kind: 'group', id: 30, name: 'Group', visible: true, origin: [400, 200] },
+      {
+        kind: 'solid',
+        id: 31,
+        name: 'Solid color',
+        visible: true,
+        origin: [500, 300],
+        size: [100, 100],
+        color: '0 0 1',
+        parent: 30,
+      },
+    )
+    const [, group, solid] = scene(document).objects
+    expect(group).toEqual({
+      disablepropagation: false,
+      id: 30,
+      name: 'Group',
+      origin: '400.00000 200.00000 0.00000',
+    })
+    expect(solid).toMatchObject({ origin: '100.00000 100.00000 0.00000', parent: 30 })
+  })
+
   it('writes a sound with its file, how it plays and its volume, and leaves a muted one out', () => {
     const document = newDocument('sound', WIDTH, HEIGHT)
     document.layers.push(sound(true))

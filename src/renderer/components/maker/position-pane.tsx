@@ -27,7 +27,9 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
 
   const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
   const depth =
-    layer.kind !== 'text' && document.scene?.values.cameraparallax === true
+    layer.kind !== 'text' &&
+    layer.kind !== 'group' &&
+    document.scene?.values.cameraparallax === true
       ? (layer.parallaxDepth ?? [1, 1])
       : null
   const setScale = (scale: number, group?: string) =>
@@ -156,7 +158,8 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
                   onChange={(value) =>
                     change((current) =>
                       changeLayer(current, layer.id, (edit) => {
-                        if (edit.kind === 'text' || edit.kind === 'sound') return edit
+                        if (edit.kind === 'text' || edit.kind === 'sound' || edit.kind === 'group')
+                          return edit
                         const parallaxDepth: [number, number] = [...(edit.parallaxDepth ?? [1, 1])]
                         parallaxDepth[index] = value
                         return { ...edit, parallaxDepth }

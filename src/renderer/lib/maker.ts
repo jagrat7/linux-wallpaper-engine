@@ -133,14 +133,55 @@ export const changeLayer = (
   layers: document.layers.map((layer) => (layer.id === id ? change(layer) : layer)),
 })
 
-/** Reorders the layers to `ids`, which lists them top first, the way the layer list shows them. */
+/** The group a layer is in, if it is in one. */
+export const layerGroup = (layer: MakerLayer): number | undefined =>
+  layer.kind === 'image' || layer.kind === 'solid' ? layer.parent : undefined
+
+// A group's layers stay right under it in the list, in their own order, so a group stacks as one
+const keepGroupsTogether = (layers: MakerLayer[]): MakerLayer[] => {
+  const grouped = (layer: MakerLayer) =>
+    layers.some((group) => group.kind === 'group' && group.id === layerGroup(layer))
+  return layers.flatMap((layer) => {
+    if (grouped(layer)) return []
+    if (layer.kind !== 'group') return [layer]
+    return [...layers.filter((member) => layerGroup(member) === layer.id), layer]
+  })
+}
+
+/**
+ * Reorders the layers to `ids`, which lists them top first, the way the layer list shows them.
+ * A group's layers move with it, and a layer dragged out of its group goes back in.
+ */
 export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocument => ({
   ...document,
-  layers: inOrder(document.layers, ids.toReversed()),
+  layers: keepGroupsTogether(inOrder(document.layers, ids.toReversed())),
 })
 
+/** Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`). */
+export const setLayerGroup = (
+  document: MakerDocument,
+  id: number,
+  parent: number | undefined,
+): MakerDocument => ({
+  ...document,
+  layers: keepGroupsTogether(
+    document.layers.map((layer) =>
+      layer.id === id && (layer.kind === 'image' || layer.kind === 'solid')
+        ? { ...layer, parent }
+        : layer,
+    ),
+  ),
+})
+
+/** Removes a layer; a removed group's layers stay where they are. */
 export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
-  pruneProperties({ ...document, layers: document.layers.filter((layer) => layer.id !== id) })
+  pruneProperties({
+    ...document,
+    layers: document.layers.flatMap((layer) => {
+      if (layer.id === id) return []
+      return layerGroup(layer) === id ? [{ ...layer, parent: undefined }] : [layer]
+    }),
+  })
 
 /** The layer that takes a removed one's place: the one under it, or the one over it when it was lowest. */
 export function layerReplacing(document: MakerDocument, id: number): MakerLayer | undefined {
@@ -171,7 +212,16 @@ export function moveLayer(
   const x = placeOnAxis(origin[0], layer.origin[0], document.width)
   const y = placeOnAxis(origin[1], layer.origin[1], document.height)
   if (x === layer.origin[0] && y === layer.origin[1]) return document
-  return changeLayer(document, id, (current) => ({ ...current, origin: [x, y] }))
+  // A group's layers move by as much as it does
+  const [dx, dy] = [x - layer.origin[0], y - layer.origin[1]]
+  return {
+    ...document,
+    layers: document.layers.map((current) => {
+      if (current.id === id) return { ...current, origin: [x, y] }
+      if (layer.kind !== 'group' || layerGroup(current) !== id) return current
+      return { ...current, origin: [current.origin[0] + dx, current.origin[1] + dy] }
+    }),
+  }
 }
 
 export const addTextLayer = (document: MakerDocument): MakerDocument => ({
@@ -204,6 +254,21 @@ export const addSolidLayer = (document: MakerDocument): MakerDocument => ({
       origin: [document.width / 2, document.height / 2],
       size: [256, 256],
       color: '1 1 1',
+    },
+  ],
+})
+
+/** A new empty group on the canvas's centre, at the top of the list. */
+export const addGroupLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'group',
+      id: nextMakerId(document),
+      name: 'Group',
+      visible: true,
+      origin: [document.width / 2, document.height / 2],
     },
   ],
 })
@@ -681,6 +746,7 @@ const SETTINGS_TITLES = {
   text: 'Caption',
   particle: 'Particles',
   sound: 'Sound',
+  group: 'Group',
 } as const
 
 /**
@@ -724,12 +790,12 @@ export interface CanvasBox {
 // The renderer draws a caption about this wide and tall per point of size and character
 const TEXT_WIDTH_PER_POINT = 0.6
 const TEXT_HEIGHT_PER_POINT = 1.3
-// A particle layer has no size of its own; it is picked within this share of the canvas
+// A particle layer or group has no size of its own; it is picked within this share of the canvas
 const PARTICLE_REACH = 0.04
 
 /**
  * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
- * or a small square around a particle emitter.
+ * or a small square around a particle emitter or a group's centre.
  */
 export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
   const [x, y] = layer.origin
@@ -802,23 +868,31 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
   )
 }
 
-/** The top visible layer under a point on the canvas, in pixels from the top left. */
-export function layerAt(document: MakerDocument, x: number, y: number): MakerLayer | null {
-  return (
-    document.layers.findLast((layer) => {
-      if (!layer.visible || layer.kind === 'sound') return false
-      const box = layerBox(layer, document)
-      const dx = x - layer.origin[0]
-      const dy = y - layer.origin[1]
-      const angle = toRadians(box.rotation ?? 0)
-      const cos = Math.cos(angle)
-      const sin = Math.sin(angle)
-      return (
-        Math.abs(dx * cos + dy * sin) <= box.width / 2 &&
-        Math.abs(dy * cos - dx * sin) <= box.height / 2
-      )
-    }) ?? null
-  )
+/**
+ * The top visible layer under a point on the canvas, in pixels from the top left. A group is
+ * found only while picked, by its centre, ahead of the layers over it.
+ */
+export function layerAt(
+  document: MakerDocument,
+  x: number,
+  y: number,
+  picked?: MakerLayer | null,
+): MakerLayer | null {
+  const under = (layer: MakerLayer) => {
+    if (!layer.visible || layer.kind === 'sound') return false
+    const box = layerBox(layer, document)
+    const dx = x - layer.origin[0]
+    const dy = y - layer.origin[1]
+    const angle = toRadians(box.rotation ?? 0)
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    return (
+      Math.abs(dx * cos + dy * sin) <= box.width / 2 &&
+      Math.abs(dy * cos - dx * sin) <= box.height / 2
+    )
+  }
+  if (picked?.kind === 'group' && under(picked)) return picked
+  return document.layers.findLast((layer) => layer.kind !== 'group' && under(layer)) ?? null
 }
 
 // ── How effect values are shown ────────────────────────────────────────────

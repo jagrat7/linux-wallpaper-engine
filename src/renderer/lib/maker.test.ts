@@ -9,6 +9,7 @@ import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
   addEffect,
+  addGroupLayer,
   addParticleLayer,
   addTextLayer,
   editedAgo,
@@ -30,6 +31,7 @@ import {
   removeUserProperty,
   reorderLayers,
   setCaption,
+  setLayerGroup,
   showLayerWhen,
   toggleCaptionInput,
   searchMakerEffects,
@@ -310,6 +312,44 @@ describe('wallpaper settings', () => {
     const after = removed.layers[0]
     expect(removed.properties).toEqual([])
     expect(after?.kind === 'image' && after.effects[0]?.bindings).toEqual({})
+  })
+})
+
+describe('groups', () => {
+  // Bottom first: the picture, a caption, then an empty group
+  const document = addGroupLayer(addTextLayer(structuredClone(picture)))
+  const [image, text, group] = document.layers.map(({ id }) => id)
+  const grouped = setLayerGroup(document, image, group)
+  const order = (current: typeof document) => current.layers.map(({ id }) => id)
+
+  it('keeps a group’s layers right under it, wherever they are dragged', () => {
+    expect(order(grouped)).toEqual([text, image, group])
+    // The list is top first; dragging the picture to the top puts it back under its group
+    expect(order(reorderLayers(grouped, [image, group, text].map(String)))).toEqual([
+      text,
+      image,
+      group,
+    ])
+    expect(order(reorderLayers(grouped, [text, group, image].map(String)))).toEqual([
+      image,
+      group,
+      text,
+    ])
+  })
+
+  it('moves a group’s layers with it, and lets them go when it is removed', () => {
+    const moved = moveLayer(grouped, group, [1060, 640])
+    expect(moved.layers.find(({ id }) => id === image)?.origin).toEqual([1060, 640])
+    expect(moved.layers.find(({ id }) => id === text)?.origin).toEqual([960, 540])
+    const freed = removeLayer(moved, group).layers.find(({ id }) => id === image)
+    expect(freed?.kind === 'image' && freed.parent).toBeUndefined()
+  })
+
+  it('finds a group on the canvas by its centre only while it is picked', () => {
+    const picked = grouped.layers.find(({ id }) => id === group)
+    expect(layerAt(grouped, 960, 540)?.id).toBe(image)
+    expect(layerAt(grouped, 960, 540, picked)?.id).toBe(group)
+    expect(layerAt(grouped, 10, 10, picked)?.id).toBe(image)
   })
 })
 

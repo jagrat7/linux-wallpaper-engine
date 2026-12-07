@@ -410,6 +410,9 @@ export const MakerEffectInstance = Schema.Struct({
 })
 export type MakerEffectInstance = typeof MakerEffectInstance.Type
 
+// The group a picture or solid moves with. Its origin stays on the canvas, like any other layer's
+const Parent = Schema.optional(ObjectId)
+
 const MakerLayerBase = {
   /** Unique within the project; also the object's `id` in scene.json. */
   id: ObjectId,
@@ -425,6 +428,7 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('image'),
+    parent: Parent,
     /** Texture stem under materials/, without the extension. */
     texture: Stem,
     /** The picture's size in pixels. */
@@ -443,10 +447,13 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('solid'),
+    parent: Parent,
     size: Pair,
     color: Schema.String,
     parallaxDepth: Schema.optional(Pair),
   }),
+  /** An empty layer the pictures and solids in it move with. */
+  Schema.Struct({ ...MakerLayerBase, kind: Schema.Literal('group') }),
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('sound'),
