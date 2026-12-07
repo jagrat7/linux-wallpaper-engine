@@ -1,29 +1,15 @@
-import { Effect } from 'effect'
+import { Effect, type Context } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { vi } from 'vite-plus/test'
+import type { AppRuntime, AppServices } from '../../src/main/runtime'
+import { DatabaseService } from '../../src/main/services/database/database'
+import { SupervisorService } from '../../src/main/services/supervisor/supervisor'
 import type { TestEnv } from './test-env'
 
-// The app's real main-process services on a test machine. Services are module
-// singletons, so each `bootApp` loads fresh copies of every module and opens the
-// database file again, as a new launch of the app would. Nothing is mocked: the
-// renderer starts the fake backend, the supervisor saves to SQLite, the Steam
-// provider reads the library on disk.
-
-const modules = {
-  database: () => import('../../src/main/services/database/database'),
-  supervisor: () => import('../../src/main/services/supervisor/supervisor'),
-  renderer: () => import('../../src/main/services/renderers/renderer'),
-  playlists: () => import('../../src/main/services/playlists/playlist'),
-  providers: () => import('../../src/main/services/providers/provider'),
-  compatibility: () => import('../../src/main/services/compatibility'),
-  settings: () => import('../../src/main/services/settings'),
-  invalidation: () => import('../../src/main/services/invalidation'),
-  systemTheme: () => import('../../src/main/services/system-theme/system-theme'),
-  display: () => import('../../src/main/services/display'),
-}
-
-type Modules = typeof modules
-type Loaded<K extends keyof Modules> = Awaited<ReturnType<Modules[K]>>
+// The app's real main-process services on a test machine. Each `bootApp` builds a
+// new runtime from fresh copies of every module and opens the database file again,
+// as a new launch of the app would. Nothing is mocked: the renderer starts the fake
+// backend, the supervisor saves to SQLite, the Steam provider reads the library on disk.
 
 /** A row of the `wallpapers` table, as a scan of the library saves it. */
 export interface LibraryRow {
@@ -34,7 +20,12 @@ export interface LibraryRow {
 }
 
 export interface TestApp {
-  load<K extends keyof Modules>(name: K): Promise<Loaded<K>>
+  /** The runtime every service of this launch runs on, for code that takes one, such as `inProcessCaller`. */
+  readonly runtime: AppRuntime
+  /** Service `tag` of this launch, such as `app.service(SupervisorService)`. */
+  service<I extends AppServices, S>(tag: Context.Key<I, S>): S
+  /** Runs `effect` on this launch's services. */
+  run<A, E>(effect: Effect.Effect<A, E, AppServices>): Promise<A>
   /** Runs raw SQL on the app's database. */
   sql<A extends object = Record<string, unknown>>(
     statement: string,
@@ -47,33 +38,36 @@ export interface TestApp {
 }
 
 /**
- * Load fresh app modules and open the database at `env.dbPath`, migrating it and
- * importing the old JSON files from `env.userData`, as main does at launch.
+ * Builds a runtime from fresh app modules and opens the database at `env.dbPath`,
+ * migrating it and importing the old JSON files from `env.userData`, as main does at launch.
  */
 export const bootApp = async (env: TestEnv): Promise<TestApp> => {
   vi.resetModules()
-  const loaded = new Map<keyof Modules, Promise<unknown>>()
-  const load = <K extends keyof Modules>(name: K): Promise<Loaded<K>> => {
-    if (!loaded.has(name)) loaded.set(name, modules[name]())
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return loaded.get(name) as Promise<Loaded<K>>
-  }
-  const { databaseService } = await load('database')
-  await databaseService.open({ filename: env.dbPath, oldFilesFolder: env.userData })
+  const { makeAppRuntime } = await import('../../src/main/runtime')
+  const runtime = makeAppRuntime()
+  // Tags are found by their key, so the ones a test imports find this runtime's services
+  const service = <I extends AppServices, S>(tag: Context.Key<I, S>): S =>
+    runtime.runSync(Effect.service(tag))
+  const database = service(DatabaseService)
+  await runtime.runPromise(database.open({ filename: env.dbPath, oldFilesFolder: env.userData }))
 
   const sql = <A extends object = Record<string, unknown>>(
     statement: string,
     params: unknown[] = [],
   ) =>
-    databaseService.run(
-      Effect.gen(function* () {
-        const client = yield* SqlClient.SqlClient
-        return yield* client.unsafe<A>(statement, params)
-      }),
+    runtime.runPromise(
+      database.run(
+        Effect.gen(function* () {
+          const client = yield* SqlClient.SqlClient
+          return yield* client.unsafe<A>(statement, params)
+        }),
+      ),
     )
 
   return {
-    load,
+    runtime,
+    service,
+    run: (effect) => runtime.runPromise(effect),
     sql,
     async seedLibrary(rows) {
       for (const row of rows) {
@@ -93,11 +87,9 @@ export const bootApp = async (env: TestEnv): Promise<TestApp> => {
       }
     },
     async quit() {
-      if (loaded.has('supervisor')) (await load('supervisor')).supervisorService.shutdown()
-      else if (loaded.has('renderer')) {
-        ;(await load('renderer')).rendererService.renderers['linux-wallpaperengine'].shutdown()
-      }
-      await databaseService.close()
+      service(SupervisorService).shutdown()
+      await runtime.runPromise(database.close)
+      await runtime.dispose()
     },
   }
 }

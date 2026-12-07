@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { hex6, params, timeout } from '#test/helpers/arbitraries'
 import { createTestEnv } from '#test/helpers/test-env'
+import { SystemThemeService } from './system-theme'
 
 // The system theme service on a Hyprland desktop, reading theme files
 // fast-check writes into a test HOME, with the fake desktop portal answering or
@@ -12,13 +13,12 @@ import { createTestEnv } from '#test/helpers/test-env'
 // with what the documented reading rules give.
 
 const env = createTestEnv({ desktop: 'Hyprland' })
-const loadTheme = async (of: TestApp) => (await of.load('systemTheme')).systemThemeService
 let app: TestApp
-let service: Awaited<ReturnType<typeof loadTheme>>
+let service: SystemThemeService['Service']
 
 beforeAll(async () => {
   app = await bootApp(env)
-  service = await loadTheme(app)
+  service = app.service(SystemThemeService)
 })
 afterAll(async () => {
   service.stopWatching()
@@ -158,7 +158,7 @@ it(
         fc.boolean(),
         async ({ colors, toml }, old) => {
           writeThemeFiles({ [old ? 'omarchyColorsOld' : 'omarchyColors']: toml })
-          const theme = await service.getTheme()
+          const theme = await app.run(service.getTheme)
           const expected = omarchyPalette(colors)
           expect(lower(pick(theme.palette, Object.keys(expected ?? { background: '' })))).toEqual(
             lower(definedOnly(expected)),
@@ -221,7 +221,7 @@ it(
     await fc.assert(
       fc.asyncProperty(hyprConfig, async ({ colors, files }) => {
         writeThemeFiles(files)
-        const theme = await service.getTheme()
+        const theme = await app.run(service.getTheme)
         const named = Object.values(colors).some((value) => value !== undefined)
 
         expect(
@@ -294,7 +294,7 @@ it(
           )
           const background = winner < 0 ? undefined : `#${backgrounds[winner]}`
 
-          const theme = await service.getTheme()
+          const theme = await app.run(service.getTheme)
           expect(theme.palette?.background).toBe(background)
           expect(theme.scheme).toBe(
             portal?.scheme ?? (background === undefined ? 'dark' : schemeOf(background)),

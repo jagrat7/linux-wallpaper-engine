@@ -6,6 +6,8 @@ import { pickRandomWallpaper } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
 import { createTestEnv } from '#test/helpers/test-env'
+import { CompatibilityService } from '../compatibility'
+import { ProviderService } from './provider'
 
 // The library the providers keep in SQLite: scans of a Steam library whose
 // folders come and go, the lookups a screen item's id leads to, and each
@@ -16,12 +18,11 @@ const keyOf = (id: string): WallpaperKey => `steam:${id}`
 const env = createTestEnv()
 let app: TestApp
 
-const loadProviders = async (of: TestApp) => (await of.load('providers')).providerService
-let providers: Awaited<ReturnType<typeof loadProviders>>
+let providers: ProviderService['Service']
 
 beforeAll(async () => {
   app = await bootApp(env)
-  providers = await loadProviders(app)
+  providers = app.service(ProviderService)
 })
 afterAll(async () => {
   await app.quit()
@@ -35,7 +36,7 @@ const scan = async (present: ReadonlySet<string>) => {
     else env.steam.remove({ id })
   }
   providers.refreshLibrary()
-  return providers.readLibrary({ settled: true })
+  return app.run(providers.readLibrary({ settled: true }))
 }
 
 describe('the library', () => {
@@ -64,7 +65,7 @@ describe('the library', () => {
 
               // Every wallpaper ever scanned is still found, in the order asked, off disk or not
               const asked = [...IDS, '404'].toReversed().map(keyOf)
-              const found = await providers.findWallpapers(asked)
+              const found = await app.run(providers.findWallpapers(asked))
               expect(found.map(({ id, onDisk }) => ({ id, onDisk }))).toEqual(
                 asked
                   .filter((key) => seen.has(key.slice('steam:'.length)))
@@ -76,7 +77,7 @@ describe('the library', () => {
                 expect(wallpaper.lastAppliedAt).toBe(applied.get(wallpaper.id))
               }
               for (const id of stamped.filter((one) => present.has(one))) {
-                await providers.stampApplied(keyOf(id))
+                await app.run(providers.stampApplied(keyOf(id)))
                 const [row] = await app.sql<{ last_applied_at: number }>(
                   'SELECT last_applied_at FROM wallpapers WHERE id = ?',
                   [keyOf(id)],
@@ -119,7 +120,7 @@ describe('one wallpaper', () => {
             await app.sql('DELETE FROM wallpapers')
             await scan(new Set(present))
             for (const id of present) {
-              expect(await providers.claimWallpaper(env.steam.folderOf({ id }))).toEqual({
+              expect(await app.run(providers.claimWallpaper(env.steam.folderOf({ id })))).toEqual({
                 id: keyOf(id),
                 kind: 'wallpaper-engine',
               })
@@ -128,15 +129,15 @@ describe('one wallpaper', () => {
             // A folder applied right after it downloaded, before a scan, gets a row
             const fresh = IDS.includes(unsaved) ? `${unsaved}0` : unsaved
             const folder = path.join(env.steam.workshopDir, fresh)
-            expect(await providers.claimWallpaper(folder)).toEqual({
+            expect(await app.run(providers.claimWallpaper(folder))).toEqual({
               id: keyOf(fresh),
               kind: 'wallpaper-engine',
             })
-            expect(await providers.findWallpapers([keyOf(fresh)])).toEqual([
+            expect(await app.run(providers.findWallpapers([keyOf(fresh)]))).toEqual([
               expect.objectContaining({ id: keyOf(fresh), folder }),
             ])
 
-            expect(await providers.claimWallpaper(outside)).toBeNull()
+            expect(await app.run(providers.claimWallpaper(outside))).toBeNull()
           },
         ),
         params(10),
@@ -148,29 +149,29 @@ describe('one wallpaper', () => {
   it(
     'keeps the overrides saved last, clears them when none are saved, and leaves compatibility alone',
     async () => {
-      const { compatibilityService } = await app.load('compatibility')
+      const compatibilityService = app.service(CompatibilityService)
       await app.sql('DELETE FROM wallpapers')
       await scan(new Set(IDS))
       const key = keyOf(IDS[0])
-      await compatibilityService.setCompatibility(key, 'minor')
+      await app.run(compatibilityService.setCompatibility(key, 'minor'))
 
       await fc.assert(
         fc.asyncProperty(
           fc.array(wallpaperOverrides, { minLength: 1, maxLength: 4 }),
           async (saves) => {
-            for (const overrides of saves) await providers.saveOverrides(key, overrides)
-            expect(await providers.readOverrides(key)).toEqual(saves.at(-1))
+            for (const overrides of saves) await app.run(providers.saveOverrides(key, overrides))
+            expect(await app.run(providers.readOverrides(key))).toEqual(saves.at(-1))
 
-            await providers.saveOverrides(key, {})
-            expect(await providers.readOverrides(key)).toEqual({})
-            expect((await compatibilityService.getCompatibilityMap())[key]).toBe('minor')
+            await app.run(providers.saveOverrides(key, {}))
+            expect(await app.run(providers.readOverrides(key))).toEqual({})
+            expect((await app.run(compatibilityService.getCompatibilityMap))[key]).toBe('minor')
           },
         ),
         params(20),
       )
 
-      await expect(providers.saveOverrides(keyOf('404'), { volume: 5 })).rejects.toThrow()
-      expect(await providers.readOverrides(keyOf('404'))).toEqual({})
+      await expect(app.run(providers.saveOverrides(keyOf('404'), { volume: 5 }))).rejects.toThrow()
+      expect(await app.run(providers.readOverrides(keyOf('404')))).toEqual({})
     },
     timeout(20_000),
   )
@@ -193,7 +194,7 @@ describe('one wallpaper', () => {
              ON CONFLICT (wallpaper_id) DO UPDATE SET overrides = excluded.overrides`,
             [key, typeof bad === 'string' ? bad : JSON.stringify(bad)],
           )
-          expect(await providers.readOverrides(key)).toEqual({})
+          expect(await app.run(providers.readOverrides(key))).toEqual({})
         },
       ),
       params(20),

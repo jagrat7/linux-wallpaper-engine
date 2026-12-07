@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { Effect } from 'effect'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
@@ -31,6 +32,7 @@ import {
 } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../invalidation'
 import { BackendService } from './backend'
 import { HEALTH_TIMEOUT_MS } from './backend.utils'
 
@@ -105,15 +107,22 @@ const ownedBy = (owner: 'pacman' | 'aur', version = 'r1520.a76a18a') => [
 const READ_ONLY_PACMAN = new Set(['-Si', '-Qo', '-Qmq', '-Qq', '-T'])
 const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
 
-const service = (announce: () => void = () => {}) =>
-  new BackendService({ osReleaseFile: OS_RELEASE, announce })
-const stateOf = async (backends: BackendService): Promise<BackendState> => {
-  const state = (await backends.query([WALLPAPER_ENGINE_BACKEND])).get('linux-wallpaperengine')
+type Backends = BackendService['Service']
+const service = (announce: () => void = () => {}): Backends =>
+  Effect.runSync(
+    BackendService.make({ osReleaseFile: OS_RELEASE, announce }).pipe(
+      Effect.provide(InvalidationService.layer),
+    ),
+  )
+const stateOf = async (backends: Backends): Promise<BackendState> => {
+  const state = (await Effect.runPromise(backends.query([WALLPAPER_ENGINE_BACKEND]))).get(
+    'linux-wallpaperengine',
+  )
   if (!state) throw new Error('no state for linux-wallpaperengine')
   return state
 }
 // Waits until the install has ended, and answers where the backend stands then
-const settled = (backends: BackendService) =>
+const settled = (backends: Backends) =>
   waitFor(
     () => stateOf(backends),
     (state) => state.install?.state !== 'running',
@@ -314,10 +323,12 @@ describe('installing from a pacman repository', () => {
                 ],
               })
               const installed = (await stateOf(backends)).installed
-              const result = await backends.mutate({
-                kind: 'install',
-                backend: WALLPAPER_ENGINE_BACKEND,
-              })
+              const result = await Effect.runPromise(
+                backends.mutate({
+                  kind: 'install',
+                  backend: WALLPAPER_ENGINE_BACKEND,
+                }),
+              )
               if (installed) {
                 expect(result).toEqual({
                   success: false,
@@ -402,7 +413,9 @@ describe('building from the AUR', () => {
           })
           const backends = service()
 
-          await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+          await Effect.runPromise(
+            backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+          )
           const { install } = await settled(backends)
 
           const end = expectedEnd(lines)
@@ -435,7 +448,11 @@ describe('cancel', () => {
     })
     const backends = service()
 
-    expect(await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: true,
     })
     const building = await waitFor(
@@ -448,19 +465,31 @@ describe('cancel', () => {
       () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
       (pids) => pids.length === 1,
     )
-    expect(await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: false,
       error: 'linux-wallpaperengine is being installed already.',
     })
 
-    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: true,
     })
     const state = await settled(backends)
 
     expect(state).toMatchObject({ installed: false, install: { state: 'cancelled' } })
     expect(processAlive(Number(helper[0]))).toBe(false)
-    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: false,
       error: 'linux-wallpaperengine is not being installed.',
     })
@@ -485,14 +514,18 @@ describe('cancel', () => {
     })
     const backends = service()
 
-    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
     await waitFor(
       () => env.calls('pkexec'),
       (calls) => calls.length === 1,
     )
     const elevated = await stateOf(backends)
     expect(elevated.install).toMatchObject({ state: 'running', cancellable: false })
-    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: false,
       error:
         'The package manager is running as root, so the app cannot stop it. Dismiss the password prompt if it is open, or let it finish.',
@@ -517,12 +550,16 @@ describe('cancel', () => {
     })
     const backends = service()
 
-    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
     await waitFor(
       () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
       (pids) => pids.length === 1,
     )
-    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: true,
     })
 
@@ -538,13 +575,17 @@ describe('cancel', () => {
     })
     const backends = service()
 
-    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
     const verifying = await waitFor(
       () => stateOf(backends),
       (state) => state.install?.phase === 'verifying',
     )
     expect(verifying.install).toMatchObject({ state: 'running', cancellable: false })
-    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: false,
       error:
         'linux-wallpaperengine is installed, and the app is checking that it starts. It cannot be cancelled now.',
@@ -556,14 +597,20 @@ describe('cancel', () => {
   it('refuses an install of what is there, and one with no route', async () => {
     writeBackend(HEALTHY)
     setTools({ pacman: [{ exitCode: 1 }], yay: [], pkexec: [] })
-    expect(await service().mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        service().mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: false,
       error: 'linux-wallpaperengine is already installed.',
     })
     writeBackend(null)
     setTools({})
     expect(
-      await service().mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      await Effect.runPromise(
+        service().mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
     ).toMatchObject({ success: false, error: expect.stringContaining('no package for Omarchy') })
     expect(env.calls('pkexec')).toEqual([])
   })
@@ -632,7 +679,9 @@ describe('a broken backend', () => {
     const backends = service()
     expect((await stateOf(backends)).broken).toContain('libavcodec.so.61')
 
-    await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
     expect(await settled(backends)).toEqual({
       installed: true,
       source: { kind: 'aur', package: PACKAGE },
@@ -658,14 +707,16 @@ describe('a broken backend', () => {
 
     writeBackend(`${BROKEN}\n# changed`)
     setTools({ pacman, yay: [{}], pkexec: [] })
-    await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
     expect((await settled(backends)).install).toMatchObject({
       state: 'failed',
       error: expect.stringContaining('was installed, but it does not start'),
     })
 
     writeBackend(null)
-    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
     expect((await settled(backends)).install).toMatchObject({
       state: 'failed',
       error: expect.stringContaining('is still not on PATH'),
@@ -687,7 +738,9 @@ describe('a broken backend', () => {
     const backends = service()
     expect((await stateOf(backends)).broken).toContain('libavcodec.so.61')
 
-    await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
 
     expect(await settled(backends)).toEqual({
       installed: true,
@@ -745,7 +798,9 @@ describe('a Nix install', () => {
     })
     const backends = service()
 
-    await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
 
     expect(await settled(backends)).toEqual({
       installed: true,
@@ -773,12 +828,18 @@ describe('a Nix install', () => {
     })
     const backends = service()
 
-    await backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
     await waitFor(
       () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
       (pids) => pids.length === 1,
     )
-    expect(await backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
       success: true,
     })
 
@@ -816,7 +877,7 @@ describe('a Nix install', () => {
       elevated: false,
     })
 
-    await backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
 
     expect(await settled(backends)).toMatchObject({ installed: true })
     expect(env.calls('nix-env')).toEqual([['-f', '<nixpkgs>', '-iA', 'linux-wallpaperengine']])
@@ -916,8 +977,8 @@ const helpRuns = (command: string) =>
         .filter((line) => line === command).length
     : 0
 
-const stateFor = async (backends: BackendService, backend: Backend): Promise<BackendState> => {
-  const state = (await backends.query([backend])).get(backend.command)
+const stateFor = async (backends: Backends, backend: Backend): Promise<BackendState> => {
+  const state = (await Effect.runPromise(backends.query([backend]))).get(backend.command)
   if (!state) throw new Error(`no state for ${backend.command}`)
   return state
 }
@@ -1422,7 +1483,12 @@ const expectedChoice = (m: Machine): Choice => {
     route = nix
   } else if (m.distro === 'arch' && has('pacman')) {
     if (has('pkexec') && backend.packages.pacman && m.repoHasPackage) {
-      route = { method: 'pacman', tool: 'pacman', package: backend.packages.pacman, elevated: true }
+      route = {
+        method: 'pacman',
+        tool: 'pacman',
+        package: backend.packages.pacman,
+        elevated: true,
+      }
     } else if (has('pkexec') && backend.packages.aur && helper) {
       route = { method: 'aur', tool: helper, package: backend.packages.aur, elevated: true }
     } else if (nix) route = nix
@@ -1559,7 +1625,7 @@ const installsProgram = (backend: Backend, help: string) => {
     `${CHMOD} 755 ${quote(file)}`,
   ].join('\n')
 }
-const settledFor = (backends: BackendService, backend: Backend) =>
+const settledFor = (backends: Backends, backend: Backend) =>
   waitFor(
     () => stateFor(backends, backend),
     (state) => state.install?.state !== 'running',
@@ -1593,7 +1659,9 @@ describe('installing over a version the app cannot use', () => {
     })
 
     // Install, not only reinstall, is allowed for a version the app cannot use
-    expect(await backends.mutate({ kind: 'install', backend: engine })).toEqual({ success: true })
+    expect(await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))).toEqual({
+      success: true,
+    })
     expect(await settledFor(backends, engine)).toEqual({
       installed: true,
       source: { kind: 'aur', package: pkg },
@@ -1630,7 +1698,7 @@ describe('installing over a version the app cannot use', () => {
     fs.rmSync(path.join(BIN, 'paru'), { force: true })
     const backends = service()
 
-    await backends.mutate({ kind: 'reinstall', backend: engine })
+    await Effect.runPromise(backends.mutate({ kind: 'reinstall', backend: engine }))
 
     expect((await settledFor(backends, engine)).install).toMatchObject({
       state: 'failed',
@@ -1650,7 +1718,9 @@ describe('installing over a version the app cannot use', () => {
     env.stub('pacman', pacmanAnswers(m, []))
     env.stub('pkexec', [])
 
-    expect(await service().mutate({ kind: 'install', backend: AWWW_BACKEND })).toEqual({
+    expect(
+      await Effect.runPromise(service().mutate({ kind: 'install', backend: AWWW_BACKEND })),
+    ).toEqual({
       success: false,
       error:
         'swww is installed and holds another build of awww, so the app will not install awww over it. Remove swww first, or install awww yourself.',
@@ -1717,12 +1787,12 @@ const setImageTools = (present: Partial<Record<ImageTool, readonly StubAnswer[]>
     else fs.rmSync(path.join(BIN, tool), { force: true })
   }
 }
-const swaybgState = async (backends: BackendService): Promise<BackendState> => {
-  const state = (await backends.query([IMAGE_BACKEND])).get('swaybg')
+const swaybgState = async (backends: Backends): Promise<BackendState> => {
+  const state = (await Effect.runPromise(backends.query([IMAGE_BACKEND]))).get('swaybg')
   if (!state) throw new Error('no state for swaybg')
   return state
 }
-const swaybgSettled = (backends: BackendService) =>
+const swaybgSettled = (backends: Backends) =>
   waitFor(
     () => swaybgState(backends),
     (state) => state.install?.state !== 'running',
@@ -1965,10 +2035,12 @@ describe('installing swaybg with apt-get or dnf', () => {
             }
 
             expect(
-              await backends.mutate({
-                kind: reinstall ? 'reinstall' : 'install',
-                backend: IMAGE_BACKEND,
-              }),
+              await Effect.runPromise(
+                backends.mutate({
+                  kind: reinstall ? 'reinstall' : 'install',
+                  backend: IMAGE_BACKEND,
+                }),
+              ),
             ).toEqual({ success: true })
             const after = await swaybgSettled(backends)
 

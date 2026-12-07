@@ -7,11 +7,27 @@ import { anyTitle, params, timeout, workshopId as anyWorkshopId } from '#test/he
 import { waitFor } from '#test/helpers/fake-commands'
 import type { FakeWallpaper } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../../invalidation'
+import { PlaylistService } from '../../playlists/playlist'
+import { RemoteService } from '../../remotes/remote'
+import { SteamProvider } from './steam'
 
 // The Steam provider on a Steam library fast-check writes to disk.
 
 const env = createTestEnv()
 let app: TestApp
+
+/** A Steam provider wired as the provider service wires its own: the app's libraries, remote and invalidation. */
+const steamProviderOf = (of: TestApp) => {
+  const playlist = of.service(PlaylistService)
+  const remotes = of.service(RemoteService)
+  const invalidation = of.service(InvalidationService)
+  return new SteamProvider(
+    () => of.run(playlist.resolveSteamLibraryPaths()),
+    () => remotes.remoteFor('steam'),
+    () => invalidation.emit('wallpaper.getWallpapers'),
+  )
+}
 
 beforeAll(async () => {
   app = await bootApp(env)
@@ -73,7 +89,7 @@ describe('the Steam provider', () => {
   it(
     'reads exactly the readable wallpapers of a generated library',
     async () => {
-      const { steamProvider } = await import('./steam')
+      const steamProvider = steamProviderOf(app)
       await fc.assert(
         fc.asyncProperty(
           fc.uniqueArray(fakeWallpaper, {
@@ -114,8 +130,8 @@ describe('the Steam provider', () => {
   )
 
   it('answers from its last scan until the folders change, then announces the change', async () => {
-    const { steamProvider } = await import('./steam')
-    const { invalidationService } = await app.load('invalidation')
+    const steamProvider = steamProviderOf(app)
+    const invalidationService = app.service(InvalidationService)
     env.steam.add({ id: 'kept-preset', preset: true })
     const before = await steamProvider.query({ fresh: true })
     const announced: string[] = []

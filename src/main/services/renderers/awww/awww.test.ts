@@ -29,6 +29,10 @@ import {
   writeFakeSwaybg,
 } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../../invalidation'
+import { SettingsService } from '../../settings'
+import { SupervisorService } from '../../supervisor/supervisor'
+import { RendererService } from '../renderer'
 
 // awww as the second image renderer (ADR 0013), picked by the `imageRenderer`
 // setting, beside swaybg and Wallpaper Engine projects. The fake awww-daemon stays
@@ -144,16 +148,15 @@ const boot = async () => {
   const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
   const { SettingsHandlers } = await import('../../../rpc/routes/settings')
   const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
-  const { invalidationService } = await app.load('invalidation')
   const announced: string[] = []
-  invalidationService.subscribe((key) => announced.push(key))
+  app.service(InvalidationService).subscribe((key) => announced.push(key))
   return {
     app,
     announced,
-    supervisor: (await app.load('supervisor')).supervisorService,
-    settingsService: (await app.load('settings')).settingsService,
-    settings: inProcessCaller(SettingsRpcs, SettingsHandlers),
-    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers),
+    supervisor: app.service(SupervisorService),
+    settingsService: app.service(SettingsService),
+    settings: inProcessCaller(SettingsRpcs, SettingsHandlers, app.runtime),
+    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime),
   }
 }
 type Booted = Awaited<ReturnType<typeof boot>>
@@ -316,7 +319,7 @@ class Apply implements Command {
     const placements = this.shared
       ? [{ screens: this.screens, item: ITEMS[this.item] }]
       : this.screens.map((screen) => ({ screens: [screen], item: ITEMS[this.item] }))
-    const result = await real.supervisor.dispatch({ kind: 'show', placements })
+    const result = await real.app.run(real.supervisor.dispatch({ kind: 'show', placements }))
     for (const screen of this.screens) model.screens.set(screen, this.item)
     expect(result).toEqual({ shown: this.screens, failed: [], pauseFailed: [] })
     await checkAgainst(model, real)
@@ -329,7 +332,9 @@ class Stop implements Command {
   constructor(readonly screens: string[] | undefined) {}
   check = () => true
   async run(model: Model, real: Real) {
-    const result = await real.supervisor.dispatch({ kind: 'stop', screens: this.screens })
+    const result = await real.app.run(
+      real.supervisor.dispatch({ kind: 'stop', screens: this.screens }),
+    )
     const stopped = [...model.screens.keys()].filter(
       (screen) => !this.screens || this.screens.includes(screen),
     )
@@ -394,7 +399,7 @@ class Relaunch implements Command {
     const pid = this.leftover ? env.spawn(`awww-daemon --namespace ${NAMESPACE} --no-cache`) : null
 
     Object.assign(real, await boot())
-    const result = await real.supervisor.dispatch({ kind: 'restart' })
+    const result = await real.app.run(real.supervisor.dispatch({ kind: 'restart' }))
     expect({ shown: result.shown.toSorted(), failed: result.failed }).toEqual({
       shown: [...model.screens.keys()].toSorted(),
       failed: [],
@@ -457,8 +462,8 @@ describe('picking awww or swaybg for still images', () => {
               fs.rmSync(path.join(env.bin.logDir, file), { force: true })
             respawnDecoys()
             const booted: Real = await boot()
-            await booted.settingsService.resetSettings()
-            await booted.settingsService.saveSettings({ imageRenderer: picked })
+            await booted.app.run(booted.settingsService.resetSettings)
+            await booted.app.run(booted.settingsService.saveSettings({ imageRenderer: picked }))
             await seed(booted.app)
             real = booted
             const sequence = function* () {
@@ -517,24 +522,24 @@ describe('awww', () => {
   })
 
   const reset = async () => {
-    await s.supervisor.dispatch({ kind: 'stop' })
+    await s.app.run(s.supervisor.dispatch({ kind: 'stop' }))
     await waitFor(daemons, (left) => left.length === 0)
     await s.app.sql('DELETE FROM wallpaper_overrides')
-    await s.settingsService.resetSettings()
-    await s.settingsService.saveSettings({ imageRenderer: 'awww' })
+    await s.app.run(s.settingsService.resetSettings)
+    await s.app.run(s.settingsService.saveSettings({ imageRenderer: 'awww' }))
     fs.rmSync(FAIL_DAEMON, { force: true })
     fs.rmSync(path.join(env.bin.logDir, 'awww.calls'), { force: true })
     writeSwaybg()
     writeAwww()
   }
   const show = (screens: string[], item: ScreenItem) =>
-    s.supervisor.dispatch({ kind: 'show', placements: [{ screens, item }] })
+    s.app.run(s.supervisor.dispatch({ kind: 'show', placements: [{ screens, item }] }))
   const imgCalls = drawCalls
 
   it(
     "draws each screen with its own img, resized as the override, then the setting, say, and passes --no-cache only where awww's help lists it",
     async () => {
-      const { debugLog } = (await s.app.load('renderer')).rendererService
+      const { debugLog } = s.app.service(RendererService)
       const scaling = fc.constantFrom('default', 'fill', 'fit', 'stretch')
       await fc.assert(
         fc.asyncProperty(
@@ -553,7 +558,7 @@ describe('awww', () => {
                 [ITEMS[item].wallpaperId, JSON.stringify({ scaling: override })],
               )
             }
-            await s.settingsService.saveSettings({ defaultScaling, debugMode })
+            await s.app.run(s.settingsService.saveSettings({ defaultScaling, debugMode }))
 
             expect(await show(screens, ITEMS[item])).toEqual({
               shown: screens,
@@ -632,7 +637,7 @@ describe('awww', () => {
             // swaybg cannot be used either, so nothing takes over from awww
             writeSwaybg(withoutFlags(BACKEND_HELP.swaybg, ['--mode']))
             writeAwww(withoutFlags(help, missing))
-            const restarted = await s.supervisor.dispatch({ kind: 'restart' })
+            const restarted = await s.app.run(s.supervisor.dispatch({ kind: 'restart' }))
 
             expect(restarted).toEqual({
               shown: [],
@@ -652,7 +657,7 @@ describe('awww', () => {
             })
 
             writeAwww(help)
-            expect(await s.supervisor.dispatch({ kind: 'restart' })).toEqual({
+            expect(await s.app.run(s.supervisor.dispatch({ kind: 'restart' }))).toEqual({
               shown: [screen],
               failed: [],
               pauseFailed: [],
@@ -678,10 +683,12 @@ describe('awww', () => {
         // The backend service trusts a PATH lookup for a few seconds, so look again as a relaunch does
         await s.app.quit()
         s = await boot()
-        await s.supervisor.dispatch({
-          kind: 'show',
-          placements: [{ screens: [other], item: ITEMS[0] }],
-        })
+        await s.app.run(
+          s.supervisor.dispatch({
+            kind: 'show',
+            placements: [{ screens: [other], item: ITEMS[0] }],
+          }),
+        )
         const engine = await waitFor(engines, (found) => found.length === 1)
 
         expect(await show([screen], ITEMS[2])).toEqual({
@@ -754,7 +761,7 @@ describe('awww', () => {
 
     // Before a start, the supervisor also clears screens nothing is live on; only what follows counts
     const before = env.calls('awww').length
-    await s.supervisor.dispatch({ kind: 'stop', screens: [first] })
+    await s.app.run(s.supervisor.dispatch({ kind: 'stop', screens: [first] }))
     await show([second], ITEMS[0])
     const clearedAfter = () =>
       env
@@ -772,7 +779,7 @@ describe('awww', () => {
     expect(awwwScreens()).toEqual({ [first]: '-', [second]: '-', [third]: targetOf(5) })
     expect(daemons().map(({ pid }) => pid)).toEqual([daemon.pid])
 
-    await s.supervisor.dispatch({ kind: 'stop', screens: [third] })
+    await s.app.run(s.supervisor.dispatch({ kind: 'stop', screens: [third] }))
     await waitFor(daemons, (left) => left.length === 0)
     await reset()
   })
@@ -825,7 +832,7 @@ describe('awww', () => {
     const screens = SCREENS.slice(0, 2)
     await show(screens, ITEMS[5])
     for (const kind of ['pause', 'resume'] as const) {
-      const result = await s.supervisor.dispatch({ kind, screens })
+      const result = await s.app.run(s.supervisor.dispatch({ kind, screens }))
       expect({ changed: result.changed.toSorted(), failed: result.failed }).toEqual({
         changed: screens.toSorted(),
         failed: [],
@@ -837,10 +844,10 @@ describe('awww', () => {
 
   it('refuses window mode, since awww draws on screens only', async () => {
     await reset()
-    await s.settingsService.saveSettings({ windowMode: true })
+    await s.app.run(s.settingsService.saveSettings({ windowMode: true }))
     try {
       expect(
-        await s.supervisor.dispatch({ kind: 'show', placements: [{ item: ITEMS[2] }] }),
+        await s.app.run(s.supervisor.dispatch({ kind: 'show', placements: [{ item: ITEMS[2] }] })),
       ).toEqual({
         shown: [],
         failed: [
@@ -1063,14 +1070,16 @@ describe('which image renderer works on this machine', () => {
               setUpMachine(machine)
               // A fresh launch, so the backend service looks at PATH again
               s = await boot()
-              await s.settingsService.resetSettings()
-              await s.settingsService.saveSettings({ imageRenderer: machine.choice })
+              await s.app.run(s.settingsService.resetSettings)
+              await s.app.run(s.settingsService.saveSettings({ imageRenderer: machine.choice }))
               if (machine.wallpaperEngineShowing) {
                 await seed(s.app)
-                await s.supervisor.dispatch({
-                  kind: 'show',
-                  placements: [{ screens: [SCREENS[2]], item: ITEMS[0] }],
-                })
+                await s.app.run(
+                  s.supervisor.dispatch({
+                    kind: 'show',
+                    placements: [{ screens: [SCREENS[2]], item: ITEMS[0] }],
+                  }),
+                )
               }
 
               const catalog = await s.wallpaper('wallpaper.getWallpapers')
@@ -1131,7 +1140,7 @@ describe('which image renderer works on this machine', () => {
                   )
                 }
               }
-              await s.supervisor.dispatch({ kind: 'stop' })
+              await s.app.run(s.supervisor.dispatch({ kind: 'stop' }))
             },
           ),
           params(30),

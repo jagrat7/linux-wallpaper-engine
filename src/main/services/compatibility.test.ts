@@ -12,6 +12,8 @@ import {
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { createTestEnv } from '#test/helpers/test-env'
+import { CompatibilityService } from './compatibility'
+import { RendererService } from './renderers/renderer'
 
 // The compatibility service on real SQLite: the user's marks and scans in any
 // order. A scan probes each wallpaper with the Wallpaper Engine renderer's own
@@ -32,9 +34,7 @@ const scriptBackend = (id: string, stderr: string, dies: boolean) => {
   else fs.rmSync(exits, { force: true })
 }
 
-const loadCompatibility = async (of: TestApp) =>
-  (await of.load('compatibility')).compatibilityService
-let service: Awaited<ReturnType<typeof loadCompatibility>>
+let service: CompatibilityService['Service']
 /** The probe the app hands a scan: the Wallpaper Engine renderer's. */
 let probe: Parameters<typeof service.scanAll>[1]
 
@@ -50,9 +50,9 @@ beforeAll(async () => {
   await app.seedLibrary(
     WALLPAPERS.map((wallpaper) => ({ id: `steam:${wallpaper.id}`, path: wallpaper.path })),
   )
-  service = await loadCompatibility(app)
-  const { rendererService } = await app.load('renderer')
-  probe = (wallpaperPath) => rendererService.probe(wallpaperPath)
+  service = app.service(CompatibilityService)
+  const renderer = app.service(RendererService)
+  probe = (wallpaperPath) => app.run(renderer.probe(wallpaperPath))
 })
 afterAll(async () => {
   await app.quit()
@@ -96,7 +96,7 @@ type Model = Map<
 >
 
 const check = async (model: Model) => {
-  const report = await service.getScanReport()
+  const report = await app.run(service.getScanReport)
   expect(
     report
       .map(({ wallpaperId, status, source, errors }) => ({ wallpaperId, status, source, errors }))
@@ -106,7 +106,7 @@ const check = async (model: Model) => {
       .map(([wallpaperId, result]) => ({ wallpaperId, ...result }))
       .toSorted((a, b) => (a.wallpaperId < b.wallpaperId ? -1 : 1)),
   )
-  expect(await service.getCompatibilityMap()).toEqual(
+  expect(await app.run(service.getCompatibilityMap)).toEqual(
     Object.fromEntries([...model].map(([id, { status }]) => [id, status])),
   )
 }
@@ -118,7 +118,7 @@ class Mark implements fc.AsyncCommand<Model, null> {
   ) {}
   check = () => true
   async run(model: Model) {
-    await service.setCompatibility(`steam:${this.id}`, this.status)
+    await app.run(service.setCompatibility(`steam:${this.id}`, this.status))
     model.set(`steam:${this.id}`, { status: this.status, source: 'manual', errors: [] })
     await check(model)
   }
@@ -133,7 +133,7 @@ class Scan implements fc.AsyncCommand<Model, null> {
     IDS.forEach((id, index) => scriptBackend(id, this.outputs[index] ?? '', true))
     const untested = IDS.filter((id) => !model.has(`steam:${id}`))
 
-    const result = await service.scanAll(WALLPAPERS, probe)
+    const result = await app.run(service.scanAll(WALLPAPERS, probe))
 
     expect(result).toEqual({ total: untested.length, scanned: untested.length })
     IDS.forEach((id, index) => {
@@ -183,12 +183,12 @@ it(
       'Segmentation fault (core dumped)',
     ]
     outputs.forEach((stderr, index) => scriptBackend(IDS[index], stderr, false))
-    await service.setCompatibility(`steam:${IDS[3]}`, 'major')
+    await app.run(service.setCompatibility(`steam:${IDS[3]}`, 'major'))
 
     // Three probes run at once, so the scan takes one probe's time
-    expect(await service.scanAll(WALLPAPERS, probe)).toEqual({ total: 3, scanned: 3 })
+    expect(await app.run(service.scanAll(WALLPAPERS, probe))).toEqual({ total: 3, scanned: 3 })
 
-    const map = await service.getCompatibilityMap()
+    const map = await app.run(service.getCompatibilityMap)
     expect(outputs.map((_, index) => map[`steam:${IDS[index]}`])).toEqual(
       outputs.map((stderr) => classify(stderr, false).status),
     )
@@ -203,6 +203,8 @@ it(
 )
 
 it('refuses a mark on a wallpaper the library has no row for', async () => {
-  await expect(service.setCompatibility('steam:not-in-library', 'perfect')).rejects.toThrow()
-  expect(await service.getCompatibilityMap()).not.toHaveProperty('steam:not-in-library')
+  await expect(
+    app.run(service.setCompatibility('steam:not-in-library', 'perfect')),
+  ).rejects.toThrow()
+  expect(await app.run(service.getCompatibilityMap)).not.toHaveProperty('steam:not-in-library')
 })

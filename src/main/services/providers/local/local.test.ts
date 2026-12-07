@@ -8,6 +8,8 @@ import { params, timeout } from '#test/helpers/arbitraries'
 import { trashFolder } from '#test/helpers/electron'
 import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../../invalidation'
+import { ProviderService } from '../provider'
 
 // The local provider (JAG-228, ADR 0011) through the RPC routes a user's clicks
 // reach: `provider.mutate` adds and removes folders, `wallpaper.getWallpapers`
@@ -54,10 +56,10 @@ const boot = async () => {
   const { SettingsHandlers } = await import('../../../rpc/routes/settings')
   return {
     app,
-    providers: (await app.load('providers')).providerService,
-    provider: inProcessCaller(ProviderRpcs, ProviderHandlers),
-    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers),
-    settings: inProcessCaller(SettingsRpcs, SettingsHandlers),
+    providers: app.service(ProviderService),
+    provider: inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime),
+    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime),
+    settings: inProcessCaller(SettingsRpcs, SettingsHandlers, app.runtime),
   }
 }
 let s: Awaited<ReturnType<typeof boot>>
@@ -75,7 +77,7 @@ afterAll(async () => {
 /** The local images in the library: a fresh scan, as Refresh starts, or what the provider remembers. */
 const localLibrary = async (fresh = true): Promise<Wallpaper[]> => {
   if (fresh) s.providers.refreshLibrary()
-  const library = await s.providers.readLibrary({ settled: true })
+  const library = await app.run(s.providers.readLibrary({ settled: true }))
   return library.filter((wallpaper) => wallpaper.provider === 'local')
 }
 const addFolder = (folderOrFile: string) =>
@@ -529,7 +531,7 @@ describe('the local provider, by example', () => {
   })
 
   it('says which folder it cannot read, and is unavailable when it can read none', async () => {
-    const { invalidationService } = await app.load('invalidation')
+    const invalidationService = app.service(InvalidationService)
     const announced: string[] = []
     const unsubscribe = invalidationService.subscribe((key) => announced.push(key))
     // The folders hold no images, so only the status changes, and Settings still hears of it
