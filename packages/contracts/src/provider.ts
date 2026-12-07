@@ -123,7 +123,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
     optional: ['--headless', '--frame-stream'],
     // The fork's release this version of the app was released with. The app's
     // release workflow refuses to ship while it is behind the fork's latest
-    since: '1.2.0',
+    since: '1.2.1',
   },
 }
 
