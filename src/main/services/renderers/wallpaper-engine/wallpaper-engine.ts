@@ -7,28 +7,24 @@ import {
 } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
-import { compatibilityService } from '../../compatibility'
-import { playlistService } from '../../playlists/playlist'
-import { providerService } from '../../providers/provider'
-import { settingsService } from '../../settings'
+import { Effect } from 'effect'
 import type {
   IRenderer,
   ProbeResult,
   RenderSession,
   StartResult,
 } from '@wallpaperx/contracts/renderer'
-import type { Launch } from '../renderer.types'
 import {
   BackendProcesses,
   REPLACE_GRACE_MS,
   checkBackend,
-  debugLog,
   folderExists,
   exitedEarly,
   killMatching,
   pipeOutput,
   waitForExit,
 } from '../renderer.utils'
+import type { Launch, RendererDeps } from '../renderer.types'
 import {
   BACKEND,
   PROBE_DRAIN_MS,
@@ -51,23 +47,14 @@ import {
  * backend's output and the compatibility check on a running backend. See
  * docs/adr/0002-renderer-owns-the-session.md.
  */
-class WallpaperEngineRenderer implements IRenderer {
-  private static instance: WallpaperEngineRenderer | null = null
-
+export class WallpaperEngineRenderer implements IRenderer {
   readonly kinds = ['wallpaper-engine'] as const
 
   private processes = new BackendProcesses(BACKEND)
   private closed = false
 
-  private constructor() {}
-
-  /** The one renderer for Wallpaper Engine projects. */
-  static getInstance(): WallpaperEngineRenderer {
-    if (!WallpaperEngineRenderer.instance) {
-      WallpaperEngineRenderer.instance = new WallpaperEngineRenderer()
-    }
-    return WallpaperEngineRenderer.instance
-  }
+  /** `deps` holds the services it reads, from the renderer service's layer. */
+  constructor(private readonly deps: RendererDeps) {}
 
   /**
    * Start one backend for every screen in `screens`. A linux-wallpaperengine
@@ -82,13 +69,13 @@ class WallpaperEngineRenderer implements IRenderer {
     const onExit = (lost: readonly string[]) => request.onExit(lost)
     if (this.closed) return QUITTING
     if (screens.length === 0) return { ok: false, reason: 'failed', message: 'No screens given' }
-    const { refusal } = await checkBackend(WALLPAPER_ENGINE_BACKEND)
+    const { refusal } = await checkBackend(this.deps, WALLPAPER_ENGINE_BACKEND)
     if (refusal) return refusal
 
     let launch: Launch
     try {
       const playlist = item.playlistId
-        ? await playlistService.getPlaylist({ id: item.playlistId })
+        ? await Effect.runPromise(this.deps.playlist.getPlaylist({ id: item.playlistId }))
         : null
       if (playlist) {
         const started = await this.launchPlaylist(screens, playlist.id, onExit)
@@ -128,7 +115,7 @@ class WallpaperEngineRenderer implements IRenderer {
     const windowed = screens.includes(WINDOW_SCREEN)
     const playlist =
       windowed && item.playlistId
-        ? (await playlistService.getPlaylist({ id: item.playlistId }))?.name
+        ? (await Effect.runPromise(this.deps.playlist.getPlaylist({ id: item.playlistId })))?.name
         : undefined
     const backgroundId = windowed ? await this.savedFolder(item.wallpaperId) : null
     const patterns = screens.flatMap(
@@ -198,11 +185,12 @@ class WallpaperEngineRenderer implements IRenderer {
     folder: string,
     onExit: (screens: readonly string[]) => void,
   ): Promise<Launch> {
-    const settings = await settingsService.loadSettings()
+    const settings = await Effect.runPromise(this.deps.settings.loadSettings)
     const options = startOptions(settings, folder, screens)
     const overrides = await this.overridesOf(wallpaperId)
     const assetsDir =
-      settings.assetsDir ?? (await playlistService.resolveWallpaperEngineAssetsDir())
+      settings.assetsDir ??
+      (await Effect.runPromise(this.deps.playlist.resolveWallpaperEngineAssetsDir()))
     const args = wallpaperArgs(screens, options, engineArgs(options, overrides, assetsDir))
     return this.spawn(screens, args, wallpaperId, onExit)
   }
@@ -217,7 +205,9 @@ class WallpaperEngineRenderer implements IRenderer {
     const saved = await this.savedFolder(wallpaperId)
     if (saved !== null && (await folderExists(saved))) return saved
     // Answers from the scans when the database cannot be read, so a wallpaper still shows then
-    const library = await providerService.readLibrary({ settled: true }).catch((error: unknown) => {
+    const library = await Effect.runPromise(
+      this.deps.provider.readLibrary({ settled: true }),
+    ).catch((error: unknown) => {
       console.error(`Scanning the library for ${wallpaperId} failed:`, error)
       return []
     })
@@ -228,7 +218,10 @@ class WallpaperEngineRenderer implements IRenderer {
   /** The folder the library saved for `wallpaperId`. Null when it has none or cannot be read. */
   private async savedFolder(wallpaperId: WallpaperKey): Promise<string | null> {
     try {
-      return (await providerService.findWallpapers([wallpaperId]))[0]?.folder ?? null
+      return (
+        (await Effect.runPromise(this.deps.provider.findWallpapers([wallpaperId])))[0]?.folder ??
+        null
+      )
     } catch (error) {
       console.error(`Finding the folder of ${wallpaperId} failed:`, error)
       return null
@@ -238,7 +231,7 @@ class WallpaperEngineRenderer implements IRenderer {
   /** The user's overrides of wallpaper `wallpaperId`. None when that fails, so the wallpaper still shows. */
   private async overridesOf(wallpaperId: WallpaperKey): Promise<WallpaperOverrides> {
     try {
-      return await providerService.readOverrides(wallpaperId)
+      return await Effect.runPromise(this.deps.provider.readOverrides(wallpaperId))
     } catch (error) {
       console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
       return {}
@@ -259,17 +252,15 @@ class WallpaperEngineRenderer implements IRenderer {
     onExit: (screens: readonly string[]) => void,
   ): Promise<{ ok: true; launch: Launch } | { ok: false; result: StartResult }> {
     let launch: Launch | undefined
-    const result = await playlistService.startProcess(
-      playlistId,
-      screens,
-      async (keys, args, _options, lead) => {
+    const result = await Effect.runPromise(
+      this.deps.playlist.startProcess(playlistId, screens, async (keys, args, _options, lead) => {
         if (keys.join('\n') !== screens.join('\n')) {
           throw new Error(
             `Window mode is on, so a playlist can only start on screen '${WINDOW_SCREEN}'`,
           )
         }
         launch = this.spawn(screens, args, lead, onExit)
-      },
+      }),
     )
     if (result.success && launch) return { ok: true, launch }
     if (launch) this.processes.kill(launch.proc)
@@ -290,7 +281,7 @@ class WallpaperEngineRenderer implements IRenderer {
     onExit: (screens: readonly string[]) => void,
   ): Launch {
     if (this.closed) throw new Error(QUITTING_MESSAGE)
-    const addLine = debugLog.open(screens[0], `${BACKEND} ${args.join(' ')}`)
+    const addLine = this.deps.debugLog.open(screens[0], `${BACKEND} ${args.join(' ')}`)
     let handedOut = false
     const proc = this.processes.spawn(args, {
       // stderr is always read, for the compatibility check
@@ -299,7 +290,7 @@ class WallpaperEngineRenderer implements IRenderer {
         if (handedOut && !killed && !this.closed) onExit(screens)
       },
     })
-    compatibilityService.monitorProcess(proc, wallpaperId)
+    this.deps.compatibility.monitorProcess(proc, wallpaperId)
     pipeOutput(proc, addLine)
     return {
       proc,
@@ -322,5 +313,3 @@ class WallpaperEngineRenderer implements IRenderer {
     }
   }
 }
-
-export const wallpaperEngineRenderer = WallpaperEngineRenderer.getInstance()

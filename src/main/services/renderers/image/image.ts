@@ -7,7 +7,6 @@ import {
   BackendProcesses,
   REPLACE_GRACE_MS,
   checkBackend,
-  debugLog,
   exitedEarly,
   imageFileOf,
   imageScalingOf,
@@ -16,6 +15,7 @@ import {
   savedImageFile,
   waitForExit,
 } from '../renderer.utils'
+import type { RendererDeps } from '../renderer.types'
 import {
   IMAGE_COMMAND,
   IMAGE_QUITTING_MESSAGE,
@@ -37,21 +37,14 @@ import {
  * pause, so pausing always succeeds and changes nothing. See
  * docs/adr/0010-swaybg-draws-images.md.
  */
-class ImageRenderer implements IRenderer {
-  private static instance: ImageRenderer | null = null
-
+export class ImageRenderer implements IRenderer {
   readonly kinds = ['image'] as const
 
   private processes = new BackendProcesses(IMAGE_COMMAND)
   private closed = false
 
-  private constructor() {}
-
-  /** The one renderer for still images. */
-  static getInstance(): ImageRenderer {
-    if (!ImageRenderer.instance) ImageRenderer.instance = new ImageRenderer()
-    return ImageRenderer.instance
-  }
+  /** `deps` holds the services it reads, from the renderer service's layer. */
+  constructor(private readonly deps: RendererDeps) {}
 
   /**
    * Start one swaybg for each screen in `screens`, all or none. An image swaybg
@@ -67,14 +60,14 @@ class ImageRenderer implements IRenderer {
       return { ok: false, reason: 'failed', message: IMAGE_WINDOW_MODE_MESSAGE }
     }
     // Not on PATH, or a swaybg whose help lacks a flag the renderer passes
-    const { refusal } = await checkBackend(IMAGE_BACKEND)
+    const { refusal } = await checkBackend(this.deps, IMAGE_BACKEND)
     if (refusal) return refusal
 
-    const file = await imageFileOf(item.wallpaperId)
+    const file = await imageFileOf(this.deps, item.wallpaperId)
     if (file === null) {
       return { ok: false, reason: 'failed', message: 'This image is not in the library' }
     }
-    const mode = swaybgMode(await imageScalingOf(item.wallpaperId))
+    const mode = swaybgMode(await imageScalingOf(this.deps, item.wallpaperId))
 
     const onExit = (lost: readonly string[]) => request.onExit(lost)
     let launches: ImageLaunch[]
@@ -109,7 +102,7 @@ class ImageRenderer implements IRenderer {
    * a swaybg the compositor runs for its own background is never killed.
    */
   async clear({ screens, item }: Parameters<IRenderer['clear']>[0]): Promise<void> {
-    const file = await savedImageFile(item.wallpaperId)
+    const file = await savedImageFile(this.deps, item.wallpaperId)
     if (file === null) return
     const patterns = screens
       .filter((screen) => screen !== WINDOW_SCREEN)
@@ -135,7 +128,7 @@ class ImageRenderer implements IRenderer {
   ): ImageLaunch {
     if (this.closed) throw new Error(IMAGE_QUITTING_MESSAGE)
     const args = swaybgArgs(screen, file, mode)
-    const addLine = debugLog.open(screen, `${IMAGE_COMMAND} ${args.join(' ')}`)
+    const addLine = this.deps.debugLog.open(screen, `${IMAGE_COMMAND} ${args.join(' ')}`)
     let handedOut = false
     const proc = this.processes.spawn(args, {
       stdio: addLine ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'],
@@ -170,5 +163,3 @@ class ImageRenderer implements IRenderer {
     }
   }
 }
-
-export const imageRenderer = ImageRenderer.getInstance()

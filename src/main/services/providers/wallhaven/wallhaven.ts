@@ -7,8 +7,7 @@ import {
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
-import { invalidationService } from '../../invalidation'
-import { remoteService } from '../../remotes/remote'
+import type { RemoteAction } from '@wallpaperx/contracts/remote'
 import type { IProvider } from '../provider.interface'
 import { CHANGE_DEBOUNCE_MS, noRemote } from '../provider.utils'
 import { readDownloads, FOLDERS_MESSAGE } from './wallhaven.utils'
@@ -33,8 +32,15 @@ export class WallhavenProvider implements IProvider {
   private watcher: fs.FSWatcher | null = null
   private changeTimer: ReturnType<typeof setTimeout> | undefined
 
-  /** `folder` is where downloads land; tests pass their own. */
+  /**
+   * `remote` is the Wallhaven remote that deletes downloads, `announce` tells the
+   * UI the library changed, and `folder` is where downloads land; tests pass their own.
+   */
   constructor(
+    private readonly remote: () =>
+      | { mutate(action: RemoteAction): Promise<MutationResult> }
+      | undefined,
+    private readonly announce: () => void,
     private readonly folder: () => string | Promise<string> = () => downloadFolder('wallhaven'),
   ) {}
 
@@ -74,7 +80,7 @@ export class WallhavenProvider implements IProvider {
    */
   async mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult> {
     if (action.kind !== 'remove') return { success: false, error: FOLDERS_MESSAGE }
-    const remote = remoteService.remoteFor('wallhaven')
+    const remote = this.remote()
     return remote ? remote.mutate({ kind: 'remove', id: action.id }) : noRemote('wallhaven')
   }
 
@@ -120,9 +126,7 @@ export class WallhavenProvider implements IProvider {
     clearTimeout(this.changeTimer)
     this.changeTimer = setTimeout(() => {
       this.forget()
-      invalidationService.emit('wallpaper.getWallpapers')
+      this.announce()
     }, CHANGE_DEBOUNCE_MS)
   }
 }
-
-export const wallhavenProvider = new WallhavenProvider()

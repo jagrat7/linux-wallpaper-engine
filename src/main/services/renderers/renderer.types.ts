@@ -1,4 +1,10 @@
 import type { ChildProcess } from 'node:child_process'
+import type { BackendService } from '../backends/backend'
+import type { CompatibilityService } from '../compatibility'
+import type { PlaylistService } from '../playlists/playlist'
+import type { ProviderService } from '../providers/provider'
+import type { SettingsService } from '../settings'
+import type { makeDebugLog } from './renderer.utils'
 
 /** One process on this machine, as `ps` lists it. */
 export interface ProcessEntry {
@@ -35,4 +41,17 @@ export interface Launch {
   proc: ChildProcess
   /** Call once `start` hands the session out; exits before that are `start`'s to report. */
   handOut(): void
+}
+
+/** The debug log the renderer service hands every renderer. */
+export type DebugLog = ReturnType<typeof makeDebugLog>
+
+/** The services a renderer reads, handed in by the renderer service's layer. */
+export interface RendererDeps {
+  backend: BackendService['Service']
+  compatibility: CompatibilityService['Service']
+  playlist: PlaylistService['Service']
+  provider: ProviderService['Service']
+  settings: SettingsService['Service']
+  debugLog: DebugLog
 }

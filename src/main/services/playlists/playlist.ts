@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto'
-import { Effect } from 'effect'
+import { Context, Effect, Layer } from 'effect'
 import type { Playlist, PlaylistDraft, PlaylistRef } from '@wallpaperx/contracts/playlist'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
-import { databaseService } from '../database/database'
-import type { IPlaylistService } from './playlist.interface'
+import { fromPromise } from '../../utils/effect'
+import { DatabaseService } from '../database/database'
+import { SettingsService } from '../settings'
 import { startPlaylistProcess, type LaunchBackendFn } from './playlist-runner'
 import {
   experimentalRandomizeStartItem,
   resolveSteamLibraryPaths,
-  resolveWallpaperEngineAssetsDir,
-  writeFailure,
+  answer,
+  findAssetsDir,
 } from './playlist.utils'
 import {
   PlaylistRejected,
@@ -28,96 +29,142 @@ import {
  * starts the backend. When the database cannot be opened, reads find no
  * playlists and writes fail; each failure is logged.
  */
-export const playlistService = {
-  /**
-   * Start a backend playing playlist `id` on `screens`. It writes the
-   * playlist's installed wallpapers into Steam's config first, as the backend
-   * reads it from there.
-   */
-  startProcess(
-    id: string,
-    screens: string[],
-    launch: LaunchBackendFn,
-  ): Promise<{ success: boolean; error?: string }> {
-    // `this`, not `playlistService`, so a test's copy with its own getPlaylist is the one read
-    return startPlaylistProcess(this, id, screens, launch)
-  },
+export class PlaylistService extends Context.Service<
+  PlaylistService,
+  {
+    /**
+     * Start a backend playing playlist `id` on `screens`. It writes the
+     * playlist's installed wallpapers into Steam's config first, as the backend
+     * reads it from there.
+     */
+    startProcess(
+      id: string,
+      screens: string[],
+      launch: LaunchBackendFn,
+    ): Effect.Effect<{ success: boolean; error?: string }>
 
-  resolveSteamLibraryPaths,
+    /**
+     * Every Steam library under `basePaths`, or by default under Steam's usual roots
+     * and Snap installs: each root, and the libraries its `libraryfolders.vdf` lists.
+     */
+    resolveSteamLibraryPaths(basePaths?: readonly string[]): Effect.Effect<string[], Error>
 
-  resolveWallpaperEngineAssetsDir,
+    /** Wallpaper Engine's `assets` folder in the first Steam library that has one; null when none does. */
+    resolveWallpaperEngineAssetsDir(basePaths?: string[]): Effect.Effect<string | null>
 
-  /** Every playlist. None when the database cannot be read. */
-  async getPlaylists(): Promise<Playlist[]> {
-    try {
-      return await databaseService.run(allPlaylists)
-    } catch (error) {
-      console.error('Reading the playlists failed:', error)
-      return []
-    }
-  },
+    /** Every playlist. None when the database cannot be read. */
+    readonly getPlaylists: Effect.Effect<Playlist[]>
 
-  /** The playlist `ref` names; null when there is none. */
-  async getPlaylist(ref: PlaylistRef): Promise<Playlist | null> {
-    try {
-      return await databaseService.run(findPlaylist(ref))
-    } catch (error) {
-      console.error('Reading a playlist failed:', error)
-      return null
-    }
-  },
+    /** The playlist `ref` names; null when there is none. */
+    getPlaylist(ref: PlaylistRef): Effect.Effect<Playlist | null>
 
-  /** Adds `playlist` with a new id, which the result carries. */
-  async createPlaylist(playlist: PlaylistDraft): Promise<MutationResult & { id?: string }> {
-    const id = randomUUID()
-    try {
-      await databaseService.run(savePlaylist(id, playlist, Date.now(), true))
-      return { success: true, id }
-    } catch (error) {
-      return writeFailure(error, 'Failed to create playlist')
-    }
-  },
+    /** Adds `playlist` with a new id, which the result carries. */
+    createPlaylist(playlist: PlaylistDraft): Effect.Effect<MutationResult & { id?: string }>
 
-  /** Replaces playlist `id`'s name, settings and items: rename, reorder, add and remove alike. */
-  async updatePlaylist(id: string, playlist: PlaylistDraft): Promise<MutationResult> {
-    try {
-      await databaseService.run(savePlaylist(id, playlist, Date.now(), false))
-      return { success: true }
-    } catch (error) {
-      return writeFailure(error, 'Failed to update playlist')
-    }
-  },
+    /** Replaces playlist `id`'s name, settings and items: rename, reorder, add and remove alike. */
+    updatePlaylist(id: string, playlist: PlaylistDraft): Effect.Effect<MutationResult>
 
-  /** Deletes playlist `id`. A screen playing it keeps playing until it stops. */
-  async deletePlaylist(id: string): Promise<MutationResult> {
-    try {
-      await databaseService.run(
-        Effect.flatMap(deletePlaylist(id), (found) =>
-          found
-            ? Effect.void
-            : Effect.fail(new PlaylistRejected({ message: 'Playlist not found' })),
+    /** Deletes playlist `id`. A screen playing it keeps playing until it stops. */
+    deletePlaylist(id: string): Effect.Effect<MutationResult>
+
+    /**
+     * Records that playlist `id` started now, and shuffles a random one's saved
+     * order first, so the backend that reads it next starts on a random item (see
+     * `experimentalRandomizeStartItem`). Best effort: a failure is logged.
+     */
+    stampLastApplied(id: string): Effect.Effect<void>
+  }
+>()('wallpaperx/PlaylistService') {
+  static readonly layer = Layer.effect(
+    PlaylistService,
+    Effect.gen(function* () {
+      const database = yield* DatabaseService
+      const settings = yield* SettingsService
+
+      const getPlaylist = (ref: PlaylistRef) =>
+        database.run(findPlaylist(ref)).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              console.error('Reading a playlist failed:', error)
+              return null
+            }),
+          ),
+        )
+
+      return PlaylistService.of({
+        startProcess: (id, screens, launch) =>
+          startPlaylistProcess(
+            { database, settings, getPlaylist, resolveWallpaperEngineAssetsDir: findAssetsDir },
+            id,
+            screens,
+            launch,
+          ),
+
+        resolveSteamLibraryPaths: (basePaths) =>
+          fromPromise(() => resolveSteamLibraryPaths(basePaths)),
+
+        resolveWallpaperEngineAssetsDir: findAssetsDir,
+
+        getPlaylists: database.run(allPlaylists).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              console.error('Reading the playlists failed:', error)
+              return []
+            }),
+          ),
         ),
-      )
-      return { success: true }
-    } catch (error) {
-      return writeFailure(error, 'Failed to delete playlist')
-    }
-  },
 
-  /**
-   * Records that playlist `id` started now, and shuffles a random one's saved
-   * order first, so the backend that reads it next starts on a random item (see
-   * `experimentalRandomizeStartItem`). Best effort: a failure is logged.
-   */
-  async stampLastApplied(id: string): Promise<void> {
-    try {
-      await databaseService.run(
-        stampStarted(id, Date.now(), (items, settings) =>
-          experimentalRandomizeStartItem(items, settings.order),
-        ),
-      )
-    } catch (error) {
-      console.error('Recording when a playlist started failed:', error)
-    }
-  },
-} satisfies IPlaylistService
+        getPlaylist,
+
+        createPlaylist: (playlist) => {
+          const id = randomUUID()
+          return answer(
+            Effect.as(database.run(savePlaylist(id, playlist, Date.now(), true)), {
+              success: true,
+              id,
+            }),
+            'Failed to create playlist',
+          )
+        },
+
+        updatePlaylist: (id, playlist) =>
+          answer(
+            Effect.as(database.run(savePlaylist(id, playlist, Date.now(), false)), {
+              success: true,
+            }),
+            'Failed to update playlist',
+          ),
+
+        deletePlaylist: (id) =>
+          answer(
+            Effect.as(
+              database.run(
+                Effect.flatMap(deletePlaylist(id), (found) =>
+                  found
+                    ? Effect.void
+                    : Effect.fail(new PlaylistRejected({ message: 'Playlist not found' })),
+                ),
+              ),
+              { success: true },
+            ),
+            'Failed to delete playlist',
+          ),
+
+        stampLastApplied: (id) =>
+          database
+            .run(
+              stampStarted(id, Date.now(), (items, playlistSettings) =>
+                experimentalRandomizeStartItem(items, playlistSettings.order),
+              ),
+            )
+            .pipe(
+              Effect.catch((error) =>
+                Effect.sync(() =>
+                  console.error('Recording when a playlist started failed:', error),
+                ),
+              ),
+            ),
+      })
+    }),
+  )
+}

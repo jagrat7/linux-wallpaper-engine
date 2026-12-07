@@ -20,7 +20,6 @@ import {
 } from '@wallpaperx/contracts/remote'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
-import { invalidationService } from '../../invalidation'
 import type { IRemote } from '../remote.interface'
 import type {
   CatalogDownload,
@@ -96,9 +95,8 @@ export abstract class IndexCatalogRemote implements IRemote {
       fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
       folder: deps.folder ?? (() => downloadFolder(source.id)),
       indexFolder: deps.indexFolder ?? savedIndexFolder,
-      emitStatusChange: deps.emitStatusChange ?? (() => invalidationService.emit('remote.status')),
-      emitControlsChange:
-        deps.emitControlsChange ?? (() => invalidationService.emit('remote.controls')),
+      emitStatusChange: deps.emitStatusChange ?? (() => {}),
+      emitControlsChange: deps.emitControlsChange ?? (() => {}),
       now: deps.now ?? Date.now,
       timeoutMs: deps.timeoutMs ?? INDEX_CATALOG_IDLE_TIMEOUT_MS,
     }

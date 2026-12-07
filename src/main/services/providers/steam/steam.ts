@@ -6,8 +6,7 @@ import {
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { invalidationService } from '../../invalidation'
-import { remoteService } from '../../remotes/remote'
+import type { RemoteAction } from '@wallpaperx/contracts/remote'
 import type { IProvider } from '../provider.interface'
 import { CHANGE_DEBOUNCE_MS, noRemote } from '../provider.utils'
 import {
@@ -16,7 +15,6 @@ import {
   PRESET_REMOVE_MESSAGE,
   findWallpaperFolders,
   readWallpapers,
-  steamLibraryRoots,
   type WallpaperFolder,
 } from './steam.utils'
 
@@ -39,8 +37,17 @@ export class SteamProvider implements IProvider {
   private watchers: fs.FSWatcher[] = []
   private changeTimer: ReturnType<typeof setTimeout> | undefined
 
-  /** `roots` finds the Steam libraries to read; tests pass their own. */
-  constructor(private readonly roots: () => Promise<string[]> = steamLibraryRoots) {}
+  /**
+   * `roots` finds the Steam libraries to read, `remote` is the Steam remote that
+   * unsubscribes, and `announce` tells the UI the library changed.
+   */
+  constructor(
+    private readonly roots: () => Promise<string[]>,
+    private readonly remote: () =>
+      | { mutate(action: RemoteAction): Promise<MutationResult> }
+      | undefined,
+    private readonly announce: () => void,
+  ) {}
 
   /** From the last scan; ready before the first, which has not looked yet. */
   status(): ProviderStatus {
@@ -85,7 +92,7 @@ export class SteamProvider implements IProvider {
     const wallpaper = (await this.query()).find(({ id }) => id === action.id)
     if (wallpaper && !wallpaper.workshopId) return { success: false, error: PRESET_REMOVE_MESSAGE }
 
-    const remote = remoteService.remoteFor('steam')
+    const remote = this.remote()
     return remote ? remote.mutate({ kind: 'remove', id: action.id }) : noRemote('steam')
   }
 
@@ -124,9 +131,7 @@ export class SteamProvider implements IProvider {
     clearTimeout(this.changeTimer)
     this.changeTimer = setTimeout(() => {
       this.forget()
-      invalidationService.emit('wallpaper.getWallpapers')
+      this.announce()
     }, CHANGE_DEBOUNCE_MS)
   }
 }
-
-export const steamProvider = new SteamProvider()

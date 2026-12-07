@@ -1,15 +1,17 @@
-import { Effect, type Layer } from 'effect'
+import { Effect, type Layer, type ManagedRuntime } from 'effect'
 import { RpcTest, type Rpc, type RpcGroup } from 'effect/rpc'
 import type { RpcInputArgs, RpcOutput } from '../../shared/rpc'
 
 /**
  * Calls a group's handlers in this process, with no transport and no
- * serialization (ADR 0007). Route tests use it, and so will the CLI (JAG-90).
+ * serialization (ADR 0007), on `runtime`, which provides the services the
+ * handlers use. The tray and route tests use it, and so will the CLI (JAG-90).
  */
 export const inProcessCaller =
-  <Rpcs extends Rpc.Any, E>(
+  <Rpcs extends Rpc.Any, E, R>(
     group: RpcGroup.RpcGroup<Rpcs>,
-    handlers: Layer.Layer<Rpc.ToHandler<Rpcs>, E>,
+    handlers: Layer.Layer<Rpc.ToHandler<Rpcs>, E, R>,
+    runtime: ManagedRuntime.ManagedRuntime<R, unknown>,
   ) =>
   <const Tag extends Rpcs['_tag']>(
     tag: Tag,
@@ -27,5 +29,5 @@ export const inProcessCaller =
       }),
       Effect.scoped,
       Effect.provide(handlers),
-      Effect.runPromise,
+      runtime.runPromise,
     )

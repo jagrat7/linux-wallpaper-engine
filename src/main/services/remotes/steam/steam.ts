@@ -13,7 +13,6 @@ import {
   decodeWorkshopCursor,
   encodeWorkshopCursor,
 } from '../../../../shared/utils/workshop-cursor'
-import { invalidationService } from '../../invalidation'
 import type { IRemote } from '../remote.interface'
 import type {
   SteamClient,
@@ -82,7 +81,7 @@ export class SteamRemote implements IRemote {
     this.deps = {
       initClient: deps.initClient ?? (() => SteamRemote.initSteamworksClient()),
       isSteamRunning: deps.isSteamRunning ?? defaultIsSteamRunning,
-      emitStatusChange: deps.emitStatusChange ?? (() => invalidationService.emit('remote.status')),
+      emitStatusChange: deps.emitStatusChange ?? (() => {}),
       reconnectIntervalMs: deps.reconnectIntervalMs ?? AUTO_CONNECT_INTERVAL_MS,
       downloadPollIntervalMs: deps.downloadPollIntervalMs ?? DOWNLOAD_POLL_INTERVAL_MS,
       downloadIdleTimeoutMs: deps.downloadIdleTimeoutMs ?? DOWNLOAD_IDLE_TIMEOUT_MS,
@@ -412,5 +411,3 @@ export class SteamRemote implements IRemote {
     }))
   }
 }
-
-export const steamRemote = new SteamRemote()

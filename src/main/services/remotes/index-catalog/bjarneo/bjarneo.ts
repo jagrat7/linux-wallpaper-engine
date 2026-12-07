@@ -19,6 +19,3 @@ export class BjarneoRemote extends IndexCatalogRemote {
     return parseWallpapersJson(raw)
   }
 }
-
-/** The one bjarneo remote. */
-export const bjarneoRemote = new BjarneoRemote()

@@ -9,12 +9,12 @@ import {
   REPLACE_GRACE_MS,
   backendMissingMessage,
   checkBackend,
-  debugLog,
   imageFileOf,
   imageScalingOf,
   killMatching,
   waitForExit,
 } from '../renderer.utils'
+import type { RendererDeps } from '../renderer.types'
 import type { AwwwDaemon, ClientRun, DaemonStart } from './awww.types'
 import {
   AWWW_CLIENT_TIMEOUT_MS,
@@ -52,9 +52,7 @@ import {
  * after the last one goes, and on quit. Each screen is its own session.
  * See docs/adr/0013-pick-the-image-renderer.md.
  */
-class AwwwRenderer implements IRenderer {
-  private static instance: AwwwRenderer | null = null
-
+export class AwwwRenderer implements IRenderer {
   readonly kinds = ['image'] as const
 
   private processes = new BackendProcesses(AWWW_DAEMON_COMMAND)
@@ -70,13 +68,8 @@ class AwwwRenderer implements IRenderer {
   private starting = 0
   private closed = false
 
-  private constructor() {}
-
-  /** The one awww renderer. */
-  static getInstance(): AwwwRenderer {
-    if (!AwwwRenderer.instance) AwwwRenderer.instance = new AwwwRenderer()
-    return AwwwRenderer.instance
-  }
+  /** `deps` holds the services it reads, from the renderer service's layer. */
+  constructor(private readonly deps: RendererDeps) {}
 
   /**
    * Draw `item` on each screen in `screens`, starting the daemon first if it is
@@ -92,18 +85,18 @@ class AwwwRenderer implements IRenderer {
       return { ok: false, reason: 'failed', message: AWWW_WINDOW_MODE_MESSAGE }
     }
     // Not on PATH, or an awww whose `img --help` lacks a flag the renderer passes
-    const { state, refusal } = await checkBackend(AWWW_BACKEND)
+    const { state, refusal } = await checkBackend(this.deps, AWWW_BACKEND)
     if (refusal) return refusal
     if (!(await hostCommandExists(AWWW_DAEMON_COMMAND))) {
       return { ok: false, reason: 'missing-backend', message: backendMissingMessage(AWWW_BACKEND) }
     }
     const noCache = state?.accepts?.includes('--no-cache') ?? false
 
-    const file = await imageFileOf(item.wallpaperId)
+    const file = await imageFileOf(this.deps, item.wallpaperId)
     if (file === null) {
       return { ok: false, reason: 'failed', message: 'This image is not in the library' }
     }
-    const resize = awwwResize(await imageScalingOf(item.wallpaperId))
+    const resize = awwwResize(await imageScalingOf(this.deps, item.wallpaperId))
 
     this.starting++
     try {
@@ -118,7 +111,7 @@ class AwwwRenderer implements IRenderer {
       const drawn: string[] = []
       for (const screen of screens) {
         const args = awwwImgArgs(screen, file, resize, noCache)
-        const addLine = debugLog.open(screen, `${AWWW_COMMAND} ${args.join(' ')}`)
+        const addLine = this.deps.debugLog.open(screen, `${AWWW_COMMAND} ${args.join(' ')}`)
         const run = await this.runClient(args, addLine)
         if (this.closed) return this.quitting()
         if (!run.ok) {
@@ -332,5 +325,3 @@ class AwwwRenderer implements IRenderer {
     return { ok: false, reason: 'failed', message: AWWW_QUITTING_MESSAGE }
   }
 }
-
-export const awwwRenderer = AwwwRenderer.getInstance()

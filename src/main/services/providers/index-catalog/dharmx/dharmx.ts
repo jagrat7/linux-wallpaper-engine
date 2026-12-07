@@ -1,12 +1,13 @@
 import { IndexCatalogProvider } from '../index-catalog'
-import { remoteOf } from '../../provider.utils'
+import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import type { RemoteAction } from '@wallpaperx/contracts/remote'
 
 /** The images downloaded from dharmx's catalog (dharmx/walls), in `downloads/dharmx`. */
-class DharmxProvider extends IndexCatalogProvider {
-  constructor() {
-    super('dharmx', remoteOf('dharmx'))
+export class DharmxProvider extends IndexCatalogProvider {
+  constructor(
+    remote: { mutate(action: RemoteAction): Promise<MutationResult> },
+    announce: () => void,
+  ) {
+    super('dharmx', remote, announce)
   }
 }
-
-/** The one dharmx provider. */
-export const dharmxProvider = new DharmxProvider()

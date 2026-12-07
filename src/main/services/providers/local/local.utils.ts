@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { expandPath, parseImageHeader } from '../provider.utils'
-import { settingsService } from '../../settings'
+import type { SettingsService } from '../../settings'
 import type { FolderList } from './local.types'
 
 // How many folders deep a scan looks below each folder the user added, so adding `~` stays bounded
@@ -124,7 +124,7 @@ export const moveToTrash = async (file: string): Promise<void> =>
   (await import('electron')).shell.trashItem(file)
 
 /** The `localFolders` setting. */
-export const settingsFolders: FolderList = {
-  read: () => settingsService.getSetting('localFolders') ?? [],
-  write: (folders) => settingsService.setSetting('localFolders', folders),
-}
+export const settingsFolders = (settings: SettingsService['Service']): FolderList => ({
+  read: () => settings.getSetting('localFolders') ?? [],
+  write: (folders) => settings.setSetting('localFolders', folders),
+})
