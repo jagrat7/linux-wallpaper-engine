@@ -151,7 +151,7 @@ export function LayerInspector({
       )}
 
       {layer.kind === 'text' && (
-        <InspectorSection title="Caption">
+        <InspectorSection title="Caption" headless>
           <InspectorRow label="Text" stacked>
             {(labelId) => (
               <Input
@@ -224,7 +224,7 @@ export function LayerInspector({
       )}
 
       {layer.kind === 'particle' && (
-        <InspectorSection title="Particles">
+        <InspectorSection title="Particles" headless>
           <InspectorRow label="Preset">
             {(labelId) => (
               <SelectControl

@@ -1,14 +1,6 @@
 import { useRef } from 'react'
 import { flushSync } from 'react-dom'
-import { Image as ImageIcon, Loader2, Plus, Sparkles, Type } from 'lucide-react'
-import type { MakerDocument, MakerLayer, MakerLayerKind } from '@wallpaperx/contracts/maker'
-import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import { Sortable } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { layerLabel, layerReplacing, removeLayer, reorderLayers } from '@/lib/maker'
@@ -20,27 +12,14 @@ interface LayerListProps {
   selected: number | null
   onSelect: (id: number) => void
   change: MakerChange
-  /** Adds a layer of a kind; an image one asks for a picture first. */
-  onAdd: (kind: MakerLayerKind) => void
-  /** Why particles cannot be added, when they cannot: they copy Wallpaper Engine's files. */
-  particlesUnavailable?: string
-  addingImage: boolean
 }
 
 /**
  * The project's layers, top first as they stack on screen: pick, order, hide and remove them.
  */
-export function LayerList({
-  document,
-  selected,
-  onSelect,
-  change,
-  onAdd,
-  particlesUnavailable,
-  addingImage,
-}: LayerListProps) {
+export function LayerList({ document, selected, onSelect, change }: LayerListProps) {
   const layers = document.layers.toReversed()
-  const section = useRef<HTMLElement>(null)
+  const list = useRef<HTMLDivElement>(null)
 
   // The layer that takes its place is picked and focused
   const remove = (layer: MakerLayer) => {
@@ -50,51 +29,11 @@ export function LayerList({
     )
     if (!next) return
     onSelect(next.id)
-    section.current?.querySelector<HTMLElement>(`[data-layer="${next.id}"]`)?.focus()
+    list.current?.querySelector<HTMLElement>(`[data-layer="${next.id}"]`)?.focus()
   }
 
   return (
-    <section ref={section} className="flex min-h-0 flex-col gap-1.5" aria-label="Layers">
-      <div className="flex h-10 shrink-0 items-center justify-between pr-2 pl-3">
-        <h3 className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase">
-          Layers
-          {addingImage && <Loader2 className="size-3 animate-spin" aria-label="Adding picture" />}
-        </h3>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="xs" variant="ghost" disabled={addingImage}>
-              <Plus />
-              Add
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => onAdd('image')}>
-              <ImageIcon className="size-4" />
-              Picture
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onAdd('text')}>
-              <Type className="size-4" />
-              Caption
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={particlesUnavailable !== undefined}
-              onClick={() => onAdd('particle')}
-              className="items-start"
-            >
-              <Sparkles className="mt-0.5 size-4" />
-              <span>
-                Particles
-                {particlesUnavailable && (
-                  <span className="text-muted-foreground block max-w-48 text-xs">
-                    {particlesUnavailable}
-                  </span>
-                )}
-              </span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-
+    <div ref={list} className="flex min-h-0 flex-1 flex-col">
       <Sortable
         value={layers.map((layer) => String(layer.id))}
         onValueChange={(ids) => change((current) => reorderLayers(current, ids))}
@@ -111,6 +50,6 @@ export function LayerList({
           />
         ))}
       </Sortable>
-    </section>
+    </div>
   )
 }

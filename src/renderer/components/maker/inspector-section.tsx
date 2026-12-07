@@ -10,6 +10,8 @@ interface InspectorSectionProps {
   action?: ReactNode
   /** Folded sections show only their header until opened; omit to keep the section open. */
   defaultOpen?: boolean
+  /** The side panel section this one fills already shows its title, so it has no header. */
+  headless?: boolean
   children: ReactNode
 }
 
@@ -19,6 +21,7 @@ export function InspectorSection({
   count,
   action,
   defaultOpen,
+  headless,
   children,
 }: InspectorSectionProps) {
   const foldable = defaultOpen !== undefined
@@ -40,6 +43,8 @@ export function InspectorSection({
       )}
     </>
   )
+
+  if (headless) return <div>{children}</div>
 
   return (
     <section aria-label={title} className="space-y-1.5">

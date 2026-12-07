@@ -107,9 +107,6 @@ export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocu
 export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
   pruneProperties({ ...document, layers: document.layers.filter((layer) => layer.id !== id) })
 
-/** What the side panel picks to show the scene's own options instead of a layer's; no layer has it. */
-export const SCENE_ID = 0
-
 /** The layer that takes a removed one's place: the one under it, or the one over it when it was lowest. */
 export function layerReplacing(document: MakerDocument, id: number): MakerLayer | undefined {
   const index = document.layers.findIndex((layer) => layer.id === id)

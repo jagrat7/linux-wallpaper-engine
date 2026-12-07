@@ -3,7 +3,6 @@ import { flushSync } from 'react-dom'
 import { motion } from 'framer-motion'
 import { Plus } from 'lucide-react'
 import { findMakerEffect, type MakerLayer } from '@wallpaperx/contracts/maker'
-import { Button } from '@/components/ui/button'
 import { Sortable } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { changeEffect, removeEffect, reorderEffects } from '@/lib/maker'
@@ -71,25 +70,7 @@ export function EffectsPanel({ layer, change, onBrowse, unavailable }: EffectsPa
 
   return (
     <div ref={root} className="contents">
-      <InspectorSection
-        title="Effects"
-        count={layer.effects.length || undefined}
-        action={
-          layer.effects.length > 0 && (
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={onBrowse}
-              disabled={unavailable !== undefined}
-              title={unavailable}
-              data-effects-add
-            >
-              <Plus />
-              Add
-            </Button>
-          )
-        }
-      >
+      <InspectorSection title="Effects" headless>
         {layer.effects.length === 0 ? (
           <div className="space-y-2">
             <button
