@@ -7,6 +7,7 @@ import {
   closestCenter,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import {
@@ -45,10 +46,25 @@ const modifiers = {
   grid: [restrictToParentElement],
 }
 
+// The item whose start edge is nearest the dragged one's, for items of different sizes that drag
+// by a header at their start: the centre of a tall item stays nearest its own place
+const closestStart: CollisionDetection = ({ collisionRect, droppableRects, droppableContainers }) =>
+  droppableContainers
+    .flatMap((container) => {
+      const rect = droppableRects.get(container.id)
+      if (!rect) return []
+      const value =
+        Math.abs(rect.top - collisionRect.top) + Math.abs(rect.left - collisionRect.left)
+      return [{ id: container.id, data: { droppableContainer: container, value } }]
+    })
+    .toSorted((a, b) => a.data.value - b.data.value)
+
 function Sortable({
   value,
   onValueChange,
   orientation = 'vertical',
+  contained = true,
+  match = 'center',
   className,
   children,
   ...props
@@ -58,6 +74,16 @@ function Sortable({
   onValueChange: (value: string[]) => void
   /** `grid` lets items wrap and move in both directions. */
   orientation?: 'vertical' | 'horizontal' | 'grid'
+  /**
+   * Keeps a dragged item inside its parent element. Turn it off when each item sits in its
+   * own wrapper, such as a resizable panel, so it can still move past the others.
+   */
+  contained?: boolean
+  /**
+   * Where a dragged item lands: by its centre, or by its start edge, for items of different
+   * sizes that drag by a header.
+   */
+  match?: 'center' | 'start'
 }) {
   // Fixed ids, so the server and the browser agree on dnd-kit's ARIA attributes.
   const id = React.useId()
@@ -80,8 +106,12 @@ function Sortable({
     <DndContext
       id={id}
       sensors={sensors}
-      collisionDetection={closestCenter}
-      modifiers={modifiers[orientation]}
+      collisionDetection={match === 'start' ? closestStart : closestCenter}
+      modifiers={
+        contained
+          ? modifiers[orientation]
+          : modifiers[orientation].filter((modifier) => modifier !== restrictToParentElement)
+      }
       onDragEnd={onDragEnd}
     >
       <SortableContext items={value} strategy={strategies[orientation]}>
