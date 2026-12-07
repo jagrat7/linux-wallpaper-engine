@@ -102,10 +102,7 @@ export function MakerPreview({
       className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
     >
       <div
-        className={cn(
-          'bg-muted relative overflow-hidden rounded-lg shadow-sm',
-          dragging && 'ring-primary ring-2',
-        )}
+        className={cn('bg-muted relative overflow-hidden', dragging && 'ring-primary ring-2')}
         style={{
           aspectRatio: `${width} / ${height}`,
           width: `min(100cqw, calc(100cqh * ${width / height}))`,

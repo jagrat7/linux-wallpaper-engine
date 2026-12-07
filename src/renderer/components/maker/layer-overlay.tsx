@@ -233,7 +233,7 @@ export function LayerOverlay({
             'pointer-events-none absolute outline-none',
             // The backdrop is the whole preview, so it is framed only while it has the keyboard
             backdrop
-              ? 'border-primary/70 inset-0 rounded-lg focus-visible:border-2'
+              ? 'border-primary/70 inset-0 focus-visible:border-2'
               : 'border-primary focus-visible:ring-primary/40 rounded-[2px] border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] focus-visible:ring-4',
             !selected.visible && 'border-dashed opacity-60',
           )}
