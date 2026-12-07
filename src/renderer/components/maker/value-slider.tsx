@@ -9,6 +9,8 @@ interface ValueSliderProps {
   /** The id of the label that names the slider and its field. */
   labelledBy: string
   suffix?: string
+  /** The lowest value the field takes when typed in; the slider's own range is not a limit. */
+  floor?: number
 }
 
 /** A slider with its value in a field beside it, to drag roughly or type exactly. */
@@ -20,6 +22,7 @@ export function ValueSlider({
   onChange,
   labelledBy,
   suffix,
+  floor,
 }: ValueSliderProps) {
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -39,7 +42,8 @@ export function ValueSlider({
         labelledBy={labelledBy}
         step={step}
         suffix={suffix}
-        className="w-16 shrink-0"
+        min={floor}
+        className="w-14 shrink-0"
       />
     </div>
   )

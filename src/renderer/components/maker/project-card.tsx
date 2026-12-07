@@ -43,7 +43,7 @@ export function ProjectCard({
   return (
     <div
       className={cn(
-        'group border-border bg-card has-[button:focus-visible]:ring-ring/60 relative overflow-hidden rounded-xl border transition-shadow hover:shadow-md has-[button:focus-visible]:ring-[3px]',
+        'group border-border bg-card has-[>button:focus-visible]:ring-ring/60 relative overflow-hidden rounded-xl border transition-shadow hover:shadow-md has-[>button:focus-visible]:ring-[3px]',
         glassClassName,
       )}
     >

@@ -37,6 +37,9 @@ export function EffectSettings({
       isMakerPropertyActive(instance, definition, property),
     ) ?? []
 
+  // Rows keep a slot for the toggle when any row in the card has one, so controls line up
+  const exposable = properties.some(isBindable)
+
   return (
     <div
       role="group"
@@ -101,9 +104,9 @@ export function EffectSettings({
                         change((document) => toggleBinding(document, layerId, instance, property))
                       }
                     />
-                  ) : (
+                  ) : exposable ? (
                     <span className="size-6" aria-hidden />
-                  )
+                  ) : undefined
                 }
               >
                 {(labelId) => (
@@ -112,8 +115,9 @@ export function EffectSettings({
                     value={makerEffectValue(instance, property)}
                     labelledBy={labelId}
                     onChange={(value) =>
-                      change((document) =>
-                        setEffectValue(document, layerId, instance, property, value),
+                      change(
+                        (document) => setEffectValue(document, layerId, instance, property, value),
+                        { group: `${instance.id}:${property.key}` },
                       )
                     }
                   />

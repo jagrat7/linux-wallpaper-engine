@@ -1,8 +1,17 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { layerAt, layerBox, layerLabel, moveLayer, type CanvasBox } from '@/lib/maker'
+import {
+  coversCanvas,
+  layerAt,
+  layerBox,
+  layerLabel,
+  moveLayer,
+  removeLayer,
+  type CanvasBox,
+} from '@/lib/maker'
 import { cn } from '@/lib/utils'
+import { DragGhost } from './drag-ghost'
 
 // How far the pointer travels before a press on a layer becomes a drag, in screen pixels
 const DRAG_THRESHOLD = 3
@@ -23,12 +32,12 @@ interface LayerOverlayProps {
 
 interface Drag {
   id: number
-  pointer: number
   startX: number
   startY: number
   /** From the pressed point to the layer's centre, in canvas pixels. */
   offset: [number, number]
-  moving: boolean
+  /** A press on a full-canvas picture that was not picked yet only picks it. */
+  movable: boolean
 }
 
 const asPercent = (box: CanvasBox, document: MakerDocument) => ({
@@ -39,14 +48,17 @@ const asPercent = (box: CanvasBox, document: MakerDocument) => ({
 })
 
 /**
- * Lays the layers over the preview: click one to pick it, drag it to move it, and nudge the
- * picked one with the arrow keys (Shift for bigger steps). The picked layer is outlined; the one
- * under the pointer is traced.
+ * Lays the layers over the preview: click one to pick it, drag it to move it, and with the
+ * picked one focused, nudge it with the arrow keys (Shift for bigger steps) or remove it with
+ * Delete. A picture that fills the canvas is the backdrop: a click picks it, and only a picked
+ * backdrop drags. While a caption is dragged, its text follows the pointer until the preview
+ * catches up.
  */
 export function LayerOverlay({ document, selected, onSelect, change }: LayerOverlayProps) {
   const drag = useRef<Drag | null>(null)
-  const [hovered, setHovered] = useState<number | null>(null)
-  const [dragging, setDragging] = useState(false)
+  const handle = useRef<HTMLButtonElement>(null)
+  const [hovered, setHovered] = useState<MakerLayer | null>(null)
+  const [dragging, setDragging] = useState<number | null>(null)
 
   // A pointer position as canvas pixels from the top left
   const canvasPoint = (event: PointerEvent<HTMLDivElement>): [number, number] => {
@@ -57,91 +69,112 @@ export function LayerOverlay({ document, selected, onSelect, change }: LayerOver
     ]
   }
 
-  const hit = (point: [number, number]) => layerAt(document, point[0], point[1])
+  const movable = (layer: MakerLayer) => layer.id === selected?.id || !coversCanvas(layer, document)
 
-  const hoveredLayer =
-    hovered === null || hovered === selected?.id
-      ? null
-      : document.layers.find((layer) => layer.id === hovered)
+  const endDrag = () => {
+    drag.current = null
+    setDragging(null)
+  }
+
+  const traced = hovered && hovered.id !== selected?.id && !coversCanvas(hovered, document)
+  const selectedBox = selected ? layerBox(selected, document) : null
 
   return (
     <div
-      className={cn('absolute inset-0', hovered !== null && 'cursor-move')}
+      className={cn(
+        '[container-type:size] absolute inset-0 select-none',
+        hovered && movable(hovered) && 'cursor-move',
+      )}
       onPointerDown={(event) => {
         if (event.button !== 0) return
         const point = canvasPoint(event)
-        const layer = hit(point)
+        const layer = layerAt(document, point[0], point[1])
         if (!layer) return
         onSelect(layer.id)
+        // The picked layer takes the keyboard, so arrow keys nudge it straight away
+        requestAnimationFrame(() => handle.current?.focus({ preventScroll: true }))
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = {
           id: layer.id,
-          pointer: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
           offset: [layer.origin[0] - point[0], layer.origin[1] - point[1]],
-          moving: false,
+          movable: movable(layer),
         }
       }}
       onPointerMove={(event) => {
         const current = drag.current
         if (!current) {
-          setHovered(hit(canvasPoint(event))?.id ?? null)
+          const [x, y] = canvasPoint(event)
+          const under = layerAt(document, x, y)
+          if (under?.id !== hovered?.id) setHovered(under)
           return
         }
+        if (!current.movable) return
         if (
-          !current.moving &&
+          dragging === null &&
           Math.hypot(event.clientX - current.startX, event.clientY - current.startY) <
             DRAG_THRESHOLD
         ) {
           return
         }
-        current.moving = true
-        setDragging(true)
+        setDragging(current.id)
         const [x, y] = canvasPoint(event)
-        change((next) =>
-          moveLayer(next, current.id, [x + current.offset[0], y + current.offset[1]]),
+        change(
+          (next) => moveLayer(next, current.id, [x + current.offset[0], y + current.offset[1]]),
+          { group: `move:${current.id}` },
         )
       }}
-      onPointerUp={() => {
-        drag.current = null
-        setDragging(false)
-      }}
-      onPointerCancel={() => {
-        drag.current = null
-        setDragging(false)
-      }}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
       onPointerLeave={() => setHovered(null)}
     >
-      {hoveredLayer && !dragging && (
+      {traced && dragging === null && (
         <div
-          className="border-foreground/50 pointer-events-none absolute border border-dashed"
-          style={asPercent(layerBox(hoveredLayer, document), document)}
+          className="border-foreground/60 pointer-events-none absolute border border-dashed"
+          style={asPercent(layerBox(hovered, document), document)}
         />
       )}
-      {selected && (
+      {selected && selectedBox && (
         <button
+          ref={handle}
           type="button"
-          aria-label={`${layerLabel(selected)}: arrow keys move it`}
+          aria-label={`${layerLabel(selected)}: arrow keys move it, Delete removes it`}
           onKeyDown={(event) => {
+            if (
+              (event.key === 'Delete' || event.key === 'Backspace') &&
+              document.layers.length > 1
+            ) {
+              event.preventDefault()
+              change((next) => removeLayer(next, selected.id), { removed: layerLabel(selected) })
+              return
+            }
             const arrow = ARROWS[event.key]
             if (!arrow) return
             event.preventDefault()
             const step = event.shiftKey ? NUDGE.large : NUDGE.small
-            change((next) =>
-              moveLayer(next, selected.id, [
-                selected.origin[0] + arrow[0] * step,
-                selected.origin[1] + arrow[1] * step,
-              ]),
+            change(
+              (next) =>
+                moveLayer(next, selected.id, [
+                  selected.origin[0] + arrow[0] * step,
+                  selected.origin[1] + arrow[1] * step,
+                ]),
+              { group: `move:${selected.id}` },
             )
           }}
           className={cn(
-            'border-primary focus-visible:ring-primary/40 pointer-events-none absolute rounded-[2px] border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] outline-none focus-visible:ring-4',
+            'pointer-events-none absolute rounded-[2px] outline-none',
+            coversCanvas(selected, document)
+              ? 'border-primary/70 border focus-visible:border-2'
+              : 'border-primary focus-visible:ring-primary/40 border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] focus-visible:ring-4',
             !selected.visible && 'border-dashed opacity-60',
           )}
-          style={asPercent(layerBox(selected, document), document)}
+          style={asPercent(selectedBox, document)}
         >
-          <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />
+          {dragging === selected.id && <DragGhost layer={selected} document={document} />}
+          {selected.kind === 'particle' && (
+            <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />
+          )}
         </button>
       )}
     </div>

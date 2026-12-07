@@ -73,7 +73,8 @@ export function EffectPropertyControl({
           checked={value === true || value === 1 || value === '1'}
           onCheckedChange={onChange}
           aria-labelledby={labelledBy}
-          className="ml-auto"
+          // The unchecked track would vanish on the settings card's tint
+          className="data-[state=unchecked]:bg-muted-foreground/35 ml-auto"
         />
       )
     case 'combo':
@@ -102,7 +103,11 @@ export function EffectPropertyControl({
     case 'vector': {
       const components = String(value).split(/\s+/).map(Number)
       return (
-        <div role="group" aria-labelledby={labelledBy} className="grid grid-flow-col gap-1">
+        <div
+          role="group"
+          aria-labelledby={labelledBy}
+          className={cn('grid gap-1', property.size > 3 ? 'grid-cols-2' : 'grid-flow-col')}
+        >
           {Array.from({ length: property.size }, (_unused, index) => (
             <NumberField
               key={index}

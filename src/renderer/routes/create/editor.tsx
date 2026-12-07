@@ -38,7 +38,8 @@ function MakerEditorPage() {
     )
   }
 
-  if (query.isError || !snapshot) {
+  // A failed refetch keeps the project open on the data already loaded
+  if (!snapshot) {
     return (
       <EmptyState
         icon={AlertCircle}

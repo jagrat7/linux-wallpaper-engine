@@ -73,6 +73,7 @@ export function EffectsPanel({ layer, change, onBrowse, unavailable }: EffectsPa
             onClick={onBrowse}
             disabled={unavailable !== undefined}
             title={unavailable}
+            data-effects-add
           >
             <Plus />
             Add
@@ -86,6 +87,7 @@ export function EffectsPanel({ layer, change, onBrowse, unavailable }: EffectsPa
             type="button"
             onClick={onBrowse}
             disabled={unavailable !== undefined}
+            data-effects-add
             className="text-muted-foreground hover:text-foreground hover:border-foreground/40 focus-visible:ring-ring/50 border-border flex w-full items-center justify-center gap-2 rounded-lg border border-dashed py-5 text-xs transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
           >
             <Plus className="size-4" aria-hidden />

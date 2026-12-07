@@ -61,9 +61,11 @@ export function MakerPreview({
   const { data: snapshot } = useQuery(rpcQuery('maker.snapshot'))
   const canStream = canRender && Boolean(snapshot?.canStream) && isElectronRenderer()
   const canvas = useRef<HTMLCanvasElement>(null)
+  // Bumped by Retry: a new address starts the stream again
+  const [attempt, setAttempt] = useState(0)
   const live = usePreviewStream(
     canvas,
-    canStream ? makerPreviewUrl(project.id, project.updatedAt) : null,
+    canStream ? `${makerPreviewUrl(project.id, project.updatedAt)}&attempt=${attempt}` : null,
   )
 
   const { dragging, dropProps } = useImageDrop(onDropImage)
@@ -146,7 +148,10 @@ export function MakerPreview({
               <span className="line-clamp-3 flex-1">{error}</span>
               <button
                 type="button"
-                onClick={() => void render.refetch()}
+                onClick={() => {
+                  if (live.error) setAttempt(attempt + 1)
+                  else void render.refetch()
+                }}
                 className="hover:bg-destructive/10 -my-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium"
               >
                 <RotateCcw className="size-3" aria-hidden />

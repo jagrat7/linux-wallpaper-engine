@@ -3,25 +3,28 @@ import type { MakerDocument, MakerProject } from '@wallpaperx/contracts/maker'
 import { invalidate, rpcCall } from '@/lib/rpc'
 
 const SAVE_DELAY_MS = 300
-// Edits closer together than this are one undo step: a slider drag, a word typed, a layer dragged
-const UNDO_GROUP_MS = 600
+// Edits to the same thing closer together than this are one undo step: a slider drag, a word
+// typed, a layer dragged
+const UNDO_GROUP_MS = 1000
 const UNDO_LIMIT = 100
 // How long the notice of a removal offers to undo it
 const REMOVED_NOTICE_MS = 6000
 
 /**
- * Applies an edit to the document being edited; the editor shows it and saves it. `removed`
- * names what the edit took away, so the editor can offer to bring it back.
+ * Applies an edit to the document being edited; the editor shows it and saves it. Every edit is
+ * its own undo step, except quick edits to the same `group`, such as one slider dragged or one
+ * layer moved. `removed` names what the edit took away, so the editor can offer it back.
  */
 export type MakerChange = (
   edit: (document: MakerDocument) => MakerDocument,
-  options?: { removed?: string },
+  options?: { removed?: string; group?: string },
 ) => void
 
 interface History {
   past: MakerDocument[]
   future: MakerDocument[]
-  /** When the newest undo step last took an edit. */
+  /** The group the newest undo step belongs to, and when it last took an edit. */
+  group?: string
   at: number
 }
 
@@ -91,13 +94,18 @@ export function useMakerEditor(project: MakerProject) {
     timer.current = setTimeout(save, SAVE_DELAY_MS)
   }
 
-  const record = (previous: MakerDocument, grouped: boolean) => {
+  const record = (previous: MakerDocument, group?: string) => {
     const now = Date.now()
     const { past } = history.current
-    const joins = grouped && now - history.current.at < UNDO_GROUP_MS && past.length > 0
+    const joins =
+      group !== undefined &&
+      group === history.current.group &&
+      now - history.current.at < UNDO_GROUP_MS &&
+      past.length > 0
     history.current = {
       past: joins ? past : [...past, previous].slice(-UNDO_LIMIT),
       future: [],
+      group,
       at: now,
     }
     setSteps({ undo: history.current.past.length, redo: 0 })
@@ -107,8 +115,7 @@ export function useMakerEditor(project: MakerProject) {
     const previous = latest.current
     const next = edit(previous)
     if (next === previous) return
-    // A removal is always its own step, so undo brings back exactly what was removed
-    record(previous, !options?.removed)
+    record(previous, options?.group)
     if (options?.removed) {
       const notice = { label: options.removed, at: Date.now() }
       setRemoved(notice)
@@ -137,7 +144,7 @@ export function useMakerEditor(project: MakerProject) {
 
   /** Takes a document the service wrote itself, such as after it added a picture. */
   const replace = (next: MakerDocument) => {
-    record(latest.current, false)
+    record(latest.current)
     latest.current = next
     setDocument(next)
     void invalidate('maker.render', { id: project.id })

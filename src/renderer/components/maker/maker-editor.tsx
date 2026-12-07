@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { flushSync } from 'react-dom'
+import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowLeft,
@@ -17,6 +18,16 @@ import {
   type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
 import { ErrorMessage } from '@/components/error-message'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -45,9 +56,12 @@ const NEEDS_ASSETS = 'Needs Wallpaper Engine installed through Steam'
 const PANEL = 'border-border bg-card min-h-0 overflow-hidden rounded-xl border'
 
 // Typing in a field keeps the field's own undo
+const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'url', 'tel', 'password'])
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
-  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+  (target.isContentEditable ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLInputElement && TEXT_INPUTS.has(target.type)))
 
 /**
  * The editor for one project: the live preview, where layers are picked and moved, and a side
@@ -77,6 +91,9 @@ export function MakerEditor({
   // What the title field shows while it is being typed in, even when emptied
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
   const imageInput = useRef<HTMLInputElement>(null)
+  const inspector = useRef<HTMLDivElement>(null)
+  // The title when its field took focus, which Escape goes back to
+  const titleBefore = useRef('')
 
   // The picked layer, else the top one
   const selected =
@@ -86,6 +103,13 @@ export function MakerEditor({
   const select = (id: number) => {
     setSelectedId(id)
     setBrowsing(false)
+    setNewText(null)
+  }
+
+  // Closing the palette puts focus back on the button that opened it
+  const closePalette = () => {
+    flushSync(() => setBrowsing(false))
+    inspector.current?.querySelector<HTMLElement>('[data-effects-add]')?.focus()
   }
 
   // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields
@@ -144,18 +168,21 @@ export function MakerEditor({
     })
   }
 
-  const leave = async () => {
-    // A failed save keeps the editor open, where the header offers to try again
-    if (await editor.flush()) void navigate({ to: '/create' })
-  }
+  // Leaving saves first; when the save fails, it asks before the edits are left behind
+  const blocker = useBlocker({
+    shouldBlockFn: async () => !(await editor.flush()),
+    enableBeforeUnload: false,
+    withResolver: true,
+  })
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 pt-4">
+    // Held still while a picture is added, since the document it comes back in replaces this one
+    <div className="flex h-full min-h-0 flex-col gap-3 pt-4" inert={addingImage}>
       <header className="flex items-center gap-2">
         <Button
           size="icon-sm"
           variant="ghost"
-          onClick={() => void leave()}
+          onClick={() => void navigate({ to: '/create' })}
           aria-label="All projects"
           title="All projects"
         >
@@ -167,9 +194,21 @@ export function MakerEditor({
             const title = event.target.value
             setTitleDraft(title)
             // A project always has a title; an emptied field keeps the last one on disk
-            if (title.trim()) change((current) => ({ ...current, title: title.trim() }))
+            if (title.trim()) {
+              change((current) => ({ ...current, title: title.trim() }), { group: 'title' })
+            }
+          }}
+          onFocus={() => {
+            titleBefore.current = document.title
           }}
           onBlur={() => setTitleDraft(null)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && document.title !== titleBefore.current) {
+              const title = titleBefore.current
+              change((current) => ({ ...current, title }), { group: 'title' })
+            }
+            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+          }}
           aria-label="Title"
           title="Rename"
           className="hover:border-input focus-visible:border-ring [field-sizing:content] h-9 w-auto max-w-md min-w-24 shrink border-transparent bg-transparent px-2 text-xl font-bold shadow-none md:text-xl dark:bg-transparent"
@@ -226,7 +265,7 @@ export function MakerEditor({
       <div
         className={cn(
           'grid min-h-0 flex-1 grid-cols-1 gap-3 pb-3',
-          panelOpen && 'md:grid-cols-[minmax(0,1fr)_19rem] xl:grid-cols-[minmax(0,1fr)_22rem]',
+          panelOpen && 'md:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]',
         )}
       >
         <div className="relative flex min-h-64 min-w-0">
@@ -289,7 +328,7 @@ export function MakerEditor({
             <div className={cn(PANEL, 'relative flex flex-1 flex-col', glass)}>
               {browsing && selected?.kind === 'image' && (
                 <EffectPalette
-                  onClose={() => setBrowsing(false)}
+                  onClose={closePalette}
                   onAdd={(effect) => {
                     change((current) => addEffect(current, selected.id, effect))
                     setBrowsing(false)
@@ -297,6 +336,7 @@ export function MakerEditor({
                 />
               )}
               <div
+                ref={inspector}
                 hidden={browsing}
                 className="scrollbar-styled min-h-0 flex-1 overflow-y-auto p-3"
               >
@@ -328,6 +368,28 @@ export function MakerEditor({
           event.target.value = ''
         }}
       />
+      <AlertDialog
+        open={blocker.status === 'blocked'}
+        onOpenChange={(open) => {
+          if (!open) blocker.reset?.()
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The latest edits couldn’t be saved{editor.error ? `: ${editor.error}` : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={blocker.reset}>Stay</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={blocker.proceed}>
+              Leave
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <DeleteProjectDialog
         project={deleting ? project : null}
         onClose={() => setDeleting(false)}

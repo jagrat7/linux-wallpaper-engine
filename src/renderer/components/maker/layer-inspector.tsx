@@ -3,12 +3,11 @@ import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { MAKER_PARTICLE_OPTIONS, changeLayer, layerLabel, moveLayer } from '@/lib/maker'
+import { MAKER_PARTICLE_OPTIONS, changeLayer, moveLayer } from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { EffectsPanel } from './effects-panel'
 import { InspectorRow } from './inspector-row'
 import { InspectorSection } from './inspector-section'
-import { LAYER_ICONS } from './layer-icons'
 import { NumberField, PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
 
@@ -24,8 +23,6 @@ interface LayerInspectorProps {
   focusText?: boolean
 }
 
-const KIND_NAMES = { image: 'Picture', text: 'Text', particle: 'Particles' } as const
-
 /**
  * The selected layer's settings: a picture's effects, a caption's text and look, a particle
  * layer's preset, and where the layer sits.
@@ -38,9 +35,9 @@ export function LayerInspector({
   effectsUnavailable,
   focusText,
 }: LayerInspectorProps) {
-  const update = (edit: (layer: MakerLayer) => MakerLayer) =>
-    change((current) => changeLayer(current, layer.id, edit))
-  const Icon = LAYER_ICONS[layer.kind]
+  // `field` groups quick edits to one field, such as a slider drag, into one undo step
+  const update = (field: string, edit: (layer: MakerLayer) => MakerLayer) =>
+    change((current) => changeLayer(current, layer.id, edit), { group: `${layer.id}:${field}` })
   const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
 
   const position = (
@@ -92,7 +89,7 @@ export function LayerInspector({
             layer.scale[0] === 1 && layer.scale[1] === 1
               ? undefined
               : () =>
-                  update((current) =>
+                  update('scale', (current) =>
                     current.kind === 'image' ? { ...current, scale: [1, 1] } : current,
                   )
           }
@@ -102,10 +99,11 @@ export function LayerInspector({
               min={0.1}
               max={3}
               step={0.05}
+              floor={0.05}
               value={layer.scale[0]}
               labelledBy={labelId}
               onChange={(scale) =>
-                update((current) =>
+                update('scale', (current) =>
                   current.kind === 'image' ? { ...current, scale: [scale, scale] } : current,
                 )
               }
@@ -118,18 +116,6 @@ export function LayerInspector({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <span className="bg-muted text-muted-foreground flex size-7 shrink-0 items-center justify-center rounded-md">
-          <Icon className="size-3.5" aria-hidden />
-        </span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{layerLabel(layer)}</p>
-          <p className="text-muted-foreground text-[11px] leading-tight">
-            {KIND_NAMES[layer.kind]}
-          </p>
-        </div>
-      </div>
-
       {layer.kind === 'image' && (
         <EffectsPanel
           key={layer.id}
@@ -141,8 +127,8 @@ export function LayerInspector({
       )}
 
       {layer.kind === 'text' && (
-        <InspectorSection title="Text">
-          <InspectorRow label="Caption" stacked>
+        <InspectorSection title="Caption">
+          <InspectorRow label="Text" stacked>
             {(labelId) => (
               <Input
                 autoFocus={focusText}
@@ -151,7 +137,7 @@ export function LayerInspector({
                 }}
                 value={layer.text}
                 onChange={(event) =>
-                  update((current) =>
+                  update('text', (current) =>
                     current.kind === 'text' ? { ...current, text: event.target.value } : current,
                   )
                 }
@@ -168,7 +154,9 @@ export function LayerInspector({
                 value={layer.font}
                 labelledBy={labelId}
                 onChange={(font) =>
-                  update((current) => (current.kind === 'text' ? { ...current, font } : current))
+                  update('font', (current) =>
+                    current.kind === 'text' ? { ...current, font } : current,
+                  )
                 }
                 triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
               />
@@ -180,10 +168,11 @@ export function LayerInspector({
                 min={8}
                 max={Math.max(64, Math.round(document.height / 3))}
                 step={1}
+                floor={1}
                 value={layer.pointSize}
                 labelledBy={labelId}
                 onChange={(pointSize) =>
-                  update((current) =>
+                  update('size', (current) =>
                     current.kind === 'text' ? { ...current, pointSize } : current,
                   )
                 }
@@ -196,7 +185,7 @@ export function LayerInspector({
                 value={propertyColorToHex(layer.color)}
                 labelledBy={labelId}
                 onChange={(hex) =>
-                  update((current) =>
+                  update('color', (current) =>
                     current.kind === 'text'
                       ? { ...current, color: hexToPropertyColor(hex) }
                       : current,
@@ -220,7 +209,7 @@ export function LayerInspector({
                 value={layer.preset}
                 labelledBy={labelId}
                 onChange={(id) =>
-                  update((current) => {
+                  update('preset', (current) => {
                     const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
                     return current.kind === 'particle' && preset
                       ? { ...current, preset: preset.id, name: preset.name }

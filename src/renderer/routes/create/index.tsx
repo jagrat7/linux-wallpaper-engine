@@ -63,7 +63,7 @@ function CreatePage() {
     )
   }
 
-  if (snapshot.isError || !snapshot.data) {
+  if (!snapshot.data) {
     return (
       <EmptyState
         icon={AlertCircle}

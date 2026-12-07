@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type CSSProperties } from 'react'
 import { ArrowLeft, Search } from 'lucide-react'
 import type { MakerEffectDefinition } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
@@ -12,8 +12,6 @@ import {
 } from '@/lib/maker'
 import { EffectIcon } from './effect-icons'
 
-const COLUMNS = 5
-
 const LOOP_OFFSETS = new Map(
   MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects).map((effect, index) => [
     effect.id,
@@ -21,23 +19,34 @@ const LOOP_OFFSETS = new Map(
   ]),
 )
 
-// Arrow keys move between tiles the way they sit on screen: by one, or by a row
-const ARROW_STEPS: Record<string, number> = {
-  ArrowLeft: -1,
-  ArrowRight: 1,
-  ArrowUp: -COLUMNS,
-  ArrowDown: COLUMNS,
+const tilesIn = (root: HTMLElement) => [
+  ...root.querySelectorAll<HTMLElement>('[data-slot="icon-tile"]'),
+]
+
+const centre = (tile: HTMLElement) => {
+  const rect = tile.getBoundingClientRect()
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
 }
 
-// Moves focus between the palette's tiles with the arrow keys
-const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-  const step = ARROW_STEPS[event.key]
-  if (step === undefined) return
-  const tiles = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-slot="icon-tile"]')]
-  const index = tiles.findIndex((tile) => tile === document.activeElement)
-  if (index === -1) return
-  event.preventDefault()
-  tiles[Math.min(tiles.length - 1, Math.max(0, index + step))]?.focus()
+/**
+ * The tile an arrow key moves to from `from`: the next or previous one for left and right, and
+ * for up and down the nearest tile in the row above or below, as the rows sit on screen.
+ */
+function tileFrom(tiles: HTMLElement[], from: HTMLElement, key: string): HTMLElement | null {
+  const index = tiles.indexOf(from)
+  if (key === 'ArrowLeft') return tiles[index - 1] ?? null
+  if (key === 'ArrowRight') return tiles[index + 1] ?? null
+  const down = key === 'ArrowDown'
+  const here = centre(from)
+  const rows = tiles
+    .map((tile) => ({ tile, ...centre(tile) }))
+    .filter(({ y }) => (down ? y > here.y + 4 : y < here.y - 4))
+  if (rows.length === 0) return null
+  const rowY = down ? Math.min(...rows.map(({ y }) => y)) : Math.max(...rows.map(({ y }) => y))
+  const row = rows.filter(({ y }) => Math.abs(y - rowY) < 4)
+  return row.reduce((best, next) =>
+    Math.abs(next.x - here.x) < Math.abs(best.x - here.x) ? next : best,
+  ).tile
 }
 
 interface EffectPaletteProps {
@@ -48,13 +57,20 @@ interface EffectPaletteProps {
 
 /**
  * Every effect, each tile moving the way the effect would, in the side panel where the layer's
- * settings were. Type to filter and Enter to add the first match; arrow keys move between tiles.
+ * settings were. Type to filter and Enter to add the first match; Down enters the tiles, which
+ * are one Tab stop, and arrow keys move between them as they sit on screen.
  */
 export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   const [query, setQuery] = useState('')
   const [pointed, setPointed] = useState<MakerEffectDefinition | null>(null)
+  // The tile Tab lands on: the grid is one stop, and arrow keys move within it
+  const [active, setActive] = useState<string | null>(null)
   const groups = searchMakerEffects(query)
   const first = groups[0]?.effects[0]
+  const listed = groups.flatMap((group) => group.effects)
+  const tabStop = listed.some((effect) => effect.id === active) ? active : first?.id
+  const grid = useRef<HTMLDivElement>(null)
+  const search = useRef<HTMLInputElement>(null)
   const shown = pointed ?? first ?? null
   const descriptionId = useId()
 
@@ -75,6 +91,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
             aria-hidden
           />
           <Input
+            ref={search}
             autoFocus
             value={query}
             onChange={(event) => {
@@ -82,6 +99,13 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
               setPointed(null)
             }}
             onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' && grid.current) {
+                event.preventDefault()
+                tilesIn(grid.current)
+                  .find((tile) => tile.tabIndex === 0)
+                  ?.focus()
+                return
+              }
               if (event.key !== 'Enter' || !first) return
               // Otherwise the Enter goes on to press the new effect's tile, which takes focus
               event.preventDefault()
@@ -96,8 +120,18 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
       </div>
 
       <div
+        ref={grid}
         className="scrollbar-styled min-h-0 flex-1 space-y-3 overflow-y-auto p-2"
-        onKeyDown={moveFocus}
+        onKeyDown={(event) => {
+          if (!event.key.startsWith('Arrow') || !(event.target instanceof HTMLElement)) return
+          const tiles = tilesIn(event.currentTarget)
+          if (!tiles.includes(event.target)) return
+          event.preventDefault()
+          const next = tileFrom(tiles, event.target, event.key)
+          if (next) next.focus()
+          // Up from the top row goes back to the search field
+          else if (event.key === 'ArrowUp') search.current?.focus()
+        }}
       >
         {groups.map(({ group, effects }) => (
           <section key={group} aria-label={groupLabel(group)} className="cv-auto">
@@ -114,8 +148,14 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
                   aria-describedby={`${descriptionId}-${effect.id}`}
                   selected={!pointed && effect === first && query !== ''}
                   style={LOOP_OFFSETS.get(effect.id)}
+                  // Arrowing up shows the group's heading too, not just the tile
+                  className="scroll-mt-6"
                   onPointerEnter={() => setPointed(effect)}
-                  onFocus={() => setPointed(effect)}
+                  tabIndex={effect.id === tabStop ? 0 : -1}
+                  onFocus={() => {
+                    setPointed(effect)
+                    setActive(effect.id)
+                  }}
                   onClick={() => onAdd(effect.id)}
                 />
               ))}
@@ -123,13 +163,11 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           </section>
         ))}
         <div hidden>
-          {groups.flatMap(({ effects }) =>
-            effects.map((effect) => (
-              <span key={effect.id} id={`${descriptionId}-${effect.id}`}>
-                {makerEffectSummary(effect)}
-              </span>
-            )),
-          )}
+          {listed.map((effect) => (
+            <span key={effect.id} id={`${descriptionId}-${effect.id}`}>
+              {makerEffectSummary(effect)}
+            </span>
+          ))}
         </div>
         {groups.length === 0 && (
           <p className="text-muted-foreground py-8 text-center text-xs">No effects match</p>

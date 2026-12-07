@@ -19,6 +19,7 @@ export function NumberField({
   prefix,
   suffix,
   step,
+  min,
   className,
 }: {
   value: number
@@ -31,6 +32,8 @@ export function NumberField({
   /** A unit inside the field after the number. */
   suffix?: string
   step?: number
+  /** The lowest value it takes; a lower one typed is raised to it. */
+  min?: number
   className?: string
 }) {
   return (
@@ -49,10 +52,13 @@ export function NumberField({
         defaultValue={shown(value)}
         key={shown(value)}
         onBlur={(event) => {
-          const next = Number(event.target.value)
-          if (event.target.value.trim() !== '' && Number.isFinite(next) && next !== shown(value)) {
-            onChange(next)
-          }
+          const typed = Number(event.target.value)
+          const valid = event.target.value.trim() !== '' && Number.isFinite(typed)
+          const next = valid && min !== undefined ? Math.max(min, typed) : typed
+          if (valid && next !== shown(value)) onChange(next)
+          // A rejected or raised value puts the field back to what it holds
+          else event.target.value = String(shown(value))
+          if (valid && next !== typed) event.target.value = String(shown(next))
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()

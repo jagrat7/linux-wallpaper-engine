@@ -24,12 +24,28 @@ export function WallpaperSettingsMenu({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="ghost" aria-label="Wallpaper settings">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Wallpaper settings (${properties.length})`}
+          title="Settings people can change after applying"
+        >
           <SlidersHorizontal className="size-4" />
-          <span className="tabular-nums">{properties.length}</span>
+          Settings
+          <span className="bg-muted rounded-full px-1.5 text-[11px] tabular-nums">
+            {properties.length}
+          </span>
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      <PopoverContent
+        align="end"
+        className="w-80 p-0"
+        // Focus the panel, not the first name, so a stray key does not rename it
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
+        }}
+      >
         <div className="border-b px-3 py-2">
           <p className="text-sm font-medium">Wallpaper settings</p>
           <p className="text-muted-foreground text-xs">Changeable after applying</p>
@@ -38,11 +54,15 @@ export function WallpaperSettingsMenu({
           {properties.map((property) => (
             <li key={property.name} className="flex items-center gap-1">
               <Input
+                // Shows the name again after an undo, or after an emptied field is left
+                key={property.text}
                 defaultValue={property.text}
                 onBlur={(event) => {
                   const text = event.target.value.trim()
                   if (text && text !== property.text) {
                     change((current) => renameUserProperty(current, property.name, text))
+                  } else {
+                    event.target.value = property.text
                   }
                 }}
                 onKeyDown={(event) => {

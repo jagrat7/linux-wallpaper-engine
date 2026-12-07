@@ -1,13 +1,12 @@
 import { useId, type ReactNode } from 'react'
 import { RotateCcw } from 'lucide-react'
-import { IconButton } from '@/components/ui/icon-button'
 import { cn } from '@/lib/utils'
 
 interface InspectorRowProps {
   label: string
   /** The control, given the id of the label that names it. */
   children: (labelId: string) => ReactNode
-  /** Puts a changed value back; the reset button shows while it is set. */
+  /** Puts a changed value back; the label shows a reset button while it is set. */
   onReset?: () => void
   /** A trailing toggle, such as showing the value in the wallpaper's settings. */
   trailing?: ReactNode
@@ -17,56 +16,55 @@ interface InspectorRowProps {
 
 /**
  * One labelled setting in the editor's side panel. The label names the control for screen
- * readers, and the reset and trailing slots keep their place so controls line up row to row.
+ * readers and carries the reset button, so the control keeps the rest of the row and controls
+ * line up row to row.
  */
 export function InspectorRow({ label, children, onReset, trailing, stacked }: InspectorRowProps) {
   const labelId = useId()
-  const actions = (
-    <div className="flex items-center justify-end">
-      {onReset ? (
-        <IconButton
-          icon={RotateCcw}
-          size="sm"
-          className="size-6 [&>svg]:size-3.5"
-          aria-label={`Reset ${label}`}
-          title="Reset"
-          onClick={onReset}
-        />
-      ) : (
-        <span className="size-6" aria-hidden />
-      )}
-      {trailing}
-    </div>
-  )
 
   return (
     <div
       className={cn(
-        'group/row grid items-center gap-x-2 rounded-md px-1 py-1',
+        'group/row grid min-h-8 items-center gap-x-2 rounded-md px-1 py-0.5',
         stacked
-          ? 'grid-cols-[minmax(0,1fr)_auto] gap-y-1'
-          : 'grid-cols-[5.5rem_minmax(0,1fr)_auto]',
+          ? 'grid-cols-[minmax(0,1fr)_auto] gap-y-1 py-1'
+          : trailing
+            ? 'grid-cols-[5rem_minmax(0,1fr)_auto]'
+            : 'grid-cols-[5rem_minmax(0,1fr)]',
       )}
     >
-      <span
-        id={labelId}
-        className={cn(
-          'text-muted-foreground line-clamp-2 text-xs leading-tight break-words',
-          onReset && 'text-foreground',
+      <div className="flex min-w-0 items-center gap-0.5">
+        <span
+          id={labelId}
+          className={cn(
+            'text-muted-foreground line-clamp-2 min-w-0 text-xs leading-tight break-words',
+            onReset && 'text-foreground',
+          )}
+          title={label}
+        >
+          {label}
+        </span>
+        {onReset && (
+          <button
+            type="button"
+            onClick={onReset}
+            aria-label={`Reset ${label}`}
+            title="Reset"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex size-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-2"
+          >
+            <RotateCcw className="size-3" aria-hidden />
+          </button>
         )}
-        title={label}
-      >
-        {label}
-      </span>
+      </div>
       {stacked ? (
         <>
-          {actions}
+          {trailing ?? <span />}
           <div className="col-span-2 min-w-0">{children(labelId)}</div>
         </>
       ) : (
         <>
           <div className="flex min-w-0 items-center">{children(labelId)}</div>
-          {actions}
+          {trailing}
         </>
       )}
     </div>

@@ -398,6 +398,18 @@ const textExtent = (text: string, pointSize: number): [number, number] => {
   ]
 }
 
+/** Whether a layer is a picture filling the whole canvas: the backdrop the others sit on. */
+export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolean {
+  if (layer.kind !== 'image') return false
+  const box = layerBox(layer, document)
+  return (
+    box.left <= 0 &&
+    box.top <= 0 &&
+    box.left + box.width >= document.width &&
+    box.top + box.height >= document.height
+  )
+}
+
 /** The top visible layer under a point on the canvas, in pixels from the top left. */
 export function layerAt(document: MakerDocument, x: number, y: number): MakerLayer | null {
   return (
