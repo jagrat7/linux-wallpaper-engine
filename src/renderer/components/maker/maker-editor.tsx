@@ -125,7 +125,8 @@ export function MakerEditor({
   const sidePanel = usePanelRef()
   // The side panel keeps its width, and its sections their heights, across projects and restarts
   const layout = useDefaultLayout({ id: 'maker-editor', panelIds: ['preview', 'side'] })
-  const sections = useDefaultLayout({ id: 'maker-panel', panelIds: ['effects', 'scene', 'layers'] })
+  // Without panel ids the sizes are kept under one name, whichever order Effects and Scene are in
+  const sections = useDefaultLayout({ id: 'maker-panel' })
   // Effects and Scene, top first; Layers stays under them
   const [order, setOrder] = useState(savedOrder)
   const effectsSection = useRef<{ unfold: () => void }>(null)
@@ -441,9 +442,7 @@ export function MakerEditor({
                 match="start"
                 className="min-h-0 flex-1"
               >
-                {/* Remounts on a new order, taking each section's size back from the saved layout */}
                 <ResizablePanelGroup
-                  key={order.join()}
                   orientation="vertical"
                   defaultLayout={sections.defaultLayout}
                   onLayoutChanged={sections.onLayoutChanged}
