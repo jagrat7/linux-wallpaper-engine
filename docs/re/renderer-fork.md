@@ -2,7 +2,7 @@
 
 The maker targets Linux authoring and playback. The native Wallpaper Engine compiler is a format oracle, not the runtime target. The user authorized adopting existing Linux renderer forks and maintaining our own engine changes when needed.
 
-The selected experimental base is [portghost-dev/linux-wallpaperengine](https://github.com/portghost-dev/linux-wallpaperengine), pinned to `b7e2297601d8a81a12615822e2011410d3bff164`. Its source and build remain in ignored `dev/re/out/`; the installed renderer and desktop configuration are unchanged. This is a development candidate, not a replacement installed system-wide.
+The selected experimental base is [portghost-dev/linux-wallpaperengine](https://github.com/portghost-dev/linux-wallpaperengine), pinned to `b7e2297601d8a81a12615822e2011410d3bff164`. Our changes are commits on [jagrat7/wallpaperengine](https://github.com/jagrat7/wallpaperengine), a fork of that fork, checked out as the `dev/re/renderer` submodule. Builds go to ignored `dev/re/out/renderer-build/`; the installed renderer and desktop configuration are unchanged. This is a development candidate, not a replacement installed system-wide.
 
 ## What has been proved
 
@@ -17,7 +17,7 @@ Three renderer variants captured the same generated 64×64 image fixtures on a v
 
 The named-bone patch replaces fixed padding assumptions with the actual zero-terminated bone-name and simulation strings, and bounds reads to the skeleton section end. The standalone C++ probe runs the fork's real parser and skinning code. Across 67 corpus model files, 64 contain skeletons; skeleton-count matches rise from 44 to 64, and models recognized as animated rise from 42 to 61. The three static model files remain outside this parser. At this initial checkpoint, the complex `rw_puppet.mdl` still yielded one of eight clips because the fork heuristically skipped animation tails. The bounded parser below fixes that truncation.
 
-The patch is [portghost-named-bones.patch](../../dev/re/patches/portghost-named-bones.patch). Neon independently reviewed the source, native fixtures and before/after corpus records. It found no regressions in the previously parsed models and confirmed this as a correct minimal fix. It also identified substantial existing gaps; the fork must not be treated as complete merely because the initial frames render.
+The change is commit [`452d62a`](https://github.com/jagrat7/wallpaperengine/commit/452d62a86521e2c8584d040847428f8110f63cab). Neon independently reviewed the source, native fixtures and before/after corpus records. It found no regressions in the previously parsed models and confirmed this as a correct minimal fix. It also identified substantial existing gaps; the fork must not be treated as complete merely because the initial frames render.
 
 Normalized parser, capture and resource evidence is recorded in [data/renderer-fork-results.json](data/renderer-fork-results.json), including exact shared-library hashes. Initial 1920×1080 capture runs sampled 96 MiB of per-process GPU memory for the installed renderer and 38 MiB for both fork variants; peak RSS was approximately 218–220 MiB and 176–177 MiB respectively. This is one startup-and-three-frame run on each of three simple scenes, with other desktop applications running. It does not establish steady-state FPS, heavy-effect throughput or representative VRAM savings. The named-bone patch itself is a correctness fix, not a measured optimization.
 
@@ -25,7 +25,7 @@ Normalized parser, capture and resource evidence is recorded in [data/renderer-f
 
 ## Bounded parser checkpoint
 
-The [parser checkpoint patch](../../dev/re/patches/portghost-puppet-parser.patch) includes the named-bone fix and replaces byte-marker searches and animation-padding guesses with a sequential mesh/section walk. It reads all meshes to locate the section table, respects absolute section ends, handles the verified version-1/3/5 empty tails and version-6 optional tracks/events, and rejects malformed framing instead of retaining a partial clip list. Known MDLS0002/3 tails and non-IK MDLS0004 tails must fill their section exactly. Nonzero IK metadata remains opaque within its bounded section; this does not validate or implement IK. It also fixes the position4 vertex layout used by morph-bearing meshes; morph deformation itself remains unimplemented.
+The [parser checkpoint commit `acd2755`](https://github.com/jagrat7/wallpaperengine/commit/acd27551a7e51d4fc73cd1fce478a10813641e01) builds on the named-bone fix and replaces byte-marker searches and animation-padding guesses with a sequential mesh/section walk. It reads all meshes to locate the section table, respects absolute section ends, handles the verified version-1/3/5 empty tails and version-6 optional tracks/events, and rejects malformed framing instead of retaining a partial clip list. Known MDLS0002/3 tails and non-IK MDLS0004 tails must fill their section exactly. Nonzero IK metadata remains opaque within its bounded section; this does not validate or implement IK. It also fixes the position4 vertex layout used by morph-bearing meshes; morph deformation itself remains unimplemented.
 
 All 64 skeleton models in the 67-file corpus still parse. Their bone counts and every clip ID/count match the independent format decoder, including all eight `rw_puppet.mdl` clips. The same three static, non-skinned models remain unsupported. A real native-compiled two-clip fixture puts alpha, draw-priority and event data before the second clip, embeds section marker text in names, and preserves ID `4294967397`. This proves 64-bit model parsing; scene animation settings still use a signed 32-bit value in the fork, so selection of that large ID through `scene.json` is not established.
 
@@ -47,13 +47,13 @@ The initial independent Neon review confirmed the format work and found missing 
 
 An Opus 5.5 source/corpus review proposed anchoring every layer to `bindLocal` and adding only `sample - record0`. Real captures falsify that rule. For Giyuu (`2696556416`), the existing evaluator assembles an intact character that matches the published preview; the proposed rule separates the body into atlas-like pieces. For template (`2986534954`), the existing evaluator places David beside Lucy, while the proposed rule moves him away. Both affected files lack `MDLE`; their differing frame-zero values encode real poses and must not be discarded as stale metadata.
 
-The comparison used both complete scenes and isolated puppet layers with effects removed. Complete-scene scripts/effects can obscure geometry differences, so the isolated frames are the decisive evidence. A no-animation-layer control retains the separated bind-space geometry. The experimental change was saved under ignored `dev/re/out/` and reverted; it is not part of the tracked parser patch. The revised runtime below now supersedes that rejected trial while preserving its counterexamples.
+The comparison used both complete scenes and isolated puppet layers with effects removed. Complete-scene scripts/effects can obscure geometry differences, so the isolated frames are the decisive evidence. A no-animation-layer control retains the separated bind-space geometry. The experimental change was saved under ignored `dev/re/out/` and reverted; it is not part of the parser commit. The revised runtime below now supersedes that rejected trial while preserving its counterexamples.
 
 A native compiler probe with source rotation keys of +170° and −170° (supplied in radians) produces sampled z rotations `[2.9670596123, 0.0044505000, -2.9670596123]`. The compiler travels through zero, taking the long arc. This argues against adding shortest-arc wrapping or quaternion interpolation to these sampled tracks. It does not establish the original runtime's layer-weighting rule. Scale stacking, additive reference-pose choice and fade timing remain unresolved.
 
 ## Current Linux blending contract
 
-The [runtime patch](../../dev/re/patches/portghost-puppet-runtime.patch) includes the bounded parser checkpoint plus the revised evaluator. `ActiveLayer` now carries the scene's `additive` flag. Bind transforms are decomposed once at parse time with the pinned GLM implementation; interpolation stays in the existing Euler representation. This uses quaternion decomposition internally, not quaternion interpolation of animation samples.
+The [runtime commit `cb18777`](https://github.com/jagrat7/wallpaperengine/commit/cb18777e6325a5989f45115173eb08d38e926e3d) adds the revised evaluator on top of the bounded parser checkpoint. `ActiveLayer` now carries the scene's `additive` flag. Bind transforms are decomposed once at parse time with the pinned GLM implementation; interpolation stays in the existing Euler representation. This uses quaternion decomposition internally, not quaternion interpolation of animation samples.
 
 Per bone, the first enabled, positive-weight layer supplies the reference pose from its own record zero. The largest additive-layer weight blends that reference against the skinning bind. Layers then run in scene order: additive layers add their own `weight * (sample - record0)`, while override layers blend toward the absolute sampled pose. Weights are clamped to 0–1; disabled tracks and non-finite phases are skipped. Untouched bones use the original bind matrix exactly. A single layer reduces to `mix(bind, sample, weight)`, preserving an authored first-frame pose while making partial blending gradual.
 
@@ -69,24 +69,67 @@ dev/re/tools/renderer-fork.sh probe <native-fixture-directory>/models/linear.mdl
 python3 -I -B dev/re/tools/puppet_blending_verify.py <native-fixture-directory> dev/re/out/unpacked
 ```
 
-The baseline probe is compiled from the pinned source plus the immutable parser checkpoint patch, using that version's actual header/layout. It does not link a new `ActiveLayer` against an older ABI. `puppet-runtime.ts --blending` adds five frame assertions; put `stacking.mdl` and `layers.mdl` from the blending helper's output alongside the native fixtures. With `--morphs --tracks --blending`, also include `multi-tail-playback.mdl` from the parser verification helper.
+The baseline probe is compiled from the parser checkpoint commit, using that version's actual header/layout. It does not link a new `ActiveLayer` against an older ABI. `puppet-runtime.ts --blending` adds five frame assertions; put `stacking.mdl` and `layers.mdl` from the blending helper's output alongside the native fixtures. With `--morphs --tracks --blending`, also include `multi-tail-playback.mdl` from the parser verification helper.
+
+## Off-screen previews
+
+The maker needs preview frames without a window. Before this, previews opened a real renderer window, and Hyprland was told to move it to a hidden special workspace. That rule is Hyprland-only, still maps a window, and depends on the compositor presenting frames. The [headless commit `6c5cbfe`](https://github.com/jagrat7/wallpaperengine/commit/6c5cbfef378a8d301b780be75dedde762eec27a9) builds on the runtime commit and adds two flags:
+
+- `--headless` renders into an EGL pbuffer of the `--window` size (1920×1080 by default) and never connects to a display server. Combined with `--screenshot`, it draws the scene for `--screenshot-delay` frames, writes the PNG, and exits on its own.
+- `--frame-stream <file>` (needs `--headless`) keeps rendering at `--fps` and writes each frame to `<file>`. Each frame is a 16-byte header (`LWEF`, then width, height and frame number as little-endian uint32), followed by RGBA pixels, top row first. Writes are non-blocking: while the reader is behind, the engine stops drawing until it catches up. When the reader goes away, the engine exits. `/dev/fd/N` duplicates an inherited descriptor rather than reopening it, so pipes and socketpairs both work.
+
+EGL is reached through `EGL_EXT_platform_device`, preferring a hardware device over Mesa's software one. It falls back to `EGL_MESA_platform_surfaceless`, then to the default display. Nothing depends on Wayland, X11 or presentation. On this machine, every run used the RTX 5070 on the proprietary driver (`Rendering off screen at 960x540 on NVIDIA GeForce RTX 5070/PCIe/SSE2`). The new driver is built only when CMake finds EGL (`ENABLE_HEADLESS`). Headless refuses `--screen-root`/background mode and `--daemon`, needs `--screenshot` or `--frame-stream`, and turns off the fullscreen pause.
+
+A windowed render sizes its intermediate targets by the monitor; a headless one sizes them by its own viewport. That is cheaper and right for previews, but it softens some effects slightly. Setting `LWE_CLAMPOUTPUT=1920x1080` restores pixel parity, which was used to prove that the remaining differences come from this size alone.
+
+[headless_verify.py](../../dev/re/tools/headless_verify.py) checks the build against windowed captures on a private Xvfb. Spec and evidence are under ignored `dev/re/out/headless/` (`spec.json`, `run/results.json`, `run/clamp-parity.json`, per-scene PNGs and logs). All runs were at 960×540.
+
+| Scene | Headless exit (session, X11, no display) | Windows mapped / focus changes | Mean abs diff, window vs window / headless vs window / with clamp | Stream at 20 fps: measured, engine CPU streaming / paused, RSS |
+|---|---|---|---|---|
+| wpx-wallhaven-yqm7lk (maker) | 0.91–0.92 s | 0 / 0 | 0.001 / 5.82 / 0.001 | 19.95, 2.3% / 0.0%, 302 MiB |
+| 1139304621 Forest River | 0.76–0.83 s | 0 / 0 | 0.647 / 3.89 / 0.040 | 19.96, 2.3% / 0.0%, 215 MiB |
+| 1457581889 Long train | 1.24–1.35 s | 0 / 0 | 0.003 / 3.60 / 0.026 | 19.96, 3.3% / 0.0%, 222 MiB |
+| 2696556416 Giyuu (puppet) | 1.16–1.28 s | 0 / 0 | 0.006 / 1.02 / 0.016 | 19.97, 3.7% / 0.5%, 230 MiB |
+| 2986534954 Edgerunners | 0.64–0.72 s | 0 / 0 | 0.002 / 0.77 / 0.002 | 19.95, 2.3% / 0.5%, 200 MiB |
+| 1714139291 (video) | 0.73–0.74 s | 0 / 0 | 0 / 0 / — | 18.84, 52% / 42%, 677 MiB |
+
+Windowed baselines take 0.9–1.7 s, and the screenshot mode only finishes when killed. Each headless run was polled at least 86 times with `hyprctl clients -j` and `activewindow -j`. Every stream numbered its frames in sequence, resumed after a 2 s unread pause with the next numbers, and exited with status 0 within 0.17 s of the reader closing (0.41 s for the video). Frame 5 of a stream matches the frame-5 screenshot (mean diff 0.035). The video wallpaper's screenshot is black in both modes, a gap that predates this change, and mpv keeps decoding while the stream is paused.
+
+The same change rebased onto upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) `a0ddce586e9ff12e9d31ca6b103f6036cc1b68fe` is [upstream-almamu-headless.patch](../../dev/re/patches/upstream-almamu-headless.patch). It adds 608 lines and removes 3 across 10 files, including README docs. It leaves out the fork-only pieces and builds with upstream's `-Werror`. Its evidence is in `dev/re/out/headless/upstream/results.json`: three scenes, no windows, exit in about 0.6 s, diffs within window-to-window noise, and streams in sequence. It has not been offered upstream.
+
+## Effect render targets
+
+An effect's `fbos` entries can set `width`, `height` and `uvs`, but the renderer read only `name`, `format`, `scale` and `unique`. Every FBO was sized to the image divided by `scale`, and it took the image's texture flags, usually clamp-to-edge. Upstream Almamu `a0ddce5` has the same gap.
+
+Among the installed effects, only Glitter uses these fields: `_rt_GlitterTiles` is `256×256` with `"uvs": "repeat"`. Its combine pass samples the tiles at `uv.x × aspect × granularity`, which passes 1 on any wide image. With clamping, every column past that point repeated the last one, so the right part of the image showed horizontal streaks instead of sparkles.
+
+The [effect FBO commit `523db5f`](https://github.com/jagrat7/wallpaperengine/commit/523db5f04e7107d019baf40c27b46a1853a4c10e) builds on the headless commit:
+
+- `width` and `height` together give a fixed size that replaces the image size.
+- `"uvs": "repeat"` drops the clamp flags so the target wraps.
+
+`format` is still ignored. Every FBO is RGBA8, which is enough for Glitter's `r8` tiles because the shader reads only `.r`.
+
+Checked on the maker's `wpx-wallhaven-yqm7lk` (960×409, granularity 1), first with Glitter alone and then with its full stack of five effects. Sparkles cover the whole image, there are no streaks, and they twinkle: 26,202 pixels changed by more than 20 between frames 209 and 223. Cursor Ripple's `fit` remains unhandled.
 
 ## Reproduce
 
 ```sh
 dev/re/tools/renderer-fork.sh setup
-dev/re/tools/renderer-fork.sh patch
 dev/re/tools/renderer-fork.sh build
 dev/re/tools/renderer-fork.sh probe <model.mdl> [...]
+python3 -I -B dev/re/tools/headless_verify.py dev/re/out/headless/spec.json
 ```
+
+The headless check needs a private Xvfb on the spec's `xvfb_display`. It never touches the running desktop wallpaper.
 
 Unsupported container/section versions still reject the puppet and let the caller use its flat-image fallback; no corpus model regresses, but this can sacrifice a warped bind pose for an unsupported future file.
 
-The patch command applies the consolidated runtime patch to the pinned base, accepts an already patched checkout, and upgrades either the earlier named-bone-only or bounded-parser state. It rejects unrelated source changes.
+`setup` checks out the submodule at the commit this branch records. To change the renderer, commit inside `dev/re/renderer`, push to the fork's `main`, and commit the new submodule pointer here. Each commit on the fork stays small and on top of `b7e2297`, so an unpatched build is `git -C dev/re/renderer checkout b7e2297` and a rebuild.
 
-The helper pins the renderer and GLM 1.0.1 (`0af55ccecd98d4e5a8d1fad7de25ba429d60e863`) under this checkout. Other development libraries already present on this machine are required by CMake; no system packages are installed by the helper. The CEF distribution is downloaded by the fork's CMake configuration into its build directory. Builds default to two jobs; `WE_RE_BUILD_JOBS` changes this. Keep the patch state explicit when comparing an unpatched build.
+The helper pins GLM 1.0.1 (`0af55ccecd98d4e5a8d1fad7de25ba429d60e863`) under `dev/re/out/`; the submodule pins the renderer. Other development libraries already present on this machine are required by CMake; no system packages are installed by the helper. The CEF distribution is downloaded by the fork's CMake configuration into its build directory. Builds default to two jobs; `WE_RE_BUILD_JOBS` changes this.
 
-For development use, prepend `dev/re/out/fork-portghost-build/output` to `PATH` when launching the app or its verification runner. This preserves the existing `linux-wallpaperengine` process interface and leaves the system installation available as a baseline.
+For development use, prepend `dev/re/out/renderer-build/output` to `PATH` when launching the app or its verification runner. This preserves the existing `linux-wallpaperengine` process interface and leaves the system installation available as a baseline.
 
 `dev/maker/puppet-runtime.ts <fixture-directory> --morphs` captures nine scenes. Prepend the candidate executable's directory to `PATH` and set `WE_RE_RENDERER_LABEL` and `WE_RE_RENDERER_LIBRARY` to record the correct label and library hash. Use the isolated Xvfb environment from [prototype.md](prototype.md); both `WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE` must be unset. The runner also requires visible fixture-colored pixels, so an unrelated nonblank frame does not pass.
 
@@ -98,4 +141,10 @@ For development use, prepend `dev/re/out/fork-portghost-build/output` to `PATH` 
 4. Implement the now-decoded morph geometry/weights, attachments, alpha and draw priorities. Add IK/controller behavior as the supported authoring scope expands.
 5. Profile representative heavy scenes before choosing GPU optimizations. Per-frame allocations, VBO uploads and GL state queries are candidates to measure, not established bottlenecks.
 
-Keep reusable fixes as small patches on the pinned base. The existing fork supplies substantial implementation work, but source claims and its own feature list do not replace Linux playback tests with our generated fixtures.
+Keep reusable fixes as small commits on the fork. The existing fork supplies substantial implementation work, but source claims and its own feature list do not replace Linux playback tests with our generated fixtures.
+
+## No playlists in the engine
+
+WallpaperX owns playlists, so the fork's own playlist system is removed ([`66c3634`](https://github.com/jagrat7/wallpaperengine/commit/66c3634e)…[`5f26cd5`](https://github.com/jagrat7/wallpaperengine/commit/5f26cd59)). Gone: the lane system (`rotate-set`, `playlist-set`, `lanes-set`, `schedule-set`, `next`, `prev`, timed advance, rotation state) and the `lwe-ui/` control panel. The daemon keeps `show` and its other verbs, and restores only the current wallpaper. Old state files with lane fields still load; those fields are dropped on the next save. No rendering code changed.
+
+Upstream's `--playlist` and `--steamplaylist` stay ([`140649a`](https://github.com/jagrat7/wallpaperengine/commit/140649a5)): the app checks `--help` for `--playlist` to detect a compatible renderer and launches it with that flag.
