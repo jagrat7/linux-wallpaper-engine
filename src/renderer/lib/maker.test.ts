@@ -114,26 +114,27 @@ const label = (effect: string, key: string) => {
   return definition && property && makerPropertyLabel(definition, property)
 }
 
-const ids = (groups: typeof MAKER_EFFECT_GROUPS) =>
-  groups.flatMap(({ effects }) => effects.map(({ id }) => id))
+const ids = (query: string) => searchMakerEffects(query).map(({ id }) => id)
 
 describe('finding an effect', () => {
   it('offers everything for an empty query', () => {
-    expect(searchMakerEffects('  ')).toBe(MAKER_EFFECT_GROUPS)
+    expect(ids('  ')).toEqual(
+      MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id)),
+    )
   })
 
   it('matches names, descriptions and groups, every word, ignoring case', () => {
-    expect(ids(searchMakerEffects('RIPPLE'))).toEqual(
-      expect.arrayContaining(['waterripple', 'cursorripple']),
-    )
-    expect(ids(searchMakerEffects('water ripple'))).toEqual(['waterripple'])
-    expect(searchMakerEffects('blur').map(({ group }) => group)).toContain('blur')
-    expect(searchMakerEffects('nothing like this')).toEqual([])
+    expect(ids('RIPPLE')).toEqual(expect.arrayContaining(['waterripple', 'cursorripple']))
+    expect(ids('water ripple')).toEqual(['waterripple'])
+    expect(ids('nothing like this')).toEqual([])
   })
 
-  it('puts the effect named by the search first', () => {
-    expect(ids(searchMakerEffects('perspective'))[0]).toBe('perspective')
-    expect(ids(searchMakerEffects('blu'))[0]).toBe('blur')
+  it('puts the effect named by the search first, across groups', () => {
+    expect(ids('perspective')[0]).toBe('perspective')
+    expect(ids('blu')[0]).toBe('blur')
+    // Shine starts with the query; Light Shafts, in an earlier group, only holds it
+    const found = ids('sh')
+    expect(found.indexOf('shine')).toBeLessThan(found.indexOf('lightshafts'))
   })
 
   it('reads descriptions as plain text', () => {

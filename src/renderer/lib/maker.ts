@@ -400,29 +400,23 @@ export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
 /**
  * The offered effects whose name, description or group holds every word of `query`, best match
  * first: a name equal to the query, then one starting with it, then one holding every word, then
- * the rest. Groups keep their effects together, ordered by their best match.
+ * the rest, each in catalog order.
  */
-export function searchMakerEffects(query: string): typeof MAKER_EFFECT_GROUPS {
+export function searchMakerEffects(query: string): MakerEffectDefinition[] {
   const typed = query.trim().toLowerCase()
   const words = typed.split(/\s+/).filter(Boolean)
-  if (words.length === 0) return MAKER_EFFECT_GROUPS
   const rank = (effect: MakerEffectDefinition) => {
     const name = effect.name.toLowerCase()
     if (name === typed) return 0
     if (name.startsWith(typed)) return 1
     return words.every((word) => name.includes(word)) ? 2 : 3
   }
-  return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) => {
-    const matches = effects
-      .filter((effect) => {
-        const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
-        return words.every((word) => text.includes(word))
-      })
-      .toSorted((a, b) => rank(a) - rank(b))
-    return matches.length > 0 ? [{ group, effects: matches, best: rank(matches[0]) }] : []
-  })
-    .toSorted((a, b) => a.best - b.best)
-    .map(({ group, effects }) => ({ group, effects }))
+  return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) =>
+    effects.filter((effect) => {
+      const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
+      return words.every((word) => text.includes(word))
+    }),
+  ).toSorted((a, b) => rank(a) - rank(b))
 }
 
 /** Particle presets the editor offers, leaving out those the renderer cannot draw. */

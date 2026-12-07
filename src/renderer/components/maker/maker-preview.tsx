@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, ImagePlus, Loader2, RotateCcw } from 'lucide-react'
 import { makerPreviewUrl, type MakerProject } from '@wallpaperx/contracts/maker'
@@ -38,6 +38,11 @@ export function MakerPreview({
   onDropImage,
   children,
 }: MakerPreviewProps) {
+  // The live preview, fetched through the app's own protocol, so only in the app window
+  const { data: snapshot } = useQuery(rpcQuery('maker.snapshot'))
+  const canStream = canRender && Boolean(snapshot?.canStream) && isElectronRenderer()
+  // In the app window the live preview shows each edit, so a still is only taken for the
+  // project's thumbnail, once on leaving; elsewhere each saved edit is rendered as a still
   const render = useQuery({
     queryKey: rpcKey('maker.render', { id: project.id }),
     queryFn: async () => {
@@ -46,7 +51,7 @@ export function MakerPreview({
       if (result.success) void invalidate('maker.snapshot')
       return result
     },
-    enabled: canRender,
+    enabled: canRender && snapshot !== undefined && !canStream,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -57,18 +62,24 @@ export function MakerPreview({
   const [frame, setFrame] = useState<string | null>(null)
   if (render.data?.success && render.data.image !== frame) setFrame(render.data.image)
 
-  // The live preview, fetched through the app's own protocol, so only in the app window
-  const { data: snapshot } = useQuery(rpcQuery('maker.snapshot'))
-  const canStream = canRender && Boolean(snapshot?.canStream) && isElectronRenderer()
   const canvas = useRef<HTMLCanvasElement>(null)
   // Bumped by Retry: a new address starts the stream again
   const [attempt, setAttempt] = useState(0)
-  // The saved document the stream plays. The still render rewriting the preview image makes the
-  // project newer too, but leaves its document the same object, so the stream plays on
+  // The saved document the stream plays. A thumbnail written since makes the project newer too,
+  // but leaves its document the same object, so the stream plays on
   const [streamed, setStreamed] = useState({ document: project.document, at: project.updatedAt })
   if (project.document !== streamed.document) {
     setStreamed({ document: project.document, at: project.updatedAt })
   }
+  // Leaving after an edit takes the still the project list shows
+  const [opened] = useState(project.document)
+  const leave = useEffectEvent(() => {
+    if (!canStream || streamed.document === opened) return
+    void rpcCall('maker.render', { id: project.id }).then((result) => {
+      if (result.success) void invalidate('maker.snapshot')
+    })
+  })
+  useEffect(() => () => leave(), [])
   const live = usePreviewStream(
     canvas,
     canStream ? `${makerPreviewUrl(project.id, streamed.at)}&attempt=${attempt}` : null,
@@ -76,7 +87,8 @@ export function MakerPreview({
 
   const { dragging, dropProps } = useImageDrop(onDropImage)
   const shown = frame ?? (project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null)
-  const busy = canRender && (pending || (live.showing ? live.starting : render.isFetching))
+  // Busy until the source in use draws the newest version: the stream's first frame, or the still
+  const busy = canRender && (pending || (canStream ? live.starting : render.isFetching))
   const error =
     live.error ??
     (render.data && !render.data.success ? render.data.error : null) ??

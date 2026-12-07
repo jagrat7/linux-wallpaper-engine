@@ -68,12 +68,15 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   const [active, setActive] = useState<string | null>(null)
   // The search match is marked only while Enter in the search field would add it
   const [inSearch, setInSearch] = useState(true)
-  const groups = searchMakerEffects(query)
   const searching = query.trim() !== ''
-  // The match Enter adds; only a search picks one out
-  const first = groups[0]?.effects[0]
-  const match = searching ? first : undefined
+  // A search shows its matches as one grid, best first; otherwise the catalog's groups
+  const groups = searching
+    ? [{ group: null, effects: searchMakerEffects(query) }]
+    : MAKER_EFFECT_GROUPS
   const listed = groups.flatMap((group) => group.effects)
+  const first = listed[0]
+  // The match Enter adds; only a search picks one out
+  const match = searching ? first : undefined
   const tabStop = listed.some((effect) => effect.id === active) ? active : first?.id
   const grid = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
@@ -146,8 +149,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           else if (event.key === 'ArrowUp') search.current?.focus()
         }}
       >
-        {/* A search shows its matches as one grid, best first, rather than a row per group */}
-        {(searching ? [{ group: null, effects: listed }] : groups).map(({ group, effects }) => (
+        {groups.map(({ group, effects }) => (
           <section
             key={group ?? 'matches'}
             aria-label={group ? groupLabel(group) : 'Matches'}
@@ -194,7 +196,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           {searching &&
             `${listed.length} ${listed.length === 1 ? 'effect' : 'effects'}${match ? `, Enter adds ${match.name}` : ''}`}
         </p>
-        {groups.length === 0 && (
+        {listed.length === 0 && (
           <p className="text-muted-foreground py-8 text-center text-xs">No effects match</p>
         )}
       </div>
