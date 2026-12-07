@@ -17,10 +17,10 @@ interface PositionPaneProps {
  * canvas (for a particle layer, where it emits from) and, for a picture, how large it is.
  */
 export function PositionPane({ document, layer, change }: PositionPaneProps) {
-  if (!layer) {
+  if (!layer || layer.kind === 'sound') {
     return (
       <p className="text-muted-foreground px-4 py-6 text-center text-xs">
-        Pick a layer to place it
+        {layer ? 'A sound has no place on the canvas' : 'Pick a layer to place it'}
       </p>
     )
   }
@@ -156,7 +156,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
                   onChange={(value) =>
                     change((current) =>
                       changeLayer(current, layer.id, (edit) => {
-                        if (edit.kind === 'text') return edit
+                        if (edit.kind === 'text' || edit.kind === 'sound') return edit
                         const parallaxDepth: [number, number] = [...(edit.parallaxDepth ?? [1, 1])]
                         parallaxDepth[index] = value
                         return { ...edit, parallaxDepth }

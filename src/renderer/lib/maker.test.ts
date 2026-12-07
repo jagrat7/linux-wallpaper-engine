@@ -24,6 +24,7 @@ import {
   partReplacing,
   partTitle,
   particleNote,
+  pickSound,
   changeUserProperty,
   removeLayer,
   removeUserProperty,
@@ -408,5 +409,12 @@ describe('editedAgo', () => {
     expect(editedAgo(now - 26 * 3_600_000, now)).toBe('yesterday')
     expect(editedAgo(now - 4 * 86_400_000, now)).toBe('4 days ago')
     expect(editedAgo(now - 40 * 86_400_000, now)).toMatch(/9|Feb/)
+  })
+})
+
+describe('picking a sound', () => {
+  it('turns away a file that is not audio, or is empty, before reading it', async () => {
+    await expect(pickSound(new File(['x'], 'notes.txt'))).rejects.toThrow('MP3, OGG or WAV')
+    await expect(pickSound(new File([], 'rain.mp3'))).rejects.toThrow('empty')
   })
 })

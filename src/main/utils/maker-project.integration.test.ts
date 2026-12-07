@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { nextMakerId, type MakerDocument } from '@wallpaperx/contracts/maker'
+import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
 import { hostCommandExists, hostExecFileAsync } from './host'
 import {
@@ -90,6 +90,17 @@ const renderersOf = async (projectDir: string) => {
   )
   return lines.filter((line) => line.includes('--frame-stream') && line.includes(projectDir))
 }
+
+const sound = (loop: boolean, visible = true): MakerLayer => ({
+  kind: 'sound',
+  id: 18,
+  name: 'rain',
+  visible,
+  origin: [320, 180],
+  sound: 'sounds/rain.ogg',
+  loop,
+  volume: 0.5,
+})
 
 describe('scene project generator', () => {
   it('writes an image layer with Water Ripple the way the editor saved it', () => {
@@ -317,6 +328,20 @@ describe('scene project generator', () => {
       constantshadervalues: { color: '1 0 0' },
       textures: [null, 'eye_mask'],
     })
+  })
+
+  it('writes a sound with its file, how it plays and its volume, and leaves a muted one out', () => {
+    const document = newDocument('sound', WIDTH, HEIGHT)
+    document.layers.push(sound(true))
+    expect(scene(document).objects[1]).toMatchObject({
+      sound: ['sounds/rain.ogg'],
+      playbackmode: 'loop',
+      volume: 0.5,
+    })
+    document.layers[1] = sound(false)
+    expect(scene(document).objects[1].playbackmode).toBe('single')
+    document.layers[1] = sound(true, false)
+    expect(scene(document).objects).toHaveLength(1)
   })
 
   it('writes a dropdown and a text box, and the layers they drive', () => {

@@ -8,6 +8,7 @@ import {
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
@@ -325,28 +326,68 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           </InspectorRow>
         </>
       )}
-      <InspectorRow label="Shown">
-        {(labelId) => (
-          <SelectControl
-            options={shownOptions(document)}
-            value={shownValue(layer)}
-            labelledBy={labelId}
-            onChange={(value) => {
-              const [name, condition] = value.split('=')
-              change((current) =>
-                showLayerWhen(
-                  current,
-                  layer.id,
-                  value === ALWAYS
-                    ? undefined
-                    : { name: name || undefined, condition: condition || undefined },
-                ),
-              )
-            }}
-            triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
-          />
-        )}
-      </InspectorRow>
+      {layer.kind === 'sound' && (
+        <>
+          <p className="text-muted-foreground px-1 pb-1 text-xs">The preview plays no sound</p>
+          <InspectorRow label="Loop">
+            {(labelId) => (
+              <Switch
+                checked={layer.loop}
+                onCheckedChange={(loop) =>
+                  update('loop', (current) =>
+                    current.kind === 'sound' ? { ...current, loop } : current,
+                  )
+                }
+                aria-labelledby={labelId}
+                className="ml-auto"
+              />
+            )}
+          </InspectorRow>
+          <InspectorRow label="Volume">
+            {(labelId) => (
+              <ValueSlider
+                min={0}
+                max={1}
+                step={0.01}
+                floor={0}
+                ceiling={1}
+                value={layer.volume}
+                labelledBy={labelId}
+                onChange={(volume) =>
+                  update('volume', (current) =>
+                    current.kind === 'sound' ? { ...current, volume } : current,
+                  )
+                }
+              />
+            )}
+          </InspectorRow>
+        </>
+      )}
+
+      {layer.kind !== 'sound' && (
+        <InspectorRow label="Shown">
+          {(labelId) => (
+            <SelectControl
+              options={shownOptions(document)}
+              value={shownValue(layer)}
+              labelledBy={labelId}
+              onChange={(value) => {
+                const [name, condition] = value.split('=')
+                change((current) =>
+                  showLayerWhen(
+                    current,
+                    layer.id,
+                    value === ALWAYS
+                      ? undefined
+                      : { name: name || undefined, condition: condition || undefined },
+                  ),
+                )
+              }}
+              triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+            />
+          )}
+        </InspectorRow>
+      )}
     </div>
   )
 }

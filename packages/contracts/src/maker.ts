@@ -449,6 +449,15 @@ export const MakerLayer = Schema.Union([
   }),
   Schema.Struct({
     ...MakerLayerBase,
+    kind: Schema.Literal('sound'),
+    /** The audio file, relative to the project folder. */
+    sound: Schema.String.check(Schema.isPattern(/^sounds\/[\w.-]+$/)),
+    /** Plays over and over, or once when the wallpaper starts. */
+    loop: Schema.Boolean,
+    volume: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  }),
+  Schema.Struct({
+    ...MakerLayerBase,
     kind: Schema.Literal('text'),
     text: Schema.String,
     font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
@@ -536,7 +545,7 @@ export interface MakerProject {
 
 // ── Maker service input and results ────────────────────────────────────────
 
-/** A picked PNG or JPEG file: its name, and its bytes base64 encoded. */
+/** A picked file, a picture or a sound: its name, and its bytes base64 encoded. */
 export const MakerImageInput = Schema.Struct({ name: Schema.String, data: Schema.NonEmptyString })
 export type MakerImageInput = typeof MakerImageInput.Type
 
@@ -554,6 +563,8 @@ export const MakerAction = Schema.Union([
     image: MakerImageInput,
     target: Schema.optional(Schema.Literals(['layer', 'texture'])),
   }),
+  /** An audio file as a new sound layer, copied into the project */
+  Schema.Struct({ kind: Schema.Literal('addSound'), id: MakerProjectId, sound: MakerImageInput }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Remove a project folder the maker wrote */
@@ -606,6 +617,8 @@ export const MAKER_POINTER_SAMPLE_BYTES = 5
 export const makerPreviewUrl = (id: string, version: number): string =>
   `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}`
 export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg'] as const
+/** Audio a sound layer takes, by file extension: what Wallpaper Engine imports. */
+export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav'] as const
 /** The .tex reader rejects anything larger on either side. */
 export const MAKER_MAX_IMAGE_SIDE = 8192
 

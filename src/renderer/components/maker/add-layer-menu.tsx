@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Image as ImageIcon, Loader2, Plus, Sparkles, Square, Type } from 'lucide-react'
+import { Image as ImageIcon, Loader2, Music, Plus, Sparkles, Square, Type } from 'lucide-react'
 import type { MakerLayerKind } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,14 +10,14 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 interface AddLayerMenuProps {
-  /** Adds a layer of a kind; an image one asks for a picture first. */
+  /** Adds a layer of a kind; a picture or sound one asks for its file first. */
   onAdd: (kind: MakerLayerKind) => void
   /** Why particles cannot be added, when they cannot: they copy Wallpaper Engine's files. */
   particlesUnavailable?: string
   addingImage: boolean
 }
 
-/** Adds a layer; it spins while a picture is being added. */
+/** Adds a layer; it spins while a picture or sound is being added. */
 export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLayerMenuProps) {
   // A caption is added once the menu has closed, so focus can go to its text and stay: added
   // straight away, it can unfold Effects and move the closing menu under the pointer, which takes
@@ -31,10 +31,7 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
   return (
     <div className="flex items-center gap-1">
       {addingImage && (
-        <Loader2
-          className="text-muted-foreground size-3 animate-spin"
-          aria-label="Adding picture"
-        />
+        <Loader2 className="text-muted-foreground size-3 animate-spin" aria-label="Adding layer" />
       )}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
@@ -63,6 +60,10 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
           <DropdownMenuItem onClick={() => add('text')}>
             <Type className="size-4" />
             Caption
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('sound')}>
+            <Music className="size-4" />
+            Sound
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={particlesUnavailable !== undefined}

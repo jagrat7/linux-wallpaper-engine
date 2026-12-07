@@ -181,7 +181,7 @@ function layerObject(
     typeof shownWhen === 'object' && !layer.visible ? undefined : shownWhen,
     known,
   )
-  const depth = layer.kind === 'text' ? undefined : layer.parallaxDepth
+  const depth = 'parallaxDepth' in layer ? layer.parallaxDepth : undefined
   const base = {
     disablepropagation: false,
     id: layer.id,
@@ -216,6 +216,18 @@ function layerObject(
       image: 'models/util/solidlayer.json',
       size: vector(...layer.size),
       color: unitColor(layer.color),
+    }
+  }
+
+  if (layer.kind === 'sound') {
+    // The renderer plays a sound whatever its `visible` says, so a muted one is left out. It
+    // plays `loop` over and over and anything else once, and reads the volume once
+    if (!layer.visible) return null
+    return {
+      ...base,
+      playbackmode: layer.loop ? 'loop' : 'single',
+      sound: [layer.sound],
+      volume: layer.volume,
     }
   }
 

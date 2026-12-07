@@ -3,6 +3,7 @@ import {
   MAKER_FONTS,
   MAKER_IMAGE_TYPES,
   MAKER_PARTICLE_PRESETS,
+  MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
   makerBindingName,
   makerEffectValue,
@@ -58,6 +59,16 @@ export async function pickImage(file: File): Promise<PickedImage> {
   if (!isMakerImage(file)) throw new Error('Pick a PNG or JPEG image')
   const image = await readImage(file)
   return { image, src: `data:${file.type};base64,${image.data}`, title: titleFromFile(file.name) }
+}
+
+/** Reads a picked file; rejects with a message to show when it is not a sound the maker takes. */
+export async function pickSound(file: File): Promise<MakerImageInput> {
+  const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+  if (!MAKER_SOUND_EXTENSIONS.some((allowed) => allowed === extension)) {
+    throw new Error('Pick an MP3, OGG or WAV file')
+  }
+  if (file.size === 0) throw new Error('That sound file is empty')
+  return readImage(file)
 }
 
 /** A project title from a picked file's name: no extension, separators as spaces. */
@@ -669,6 +680,7 @@ const SETTINGS_TITLES = {
   solid: 'Fill',
   text: 'Caption',
   particle: 'Particles',
+  sound: 'Sound',
 } as const
 
 /**
@@ -726,12 +738,14 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
       ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
       : layer.kind === 'solid'
         ? layer.size
-        : layer.kind === 'text'
-          ? textExtent(layer.text, layer.pointSize)
-          : [
-              Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-              Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-            ]
+        : layer.kind === 'sound'
+          ? [0, 0]
+          : layer.kind === 'text'
+            ? textExtent(layer.text, layer.pointSize)
+            : [
+                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+              ]
   return {
     left: x - width / 2,
     top: y - height / 2,
@@ -792,7 +806,7 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
 export function layerAt(document: MakerDocument, x: number, y: number): MakerLayer | null {
   return (
     document.layers.findLast((layer) => {
-      if (!layer.visible) return false
+      if (!layer.visible || layer.kind === 'sound') return false
       const box = layerBox(layer, document)
       const dx = x - layer.origin[0]
       const dy = y - layer.origin[1]

@@ -1,4 +1,4 @@
-import { ChevronRight, Eye, EyeOff, Trash2 } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { MAKER_FONTS, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { Sortable, SortableHandle, SortableItem } from '@/components/ui/sortable'
@@ -51,10 +51,17 @@ export function LayerRow({
   const Icon = LAYER_ICONS[layer.kind]
   const label = layerLabel(layer)
   const effects = layer.kind === 'image' ? layer.effects : []
+  // A sound is muted rather than hidden
+  const [show, hide, Shown, Hidden] =
+    layer.kind === 'sound'
+      ? (['Unmute', 'Mute', Volume2, VolumeX] as const)
+      : (['Show', 'Hide', Eye, EyeOff] as const)
   const settingsTag =
     layer.kind === 'text'
       ? `${MAKER_FONTS.find(({ value }) => value === layer.font)?.label ?? 'Font'} · ${layer.pointSize}`
-      : undefined
+      : layer.kind === 'sound'
+        ? `${layer.loop ? 'Loop' : 'Once'} · ${Math.round(layer.volume * 100)}%`
+        : undefined
 
   return (
     <SortableItem value={String(layer.id)}>
@@ -90,11 +97,11 @@ export function LayerRow({
         actions={
           <>
             <IconButton
-              icon={layer.visible ? Eye : EyeOff}
+              icon={layer.visible ? Shown : Hidden}
               size="sm"
               className={cn(layer.visible && REVEAL)}
-              aria-label={layer.visible ? `Hide ${label}` : `Show ${label}`}
-              title={layer.visible ? 'Hide' : 'Show'}
+              aria-label={`${layer.visible ? hide : show} ${label}`}
+              title={layer.visible ? hide : show}
               onClick={() =>
                 change((document) =>
                   changeLayer(document, layer.id, (current) => ({

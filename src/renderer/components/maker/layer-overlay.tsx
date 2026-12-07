@@ -118,7 +118,7 @@ export function LayerOverlay({
   }
 
   const traced = hovered && hovered.id !== selected?.id && !coversCanvas(hovered, document)
-  const selectedBox = selected ? layerBox(selected, document) : null
+  const selectedBox = selected && selected.kind !== 'sound' ? layerBox(selected, document) : null
   const backdrop = selected !== null && coversCanvas(selected, document)
 
   return (
