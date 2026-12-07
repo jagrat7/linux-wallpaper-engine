@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { nextMakerId, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { Sortable } from '@/components/ui/sortable'
@@ -24,6 +24,14 @@ interface EffectsPanelProps {
 export function EffectsPanel({ layer, change, disabled }: EffectsPanelProps) {
   const [openId, setOpenId] = useState<number | null>(layer.effects[0]?.id ?? null)
   const open = layer.effects.find((effect) => effect.id === openId)
+  const sectionRef = useRef<HTMLElement>(null)
+  const focusFirstEffect = useRef(false)
+
+  useEffect(() => {
+    if (!focusFirstEffect.current || layer.effects.length === 0) return
+    focusFirstEffect.current = false
+    sectionRef.current?.querySelector<HTMLElement>('[data-slot="icon-tile"]')?.focus()
+  }, [layer.effects.length])
 
   const toggle = (effectId: number) =>
     change((document) =>
@@ -41,15 +49,17 @@ export function EffectsPanel({ layer, change, disabled }: EffectsPanelProps) {
     change((document) => removeEffect(document, layer.id, effectId))
   }
 
-  const add = (effect: string) =>
+  const add = (effect: string) => {
+    focusFirstEffect.current = layer.effects.length === 0
     change((document) => {
       // addEffect gives the new effect the document's next id
       setOpenId(nextMakerId(document))
       return addEffect(document, layer.id, effect)
     })
+  }
 
   return (
-    <section className="space-y-2" aria-label="Effects">
+    <section ref={sectionRef} className="space-y-2" aria-label="Effects">
       <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
         Effects
       </h3>
