@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { MAKER_EFFECTS, findMakerEffect } from '@wallpaperx/contracts/maker'
+import { MAKER_EFFECTS, MAKER_SCENE_OPTIONS, findMakerEffect } from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
@@ -19,7 +19,9 @@ import {
   renameUserProperty,
   reorderLayers,
   searchMakerEffects,
+  setSceneValue,
   toggleBinding,
+  toggleSceneBinding,
 } from './maker'
 
 const picture = {
@@ -230,6 +232,39 @@ describe('wallpaper settings', () => {
     const after = removed.layers[0]
     expect(removed.properties).toEqual([])
     expect(after?.kind === 'image' && after.effects[0]?.bindings).toEqual({})
+  })
+})
+
+const sceneOption = (key: string) => {
+  const option = MAKER_SCENE_OPTIONS.find((candidate) => candidate.key === key)
+  if (!option) throw new Error(`no scene option ${key}`)
+  return option
+}
+
+describe('scene options', () => {
+  it('keeps only changed options, and a value back at its default drops out', () => {
+    const bloom = sceneOption('bloom')
+    const on = setSceneValue(structuredClone(picture), bloom, true)
+    expect(on.scene?.values).toEqual({ bloom: true })
+    expect(setSceneValue(on, bloom, false).scene?.values).toEqual({})
+  })
+
+  it('exposes an option under its section, carries changes over, and taking it out unbinds it', () => {
+    const background = sceneOption('clearcolor')
+    const bound = toggleSceneBinding(structuredClone(picture), 'General', background)
+    expect(bound.properties).toEqual([
+      {
+        name: 'scene_clearcolor',
+        text: 'General: Background',
+        type: 'color',
+        value: '0.7 0.7 0.7',
+      },
+    ])
+    expect(setSceneValue(bound, background, '1 0 0').properties[0]?.value).toBe('1 0 0')
+
+    const removed = removeUserProperty(bound, 'scene_clearcolor')
+    expect(removed.properties).toEqual([])
+    expect(removed.scene?.bindings).toEqual({})
   })
 })
 

@@ -8,6 +8,7 @@ import {
   MAKER_PREVIEW_FPS,
   MAKER_PARTICLE_PRESETS,
   MAKER_PROJECT_PREFIX,
+  MAKER_SCENE_OPTIONS,
   findMakerEffect,
   isMakerPropertyActive,
   makerEffectValue,
@@ -17,6 +18,7 @@ import {
   type MakerEffectInstance,
   type MakerLayer,
   type MakerProject,
+  type MakerSceneSettings,
   type MakerSnapshot,
   type MakerUserProperty,
   type MakerValue,
@@ -99,6 +101,18 @@ const captionText = (text: string) => text.replaceAll(' ', '\t')
 // A literal, or the `{ user, value }` wrapper when a user property drives the field
 const bound = (value: MakerValue, userProperty: string | undefined, known: ReadonlySet<string>) =>
   userProperty && known.has(userProperty) ? { user: userProperty, value } : value
+
+/** Every scene option as scene.json's `general` block writes it, defaults included. */
+function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<string>) {
+  const settings = scene ?? { values: {} }
+  return Object.fromEntries(
+    MAKER_SCENE_OPTIONS.map((option) => {
+      const value = makerEffectValue(settings, option)
+      const written = option.control === 'color' ? unitColor(String(value)) : value
+      return [option.key, bound(written, settings.bindings?.[option.key], known)]
+    }),
+  )
+}
 
 function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>) {
   const definition = findMakerEffect(instance.effect)
@@ -283,41 +297,20 @@ export function buildProject(document: MakerDocument): MakerBuild {
     data: makerJson({
       camera: { center: vector(0, 0, 0), eye: vector(0, 0, 1), up: vector(0, 1, 0) },
       general: {
-        ambientcolor: vector(0.3, 0.3, 0.3),
-        bloom: false,
-        bloomhdrfeather: 0.1,
-        bloomhdriterations: 8,
-        bloomhdrscatter: 1.619,
-        bloomhdrstrength: 2,
-        bloomhdrthreshold: 1,
-        bloomstrength: 2,
-        bloomthreshold: 0.65,
-        bloomtint: vector(1, 1, 1),
         camerafade: true,
-        cameraparallax: false,
-        cameraparallaxamount: 0.5,
-        cameraparallaxdelay: 0.1,
-        cameraparallaxmouseinfluence: 0.5,
         camerapreview: true,
-        camerashake: false,
-        camerashakeamplitude: 0.5,
-        camerashakeroughness: 1,
-        camerashakespeed: 3,
-        clearcolor: vector(0.7, 0.7, 0.7),
         clearenabled: true,
         farz: 10000,
         fov: 50,
         gravitydirection: vector(0, -1, 0),
         gravitystrength: 1,
-        hdr: false,
         nearz: 0.01,
         orthogonalprojection: { height: document.height, width: document.width },
-        perspectiveoverridefov: 90,
         skylightcolor: vector(0.3, 0.3, 0.3),
         winddirection: '0.70700 0.70700 0.00000',
         windenabled: false,
         windstrength: 1,
-        zoom: 1,
+        ...sceneOptions(document.scene, known),
       },
       objects: document.layers.flatMap((layer) => layerObject(layer, known) ?? []),
       version: 5,

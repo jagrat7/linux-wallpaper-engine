@@ -39,7 +39,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { useGlass } from '@/hooks/use-glass'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
-import { addEffect, addParticleLayer, addTextLayer, pickImage } from '@/lib/maker'
+import { SCENE_ID, addEffect, addParticleLayer, addTextLayer, pickImage } from '@/lib/maker'
 import { rpcCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { ApplyProjectButton } from './apply-project-button'
@@ -50,6 +50,7 @@ import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
 import { SaveStatus } from './save-status'
+import { SceneSettings } from './scene-settings'
 import { WallpaperSettingsMenu } from './wallpaper-settings-menu'
 
 const NEEDS_ASSETS = 'Needs Wallpaper Engine installed through Steam'
@@ -96,9 +97,11 @@ export function MakerEditor({
   // Set by Escape, so leaving the title field drops what was typed
   const titleCancelled = useRef(false)
 
-  // The picked layer, else the top one
-  const selected =
-    document.layers.find((layer) => layer.id === selectedId) ?? document.layers.at(-1) ?? null
+  const sceneOpen = selectedId === SCENE_ID
+  // The picked layer, else the top one; none while the scene's options are shown
+  const selected = sceneOpen
+    ? null
+    : (document.layers.find((layer) => layer.id === selectedId) ?? document.layers.at(-1) ?? null)
   const assetsMissing = snapshot.assetsDir === null ? NEEDS_ASSETS : undefined
   // An undo that takes the picture away, or picks another layer, closes its palette
   const palette = selected?.kind === 'image' && browsing === selected.id ? selected : null
@@ -333,7 +336,7 @@ export function MakerEditor({
               <div className={cn(PANEL, 'flex max-h-[38%] shrink-0 flex-col', glass)}>
                 <LayerList
                   document={document}
-                  selected={selected?.id ?? null}
+                  selected={sceneOpen ? SCENE_ID : (selected?.id ?? null)}
                   onSelect={select}
                   change={change}
                   onAdd={addLayer}
@@ -357,6 +360,7 @@ export function MakerEditor({
                   hidden={palette !== null}
                   className="scrollbar-styled min-h-0 flex-1 overflow-y-auto p-3"
                 >
+                  {sceneOpen && <SceneSettings document={document} change={change} />}
                   {selected && (
                     <LayerInspector
                       key={selected.id}

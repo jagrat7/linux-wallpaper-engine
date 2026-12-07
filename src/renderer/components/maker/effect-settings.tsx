@@ -2,7 +2,6 @@ import { Eye, EyeOff, Trash2 } from 'lucide-react'
 import {
   findMakerEffect,
   isMakerPropertyActive,
-  makerEffectValue,
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
@@ -16,9 +15,7 @@ import {
 } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { EffectIcon } from './effect-icons'
-import { EffectPropertyControl } from './effect-property-control'
-import { ExposeToggle } from './expose-toggle'
-import { InspectorRow } from './inspector-row'
+import { PropertyRow } from './property-row'
 
 interface EffectSettingsProps {
   layerId: number
@@ -94,53 +91,20 @@ export function EffectSettings({
       {properties.length > 0 && (
         <div className="px-1.5 py-1.5">
           {note && <p className="text-muted-foreground px-1 pb-1 text-xs">{note}</p>}
-          {properties.map((property) => {
-            const changed = Object.hasOwn(instance.values, property.key)
-            const bound = Boolean(instance.bindings?.[property.key])
-            return (
-              <InspectorRow
-                key={property.key}
-                label={property.label}
-                // A pair sits beside its label, as Position's does; longer vectors need the full width
-                stacked={property.control === 'vector' && property.size > 2}
-                onReset={
-                  changed
-                    ? () =>
-                        change((document) =>
-                          setEffectValue(document, layerId, instance, property, property.default),
-                        )
-                    : undefined
-                }
-                trailing={
-                  isBindable(property) ? (
-                    <ExposeToggle
-                      label={property.label}
-                      exposed={bound}
-                      onToggle={() =>
-                        change((document) => toggleBinding(document, layerId, instance, property))
-                      }
-                    />
-                  ) : exposable ? (
-                    <span className="size-6" aria-hidden />
-                  ) : undefined
-                }
-              >
-                {(labelId) => (
-                  <EffectPropertyControl
-                    property={property}
-                    value={makerEffectValue(instance, property)}
-                    labelledBy={labelId}
-                    onChange={(value) =>
-                      change(
-                        (document) => setEffectValue(document, layerId, instance, property, value),
-                        { group: `${instance.id}:${property.key}` },
-                      )
-                    }
-                  />
-                )}
-              </InspectorRow>
-            )
-          })}
+          {properties.map((property) => (
+            <PropertyRow
+              key={property.key}
+              property={property}
+              settings={instance}
+              padTrailing={exposable}
+              change={change}
+              set={(document, value) =>
+                setEffectValue(document, layerId, instance, property, value)
+              }
+              expose={(document) => toggleBinding(document, layerId, instance, property)}
+              group={`${instance.id}:${property.key}`}
+            />
+          ))}
         </div>
       )}
     </div>

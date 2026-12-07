@@ -12,6 +12,7 @@ import {
   type MakerEffectProperty,
   type MakerLayer,
   type MakerImageInput,
+  type MakerSceneSettings,
   type MakerUserProperty,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
@@ -73,14 +74,15 @@ const without = <V>(record: Record<string, V> | undefined, key: string): Record<
 
 // A user property lives only as long as something is bound to it
 const pruneProperties = (document: MakerDocument): MakerDocument => {
-  const bound = new Set(
-    document.layers.flatMap((layer) => [
+  const bound = new Set([
+    ...Object.values(document.scene?.bindings ?? {}),
+    ...document.layers.flatMap((layer) => [
       ...Object.values(layer.bindings ?? {}),
       ...(layer.kind === 'image'
         ? layer.effects.flatMap((effect) => Object.values(effect.bindings ?? {}))
         : []),
     ]),
-  )
+  ])
   return {
     ...document,
     properties: document.properties.filter((property) => bound.has(property.name)),
@@ -104,6 +106,9 @@ export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocu
 
 export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
   pruneProperties({ ...document, layers: document.layers.filter((layer) => layer.id !== id) })
+
+/** What the side panel picks to show the scene's own options instead of a layer's; no layer has it. */
+export const SCENE_ID = 0
 
 /** The layer that takes a removed one's place: the one under it, or the one over it when it was lowest. */
 export function layerReplacing(document: MakerDocument, id: number): MakerLayer | undefined {
@@ -216,23 +221,51 @@ export const reorderEffects = (document: MakerDocument, layerId: number, ids: st
 const propertyValue = (value: MakerValue) =>
   typeof value === 'boolean' ? (value ? '1' : '0') : String(value)
 
-/**
- * Sets an effect property, keeping only changes from the catalog default, and carries the
- * value over to the user property bound to it so the two start out the same.
- */
-export function setEffectValue(
-  document: MakerDocument,
+// Values and bindings live on an effect or on the scene; an owner reads and changes them
+interface Owner<S extends MakerSceneSettings> {
+  settings: S
+  change: (document: MakerDocument, update: (settings: S) => S) => MakerDocument
+  /** What a user property it exposes is named after, and how the wallpaper's settings list it. */
+  name: string
+  title: string
+}
+
+const effectOwner = (
   layerId: number,
   instance: MakerEffectInstance,
+): Owner<MakerEffectInstance> => ({
+  settings: instance,
+  change: (document, update) => changeEffect(document, layerId, instance.id, update),
+  name: instance.effect,
+  title: findMakerEffect(instance.effect)?.name ?? instance.effect,
+})
+
+const sceneOwner = (document: MakerDocument, section: string): Owner<MakerSceneSettings> => ({
+  settings: document.scene ?? { values: {} },
+  change: (current, update) => ({
+    ...current,
+    scene: update(current.scene ?? { values: {} }),
+  }),
+  name: 'scene',
+  title: section,
+})
+
+/**
+ * Sets a value, keeping only changes from the default, and carries it over to the user
+ * property bound to it so the two start out the same.
+ */
+function setValue<S extends MakerSceneSettings>(
+  document: MakerDocument,
+  owner: Owner<S>,
   property: MakerEffectProperty,
   value: MakerValue,
 ): MakerDocument {
-  const rest = without(instance.values, property.key)
-  const next = changeEffect(document, layerId, instance.id, (effect) => ({
-    ...effect,
+  const rest = without(owner.settings.values, property.key)
+  const next = owner.change(document, (settings) => ({
+    ...settings,
     values: value === property.default ? rest : { ...rest, [property.key]: value },
   }))
-  const bound = instance.bindings?.[property.key]
+  const bound = owner.settings.bindings?.[property.key]
   if (!bound) return next
   return {
     ...next,
@@ -242,48 +275,78 @@ export function setEffectValue(
   }
 }
 
-/** Whether an effect property can be handed to a user property: sliders and colours can. */
-export const isBindable = (property: MakerEffectProperty) =>
-  property.target === 'value' && (property.control === 'slider' || property.control === 'color')
-
 /**
- * Exposes an effect property as a user property of the wallpaper, or takes it back when it
- * already is one. The user property starts at the effect's current value.
+ * Exposes a value as a user property of the wallpaper, or takes it back when it already is
+ * one. The user property starts at the current value.
  */
-export function toggleBinding(
+function toggleOwnerBinding<S extends MakerSceneSettings>(
   document: MakerDocument,
-  layerId: number,
-  instance: MakerEffectInstance,
+  owner: Owner<S>,
   property: MakerEffectProperty,
 ): MakerDocument {
-  if (instance.bindings?.[property.key]) {
+  if (owner.settings.bindings?.[property.key]) {
     return pruneProperties(
-      changeEffect(document, layerId, instance.id, (effect) => ({
-        ...effect,
-        bindings: without(effect.bindings, property.key),
+      owner.change(document, (settings) => ({
+        ...settings,
+        bindings: without(settings.bindings, property.key),
       })),
     )
   }
 
   const taken = new Set(document.properties.map((userProperty) => userProperty.name))
-  const base = `${instance.effect}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_')
+  const base = `${owner.name}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_')
   let name = base
   for (let attempt = 2; taken.has(name); attempt++) name = `${base}_${attempt}`
 
   const userProperty: MakerUserProperty = {
     name,
-    text: `${findMakerEffect(instance.effect)?.name ?? instance.effect}: ${property.label}`,
-    value: propertyValue(makerEffectValue(instance, property)),
+    text: `${owner.title}: ${property.label}`,
+    value: propertyValue(makerEffectValue(owner.settings, property)),
     ...(property.control === 'slider'
       ? { type: 'slider', min: property.min, max: property.max, step: property.step }
       : { type: 'color' }),
   }
-  const next = changeEffect(document, layerId, instance.id, (effect) => ({
-    ...effect,
-    bindings: { ...effect.bindings, [property.key]: name },
+  const next = owner.change(document, (settings) => ({
+    ...settings,
+    bindings: { ...settings.bindings, [property.key]: name },
   }))
   return { ...next, properties: [...next.properties, userProperty] }
 }
+
+/** Sets an effect property; see `setValue`. */
+export const setEffectValue = (
+  document: MakerDocument,
+  layerId: number,
+  instance: MakerEffectInstance,
+  property: MakerEffectProperty,
+  value: MakerValue,
+): MakerDocument => setValue(document, effectOwner(layerId, instance), property, value)
+
+/** Whether an effect property can be handed to a user property: sliders and colours can. */
+export const isBindable = (property: MakerEffectProperty) =>
+  property.target === 'value' && (property.control === 'slider' || property.control === 'color')
+
+/** Exposes an effect property as a user property, or takes it back; see `toggleOwnerBinding`. */
+export const toggleBinding = (
+  document: MakerDocument,
+  layerId: number,
+  instance: MakerEffectInstance,
+  property: MakerEffectProperty,
+): MakerDocument => toggleOwnerBinding(document, effectOwner(layerId, instance), property)
+
+/** Sets a scene option; see `setValue`. */
+export const setSceneValue = (
+  document: MakerDocument,
+  property: MakerEffectProperty,
+  value: MakerValue,
+): MakerDocument => setValue(document, sceneOwner(document, ''), property, value)
+
+/** Exposes a scene option as a user property named for its section, or takes it back. */
+export const toggleSceneBinding = (
+  document: MakerDocument,
+  section: string,
+  property: MakerEffectProperty,
+): MakerDocument => toggleOwnerBinding(document, sceneOwner(document, section), property)
 
 /** Takes a user property out of the wallpaper's settings, unbinding whatever drove it. */
 export function removeUserProperty(document: MakerDocument, name: string): MakerDocument {
@@ -298,6 +361,7 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
       : owner
   return pruneProperties({
     ...document,
+    ...(document.scene && { scene: unbind(document.scene) }),
     layers: document.layers.map((layer) => {
       const unbound = unbind(layer)
       return unbound.kind === 'image'

@@ -86,6 +86,245 @@ export const MAKER_FONTS = [
   { label: 'Segment 7', value: 'fonts/Segment7Standard.otf' },
 ] as const
 
+// ── Scene options (scene.json `general`), as the editor's Scene options panel offers them ──
+
+// A scene option uses the effect property shape so the side panel draws it the same way
+type Unplaced<P> = P extends unknown ? Omit<P, 'target' | 'passes'> : never
+const sceneOption = (option: Unplaced<MakerEffectProperty>) =>
+  ({ ...option, target: 'value', passes: [] }) as MakerEffectProperty
+
+const onlyWhen = (key: string) => [{ key, value: 1 }]
+const BLOOM = onlyWhen('bloom')
+const PLAIN_BLOOM = [...BLOOM, { key: 'hdr', value: 1, negate: true }]
+const HDR_BLOOM = [...BLOOM, { key: 'hdr', value: 1 }]
+
+export interface MakerSceneSection {
+  title: string
+  /** The option that turns the section on; the rest show only while it is on. */
+  toggle?: MakerEffectProperty
+  options: MakerEffectProperty[]
+}
+
+/**
+ * The scene options the editor's panel offers a 2D scene (wallpaperui.exe 0x1401a8ed0), with
+ * its ranges and the defaults a new project starts with. Its gravity and wind are left out:
+ * Wallpaper Engine stores them but nothing reads them while a wallpaper runs.
+ */
+export const MAKER_SCENE_SECTIONS: MakerSceneSection[] = [
+  {
+    title: 'Bloom',
+    toggle: sceneOption({ key: 'bloom', label: 'Bloom', control: 'bool', default: false }),
+    options: [
+      sceneOption({ key: 'hdr', label: 'HDR', control: 'bool', default: false, when: BLOOM }),
+      sceneOption({
+        key: 'bloomstrength',
+        label: 'Strength',
+        control: 'slider',
+        default: 2,
+        min: 0,
+        max: 10,
+        step: 0.01,
+        when: PLAIN_BLOOM,
+      }),
+      sceneOption({
+        key: 'bloomthreshold',
+        label: 'Threshold',
+        control: 'slider',
+        default: 0.65,
+        min: 0,
+        max: 1,
+        step: 0.01,
+        when: PLAIN_BLOOM,
+      }),
+      sceneOption({
+        key: 'bloomhdrstrength',
+        label: 'HDR strength',
+        control: 'slider',
+        default: 2,
+        min: 0,
+        max: 10,
+        step: 0.01,
+        when: HDR_BLOOM,
+      }),
+      sceneOption({
+        key: 'bloomhdrscatter',
+        label: 'HDR scatter',
+        control: 'slider',
+        default: 1.619,
+        min: 0,
+        max: 2,
+        step: 0.01,
+        when: HDR_BLOOM,
+      }),
+      sceneOption({
+        key: 'bloomhdriterations',
+        label: 'HDR iterations',
+        control: 'slider',
+        default: 8,
+        min: 2,
+        max: 8,
+        step: 1,
+        when: HDR_BLOOM,
+      }),
+      sceneOption({
+        key: 'bloomhdrthreshold',
+        label: 'HDR threshold',
+        control: 'slider',
+        default: 1,
+        min: 0,
+        max: 1,
+        step: 0.01,
+        when: HDR_BLOOM,
+      }),
+      sceneOption({
+        key: 'bloomhdrfeather',
+        label: 'HDR smoothing',
+        control: 'slider',
+        default: 0.1,
+        min: 0,
+        max: 1,
+        step: 0.01,
+        when: HDR_BLOOM,
+      }),
+      sceneOption({
+        key: 'bloomtint',
+        label: 'Tint',
+        control: 'color',
+        default: '1 1 1',
+        when: BLOOM,
+      }),
+    ],
+  },
+  {
+    title: 'General',
+    options: [
+      sceneOption({
+        key: 'clearcolor',
+        label: 'Background',
+        control: 'color',
+        default: '0.7 0.7 0.7',
+      }),
+      sceneOption({
+        key: 'ambientcolor',
+        label: 'Ambient',
+        control: 'color',
+        default: '0.3 0.3 0.3',
+      }),
+    ],
+  },
+  {
+    title: 'Camera',
+    options: [
+      sceneOption({
+        key: 'perspectiveoverridefov',
+        label: 'FOV',
+        control: 'slider',
+        default: 90,
+        min: 5,
+        max: 170,
+        step: 0.01,
+      }),
+      sceneOption({
+        key: 'zoom',
+        label: 'Zoom',
+        control: 'slider',
+        default: 1,
+        min: 1,
+        max: 3,
+        step: 0.01,
+      }),
+    ],
+  },
+  {
+    title: 'Camera shake',
+    toggle: sceneOption({
+      key: 'camerashake',
+      label: 'Camera shake',
+      control: 'bool',
+      default: false,
+    }),
+    options: [
+      sceneOption({
+        key: 'camerashakespeed',
+        label: 'Speed',
+        control: 'slider',
+        default: 3,
+        min: 0,
+        max: 5,
+        step: 0.01,
+        when: onlyWhen('camerashake'),
+      }),
+      sceneOption({
+        key: 'camerashakeamplitude',
+        label: 'Amplitude',
+        control: 'slider',
+        default: 0.5,
+        min: 0,
+        max: 1,
+        step: 0.01,
+        when: onlyWhen('camerashake'),
+      }),
+      sceneOption({
+        key: 'camerashakeroughness',
+        label: 'Roughness',
+        control: 'slider',
+        default: 1,
+        min: 0,
+        max: 2,
+        step: 0.01,
+        when: onlyWhen('camerashake'),
+      }),
+    ],
+  },
+  {
+    title: 'Camera parallax',
+    toggle: sceneOption({
+      key: 'cameraparallax',
+      label: 'Camera parallax',
+      control: 'bool',
+      default: false,
+    }),
+    options: [
+      sceneOption({
+        key: 'cameraparallaxamount',
+        label: 'Amount',
+        control: 'slider',
+        default: 0.5,
+        min: 0,
+        max: 2,
+        step: 0.01,
+        when: onlyWhen('cameraparallax'),
+      }),
+      sceneOption({
+        key: 'cameraparallaxdelay',
+        label: 'Delay',
+        control: 'slider',
+        default: 0.1,
+        min: 0,
+        max: 2,
+        step: 0.01,
+        when: onlyWhen('cameraparallax'),
+      }),
+      sceneOption({
+        key: 'cameraparallaxmouseinfluence',
+        label: 'Mouse influence',
+        control: 'slider',
+        default: 0.5,
+        min: -1,
+        max: 1,
+        step: 0.01,
+        when: onlyWhen('cameraparallax'),
+      }),
+    ],
+  },
+]
+
+/** Every scene option, toggles included. */
+export const MAKER_SCENE_OPTIONS = MAKER_SCENE_SECTIONS.flatMap((section) => [
+  ...(section.toggle ? [section.toggle] : []),
+  ...section.options,
+])
+
 // ── The maker's own project document (maker.json in the project folder) ────
 
 export const MAKER_PROJECT_PREFIX = 'wpx-'
@@ -167,6 +406,16 @@ export const MakerUserProperty = Schema.Struct({
 })
 export type MakerUserProperty = typeof MakerUserProperty.Type
 
+/**
+ * Scene options as they go in scene.json's `general` block: only those changed from the
+ * `MAKER_SCENE_SECTIONS` defaults, and the user properties that drive any of them.
+ */
+export const MakerSceneSettings = Schema.Struct({
+  values: Schema.Record(Schema.String, MakerValue),
+  bindings: Bindings,
+})
+export type MakerSceneSettings = typeof MakerSceneSettings.Type
+
 export const MAKER_DOCUMENT_VERSION = 1
 
 export const MakerDocument = Schema.Struct({
@@ -178,6 +427,8 @@ export const MakerDocument = Schema.Struct({
   /** Bottom layer first, the order scene.json draws them in. */
   layers: Schema.mutable(Schema.Array(MakerLayer)),
   properties: Schema.mutable(Schema.Array(MakerUserProperty)),
+  /** The scene options; absent until one is changed. */
+  scene: Schema.optional(MakerSceneSettings),
 })
 export type MakerDocument = typeof MakerDocument.Type
 
@@ -299,14 +550,14 @@ export const nextMakerId = (document: MakerDocument): number =>
 
 /** An effect property's current value: the instance's override, else the catalog default. */
 export const makerEffectValue = (
-  instance: MakerEffectInstance,
+  instance: Pick<MakerEffectInstance, 'values'>,
   property: MakerEffectProperty,
 ): MakerValue => instance.values[property.key] ?? property.default
 
 /** Whether a property's conditions hold for an effect instance's current combo values. */
 export const isMakerPropertyActive = (
-  instance: MakerEffectInstance,
-  definition: MakerEffectDefinition,
+  instance: Pick<MakerEffectInstance, 'values'>,
+  definition: Pick<MakerEffectDefinition, 'properties'>,
   property: MakerEffectProperty,
 ): boolean =>
   (property.when ?? []).every((condition) => {
