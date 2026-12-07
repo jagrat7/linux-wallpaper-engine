@@ -74,7 +74,8 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   const tabStop = listed.some((effect) => effect.id === active) ? active : first?.id
   const grid = useRef<HTMLDivElement>(null)
   const search = useRef<HTMLInputElement>(null)
-  const shown = pointed ?? first ?? null
+  // Describes only a tile that is pointed at, focused or picked out by the search
+  const shown = pointed ?? match ?? null
   const descriptionId = useId()
 
   return (

@@ -39,7 +39,7 @@ function IconTile({
         {icon}
       </span>
       {label && (
-        <span className="text-muted-foreground group-data-selected/tile:text-foreground line-clamp-2 w-full text-[10px] leading-tight break-words">
+        <span className="text-muted-foreground group-data-selected/tile:text-foreground line-clamp-2 min-h-[2lh] w-full text-[10px] leading-tight break-words">
           {label}
         </span>
       )}

@@ -157,6 +157,10 @@ export function LayerOverlay({
       onPointerCancel={endDrag}
       onPointerLeave={() => setHovered(null)}
     >
+      {/* The frame still shows the layer where it was; dimmed, the stand-in reads as the real one */}
+      {!backdrop && (dragging !== null || dropped !== null) && (
+        <div className="bg-background/40 pointer-events-none absolute inset-0" />
+      )}
       {dragging !== null && snapped.x && (
         <div className="bg-primary/80 pointer-events-none absolute inset-y-0 left-1/2 w-px" />
       )}
