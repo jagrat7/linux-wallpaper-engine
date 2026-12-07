@@ -13,41 +13,26 @@ import { bootApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
+import { startFakeReleases } from '#test/helpers/github-releases'
 import { createTestEnv } from '#test/helpers/test-env'
 
 // provider.mutate and the catalog wallpaper.getWallpapers gives, on the real app, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs, so nothing
-// is installed and no password is asked. No linux-wallpaperengine is on PATH until a fake
-// installer writes one.
+// is installed and no password is asked. No linux-wallpaperengine is on PATH until the app
+// downloads one from the fake GitHub, or a fake installer writes one.
 
 const env = createTestEnv({ noBackend: true, wallpapers: SAMPLE_WALLPAPERS })
 afterAll(() => env.dispose())
-
-const BACKEND = path.join(env.bin.binDir, 'linux-wallpaperengine')
-// chmod is not on the sealed PATH, so a fake installer calls it by its full path
-const CHMOD = ['/usr/bin/chmod', '/bin/chmod'].find((file) => fs.existsSync(file)) ?? 'chmod'
-const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
-// Prints the real help, which lists every flag the app passes, so the install's version check passes
-const HEALTHY = `${printText(BACKEND_HELP.engine)}\nexit 0`
-// Bash that installs a backend that starts and that the app can drive, as a package manager would
-const INSTALLS = [
-  `printf '%s\\n' '#!/usr/bin/env bash' ${quote(HEALTHY)} > ${quote(BACKEND)}`,
-  `${CHMOD} 755 ${quote(BACKEND)}`,
-].join('\n')
 
 describe('provider.mutate and the catalog', () => {
   it(
     'installs Steam’s backend, announcing the library, and getWallpapers shows each step',
     async () => {
-      // Every route this host could pick succeeds, so the test holds on any distribution
-      const answer = [
-        {
-          stdout: '==> Making package: x\n[ 50%] Building\n',
-          script: `sleep 0.3\n${INSTALLS}`,
-        },
-      ]
-      env.stub('pacman', [{ exitCode: 1 }])
-      for (const tool of ['paru', 'yay', 'nix', 'pkexec']) env.stub(tool, answer)
+      // Steam's backend comes from our fork's release, whatever this host's distribution
+      const repo = WALLPAPER_ENGINE_BACKEND.packages.release ?? ''
+      const github = await startFakeReleases()
+      github.publish(repo, 'linux-wallpaperengine', { tag: 'v1.2.0' })
+      github.hold()
       const app = await bootApp(env)
       const { inProcessCaller } = await import('../client')
       const { ProviderRpcs } = await import('../../../shared/rpc/provider')
@@ -69,17 +54,23 @@ describe('provider.mutate and the catalog', () => {
           backend: WALLPAPER_ENGINE_BACKEND,
           installed: false,
         })
-        // This host's distribution picks the route; with the nix stub on PATH every one has one
-        expect(before.backends[0].route).toEqual(
-          expect.objectContaining({ package: expect.any(String) }),
-        )
+        expect(before.backends[0].route).toEqual({
+          method: 'release',
+          tool: 'github',
+          package: repo,
+          elevated: false,
+        })
         expect(providerSetup(before)?.kind).toBe('install')
 
         expect(
           await provider('provider.mutate', { provider: 'steam', action: { kind: 'install' } }),
         ).toEqual({ success: true })
-        const running = await steam()
+        const running = await waitFor(
+          steam,
+          (snapshot) => snapshot.backends[0].install?.phase === 'downloading',
+        )
         expect(providerSetup(running)?.kind).toBe('installing')
+        github.release()
 
         const after = await waitFor(
           steam,
@@ -88,7 +79,14 @@ describe('provider.mutate and the catalog', () => {
             timeoutMs: timeout(5000),
           },
         )
-        expect(after.backends[0]).toMatchObject({ installed: true })
+        expect(after.backends[0]).toMatchObject({
+          installed: true,
+          source: { kind: 'release', package: repo },
+          version: '1.2.0',
+        })
+        // No package manager installed anything, and no password was asked
+        for (const tool of ['paru', 'yay', 'nix', 'pkexec']) expect(env.calls(tool)).toEqual([])
+        expect(env.calls('pacman').filter(([flag]) => flag === '-S')).toEqual([])
         expect(announced).toContain('wallpaper.getWallpapers')
         expect(
           await provider('provider.mutate', { provider: 'steam', action: { kind: 'install' } }),
@@ -114,6 +112,7 @@ describe('provider.mutate and the catalog', () => {
         expect(providers.filter((entry) => entry.built === undefined)).toEqual([])
       } finally {
         await app.quit()
+        await github.close()
       }
     },
     timeout(20_000),

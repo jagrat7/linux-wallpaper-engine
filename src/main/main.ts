@@ -26,6 +26,8 @@ import { makerPreviewResponse } from './utils/maker-project.ts'
 import { MAKER_PREVIEW_SCHEME } from '@wallpaperx/contracts/maker'
 import { DEV_TARGETS, type DevTarget } from '@wallpaperx/contracts/development'
 import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
+import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
+import { withReleaseFolders } from './utils/host.ts'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
 
 // Global ref to tray to avoid GC
@@ -128,6 +130,13 @@ const notifyDisplayChange = () => invalidationService.emit('display.list')
 
 void app.whenReady().then(() => {
   if (!isPrimaryInstance) return
+
+  // The backends the app downloads run ahead of any copy on PATH, for every lookup and spawn
+  process.env.PATH = withReleaseFolders(
+    process.env.PATH,
+    app.getPath('userData'),
+    Object.values(RENDERER_BACKENDS),
+  )
 
   startRpcServer()
 

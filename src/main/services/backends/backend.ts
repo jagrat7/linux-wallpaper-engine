@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises'
+import * as nodePath from 'node:path'
 import type {
   Backend,
   BackendAction,
@@ -11,6 +12,7 @@ import {
   hostCommandExists,
   hostExecFileAsync,
   hostSpawn,
+  releaseFolder,
   resolveHostCommand,
 } from '../../utils/host'
 import { invalidationService } from '../invalidation'
@@ -23,10 +25,16 @@ import type {
   RouteChoice,
   StepExit,
 } from './backend.types'
+import type { ReleaseBuild } from './backend.utils'
 import {
+  activateRelease,
   ANNOUNCE_INTERVAL_MS,
+  appUserData,
+  archiveFile,
   backendPackageNames,
+  downloadRelease,
   ELEVATE,
+  findReleaseBuild,
   GROUP_POLL_MS,
   groupProcesses,
   helpArgs,
@@ -35,6 +43,7 @@ import {
   installSteps,
   isNixEnvProfile,
   LOOKUP_TTL_MS,
+  OUTPUT_LINES,
   outputLines,
   parseOsRelease,
   pickInstallRoute,
@@ -43,17 +52,23 @@ import {
   readInstallLine,
   readProvidedPackages,
   readSource,
+  releaseSource,
   ROOT_RUNNING,
   runHelp,
   ROUTE_TOOLS,
   ROUTE_TTL_MS,
+  stagingFolder,
+  unpackStep,
 } from './backend.utils'
 
 /**
  * Finds backends on PATH, says where each came from and which version it is,
  * tells a broken or unusable one from a working one, and installs them through
- * the system package manager. A class: it keeps the running install and its
- * lookups, and tests construct it with their own os-release file and announcer.
+ * the system package manager, or by downloading a backend's GitHub release into
+ * the app's own folder, which `main.ts` puts ahead of the rest of PATH
+ * (`withReleaseFolders` in utils/host). A class: it keeps the running install
+ * and its lookups, and tests construct it with their own os-release file and
+ * announcer.
  */
 export class BackendService implements IBackendService {
   // PATH lookups by command, trusted for LOOKUP_TTL_MS
@@ -189,8 +204,11 @@ export class BackendService implements IBackendService {
     }
     let facts = fresh ? undefined : this.facts.get(key)
     if (!facts) {
-      facts = Promise.all([runHelp(path, helpArgs(backend)), readSource(file, backend)]).then(
-        ([run, origin]) => programFacts(backend, run, origin),
+      const origin = appUserData().then(
+        (userData) => releaseSource(file, userData, backend) ?? readSource(file, backend),
+      )
+      facts = Promise.all([runHelp(path, helpArgs(backend)), origin]).then(([run, found]) =>
+        programFacts(backend, run, found),
       )
       this.facts.set(key, facts)
     }
@@ -241,6 +259,7 @@ export class BackendService implements IBackendService {
     ])
     return {
       os: parseOsRelease(text),
+      arch: process.arch,
       commands,
       pacmanHasPackage,
       installedPackages,
@@ -272,8 +291,9 @@ export class BackendService implements IBackendService {
     if (refusal) return { success: false, error: refusal }
     job.cancelled = true
     this.announce(true)
+    job.abort?.abort()
     const pid = job.child?.pid
-    // Between steps: the next one does not start
+    // Between steps, or downloading: the next one does not start
     if (pid === undefined) return { success: true }
     try {
       // The step runs in its own process group, so its children stop with it
@@ -332,36 +352,12 @@ export class BackendService implements IBackendService {
     })
     this.announce(true)
 
-    // How the install's processes ended, for the messages below
-    let ended = `${route.tool} finished`
-    for (const step of installSteps(route, kind)) {
-      if (job.cancelled) {
-        this.update(command, (install) => ({ ...install, state: 'cancelled' }))
-        return
-      }
-      const running = this.runStep(job, step)
-      const pid = job.child?.pid
-      const exit = await running
-      if (job.cancelled) {
-        // Cancelled only when nothing it started ran on, and it did not finish first
-        const outlived = pid !== undefined && (await this.outlived(pid))
-        if (!outlived && exit.code !== 0) {
-          this.update(command, (install) => ({ ...install, state: 'cancelled' }))
-          return
-        }
-        // What the package manager did is the outcome, so the app checks the backend as usual
-        if (outlived) ended = `${route.tool} was cancelled, but the package manager ran on as root`
-        break
-      }
-      if (exit.code !== 0 && !step.optional) {
-        this.update(command, (install) => ({
-          ...install,
-          state: 'failed',
-          error: installFailure({ step, exit, output: install.output }),
-        }))
-        return
-      }
-    }
+    // How the install ended, for the messages below; undefined when it stopped and says why
+    const ended =
+      route.method === 'release'
+        ? await this.runRelease(job, route)
+        : await this.runSteps(job, installSteps(route, kind), route)
+    if (ended === undefined) return
 
     this.update(command, ({ progress: _done, ...install }) => ({ ...install, phase: 'verifying' }))
     this.announce(true)
@@ -391,6 +387,137 @@ export class BackendService implements IBackendService {
     } else {
       this.installs.delete(command)
     }
+  }
+
+  /**
+   * Runs `steps` in turn. Answers how they ended, for the messages after them, or
+   * undefined when one failed or the install was cancelled, which it records.
+   */
+  private async runSteps(
+    job: InstallJob,
+    steps: readonly InstallStep[],
+    route: InstallRoute,
+  ): Promise<string | undefined> {
+    const { command } = job.backend
+    let ended = `${route.tool} finished`
+    for (const step of steps) {
+      if (job.cancelled) {
+        this.update(command, (install) => ({ ...install, state: 'cancelled' }))
+        return undefined
+      }
+      const running = this.runStep(job, step)
+      const pid = job.child?.pid
+      const exit = await running
+      if (job.cancelled) {
+        // Cancelled only when nothing it started ran on, and it did not finish first
+        const outlived = pid !== undefined && (await this.outlived(pid))
+        if (!outlived && exit.code !== 0) {
+          this.update(command, (install) => ({ ...install, state: 'cancelled' }))
+          return undefined
+        }
+        // What the package manager did is the outcome, so the app checks the backend as usual
+        if (outlived) ended = `${route.tool} was cancelled, but the package manager ran on as root`
+        break
+      }
+      if (exit.code !== 0 && !step.optional) {
+        this.update(command, (install) => ({
+          ...install,
+          state: 'failed',
+          error: installFailure({ step, exit, output: install.output }),
+        }))
+        return undefined
+      }
+    }
+    return ended
+  }
+
+  /**
+   * Downloads the latest release of `route.package`, checks it against its
+   * published SHA-256, unpacks it, checks that it starts and that the app can
+   * drive it, and makes it the build the app runs (`activateRelease`). Cancel
+   * stops the download or the unpacking and leaves the build that was there.
+   * Answers as `runSteps` does.
+   */
+  private async runRelease(job: InstallJob, route: InstallRoute): Promise<string | undefined> {
+    const { backend } = job
+    const { command } = backend
+    const stop = (error?: string): undefined => {
+      this.update(command, (install) =>
+        error ? { ...install, state: 'failed', error } : { ...install, state: 'cancelled' },
+      )
+      return undefined
+    }
+    const folder = releaseFolder(await appUserData(), backend)
+    const abort = new AbortController()
+    job.abort = abort
+    let build: ReleaseBuild
+    try {
+      this.say(command, `Looking for the latest ${route.package} release`, 'resolving')
+      const found = await findReleaseBuild(backend, abort.signal)
+      if ('error' in found) return job.cancelled ? stop() : stop(found.error)
+      build = found
+      await fs.mkdir(folder, { recursive: true })
+      this.say(
+        command,
+        `Downloading ${build.name} from ${route.package} ${build.tag}`,
+        'downloading',
+      )
+      await downloadRelease({
+        build,
+        file: archiveFile(folder, build),
+        signal: abort.signal,
+        onProgress: (progress) => {
+          this.update(command, (install) => ({ ...install, progress }))
+          this.announce(false)
+        },
+      })
+    } catch (error) {
+      if (job.cancelled) return stop()
+      const reason = error instanceof Error ? error.message : String(error)
+      return stop(`Could not download ${backend.label} from ${route.package}: ${reason}`)
+    } finally {
+      job.abort = undefined
+    }
+    const archive = archiveFile(folder, build)
+    if (job.cancelled) {
+      await fs.rm(archive, { force: true })
+      return stop()
+    }
+
+    const staging = stagingFolder(folder, build.tag)
+    try {
+      await fs.rm(staging, { recursive: true, force: true })
+      await fs.mkdir(staging, { recursive: true })
+      this.say(command, `Unpacking ${build.name}`, 'installing')
+      const ended = await this.runSteps(job, [unpackStep(archive, staging)], route)
+      if (ended === undefined) return undefined
+      // Checked where it was unpacked, so a build that cannot run never replaces one that can
+      const program = nodePath.join(staging, command)
+      const facts = (await hostCommandExists(program))
+        ? await this.inspect(backend, program, true)
+        : undefined
+      if (!facts) return stop(`${build.name} has no ${command} the app can run.`)
+      if (facts.broken) return stop(`${build.name} does not start: ${facts.broken}`)
+      if (facts.unusable) return stop(`${build.name} cannot be used. ${facts.unusable}`)
+      await activateRelease(folder, build.tag, staging)
+      return `${build.name} was installed`
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      return stop(`Could not install ${build.name}: ${reason}`)
+    } finally {
+      await fs.rm(archive, { force: true })
+      await fs.rm(staging, { recursive: true, force: true })
+    }
+  }
+
+  // Adds a line of the app's own to the install's output, at the start of `phase`
+  private say(command: string, line: string, phase: BackendInstall['phase']): void {
+    this.update(command, ({ progress: _done, ...install }) => ({
+      ...install,
+      phase,
+      output: [...install.output, line].slice(-OUTPUT_LINES),
+    }))
+    this.announce(true)
   }
 
   // Runs one step in its own process group, feeding what it writes to the install

@@ -84,12 +84,19 @@ export const providerSetup = (snapshot: ProviderSnapshot): ProviderSetup | undef
   }
 }
 
-const SOURCE_LABELS = { pacman: 'pacman', apt: 'apt', dnf: 'dnf', nix: 'Nix' } as const
+const SOURCE_LABELS = {
+  pacman: 'pacman',
+  apt: 'apt',
+  dnf: 'dnf',
+  nix: 'Nix',
+  release: 'GitHub release',
+} as const
 
 /**
  * Where an installed backend came from and its version, as Settings shows it:
- * "1.11 · pacman", "0.12.1 · AUR awww-git", or "not from a package" for a file
- * on PATH no package owns. Undefined when it is not installed or was not looked up.
+ * "1.11 · pacman", "0.12.1 · AUR awww-git", "1.2.0 · GitHub release" for a build the
+ * app downloaded, or "not from a package" for a file on PATH no package owns.
+ * Undefined when it is not installed or was not looked up.
  */
 export const backendOrigin = (state: BackendState): string | undefined => {
   const { source, version } = state

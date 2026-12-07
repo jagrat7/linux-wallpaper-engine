@@ -14,6 +14,8 @@ export interface OsRelease {
 /** What the app knows about this machine when it picks how to install a backend. */
 export interface HostFacts {
   os: OsRelease
+  /** `process.arch`, such as `x64`. */
+  arch: string
   /** The commands an install route uses (`ROUTE_TOOLS`) that are on PATH. */
   commands: ReadonlySet<string>
   /** Whether pacman's repositories have the backend's `pacman` package. */
@@ -85,6 +87,8 @@ export interface InstallJob {
   /** The step running, and its process, which leads its own process group. */
   step?: InstallStep
   child?: ChildProcess
+  /** Stops a release download (`downloadRelease`) when Cancel is asked for. */
+  abort?: AbortController
   /** Cancel was asked for and the step's processes were signalled. */
   cancelled: boolean
 }

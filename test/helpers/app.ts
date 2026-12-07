@@ -1,6 +1,8 @@
 import { Effect } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { vi } from 'vite-plus/test'
+import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
+import { withReleaseFolders } from '../../src/main/utils/host'
 import type { TestEnv } from './test-env'
 
 // The app's real main-process services on a test machine. Services are module
@@ -48,10 +50,17 @@ export interface TestApp {
 
 /**
  * Load fresh app modules and open the database at `env.dbPath`, migrating it and
- * importing the old JSON files from `env.userData`, as main does at launch.
+ * importing the old JSON files from `env.userData`, as main does at launch, with the
+ * folders of downloaded backends first on PATH.
  */
 export const bootApp = async (env: TestEnv): Promise<TestApp> => {
   vi.resetModules()
+  // As main does: the backends the app downloads run ahead of the rest of PATH
+  process.env.PATH = withReleaseFolders(
+    process.env.PATH,
+    env.userData,
+    Object.values(RENDERER_BACKENDS),
+  )
   const loaded = new Map<keyof Modules, Promise<unknown>>()
   const load = <K extends keyof Modules>(name: K): Promise<Loaded<K>> => {
     if (!loaded.has(name)) loaded.set(name, modules[name]())

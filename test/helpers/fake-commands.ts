@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { WALLPAPER_ENGINE_BACKEND, type Backend } from '@wallpaperx/contracts/provider'
 
 // Fake host programs for tests: a `linux-wallpaperengine` that stays alive, display
 // tools, the desktop portal and package managers. Each one is a bash script in a
@@ -58,6 +59,21 @@ export const BACKEND_HELP = {
   swaybg: fixture('swaybg-help-1.0.txt'),
   swaybgArgNames: fixture('swaybg-help-1.2.2.txt'),
 } as const
+
+/**
+ * linux-wallpaperengine as package managers hold it: upstream's `-git` build in the
+ * AUR and chaotic-aur, and nixpkgs. The app's own backend downloads our fork's
+ * release instead (`packages.release`); this one keeps the package-manager routes,
+ * which swaybg and awww also take, tested on a program that is built from source.
+ */
+export const PACKAGED_ENGINE: Backend = {
+  ...WALLPAPER_ENGINE_BACKEND,
+  packages: {
+    pacman: 'linux-wallpaperengine-git',
+    aur: 'linux-wallpaperengine-git',
+    nix: 'linux-wallpaperengine',
+  },
+}
 
 /** Bash that prints `text` exactly, for a fake's help. */
 export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text}LWE_TEXT_END`

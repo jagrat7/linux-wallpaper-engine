@@ -73,7 +73,20 @@ export interface TestEnv {
 // System tools the app and the fakes may run. PATH holds only the run's bin
 // folder, with these linked into it, so a real linux-wallpaperengine, package
 // manager or `sudo` elsewhere on the machine can never be found
-const HOST_TOOLS = ['bash', 'sh', 'env', 'sleep', 'cat', 'pkill', 'du', 'file', 'ffprobe']
+const HOST_TOOLS = [
+  'bash',
+  'sh',
+  'env',
+  'sleep',
+  'cat',
+  'pkill',
+  'du',
+  'file',
+  'ffprobe',
+  // A backend downloaded from its release is unpacked with them
+  'tar',
+  'gzip',
+]
 
 const linkHostTools = (binDir: string) => {
   const dirs = (process.env.PATH ?? '/usr/bin:/bin').split(':').filter(Boolean)

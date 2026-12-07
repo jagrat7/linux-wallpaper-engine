@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import * as nodePath from 'node:path'
 import type {
   Backend,
@@ -7,7 +8,13 @@ import type {
   InstallPhase,
   InstallRoute,
 } from '@wallpaperx/contracts/provider'
-import { escapeRegExp, hostExecFileAsync, hostSpawn } from '../../utils/host'
+import {
+  escapeRegExp,
+  hostExecFileAsync,
+  hostSpawn,
+  RELEASE_CURRENT,
+  releaseFolder,
+} from '../../utils/host'
 import type {
   HealthRun,
   HostFacts,
@@ -237,15 +244,35 @@ const conflictWith = (
  *   the Nix cache.
  * A new install is refused when an installed package already holds another
  * build of the backend (`conflictWith`), such as `awww-git` or `swww` for awww.
- * `linux-wallpaperengine` has no Debian, Ubuntu or Fedora package and the upstream
- * project publishes no binaries, so there it has no route without Nix; the UI links `docsUrl`.
+ * A backend with a GitHub release (`packages.release`), as `linux-wallpaperengine`
+ * has, is downloaded from it instead, on any machine where that build runs
+ * (`releaseRoute`). The download runs ahead of any copy on PATH, so it also
+ * stands in for one that is broken or too old.
  */
 export const pickInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
+  if (backend.packages.release) return releaseRoute(backend, facts, backend.packages.release)
   if (facts.program) return updateRoute(backend, facts, facts.program)
   const choice = newInstallRoute(backend, facts)
   if (!('route' in choice)) return choice
   const conflict = conflictWith(backend, facts, choice.route)
   return conflict ? { unsupported: conflict } : choice
+}
+
+/**
+ * The release download of `repo`, wherever its build runs: x86_64, and not NixOS,
+ * whose loader is not where a build for other distributions looks for it. Nothing
+ * else on the machine is touched, so neither a password nor another build matters.
+ */
+const releaseRoute = (backend: Backend, facts: HostFacts, repo: string): RouteChoice => {
+  if (facts.os.id === 'nixos') {
+    return {
+      unsupported: `The ${backend.label} build the app downloads does not run on NixOS. Install the wallpaperx Nix package, which brings ${backend.label}.`,
+    }
+  }
+  if (facts.arch !== 'x64') {
+    return { unsupported: `${backend.label} is built for x86_64 only.` }
+  }
+  return { route: { method: 'release', tool: 'github', package: repo, elevated: false } }
 }
 
 const newInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
@@ -341,6 +368,8 @@ const nativeRoute = (backend: Backend, facts: HostFacts): InstallRoute | undefin
 /** The programs that install, or reinstall, a backend by `route`, in order. */
 export const installSteps = (route: InstallRoute, kind: 'install' | 'reinstall'): InstallStep[] => {
   const reinstall = kind === 'reinstall'
+  // The app downloads a release itself, then unpacks it (`unpackStep`)
+  if (route.method === 'release') return []
   if (route.method === 'pacman') {
     // -S reinstalls a package that is already there, so both kinds are the same
     return [
@@ -773,5 +802,233 @@ export const programFacts = (
     ...(broken && { broken }),
     ...(unusable && { unusable }),
     ...(accepts && { accepts }),
+  }
+}
+
+// ── Releases ────────────────────────────────────────────────────────────────
+
+/** How long GitHub may take to answer, and how long a download may go without a byte. */
+export const RELEASE_TIMEOUT_MS = 30_000
+/**
+ * Where the program at `file`, with its links followed, came from when it is a
+ * build the app downloaded for `backend`: `<releaseFolder>/<tag>/...`. Its version
+ * is the tag without a leading `v`. Undefined for any other file.
+ */
+export const releaseSource = (
+  file: string,
+  userData: string,
+  backend: Backend,
+): { source: BackendSource; version: string } | undefined => {
+  const repo = backend.packages.release
+  if (!repo) return undefined
+  const relative = nodePath.relative(releaseFolder(userData, backend), file)
+  const [tag, ...rest] = relative.split(nodePath.sep)
+  if (!tag || rest.length === 0 || tag === '..' || nodePath.isAbsolute(relative)) return undefined
+  return { source: { kind: 'release', package: repo }, version: tag.replace(/^v(?=\d)/, '') }
+}
+
+/** The app's userData folder, where it keeps the builds it downloads (`releaseFolder`). */
+export const appUserData = async (): Promise<string> =>
+  (await import('electron')).app.getPath('userData')
+
+/** One build of a backend in a GitHub release. */
+export interface ReleaseBuild {
+  tag: string
+  /** `<command>-<version>-linux-x86_64.tar.gz`. */
+  name: string
+  url: string
+  /** Its `sha256sum` line, `<name>.sha256`. */
+  checksumUrl: string
+  /** In bytes, as GitHub lists it. */
+  size?: number
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+// A tag becomes a folder name, so it may hold nothing that leaves the folder
+const SAFE_TAG = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
+
+/**
+ * The x86_64 build of `backend` in `release`, GitHub's answer to
+ * `GET /repos/{repo}/releases/latest`: the asset `<command>-<version>-linux-x86_64.tar.gz`
+ * beside its `.sha256`. An error for the user when the answer has none.
+ */
+export const pickReleaseBuild = (
+  backend: Backend,
+  release: unknown,
+): ReleaseBuild | { error: string } => {
+  const where = `the latest ${backend.packages.release ?? backend.label} release`
+  if (
+    !isRecord(release) ||
+    typeof release.tag_name !== 'string' ||
+    !Array.isArray(release.assets)
+  ) {
+    return { error: `GitHub's answer about ${where} could not be read.` }
+  }
+  const tag = release.tag_name
+  if (!SAFE_TAG.test(tag)) return { error: `${where} has a tag the app cannot use: ${tag}` }
+  const files = release.assets.flatMap((asset: unknown) =>
+    isRecord(asset) &&
+    typeof asset.name === 'string' &&
+    typeof asset.browser_download_url === 'string'
+      ? [{ name: asset.name, url: asset.browser_download_url, size: asset.size }]
+      : [],
+  )
+  const pattern = new RegExp(`^${escapeRegExp(backend.command)}-.+-linux-x86_64\\.tar\\.gz$`)
+  const archive = files.find((file) => pattern.test(file.name))
+  if (!archive) return { error: `${where} (${tag}) has no build for x86_64 Linux.` }
+  const checksum = files.find((file) => file.name === `${archive.name}.sha256`)
+  if (!checksum) return { error: `${where} (${tag}) has no checksum for ${archive.name}.` }
+  return {
+    tag,
+    name: archive.name,
+    url: archive.url,
+    checksumUrl: checksum.url,
+    ...(typeof archive.size === 'number' && { size: archive.size }),
+  }
+}
+
+/** The SHA-256 that `sha256sum` output `text` gives for file `name`, in lower case. */
+export const parseChecksum = (text: string, name: string): string | undefined => {
+  for (const line of text.split('\n')) {
+    const match = /^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$/.exec(line.trim())
+    if (match && match[2] === name) return match[1].toLowerCase()
+  }
+  return undefined
+}
+
+/** The folder a release is unpacked into before it replaces anything, beside the builds. */
+export const stagingFolder = (folder: string, tag: string): string =>
+  nodePath.join(folder, `.unpack-${tag}`)
+
+/** Where the archive of release `build` is downloaded to, beside the builds. */
+export const archiveFile = (folder: string, build: ReleaseBuild): string =>
+  nodePath.join(folder, `.download-${build.name}`)
+
+/** The step that unpacks `archive` into `staging`, without the archive's own top folder. */
+export const unpackStep = (archive: string, staging: string): InstallStep => ({
+  file: 'tar',
+  args: ['-xzf', archive, '-C', staging, '--strip-components=1', '--no-same-owner'],
+})
+
+/**
+ * Makes the build unpacked in `staging` the one the app runs: it becomes
+ * `<folder>/<tag>`, and the `current` link moves to it in one rename, so a lookup
+ * meanwhile finds the old build or the new one, never neither. The build the link
+ * left is kept, as a wallpaper may still be running from it; any older ones, and
+ * whatever an earlier download left half done, are removed.
+ */
+export const activateRelease = async (
+  folder: string,
+  tag: string,
+  staging: string,
+): Promise<void> => {
+  const link = nodePath.join(folder, RELEASE_CURRENT)
+  const previous = await fs.readlink(link).catch(() => undefined)
+  const target = nodePath.join(folder, tag)
+  await fs.rm(target, { recursive: true, force: true })
+  await fs.rename(staging, target)
+  const next = nodePath.join(folder, `.${RELEASE_CURRENT}-${process.pid}`)
+  await fs.rm(next, { force: true })
+  await fs.symlink(tag, next)
+  await fs.rename(next, link)
+  const keep = new Set([tag, RELEASE_CURRENT, previous])
+  for (const entry of await fs.readdir(folder)) {
+    if (!keep.has(entry))
+      await fs.rm(nodePath.join(folder, entry), { recursive: true, force: true })
+  }
+}
+
+/**
+ * `fetch` that gives up when `signal` aborts, and after `RELEASE_TIMEOUT_MS`
+ * without an answer. GitHub is asked as a plain client, with no detail about the user.
+ */
+const fetchRelease = (url: string, signal: AbortSignal): Promise<Response> =>
+  fetch(url, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(RELEASE_TIMEOUT_MS)]),
+    headers: { 'User-Agent': 'wallpaperx', Accept: 'application/vnd.github+json' },
+    redirect: 'follow',
+  })
+
+/** The x86_64 build in the latest release of `backend`'s `packages.release`, or why there is none. */
+export const findReleaseBuild = async (
+  backend: Backend,
+  signal: AbortSignal,
+): Promise<ReleaseBuild | { error: string }> => {
+  const repo = backend.packages.release
+  if (!repo) return { error: `${backend.label} has no release to download.` }
+  const response = await fetchRelease(
+    `https://api.github.com/repos/${repo}/releases/latest`,
+    signal,
+  )
+  if (response.status === 404) return { error: `${repo} has no release yet.` }
+  if (!response.ok) {
+    return {
+      error: `GitHub answered ${response.status} when asked for the latest ${repo} release.`,
+    }
+  }
+  return pickReleaseBuild(backend, await response.json().catch(() => undefined))
+}
+
+/**
+ * Downloads `build` to `file`, checking it against its published SHA-256 as it
+ * arrives, and reports the share received to `onProgress`. Throws, with a
+ * message for the user, when it fails or the checksum differs, and when `signal`
+ * aborts; nothing is left at `file` then.
+ */
+export const downloadRelease = async (input: {
+  build: ReleaseBuild
+  file: string
+  signal: AbortSignal
+  onProgress: (fraction: number) => void
+}): Promise<void> => {
+  const { build, file, signal, onProgress } = input
+  const sums = await fetchRelease(build.checksumUrl, signal)
+  if (!sums.ok) throw new Error(`GitHub answered ${sums.status} for ${build.name}.sha256.`)
+  const expected = parseChecksum(await sums.text(), build.name)
+  if (!expected) throw new Error(`${build.name}.sha256 has no checksum for ${build.name}.`)
+
+  // Only the wait for an answer is timed here; a stalled body is caught by `idle` below
+  const idle = new AbortController()
+  const response = await fetch(build.url, {
+    signal: AbortSignal.any([signal, idle.signal]),
+    headers: { 'User-Agent': 'wallpaperx' },
+    redirect: 'follow',
+  })
+  if (!response.ok || !response.body) {
+    throw new Error(`GitHub answered ${response.status} for ${build.name}.`)
+  }
+  const total = Number(response.headers.get('content-length')) || build.size || 0
+  const hash = createHash('sha256')
+  const handle = await fs.open(file, 'w')
+  let received = 0
+  let timer = setTimeout(() => idle.abort(), RELEASE_TIMEOUT_MS)
+  try {
+    for await (const chunk of response.body) {
+      clearTimeout(timer)
+      timer = setTimeout(() => idle.abort(), RELEASE_TIMEOUT_MS)
+      hash.update(chunk)
+      await handle.write(chunk)
+      received += chunk.byteLength
+      if (total > 0) onProgress(Math.min(1, received / total))
+    }
+  } catch (error) {
+    await handle.close()
+    await fs.rm(file, { force: true })
+    if (idle.signal.aborted && !signal.aborted) {
+      throw new Error(`The download of ${build.name} stalled.`, { cause: error })
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+  await handle.close()
+  const actual = hash.digest('hex')
+  if (actual !== expected) {
+    await fs.rm(file, { force: true })
+    throw new Error(
+      `${build.name} does not match its published checksum, so it was not installed. Try again.`,
+    )
   }
 }
