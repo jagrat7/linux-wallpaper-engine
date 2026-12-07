@@ -97,12 +97,15 @@ export function LayerOverlay({
 
   const traced = hovered && hovered.id !== selected?.id && !coversCanvas(hovered, document)
   const selectedBox = selected ? layerBox(selected, document) : null
+  const backdrop = selected !== null && coversCanvas(selected, document)
 
   return (
     <div
       className={cn(
         '[container-type:size] absolute inset-0 select-none',
-        hovered && movable(hovered) && 'cursor-move',
+        // The backdrop fills the canvas, so a move cursor over it would read as everywhere
+        hovered && !coversCanvas(hovered, document) && 'cursor-move',
+        dragging !== null && 'cursor-grabbing',
       )}
       onPointerDown={(event) => {
         if (event.button !== 0) return
@@ -170,7 +173,7 @@ export function LayerOverlay({
         <button
           ref={handle}
           type="button"
-          aria-label={`${layerLabel(selected)}: arrow keys move it, Delete removes it`}
+          aria-label={`${layerLabel(selected)}: arrow keys move it${document.layers.length > 1 ? ', Delete removes it' : ''}`}
           onKeyDown={(event) => {
             if (
               (event.key === 'Delete' || event.key === 'Backspace') &&
@@ -194,15 +197,16 @@ export function LayerOverlay({
             )
           }}
           className={cn(
-            'pointer-events-none absolute rounded-[2px] outline-none',
-            coversCanvas(selected, document)
-              ? 'border-primary/70 border focus-visible:border-2'
-              : 'border-primary focus-visible:ring-primary/40 border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] focus-visible:ring-4',
+            'pointer-events-none absolute outline-none',
+            // The backdrop's frame is the preview's edge, so it shows at any scale
+            backdrop
+              ? 'border-primary/70 inset-0 rounded-lg border focus-visible:border-2'
+              : 'border-primary focus-visible:ring-primary/40 rounded-[2px] border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] focus-visible:ring-4',
             !selected.visible && 'border-dashed opacity-60',
           )}
-          style={asPercent(selectedBox, document)}
+          style={backdrop ? undefined : asPercent(selectedBox, document)}
         >
-          {(dragging === selected.id || dropped === selected.id) && (
+          {!backdrop && (dragging === selected.id || dropped === selected.id) && (
             <DragGhost layer={selected} document={document} />
           )}
           {selected.kind === 'particle' && (

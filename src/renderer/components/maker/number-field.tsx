@@ -20,6 +20,7 @@ export function NumberField({
   suffix,
   step,
   min,
+  max,
   className,
 }: {
   value: number
@@ -34,6 +35,8 @@ export function NumberField({
   step?: number
   /** The lowest value it takes; a lower one typed is raised to it. */
   min?: number
+  /** The highest value it takes; a higher one typed is lowered to it. */
+  max?: number
   className?: string
 }) {
   return (
@@ -54,9 +57,9 @@ export function NumberField({
         onBlur={(event) => {
           const typed = Number(event.target.value)
           const valid = event.target.value.trim() !== '' && Number.isFinite(typed)
-          const next = valid && min !== undefined ? Math.max(min, typed) : typed
+          const next = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, typed))
           if (valid && next !== shown(value)) onChange(next)
-          // A rejected or raised value puts the field back to what it holds
+          // A rejected value puts the field back to what it holds, and one out of range to its limit
           else event.target.value = String(shown(value))
           if (valid && next !== typed) event.target.value = String(shown(next))
         }}

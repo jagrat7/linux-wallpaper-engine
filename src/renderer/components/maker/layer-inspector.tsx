@@ -64,6 +64,8 @@ export function LayerInspector({
               prefix="x"
               value={Math.round(layer.origin[0])}
               step={1}
+              min={0}
+              max={document.width}
               className="flex-1"
               onChange={(x) =>
                 change((current) => moveLayer(current, layer.id, [x, layer.origin[1]]))
@@ -74,6 +76,8 @@ export function LayerInspector({
               prefix="y"
               value={Math.round(layer.origin[1])}
               step={1}
+              min={0}
+              max={document.height}
               className="flex-1"
               onChange={(y) =>
                 change((current) => moveLayer(current, layer.id, [layer.origin[0], y]))
@@ -88,9 +92,12 @@ export function LayerInspector({
           onReset={
             layer.scale[0] === 1 && layer.scale[1] === 1
               ? undefined
-              : () =>
-                  update('scale', (current) =>
-                    current.kind === 'image' ? { ...current, scale: [1, 1] } : current,
+              : // Its own undo step, apart from the slider's drags
+                () =>
+                  change((current) =>
+                    changeLayer(current, layer.id, (edit) =>
+                      edit.kind === 'image' ? { ...edit, scale: [1, 1] } : edit,
+                    ),
                   )
           }
         >

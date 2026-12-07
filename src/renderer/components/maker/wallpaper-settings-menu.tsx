@@ -54,7 +54,7 @@ export function WallpaperSettingsMenu({
             Changeable after applying, under these names
           </p>
         </div>
-        <ul className="space-y-1 p-2">
+        <ul className="scrollbar-styled max-h-72 space-y-1 overflow-y-auto p-2">
           {properties.map((property) => (
             <li key={property.name} className="flex items-center gap-1">
               <Input
@@ -70,6 +70,8 @@ export function WallpaperSettingsMenu({
                   }
                 }}
                 onKeyDown={(event) => {
+                  // Escape puts the name back before the popover closes and the blur saves it
+                  if (event.key === 'Escape') event.currentTarget.value = property.text
                   if (event.key === 'Enter') event.currentTarget.blur()
                 }}
                 aria-label={`Name of ${property.text}`}

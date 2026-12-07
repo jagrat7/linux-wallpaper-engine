@@ -137,7 +137,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
         }}
       >
         {groups.map(({ group, effects }) => (
-          <section key={group} aria-label={groupLabel(group)} className="cv-auto">
+          <section key={group} aria-label={groupLabel(group)}>
             <h4 className="text-muted-foreground px-1 pb-1 text-[10px] font-semibold tracking-wide uppercase">
               {groupLabel(group)}
             </h4>

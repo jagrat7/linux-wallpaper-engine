@@ -92,6 +92,7 @@ export function MakerEditor({
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
   const imageInput = useRef<HTMLInputElement>(null)
   const inspector = useRef<HTMLDivElement>(null)
+  const deleted = useRef(false)
   // The title when its field took focus, which Escape goes back to
   const titleBefore = useRef('')
 
@@ -170,7 +171,8 @@ export function MakerEditor({
 
   // Leaving saves first; when the save fails, it asks before the edits are left behind
   const blocker = useBlocker({
-    shouldBlockFn: async () => !(await editor.flush()),
+    // A deleted project has nothing left to save
+    shouldBlockFn: async () => !deleted.current && !(await editor.flush()),
     enableBeforeUnload: false,
     withResolver: true,
   })
@@ -404,7 +406,10 @@ export function MakerEditor({
         <DeleteProjectDialog
           project={deleting ? project : null}
           onClose={() => setDeleting(false)}
-          onDeleted={() => void navigate({ to: '/create' })}
+          onDeleted={() => {
+            deleted.current = true
+            void navigate({ to: '/create' })
+          }}
         />
       </div>
       <p role="status" className="sr-only">
