@@ -74,7 +74,7 @@ export function EffectPropertyControl({
           onCheckedChange={onChange}
           aria-labelledby={labelledBy}
           // The unchecked track would vanish on the settings card's tint
-          className="data-[state=unchecked]:bg-muted-foreground/35 ml-auto"
+          className="data-[state=unchecked]:bg-muted-foreground/35 dark:data-[state=unchecked]:bg-muted-foreground/35 ml-auto"
         />
       )
     case 'combo':
