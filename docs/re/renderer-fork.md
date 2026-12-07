@@ -112,6 +112,33 @@ The [effect FBO commit `523db5f`](https://github.com/jagrat7/wallpaperengine/com
 
 Checked on the maker's `wpx-wallhaven-yqm7lk` (960×409, granularity 1), first with Glitter alone and then with its full stack of five effects. Sparkles cover the whole image, there are no streaks, and they twinkle: 26,202 pixels changed by more than 20 between frames 209 and 223. Cursor Ripple's `fit` remains unhandled.
 
+## Scene general options
+
+The app's create page is to expose every `general` option in scene.json, so each must render as Wallpaper Engine renders it. Most were already drawn: bloom, parallax, clear and ambient colour. Wallpaper Engine 2.8.52 (`wallpaper64.exe`) was checked for the rest. FUN_140195850 registers the options in the scene's property table, and FUN_140182d60 sets their defaults.
+
+| Option | Wallpaper Engine | Our renderer |
+|---|---|---|
+| `camerashake`, `camerashakespeed`, `camerashakeamplitude`, `camerashakeroughness` | FUN_140195650, called each frame from the camera update FUN_140185270 when flag bit `0x80` is set. It adds one offset to both eye and centre, so the camera pans without turning. With `t = speed² × time`: `v = (cos t, sin 1.333t, sin t)`. If `r = roughness³` is above 0.001 and isn't 1, `v` keeps its direction and its length becomes `‖v‖^r`. A perspective scene moves by `v × amplitude × 0.1` world units. An orthographic scene drops z and moves by `v × amplitude × 0.01 × canvas height`. Defaults: speed 3, amplitude 0.5, roughness 1. | Drawn since [`9be7b06`](https://github.com/jagrat7/wallpaperengine/commit/9be7b06763eaff3164281355ebf4dcb93239204a) (`cameraShakeOffset`, `Camera::update`). Images, text, particles and models pan with the view, including perspective layers in an ortho scene. Full-screen and passthrough layers stay put. |
+| `fov`, `perspectiveoverridefov` | FUN_140185270 picks `perspectiveoverridefov` in an ortho scene and `fov` otherwise, then clamps the result to 0.1–179.9°. FUN_14017fb40 builds the projection from it. Defaults: fov 50, override 95. | Already drawn. The override default was 0, which fell back to `fov`. It is now 95, both are clamped, and an ortho scene's perspective particles use the override too. |
+| `zoom` | FUN_14017bb40 scales the ortho projection by `zoom` about the canvas centre. The scene's FBO isn't resized. | Already drawn the same way: the ortho extent is divided by `zoom`. |
+| `gravitydirection`, `gravitystrength`, `windenabled`, `winddirection`, `windstrength` | Parsed and stored, with defaults gravity (0, −1, 0) × 1 and wind (0.707, 0.707, 0) × 1, off. Nothing reads them at runtime. The only references to their fields (`0x3e4`–`0x400`) and to the wind flag (`0x10000`) are the property table, its reflection getters and setters, and the defaults. Puppet bone physics (in FUN_140218550, also reachable through the script calls `applyBonePhysicsImpulse` and `resetBonePhysicsSimulation`) has its own per-bone gravity settings, and particles have their own `gravity` operator. Neither reads the scene values. | Not drawn, because Wallpaper Engine doesn't draw them either. We have no bone physics. |
+
+Two other differences from Wallpaper Engine remain. Shake there also passes through the parallax update, which smooths the eye position into `g_ParallaxPosition`. The pan's effect on parallax is a tiny fraction of the canvas width, and it isn't reproduced. Perspective image layers also ignore x/y rotation here, so a layer only shows the fov through its depth.
+
+Every number was checked with a real headless render of the maker's verify scene (1280×720, copied with only `general` changed). The tracked marker is the moon's centroid, at (900, 260) when nothing moves.
+
+| Check | Measured | Expected |
+|---|---|---|
+| Shake off, 30 streamed frames | moon stays at (900, 260) | still |
+| Shake at speed 0, amplitude 5 | moon at (864, 260) | 5 × 0.01 × 720 = 36 px left |
+| Shake at speed 1, amplitude 5, 90 frames | Lissajous within 0.16 px, time tracked from 0 to 3.17 s | the formula above |
+| Same with roughness 0.5 | 0.19 px off the roughness-0.5 path, 12 px off the roughness-1 path | `‖v‖^0.125` |
+| `zoom` 1.5 | (1030.3, 210.3) | (1030, 210) |
+| Perspective layer at z −300, override 20° / 120° / key absent | (866.6, 272.9) / (746.1, 318.8) / (775.9, 307.4) | (866.7, 272.8) / (746.4, 319.1) / 95°: (776.2, 307.6) |
+| Gravity 50 and wind 1000 along +x, wind on | identical to shake off | no effect |
+
+Decompiles and the disassembly are in ignored `dev/re/out/decomp/wallpaper64/` and `dev/re/out/wallpaper64.asm`. `dev/re/out/ghidra-scripts/WeDisp.java` lists every function that addresses a given set of struct offsets. Test projects, frames and the stream checker are in `dev/re/out/scene-general/`.
+
 ## Reproduce
 
 ```sh

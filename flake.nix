@@ -30,15 +30,26 @@
         electron = pkgs.electron_39; # v39.7.0
 
         package = pkgs.lib.importJSON ./package.json;
+
+        # Our fork's release, which the app needs (ADR 0015). It is built for x86_64
+        # only; elsewhere nixpkgs' upstream build stands in, which the app reads as
+        # needing an update
+        linux-wallpaperengine =
+          if system == "x86_64-linux" then
+            pkgs.callPackage ./distro/nix/linux-wallpaperengine.nix { }
+          else
+            pkgs.linux-wallpaperengine;
       in
       {
         devShells.default =
           pkgs.callPackage ./distro/nix/shell.nix
-            { inherit package electron; };
+            { inherit package electron linux-wallpaperengine; };
 
         packages.default =
           pkgs.callPackage ./distro/nix/package.nix
-            { inherit src package electron; };
+            { inherit src package electron linux-wallpaperengine; };
+
+        packages.linux-wallpaperengine = linux-wallpaperengine;
       }
     );
 }

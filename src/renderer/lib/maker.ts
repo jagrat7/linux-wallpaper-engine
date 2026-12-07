@@ -12,6 +12,7 @@ import {
   type MakerEffectProperty,
   type MakerLayer,
   type MakerImageInput,
+  type MakerSceneSettings,
   type MakerUserProperty,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
@@ -73,14 +74,15 @@ const without = <V>(record: Record<string, V> | undefined, key: string): Record<
 
 // A user property lives only as long as something is bound to it
 const pruneProperties = (document: MakerDocument): MakerDocument => {
-  const bound = new Set(
-    document.layers.flatMap((layer) => [
+  const bound = new Set([
+    ...Object.values(document.scene?.bindings ?? {}),
+    ...document.layers.flatMap((layer) => [
       ...Object.values(layer.bindings ?? {}),
       ...(layer.kind === 'image'
         ? layer.effects.flatMap((effect) => Object.values(effect.bindings ?? {}))
         : []),
     ]),
-  )
+  ])
   return {
     ...document,
     properties: document.properties.filter((property) => bound.has(property.name)),
@@ -105,6 +107,38 @@ export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocu
 export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
   pruneProperties({ ...document, layers: document.layers.filter((layer) => layer.id !== id) })
 
+/** The layer that takes a removed one's place: the one under it, or the one over it when it was lowest. */
+export function layerReplacing(document: MakerDocument, id: number): MakerLayer | undefined {
+  const index = document.layers.findIndex((layer) => layer.id === id)
+  return document.layers[index - 1] ?? document.layers[index + 1]
+}
+
+/** A new caption's size: about a twelfth of the canvas height, so it reads at preview scale. */
+export const defaultTextSize = (document: MakerDocument): number =>
+  Math.max(16, Math.round(document.height / 12))
+
+// One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
+const placeOnAxis = (value: number, current: number, size: number) =>
+  value === current || value === size / 2 ? value : Math.round(Math.min(size, Math.max(0, value)))
+
+/**
+ * Moves a layer's centre to a point on the canvas, in whole pixels from the top left. The exact
+ * centre and an axis left as it was are kept, even off the pixel grid on an odd-sized canvas. A
+ * move that changes nothing returns the same document, so it is not an edit.
+ */
+export function moveLayer(
+  document: MakerDocument,
+  id: number,
+  origin: readonly [number, number],
+): MakerDocument {
+  const layer = document.layers.find((candidate) => candidate.id === id)
+  if (!layer) return document
+  const x = placeOnAxis(origin[0], layer.origin[0], document.width)
+  const y = placeOnAxis(origin[1], layer.origin[1], document.height)
+  if (x === layer.origin[0] && y === layer.origin[1]) return document
+  return changeLayer(document, id, (current) => ({ ...current, origin: [x, y] }))
+}
+
 export const addTextLayer = (document: MakerDocument): MakerDocument => ({
   ...document,
   layers: [
@@ -112,19 +146,21 @@ export const addTextLayer = (document: MakerDocument): MakerDocument => ({
     {
       kind: 'text',
       id: nextMakerId(document),
-      name: 'Text',
+      name: 'Caption',
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      text: 'Text',
+      text: 'Caption',
       font: MAKER_FONTS[0].value,
-      pointSize: 32,
+      pointSize: defaultTextSize(document),
       color: '1 1 1',
     },
   ],
 })
 
 export const addParticleLayer = (document: MakerDocument): MakerDocument => {
+  // Snow storm shows at once in the preview; many presets fade in slowly
   const preset =
+    MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === 'snow-2') ??
     MAKER_PARTICLE_PRESETS.find((candidate) => candidate.support === 'works') ??
     MAKER_PARTICLE_PRESETS[0]
   return {
@@ -182,23 +218,51 @@ export const reorderEffects = (document: MakerDocument, layerId: number, ids: st
 const propertyValue = (value: MakerValue) =>
   typeof value === 'boolean' ? (value ? '1' : '0') : String(value)
 
-/**
- * Sets an effect property, keeping only changes from the catalog default, and carries the
- * value over to the user property bound to it so the two start out the same.
- */
-export function setEffectValue(
-  document: MakerDocument,
+// Values and bindings live on an effect or on the scene; an owner reads and changes them
+interface Owner<S extends MakerSceneSettings> {
+  settings: S
+  change: (document: MakerDocument, update: (settings: S) => S) => MakerDocument
+  /** What a user property it exposes is named after, and how the wallpaper's settings list it. */
+  name: string
+  title: string
+}
+
+const effectOwner = (
   layerId: number,
   instance: MakerEffectInstance,
+): Owner<MakerEffectInstance> => ({
+  settings: instance,
+  change: (document, update) => changeEffect(document, layerId, instance.id, update),
+  name: instance.effect,
+  title: findMakerEffect(instance.effect)?.name ?? instance.effect,
+})
+
+const sceneOwner = (document: MakerDocument, section: string): Owner<MakerSceneSettings> => ({
+  settings: document.scene ?? { values: {} },
+  change: (current, update) => ({
+    ...current,
+    scene: update(current.scene ?? { values: {} }),
+  }),
+  name: 'scene',
+  title: section,
+})
+
+/**
+ * Sets a value, keeping only changes from the default, and carries it over to the user
+ * property bound to it so the two start out the same.
+ */
+function setValue<S extends MakerSceneSettings>(
+  document: MakerDocument,
+  owner: Owner<S>,
   property: MakerEffectProperty,
   value: MakerValue,
 ): MakerDocument {
-  const rest = without(instance.values, property.key)
-  const next = changeEffect(document, layerId, instance.id, (effect) => ({
-    ...effect,
+  const rest = without(owner.settings.values, property.key)
+  const next = owner.change(document, (settings) => ({
+    ...settings,
     values: value === property.default ? rest : { ...rest, [property.key]: value },
   }))
-  const bound = instance.bindings?.[property.key]
+  const bound = owner.settings.bindings?.[property.key]
   if (!bound) return next
   return {
     ...next,
@@ -208,59 +272,187 @@ export function setEffectValue(
   }
 }
 
-/** Whether an effect property can be handed to a user property: sliders and colours can. */
-export const isBindable = (property: MakerEffectProperty) =>
-  property.target === 'value' && (property.control === 'slider' || property.control === 'color')
-
 /**
- * Exposes an effect property as a user property of the wallpaper, or takes it back when it
- * already is one. The user property starts at the effect's current value.
+ * Exposes a value as a user property of the wallpaper, or takes it back when it already is
+ * one. The user property starts at the current value.
  */
-export function toggleBinding(
+function toggleOwnerBinding<S extends MakerSceneSettings>(
   document: MakerDocument,
-  layerId: number,
-  instance: MakerEffectInstance,
+  owner: Owner<S>,
   property: MakerEffectProperty,
 ): MakerDocument {
-  if (instance.bindings?.[property.key]) {
+  if (owner.settings.bindings?.[property.key]) {
     return pruneProperties(
-      changeEffect(document, layerId, instance.id, (effect) => ({
-        ...effect,
-        bindings: without(effect.bindings, property.key),
+      owner.change(document, (settings) => ({
+        ...settings,
+        bindings: without(settings.bindings, property.key),
       })),
     )
   }
 
   const taken = new Set(document.properties.map((userProperty) => userProperty.name))
-  const base = `${instance.effect}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_')
+  const base = `${owner.name}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_')
   let name = base
   for (let attempt = 2; taken.has(name); attempt++) name = `${base}_${attempt}`
 
   const userProperty: MakerUserProperty = {
     name,
-    text: `${findMakerEffect(instance.effect)?.name ?? instance.effect}: ${property.label}`,
-    value: propertyValue(makerEffectValue(instance, property)),
+    text: `${owner.title}: ${property.label}`,
+    value: propertyValue(makerEffectValue(owner.settings, property)),
     ...(property.control === 'slider'
       ? { type: 'slider', min: property.min, max: property.max, step: property.step }
       : { type: 'color' }),
   }
-  const next = changeEffect(document, layerId, instance.id, (effect) => ({
-    ...effect,
-    bindings: { ...effect.bindings, [property.key]: name },
+  const next = owner.change(document, (settings) => ({
+    ...settings,
+    bindings: { ...settings.bindings, [property.key]: name },
   }))
   return { ...next, properties: [...next.properties, userProperty] }
 }
 
+/** Sets an effect property; see `setValue`. */
+export const setEffectValue = (
+  document: MakerDocument,
+  layerId: number,
+  instance: MakerEffectInstance,
+  property: MakerEffectProperty,
+  value: MakerValue,
+): MakerDocument => setValue(document, effectOwner(layerId, instance), property, value)
+
+// Scene options the renderer reads only as plain numbers, so a user property cannot drive them
+const UNBINDABLE = new Set([
+  'bloomhdriterations',
+  'bloomhdrscatter',
+  'bloomhdrthreshold',
+  'bloomhdrfeather',
+])
+
+/** Whether a property can be handed to a user property: sliders and colours can, with exceptions. */
+export const isBindable = (property: MakerEffectProperty) =>
+  property.target === 'value' &&
+  (property.control === 'slider' || property.control === 'color') &&
+  !UNBINDABLE.has(property.key)
+
+/** Exposes an effect property as a user property, or takes it back; see `toggleOwnerBinding`. */
+export const toggleBinding = (
+  document: MakerDocument,
+  layerId: number,
+  instance: MakerEffectInstance,
+  property: MakerEffectProperty,
+): MakerDocument => toggleOwnerBinding(document, effectOwner(layerId, instance), property)
+
+/** Sets a scene option; see `setValue`. */
+export const setSceneValue = (
+  document: MakerDocument,
+  property: MakerEffectProperty,
+  value: MakerValue,
+): MakerDocument => setValue(document, sceneOwner(document, ''), property, value)
+
+/** Exposes a scene option as a user property named for its section, or takes it back. */
+export const toggleSceneBinding = (
+  document: MakerDocument,
+  section: string,
+  property: MakerEffectProperty,
+): MakerDocument => toggleOwnerBinding(document, sceneOwner(document, section), property)
+
+/** Takes a user property out of the wallpaper's settings, unbinding whatever drove it. */
+export function removeUserProperty(document: MakerDocument, name: string): MakerDocument {
+  const unbind = <T extends { bindings?: Record<string, string> }>(owner: T): T =>
+    owner.bindings && Object.values(owner.bindings).includes(name)
+      ? {
+          ...owner,
+          bindings: Object.fromEntries(
+            Object.entries(owner.bindings).filter(([, bound]) => bound !== name),
+          ),
+        }
+      : owner
+  return pruneProperties({
+    ...document,
+    ...(document.scene && { scene: unbind(document.scene) }),
+    layers: document.layers.map((layer) => {
+      const unbound = unbind(layer)
+      return unbound.kind === 'image'
+        ? { ...unbound, effects: unbound.effects.map(unbind) }
+        : unbound
+    }),
+  })
+}
+
+/** Renames a user property where the wallpaper's settings show it. */
+export const renameUserProperty = (
+  document: MakerDocument,
+  name: string,
+  text: string,
+): MakerDocument => ({
+  ...document,
+  properties: document.properties.map((property) =>
+    property.name === name ? { ...property, text } : property,
+  ),
+})
+
 // ── What the editor offers ─────────────────────────────────────────────────
+
+// Effects that need something the editor cannot supply yet: a painted mask, a second picture,
+// a normal or depth map, or the scene's parallax option
+const NEEDS_INPUT = new Set([
+  'shake',
+  'waterflow',
+  'iris',
+  'blend',
+  'xray',
+  'depthparallax',
+  'refraction',
+  'fire',
+])
+
+const UNCHANGED = 'No visible change until you adjust it'
+
+// What to expect from effects that show nothing in the preview at first
+const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean }> = {
+  opacity: { text: UNCHANGED, untilChanged: true },
+  perspective: { text: UNCHANGED, untilChanged: true },
+  skew: { text: UNCHANGED, untilChanged: true },
+  transform: { text: UNCHANGED, untilChanged: true },
+  colorkey: { text: UNCHANGED, untilChanged: true },
+  cursorripple: { text: 'Follows the desktop cursor, not this preview' },
+  motionblur: { text: 'Only shows on a picture that moves' },
+}
+
+const CORNERS = ['Top left', 'Top right', 'Bottom right', 'Bottom left']
+
+/**
+ * A property's name as the editor shows it: the catalog's p0 to p3 read as the corners of the
+ * area they frame, or as a line's start and end when an effect has only two.
+ */
+export function makerPropertyLabel(
+  definition: MakerEffectDefinition,
+  property: MakerEffectProperty,
+): string {
+  const point = /^p([0-3])$/.exec(property.label)
+  if (!point) return property.label
+  const corners = definition.properties.some(({ label }) => label === 'p3')
+  return (corners ? CORNERS : ['Start', 'End'])[Number(point[1])] ?? property.label
+}
+
+/**
+ * What to expect from an effect that shows nothing in the preview: one that starts as a no-op,
+ * until a setting is changed, or one the preview cannot show.
+ */
+export function effectNote(effect: string, changed = false): string | undefined {
+  const note = EFFECT_NOTES[effect]
+  if (!note || (note.untilChanged && changed)) return undefined
+  return note.text
+}
 
 /**
  * Built-in effects the editor offers, by catalog group in catalog order. Effects the installed
- * renderer draws as a blank or failed frame are left out.
+ * renderer draws as a blank or failed frame are left out, and so are those that need an input
+ * the editor cannot supply.
  */
 export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDefinition[] }> =
   Object.entries(
     Object.groupBy(
-      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken'),
+      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken' && !NEEDS_INPUT.has(effect.id)),
       (effect) => effect.group,
     ),
   ).map(([group, effects = []]) => ({ group, effects }))
@@ -268,31 +460,55 @@ export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDef
 /** A catalog group's name as a heading: `colorize` → `Colorize`. */
 export const groupLabel = (group: string): string => group.charAt(0).toUpperCase() + group.slice(1)
 
-/** An effect's description as plain text; a few catalog descriptions carry HTML tags. */
+// Sentences about painting a mask, which the editor has no tool for
+const MASK_SENTENCE =
+  /[^.]*\b(optional mask|draw a mask|masked areas|paint in the editor)\b[^.]*\.\s*/gi
+
+/**
+ * An effect's description as plain text, without the catalog's HTML tags or its sentences about
+ * painting a mask.
+ */
 export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
   effect.description
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ')
+    .replace(MASK_SENTENCE, '')
     .trim()
 
-/** The offered effects whose name, description or group holds every word of `query`. */
-export function searchMakerEffects(query: string): typeof MAKER_EFFECT_GROUPS {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (words.length === 0) return MAKER_EFFECT_GROUPS
-  return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) => {
-    const matches = effects.filter((effect) => {
+/**
+ * The offered effects whose name, description or group holds every word of `query`, best match
+ * first: a name equal to the query, then one starting with it, then one holding every word, then
+ * the rest, each in catalog order.
+ */
+export function searchMakerEffects(query: string): MakerEffectDefinition[] {
+  const typed = query.trim().toLowerCase()
+  const words = typed.split(/\s+/).filter(Boolean)
+  const rank = (effect: MakerEffectDefinition) => {
+    const name = effect.name.toLowerCase()
+    if (name === typed) return 0
+    if (name.startsWith(typed)) return 1
+    return words.every((word) => name.includes(word)) ? 2 : 3
+  }
+  return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) =>
+    effects.filter((effect) => {
       const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
       return words.every((word) => text.includes(word))
-    })
-    return matches.length > 0 ? [{ group, effects: matches }] : []
-  })
+    }),
+  ).toSorted((a, b) => rank(a) - rank(b))
 }
 
 /** Particle presets the editor offers, leaving out those the renderer cannot draw. */
 export const MAKER_PARTICLE_OPTIONS = MAKER_PARTICLE_PRESETS.filter(
   (preset) => preset.support !== 'broken',
 )
+
+/** A caveat for a particle preset the preview may show slowly or barely, if it is one. */
+export function particleNote(preset: string): string | undefined {
+  return MAKER_PARTICLE_PRESETS.find(({ id }) => id === preset)?.support === 'neutral'
+    ? 'May take a while to appear, or show little in this preview'
+    : undefined
+}
 
 /** What the layer list calls a layer: its caption, its preset, or its picture's name. */
 export function layerLabel(layer: MakerLayer): string {
@@ -301,4 +517,157 @@ export function layerLabel(layer: MakerLayer): string {
     return MAKER_PARTICLE_PRESETS.find((preset) => preset.id === layer.preset)?.label ?? layer.name
   }
   return layer.name
+}
+
+/**
+ * A row under a layer in the layer list, whose settings the Effects pane shows: the layer's own
+ * settings (a caption's text, a particle preset), or one of a picture's effects by its id.
+ * Where a layer sits is in its own pane, so it has no row.
+ */
+export type LayerPart = 'settings' | number
+
+const SETTINGS_TITLES = { text: 'Caption', particle: 'Particles' } as const
+
+/**
+ * A layer's rows, in the order the list shows them: a picture's effects, first applied first,
+ * or a caption's or particle layer's own settings.
+ */
+export const layerParts = (layer: MakerLayer): LayerPart[] =>
+  layer.kind === 'image' ? layer.effects.map((effect) => effect.id) : ['settings']
+
+/** What a row under a layer is called: its effect's name, or the group of settings it holds. */
+export function partTitle(layer: MakerLayer, part: LayerPart): string {
+  if (typeof part === 'number') {
+    const effect = layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
+  }
+  return layer.kind === 'image' ? 'Effect' : SETTINGS_TITLES[layer.kind]
+}
+
+/** The row picked after an effect is removed: the effect under it, else over it, else none. */
+export function partReplacing(layer: MakerLayer, effectId: number): LayerPart | null {
+  if (layer.kind !== 'image') return null
+  const index = layer.effects.findIndex(({ id }) => id === effectId)
+  return (layer.effects[index + 1] ?? layer.effects[index - 1])?.id ?? null
+}
+
+/** Shows a hidden effect, or hides a shown one. */
+export const toggleEffect = (document: MakerDocument, layerId: number, effectId: number) =>
+  changeEffect(document, layerId, effectId, (effect) => ({ ...effect, visible: !effect.visible }))
+
+// ── Where layers sit on the canvas ─────────────────────────────────────────
+
+/** A rectangle on the canvas in pixels from the top left, the way the preview draws it. */
+export interface CanvasBox {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+// The renderer draws a caption about this wide and tall per point of size and character
+const TEXT_WIDTH_PER_POINT = 0.6
+const TEXT_HEIGHT_PER_POINT = 1.3
+// A particle layer has no size of its own; it is picked within this share of the canvas
+const PARTICLE_REACH = 0.04
+
+/**
+ * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
+ * or a small square around a particle emitter.
+ */
+export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
+  const [x, y] = layer.origin
+  const [width, height] =
+    layer.kind === 'image'
+      ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
+      : layer.kind === 'text'
+        ? textExtent(layer.text, layer.pointSize)
+        : [
+            Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+            Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+          ]
+  return { left: x - width / 2, top: y - height / 2, width, height }
+}
+
+const textExtent = (text: string, pointSize: number): [number, number] => {
+  const lines = text.split('\n')
+  const longest = Math.max(1, ...lines.map((line) => line.length))
+  return [
+    longest * pointSize * TEXT_WIDTH_PER_POINT,
+    lines.length * pointSize * TEXT_HEIGHT_PER_POINT,
+  ]
+}
+
+/** The scene's zoom: the renderer magnifies the canvas this much about its centre. */
+export const sceneZoom = (document: MakerDocument): number =>
+  Number(document.scene?.values.zoom ?? 1) || 1
+
+/** Where a box on the canvas shows in the zoomed preview, in canvas pixels. */
+export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
+  const zoom = sceneZoom(document)
+  return {
+    left: document.width / 2 + (box.left - document.width / 2) * zoom,
+    top: document.height / 2 + (box.top - document.height / 2) * zoom,
+    width: box.width * zoom,
+    height: box.height * zoom,
+  }
+}
+
+/** The canvas point under a point of the zoomed preview, both in canvas pixels. */
+export function unzoomPoint(document: MakerDocument, x: number, y: number): [number, number] {
+  const zoom = sceneZoom(document)
+  return [
+    document.width / 2 + (x - document.width / 2) / zoom,
+    document.height / 2 + (y - document.height / 2) / zoom,
+  ]
+}
+
+/** Whether a layer is a picture filling the whole canvas: the backdrop the others sit on. */
+export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolean {
+  if (layer.kind !== 'image') return false
+  const box = layerBox(layer, document)
+  return (
+    box.left <= 0 &&
+    box.top <= 0 &&
+    box.left + box.width >= document.width &&
+    box.top + box.height >= document.height
+  )
+}
+
+/** The top visible layer under a point on the canvas, in pixels from the top left. */
+export function layerAt(document: MakerDocument, x: number, y: number): MakerLayer | null {
+  return (
+    document.layers.findLast((layer) => {
+      if (!layer.visible) return false
+      const box = layerBox(layer, document)
+      return x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height
+    }) ?? null
+  )
+}
+
+// ── How effect values are shown ────────────────────────────────────────────
+
+/**
+ * Whether an effect property is an angle the catalog keeps in radians: a direction or angle
+ * typed as a number, or on a slider that spans a half or full turn.
+ */
+export const isAngleProperty = (property: MakerEffectProperty): boolean =>
+  /angle|direction/i.test(property.label) &&
+  (property.control === 'number' || (property.control === 'slider' && property.max > 3))
+
+export const toDegrees = (radians: number): number => Math.round((radians * 180) / Math.PI)
+
+export const toRadians = (degrees: number): number => (degrees * Math.PI) / 180
+
+/** A short "edited" time for a project card: `just now`, `5 min ago`, `yesterday`, `12 Mar`. */
+export function editedAgo(time: number, now = Date.now()): string {
+  const minutes = Math.round((now - time) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.round(hours / 24)
+  if (days === 1) return 'yesterday'
+  if (days < 7) return `${days} days ago`
+  return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }

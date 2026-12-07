@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, ImagePlus, Loader2 } from 'lucide-react'
+import { AlertCircle, ImagePlus, Loader2, RotateCcw } from 'lucide-react'
 import { makerPreviewUrl, type MakerProject } from '@wallpaperx/contracts/maker'
 import { useImageDrop } from '@/hooks/use-image-drop'
 import { usePreviewStream } from '@/hooks/use-preview-stream'
@@ -19,6 +19,8 @@ interface MakerPreviewProps {
   pending: boolean
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
+  /** Drawn over the frame, at its size: the layer outlines. Told whether the frame is behind. */
+  children?: (busy: boolean) => ReactNode
 }
 
 /**
@@ -34,7 +36,13 @@ export function MakerPreview({
   canRender,
   pending,
   onDropImage,
+  children,
 }: MakerPreviewProps) {
+  // The live preview, fetched through the app's own protocol, so only in the app window
+  const { data: snapshot } = useQuery(rpcQuery('maker.snapshot'))
+  const canStream = canRender && Boolean(snapshot?.canStream) && isElectronRenderer()
+  // In the app window the live preview shows each edit, so a still is only taken for the
+  // project's thumbnail, once on leaving; elsewhere each saved edit is rendered as a still
   const render = useQuery({
     queryKey: rpcKey('maker.render', { id: project.id }),
     queryFn: async () => {
@@ -43,7 +51,7 @@ export function MakerPreview({
       if (result.success) void invalidate('maker.snapshot')
       return result
     },
-    enabled: canRender,
+    enabled: canRender && snapshot !== undefined && !canStream,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -54,19 +62,38 @@ export function MakerPreview({
   const [frame, setFrame] = useState<string | null>(null)
   if (render.data?.success && render.data.image !== frame) setFrame(render.data.image)
 
-  // The live preview, fetched through the app's own protocol, so only in the app window
-  const { data: snapshot } = useQuery(rpcQuery('maker.snapshot'))
-  const canStream = canRender && Boolean(snapshot?.canStream) && isElectronRenderer()
   const canvas = useRef<HTMLCanvasElement>(null)
+  // Bumped by Retry: a new address starts the stream again
+  const [attempt, setAttempt] = useState(0)
+  // The saved document the stream plays. A thumbnail written since makes the project newer too,
+  // but leaves its document the same object, so the stream plays on
+  const [streamed, setStreamed] = useState({ document: project.document, at: project.updatedAt })
+  if (project.document !== streamed.document) {
+    setStreamed({ document: project.document, at: project.updatedAt })
+  }
+  // Leaving takes the still the project list shows, when it lacks edits saved since, even ones
+  // from a session that ended without leaving the editor
+  const leave = useEffectEvent(() => {
+    if (!canStream || !project.thumbnailStale) return
+    void rpcCall('maker.render', { id: project.id }).then((result) => {
+      if (result.success) void invalidate('maker.snapshot')
+    })
+  })
+  useEffect(() => () => leave(), [])
   const live = usePreviewStream(
     canvas,
-    canStream ? makerPreviewUrl(project.id, project.updatedAt) : null,
+    canStream ? `${makerPreviewUrl(project.id, streamed.at)}&attempt=${attempt}` : null,
   )
 
   const { dragging, dropProps } = useImageDrop(onDropImage)
   const shown = frame ?? (project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null)
-  const busy = canRender && (pending || (live.showing ? live.starting : render.isFetching))
-  const error = live.error ?? (render.data && !render.data.success ? render.data.error : null)
+  // Busy until the source in use draws the newest version: the stream's first frame, or the still
+  const busy = canRender && (pending || (canStream ? live.starting : render.isFetching))
+  const error =
+    live.error ??
+    (render.data && !render.data.success ? render.data.error : null) ??
+    // The request itself failed, before the renderer could answer
+    (render.isError ? 'The preview could not be rendered' : null)
 
   return (
     <div
@@ -75,10 +102,7 @@ export function MakerPreview({
       className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
     >
       <div
-        className={cn(
-          'bg-muted ring-border relative overflow-hidden rounded-lg shadow-sm ring-1',
-          dragging && 'ring-primary ring-2',
-        )}
+        className={cn('bg-muted relative overflow-hidden', dragging && 'ring-primary ring-2')}
         style={{
           aspectRatio: `${width} / ${height}`,
           width: `min(100cqw, calc(100cqh * ${width / height}))`,
@@ -109,6 +133,8 @@ export function MakerPreview({
           />
         )}
 
+        {children?.(busy)}
+
         {dragging && (
           <div className="bg-background/70 absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
             <ImagePlus className="size-8 opacity-70" aria-hidden />
@@ -116,7 +142,7 @@ export function MakerPreview({
           </div>
         )}
 
-        <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
+        <div className="pointer-events-none absolute top-2 right-2 flex flex-col items-end gap-1.5">
           {busy && (
             <span
               className="bg-background/80 text-muted-foreground flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs shadow-sm backdrop-blur"
@@ -133,12 +159,23 @@ export function MakerPreview({
           )}
           {!busy && error && (
             <span
-              className="bg-background/90 text-destructive flex max-w-72 items-start gap-1.5 rounded-md px-2.5 py-1.5 text-xs shadow-sm"
+              className="bg-background/90 text-destructive pointer-events-auto flex max-w-72 items-start gap-1.5 rounded-md py-1.5 pr-1 pl-2.5 text-xs shadow-sm"
               role="alert"
               title={error}
             >
               <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />
-              <span className="line-clamp-3">{error}</span>
+              <span className="line-clamp-3 flex-1">{error}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (live.error) setAttempt(attempt + 1)
+                  else void render.refetch()
+                }}
+                className="hover:bg-destructive/10 -my-0.5 flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium"
+              >
+                <RotateCcw className="size-3" aria-hidden />
+                Retry
+              </button>
             </span>
           )}
         </div>

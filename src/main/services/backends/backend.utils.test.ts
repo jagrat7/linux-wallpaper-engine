@@ -1,14 +1,15 @@
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
+import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   AWWW_BACKEND,
   IMAGE_BACKEND,
-  WALLPAPER_ENGINE_BACKEND,
   type BackendInstall,
   type InstallRoute,
 } from '@wallpaperx/contracts/provider'
+import { FORK_ENGINE, PACKAGED_ENGINE } from '#test/helpers/fake-commands'
 import type { HealthRun, HostFacts } from './backend.types'
 import {
   acceptedFlags,
@@ -21,17 +22,22 @@ import {
   installSteps,
   isNixEnvProfile,
   missingFlags,
+  outdatedReason,
   outputLines,
   packageBuilds,
+  parseChecksum,
   parseNixStorePath,
   parseOsRelease,
   parsePacmanOwner,
   parseRpmOwner,
   pickInstallRoute,
+  pickReleaseBuild,
   programFacts,
   readInstallLine,
+  releaseSource,
   unusableReason,
 } from './backend.utils'
+import { releaseFolder, withReleaseFolders } from '../../utils/host'
 
 const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
 const UBUNTU =
@@ -45,6 +51,7 @@ const facts = (
   more: Partial<HostFacts> = {},
 ): HostFacts => ({
   os: parseOsRelease(os),
+  arch: 'x64',
   commands: new Set(commands),
   pacmanHasPackage,
   installedPackages: [],
@@ -77,42 +84,37 @@ describe('parseOsRelease', () => {
 
 describe('pickInstallRoute', () => {
   it('builds from the AUR on an Arch derivative, with paru before yay', () => {
+    expect(pickInstallRoute(PACKAGED_ENGINE, facts(OMARCHY, ['pacman', 'yay', 'pkexec']))).toEqual({
+      route: route(),
+    })
     expect(
-      pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(OMARCHY, ['pacman', 'yay', 'pkexec'])),
-    ).toEqual({ route: route() })
-    expect(
-      pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
-        facts('ID=arch\n', ['pacman', 'yay', 'paru', 'pkexec']),
-      ),
+      pickInstallRoute(PACKAGED_ENGINE, facts('ID=arch\n', ['pacman', 'yay', 'paru', 'pkexec'])),
     ).toEqual({ route: route({ tool: 'paru' }) })
   })
 
   it('takes a prebuilt package from a pacman repository that has one, such as chaotic-aur', () => {
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        PACKAGED_ENGINE,
         facts('ID=cachyos\nID_LIKE=arch\n', ['pacman', 'yay', 'pkexec'], true),
       ),
     ).toEqual({ route: route({ method: 'pacman', tool: 'pacman' }) })
   })
 
   it('says to get an AUR helper when Arch has none', () => {
-    expect(
-      pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(OMARCHY, ['pacman', 'pkexec'])),
-    ).toEqual({
+    expect(pickInstallRoute(PACKAGED_ENGINE, facts(OMARCHY, ['pacman', 'pkexec']))).toEqual({
       unsupported:
         'No AUR helper found. Install paru or yay, or install linux-wallpaperengine-git from the AUR yourself.',
     })
   })
 
   it('never elevates without polkit', () => {
-    const choice = pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(OMARCHY, ['pacman', 'yay']))
+    const choice = pickInstallRoute(PACKAGED_ENGINE, facts(OMARCHY, ['pacman', 'yay']))
     expect(choice).toEqual({ unsupported: expect.stringContaining('pkexec') })
   })
 
   it('uses the Nix profile on NixOS, without elevation', () => {
-    expect(pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts('ID=nixos\n', ['nix']))).toEqual({
+    expect(pickInstallRoute(PACKAGED_ENGINE, facts('ID=nixos\n', ['nix']))).toEqual({
       route: {
         method: 'nix',
         tool: 'nix',
@@ -125,13 +127,13 @@ describe('pickInstallRoute', () => {
   it('installs into a profile nix-env made with nix-env, never converting it', () => {
     const nixEnv = { nixEnvProfile: true }
     expect(
-      pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(UBUNTU, ['nix', 'nix-env'], false, nixEnv)),
+      pickInstallRoute(PACKAGED_ENGINE, facts(UBUNTU, ['nix', 'nix-env'], false, nixEnv)),
     ).toEqual({
       route: { method: 'nix', tool: 'nix-env', package: 'linux-wallpaperengine', elevated: false },
     })
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        PACKAGED_ENGINE,
         facts(UBUNTU, ['nix', 'nix-env'], false, {
           ...nixEnv,
           ...program({ kind: 'nix', package: 'linux-wallpaperengine' }, true),
@@ -141,21 +143,21 @@ describe('pickInstallRoute', () => {
       route: { method: 'nix', tool: 'nix-env', package: 'linux-wallpaperengine', elevated: false },
     })
     // Without nix-env there, nix profile is not used in its place
-    expect(
-      pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(UBUNTU, ['nix'], false, nixEnv)),
-    ).toEqual({ unsupported: expect.stringContaining('no package for Ubuntu') })
+    expect(pickInstallRoute(PACKAGED_ENGINE, facts(UBUNTU, ['nix'], false, nixEnv))).toEqual({
+      unsupported: expect.stringContaining('no package for Ubuntu'),
+    })
   })
 
   it('falls back to Nix on a distribution with no package, and to the docs without it', () => {
-    expect(pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(UBUNTU, ['nix', 'pkexec']))).toEqual({
+    expect(pickInstallRoute(PACKAGED_ENGINE, facts(UBUNTU, ['nix', 'pkexec']))).toEqual({
       route: expect.objectContaining({ method: 'nix' }),
     })
-    expect(pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(UBUNTU, ['pkexec']))).toEqual({
+    expect(pickInstallRoute(PACKAGED_ENGINE, facts(UBUNTU, ['pkexec']))).toEqual({
       unsupported:
         'linux-wallpaperengine has no package for Ubuntu 24.04 LTS. Build it from source, or install Nix and try again.',
     })
     expect(
-      pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts('ID=fedora\nNAME=Fedora Linux\n', ['dnf'])),
+      pickInstallRoute(PACKAGED_ENGINE, facts('ID=fedora\nNAME=Fedora Linux\n', ['dnf'])),
     ).toEqual({ unsupported: expect.stringContaining('no package for Fedora Linux') })
   })
 })
@@ -246,7 +248,7 @@ describe('packageBuilds and backendPackageNames', () => {
 
   it('adds the packages the backend names as conflicts', () => {
     expect(backendPackageNames(AWWW_BACKEND)).toEqual(['awww', 'awww-git', 'awww-bin', 'swww'])
-    expect(backendPackageNames(WALLPAPER_ENGINE_BACKEND)).toEqual([
+    expect(backendPackageNames(PACKAGED_ENGINE)).toEqual([
       'linux-wallpaperengine',
       'linux-wallpaperengine-git',
       'linux-wallpaperengine-bin',
@@ -284,7 +286,7 @@ describe('pickInstallRoute, with a build already installed', () => {
     ).toEqual({ route: { method: 'aur', tool: 'yay', package: 'awww-git', elevated: true } })
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        PACKAGED_ENGINE,
         facts(OMARCHY, ['pacman', 'paru', 'pkexec'], false, {
           ...program({ kind: 'aur', package: 'linux-wallpaperengine-git' }),
         }),
@@ -295,7 +297,7 @@ describe('pickInstallRoute, with a build already installed', () => {
   it("updates a repository package, such as chaotic-aur's -git build, with pacman", () => {
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        PACKAGED_ENGINE,
         facts(OMARCHY, ARCH_TOOLS, true, {
           ...program({ kind: 'pacman', package: 'linux-wallpaperengine-git' }),
         }),
@@ -331,7 +333,7 @@ describe('pickInstallRoute, with a build already installed', () => {
   it("updates a package in the user's Nix profile from nixpkgs", () => {
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        PACKAGED_ENGINE,
         facts(
           UBUNTU,
           ['nix'],
@@ -347,7 +349,7 @@ describe('pickInstallRoute, with a build already installed', () => {
   it("updates a package in the user's own Nix profile on NixOS too, where the app installs it", () => {
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        PACKAGED_ENGINE,
         facts(
           NIXOS,
           ['nix'],
@@ -377,7 +379,7 @@ describe('pickInstallRoute, with a build already installed', () => {
   it('offers nothing over a build no package manager owns, as it would stay first on PATH', () => {
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        PACKAGED_ENGINE,
         facts(OMARCHY, ARCH_TOOLS, false, program({ kind: 'path' })),
       ),
     ).toEqual({
@@ -411,7 +413,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
     })
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        PACKAGED_ENGINE,
         facts(OMARCHY, ['pacman', 'nix'], false, {
           installedPackages: ['linux-wallpaperengine-git'],
         }),
@@ -704,11 +706,12 @@ describe('brokenReason', () => {
 
 // ── Versions ────────────────────────────────────────────────────────────────
 
-// linux-wallpaperengine's --help as argparse prints it, and awww's `img --help` as clap
+// linux-wallpaperengine's --help as our fork's release and upstream print it, and awww's `img --help` as clap
 // prints it (fixtures/, shared with the fake programs in #test/helpers/fake-commands)
 const fixture = (name: string) =>
   fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
 const ENGINE_HELP = fixture('linux-wallpaperengine-help.txt')
+const UPSTREAM_ENGINE_HELP = fixture('linux-wallpaperengine-help-upstream.txt')
 const AWWW_IMG_HELP = fixture('awww-img-help.txt')
 
 // The same, from a build before --playlist and --disable-particles
@@ -742,7 +745,7 @@ describe('helpListsFlag', () => {
 
 describe('missingFlags', () => {
   it('lists every required flag the help leaves out, in order', () => {
-    const { flags } = WALLPAPER_ENGINE_BACKEND.requires!
+    const { flags } = PACKAGED_ENGINE.requires!
     expect(missingFlags(ENGINE_HELP, flags)).toEqual([])
     expect(missingFlags(OLD_ENGINE_HELP, flags)).toEqual(['--playlist', '--disable-particles'])
   })
@@ -750,12 +753,12 @@ describe('missingFlags', () => {
 
 describe('unusableReason', () => {
   it('passes a version whose help lists every flag the renderer passes', () => {
-    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toBeUndefined()
+    expect(unusableReason(PACKAGED_ENGINE, ran(ENGINE_HELP))).toBeUndefined()
   })
 
   it('names the missing flags and the release that has them', () => {
-    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, ran(OLD_ENGINE_HELP))).toBe(
-      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist, --disable-particles. linux-wallpaperengine built on 2025-12-10 or later is needed.',
+    expect(unusableReason(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP))).toBe(
+      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist, --disable-particles. linux-wallpaperengine 1.2.0 or later is needed.',
     )
     expect(
       unusableReason(AWWW_BACKEND, ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>')),
@@ -766,7 +769,7 @@ describe('unusableReason', () => {
 
   it('reads help printed to stderr too', () => {
     expect(
-      unusableReason(WALLPAPER_ENGINE_BACKEND, ran('', { code: 1, stderr: ENGINE_HELP })),
+      unusableReason(PACKAGED_ENGINE, ran('', { code: 1, stderr: ENGINE_HELP })),
     ).toBeUndefined()
   })
 
@@ -774,24 +777,66 @@ describe('unusableReason', () => {
     const empty = ran('')
     // Stopped from outside before it printed: the help says nothing, so no flag is missing
     for (const signal of ['SIGTERM', 'SIGKILL', 'SIGHUP', 'SIGINT'] as const) {
-      expect(
-        unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, code: null, signal }),
-      ).toBeUndefined()
+      expect(unusableReason(PACKAGED_ENGINE, { ...empty, code: null, signal })).toBeUndefined()
       expect(acceptedFlags(AWWW_BACKEND, { ...empty, code: null, signal })).toBeUndefined()
     }
-    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, timedOut: true })).toBeUndefined()
-    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, { ...empty, errorCode: 'ENOEXEC' })).toBe(
-      undefined,
-    )
+    expect(unusableReason(PACKAGED_ENGINE, { ...empty, timedOut: true })).toBeUndefined()
+    expect(unusableReason(PACKAGED_ENGINE, { ...empty, errorCode: 'ENOEXEC' })).toBe(undefined)
     expect(
-      unusableReason(WALLPAPER_ENGINE_BACKEND, {
+      unusableReason(PACKAGED_ENGINE, {
         ...empty,
         code: 127,
         stderr: 'error while loading shared libraries: libfoo.so',
       }),
     ).toBeUndefined()
-    const { requires: _none, ...bare } = WALLPAPER_ENGINE_BACKEND
+    const { requires: _none, ...bare } = PACKAGED_ENGINE
     expect(unusableReason(bare, empty)).toBeUndefined()
+  })
+})
+
+describe('the fork', () => {
+  it('reads a build of upstream, or of another fork, as unusable', () => {
+    expect(unusableReason(FORK_ENGINE, ran(ENGINE_HELP))).toBeUndefined()
+    expect(unusableReason(FORK_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toBe(
+      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --headless, --frame-stream. linux-wallpaperengine 1.2.0 or later from jagrat7/wallpaperengine is needed.',
+    )
+  })
+})
+
+// Where a build the app downloaded from our fork came from
+const fromFork = (version: string) => ({
+  source: { kind: 'release', package: 'jagrat7/wallpaperengine' } as const,
+  version,
+})
+
+describe('outdatedReason', () => {
+  it('reads a download older than the release the app ships with as unusable', () => {
+    expect(outdatedReason(FORK_ENGINE, fromFork('1.1.9'))).toBe(
+      'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+    )
+    expect(outdatedReason(FORK_ENGINE, fromFork('1.2.0-rc.1'))).toEqual(
+      expect.stringContaining('1.2.0-rc.1 is installed'),
+    )
+  })
+
+  it('passes that release and newer ones, and leaves every other program to its help', () => {
+    expect(outdatedReason(FORK_ENGINE, fromFork('1.2.0'))).toBeUndefined()
+    expect(outdatedReason(FORK_ENGINE, fromFork('1.10.0'))).toBeUndefined()
+    expect(outdatedReason(FORK_ENGINE, fromFork('nightly'))).toBeUndefined()
+    expect(
+      outdatedReason(FORK_ENGINE, {
+        source: { kind: 'aur', package: 'linux-wallpaperengine-git' },
+        version: '0.1',
+      }),
+    ).toBeUndefined()
+  })
+
+  it('makes an outdated download unusable in its facts', () => {
+    expect(programFacts(FORK_ENGINE, ran(ENGINE_HELP), fromFork('1.0.0'))).toEqual({
+      ...fromFork('1.0.0'),
+      unusable: expect.stringContaining('1.0.0 is installed, 1.2.0 or later is needed'),
+      accepts: ['--headless', '--frame-stream'],
+    })
   })
 })
 
@@ -805,22 +850,18 @@ describe('acceptedFlags', () => {
       ),
     ).toEqual(['--no-cache'])
     expect(acceptedFlags(AWWW_BACKEND, ran('', { timedOut: true }))).toBeUndefined()
-    expect(acceptedFlags(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toEqual([])
-    expect(
-      acceptedFlags(
-        WALLPAPER_ENGINE_BACKEND,
-        ran(
-          `${ENGINE_HELP}  --headless   Renders off screen\n  --frame-stream <file>   Writes every frame\n`,
-        ),
-      ),
-    ).toEqual(['--headless', '--frame-stream'])
+    expect(acceptedFlags(PACKAGED_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toEqual([])
+    expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual([
+      '--headless',
+      '--frame-stream',
+    ])
     expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
   })
 })
 
 describe('helpArgs', () => {
   it('runs --help unless the backend names its own help command', () => {
-    expect(helpArgs(WALLPAPER_ENGINE_BACKEND)).toEqual(['--help'])
+    expect(helpArgs(PACKAGED_ENGINE)).toEqual(['--help'])
     expect(helpArgs(AWWW_BACKEND)).toEqual(['img', '--help'])
   })
 })
@@ -870,13 +911,13 @@ describe('programFacts', () => {
       source: { kind: 'aur', package: 'linux-wallpaperengine-git' } as const,
       version: 'r1400.abc',
     }
-    expect(programFacts(WALLPAPER_ENGINE_BACKEND, ran(OLD_ENGINE_HELP), origin)).toEqual({
+    expect(programFacts(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP), origin)).toEqual({
       ...origin,
       unusable: expect.stringContaining('has no --playlist, --disable-particles'),
-      accepts: [],
+      accepts: ['--headless', '--frame-stream'],
     })
     expect(
-      programFacts(WALLPAPER_ENGINE_BACKEND, ran('', { code: null, signal: 'SIGSEGV' }), {
+      programFacts(PACKAGED_ENGINE, ran('', { code: null, signal: 'SIGSEGV' }), {
         source: { kind: 'path' },
       }),
     ).toEqual({ source: { kind: 'path' }, broken: 'it crashed (SIGSEGV)' })
@@ -905,5 +946,189 @@ describe('isNixEnvProfile', () => {
     expect(await isNixEnvProfile(home([]))).toBe(false)
     expect(await isNixEnvProfile({ HOME: path.join(root, 'nobody') })).toBe(false)
     expect(await isNixEnvProfile({})).toBe(false)
+  })
+})
+
+// ── Releases ────────────────────────────────────────────────────────────────
+
+const USER_DATA = '/home/u/.config/linux-wallpaper-engine'
+const ENGINE_BIN = `${USER_DATA}/backends/linux-wallpaperengine/current`
+
+describe('the release route', () => {
+  it('downloads the release on any x86_64 distribution, whatever is on PATH or installed', () => {
+    const release: { route: InstallRoute } = {
+      route: {
+        method: 'release',
+        tool: 'github',
+        package: 'jagrat7/wallpaperengine',
+        elevated: false,
+      },
+    }
+    expect(pickInstallRoute(FORK_ENGINE, facts(OMARCHY, ['pacman', 'yay', 'pkexec']))).toEqual(
+      release,
+    )
+    expect(pickInstallRoute(FORK_ENGINE, facts(UBUNTU, []))).toEqual(release)
+    expect(pickInstallRoute(FORK_ENGINE, facts(FEDORA, ['dnf']))).toEqual(release)
+    expect(
+      pickInstallRoute(
+        FORK_ENGINE,
+        facts(OMARCHY, ['pacman'], false, {
+          ...program({ kind: 'aur', package: 'linux-wallpaperengine-git' }),
+          installedPackages: ['linux-wallpaperengine-git'],
+        }),
+      ),
+    ).toEqual(release)
+    expect(installSteps(release.route, 'install')).toEqual([])
+  })
+
+  it('has none on NixOS or another architecture', () => {
+    expect(pickInstallRoute(FORK_ENGINE, facts('ID=nixos\n', ['nix']))).toEqual({
+      unsupported:
+        'The linux-wallpaperengine build the app downloads does not run on NixOS. Install the wallpaperx Nix package, which brings linux-wallpaperengine.',
+    })
+    expect(
+      pickInstallRoute(FORK_ENGINE, facts(OMARCHY, ['pacman'], false, { arch: 'arm64' })),
+    ).toEqual({ unsupported: 'linux-wallpaperengine is built for x86_64 only.' })
+  })
+})
+
+describe('withReleaseFolders', () => {
+  it('puts the downloaded build first, once, keeping the rest in order', () => {
+    const backends = [FORK_ENGINE, IMAGE_BACKEND, AWWW_BACKEND]
+    expect(withReleaseFolders('/usr/bin:/bin', USER_DATA, backends)).toBe(
+      `${ENGINE_BIN}:/usr/bin:/bin`,
+    )
+    expect(withReleaseFolders(undefined, USER_DATA, backends)).toBe(ENGINE_BIN)
+    expect(withReleaseFolders('', USER_DATA, [IMAGE_BACKEND])).toBe('')
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom('/usr/bin', '/bin', '/opt/x', ENGINE_BIN, ''), { maxLength: 6 }),
+        (entries) => {
+          const once = withReleaseFolders(entries.join(':'), USER_DATA, backends)
+          const parts = once.split(':')
+          expect(parts[0]).toBe(ENGINE_BIN)
+          expect(parts.filter((entry) => entry === ENGINE_BIN)).toHaveLength(1)
+          expect(parts.slice(1)).toEqual(entries.filter((entry) => entry && entry !== ENGINE_BIN))
+          expect(withReleaseFolders(once, USER_DATA, backends)).toBe(once)
+        },
+      ),
+    )
+  })
+})
+
+describe('releaseSource', () => {
+  const folder = releaseFolder(USER_DATA, FORK_ENGINE)
+
+  it('names a file under a downloaded build by its repository and tag', () => {
+    expect(releaseSource(`${folder}/v1.2.0/linux-wallpaperengine`, USER_DATA, FORK_ENGINE)).toEqual(
+      {
+        source: { kind: 'release', package: 'jagrat7/wallpaperengine' },
+        version: '1.2.0',
+      },
+    )
+    expect(
+      releaseSource(`${folder}/nightly/linux-wallpaperengine`, USER_DATA, FORK_ENGINE),
+    ).toMatchObject({
+      version: 'nightly',
+    })
+  })
+
+  it('says nothing about any other file, or a backend without a release', () => {
+    for (const file of [
+      '/usr/bin/linux-wallpaperengine',
+      `${folder}/linux-wallpaperengine`,
+      folder,
+      `${USER_DATA}/backends/other/v1/linux-wallpaperengine`,
+      `${folder}/../../x/v1/linux-wallpaperengine`,
+    ]) {
+      expect(releaseSource(file, USER_DATA, FORK_ENGINE)).toBeUndefined()
+    }
+    expect(
+      releaseSource(`${folder}/v1/linux-wallpaperengine`, USER_DATA, PACKAGED_ENGINE),
+    ).toBeUndefined()
+  })
+})
+
+// A release asset as GitHub lists it
+const asset = (name: string, size?: number) => ({
+  name,
+  browser_download_url: `https://github.com/r/releases/download/v1.2.0/${name}`,
+  ...(size !== undefined && { size }),
+})
+
+describe('pickReleaseBuild', () => {
+  const NAME = 'linux-wallpaperengine-1.2.0-linux-x86_64.tar.gz'
+
+  it('finds the x86_64 archive and its checksum among the assets', () => {
+    expect(
+      pickReleaseBuild(FORK_ENGINE, {
+        tag_name: 'v1.2.0',
+        assets: [asset('notes.txt'), asset(`${NAME}.sha256`), asset(NAME, 1234), { name: 7 }],
+      }),
+    ).toEqual({
+      tag: 'v1.2.0',
+      name: NAME,
+      url: `https://github.com/r/releases/download/v1.2.0/${NAME}`,
+      checksumUrl: `https://github.com/r/releases/download/v1.2.0/${NAME}.sha256`,
+      size: 1234,
+    })
+  })
+
+  it('refuses an answer it cannot read, a tag that is not a plain name, and a release without both files', () => {
+    const where = 'the latest jagrat7/wallpaperengine release'
+    for (const answer of [null, 'x', {}, { tag_name: 'v1', assets: 'none' }, { assets: [] }]) {
+      expect(pickReleaseBuild(FORK_ENGINE, answer)).toEqual({
+        error: `GitHub's answer about ${where} could not be read.`,
+      })
+    }
+    for (const tag of ['../x', 'a/b', '.hidden', '', 'v1 2']) {
+      expect(pickReleaseBuild(FORK_ENGINE, { tag_name: tag, assets: [] })).toEqual({
+        error: `${where} has a tag the app cannot use: ${tag}`,
+      })
+    }
+    expect(
+      pickReleaseBuild(FORK_ENGINE, {
+        tag_name: 'v1.2.0',
+        assets: [
+          asset(`${NAME}.sha256`),
+          asset('linux-wallpaperengine-1.2.0-linux-aarch64.tar.gz'),
+        ],
+      }),
+    ).toEqual({
+      error: `${where} (v1.2.0) has no build for x86_64 Linux.`,
+    })
+    expect(pickReleaseBuild(FORK_ENGINE, { tag_name: 'v1.2.0', assets: [asset(NAME)] })).toEqual({
+      error: `${where} (v1.2.0) has no checksum for ${NAME}.`,
+    })
+  })
+
+  it('refuses a release older than the one the app ships with', () => {
+    const OLD_NAME = 'linux-wallpaperengine-1.1.0-linux-x86_64.tar.gz'
+    expect(
+      pickReleaseBuild(FORK_ENGINE, {
+        tag_name: 'v1.1.0',
+        assets: [asset(OLD_NAME), asset(`${OLD_NAME}.sha256`)],
+      }),
+    ).toEqual({
+      error:
+        'The latest jagrat7/wallpaperengine release is 1.1.0, older than the 1.2.0 this version of the app needs.',
+    })
+  })
+})
+
+describe('parseChecksum', () => {
+  const SUM = 'A'.repeat(64)
+
+  it('reads the line for the file, as sha256sum writes it in text or binary mode', () => {
+    expect(parseChecksum(`${SUM}  x.tar.gz\n`, 'x.tar.gz')).toBe('a'.repeat(64))
+    expect(parseChecksum(`${'b'.repeat(64)}  y\n${SUM} *x.tar.gz\n`, 'x.tar.gz')).toBe(
+      'a'.repeat(64),
+    )
+  })
+
+  it('finds nothing for another file or a malformed sum', () => {
+    expect(parseChecksum(`${SUM}  y.tar.gz\n`, 'x.tar.gz')).toBeUndefined()
+    expect(parseChecksum(`${'a'.repeat(63)}  x.tar.gz\n`, 'x.tar.gz')).toBeUndefined()
+    expect(parseChecksum('', 'x.tar.gz')).toBeUndefined()
   })
 })

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Layers, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
+import { Layers, Monitor, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
 import type { MakerProject } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
@@ -8,18 +8,29 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { editedAgo } from '@/lib/maker'
 import { mediaUrl } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
 interface ProjectCardProps {
   project: MakerProject
+  /** Whether the wallpaper is on a screen now. */
+  onDesktop?: boolean
   onOpen: () => void
   onDelete: () => void
   glassClassName?: string
 }
 
-/** A maker project in the Create page's grid: its preview and title; opens the editor. */
-export function ProjectCard({ project, onOpen, onDelete, glassClassName }: ProjectCardProps) {
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+/** A maker project in the Create page's grid: its preview, title and when it was edited. */
+export function ProjectCard({
+  project,
+  onDesktop,
+  onOpen,
+  onDelete,
+  glassClassName,
+}: ProjectCardProps) {
   const { document } = project
   const thumbnail = project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null
   // A preview that failed to load shows the plain tile; a newer one gets a new URL and tries again
@@ -32,16 +43,11 @@ export function ProjectCard({ project, onOpen, onDelete, glassClassName }: Proje
   return (
     <div
       className={cn(
-        'group border-border bg-card relative overflow-hidden rounded-xl border transition-shadow hover:shadow-md',
+        'group border-border bg-card has-[>button:focus-visible]:ring-ring/60 relative overflow-hidden rounded-xl border transition-shadow hover:shadow-md has-[>button:focus-visible]:ring-[3px]',
         glassClassName,
       )}
     >
-      <button
-        type="button"
-        onClick={onOpen}
-        className="block w-full text-left focus-visible:outline-none"
-        aria-label={`Edit ${document.title}`}
-      >
+      <button type="button" onClick={onOpen} className="block w-full text-left outline-none">
         <div className="bg-muted relative aspect-video overflow-hidden">
           {thumbnail && thumbnail !== failed && (
             <img
@@ -52,21 +58,33 @@ export function ProjectCard({ project, onOpen, onDelete, glassClassName }: Proje
               className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             />
           )}
+          {onDesktop && (
+            <span className="bg-background/85 absolute top-2 left-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur">
+              <Monitor className="text-primary size-3" aria-hidden />
+              On desktop
+            </span>
+          )}
         </div>
-        <div className="flex items-center gap-3 px-3 py-2.5 pr-11">
-          <h3 className="min-w-0 flex-1 truncate font-semibold">{document.title}</h3>
-          <span className="text-muted-foreground flex shrink-0 items-center gap-2.5 text-xs">
-            <span className="flex items-center gap-1" title="Layers">
-              <Layers className="size-3.5" aria-hidden />
-              {document.layers.length}
+        <div className="px-3 py-2.5 pr-11">
+          <h3 className="truncate font-semibold">{document.title}</h3>
+          <p className="text-muted-foreground mt-0.5 flex items-center gap-2.5 text-xs">
+            <span>Edited {editedAgo(project.updatedAt)}</span>
+            <span
+              className="flex items-center gap-1"
+              title={plural(document.layers.length, 'layer')}
+            >
+              <Layers className="size-3" aria-hidden />
+              <span aria-hidden>{document.layers.length}</span>
+              <span className="sr-only">, {plural(document.layers.length, 'layer')}</span>
             </span>
             {effects > 0 && (
-              <span className="flex items-center gap-1" title="Effects">
-                <Sparkles className="size-3.5" aria-hidden />
-                {effects}
+              <span className="flex items-center gap-1" title={plural(effects, 'effect')}>
+                <Sparkles className="size-3" aria-hidden />
+                <span aria-hidden>{effects}</span>
+                <span className="sr-only">, {plural(effects, 'effect')}</span>
               </span>
             )}
-          </span>
+          </p>
         </div>
       </button>
 
@@ -75,7 +93,7 @@ export function ProjectCard({ project, onOpen, onDelete, glassClassName }: Proje
           <Button
             size="icon-sm"
             variant="ghost"
-            className="absolute right-1.5 bottom-1 size-8"
+            className="absolute right-1.5 bottom-2.5 size-8"
             aria-label={`More actions for ${document.title}`}
           >
             <MoreVertical className="size-4" />

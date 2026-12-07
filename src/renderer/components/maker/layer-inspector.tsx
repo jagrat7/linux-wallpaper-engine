@@ -1,169 +1,148 @@
-import type { ReactNode } from 'react'
+import { useRef } from 'react'
 import { MAKER_FONTS, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
-import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
-import { SliderControl } from '@/components/settings/controls/slider-control'
 import { Input } from '@/components/ui/input'
-import { MAKER_PARTICLE_OPTIONS, changeLayer } from '@/lib/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { MAKER_PARTICLE_OPTIONS, changeLayer, particleNote, type LayerPart } from '@/lib/maker'
+import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { EffectSettings } from './effect-settings'
+import { InspectorRow } from './inspector-row'
+import { PANEL_FIELD } from './number-field'
+import { ValueSlider } from './value-slider'
 
 interface LayerInspectorProps {
   document: MakerDocument
   layer: MakerLayer
+  /** The row picked under the layer, whose settings show. */
+  part: LayerPart
   change: MakerChange
+  /** Focuses a new caption's text, so typing replaces it. */
+  focusText?: boolean
 }
 
-// A labelled control; `reset` puts a changed value back
-const row = (label: string, control: ReactNode, reset?: () => void) => (
-  <SettingRow
-    key={label}
-    label={label}
-    changed={reset !== undefined}
-    onClear={reset}
-    clearLabel="Reset to default"
-    className="gap-3 bg-transparent px-2 py-1.5 ring-0"
-  >
-    {control}
-  </SettingRow>
-)
+/**
+ * The settings of the row picked under a layer: one of a picture's effects, a caption's text
+ * and look, or a particle layer's preset.
+ */
+export function LayerInspector({ document, layer, part, change, focusText }: LayerInspectorProps) {
+  // `field` groups quick edits to one field, such as a slider drag, into one undo step
+  const update = (field: string, edit: (layer: MakerLayer) => MakerLayer) =>
+    change((current) => changeLayer(current, layer.id, edit), { group: `${layer.id}:${field}` })
+  // A new caption's text is selected the first time it takes focus, so typing replaces it
+  const selectText = useRef(focusText)
 
-/** The selected layer's own settings: where it sits, and its picture, caption or particles. */
-export function LayerInspector({ document, layer, change }: LayerInspectorProps) {
-  const update = (edit: (layer: MakerLayer) => MakerLayer) =>
-    change((current) => changeLayer(current, layer.id, edit))
-  const centre = [document.width / 2, document.height / 2]
-
-  const axis = (index: 0 | 1, label: string, max: number) =>
-    row(
-      label,
-      <SliderControl
-        min={0}
-        max={max}
-        step={1}
-        value={Math.round(layer.origin[index])}
-        onChange={(value) =>
-          update((current) => {
-            const origin: [number, number] = [current.origin[0], current.origin[1]]
-            origin[index] = value
-            return { ...current, origin }
-          })
-        }
-        className="w-28"
-      />,
-      layer.origin[index] === centre[index]
-        ? undefined
-        : () =>
-            update((current) => {
-              const origin: [number, number] = [current.origin[0], current.origin[1]]
-              origin[index] = centre[index]
-              return { ...current, origin }
-            }),
-    )
+  if (typeof part === 'number') {
+    const instance =
+      layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    return instance ? (
+      <EffectSettings layerId={layer.id} instance={instance} change={change} />
+    ) : null
+  }
 
   return (
-    <section className="space-y-0.5" aria-label="Layer">
+    <div>
       {layer.kind === 'text' && (
         <>
-          <div className="px-2 pb-1.5">
-            <Input
-              value={layer.text}
-              onChange={(event) =>
-                update((current) =>
-                  current.kind === 'text' ? { ...current, text: event.target.value } : current,
-                )
-              }
-              placeholder="Text"
-              aria-label="Text"
-            />
-          </div>
-          {row(
-            'Font',
-            <SelectControl
-              options={MAKER_FONTS}
-              value={layer.font}
-              onChange={(font) =>
-                update((current) => (current.kind === 'text' ? { ...current, font } : current))
-              }
-              triggerClassName="h-7 w-36 text-xs"
-            />,
-          )}
-          {row(
-            'Size',
-            <SliderControl
-              min={8}
-              max={Math.max(64, Math.round(document.height / 3))}
-              step={1}
-              value={layer.pointSize}
-              onChange={(pointSize) =>
-                update((current) => (current.kind === 'text' ? { ...current, pointSize } : current))
-              }
-              className="w-28"
-            />,
-          )}
-          {row(
-            'Color',
-            <ColorControl
-              value={propertyColorToHex(layer.color)}
-              onChange={(hex) =>
-                update((current) =>
-                  current.kind === 'text'
-                    ? { ...current, color: hexToPropertyColor(hex) }
-                    : current,
-                )
-              }
-            />,
-          )}
+          <InspectorRow label="Text" stacked>
+            {(labelId) => (
+              <Input
+                autoFocus={focusText}
+                onFocus={(event) => {
+                  if (!selectText.current) return
+                  selectText.current = false
+                  event.currentTarget.select()
+                }}
+                value={layer.text}
+                onChange={(event) =>
+                  update('text', (current) =>
+                    current.kind === 'text' ? { ...current, text: event.target.value } : current,
+                  )
+                }
+                placeholder="Type a caption"
+                aria-labelledby={labelId}
+                className={cn(PANEL_FIELD, 'h-8')}
+              />
+            )}
+          </InspectorRow>
+          <InspectorRow label="Font">
+            {(labelId) => (
+              <SelectControl
+                options={MAKER_FONTS}
+                value={layer.font}
+                labelledBy={labelId}
+                onChange={(font) =>
+                  update('font', (current) =>
+                    current.kind === 'text' ? { ...current, font } : current,
+                  )
+                }
+                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+              />
+            )}
+          </InspectorRow>
+          <InspectorRow label="Size">
+            {(labelId) => (
+              <ValueSlider
+                min={8}
+                max={Math.max(64, Math.round(document.height / 3))}
+                step={1}
+                floor={1}
+                value={layer.pointSize}
+                labelledBy={labelId}
+                onChange={(pointSize) =>
+                  update('size', (current) =>
+                    current.kind === 'text' ? { ...current, pointSize } : current,
+                  )
+                }
+              />
+            )}
+          </InspectorRow>
+          <InspectorRow label="Color">
+            {(labelId) => (
+              <ColorControl
+                value={propertyColorToHex(layer.color)}
+                labelledBy={labelId}
+                onChange={(hex) =>
+                  update('color', (current) =>
+                    current.kind === 'text'
+                      ? { ...current, color: hexToPropertyColor(hex) }
+                      : current,
+                  )
+                }
+              />
+            )}
+          </InspectorRow>
         </>
       )}
 
-      {layer.kind === 'particle' &&
-        row(
-          'Preset',
-          <SelectControl
-            options={MAKER_PARTICLE_OPTIONS.map((preset) => ({
-              label: preset.label,
-              value: preset.id,
-            }))}
-            value={layer.preset}
-            onChange={(id) =>
-              update((current) => {
-                const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
-                return current.kind === 'particle' && preset
-                  ? { ...current, preset: preset.id, name: preset.name }
-                  : current
-              })
-            }
-            triggerClassName="h-7 w-44 text-xs"
-          />,
-        )}
-
-      {axis(0, 'X', document.width)}
-      {axis(1, 'Y', document.height)}
-
-      {layer.kind === 'image' &&
-        row(
-          'Scale',
-          <SliderControl
-            min={0.1}
-            max={3}
-            step={0.05}
-            value={layer.scale[0]}
-            onChange={(scale) =>
-              update((current) =>
-                current.kind === 'image' ? { ...current, scale: [scale, scale] } : current,
-              )
-            }
-            className="w-28"
-          />,
-          layer.scale[0] === 1 && layer.scale[1] === 1
-            ? undefined
-            : () =>
-                update((current) =>
-                  current.kind === 'image' ? { ...current, scale: [1, 1] } : current,
-                ),
-        )}
-    </section>
+      {layer.kind === 'particle' && (
+        <>
+          <InspectorRow label="Preset">
+            {(labelId) => (
+              <SelectControl
+                options={MAKER_PARTICLE_OPTIONS.map((preset) => ({
+                  label: preset.label,
+                  value: preset.id,
+                }))}
+                value={layer.preset}
+                labelledBy={labelId}
+                onChange={(id) =>
+                  update('preset', (current) => {
+                    const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
+                    return current.kind === 'particle' && preset
+                      ? { ...current, preset: preset.id, name: preset.name }
+                      : current
+                  })
+                }
+                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+              />
+            )}
+          </InspectorRow>
+          {particleNote(layer.preset) && (
+            <p className="text-muted-foreground px-1 text-xs">{particleNote(layer.preset)}</p>
+          )}
+        </>
+      )}
+    </div>
   )
 }

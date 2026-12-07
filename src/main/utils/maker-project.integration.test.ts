@@ -156,6 +156,35 @@ describe('scene project generator', () => {
     expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
   })
 
+  it('writes the editor’s scene defaults for a document with no scene options', () => {
+    expect(scene(newDocument('plain', WIDTH, HEIGHT)).general).toMatchObject({
+      bloom: false,
+      bloomstrength: 2,
+      cameraparallax: false,
+      camerashake: false,
+      clearcolor: '0.70000 0.70000 0.70000',
+      gravitydirection: '0.00000 -1.00000 0.00000',
+      perspectiveoverridefov: 90,
+      windenabled: false,
+      zoom: 1,
+    })
+  })
+
+  it('writes changed scene options, and bound ones as user values', () => {
+    const document: MakerDocument = {
+      ...newDocument('scene', WIDTH, HEIGHT),
+      scene: {
+        values: { bloom: true, clearcolor: '1 0 0' },
+        bindings: { clearcolor: 'background' },
+      },
+      properties: [{ name: 'background', text: 'Background', type: 'color', value: '1 0 0' }],
+    }
+    expect(scene(document).general).toMatchObject({
+      bloom: true,
+      clearcolor: { user: 'background', value: '1.00000 0.00000 0.00000' },
+    })
+  })
+
   it.skipIf(!canRender)(
     'renders a project with two effects to a frame that shows them',
     async () => {

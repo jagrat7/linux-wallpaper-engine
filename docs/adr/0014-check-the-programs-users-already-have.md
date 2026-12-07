@@ -29,7 +29,7 @@ interface BackendRequirements {
 
 A flag counts when the help lists it as an option, on its own or after its short form (`-v, --volume`). It must start after a line start, space, comma or bracket, and end before a space, comma, `=`, `<`, bracket or line end. So `--screen` is not found inside `--screen-root`. Help on stdout and on stderr both count.
 
-The Wallpaper Engine backend requires all 16 flags that the renderer, the playlist runner and the settings pass. The newest are `--playlist` (upstream on 2025-12-09) and `--disable-particles` (2025-12-10), so `since` is "built on 2025-12-10". Read from upstream's `ApplicationContext.cpp` on 2026-12-01.
+The Wallpaper Engine backend requires all 16 flags that the renderer, the playlist runner and the settings pass. The newest are `--playlist` (upstream on 2025-12-09) and `--disable-particles` (2025-12-10), so `since` is "built on 2025-12-10". Read from upstream's `ApplicationContext.cpp` on 2026-12-01. ADR 0015 added `--headless` and `--frame-stream`, which only our fork lists, and made `since` the fork release the app ships with.
 
 ### `backendService.query()` reports it, from the run it already made
 

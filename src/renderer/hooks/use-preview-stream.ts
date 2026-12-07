@@ -68,7 +68,8 @@ export function usePreviewStream(
       for (;;) {
         if (!visible()) await new Promise<void>((resolve) => (wake = resolve))
         const { done, value } = await reader.read()
-        if (done) return
+        // The renderer stopping on its own leaves a frozen frame, so it counts as a failure
+        if (done) throw new Error('The live preview stopped')
         push(value)
       }
     }

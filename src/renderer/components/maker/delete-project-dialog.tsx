@@ -36,9 +36,10 @@ export function DeleteProjectDialog({ project, onClose, onDeleted }: DeleteProje
       setError(result.error)
       return
     }
-    await invalidate('maker.snapshot')
+    // Away first, so the editor never shows the project as gone on the way out
     onClose()
     onDeleted?.()
+    await invalidate('maker.snapshot')
   }
 
   return (

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { WALLPAPER_ENGINE_BACKEND, type Backend } from '@wallpaperx/contracts/provider'
 
 // Fake host programs for tests: a `linux-wallpaperengine` that stays alive, display
 // tools, the desktop portal and package managers. Each one is a bash script in a
@@ -43,9 +44,10 @@ const fixture = (name: string) =>
 
 /**
  * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
- * `linux-wallpaperengine --help` as argparse prints it, from upstream's
- * `ApplicationContext.cpp` (read 2026-10-28), listing every flag the renderer
- * passes; `awww img --help` as clap prints it, from awww 0.12.1, and
+ * `linux-wallpaperengine --help` as our fork's 1.2.0 release prints it, listing
+ * every flag the renderer and the maker pass, and `engineUpstream` as upstream's
+ * `ApplicationContext.cpp` (read 2026-10-28) prints it, without `--headless` and
+ * `--frame-stream`; `awww img --help` as clap prints it, from awww 0.12.1, and
  * `awwwImgNoCache` as later builds (awww's `main` since 2bc35c9) print it, with
  * `--no-cache`; and `swaybg --help`
  * on stdout, from the `usage` string of swaybg's `main.c`: `swaybg` as 1.0 to 1.2.0
@@ -53,11 +55,37 @@ const fixture = (name: string) =>
  */
 export const BACKEND_HELP = {
   engine: fixture('linux-wallpaperengine-help.txt'),
+  engineUpstream: fixture('linux-wallpaperengine-help-upstream.txt'),
   awwwImg: fixture('awww-img-help.txt'),
   awwwImgNoCache: fixture('awww-img-help-no-cache.txt'),
   swaybg: fixture('swaybg-help-1.0.txt'),
   swaybgArgNames: fixture('swaybg-help-1.2.2.txt'),
 } as const
+
+/**
+ * The app's own linux-wallpaperengine, downloaded from our fork's release, with
+ * `requires.since` held at 1.2.0. The app's `since` moves to the fork's latest
+ * release at each app release; tests of versions read this one, so they don't.
+ */
+export const FORK_ENGINE: Backend = {
+  ...WALLPAPER_ENGINE_BACKEND,
+  requires: { ...WALLPAPER_ENGINE_BACKEND.requires!, since: '1.2.0' },
+}
+
+/**
+ * linux-wallpaperengine as package managers hold it: upstream's `-git` build in the
+ * AUR and chaotic-aur, and nixpkgs. The app's own backend downloads our fork's
+ * release instead (`packages.release`); this one keeps the package-manager routes,
+ * which swaybg and awww also take, tested on a program that is built from source.
+ */
+export const PACKAGED_ENGINE: Backend = {
+  ...FORK_ENGINE,
+  packages: {
+    pacman: 'linux-wallpaperengine-git',
+    aur: 'linux-wallpaperengine-git',
+    nix: 'linux-wallpaperengine',
+  },
+}
 
 /** Bash that prints `text` exactly, for a fake's help. */
 export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text}LWE_TEXT_END`

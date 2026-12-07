@@ -37,6 +37,13 @@ export interface BackendPackages {
   apt?: string
   /** In the Fedora repositories, installed with dnf. */
   dnf?: string
+  /**
+   * A GitHub repository, `owner/name`, whose latest release has a ready-to-run
+   * x86_64 build, `<command>-<version>-linux-x86_64.tar.gz` with its `.sha256`.
+   * The app downloads it into its own folder, with no package manager or password,
+   * and runs it ahead of any copy on PATH. Any other route is then never offered.
+   */
+  release?: string
 }
 
 /**
@@ -51,7 +58,11 @@ export interface BackendRequirements {
   flags: readonly string[]
   /** Long flags the app passes only where the help lists them, reported in `accepts`. */
   optional?: readonly string[]
-  /** The first release that lists every flag, for the message, such as `0.12.0`. */
+  /**
+   * The first release that lists every flag, for the message, such as `0.12.0`.
+   * For a backend the app downloads (`packages.release`), it is also the oldest
+   * release this version of the app runs: an older download is `unusable`.
+   */
   since: string
 }
 
@@ -81,14 +92,12 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
   label: 'linux-wallpaperengine',
   docsUrl:
     'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-linux-wallpaperengine',
-  // Debian, Ubuntu and Fedora have no package; the upstream project publishes no binaries
-  packages: {
-    pacman: 'linux-wallpaperengine-git',
-    aur: 'linux-wallpaperengine-git',
-    nix: 'linux-wallpaperengine',
-  },
-  // Every flag the renderer, the playlist runner and the settings pass. Upstream
-  // added --playlist on 2025-12-09 and --disable-particles on 2025-12-10
+  // Our fork, with off-screen previews, camera shake and the maker's fixes that
+  // upstream Almamu/linux-wallpaperengine lacks. Its releases bundle their libraries
+  packages: { release: 'jagrat7/wallpaperengine' },
+  // Every flag the renderer, the playlist runner, the settings and the maker pass.
+  // Only the fork's builds list --headless and --frame-stream, so any other build
+  // reads as unusable and Update downloads the fork's
   requires: {
     flags: [
       '--screen-root',
@@ -107,10 +116,14 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       '--disable-parallax',
       '--disable-particles',
       '--set-property',
+      '--headless',
+      '--frame-stream',
     ],
-    // Off-screen previews in the maker; without them a preview renders in a window
+    // The maker's off-screen previews, reported in `accepts` too
     optional: ['--headless', '--frame-stream'],
-    since: 'built on 2025-12-10',
+    // The fork's release this version of the app was released with. The app's
+    // release workflow refuses to ship while it is behind the fork's latest
+    since: '1.2.1',
   },
 }
 
@@ -192,13 +205,16 @@ export const KIND_RENDERERS: Record<WallpaperKind, readonly RendererId[]> = {
 }
 
 /** How the app can install a backend, in the order it tries them on Arch. */
-export const INSTALL_METHODS = ['pacman', 'aur', 'nix', 'apt', 'dnf'] as const
+export const INSTALL_METHODS = ['release', 'pacman', 'aur', 'nix', 'apt', 'dnf'] as const
 export type InstallMethod = (typeof INSTALL_METHODS)[number]
 
 /** How the app installs a backend on this machine. */
 export interface InstallRoute {
   method: InstallMethod
-  /** The program it runs, such as `pacman`, `yay`, `paru`, `nix`, `apt-get` or `dnf`. */
+  /**
+   * The program it runs, such as `pacman`, `yay`, `paru`, `nix`, `apt-get` or `dnf`,
+   * or `github` for a release the app downloads itself.
+   */
   tool: string
   package: string
   /** Asks for an admin password through polkit (`pkexec`). The app never sees it. */
@@ -280,10 +296,11 @@ export interface BackendInstall {
  * - `aur`: a package no repository has, so it was built here, usually from the AUR, such as `awww-git`.
  * - `apt`, `dnf`: a Debian or Ubuntu package (dpkg), or a Fedora one (rpm).
  * - `nix`: a package in the Nix store, by its store name.
+ * - `release`: the build the app downloaded from the GitHub release of `package` (`BackendPackages.release`).
  * - `path`: a file no package manager owns, such as a build copied to `/usr/local/bin`.
  */
 export type BackendSource =
-  | { kind: 'pacman' | 'aur' | 'apt' | 'dnf' | 'nix'; package: string }
+  | { kind: 'pacman' | 'aur' | 'apt' | 'dnf' | 'nix' | 'release'; package: string }
   | { kind: 'path' }
 
 /** Where a backend stands on this machine. */

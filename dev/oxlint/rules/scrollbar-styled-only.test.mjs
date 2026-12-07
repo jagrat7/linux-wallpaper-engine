@@ -9,6 +9,7 @@ const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: 'tsx' } },
 })
 const error = (className) => ({ messageId: 'useScrollbarStyled', data: { className } })
+const unstyled = (className) => ({ messageId: 'styleScroller', data: { className } })
 
 tester.run('scrollbar-styled-only', scrollbarStyledOnly, {
   valid: [
@@ -18,6 +19,10 @@ tester.run('scrollbar-styled-only', scrollbarStyledOnly, {
     { code: '<div className="md:scrollbar-styled" />' },
     { code: "const label = 'Hide the scrollbar'" },
     { code: "const label = 'scrollbar'" },
+    { code: '<div className="overflow-hidden overflow-x-clip" />' },
+    { code: '<div className={`scrollbar-styled ${extra} overflow-auto`} />' },
+    { code: '<div className="md:scrollbar-styled md:overflow-y-scroll" />' },
+    { code: "const note = 'set overflow-y on the list'" },
     {
       code: '<div className="scrollbar-none" />',
       options: [{ allow: ['scrollbar-styled', 'scrollbar-none'] }],
@@ -26,7 +31,7 @@ tester.run('scrollbar-styled-only', scrollbarStyledOnly, {
   invalid: [
     {
       code: '<div className="scrollbar-thin overflow-y-auto" />',
-      errors: [error('scrollbar-thin')],
+      errors: [error('scrollbar-thin'), unstyled('overflow-y-auto')],
     },
     {
       code: "cn('border scrollbar-thumb-border/40 hover:scrollbar-thumb-border')",
@@ -56,5 +61,14 @@ tester.run('scrollbar-styled-only', scrollbarStyledOnly, {
     { code: '<div className="!scrollbar-thin" />', errors: [error('!scrollbar-thin')] },
     { code: '<div className={`scrollbar-${kind}`} />', errors: [error('scrollbar-')] },
     { code: "cn('hover:scrollbar-' + kind)", errors: [error('hover:scrollbar-')] },
+    { code: '<div className="max-h-80 overflow-y-auto" />', errors: [unstyled('overflow-y-auto')] },
+    {
+      code: "cn('flex md:overflow-scroll', open && 'p-2')",
+      errors: [unstyled('md:overflow-scroll')],
+    },
+    {
+      code: '<div className={`${extra} overflow-x-auto`} />',
+      errors: [unstyled('overflow-x-auto')],
+    },
   ],
 })

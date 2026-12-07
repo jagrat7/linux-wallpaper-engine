@@ -1,13 +1,33 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { MAKER_EFFECTS } from '@wallpaperx/contracts/maker'
+import { MAKER_EFFECTS, MAKER_SCENE_OPTIONS, findMakerEffect } from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
+  addEffect,
   addParticleLayer,
   addTextLayer,
+  editedAgo,
+  isAngleProperty,
+  layerAt,
+  layerBox,
+  layerParts,
+  layerReplacing,
   makerEffectSummary,
+  makerPropertyLabel,
+  moveLayer,
+  partReplacing,
+  partTitle,
+  particleNote,
+  removeUserProperty,
+  renameUserProperty,
   reorderLayers,
   searchMakerEffects,
+  setSceneValue,
+  toggleBinding,
+  toggleEffect,
+  toggleSceneBinding,
+  unzoomPoint,
+  zoomBox,
 } from './maker'
 
 const picture = {
@@ -41,38 +61,279 @@ describe('reorderLayers', () => {
   })
 })
 
+describe('removing a layer', () => {
+  it('hands its place to the layer under it, or over it when it was lowest', () => {
+    const document = addParticleLayer(addTextLayer(structuredClone(picture)))
+    const [image, text, particle] = document.layers
+    expect(layerReplacing(document, particle?.id ?? 0)).toBe(text)
+    expect(layerReplacing(document, text?.id ?? 0)).toBe(image)
+    expect(layerReplacing(document, image?.id ?? 0)).toBe(text)
+    expect(layerReplacing(structuredClone(picture), 17)).toBeUndefined()
+  })
+})
+
+describe('rows under a layer', () => {
+  const [first, second] = MAKER_EFFECTS
+  const withEffects = addEffect(
+    addEffect(structuredClone(picture), 17, first?.id ?? ''),
+    17,
+    second?.id ?? '',
+  )
+  const image = withEffects.layers[0]
+  const ids = image?.kind === 'image' ? image.effects.map(({ id }) => id) : []
+
+  it('lists a picture’s effects in the order they apply', () => {
+    expect(image && layerParts(image)).toEqual(ids)
+  })
+
+  it('lists a caption’s own settings', () => {
+    const caption = addTextLayer(structuredClone(picture)).layers.at(-1)
+    expect(caption && layerParts(caption)).toEqual(['settings'])
+    expect(caption && partTitle(caption, 'settings')).toBe('Caption')
+  })
+
+  it('names an effect row after its effect', () => {
+    expect(image && partTitle(image, ids[0] ?? 0)).toBe(first?.name)
+  })
+
+  it('picks the effect under a removed one, else the one over it, else none', () => {
+    expect(image && partReplacing(image, ids[0] ?? 0)).toBe(ids[1])
+    expect(image && partReplacing(image, ids[1] ?? 0)).toBe(ids[0])
+    const single = addEffect(structuredClone(picture), 17, first?.id ?? '').layers[0]
+    const only = single?.kind === 'image' ? single.effects[0]?.id : undefined
+    expect(single && partReplacing(single, only ?? 0)).toBeNull()
+  })
+
+  it('hides and shows an effect', () => {
+    const hidden = toggleEffect(withEffects, 17, ids[0] ?? 0).layers[0]
+    expect(hidden?.kind === 'image' && hidden.effects[0]?.visible).toBe(false)
+  })
+})
+
 describe('what the editor offers', () => {
-  it('offers every effect the renderer draws, once, and none it draws blank', () => {
+  it('offers every effect the renderer draws, once, and none it draws blank or needs a mask for', () => {
     const offered = MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id))
     expect(offered.toSorted()).toEqual(
       MAKER_EFFECTS.filter(({ support }) => support !== 'broken')
         .map(({ id }) => id)
+        .filter(
+          (id) =>
+            ![
+              'shake',
+              'waterflow',
+              'iris',
+              'blend',
+              'xray',
+              'depthparallax',
+              'refraction',
+              'fire',
+            ].includes(id),
+        )
         .toSorted(),
+    )
+    const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
+    expect(reflection && makerEffectSummary(reflection)).toBe(
+      'Adds a reflection effect to the image.',
     )
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
   })
+
+  it('starts particles on a preset the preview shows at once, and warns about slow ones', () => {
+    const particle = addParticleLayer(structuredClone(picture)).layers.at(-1)
+    const preset = particle?.kind === 'particle' ? particle.preset : ''
+    expect(preset).toBe('snow-2')
+    expect(particleNote(preset)).toBeUndefined()
+    expect(particleNote('snow-0')).toMatch(/while/)
+  })
+
+  it("names an area's points as its corners, and a line's as its ends", () => {
+    expect(label('perspective', 'point0')).toBe('Top left')
+    expect(label('perspective', 'point2')).toBe('Bottom right')
+    expect(label('swing', 'point1')).toBe('End')
+    expect(label('swing', 'speed')).toBe('Speed')
+  })
 })
 
-const ids = (groups: typeof MAKER_EFFECT_GROUPS) =>
-  groups.flatMap(({ effects }) => effects.map(({ id }) => id))
+const label = (effect: string, key: string) => {
+  const definition = findMakerEffect(effect)
+  const property = definition?.properties.find((candidate) => candidate.key === key)
+  return definition && property && makerPropertyLabel(definition, property)
+}
+
+const ids = (query: string) => searchMakerEffects(query).map(({ id }) => id)
 
 describe('finding an effect', () => {
   it('offers everything for an empty query', () => {
-    expect(searchMakerEffects('  ')).toBe(MAKER_EFFECT_GROUPS)
+    expect(ids('  ')).toEqual(
+      MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id)),
+    )
   })
 
   it('matches names, descriptions and groups, every word, ignoring case', () => {
-    expect(ids(searchMakerEffects('RIPPLE'))).toEqual(
-      expect.arrayContaining(['waterripple', 'cursorripple']),
-    )
-    expect(ids(searchMakerEffects('water ripple'))).toEqual(['waterripple'])
-    expect(searchMakerEffects('blur').map(({ group }) => group)).toContain('blur')
-    expect(searchMakerEffects('nothing like this')).toEqual([])
+    expect(ids('RIPPLE')).toEqual(expect.arrayContaining(['waterripple', 'cursorripple']))
+    expect(ids('water ripple')).toEqual(['waterripple'])
+    expect(ids('nothing like this')).toEqual([])
+  })
+
+  it('puts the effect named by the search first, across groups', () => {
+    expect(ids('perspective')[0]).toBe('perspective')
+    expect(ids('blu')[0]).toBe('blur')
+    // Shine starts with the query; Light Shafts, in an earlier group, only holds it
+    const found = ids('sh')
+    expect(found.indexOf('shine')).toBeLessThan(found.indexOf('lightshafts'))
   })
 
   it('reads descriptions as plain text', () => {
     const parallax = MAKER_EFFECTS.find(({ id }) => id === 'depthparallax')
     expect(parallax?.description).toMatch(/<b>/)
     expect(parallax && makerEffectSummary(parallax)).not.toMatch(/[<>]/)
+  })
+})
+
+describe('layers on the canvas', () => {
+  it('starts a caption big enough to read at preview size', () => {
+    const text = addTextLayer(structuredClone(picture)).layers.at(-1)
+    expect(text?.kind === 'text' && text.pointSize).toBe(90)
+  })
+
+  it('places a picture by its centre, as a box from the top left', () => {
+    const moved = moveLayer(structuredClone(picture), 17, [500, 300])
+    const layer = moved.layers[0]
+    expect(layer && layerBox(layer, moved)).toEqual({
+      left: 500 - 960,
+      top: 300 - 540,
+      width: 1920,
+      height: 1080,
+    })
+  })
+
+  it('keeps a moved layer on the canvas, in whole pixels', () => {
+    expect(moveLayer(structuredClone(picture), 17, [-40, 2000.6]).layers[0]?.origin).toEqual([
+      0, 1080,
+    ])
+  })
+
+  it('keeps the exact centre and an untouched axis on an odd-sized canvas', () => {
+    const odd = {
+      ...structuredClone(picture),
+      width: 1001,
+      layers: [{ ...structuredClone(picture.layers[0]), origin: [300, 540] as [number, number] }],
+    }
+    expect(moveLayer(odd, 17, [500.5, 540]).layers[0]?.origin).toEqual([500.5, 540])
+    const centred = moveLayer(odd, 17, [500.5, 540])
+    expect(moveLayer(centred, 17, [500.5, 700]).layers[0]?.origin).toEqual([500.5, 700])
+  })
+
+  it('leaves the document as it was when a move changes nothing', () => {
+    const document = structuredClone(picture)
+    // A nudge against the left edge, and a layer that is gone
+    const atEdge = moveLayer(document, 17, [0, 540])
+    expect(moveLayer(atEdge, 17, [-10, 540])).toBe(atEdge)
+    expect(moveLayer(document, 99, [10, 10])).toBe(document)
+  })
+
+  it('picks the top visible layer under a point', () => {
+    const document = addTextLayer(structuredClone(picture))
+    const text = document.layers.at(-1)
+    // The caption sits in the middle; a corner only has the picture
+    expect(layerAt(document, 960, 540)?.id).toBe(text?.id)
+    expect(layerAt(document, 10, 10)?.id).toBe(17)
+    const hidden = {
+      ...document,
+      layers: document.layers.map((layer) => ({ ...layer, visible: layer.id === 17 })),
+    }
+    expect(layerAt(hidden, 960, 540)?.id).toBe(17)
+  })
+})
+
+describe('effect values', () => {
+  it('shows directions and turning sliders in degrees, and leaves other sliders alone', () => {
+    const angles = MAKER_EFFECTS.flatMap((effect) =>
+      effect.properties.filter(isAngleProperty).map((property) => `${effect.id}.${property.key}`),
+    )
+    expect(angles).toContain('cloudmotion.ui_editor_properties_direction')
+    expect(angles).toContain('spin.angle')
+    // The light shafts' start and end angles are a 0 to 1 share, not radians
+    expect(angles).not.toContain('lightshafts.rayzstartangle')
+    expect(angles.some((key) => key.endsWith('.speed'))).toBe(false)
+  })
+})
+
+describe('wallpaper settings', () => {
+  it('renames a setting, and taking it out unbinds the effect that drove it', () => {
+    const withBlur = addEffect(structuredClone(picture), 17, 'blur')
+    const layer = withBlur.layers[0]
+    const instance = layer?.kind === 'image' ? layer.effects[0] : undefined
+    const property = findMakerEffect('blur')?.properties.find(
+      (candidate) => candidate.control === 'slider',
+    )
+    if (!instance || !property) throw new Error('blur has no slider')
+    const bound = toggleBinding(withBlur, 17, instance, property)
+    const name = bound.properties[0]?.name ?? ''
+    expect(renameUserProperty(bound, name, 'Softness').properties[0]?.text).toBe('Softness')
+
+    const removed = removeUserProperty(bound, name)
+    const after = removed.layers[0]
+    expect(removed.properties).toEqual([])
+    expect(after?.kind === 'image' && after.effects[0]?.bindings).toEqual({})
+  })
+})
+
+const sceneOption = (key: string) => {
+  const option = MAKER_SCENE_OPTIONS.find((candidate) => candidate.key === key)
+  if (!option) throw new Error(`no scene option ${key}`)
+  return option
+}
+
+describe('scene options', () => {
+  it('keeps only changed options, and a value back at its default drops out', () => {
+    const bloom = sceneOption('bloom')
+    const on = setSceneValue(structuredClone(picture), bloom, true)
+    expect(on.scene?.values).toEqual({ bloom: true })
+    expect(setSceneValue(on, bloom, false).scene?.values).toEqual({})
+  })
+
+  it('exposes an option under its section, carries changes over, and taking it out unbinds it', () => {
+    const background = sceneOption('clearcolor')
+    const bound = toggleSceneBinding(structuredClone(picture), 'General', background)
+    expect(bound.properties).toEqual([
+      {
+        name: 'scene_clearcolor',
+        text: 'General: Background',
+        type: 'color',
+        value: '0.7 0.7 0.7',
+      },
+    ])
+    expect(setSceneValue(bound, background, '1 0 0').properties[0]?.value).toBe('1 0 0')
+
+    const removed = removeUserProperty(bound, 'scene_clearcolor')
+    expect(removed.properties).toEqual([])
+    expect(removed.scene?.bindings).toEqual({})
+  })
+})
+
+describe('scene zoom', () => {
+  const zoomed = setSceneValue(structuredClone(picture), sceneOption('zoom'), 2)
+
+  it('shows a box magnified about the canvas centre, and maps a point back', () => {
+    const box = { left: 1160, top: 540, width: 100, height: 100 }
+    expect(zoomBox(box, zoomed)).toEqual({ left: 1360, top: 540, width: 200, height: 200 })
+    expect(unzoomPoint(zoomed, 1360, 540)).toEqual([1160, 540])
+  })
+
+  it('leaves an unzoomed scene alone', () => {
+    expect(unzoomPoint(structuredClone(picture), 100, 200)).toEqual([100, 200])
+  })
+})
+
+describe('editedAgo', () => {
+  const now = Date.UTC(2026, 2, 20, 12)
+  it('reads recent edits in minutes and hours, then days, then a date', () => {
+    expect(editedAgo(now - 20_000, now)).toBe('just now')
+    expect(editedAgo(now - 5 * 60_000, now)).toBe('5 min ago')
+    expect(editedAgo(now - 3 * 3_600_000, now)).toBe('3 h ago')
+    expect(editedAgo(now - 26 * 3_600_000, now)).toBe('yesterday')
+    expect(editedAgo(now - 4 * 86_400_000, now)).toBe('4 days ago')
+    expect(editedAgo(now - 40 * 86_400_000, now)).toMatch(/9|Feb/)
   })
 })
