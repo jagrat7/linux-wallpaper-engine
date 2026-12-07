@@ -98,8 +98,8 @@ export function MakerPreview({
   return (
     <div
       {...dropProps}
-      // A size container, so the frame can fit both its width and its height
-      className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
+      // A size container, so the frame can fit both its width and its height; top-aligned with the panel
+      className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-start justify-center"
     >
       <div
         className={cn(

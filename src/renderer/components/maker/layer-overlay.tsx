@@ -174,10 +174,10 @@ export function LayerOverlay({
       onPointerCancel={endDrag}
       onPointerLeave={() => setHovered(null)}
     >
-      {/* The frame still shows the layer where it was; dimmed, the stand-in reads as the real one */}
+      {/* The frame still shows the layer where it was; blurred, the stand-in reads as the real one */}
       {stale && (
         <div
-          className="bg-background/60 pointer-events-none absolute"
+          className="bg-background/30 pointer-events-none absolute backdrop-blur-[3px]"
           style={asPercent(stale, document)}
         />
       )}
