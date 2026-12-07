@@ -14,6 +14,7 @@ import {
   type CanvasBox,
 } from '@/lib/maker'
 import { cn } from '@/lib/utils'
+import { DragGhost } from './drag-ghost'
 
 // How far the pointer travels before a press on a layer becomes a drag, in screen pixels
 const DRAG_THRESHOLD = 3
@@ -33,6 +34,8 @@ interface LayerOverlayProps {
   selected: MakerLayer | null
   onSelect: (id: number) => void
   change: MakerChange
+  /** The preview is still drawing an older version of the document. */
+  catchingUp: boolean
 }
 
 interface Drag {
@@ -60,15 +63,40 @@ const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
  * Lays the layers over the preview: click one to pick it, drag it to move it, and with the
  * picked one focused, nudge it with the arrow keys (Shift for bigger steps) or remove it with
  * Delete. A picture that fills the canvas is the backdrop: a click picks it, and only a picked
- * backdrop drags. A dragged layer snaps to the canvas's centre lines, unless Alt is held.
+ * backdrop drags. A dragged layer snaps to the canvas's centre lines, unless Alt is held. However
+ * the picked layer moves, a stand-in shows it in its new place until the preview draws it there.
  */
-export function LayerOverlay({ document, selected, onSelect, change }: LayerOverlayProps) {
+export function LayerOverlay({
+  document,
+  selected,
+  onSelect,
+  change,
+  catchingUp,
+}: LayerOverlayProps) {
   const drag = useRef<Drag | null>(null)
   const handle = useRef<HTMLButtonElement>(null)
   const [hovered, setHovered] = useState<MakerLayer | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
   // The canvas's centre lines the dragged layer snapped to
   const [snapped, setSnapped] = useState({ x: false, y: false })
+  // Where the preview last drew the picked layer. However it moved since (a drag, a nudge, typed
+  // X/Y, an undo), that spot is veiled and a stand-in shows the layer's new place until it catches up
+  const [drawn, setDrawn] = useState<{ id: number; x: number; y: number } | null>(null)
+  if (
+    !catchingUp &&
+    selected &&
+    (drawn?.id !== selected.id || drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1])
+  ) {
+    setDrawn({ id: selected.id, x: selected.origin[0], y: selected.origin[1] })
+  }
+  const stale =
+    catchingUp &&
+    selected &&
+    drawn?.id === selected.id &&
+    (drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1]) &&
+    !coversCanvas(selected, document)
+      ? layerBox({ ...selected, origin: [drawn.x, drawn.y] }, document)
+      : null
 
   // A pointer position as canvas pixels from the top left, undoing the scene's zoom
   const canvasPoint = (event: PointerEvent<HTMLDivElement>): [number, number] => {
@@ -150,6 +178,13 @@ export function LayerOverlay({ document, selected, onSelect, change }: LayerOver
       onPointerCancel={endDrag}
       onPointerLeave={() => setHovered(null)}
     >
+      {/* The frame still shows the layer where it was; blurred, the stand-in reads as the real one */}
+      {stale && (
+        <div
+          className="bg-background/30 pointer-events-none absolute backdrop-blur-[3px]"
+          style={asPercent(stale, document)}
+        />
+      )}
       {dragging !== null && snapped.x && (
         <div className="bg-primary/80 pointer-events-none absolute inset-y-0 left-1/2 w-px" />
       )}
@@ -204,6 +239,7 @@ export function LayerOverlay({ document, selected, onSelect, change }: LayerOver
           )}
           style={backdrop ? undefined : asPercent(selectedBox, document)}
         >
+          {stale && <DragGhost layer={selected} document={document} />}
           {selected.kind === 'particle' && (
             <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />
           )}
