@@ -305,8 +305,15 @@ export const renameUserProperty = (
 
 // ── What the editor offers ─────────────────────────────────────────────────
 
-// Effects that only act where a mask is painted, which the editor has no tool for yet
-const NEEDS_MASK = new Set(['shake', 'waterflow', 'iris'])
+// Effects that only act where a mask is painted, or on a second picture, which the editor has
+// no tool for yet
+const NEEDS_MASK = new Set(['shake', 'waterflow', 'iris', 'blend'])
+
+// Effects whose defaults leave the picture as it was, until a setting is changed
+const STARTS_UNCHANGED = new Set(['opacity', 'perspective', 'skew', 'transform', 'colorkey'])
+
+/** Whether an effect leaves the picture as it was until one of its settings is changed. */
+export const startsUnchanged = (effect: string): boolean => STARTS_UNCHANGED.has(effect)
 
 /**
  * Built-in effects the editor offers, by catalog group in catalog order. Effects the installed

@@ -56,7 +56,7 @@ describe('what the editor offers', () => {
     expect(offered.toSorted()).toEqual(
       MAKER_EFFECTS.filter(({ support }) => support !== 'broken')
         .map(({ id }) => id)
-        .filter((id) => !['shake', 'waterflow', 'iris'].includes(id))
+        .filter((id) => !['shake', 'waterflow', 'iris', 'blend'].includes(id))
         .toSorted(),
     )
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')

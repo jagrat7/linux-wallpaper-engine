@@ -7,7 +7,7 @@ import {
 } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { isBindable, setEffectValue, toggleBinding } from '@/lib/maker'
+import { isBindable, setEffectValue, startsUnchanged, toggleBinding } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { EffectIcon } from './effect-icons'
 import { EffectPropertyControl } from './effect-property-control'
@@ -86,7 +86,7 @@ export function EffectSettings({
       </div>
       {properties.length > 0 && (
         <div className="px-1.5 py-1.5">
-          {definition?.support === 'neutral' && Object.keys(instance.values).length === 0 && (
+          {startsUnchanged(instance.effect) && Object.keys(instance.values).length === 0 && (
             <p className="text-muted-foreground px-1 pb-1 text-xs">
               No visible change until you adjust it
             </p>
