@@ -19,12 +19,13 @@ interface AddLayerMenuProps {
 
 /** Adds a picture, caption or particle layer; it spins while a picture is being added. */
 export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLayerMenuProps) {
-  // Set when a caption is picked, so focus stays in its text instead of going back to Add; other
-  // kinds put focus nowhere, so it goes back to Add
-  const picked = useRef(false)
+  // A caption is added once the menu has closed, so focus can go to its text and stay: added
+  // straight away, it can unfold Effects and move the closing menu under the pointer, which takes
+  // focus back. Other kinds put focus nowhere, so it goes back to Add
+  const pendingCaption = useRef(false)
   const add = (kind: MakerLayerKind) => {
-    picked.current = kind === 'text'
-    onAdd(kind)
+    if (kind === 'text') pendingCaption.current = true
+    else onAdd(kind)
   }
 
   return (
@@ -45,8 +46,10 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
         <DropdownMenuContent
           align="end"
           onCloseAutoFocus={(event) => {
-            if (picked.current) event.preventDefault()
-            picked.current = false
+            if (!pendingCaption.current) return
+            pendingCaption.current = false
+            event.preventDefault()
+            onAdd('text')
           }}
         >
           <DropdownMenuItem onClick={() => add('image')}>
