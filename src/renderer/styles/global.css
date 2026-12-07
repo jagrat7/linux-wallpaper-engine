@@ -239,3 +239,208 @@
 @utility scrollbar-styled {
   @apply scrollbar-thin scrollbar-track-transparent scrollbar-thumb-border/40 hover:scrollbar-thumb-border;
 }
+
+:root {
+  --fx-sun: oklch(0.84 0.15 85);
+  --fx-warm: oklch(0.72 0.17 50);
+  --fx-cool: oklch(0.68 0.14 240);
+  --fx-rose: oklch(0.7 0.16 350);
+  --fx-red: oklch(0.65 0.23 27);
+  --fx-blue: oklch(0.62 0.2 260);
+  --fx-water: oklch(0.74 0.11 215);
+  --fx-light: oklch(0.98 0.01 95);
+  --fx-leaf: oklch(0.68 0.15 145);
+}
+
+.fx {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+[data-play='never'] .fx,
+[data-play='hover']:not(:hover, :focus-visible) .fx {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx {
+    animation: none !important;
+  }
+}
+
+@keyframes fx-fade {
+  from {
+    opacity: var(--from, 1);
+  }
+  to {
+    opacity: var(--to, 0);
+  }
+}
+
+@keyframes fx-move {
+  from {
+    translate: var(--x0, 0px) var(--y0, 0px);
+  }
+  to {
+    translate: var(--dx, 0px) var(--dy, 0px);
+  }
+}
+
+@keyframes fx-turn {
+  from {
+    rotate: var(--r0, 0deg);
+  }
+  to {
+    rotate: var(--r1, 360deg);
+  }
+}
+
+@keyframes fx-grow {
+  from {
+    scale: var(--s0, 1);
+  }
+  to {
+    scale: var(--s1, 1.2);
+  }
+}
+
+@keyframes fx-skew {
+  from {
+    transform: skewX(var(--k0, -10deg));
+  }
+  to {
+    transform: skewX(var(--k1, 10deg));
+  }
+}
+
+@keyframes fx-ring {
+  0% {
+    scale: 0.15;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    scale: 1;
+    opacity: 0;
+  }
+}
+
+@keyframes fx-twinkle {
+  0%,
+  100% {
+    scale: 0;
+    opacity: 0;
+  }
+  50% {
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes fx-flash {
+  0%,
+  32%,
+  100% {
+    opacity: 0.2;
+  }
+  6%,
+  20% {
+    opacity: 1;
+  }
+  12% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes fx-shake {
+  0%,
+  40%,
+  100% {
+    translate: 0 0;
+  }
+  5% {
+    translate: -1.5px 0.5px;
+  }
+  10% {
+    translate: 1.5px -0.5px;
+  }
+  15% {
+    translate: -1px 1px;
+  }
+  20% {
+    translate: 1px 0;
+  }
+  25% {
+    translate: -1px -0.5px;
+  }
+  30% {
+    translate: 0.5px 0.5px;
+  }
+  35% {
+    translate: -0.5px 0;
+  }
+}
+
+@keyframes fx-sweep {
+  0% {
+    translate: var(--x0, -30px) 0;
+  }
+  55%,
+  100% {
+    translate: var(--dx, 40px) 0;
+  }
+}
+
+@keyframes fx-look {
+  0%,
+  18%,
+  92%,
+  100% {
+    translate: 0 0;
+  }
+  28%,
+  48% {
+    translate: -4px 0;
+  }
+  58%,
+  80% {
+    translate: 4px 0;
+  }
+}
+
+@keyframes fx-tint {
+  0%,
+  100% {
+    fill: var(--fx-warm);
+  }
+  33% {
+    fill: var(--fx-cool);
+  }
+  66% {
+    fill: var(--fx-rose);
+  }
+}
+
+@keyframes fx-dash {
+  to {
+    stroke-dashoffset: var(--len, -12);
+  }
+}
+
+@keyframes fx-pose {
+  0%,
+  15%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 1;
+  }
+  45%,
+  70% {
+    translate: 2px -1px;
+    rotate: -10deg;
+    scale: 0.78;
+  }
+}

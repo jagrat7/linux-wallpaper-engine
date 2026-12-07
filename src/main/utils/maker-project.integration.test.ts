@@ -1,0 +1,248 @@
+import * as fs from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { afterAll, describe, expect, it } from 'vite-plus/test'
+import { nextMakerId, type MakerDocument } from '@wallpaperx/contracts/maker'
+import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
+import { hostCommandExists, hostExecFileAsync } from './host'
+import {
+  buildProject,
+  newDocument,
+  renderProject,
+  streamProject,
+  writeProject,
+} from './maker-project'
+import { TEX_FLAGS, encodeTex } from './tex'
+
+const assetsDir = path.join(
+  os.homedir(),
+  '.local/share/Steam/steamapps/common/wallpaper_engine/assets',
+)
+// Rendering opens a renderer window for a second per capture, so it is opt-in:
+//   LWE_RENDER_TESTS=1 bun run test src/main/utils/maker-project.integration.test.ts
+const canRender =
+  process.env.LWE_RENDER_TESTS === '1' &&
+  existsSync(assetsDir) &&
+  (await hostCommandExists('linux-wallpaperengine'))
+
+// A renderer with the off-screen mode (dev/re/patches/portghost-headless.patch)
+const help = canRender
+  ? await hostExecFileAsync('linux-wallpaperengine', ['--help']).then(
+      ({ stdout }) => stdout,
+      () => '',
+    )
+  : ''
+const canStream = /\s--headless\s/.test(help) && /\s--frame-stream\s/.test(help)
+
+const WIDTH = 640
+const HEIGHT = 360
+const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-test-'))
+
+afterAll(async () => {
+  await fs.rm(scratch, { recursive: true, force: true })
+})
+
+const scene = (document: MakerDocument) => {
+  const file = buildProject(document).files.find((entry) => entry.path === 'scene.json')
+  return JSON.parse(file?.data ?? '{}')
+}
+
+async function render(name: string, document: MakerDocument, headless = false) {
+  const projectDir = await write(name, document)
+  const png = await renderProject({ projectDir, assetsDir, width: WIDTH, height: HEIGHT, headless })
+  return { projectDir, pixels: decodePng(png) }
+}
+
+async function write(name: string, document: MakerDocument) {
+  const projectDir = path.join(scratch, name)
+  await writeProject(projectDir, buildProject(document), assetsDir)
+  await fs.writeFile(
+    path.join(projectDir, 'materials/background.tex'),
+    encodeTex({
+      width: WIDTH,
+      height: HEIGHT,
+      rgba: testPicture(WIDTH, HEIGHT),
+      flags: TEX_FLAGS.clampUvs,
+    }),
+  )
+  return projectDir
+}
+
+const rippling = () => {
+  const document = newDocument('rippling', WIDTH, HEIGHT)
+  const [layer] = document.layers
+  if (layer.kind !== 'image') throw new Error('expected an image layer')
+  layer.effects.push({
+    id: nextMakerId(document),
+    effect: 'waterripple',
+    visible: true,
+    values: { ripplestrength: 0.4 },
+  })
+  return document
+}
+
+// The live renderers of this test run, by the project folder in their command line
+const renderersOf = async (projectDir: string) => {
+  const pids = await fs.readdir('/proc').then((names) => names.filter((name) => /^\d+$/.test(name)))
+  const lines = await Promise.all(
+    pids.map((pid) => fs.readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')),
+  )
+  return lines.filter((line) => line.includes('--frame-stream') && line.includes(projectDir))
+}
+
+describe('scene project generator', () => {
+  it('writes an image layer with Water Ripple the way the editor saved it', () => {
+    // docs/re/live-editor.md, steps 1 and 2: a 1920x1080 picture named gradient8, then
+    // Water Ripple with Ripple strength raised from 0.1 to 0.25
+    const document = newDocument('re-test-retry', 1920, 1080, 'gradient8')
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected an image layer')
+    layer.effects.push({
+      id: 19,
+      effect: 'waterripple',
+      visible: true,
+      values: { ripplestrength: 0.25 },
+    })
+
+    expect(scene(document).objects).toEqual([
+      {
+        disablepropagation: false,
+        effects: [
+          {
+            file: 'effects/waterripple/effect.json',
+            id: 19,
+            name: '',
+            passes: [
+              {
+                constantshadervalues: {
+                  animationspeed: 0.15,
+                  ratio: 1,
+                  ripplestrength: 0.25,
+                  scale: 1,
+                  scrolldirection: 0,
+                  scrollspeed: 0,
+                },
+                id: 20,
+                textures: [null, null, 'effects/waterripplenormal'],
+              },
+            ],
+            visible: true,
+          },
+        ],
+        id: 17,
+        image: 'models/gradient8.json',
+        name: 'gradient8',
+        origin: '960.00000 540.00000 0.00000',
+        size: '1920.00000 1080.00000',
+      },
+    ])
+  })
+
+  it('writes a text colour with decimals, so the renderer reads unit channels', () => {
+    const document = newDocument('caption', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'text',
+      id: nextMakerId(document),
+      name: 'Text',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      text: 'Good evening',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+    })
+    const caption = scene(document).objects.find((object: { text?: string }) => object.text)
+    expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
+  })
+
+  it.skipIf(!canRender)(
+    'renders a project with two effects to a frame that shows them',
+    async () => {
+      const plain = newDocument('plain', WIDTH, HEIGHT)
+      const baseline = await render('plain', plain)
+
+      const document = newDocument('effects', WIDTH, HEIGHT)
+      const [layer] = document.layers
+      if (layer.kind !== 'image') throw new Error('expected an image layer')
+      layer.effects.push({
+        id: nextMakerId(document),
+        effect: 'waterripple',
+        visible: true,
+        values: { ripplestrength: 0.4 },
+      })
+      layer.effects.push({
+        id: nextMakerId(document),
+        effect: 'blur',
+        visible: true,
+        values: { scale: '2 2' },
+      })
+      const effects = await render('effects', document)
+
+      // The effects' own files came over from the Wallpaper Engine assets
+      for (const file of [
+        'effects/waterripple/effect.json',
+        'materials/effects/waterripplenormal.tex',
+        'shaders/effects/blur_gaussian.frag',
+      ]) {
+        expect(existsSync(path.join(effects.projectDir, file)), file).toBe(true)
+      }
+
+      expect(effects.pixels.width).toBe(WIDTH)
+      expect(effects.pixels.height).toBe(HEIGHT)
+      // A blank or failed render is a single colour
+      expect(distinctColors(baseline.pixels)).toBeGreaterThan(1000)
+      expect(distinctColors(effects.pixels)).toBeGreaterThan(1000)
+      expect(differingShare(baseline.pixels, effects.pixels)).toBeGreaterThan(0.1)
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'renders the same frame off screen, and exits on its own once it is written',
+    async () => {
+      const windowed = await render('windowed', rippling())
+      const started = Date.now()
+      const offscreen = await render('offscreen', rippling(), true)
+      expect(Date.now() - started).toBeLessThan(10_000)
+      expect(offscreen.pixels.width).toBe(WIDTH)
+      expect(distinctColors(offscreen.pixels)).toBeGreaterThan(1000)
+      // The ripple moves with time, so two captures are close but not identical
+      expect(differingShare(windowed.pixels, offscreen.pixels, 48)).toBeLessThan(0.05)
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'streams moving frames until the stream is cancelled, which stops the renderer',
+    async () => {
+      const projectDir = await write('streamed', rippling())
+      const stream = streamProject({ projectDir, assetsDir, width: WIDTH, height: HEIGHT, fps: 30 })
+      const reader = stream.getReader()
+      const frameBytes = 16 + WIDTH * HEIGHT * 4
+      const frames: Buffer[] = []
+      let pending = Buffer.alloc(0)
+      while (frames.length < 10) {
+        const { done, value } = await reader.read()
+        if (done) throw new Error('the stream ended early')
+        pending = Buffer.concat([pending, value])
+        while (pending.length >= frameBytes) {
+          frames.push(pending.subarray(0, frameBytes))
+          pending = pending.subarray(frameBytes)
+        }
+      }
+      for (const [number, frame] of frames.entries()) {
+        expect(frame.subarray(0, 4).toString()).toBe('LWEF')
+        expect([frame.readUInt32LE(4), frame.readUInt32LE(8)]).toEqual([WIDTH, HEIGHT])
+        expect(frame.readUInt32LE(12)).toBe(number)
+      }
+      // Water Ripple moves, so the last frame differs from the first
+      expect(frames[0].subarray(16).equals(frames[9].subarray(16))).toBe(false)
+      expect(await renderersOf(projectDir)).toHaveLength(1)
+
+      await reader.cancel()
+      expect(await renderersOf(projectDir)).toHaveLength(0)
+    },
+    60_000,
+  )
+})

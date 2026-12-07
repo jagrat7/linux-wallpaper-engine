@@ -335,6 +335,7 @@ describe('installing from a pacman repository', () => {
                   installed: true,
                   source: { kind: 'pacman', package: PACKAGE },
                   version: 'r1520.a76a18a',
+                  accepts: [],
                 })
               }
             }
@@ -498,7 +499,11 @@ describe('cancel', () => {
         'The package manager is running as root, so the app cannot stop it. Dismiss the password prompt if it is open, or let it finish.',
     })
 
-    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
+    expect(await settled(backends)).toEqual({
+      installed: true,
+      source: { kind: 'path' },
+      accepts: [],
+    })
   })
 
   it('reports what the package manager did when part of it outlives the cancel', async () => {
@@ -526,7 +531,11 @@ describe('cancel', () => {
       success: true,
     })
 
-    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
+    expect(await settled(backends)).toEqual({
+      installed: true,
+      source: { kind: 'path' },
+      accepts: [],
+    })
   })
 
   it('is refused while the app checks the installed backend', async () => {
@@ -550,7 +559,11 @@ describe('cancel', () => {
         'linux-wallpaperengine is installed, and the app is checking that it starts. It cannot be cancelled now.',
     })
 
-    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
+    expect(await settled(backends)).toEqual({
+      installed: true,
+      source: { kind: 'path' },
+      accepts: [],
+    })
   })
 
   it('refuses an install of what is there, and one with no route', async () => {
@@ -637,6 +650,7 @@ describe('a broken backend', () => {
       installed: true,
       source: { kind: 'aur', package: PACKAGE },
       version: 'r1520.a76a18a',
+      accepts: [],
     })
     expect(env.calls('yay')).toEqual([
       [
@@ -693,6 +707,7 @@ describe('a broken backend', () => {
       installed: true,
       source: { kind: 'aur', package: PACKAGE },
       version: 'r1520.a76a18a',
+      accepts: [],
     })
   })
 })
@@ -751,6 +766,7 @@ describe('a Nix install', () => {
       installed: true,
       source: { kind: 'nix', package: 'linux-wallpaperengine' },
       version: '0-unstable-2026-10-28',
+      accepts: [],
     })
     expect(env.calls('nix')).toEqual([[...flags, 'upgrade', 'linux-wallpaperengine']])
     expect(env.calls('pkexec')).toEqual([])
@@ -974,11 +990,12 @@ const generatedHelp = (backend: Backend) => {
     .record({
       listed: fc.shuffledSubarray([...flags]),
       lookalikes: fc.subarray([...flags]),
-      noCache: fc.boolean(),
+      // The backend's optional flags the help also lists, such as awww's --no-cache
+      optional: fc.subarray([...(backend.requires?.optional ?? [])]),
       stream: fc.constantFrom('stdout', 'stderr'),
       code: fc.constantFrom(0, 1, 2, 64),
     })
-    .chain(({ listed, lookalikes, noCache, stream, code }) =>
+    .chain(({ listed, lookalikes, optional, stream, code }) =>
       fc
         .tuple(
           fc.tuple(...listed.map(optionLine)),
@@ -991,13 +1008,13 @@ const generatedHelp = (backend: Backend) => {
         )
         .map((lines) => ({
           listed,
-          noCache,
+          optional,
           run: {
             kind: 'help' as const,
             text: `${[
               'Usage: tool [OPTIONS]',
               ...lines,
-              ...(noCache ? ['      --no-cache  Do not write a cache entry'] : []),
+              ...optional.map((flag) => `      ${flag}  An optional flag`),
               '  -h, --help  Print help',
             ].join('\n')}\n`,
             stream,
@@ -1026,7 +1043,7 @@ describe('the version check (JAG-269)', () => {
           fc
             .constantFrom(...BACKENDS)
             .chain((backend) => generatedHelp(backend).map((help) => ({ backend, ...help }))),
-          async ({ backend, listed, noCache, run }) => {
+          async ({ backend, listed, optional, run }) => {
             clearMachine()
             writeFile(path.join(BIN, backend.command), programBody(backend, run))
 
@@ -1041,7 +1058,7 @@ describe('the version check (JAG-269)', () => {
                 unusable: unusableMessage(backend, missing),
                 unsupported: notFromAPackage(backend),
               }),
-              ...(backend.requires?.optional && { accepts: noCache ? ['--no-cache'] : [] }),
+              ...(backend.requires?.optional && { accepts: optional }),
             })
             expect(helpRuns(backend.command)).toBe(1)
           },
@@ -1598,6 +1615,7 @@ describe('installing over a version the app cannot use', () => {
       installed: true,
       source: { kind: 'aur', package: pkg },
       version: 'r1400.abcdef0',
+      accepts: [],
     })
     expect(env.calls('yay')).toEqual([
       [

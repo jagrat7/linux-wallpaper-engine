@@ -39,7 +39,16 @@ export default defineConfig({
     globals: true,
     // e2e/ and bombadil/ drive the packaged app, through `bun run test:e2e` and
     // `bun run test:bombadil` only (docs/testing.md)
-    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**', 'e2e/**', 'bombadil/**'],
+    // dev/re/out is ignored scratch output; a Wine prefix in it links back to the whole disk
+    exclude: [
+      '**/node_modules/**',
+      '**/.git/**',
+      'promo/**',
+      '.repos/**',
+      'e2e/**',
+      'bombadil/**',
+      'dev/re/out/**',
+    ],
     // Logs of passing tests stay quiet; a failing test still prints its own (docs/testing.md)
     silent: 'passed-only',
     // Main-process code runs outside Electron in tests: `electron` is a stub whose

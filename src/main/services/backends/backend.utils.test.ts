@@ -805,7 +805,16 @@ describe('acceptedFlags', () => {
       ),
     ).toEqual(['--no-cache'])
     expect(acceptedFlags(AWWW_BACKEND, ran('', { timedOut: true }))).toBeUndefined()
-    expect(acceptedFlags(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toBeUndefined()
+    expect(acceptedFlags(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toEqual([])
+    expect(
+      acceptedFlags(
+        WALLPAPER_ENGINE_BACKEND,
+        ran(
+          `${ENGINE_HELP}  --headless   Renders off screen\n  --frame-stream <file>   Writes every frame\n`,
+        ),
+      ),
+    ).toEqual(['--headless', '--frame-stream'])
+    expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
   })
 })
 
@@ -864,6 +873,7 @@ describe('programFacts', () => {
     expect(programFacts(WALLPAPER_ENGINE_BACKEND, ran(OLD_ENGINE_HELP), origin)).toEqual({
       ...origin,
       unusable: expect.stringContaining('has no --playlist, --disable-particles'),
+      accepts: [],
     })
     expect(
       programFacts(WALLPAPER_ENGINE_BACKEND, ran('', { code: null, signal: 'SIGSEGV' }), {

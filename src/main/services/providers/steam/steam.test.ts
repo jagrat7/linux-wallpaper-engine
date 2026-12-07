@@ -1,4 +1,6 @@
 import * as fs from 'node:fs'
+import { join } from 'node:path'
+import { STEAM_PROJECTS_FOLDER } from '@wallpaperx/contracts/utils/wallpaper-key'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { AGE_RATINGS, AGE_RATING_VALUES } from '@wallpaperx/contracts/wallpaper'
@@ -134,6 +136,25 @@ describe('the Steam provider', () => {
     expect(await steamProvider.mutate({ kind: 'remove', id: 'kept-preset' })).toEqual({
       success: false,
       error: 'Presets that ship with Wallpaper Engine cannot be removed',
+    })
+  })
+
+  it('lists a saved scene project without a Workshop item, and leaves deleting it to the Create page', async () => {
+    const { steamProvider } = await import('./steam')
+    const folder = join(env.steam.root, STEAM_PROJECTS_FOLDER, 'wpx-dusk')
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(
+      join(folder, 'project.json'),
+      JSON.stringify({ title: 'Dusk', type: 'scene', file: 'scene.json', preview: 'preview.jpg' }),
+    )
+
+    const project = (await steamProvider.query({ fresh: true })).find(({ id }) => id === 'wpx-dusk')
+    expect(project).toMatchObject({ title: 'Dusk', type: 'scene', path: folder })
+    expect(project?.workshopId).toBeUndefined()
+    expect(project?.thumbnail).toBe(join(folder, 'preview.jpg'))
+    expect(await steamProvider.mutate({ kind: 'remove', id: 'wpx-dusk' })).toEqual({
+      success: false,
+      error: 'Delete your own projects on the Create page',
     })
   })
 })

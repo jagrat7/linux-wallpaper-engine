@@ -24,6 +24,15 @@ describe('wallpaperSource', () => {
     })
   })
 
+  it("calls a Steam wallpaper in Wallpaper Engine's projects folder a project", () => {
+    const path =
+      '/home/u/.local/share/Steam/steamapps/common/wallpaper_engine/projects/myprojects/wpx-dusk'
+    expect(wallpaperSource({ provider: 'steam', path })).toEqual({
+      label: 'Steam Wallpaper Engine',
+      detail: { kind: 'project' },
+    })
+  })
+
   it('gives other providers their label only', () => {
     expect(wallpaperSource({ provider: 'local' })).toEqual({ label: 'Local folders' })
   })

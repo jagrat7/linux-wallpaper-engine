@@ -1,0 +1,148 @@
+import { useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { AlertCircle, ImagePlus, Loader2 } from 'lucide-react'
+import { makerPreviewUrl, type MakerProject } from '@wallpaperx/contracts/maker'
+import { useImageDrop } from '@/hooks/use-image-drop'
+import { usePreviewStream } from '@/hooks/use-preview-stream'
+import { isElectronRenderer, mediaUrl } from '@/lib/platform'
+import { invalidate, rpcCall, rpcKey, rpcQuery } from '@/lib/rpc'
+import { cn } from '@/lib/utils'
+
+interface MakerPreviewProps {
+  project: MakerProject
+  /** Canvas size, from the document being edited. */
+  width: number
+  height: number
+  /** Whether linux-wallpaperengine is installed to draw frames. */
+  canRender: boolean
+  /** An edit is waiting for its save, so the frame shown is about to change. */
+  pending: boolean
+  /** A picture dropped on the preview, to add as a layer. */
+  onDropImage: (file: File) => void
+}
+
+/**
+ * The project as linux-wallpaperengine draws it. Where the renderer can stream frames off
+ * screen, the preview plays live and starts again after every save; otherwise it is one frame,
+ * rendered again after every save. The last good frame stays up while the next renders, so the
+ * preview never blanks or flickers.
+ */
+export function MakerPreview({
+  project,
+  width,
+  height,
+  canRender,
+  pending,
+  onDropImage,
+}: MakerPreviewProps) {
+  const render = useQuery({
+    queryKey: rpcKey('maker.render', { id: project.id }),
+    queryFn: async () => {
+      const result = await rpcCall('maker.render', { id: project.id })
+      // The render also rewrote the project's preview image, which the list shows
+      if (result.success) void invalidate('maker.snapshot')
+      return result
+    },
+    enabled: canRender,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  })
+
+  // The newest frame that rendered; a failed render keeps the one before on screen
+  const [frame, setFrame] = useState<string | null>(null)
+  if (render.data?.success && render.data.image !== frame) setFrame(render.data.image)
+
+  // The live preview, fetched through the app's own protocol, so only in the app window
+  const { data: snapshot } = useQuery(rpcQuery('maker.snapshot'))
+  const canStream = canRender && Boolean(snapshot?.canStream) && isElectronRenderer()
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const live = usePreviewStream(
+    canvas,
+    canStream ? makerPreviewUrl(project.id, project.updatedAt) : null,
+  )
+
+  const { dragging, dropProps } = useImageDrop(onDropImage)
+  const shown = frame ?? (project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null)
+  const busy = canRender && (pending || (live.showing ? live.starting : render.isFetching))
+  const error = live.error ?? (render.data && !render.data.success ? render.data.error : null)
+
+  return (
+    <div
+      {...dropProps}
+      // A size container, so the frame can fit both its width and its height
+      className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
+    >
+      <div
+        className={cn(
+          'bg-muted ring-border relative overflow-hidden rounded-lg shadow-sm ring-1',
+          dragging && 'ring-primary ring-2',
+        )}
+        style={{
+          aspectRatio: `${width} / ${height}`,
+          width: `min(100cqw, calc(100cqh * ${width / height}))`,
+        }}
+      >
+        {shown ? (
+          <img
+            src={shown}
+            alt={`Preview of ${project.document.title}`}
+            draggable={false}
+            className={cn(
+              'size-full object-contain',
+              !frame && canRender && 'opacity-60 blur-[1px]',
+            )}
+          />
+        ) : (
+          <div className="size-full" />
+        )}
+
+        {canStream && (
+          <canvas
+            ref={canvas}
+            aria-label={`Live preview of ${project.document.title}`}
+            className={cn(
+              'absolute inset-0 size-full object-contain',
+              !live.showing && 'invisible',
+            )}
+          />
+        )}
+
+        {dragging && (
+          <div className="bg-background/70 absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">
+            <ImagePlus className="size-8 opacity-70" aria-hidden />
+            Add as a layer
+          </div>
+        )}
+
+        <div className="absolute top-2 right-2 flex flex-col items-end gap-1.5">
+          {busy && (
+            <span
+              className="bg-background/80 text-muted-foreground flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs shadow-sm backdrop-blur"
+              role="status"
+            >
+              <Loader2 className="size-3 animate-spin" aria-hidden />
+              Rendering
+            </span>
+          )}
+          {!canRender && (
+            <span className="bg-background/90 text-muted-foreground rounded-md px-2.5 py-1.5 text-xs shadow-sm">
+              Install linux-wallpaperengine for a live preview
+            </span>
+          )}
+          {!busy && error && (
+            <span
+              className="bg-background/90 text-destructive flex max-w-72 items-start gap-1.5 rounded-md px-2.5 py-1.5 text-xs shadow-sm"
+              role="alert"
+              title={error}
+            >
+              <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />
+              <span className="line-clamp-3">{error}</span>
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
