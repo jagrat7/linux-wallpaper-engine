@@ -6,11 +6,10 @@ import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   AWWW_BACKEND,
   IMAGE_BACKEND,
-  WALLPAPER_ENGINE_BACKEND,
   type BackendInstall,
   type InstallRoute,
 } from '@wallpaperx/contracts/provider'
-import { PACKAGED_ENGINE } from '#test/helpers/fake-commands'
+import { FORK_ENGINE, PACKAGED_ENGINE } from '#test/helpers/fake-commands'
 import type { HealthRun, HostFacts } from './backend.types'
 import {
   acceptedFlags,
@@ -797,8 +796,8 @@ describe('unusableReason', () => {
 
 describe('the fork', () => {
   it('reads a build of upstream, or of another fork, as unusable', () => {
-    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toBeUndefined()
-    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, ran(UPSTREAM_ENGINE_HELP))).toBe(
+    expect(unusableReason(FORK_ENGINE, ran(ENGINE_HELP))).toBeUndefined()
+    expect(unusableReason(FORK_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toBe(
       'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --headless, --frame-stream. linux-wallpaperengine 1.2.0 or later from jagrat7/wallpaperengine is needed.',
     )
   })
@@ -812,20 +811,20 @@ const fromFork = (version: string) => ({
 
 describe('outdatedReason', () => {
   it('reads a download older than the release the app ships with as unusable', () => {
-    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('1.1.9'))).toBe(
+    expect(outdatedReason(FORK_ENGINE, fromFork('1.1.9'))).toBe(
       'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
     )
-    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('1.2.0-rc.1'))).toEqual(
+    expect(outdatedReason(FORK_ENGINE, fromFork('1.2.0-rc.1'))).toEqual(
       expect.stringContaining('1.2.0-rc.1 is installed'),
     )
   })
 
   it('passes that release and newer ones, and leaves every other program to its help', () => {
-    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('1.2.0'))).toBeUndefined()
-    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('1.10.0'))).toBeUndefined()
-    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('nightly'))).toBeUndefined()
+    expect(outdatedReason(FORK_ENGINE, fromFork('1.2.0'))).toBeUndefined()
+    expect(outdatedReason(FORK_ENGINE, fromFork('1.10.0'))).toBeUndefined()
+    expect(outdatedReason(FORK_ENGINE, fromFork('nightly'))).toBeUndefined()
     expect(
-      outdatedReason(WALLPAPER_ENGINE_BACKEND, {
+      outdatedReason(FORK_ENGINE, {
         source: { kind: 'aur', package: 'linux-wallpaperengine-git' },
         version: '0.1',
       }),
@@ -833,7 +832,7 @@ describe('outdatedReason', () => {
   })
 
   it('makes an outdated download unusable in its facts', () => {
-    expect(programFacts(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP), fromFork('1.0.0'))).toEqual({
+    expect(programFacts(FORK_ENGINE, ran(ENGINE_HELP), fromFork('1.0.0'))).toEqual({
       ...fromFork('1.0.0'),
       unusable: expect.stringContaining('1.0.0 is installed, 1.2.0 or later is needed'),
       accepts: ['--headless', '--frame-stream'],
@@ -965,14 +964,14 @@ describe('the release route', () => {
         elevated: false,
       },
     }
-    expect(
-      pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(OMARCHY, ['pacman', 'yay', 'pkexec'])),
-    ).toEqual(release)
-    expect(pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(UBUNTU, []))).toEqual(release)
-    expect(pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts(FEDORA, ['dnf']))).toEqual(release)
+    expect(pickInstallRoute(FORK_ENGINE, facts(OMARCHY, ['pacman', 'yay', 'pkexec']))).toEqual(
+      release,
+    )
+    expect(pickInstallRoute(FORK_ENGINE, facts(UBUNTU, []))).toEqual(release)
+    expect(pickInstallRoute(FORK_ENGINE, facts(FEDORA, ['dnf']))).toEqual(release)
     expect(
       pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
+        FORK_ENGINE,
         facts(OMARCHY, ['pacman'], false, {
           ...program({ kind: 'aur', package: 'linux-wallpaperengine-git' }),
           installedPackages: ['linux-wallpaperengine-git'],
@@ -983,22 +982,19 @@ describe('the release route', () => {
   })
 
   it('has none on NixOS or another architecture', () => {
-    expect(pickInstallRoute(WALLPAPER_ENGINE_BACKEND, facts('ID=nixos\n', ['nix']))).toEqual({
+    expect(pickInstallRoute(FORK_ENGINE, facts('ID=nixos\n', ['nix']))).toEqual({
       unsupported:
         'The linux-wallpaperengine build the app downloads does not run on NixOS. Install the wallpaperx Nix package, which brings linux-wallpaperengine.',
     })
     expect(
-      pickInstallRoute(
-        WALLPAPER_ENGINE_BACKEND,
-        facts(OMARCHY, ['pacman'], false, { arch: 'arm64' }),
-      ),
+      pickInstallRoute(FORK_ENGINE, facts(OMARCHY, ['pacman'], false, { arch: 'arm64' })),
     ).toEqual({ unsupported: 'linux-wallpaperengine is built for x86_64 only.' })
   })
 })
 
 describe('withReleaseFolders', () => {
   it('puts the downloaded build first, once, keeping the rest in order', () => {
-    const backends = [WALLPAPER_ENGINE_BACKEND, IMAGE_BACKEND, AWWW_BACKEND]
+    const backends = [FORK_ENGINE, IMAGE_BACKEND, AWWW_BACKEND]
     expect(withReleaseFolders('/usr/bin:/bin', USER_DATA, backends)).toBe(
       `${ENGINE_BIN}:/usr/bin:/bin`,
     )
@@ -1021,17 +1017,17 @@ describe('withReleaseFolders', () => {
 })
 
 describe('releaseSource', () => {
-  const folder = releaseFolder(USER_DATA, WALLPAPER_ENGINE_BACKEND)
+  const folder = releaseFolder(USER_DATA, FORK_ENGINE)
 
   it('names a file under a downloaded build by its repository and tag', () => {
+    expect(releaseSource(`${folder}/v1.2.0/linux-wallpaperengine`, USER_DATA, FORK_ENGINE)).toEqual(
+      {
+        source: { kind: 'release', package: 'jagrat7/wallpaperengine' },
+        version: '1.2.0',
+      },
+    )
     expect(
-      releaseSource(`${folder}/v1.2.0/linux-wallpaperengine`, USER_DATA, WALLPAPER_ENGINE_BACKEND),
-    ).toEqual({
-      source: { kind: 'release', package: 'jagrat7/wallpaperengine' },
-      version: '1.2.0',
-    })
-    expect(
-      releaseSource(`${folder}/nightly/linux-wallpaperengine`, USER_DATA, WALLPAPER_ENGINE_BACKEND),
+      releaseSource(`${folder}/nightly/linux-wallpaperengine`, USER_DATA, FORK_ENGINE),
     ).toMatchObject({
       version: 'nightly',
     })
@@ -1045,7 +1041,7 @@ describe('releaseSource', () => {
       `${USER_DATA}/backends/other/v1/linux-wallpaperengine`,
       `${folder}/../../x/v1/linux-wallpaperengine`,
     ]) {
-      expect(releaseSource(file, USER_DATA, WALLPAPER_ENGINE_BACKEND)).toBeUndefined()
+      expect(releaseSource(file, USER_DATA, FORK_ENGINE)).toBeUndefined()
     }
     expect(
       releaseSource(`${folder}/v1/linux-wallpaperengine`, USER_DATA, PACKAGED_ENGINE),
@@ -1065,7 +1061,7 @@ describe('pickReleaseBuild', () => {
 
   it('finds the x86_64 archive and its checksum among the assets', () => {
     expect(
-      pickReleaseBuild(WALLPAPER_ENGINE_BACKEND, {
+      pickReleaseBuild(FORK_ENGINE, {
         tag_name: 'v1.2.0',
         assets: [asset('notes.txt'), asset(`${NAME}.sha256`), asset(NAME, 1234), { name: 7 }],
       }),
@@ -1081,17 +1077,17 @@ describe('pickReleaseBuild', () => {
   it('refuses an answer it cannot read, a tag that is not a plain name, and a release without both files', () => {
     const where = 'the latest jagrat7/wallpaperengine release'
     for (const answer of [null, 'x', {}, { tag_name: 'v1', assets: 'none' }, { assets: [] }]) {
-      expect(pickReleaseBuild(WALLPAPER_ENGINE_BACKEND, answer)).toEqual({
+      expect(pickReleaseBuild(FORK_ENGINE, answer)).toEqual({
         error: `GitHub's answer about ${where} could not be read.`,
       })
     }
     for (const tag of ['../x', 'a/b', '.hidden', '', 'v1 2']) {
-      expect(pickReleaseBuild(WALLPAPER_ENGINE_BACKEND, { tag_name: tag, assets: [] })).toEqual({
+      expect(pickReleaseBuild(FORK_ENGINE, { tag_name: tag, assets: [] })).toEqual({
         error: `${where} has a tag the app cannot use: ${tag}`,
       })
     }
     expect(
-      pickReleaseBuild(WALLPAPER_ENGINE_BACKEND, {
+      pickReleaseBuild(FORK_ENGINE, {
         tag_name: 'v1.2.0',
         assets: [
           asset(`${NAME}.sha256`),
@@ -1101,9 +1097,7 @@ describe('pickReleaseBuild', () => {
     ).toEqual({
       error: `${where} (v1.2.0) has no build for x86_64 Linux.`,
     })
-    expect(
-      pickReleaseBuild(WALLPAPER_ENGINE_BACKEND, { tag_name: 'v1.2.0', assets: [asset(NAME)] }),
-    ).toEqual({
+    expect(pickReleaseBuild(FORK_ENGINE, { tag_name: 'v1.2.0', assets: [asset(NAME)] })).toEqual({
       error: `${where} (v1.2.0) has no checksum for ${NAME}.`,
     })
   })
@@ -1111,7 +1105,7 @@ describe('pickReleaseBuild', () => {
   it('refuses a release older than the one the app ships with', () => {
     const OLD_NAME = 'linux-wallpaperengine-1.1.0-linux-x86_64.tar.gz'
     expect(
-      pickReleaseBuild(WALLPAPER_ENGINE_BACKEND, {
+      pickReleaseBuild(FORK_ENGINE, {
         tag_name: 'v1.1.0',
         assets: [asset(OLD_NAME), asset(`${OLD_NAME}.sha256`)],
       }),

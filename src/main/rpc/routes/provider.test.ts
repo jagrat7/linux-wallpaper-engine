@@ -30,8 +30,10 @@ describe('provider.mutate and the catalog', () => {
     async () => {
       // Steam's backend comes from our fork's release, whatever this host's distribution
       const repo = WALLPAPER_ENGINE_BACKEND.packages.release ?? ''
+      // The release the app ships with
+      const version = WALLPAPER_ENGINE_BACKEND.requires?.since ?? ''
       const github = await startFakeReleases()
-      github.publish(repo, 'linux-wallpaperengine', { tag: 'v1.2.0' })
+      github.publish(repo, 'linux-wallpaperengine', { tag: `v${version}` })
       github.hold()
       const app = await bootApp(env)
       const { inProcessCaller } = await import('../client')
@@ -82,7 +84,7 @@ describe('provider.mutate and the catalog', () => {
         expect(after.backends[0]).toMatchObject({
           installed: true,
           source: { kind: 'release', package: repo },
-          version: '1.2.0',
+          version,
         })
         // No package manager installed anything, and no password was asked
         for (const tool of ['paru', 'yay', 'nix', 'pkexec']) expect(env.calls(tool)).toEqual([])

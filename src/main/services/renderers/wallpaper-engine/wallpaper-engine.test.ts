@@ -256,7 +256,7 @@ describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', ()
           if (missing.length === 0) {
             expect(restarted).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
           } else {
-            const message = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no ${missing.join(', ')}. linux-wallpaperengine 1.2.0 or later from jagrat7/wallpaperengine is needed.`
+            const message = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no ${missing.join(', ')}. linux-wallpaperengine ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/wallpaperengine is needed.`
             expect(restarted).toEqual({
               shown: [],
               failed: [{ screens: [SCREEN], reason: 'unusable-backend', message }],

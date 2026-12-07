@@ -63,13 +63,23 @@ export const BACKEND_HELP = {
 } as const
 
 /**
+ * The app's own linux-wallpaperengine, downloaded from our fork's release, with
+ * `requires.since` held at 1.2.0. The app's `since` moves to the fork's latest
+ * release at each app release; tests of versions read this one, so they don't.
+ */
+export const FORK_ENGINE: Backend = {
+  ...WALLPAPER_ENGINE_BACKEND,
+  requires: { ...WALLPAPER_ENGINE_BACKEND.requires!, since: '1.2.0' },
+}
+
+/**
  * linux-wallpaperengine as package managers hold it: upstream's `-git` build in the
  * AUR and chaotic-aur, and nixpkgs. The app's own backend downloads our fork's
  * release instead (`packages.release`); this one keeps the package-manager routes,
  * which swaybg and awww also take, tested on a program that is built from source.
  */
 export const PACKAGED_ENGINE: Backend = {
-  ...WALLPAPER_ENGINE_BACKEND,
+  ...FORK_ENGINE,
   packages: {
     pacman: 'linux-wallpaperengine-git',
     aur: 'linux-wallpaperengine-git',

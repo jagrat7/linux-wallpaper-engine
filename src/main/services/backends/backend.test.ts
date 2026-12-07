@@ -5,7 +5,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import {
   AWWW_BACKEND,
   IMAGE_BACKEND,
-  WALLPAPER_ENGINE_BACKEND,
   type Backend,
   type BackendInstall,
   type BackendSource,
@@ -23,6 +22,7 @@ import {
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
   BACKEND_HELP,
+  FORK_ENGINE,
   PACKAGED_ENGINE,
   printText,
   processAlive,
@@ -2120,7 +2120,7 @@ describe('a swaybg already on PATH', () => {
 // ── Our fork's release, downloaded by the app ───────────────────────────────
 
 describe('a backend downloaded from its release', () => {
-  const engine = WALLPAPER_ENGINE_BACKEND
+  const engine = FORK_ENGINE
   const repo = engine.packages.release ?? ''
   const folder = releaseFolder(env.userData, engine)
   const current = path.join(folder, 'current', 'linux-wallpaperengine')
