@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { removeUserProperty, renameUserProperty } from '@/lib/maker'
+import { cn } from '@/lib/utils'
+import { PANEL_FIELD } from './number-field'
 
 /**
  * The settings the finished wallpaper offers, picked from effect rows: rename how each one reads
@@ -48,7 +50,9 @@ export function WallpaperSettingsMenu({
       >
         <div className="border-b px-3 py-2">
           <p className="text-sm font-medium">Wallpaper settings</p>
-          <p className="text-muted-foreground text-xs">Changeable after applying</p>
+          <p className="text-muted-foreground text-xs">
+            Changeable after applying, under these names
+          </p>
         </div>
         <ul className="space-y-1 p-2">
           {properties.map((property) => (
@@ -69,7 +73,8 @@ export function WallpaperSettingsMenu({
                   if (event.key === 'Enter') event.currentTarget.blur()
                 }}
                 aria-label={`Name of ${property.text}`}
-                className="h-8 text-xs"
+                // Filled like the side panel's fields, so the name reads as one to edit
+                className={cn(PANEL_FIELD, 'h-8 text-xs')}
               />
               <IconButton
                 icon={X}

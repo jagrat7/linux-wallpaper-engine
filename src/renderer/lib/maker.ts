@@ -130,10 +130,10 @@ export const addTextLayer = (document: MakerDocument): MakerDocument => ({
     {
       kind: 'text',
       id: nextMakerId(document),
-      name: 'Text',
+      name: 'Caption',
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      text: 'Text',
+      text: 'Caption',
       font: MAKER_FONTS[0].value,
       pointSize: defaultTextSize(document),
       color: '1 1 1',

@@ -59,7 +59,8 @@ export function InspectorRow({ label, children, onReset, trailing, stacked }: In
       {stacked ? (
         <>
           {trailing ?? <span />}
-          <div className="col-span-2 min-w-0">{children(labelId)}</div>
+          {/* Beside the trailing slot's column, so it ends where the controls above it end */}
+          <div className={cn('min-w-0', !trailing && 'col-span-2')}>{children(labelId)}</div>
         </>
       ) : (
         <>

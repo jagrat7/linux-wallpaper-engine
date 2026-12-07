@@ -133,7 +133,7 @@ export function MakerEditor({
       const picked = await pickImage(file)
       // The service adds the layer to the document on disk, so every edit must be there first
       if (!(await editor.flush())) {
-        setMessage('The latest edits aren’t saved yet, so the image can’t be added')
+        setMessage('The latest edits aren’t saved yet, so the picture can’t be added')
         return
       }
       const result = await rpcCall('maker.mutate', {
@@ -142,13 +142,13 @@ export function MakerEditor({
         image: picked.image,
       })
       if (!result.success || !result.project) {
-        setMessage(result.success ? 'The image could not be added' : result.error)
+        setMessage(result.success ? 'The picture could not be added' : result.error)
         return
       }
       editor.replace(result.project.document)
       select(result.project.document.layers.at(-1)?.id ?? 0)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'The image could not be added')
+      setMessage(error instanceof Error ? error.message : 'The picture could not be added')
     } finally {
       setAddingImage(false)
     }
@@ -282,15 +282,18 @@ export function MakerEditor({
               pending={editor.saving}
               onDropImage={(file) => void addImage(file)}
             >
-              {/* Hiding the panel shows the wallpaper as it will look, with nothing drawn over it */}
-              {panelOpen && (
-                <LayerOverlay
-                  document={document}
-                  selected={selected}
-                  onSelect={select}
-                  change={change}
-                />
-              )}
+              {(busy) =>
+                // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
+                panelOpen && (
+                  <LayerOverlay
+                    document={document}
+                    selected={selected}
+                    onSelect={select}
+                    change={change}
+                    catchingUp={busy}
+                  />
+                )
+              }
             </MakerPreview>
 
             <AnimatePresence>

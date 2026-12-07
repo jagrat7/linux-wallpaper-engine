@@ -19,8 +19,8 @@ interface MakerPreviewProps {
   pending: boolean
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
-  /** Drawn over the frame, at its size: the layer outlines. */
-  children?: ReactNode
+  /** Drawn over the frame, at its size: the layer outlines. Told whether the frame is behind. */
+  children?: (busy: boolean) => ReactNode
 }
 
 /**
@@ -114,7 +114,7 @@ export function MakerPreview({
           />
         )}
 
-        {children}
+        {children?.(busy)}
 
         {dragging && (
           <div className="bg-background/70 absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">

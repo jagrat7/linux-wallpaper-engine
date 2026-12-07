@@ -41,7 +41,7 @@ export function LayerList({
       <div className="flex min-h-7 items-center justify-between px-3 pt-2">
         <h3 className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase">
           Layers
-          {addingImage && <Loader2 className="size-3 animate-spin" aria-label="Adding image" />}
+          {addingImage && <Loader2 className="size-3 animate-spin" aria-label="Adding picture" />}
         </h3>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -53,11 +53,11 @@ export function LayerList({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={() => onAdd('image')}>
               <ImageIcon className="size-4" />
-              Image
+              Picture
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => onAdd('text')}>
               <Type className="size-4" />
-              Text
+              Caption
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={particlesUnavailable !== undefined}

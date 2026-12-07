@@ -28,6 +28,8 @@ interface LayerOverlayProps {
   selected: MakerLayer | null
   onSelect: (id: number) => void
   change: MakerChange
+  /** The preview is still drawing an older version of the document. */
+  catchingUp: boolean
 }
 
 interface Drag {
@@ -51,14 +53,23 @@ const asPercent = (box: CanvasBox, document: MakerDocument) => ({
  * Lays the layers over the preview: click one to pick it, drag it to move it, and with the
  * picked one focused, nudge it with the arrow keys (Shift for bigger steps) or remove it with
  * Delete. A picture that fills the canvas is the backdrop: a click picks it, and only a picked
- * backdrop drags. While a caption is dragged, its text follows the pointer until the preview
- * catches up.
+ * backdrop drags. While a caption is dragged, its text follows the pointer, and stays where it
+ * was let go until the preview draws it there.
  */
-export function LayerOverlay({ document, selected, onSelect, change }: LayerOverlayProps) {
+export function LayerOverlay({
+  document,
+  selected,
+  onSelect,
+  change,
+  catchingUp,
+}: LayerOverlayProps) {
   const drag = useRef<Drag | null>(null)
   const handle = useRef<HTMLButtonElement>(null)
   const [hovered, setHovered] = useState<MakerLayer | null>(null)
   const [dragging, setDragging] = useState<number | null>(null)
+  // A layer let go of while the preview still draws it where it was
+  const [dropped, setDropped] = useState<number | null>(null)
+  if (dropped !== null && !catchingUp) setDropped(null)
 
   // A pointer position as canvas pixels from the top left
   const canvasPoint = (event: PointerEvent<HTMLDivElement>): [number, number] => {
@@ -73,6 +84,7 @@ export function LayerOverlay({ document, selected, onSelect, change }: LayerOver
 
   const endDrag = () => {
     drag.current = null
+    if (dragging !== null) setDropped(dragging)
     setDragging(null)
   }
 
@@ -171,7 +183,9 @@ export function LayerOverlay({ document, selected, onSelect, change }: LayerOver
           )}
           style={asPercent(selectedBox, document)}
         >
-          {dragging === selected.id && <DragGhost layer={selected} document={document} />}
+          {(dragging === selected.id || dropped === selected.id) && (
+            <DragGhost layer={selected} document={document} />
+          )}
           {selected.kind === 'particle' && (
             <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />
           )}
