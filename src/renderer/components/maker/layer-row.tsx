@@ -3,7 +3,7 @@ import type { MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { SortableHandle, SortableItem } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeLayer, layerLabel, removeLayer } from '@/lib/maker'
+import { changeLayer, layerLabel } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { LAYER_ICONS } from './layer-icons'
 
@@ -17,13 +17,14 @@ export function LayerRow({
   selected,
   onSelect,
   change,
-  removable,
+  onRemove,
 }: {
   layer: MakerLayer
   selected: boolean
   onSelect: () => void
   change: MakerChange
-  removable: boolean
+  /** Absent when the layer is the last one, which a wallpaper needs. */
+  onRemove?: () => void
 }) {
   const Icon = LAYER_ICONS[layer.kind]
   const label = layerLabel(layer)
@@ -42,6 +43,7 @@ export function LayerRow({
         type="button"
         onClick={onSelect}
         aria-pressed={selected}
+        data-layer={layer.id}
         className={cn(
           'flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left text-sm',
           !layer.visible && 'text-muted-foreground line-through decoration-1',
@@ -65,14 +67,14 @@ export function LayerRow({
           )
         }
       />
-      {removable && (
+      {onRemove && (
         <IconButton
           icon={Trash2}
           size="sm"
           className={REVEAL}
           aria-label={`Remove ${label}`}
           title="Remove"
-          onClick={() => change((document) => removeLayer(document, layer.id), { removed: label })}
+          onClick={onRemove}
         />
       )}
     </SortableItem>

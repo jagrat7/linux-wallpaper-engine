@@ -305,24 +305,51 @@ export const renameUserProperty = (
 
 // ── What the editor offers ─────────────────────────────────────────────────
 
-// Effects that only act where a mask is painted, or on a second picture, which the editor has
-// no tool for yet
-const NEEDS_MASK = new Set(['shake', 'waterflow', 'iris', 'blend'])
+// Effects that need something the editor cannot supply yet: a painted mask, a second picture,
+// a normal or depth map, or the scene's parallax option
+const NEEDS_INPUT = new Set([
+  'shake',
+  'waterflow',
+  'iris',
+  'blend',
+  'xray',
+  'depthparallax',
+  'refraction',
+  'fire',
+])
 
-// Effects whose defaults leave the picture as it was, until a setting is changed
-const STARTS_UNCHANGED = new Set(['opacity', 'perspective', 'skew', 'transform', 'colorkey'])
+const UNCHANGED = 'No visible change until you adjust it'
 
-/** Whether an effect leaves the picture as it was until one of its settings is changed. */
-export const startsUnchanged = (effect: string): boolean => STARTS_UNCHANGED.has(effect)
+// What to expect from effects that show nothing in the preview at first
+const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean }> = {
+  opacity: { text: UNCHANGED, untilChanged: true },
+  perspective: { text: UNCHANGED, untilChanged: true },
+  skew: { text: UNCHANGED, untilChanged: true },
+  transform: { text: UNCHANGED, untilChanged: true },
+  colorkey: { text: UNCHANGED, untilChanged: true },
+  cursorripple: { text: 'Reacts to the pointer on the desktop, not in this preview' },
+  motionblur: { text: 'Only shows on a picture that moves' },
+}
+
+/**
+ * What to expect from an effect that shows nothing in the preview: one that starts as a no-op,
+ * until a setting is changed, or one the preview cannot show.
+ */
+export function effectNote(instance: MakerEffectInstance): string | undefined {
+  const note = EFFECT_NOTES[instance.effect]
+  if (!note || (note.untilChanged && Object.keys(instance.values).length > 0)) return undefined
+  return note.text
+}
 
 /**
  * Built-in effects the editor offers, by catalog group in catalog order. Effects the installed
- * renderer draws as a blank or failed frame are left out, and so are those that need a mask.
+ * renderer draws as a blank or failed frame are left out, and so are those that need an input
+ * the editor cannot supply.
  */
 export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDefinition[] }> =
   Object.entries(
     Object.groupBy(
-      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken' && !NEEDS_MASK.has(effect.id)),
+      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken' && !NEEDS_INPUT.has(effect.id)),
       (effect) => effect.group,
     ),
   ).map(([group, effects = []]) => ({ group, effects }))
@@ -346,17 +373,32 @@ export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
     .replace(MASK_SENTENCE, '')
     .trim()
 
-/** The offered effects whose name, description or group holds every word of `query`. */
+/**
+ * The offered effects whose name, description or group holds every word of `query`, best match
+ * first: a name equal to the query, then one starting with it, then one holding every word, then
+ * the rest. Groups keep their effects together, ordered by their best match.
+ */
 export function searchMakerEffects(query: string): typeof MAKER_EFFECT_GROUPS {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const typed = query.trim().toLowerCase()
+  const words = typed.split(/\s+/).filter(Boolean)
   if (words.length === 0) return MAKER_EFFECT_GROUPS
+  const rank = (effect: MakerEffectDefinition) => {
+    const name = effect.name.toLowerCase()
+    if (name === typed) return 0
+    if (name.startsWith(typed)) return 1
+    return words.every((word) => name.includes(word)) ? 2 : 3
+  }
   return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) => {
-    const matches = effects.filter((effect) => {
-      const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
-      return words.every((word) => text.includes(word))
-    })
-    return matches.length > 0 ? [{ group, effects: matches }] : []
+    const matches = effects
+      .filter((effect) => {
+        const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
+        return words.every((word) => text.includes(word))
+      })
+      .toSorted((a, b) => rank(a) - rank(b))
+    return matches.length > 0 ? [{ group, effects: matches, best: rank(matches[0]) }] : []
   })
+    .toSorted((a, b) => a.best - b.best)
+    .map(({ group, effects }) => ({ group, effects }))
 }
 
 /** Particle presets the editor offers, leaving out those the renderer cannot draw. */

@@ -7,7 +7,7 @@ import {
 } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { isBindable, setEffectValue, startsUnchanged, toggleBinding } from '@/lib/maker'
+import { effectNote, isBindable, setEffectValue, toggleBinding } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { EffectIcon } from './effect-icons'
 import { EffectPropertyControl } from './effect-property-control'
@@ -39,6 +39,7 @@ export function EffectSettings({
 
   // Rows keep a slot for the toggle when any row in the card has one, so controls line up
   const exposable = properties.some(isBindable)
+  const note = effectNote(instance)
 
   return (
     <div
@@ -86,11 +87,7 @@ export function EffectSettings({
       </div>
       {properties.length > 0 && (
         <div className="px-1.5 py-1.5">
-          {startsUnchanged(instance.effect) && Object.keys(instance.values).length === 0 && (
-            <p className="text-muted-foreground px-1 pb-1 text-xs">
-              No visible change until you adjust it
-            </p>
-          )}
+          {note && <p className="text-muted-foreground px-1 pb-1 text-xs">{note}</p>}
           {properties.map((property) => {
             const changed = Object.hasOwn(instance.values, property.key)
             const bound = Boolean(instance.bindings?.[property.key])

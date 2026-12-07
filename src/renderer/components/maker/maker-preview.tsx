@@ -71,7 +71,11 @@ export function MakerPreview({
   const { dragging, dropProps } = useImageDrop(onDropImage)
   const shown = frame ?? (project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null)
   const busy = canRender && (pending || (live.showing ? live.starting : render.isFetching))
-  const error = live.error ?? (render.data && !render.data.success ? render.data.error : null)
+  const error =
+    live.error ??
+    (render.data && !render.data.success ? render.data.error : null) ??
+    // The request itself failed, before the renderer could answer
+    (render.isError ? 'The preview could not be rendered' : null)
 
   return (
     <div

@@ -56,7 +56,19 @@ describe('what the editor offers', () => {
     expect(offered.toSorted()).toEqual(
       MAKER_EFFECTS.filter(({ support }) => support !== 'broken')
         .map(({ id }) => id)
-        .filter((id) => !['shake', 'waterflow', 'iris', 'blend'].includes(id))
+        .filter(
+          (id) =>
+            ![
+              'shake',
+              'waterflow',
+              'iris',
+              'blend',
+              'xray',
+              'depthparallax',
+              'refraction',
+              'fire',
+            ].includes(id),
+        )
         .toSorted(),
     )
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
@@ -82,6 +94,11 @@ describe('finding an effect', () => {
     expect(ids(searchMakerEffects('water ripple'))).toEqual(['waterripple'])
     expect(searchMakerEffects('blur').map(({ group }) => group)).toContain('blur')
     expect(searchMakerEffects('nothing like this')).toEqual([])
+  })
+
+  it('puts the effect named by the search first', () => {
+    expect(ids(searchMakerEffects('perspective'))[0]).toBe('perspective')
+    expect(ids(searchMakerEffects('blu'))[0]).toBe('blur')
   })
 
   it('reads descriptions as plain text', () => {

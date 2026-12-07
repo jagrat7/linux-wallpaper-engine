@@ -1,5 +1,7 @@
+import { useRef } from 'react'
+import { flushSync } from 'react-dom'
 import { Image as ImageIcon, Loader2, Plus, Sparkles, Type } from 'lucide-react'
-import type { MakerDocument, MakerLayerKind } from '@wallpaperx/contracts/maker'
+import type { MakerDocument, MakerLayer, MakerLayerKind } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -9,7 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Sortable } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { reorderLayers } from '@/lib/maker'
+import { layerLabel, removeLayer, reorderLayers } from '@/lib/maker'
 import { LayerRow } from './layer-row'
 
 interface LayerListProps {
@@ -35,9 +37,22 @@ export function LayerList({
   addingImage,
 }: LayerListProps) {
   const layers = document.layers.toReversed()
+  const section = useRef<HTMLElement>(null)
+
+  // The layer below takes its place, picked and focused, or the one above when it was last
+  const remove = (layer: MakerLayer) => {
+    const index = layers.indexOf(layer)
+    const next = layers[index + 1] ?? layers[index - 1]
+    flushSync(() =>
+      change((current) => removeLayer(current, layer.id), { removed: layerLabel(layer) }),
+    )
+    if (!next) return
+    onSelect(next.id)
+    section.current?.querySelector<HTMLElement>(`[data-layer="${next.id}"]`)?.focus()
+  }
 
   return (
-    <section className="flex min-h-0 flex-col gap-1.5" aria-label="Layers">
+    <section ref={section} className="flex min-h-0 flex-col gap-1.5" aria-label="Layers">
       <div className="flex min-h-7 items-center justify-between px-3 pt-2">
         <h3 className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase">
           Layers
@@ -90,7 +105,7 @@ export function LayerList({
             selected={layer.id === selected}
             onSelect={() => onSelect(layer.id)}
             change={change}
-            removable={document.layers.length > 1}
+            onRemove={document.layers.length > 1 ? () => remove(layer) : undefined}
           />
         ))}
       </Sortable>

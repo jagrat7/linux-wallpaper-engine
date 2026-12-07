@@ -174,7 +174,8 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           ))}
         </div>
         <p role="status" className="sr-only">
-          {searching && `${listed.length} ${listed.length === 1 ? 'effect' : 'effects'}`}
+          {searching &&
+            `${listed.length} ${listed.length === 1 ? 'effect' : 'effects'}${match ? `, Enter adds ${match.name}` : ''}`}
         </p>
         {groups.length === 0 && (
           <p className="text-muted-foreground py-8 text-center text-xs">No effects match</p>
