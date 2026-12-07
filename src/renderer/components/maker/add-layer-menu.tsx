@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { Image as ImageIcon, Loader2, Plus, Sparkles, Type } from 'lucide-react'
 import type { MakerLayerKind } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,14 @@ interface AddLayerMenuProps {
 
 /** Adds a picture, caption or particle layer; it spins while a picture is being added. */
 export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLayerMenuProps) {
+  // Set when a kind is picked, so focus stays where the new layer puts it (a caption's text)
+  // instead of going back to Add
+  const picked = useRef(false)
+  const add = (kind: MakerLayerKind) => {
+    picked.current = true
+    onAdd(kind)
+  }
+
   return (
     <div className="flex items-center gap-1">
       {addingImage && (
@@ -26,25 +35,31 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
           aria-label="Adding picture"
         />
       )}
-      <DropdownMenu>
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button size="xs" variant="ghost" disabled={addingImage}>
             <Plus />
             Add
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => onAdd('image')}>
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(event) => {
+            if (picked.current) event.preventDefault()
+            picked.current = false
+          }}
+        >
+          <DropdownMenuItem onClick={() => add('image')}>
             <ImageIcon className="size-4" />
             Picture
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onAdd('text')}>
+          <DropdownMenuItem onClick={() => add('text')}>
             <Type className="size-4" />
             Caption
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={particlesUnavailable !== undefined}
-            onClick={() => onAdd('particle')}
+            onClick={() => add('particle')}
             className="items-start"
           >
             <Sparkles className="mt-0.5 size-4" />
