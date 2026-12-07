@@ -57,7 +57,7 @@ import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
-import { EffectsPane } from './effects-pane'
+import { PropertiesPane } from './properties-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
@@ -82,10 +82,10 @@ const isTyping = (target: EventTarget | null) =>
 
 /**
  * The editor for one project: the live preview, where layers are picked and moved, and a
- * resizable side panel docked beside it. Effects, with the settings of the row picked in the
- * layers and Add for a picture's effects, and Scene fold from their headers and drag above or
- * below each other; the layers, with rows for each one's position, own settings and effects,
- * stay below. Edits save on their own and can be undone.
+ * resizable side panel docked beside it. Properties, with the settings of the row picked in the
+ * layers and the button that adds an effect to a picture, and Scene fold from their headers,
+ * drag above or below each other, or share one section as tabs; the layers, with rows for each
+ * one's position, own settings and effects, stay below. Edits save on their own and can be undone.
  */
 export function MakerEditor({
   project,
@@ -110,10 +110,10 @@ export function MakerEditor({
   const sidePanel = usePanelRef()
   // The side panel keeps its width, and its sections their heights, across projects and restarts
   const layout = useDefaultLayout({ id: 'maker-editor', panelIds: ['preview', 'side'] })
-  // Without panel ids the sizes are kept under one name, however Effects and Scene are arranged
+  // Without panel ids the sizes are kept under one name, however Properties and Scene are arranged
   const sections = useDefaultLayout({ id: 'maker-panel' })
   const sectionGroup = useGroupRef()
-  // Effects and Scene, stacked or as tabs; Layers stays under them
+  // Properties and Scene, stacked or as tabs; Layers stays under them
   const sidePanes = useRef<SidePanesHandle>(null)
   // A caption just added, whose text field takes focus
   const [newText, setNewText] = useState<number | null>(null)
@@ -145,11 +145,11 @@ export function MakerEditor({
     setNewText(null)
   }
 
-  // A row picked in the layer list, or a layer just added, shows its settings in Effects, even
+  // A row picked in the layer list, or a layer just added, shows its settings in Properties, even
   // when that section is folded
-  const showEffects = () => sidePanes.current?.show('effects')
+  const showProperties = () => sidePanes.current?.show('properties')
   const pick = (id: number, nextPart?: LayerPart) => {
-    showEffects()
+    showProperties()
     select(id, nextPart)
   }
 
@@ -223,7 +223,7 @@ export function MakerEditor({
       imageInput.current?.click()
       return
     }
-    showEffects()
+    showProperties()
     change((current) => {
       const next = kind === 'text' ? addTextLayer(current) : addParticleLayer(current)
       const id = next.layers.at(-1)?.id ?? null
@@ -423,8 +423,8 @@ export function MakerEditor({
                   panesRef={sidePanes}
                   panes={[
                     {
-                      id: 'effects',
-                      title: 'Effects',
+                      id: 'properties',
+                      title: 'Properties',
                       defaultSize: '45%',
                       minSize: '8rem',
                       action: (
@@ -434,15 +434,16 @@ export function MakerEditor({
                             size="xs"
                             variant="ghost"
                             disabled={addEffectUnavailable !== undefined}
+                            aria-label="Add effect"
                             onClick={() => selected && setBrowsing(selected.id)}
                           >
                             <Plus />
-                            Add
+                            Effect
                           </Button>
                         </span>
                       ),
                       children: (
-                        <EffectsPane
+                        <PropertiesPane
                           document={document}
                           layer={selected}
                           part={part}

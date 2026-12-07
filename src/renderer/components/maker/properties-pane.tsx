@@ -7,7 +7,7 @@ import { EffectIcon } from './effect-icons'
 import { EffectPalette } from './effect-palette'
 import { LayerInspector } from './layer-inspector'
 
-interface EffectsPaneProps {
+interface PropertiesPaneProps {
   document: MakerDocument
   /** The picked layer. */
   layer: MakerLayer | null
@@ -25,10 +25,10 @@ interface EffectsPaneProps {
 }
 
 /**
- * The Effects pane of the editor's side panel: the settings of the row picked in the layer
+ * The Properties pane of the editor's side panel: the settings of the row picked in the layer
  * list, under a line naming it, or every effect to add to the picked picture.
  */
-export function EffectsPane({
+export function PropertiesPane({
   document,
   layer,
   part,
@@ -38,7 +38,7 @@ export function EffectsPane({
   onClosePalette,
   onRemoveEffect,
   focusText,
-}: EffectsPaneProps) {
+}: PropertiesPaneProps) {
   if (browsing) return <EffectPalette onAdd={onAddEffect} onClose={onClosePalette} />
   if (!layer || part === null) {
     return (

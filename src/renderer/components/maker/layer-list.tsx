@@ -37,7 +37,7 @@ export function LayerList({
   )
   const [shown, setShown] = useState({ selected, part })
 
-  // A layer or row picked anywhere, on the preview or in the Effects pane too, unfolds its layer,
+  // A layer or row picked anywhere, on the preview or in the Properties pane too, unfolds its layer,
   // so a new effect's row is there to take focus
   if (selected !== shown.selected || part !== shown.part) {
     setShown({ selected, part })
