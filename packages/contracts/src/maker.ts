@@ -430,6 +430,13 @@ export const MakerLayer = Schema.Union([
   }),
   Schema.Struct({
     ...MakerLayerBase,
+    kind: Schema.Literal('solid'),
+    size: Pair,
+    color: Schema.String,
+    parallaxDepth: Schema.optional(Pair),
+  }),
+  Schema.Struct({
+    ...MakerLayerBase,
     kind: Schema.Literal('text'),
     text: Schema.String,
     font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),

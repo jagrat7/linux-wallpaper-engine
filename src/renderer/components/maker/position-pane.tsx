@@ -100,6 +100,35 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
           )}
         </InspectorRow>
       )}
+      {layer.kind === 'solid' && (
+        <InspectorRow label="Width / height">
+          {(labelId) => (
+            <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
+              {(['Width', 'Height'] as const).map((dimension, index) => (
+                <NumberField
+                  key={dimension}
+                  label={dimension}
+                  prefix={dimension[0]}
+                  value={layer.size[index]}
+                  step={1}
+                  min={1}
+                  className="flex-1"
+                  onChange={(value) =>
+                    change((current) =>
+                      changeLayer(current, layer.id, (edit) => {
+                        if (edit.kind !== 'solid') return edit
+                        const size: [number, number] = [...edit.size]
+                        size[index] = value
+                        return { ...edit, size }
+                      }),
+                    )
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </InspectorRow>
+      )}
       {depth && (
         <InspectorRow
           label="Parallax depth"

@@ -156,6 +156,26 @@ describe('scene project generator', () => {
     expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
   })
 
+  it('writes a solid color as a utility model with its own dimensions', () => {
+    const document = newDocument('solid color', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'solid',
+      id: nextMakerId(document),
+      name: 'Solid color',
+      visible: true,
+      origin: [320, 180],
+      size: [256, 256],
+      color: '1 0.5 0',
+    })
+
+    expect(scene(document).objects[1]).toMatchObject({
+      image: 'models/util/solidlayer.json',
+      origin: '320.00000 180.00000 0.00000',
+      size: '256.00000 256.00000',
+      color: '1.00000 0.50000 0.00000',
+    })
+  })
+
   it('writes changed picture settings and keeps a bound opacity', () => {
     const document = newDocument('picture settings', WIDTH, HEIGHT)
     const [layer] = document.layers

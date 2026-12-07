@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Image as ImageIcon, Loader2, Plus, Sparkles, Type } from 'lucide-react'
+import { Image as ImageIcon, Loader2, Plus, Sparkles, Square, Type } from 'lucide-react'
 import type { MakerLayerKind } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,7 +17,7 @@ interface AddLayerMenuProps {
   addingImage: boolean
 }
 
-/** Adds a picture, caption or particle layer; it spins while a picture is being added. */
+/** Adds a layer; it spins while a picture is being added. */
 export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLayerMenuProps) {
   // A caption is added once the menu has closed, so focus can go to its text and stay: added
   // straight away, it can unfold Effects and move the closing menu under the pointer, which takes
@@ -55,6 +55,10 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
           <DropdownMenuItem onClick={() => add('image')}>
             <ImageIcon className="size-4" />
             Picture
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('solid')}>
+            <Square className="size-4" />
+            Solid color
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('text')}>
             <Type className="size-4" />

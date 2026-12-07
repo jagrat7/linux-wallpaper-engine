@@ -172,22 +172,25 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
-          <InspectorRow label="Color">
-            {(labelId) => (
-              <ColorControl
-                value={propertyColorToHex(layer.color)}
-                labelledBy={labelId}
-                onChange={(hex) =>
-                  update('color', (current) =>
-                    current.kind === 'text'
-                      ? { ...current, color: hexToPropertyColor(hex) }
-                      : current,
-                  )
-                }
-              />
-            )}
-          </InspectorRow>
         </>
+      )}
+
+      {(layer.kind === 'text' || layer.kind === 'solid') && (
+        <InspectorRow label="Color">
+          {(labelId) => (
+            <ColorControl
+              value={propertyColorToHex(layer.color)}
+              labelledBy={labelId}
+              onChange={(hex) =>
+                update('color', (current) =>
+                  current.kind === 'text' || current.kind === 'solid'
+                    ? { ...current, color: hexToPropertyColor(hex) }
+                    : current,
+                )
+              }
+            />
+          )}
+        </InspectorRow>
       )}
 
       {layer.kind === 'particle' && (

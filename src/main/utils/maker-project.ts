@@ -200,6 +200,15 @@ function layerObject(
     }
   }
 
+  if (layer.kind === 'solid') {
+    return {
+      ...base,
+      image: 'models/util/solidlayer.json',
+      size: vector(...layer.size),
+      color: unitColor(layer.color),
+    }
+  }
+
   if (layer.kind === 'text') {
     return {
       ...base,

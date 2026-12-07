@@ -157,6 +157,22 @@ export const addTextLayer = (document: MakerDocument): MakerDocument => ({
   ],
 })
 
+export const addSolidLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'solid',
+      id: nextMakerId(document),
+      name: 'Solid color',
+      visible: true,
+      origin: [document.width / 2, document.height / 2],
+      size: [256, 256],
+      color: '1 1 1',
+    },
+  ],
+})
+
 export const addParticleLayer = (document: MakerDocument): MakerDocument => {
   // Snow storm shows at once in the preview; many presets fade in slowly
   const preset =
@@ -541,7 +557,12 @@ export function layerLabel(layer: MakerLayer): string {
  */
 export type LayerPart = 'settings' | number
 
-const SETTINGS_TITLES = { image: 'Look', text: 'Caption', particle: 'Particles' } as const
+const SETTINGS_TITLES = {
+  image: 'Look',
+  solid: 'Fill',
+  text: 'Caption',
+  particle: 'Particles',
+} as const
 
 /**
  * A layer's rows, in the order the list shows them: a picture's effects, first applied first,
@@ -596,12 +617,14 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
   const [width, height] =
     layer.kind === 'image'
       ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
-      : layer.kind === 'text'
-        ? textExtent(layer.text, layer.pointSize)
-        : [
-            Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-            Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-          ]
+      : layer.kind === 'solid'
+        ? layer.size
+        : layer.kind === 'text'
+          ? textExtent(layer.text, layer.pointSize)
+          : [
+              Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+              Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+            ]
   return {
     left: x - width / 2,
     top: y - height / 2,
