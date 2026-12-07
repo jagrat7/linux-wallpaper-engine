@@ -6,6 +6,7 @@ import { IconTile } from '@/components/ui/icon-tile'
 import { Input } from '@/components/ui/input'
 import {
   MAKER_EFFECT_GROUPS,
+  effectNote,
   groupLabel,
   makerEffectSummary,
   searchMakerEffects,
@@ -174,6 +175,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           {listed.map((effect) => (
             <span key={effect.id} id={`${descriptionId}-${effect.id}`}>
               {makerEffectSummary(effect)}
+              {effectNote(effect.id) && ` ${effectNote(effect.id)}.`}
             </span>
           ))}
         </div>
@@ -186,13 +188,14 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
         )}
       </div>
 
-      <div className="h-16 shrink-0 border-t px-3 py-2 text-xs" aria-hidden>
+      <div className="h-20 shrink-0 border-t px-3 py-2 text-xs" aria-hidden>
         {shown && (
           <>
             <p className="font-medium">{shown.name}</p>
             <p className="text-muted-foreground line-clamp-2 leading-4">
               {makerEffectSummary(shown)}
             </p>
+            <p className="truncate leading-4">{effectNote(shown.id)}</p>
           </>
         )}
       </div>

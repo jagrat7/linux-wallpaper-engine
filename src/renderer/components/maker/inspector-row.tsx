@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -24,6 +25,7 @@ export function InspectorRow({ label, children, onReset, trailing, stacked }: In
 
   return (
     <div
+      data-inspector-row
       className={cn(
         'group/row grid min-h-8 items-center gap-x-2 rounded-md px-1 py-0.5',
         stacked
@@ -47,7 +49,14 @@ export function InspectorRow({ label, children, onReset, trailing, stacked }: In
         {onReset && (
           <button
             type="button"
-            onClick={onReset}
+            onClick={(event) => {
+              // The button goes once the value is back, so focus moves on to the control
+              const row = event.currentTarget.closest('[data-inspector-row]')
+              flushSync(onReset)
+              row
+                ?.querySelector<HTMLElement>('[data-control] :is(input, button, [tabindex="0"])')
+                ?.focus()
+            }}
             aria-label={`Reset ${label}`}
             title="Reset"
             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex size-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-2"
@@ -60,11 +69,15 @@ export function InspectorRow({ label, children, onReset, trailing, stacked }: In
         <>
           {trailing ?? <span />}
           {/* Beside the trailing slot's column, so it ends where the controls above it end */}
-          <div className={cn('min-w-0', !trailing && 'col-span-2')}>{children(labelId)}</div>
+          <div data-control className={cn('min-w-0', !trailing && 'col-span-2')}>
+            {children(labelId)}
+          </div>
         </>
       ) : (
         <>
-          <div className="flex min-w-0 items-center">{children(labelId)}</div>
+          <div data-control className="flex min-w-0 items-center">
+            {children(labelId)}
+          </div>
           {trailing}
         </>
       )}

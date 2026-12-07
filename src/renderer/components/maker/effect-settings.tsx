@@ -39,7 +39,7 @@ export function EffectSettings({
 
   // Rows keep a slot for the toggle when any row in the card has one, so controls line up
   const exposable = properties.some(isBindable)
-  const note = effectNote(instance)
+  const note = effectNote(instance.effect, Object.keys(instance.values).length > 0)
 
   return (
     <div

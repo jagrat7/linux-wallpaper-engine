@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -9,7 +10,8 @@ const shown = (value: number) => Number(value.toFixed(3))
 
 /**
  * A number field that only reports finite numbers, so a half-typed value never reaches a save.
- * The value is taken on Enter or when the field loses focus; arrow keys step it.
+ * The value is taken on Enter or when the field loses focus, and Escape drops it; arrow keys
+ * step it.
  */
 export function NumberField({
   value,
@@ -39,6 +41,19 @@ export function NumberField({
   max?: number
   className?: string
 }) {
+  // What is typed, until it is taken or dropped
+  const [draft, setDraft] = useState<string | null>(null)
+
+  // A rejected value puts the field back to what it holds, and one out of range to its limit
+  const commit = () => {
+    if (draft === null) return
+    setDraft(null)
+    const typed = Number(draft)
+    if (draft.trim() === '' || !Number.isFinite(typed)) return
+    const next = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, typed))
+    if (next !== shown(value)) onChange(next)
+  }
+
   return (
     <div className={cn('relative min-w-0', className ?? 'w-16')}>
       {prefix && (
@@ -52,21 +67,16 @@ export function NumberField({
       <Input
         type="number"
         step={step ?? 'any'}
-        defaultValue={shown(value)}
-        key={shown(value)}
-        onBlur={(event) => {
-          const typed = Number(event.target.value)
-          const valid = event.target.value.trim() !== '' && Number.isFinite(typed)
-          const next = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, typed))
-          if (valid && next !== shown(value)) onChange(next)
-          // A rejected value puts the field back to what it holds, and one out of range to its limit
-          else event.target.value = String(shown(value))
-          if (valid && next !== typed) event.target.value = String(shown(next))
-        }}
+        value={draft ?? shown(value)}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
         onKeyDown={(event) => {
-          // Escape drops what was typed, then leaves like Enter
-          if (event.key === 'Escape') event.currentTarget.value = String(shown(value))
-          if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+          // Enter takes the value and Escape drops it; either way the field keeps focus
+          if (event.key === 'Enter') commit()
+          if (event.key === 'Escape' && draft !== null) {
+            event.stopPropagation()
+            setDraft(null)
+          }
         }}
         aria-label={label}
         aria-labelledby={label ? undefined : labelledBy}

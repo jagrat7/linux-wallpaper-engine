@@ -335,9 +335,9 @@ const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean }> = {
  * What to expect from an effect that shows nothing in the preview: one that starts as a no-op,
  * until a setting is changed, or one the preview cannot show.
  */
-export function effectNote(instance: MakerEffectInstance): string | undefined {
-  const note = EFFECT_NOTES[instance.effect]
-  if (!note || (note.untilChanged && Object.keys(instance.values).length > 0)) return undefined
+export function effectNote(effect: string, changed = false): string | undefined {
+  const note = EFFECT_NOTES[effect]
+  if (!note || (note.untilChanged && changed)) return undefined
   return note.text
 }
 
