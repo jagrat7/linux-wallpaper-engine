@@ -37,6 +37,8 @@ The app draws wallpapers with its own build of linux-wallpaperengine, from [our 
 
 You don't need to build it. When the app needs it, it offers **Install** (in Settings, or when you apply a wallpaper). Install downloads the fork's latest release, checks it against its published SHA-256, and unpacks it into the app's own folder, `~/.config/Linux Wallpaper Engine/backends/linux-wallpaperengine/`. It asks for no password and uses no package manager. The app then runs that build ahead of any `linux-wallpaperengine` on your PATH.
 
+Each app release names the fork release it was shipped with. After an app update, a renderer older than that release shows **Update**, which downloads the fork's latest release. A build of upstream or another fork shows **Update** too, since it lacks `--headless` and `--frame-stream`.
+
 The release is built for x86_64 with its libraries bundled, and needs glibc 2.39 or newer: Arch, Fedora 40 or newer, Ubuntu 24.04 or newer, Debian 13. Wayland works with compositors that support wlr-layer-shell-unstable, while X11 requires XRandr and `--screen-root <screen_name>` (as shown in `xrandr`) and currently does not work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background. On NixOS, the flake's package (step 3) brings it.
 
 To install it by hand instead, download `linux-wallpaperengine-<version>-linux-x86_64.tar.gz` from the [fork's releases](https://github.com/jagrat7/wallpaperengine/releases/latest), unpack it and put it on your PATH:

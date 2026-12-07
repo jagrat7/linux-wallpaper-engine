@@ -44,9 +44,10 @@ const fixture = (name: string) =>
 
 /**
  * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
- * `linux-wallpaperengine --help` as argparse prints it, from upstream's
- * `ApplicationContext.cpp` (read 2026-10-28), listing every flag the renderer
- * passes; `awww img --help` as clap prints it, from awww 0.12.1, and
+ * `linux-wallpaperengine --help` as our fork's 1.2.0 release prints it, listing
+ * every flag the renderer and the maker pass, and `engineUpstream` as upstream's
+ * `ApplicationContext.cpp` (read 2026-10-28) prints it, without `--headless` and
+ * `--frame-stream`; `awww img --help` as clap prints it, from awww 0.12.1, and
  * `awwwImgNoCache` as later builds (awww's `main` since 2bc35c9) print it, with
  * `--no-cache`; and `swaybg --help`
  * on stdout, from the `usage` string of swaybg's `main.c`: `swaybg` as 1.0 to 1.2.0
@@ -54,6 +55,7 @@ const fixture = (name: string) =>
  */
 export const BACKEND_HELP = {
   engine: fixture('linux-wallpaperengine-help.txt'),
+  engineUpstream: fixture('linux-wallpaperengine-help-upstream.txt'),
   awwwImg: fixture('awww-img-help.txt'),
   awwwImgNoCache: fixture('awww-img-help-no-cache.txt'),
   swaybg: fixture('swaybg-help-1.0.txt'),

@@ -58,7 +58,11 @@ export interface BackendRequirements {
   flags: readonly string[]
   /** Long flags the app passes only where the help lists them, reported in `accepts`. */
   optional?: readonly string[]
-  /** The first release that lists every flag, for the message, such as `0.12.0`. */
+  /**
+   * The first release that lists every flag, for the message, such as `0.12.0`.
+   * For a backend the app downloads (`packages.release`), it is also the oldest
+   * release this version of the app runs: an older download is `unusable`.
+   */
   since: string
 }
 
@@ -91,8 +95,9 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
   // Our fork, with off-screen previews, camera shake and the maker's fixes that
   // upstream Almamu/linux-wallpaperengine lacks. Its releases bundle their libraries
   packages: { release: 'jagrat7/wallpaperengine' },
-  // Every flag the renderer, the playlist runner and the settings pass. Upstream
-  // added --playlist on 2025-12-09 and --disable-particles on 2025-12-10
+  // Every flag the renderer, the playlist runner, the settings and the maker pass.
+  // Only the fork's builds list --headless and --frame-stream, so any other build
+  // reads as unusable and Update downloads the fork's
   requires: {
     flags: [
       '--screen-root',
@@ -111,10 +116,14 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       '--disable-parallax',
       '--disable-particles',
       '--set-property',
+      '--headless',
+      '--frame-stream',
     ],
-    // Off-screen previews in the maker; without them a preview renders in a window
+    // The maker's off-screen previews, reported in `accepts` too
     optional: ['--headless', '--frame-stream'],
-    since: 'built on 2025-12-10',
+    // The fork's release this version of the app was released with. The app's
+    // release workflow refuses to ship while it is behind the fork's latest
+    since: '1.2.0',
   },
 }
 

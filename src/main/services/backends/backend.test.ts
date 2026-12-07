@@ -58,6 +58,8 @@ type Tool = (typeof TOOLS)[number]
 const CHMOD = ['/usr/bin/chmod', '/bin/chmod'].find((file) => fs.existsSync(file)) ?? 'chmod'
 const RM = ['/usr/bin/rm', '/bin/rm'].find((file) => fs.existsSync(file)) ?? 'rm'
 
+// The optional flags our fork's help lists, which the help of every engine here prints
+const ENGINE_ACCEPTS = ['--headless', '--frame-stream']
 // Prints the real help, which lists every flag the app passes
 const HEALTHY = `${printText(BACKEND_HELP.engine)}\nexit 0`
 const LOADER_ERRORS = [
@@ -338,7 +340,7 @@ describe('installing from a pacman repository', () => {
                   installed: true,
                   source: { kind: 'pacman', package: PACKAGE },
                   version: 'r1520.a76a18a',
-                  accepts: [],
+                  accepts: ENGINE_ACCEPTS,
                 })
               }
             }
@@ -505,7 +507,7 @@ describe('cancel', () => {
     expect(await settled(backends)).toEqual({
       installed: true,
       source: { kind: 'path' },
-      accepts: [],
+      accepts: ENGINE_ACCEPTS,
     })
   })
 
@@ -537,7 +539,7 @@ describe('cancel', () => {
     expect(await settled(backends)).toEqual({
       installed: true,
       source: { kind: 'path' },
-      accepts: [],
+      accepts: ENGINE_ACCEPTS,
     })
   })
 
@@ -565,7 +567,7 @@ describe('cancel', () => {
     expect(await settled(backends)).toEqual({
       installed: true,
       source: { kind: 'path' },
-      accepts: [],
+      accepts: ENGINE_ACCEPTS,
     })
   })
 
@@ -654,7 +656,7 @@ describe('a broken backend', () => {
       installed: true,
       source: { kind: 'aur', package: PACKAGE },
       version: 'r1520.a76a18a',
-      accepts: [],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(env.calls('yay')).toEqual([
       [
@@ -711,7 +713,7 @@ describe('a broken backend', () => {
       installed: true,
       source: { kind: 'aur', package: PACKAGE },
       version: 'r1520.a76a18a',
-      accepts: [],
+      accepts: ENGINE_ACCEPTS,
     })
   })
 })
@@ -770,7 +772,7 @@ describe('a Nix install', () => {
       installed: true,
       source: { kind: 'nix', package: 'linux-wallpaperengine' },
       version: '0-unstable-2026-10-28',
-      accepts: [],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(env.calls('nix')).toEqual([[...flags, 'upgrade', 'linux-wallpaperengine']])
     expect(env.calls('pkexec')).toEqual([])
@@ -994,8 +996,11 @@ const generatedHelp = (backend: Backend) => {
     .record({
       listed: fc.shuffledSubarray([...flags]),
       lookalikes: fc.subarray([...flags]),
-      // The backend's optional flags the help also lists, such as awww's --no-cache
-      optional: fc.subarray([...(backend.requires?.optional ?? [])]),
+      // The backend's optional flags the help also lists, such as awww's --no-cache. A
+      // flag that is also required, as linux-wallpaperengine's --headless, is in `listed`
+      optional: fc.subarray(
+        (backend.requires?.optional ?? []).filter((flag) => !flags.includes(flag)),
+      ),
       stream: fc.constantFrom('stdout', 'stderr'),
       code: fc.constantFrom(0, 1, 2, 64),
     })
@@ -1031,7 +1036,7 @@ const generatedHelp = (backend: Backend) => {
 /** What the app says about a version whose help lacks `missing`. */
 const unusableMessage = (backend: Backend, missing: readonly string[]) => {
   const shown = [backend.command, ...helpCommand(backend).filter((arg) => arg !== '--help')]
-  return `This version of ${backend.label} cannot be used: \`${shown.join(' ')}\` has no ${missing.join(', ')}. ${backend.label} ${requires(backend).since} or later is needed.`
+  return `This version of ${backend.label} cannot be used: \`${shown.join(' ')}\` has no ${missing.join(', ')}. ${backend.label} ${requires(backend).since} or later${backend.packages.release ? ` from ${backend.packages.release}` : ''} is needed.`
 }
 const notFromAPackage = (backend: Backend) =>
   `The ${backend.label} on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install ${backend.label}.`
@@ -1062,7 +1067,11 @@ describe('the version check (JAG-269)', () => {
                 unusable: unusableMessage(backend, missing),
                 unsupported: notFromAPackage(backend),
               }),
-              ...(backend.requires?.optional && { accepts: optional }),
+              ...(backend.requires?.optional && {
+                accepts: backend.requires.optional.filter(
+                  (flag) => listed.includes(flag) || optional.includes(flag),
+                ),
+              }),
             })
             expect(helpRuns(backend.command)).toBe(1)
           },
@@ -1619,7 +1628,7 @@ describe('installing over a version the app cannot use', () => {
       installed: true,
       source: { kind: 'aur', package: pkg },
       version: 'r1400.abcdef0',
-      accepts: [],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(env.calls('yay')).toEqual([
       [
@@ -2120,14 +2129,17 @@ describe('a backend downloaded from its release', () => {
   let github: FakeReleases
   let savedPath: string | undefined
 
-  const engineState = async (backends: BackendService): Promise<BackendState> => {
-    const state = (await backends.query([engine])).get(engine.command)
+  const engineState = async (
+    backends: BackendService,
+    backend: Backend = engine,
+  ): Promise<BackendState> => {
+    const state = (await backends.query([backend])).get(engine.command)
     if (!state) throw new Error('no state for linux-wallpaperengine')
     return state
   }
-  const installEnded = (backends: BackendService) =>
+  const installEnded = (backends: BackendService, backend: Backend = engine) =>
     waitFor(
-      () => engineState(backends),
+      () => engineState(backends, backend),
       (state) => state.install?.state !== 'running',
       { timeoutMs: timeout(10_000) },
     )
@@ -2194,7 +2206,7 @@ describe('a backend downloaded from its release', () => {
       installed: true,
       source: { kind: 'release', package: repo },
       version: '1.2.0',
-      accepts: [],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(after.unusable).toBeUndefined()
     expect(backendOrigin(after)).toBe('1.2.0 · GitHub release')
@@ -2220,6 +2232,34 @@ describe('a backend downloaded from its release', () => {
       expect(await installEnded(updater)).toMatchObject({ version: tag.slice(1) })
     }
     expect(downloaded()).toEqual(['current', 'v1.3.0', 'v1.4.0'])
+  })
+
+  it('updates a working download once the app ships with a newer release of the fork', async () => {
+    github.publish(repo, engine.command, { tag: 'v1.2.0' })
+    const backends = service()
+    await backends.mutate({ kind: 'install', backend: engine })
+    expect(await installEnded(backends)).toMatchObject({ version: '1.2.0' })
+    github.publish(repo, engine.command, { tag: 'v1.3.0' })
+    // The app still on 1.2.0 has nothing to update
+    expect((await engineState(service())).unusable).toBeUndefined()
+
+    // The next app release names 1.3.0, the fork's latest
+    const shipped: Backend = { ...engine, requires: { ...requires(engine), since: '1.3.0' } }
+    const updater = service()
+    const stale = await engineState(updater, shipped)
+    expect(stale).toMatchObject({
+      installed: true,
+      version: '1.2.0',
+      unusable:
+        'This version of linux-wallpaperengine is too old for this version of the app: 1.2.0 is installed, 1.3.0 or later is needed.',
+    })
+    expect(providerSetup(steamWith(stale))).toMatchObject({ kind: 'reinstall', update: true })
+    expect(await updater.mutate({ kind: 'install', backend: shipped })).toEqual({ success: true })
+    const updated = await installEnded(updater, shipped)
+    expect(updated.install).toBeUndefined()
+    expect(updated).toMatchObject({ version: '1.3.0' })
+    expect(updated.unusable).toBeUndefined()
+    expect(downloaded()).toEqual(['current', 'v1.2.0', 'v1.3.0'])
   })
 
   it('runs a downloaded build ahead of a working copy on PATH, and the copy on PATH once it is gone', async () => {
@@ -2286,6 +2326,10 @@ describe('a backend downloaded from its release', () => {
       [
         () => github.publish(repo, 'something-else', { tag: 'v1.3.0' }),
         'has no build for x86_64 Linux',
+      ],
+      [
+        () => github.publish(repo, engine.command, { tag: 'v1.1.0' }),
+        'release is 1.1.0, older than the 1.2.0 this version of the app needs',
       ],
     ]
     for (const [publish, error] of failures) {

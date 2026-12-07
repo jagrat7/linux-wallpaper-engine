@@ -15,6 +15,7 @@ import {
   RELEASE_CURRENT,
   releaseFolder,
 } from '../../utils/host'
+import { isNewerVersion } from '../../utils/version'
 import type {
   HealthRun,
   HostFacts,
@@ -672,7 +673,23 @@ export const unusableReason = (backend: Backend, run: HealthRun): string | undef
   const command = [backend.command, ...helpArgs(backend).filter((arg) => arg !== '--help')].join(
     ' ',
   )
-  return `This version of ${backend.label} cannot be used: \`${command}\` has no ${missing.join(', ')}. ${backend.label} ${requires.since} or later is needed.`
+  const from = backend.packages.release ? ` from ${backend.packages.release}` : ''
+  return `This version of ${backend.label} cannot be used: \`${command}\` has no ${missing.join(', ')}. ${backend.label} ${requires.since} or later${from} is needed.`
+}
+
+/**
+ * Why the app cannot drive a build it downloaded for `backend`: its release is
+ * older than `requires.since`, the release this version of the app ships with.
+ * Undefined for any other program, whose help alone says whether it is usable.
+ */
+export const outdatedReason = (
+  backend: Backend,
+  origin: { source: BackendSource; version?: string },
+): string | undefined => {
+  const since = backend.requires?.since
+  if (origin.source.kind !== 'release' || !origin.version || !since) return undefined
+  if (!isNewerVersion(since, origin.version)) return undefined
+  return `This version of ${backend.label} is too old for this version of the app: ${origin.version} is installed, ${since} or later is needed.`
 }
 
 /**
@@ -795,7 +812,7 @@ export const programFacts = (
   origin: { source: BackendSource; version?: string },
 ): ProgramFacts => {
   const broken = brokenReason(run)
-  const unusable = unusableReason(backend, run)
+  const unusable = unusableReason(backend, run) ?? outdatedReason(backend, origin)
   const accepts = acceptedFlags(backend, run)
   return {
     ...origin,
@@ -868,6 +885,14 @@ export const pickReleaseBuild = (
   }
   const tag = release.tag_name
   if (!SAFE_TAG.test(tag)) return { error: `${where} has a tag the app cannot use: ${tag}` }
+  // A release older than the one the app ships with would read as outdated once installed
+  const version = tag.replace(/^v(?=\d)/, '')
+  const since = backend.requires?.since
+  if (since && isNewerVersion(since, version)) {
+    return {
+      error: `The latest ${backend.packages.release ?? backend.label} release is ${version}, older than the ${since} this version of the app needs.`,
+    }
+  }
   const files = release.assets.flatMap((asset: unknown) =>
     isRecord(asset) &&
     typeof asset.name === 'string' &&

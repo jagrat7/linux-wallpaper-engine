@@ -17,8 +17,10 @@ ADR 0009 gave up a binary download because no portable build existed, and said o
 - Install asks GitHub for the latest release (`/repos/<repo>/releases/latest`), downloads the archive, checks it against its `.sha256` as it arrives, and unpacks it with `tar` into `<userData>/backends/linux-wallpaperengine/.unpack-<tag>`. It runs that build's `--help` there. A build that does not start, or lacks a required flag, is refused and leaves the build that was there. Otherwise the build becomes `<tag>/`, and the `current` link moves to it in one rename. The build the link left stays, as a wallpaper may still run from it; older ones go.
 - `main.ts` puts `<userData>/backends/linux-wallpaperengine/current` first on PATH (`withReleaseFolders`). Every lookup (`resolveHostCommand`, the backend service) and every spawn of the bare command then finds the downloaded build ahead of any other copy. Nothing else had to learn a new path, and the `--help` checks of ADR 0014 run on it as on any program.
 - The backend service tells a downloaded build by its path: `source` is `{ kind: 'release', package: <repo> }` and `version` is its tag without the `v`. Settings shows "1.2.0 · GitHub release".
+- The renderer is synced at each app release. `requires.since` is the fork release the app ships with, `1.2.0` at first. A downloaded build older than it is `unusable` (`outdatedReason`), so Settings offers **Update**, which downloads the latest release. The `version` job of the app's release workflow fails unless `since` is the fork's latest release. A newer pin would refuse every download.
+- `--headless` and `--frame-stream` are required flags as well as optional ones. Only the fork's builds list them, so a build of upstream or another fork on PATH reads as unusable, and Update puts the fork's build ahead of it. They stay in `optional`, so `accepts` still reports them to the maker.
 - Cancel aborts the download (`AbortController`) or stops `tar` through its process group, as for any step.
-- On NixOS the release does not run: its loader is not where the build looks for it. The flake's package fetches the same release and patches it (`autoPatchelfHook`), so the app finds it on PATH.
+- On NixOS the release does not run, because its loader is not where the build looks for it. The flake's `linux-wallpaperengine` (`distro/nix/linux-wallpaperengine.nix`) fetches the same release and patches it with `autoPatchelfHook`. The app's package and dev shell put it on PATH, and the real-backend tests run on it. Its version is `requires.since` as well, which the release workflow checks.
 
 ## Why
 
@@ -28,6 +30,6 @@ ADR 0009 gave up a binary download because no portable build existed, and said o
 
 ## What we gave up
 
-- **Updating a build that works.** Reinstall and Update are offered only when the build is broken or lacks a flag the app needs (ADR 0014), so a newer release reaches a user when the app starts needing it, or when they install again after removing the folder. An update check against GitHub on every library read would cost a request each time and hit GitHub's rate limit.
+- **Fork releases between app releases.** A working build is updated only once the app ships a newer `since` (or when it breaks). A fork release reaches users who already have a build with the next app release. Installing it sooner would mean an update check against GitHub on every library read, which costs a request each time and hits GitHub's rate limit.
 - **Other architectures.** The fork builds for x86_64 only.
 - **A second check of the archive.** The checksum comes from the same release as the archive, so it catches a broken download, not a compromised release.

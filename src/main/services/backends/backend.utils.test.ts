@@ -23,6 +23,7 @@ import {
   installSteps,
   isNixEnvProfile,
   missingFlags,
+  outdatedReason,
   outputLines,
   packageBuilds,
   parseChecksum,
@@ -706,11 +707,12 @@ describe('brokenReason', () => {
 
 // ── Versions ────────────────────────────────────────────────────────────────
 
-// linux-wallpaperengine's --help as argparse prints it, and awww's `img --help` as clap
+// linux-wallpaperengine's --help as our fork's release and upstream print it, and awww's `img --help` as clap
 // prints it (fixtures/, shared with the fake programs in #test/helpers/fake-commands)
 const fixture = (name: string) =>
   fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')
 const ENGINE_HELP = fixture('linux-wallpaperengine-help.txt')
+const UPSTREAM_ENGINE_HELP = fixture('linux-wallpaperengine-help-upstream.txt')
 const AWWW_IMG_HELP = fixture('awww-img-help.txt')
 
 // The same, from a build before --playlist and --disable-particles
@@ -757,7 +759,7 @@ describe('unusableReason', () => {
 
   it('names the missing flags and the release that has them', () => {
     expect(unusableReason(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP))).toBe(
-      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist, --disable-particles. linux-wallpaperengine built on 2025-12-10 or later is needed.',
+      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist, --disable-particles. linux-wallpaperengine 1.2.0 or later is needed.',
     )
     expect(
       unusableReason(AWWW_BACKEND, ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>')),
@@ -793,6 +795,52 @@ describe('unusableReason', () => {
   })
 })
 
+describe('the fork', () => {
+  it('reads a build of upstream, or of another fork, as unusable', () => {
+    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP))).toBeUndefined()
+    expect(unusableReason(WALLPAPER_ENGINE_BACKEND, ran(UPSTREAM_ENGINE_HELP))).toBe(
+      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --headless, --frame-stream. linux-wallpaperengine 1.2.0 or later from jagrat7/wallpaperengine is needed.',
+    )
+  })
+})
+
+// Where a build the app downloaded from our fork came from
+const fromFork = (version: string) => ({
+  source: { kind: 'release', package: 'jagrat7/wallpaperengine' } as const,
+  version,
+})
+
+describe('outdatedReason', () => {
+  it('reads a download older than the release the app ships with as unusable', () => {
+    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('1.1.9'))).toBe(
+      'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+    )
+    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('1.2.0-rc.1'))).toEqual(
+      expect.stringContaining('1.2.0-rc.1 is installed'),
+    )
+  })
+
+  it('passes that release and newer ones, and leaves every other program to its help', () => {
+    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('1.2.0'))).toBeUndefined()
+    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('1.10.0'))).toBeUndefined()
+    expect(outdatedReason(WALLPAPER_ENGINE_BACKEND, fromFork('nightly'))).toBeUndefined()
+    expect(
+      outdatedReason(WALLPAPER_ENGINE_BACKEND, {
+        source: { kind: 'aur', package: 'linux-wallpaperengine-git' },
+        version: '0.1',
+      }),
+    ).toBeUndefined()
+  })
+
+  it('makes an outdated download unusable in its facts', () => {
+    expect(programFacts(WALLPAPER_ENGINE_BACKEND, ran(ENGINE_HELP), fromFork('1.0.0'))).toEqual({
+      ...fromFork('1.0.0'),
+      unusable: expect.stringContaining('1.0.0 is installed, 1.2.0 or later is needed'),
+      accepts: ['--headless', '--frame-stream'],
+    })
+  })
+})
+
 describe('acceptedFlags', () => {
   it('lists the optional flags the help has, so a renderer passes only those', () => {
     expect(acceptedFlags(AWWW_BACKEND, ran(AWWW_IMG_HELP))).toEqual([])
@@ -803,15 +851,11 @@ describe('acceptedFlags', () => {
       ),
     ).toEqual(['--no-cache'])
     expect(acceptedFlags(AWWW_BACKEND, ran('', { timedOut: true }))).toBeUndefined()
-    expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual([])
-    expect(
-      acceptedFlags(
-        PACKAGED_ENGINE,
-        ran(
-          `${ENGINE_HELP}  --headless   Renders off screen\n  --frame-stream <file>   Writes every frame\n`,
-        ),
-      ),
-    ).toEqual(['--headless', '--frame-stream'])
+    expect(acceptedFlags(PACKAGED_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toEqual([])
+    expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual([
+      '--headless',
+      '--frame-stream',
+    ])
     expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
   })
 })
@@ -871,7 +915,7 @@ describe('programFacts', () => {
     expect(programFacts(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP), origin)).toEqual({
       ...origin,
       unusable: expect.stringContaining('has no --playlist, --disable-particles'),
-      accepts: [],
+      accepts: ['--headless', '--frame-stream'],
     })
     expect(
       programFacts(PACKAGED_ENGINE, ran('', { code: null, signal: 'SIGSEGV' }), {
@@ -1061,6 +1105,19 @@ describe('pickReleaseBuild', () => {
       pickReleaseBuild(WALLPAPER_ENGINE_BACKEND, { tag_name: 'v1.2.0', assets: [asset(NAME)] }),
     ).toEqual({
       error: `${where} (v1.2.0) has no checksum for ${NAME}.`,
+    })
+  })
+
+  it('refuses a release older than the one the app ships with', () => {
+    const OLD_NAME = 'linux-wallpaperengine-1.1.0-linux-x86_64.tar.gz'
+    expect(
+      pickReleaseBuild(WALLPAPER_ENGINE_BACKEND, {
+        tag_name: 'v1.1.0',
+        assets: [asset(OLD_NAME), asset(`${OLD_NAME}.sha256`)],
+      }),
+    ).toEqual({
+      error:
+        'The latest jagrat7/wallpaperengine release is 1.1.0, older than the 1.2.0 this version of the app needs.',
     })
   })
 })

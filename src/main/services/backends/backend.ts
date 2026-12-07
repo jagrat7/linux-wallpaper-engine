@@ -485,6 +485,8 @@ export class BackendService implements IBackendService {
     }
 
     const staging = stagingFolder(folder, build.tag)
+    // Why the build was refused; the files are removed before the install says so
+    let refused: string | undefined
     try {
       await fs.rm(staging, { recursive: true, force: true })
       await fs.mkdir(staging, { recursive: true })
@@ -496,18 +498,18 @@ export class BackendService implements IBackendService {
       const facts = (await hostCommandExists(program))
         ? await this.inspect(backend, program, true)
         : undefined
-      if (!facts) return stop(`${build.name} has no ${command} the app can run.`)
-      if (facts.broken) return stop(`${build.name} does not start: ${facts.broken}`)
-      if (facts.unusable) return stop(`${build.name} cannot be used. ${facts.unusable}`)
-      await activateRelease(folder, build.tag, staging)
-      return `${build.name} was installed`
+      if (!facts) refused = `${build.name} has no ${command} the app can run.`
+      else if (facts.broken) refused = `${build.name} does not start: ${facts.broken}`
+      else if (facts.unusable) refused = `${build.name} cannot be used. ${facts.unusable}`
+      else await activateRelease(folder, build.tag, staging)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      return stop(`Could not install ${build.name}: ${reason}`)
+      refused = `Could not install ${build.name}: ${reason}`
     } finally {
       await fs.rm(archive, { force: true })
       await fs.rm(staging, { recursive: true, force: true })
     }
+    return refused ? stop(refused) : `${build.name} was installed`
   }
 
   // Adds a line of the app's own to the install's output, at the start of `phase`

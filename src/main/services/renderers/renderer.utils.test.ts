@@ -35,7 +35,7 @@ afterAll(() => env.dispose())
 describe('backendRefusal', () => {
   it('refuses a missing backend and a version the app cannot drive, and lets a broken one run', () => {
     const unusable =
-      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist. linux-wallpaperengine built on 2025-12-10 or later is needed.'
+      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist. linux-wallpaperengine 1.2.0 or later from jagrat7/wallpaperengine is needed.'
     expect(tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, undefined)).toEqual({
       ok: false,
       reason: 'missing-backend',
