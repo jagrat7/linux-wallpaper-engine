@@ -159,7 +159,7 @@ export function LayerOverlay({ document, selected, onSelect, change }: LayerOver
                   selected.origin[0] + arrow[0] * step,
                   selected.origin[1] + arrow[1] * step,
                 ]),
-              { group: `move:${selected.id}` },
+              { group: `nudge:${selected.id}` },
             )
           }}
           className={cn(

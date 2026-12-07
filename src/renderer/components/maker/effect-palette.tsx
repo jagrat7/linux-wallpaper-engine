@@ -66,7 +66,10 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   // The tile Tab lands on: the grid is one stop, and arrow keys move within it
   const [active, setActive] = useState<string | null>(null)
   const groups = searchMakerEffects(query)
+  const searching = query.trim() !== ''
+  // The match Enter adds; only a search picks one out
   const first = groups[0]?.effects[0]
+  const match = searching ? first : undefined
   const listed = groups.flatMap((group) => group.effects)
   const tabStop = listed.some((effect) => effect.id === active) ? active : first?.id
   const grid = useRef<HTMLDivElement>(null)
@@ -106,14 +109,14 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
                   ?.focus()
                 return
               }
-              if (event.key !== 'Enter' || !first) return
+              if (event.key !== 'Enter' || !match) return
               // Otherwise the Enter goes on to press the new effect's tile, which takes focus
               event.preventDefault()
-              onAdd(first.id)
+              onAdd(match.id)
             }}
             placeholder="Search effects"
             aria-label="Search effects"
-            aria-describedby={first ? `${descriptionId}-${first.id}` : undefined}
+            aria-describedby={match ? `${descriptionId}-${match.id}` : undefined}
             className="h-8 pl-8"
           />
         </div>
@@ -146,7 +149,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
                   label={effect.name}
                   aria-label={`Add ${effect.name}`}
                   aria-describedby={`${descriptionId}-${effect.id}`}
-                  selected={!pointed && effect === first && query !== ''}
+                  selected={effect === match}
                   style={LOOP_OFFSETS.get(effect.id)}
                   // Arrowing up shows the group's heading too, not just the tile
                   className="scroll-mt-6"
@@ -169,6 +172,9 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
             </span>
           ))}
         </div>
+        <p role="status" className="sr-only">
+          {searching && `${listed.length} ${listed.length === 1 ? 'effect' : 'effects'}`}
+        </p>
         {groups.length === 0 && (
           <p className="text-muted-foreground py-8 text-center text-xs">No effects match</p>
         )}

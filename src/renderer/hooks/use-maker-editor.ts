@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { MakerDocument, MakerProject } from '@wallpaperx/contracts/maker'
 import { invalidate, rpcCall } from '@/lib/rpc'
 
 const SAVE_DELAY_MS = 300
-// Edits to the same thing closer together than this are one undo step: a slider drag, a word
-// typed, a layer dragged
+// Edits to the same thing closer together than this are one undo step, such as a word typed or
+// a run of arrow-key nudges. A pointer gesture, such as a drag, is one step however long it takes
 const UNDO_GROUP_MS = 1000
 const UNDO_LIMIT = 100
 // How long the notice of a removal offers to undo it
@@ -12,8 +12,8 @@ const REMOVED_NOTICE_MS = 6000
 
 /**
  * Applies an edit to the document being edited; the editor shows it and saves it. Every edit is
- * its own undo step, except quick edits to the same `group`, such as one slider dragged or one
- * layer moved. `removed` names what the edit took away, so the editor can offer it back.
+ * its own undo step, except edits to the same `group` in one pointer gesture, such as a slider
+ * or a layer dragged, or in quick succession, such as typing. `removed` names what the edit took away, so the editor can offer it back.
  */
 export type MakerChange = (
   edit: (document: MakerDocument) => MakerDocument,
@@ -23,8 +23,10 @@ export type MakerChange = (
 interface History {
   past: MakerDocument[]
   future: MakerDocument[]
-  /** The group the newest undo step belongs to, and when it last took an edit. */
+  /** The group the newest undo step belongs to, the pointer gesture it began in, and when it
+   * last took an edit. */
   group?: string
+  gesture: number
   at: number
 }
 
@@ -44,7 +46,9 @@ export function useMakerEditor(project: MakerProject) {
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saves = useRef<Promise<boolean>>(Promise.resolve(true))
-  const history = useRef<History>({ past: [], future: [], at: 0 })
+  const history = useRef<History>({ past: [], future: [], gesture: 0, at: 0 })
+  // Each press of a pointer starts a gesture; edits made while it is held join one undo step
+  const pointer = useRef({ gesture: 0, down: false })
   const [steps, setSteps] = useState({ undo: 0, redo: 0 })
 
   const save = () => {
@@ -97,15 +101,18 @@ export function useMakerEditor(project: MakerProject) {
   const record = (previous: MakerDocument, group?: string) => {
     const now = Date.now()
     const { past } = history.current
+    const { gesture, down } = pointer.current
     const joins =
       group !== undefined &&
       group === history.current.group &&
-      now - history.current.at < UNDO_GROUP_MS &&
+      gesture === history.current.gesture &&
+      (down || now - history.current.at < UNDO_GROUP_MS) &&
       past.length > 0
     history.current = {
       past: joins ? past : [...past, previous].slice(-UNDO_LIMIT),
       future: [],
       group,
+      gesture,
       at: now,
     }
     setSteps({ undo: history.current.past.length, redo: 0 })
@@ -135,12 +142,31 @@ export function useMakerEditor(project: MakerProject) {
     history.current = {
       past: from === 'past' ? past.slice(0, -1) : [...past, current],
       future: from === 'past' ? [...future, current] : future.slice(0, -1),
+      gesture: pointer.current.gesture,
       at: 0,
     }
     setSteps({ undo: history.current.past.length, redo: history.current.future.length })
     setRemoved(null)
     show(target)
   }
+
+  // Closing the window sends what is still waiting instead of letting its timer lapse
+  const onUnload = useEffectEvent(() => void flush())
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const press = () => {
+      pointer.current = { gesture: pointer.current.gesture + 1, down: true }
+    }
+    const release = () => {
+      pointer.current = { ...pointer.current, down: false }
+    }
+    window.addEventListener('pointerdown', press, { capture: true, signal })
+    window.addEventListener('pointerup', release, { capture: true, signal })
+    window.addEventListener('pointercancel', release, { capture: true, signal })
+    window.addEventListener('beforeunload', onUnload, { signal })
+    return () => controller.abort()
+  }, [])
 
   /** Takes a document the service wrote itself, such as after it added a picture. */
   const replace = (next: MakerDocument) => {
