@@ -65,6 +65,8 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   const [pointed, setPointed] = useState<MakerEffectDefinition | null>(null)
   // The tile Tab lands on: the grid is one stop, and arrow keys move within it
   const [active, setActive] = useState<string | null>(null)
+  // The search match is marked only while Enter in the search field would add it
+  const [inSearch, setInSearch] = useState(true)
   const groups = searchMakerEffects(query)
   const searching = query.trim() !== ''
   // The match Enter adds; only a search picks one out
@@ -97,6 +99,8 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
           <Input
             ref={search}
             autoFocus
+            onFocus={() => setInSearch(true)}
+            onBlur={() => setInSearch(false)}
             value={query}
             onChange={(event) => {
               setQuery(event.target.value)
@@ -150,7 +154,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
                   label={effect.name}
                   aria-label={`Add ${effect.name}`}
                   aria-describedby={`${descriptionId}-${effect.id}`}
-                  selected={effect === match}
+                  selected={inSearch && effect === match}
                   style={LOOP_OFFSETS.get(effect.id)}
                   // Arrowing up shows the group's heading too, not just the tile
                   className="scroll-mt-6"

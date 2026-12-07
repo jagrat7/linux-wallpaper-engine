@@ -64,7 +64,9 @@ export function NumberField({
           if (valid && next !== typed) event.target.value = String(shown(next))
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
+          // Escape drops what was typed, then leaves like Enter
+          if (event.key === 'Escape') event.currentTarget.value = String(shown(value))
+          if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
         }}
         aria-label={label}
         aria-labelledby={label ? undefined : labelledBy}

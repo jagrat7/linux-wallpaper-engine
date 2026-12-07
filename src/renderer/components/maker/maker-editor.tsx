@@ -93,8 +93,8 @@ export function MakerEditor({
   const imageInput = useRef<HTMLInputElement>(null)
   const inspector = useRef<HTMLDivElement>(null)
   const deleted = useRef(false)
-  // The title when its field took focus, which Escape goes back to
-  const titleBefore = useRef('')
+  // Set by Escape, so leaving the title field drops what was typed
+  const titleCancelled = useRef(false)
 
   // The picked layer, else the top one
   const selected =
@@ -193,23 +193,19 @@ export function MakerEditor({
           </Button>
           <Input
             value={titleDraft ?? document.title}
-            onChange={(event) => {
-              const title = event.target.value
-              setTitleDraft(title)
-              // A project always has a title; an emptied field keeps the last one on disk
-              if (title.trim()) {
-                change((current) => ({ ...current, title: title.trim() }), { group: 'title' })
+            onChange={(event) => setTitleDraft(event.target.value)}
+            // Taken once on leaving the field; a project always has a title, so an emptied
+            // field keeps the last one
+            onBlur={() => {
+              const title = titleDraft?.trim()
+              if (!titleCancelled.current && title && title !== document.title) {
+                change((current) => ({ ...current, title }))
               }
+              titleCancelled.current = false
+              setTitleDraft(null)
             }}
-            onFocus={() => {
-              titleBefore.current = document.title
-            }}
-            onBlur={() => setTitleDraft(null)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape' && document.title !== titleBefore.current) {
-                const title = titleBefore.current
-                change((current) => ({ ...current, title }), { group: 'title' })
-              }
+              if (event.key === 'Escape') titleCancelled.current = true
               if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
             }}
             aria-label="Title"

@@ -57,10 +57,12 @@ export function useMakerEditor(project: MakerProject) {
     saves.current = saves.current
       .then(() => rpcCall('maker.mutate', { kind: 'save', id: project.id, document: next }))
       .then(
-        (result) => {
+        async (result) => {
           setError(result.success ? null : result.error)
           if (result.success) void invalidate('maker.render', { id: project.id })
-          void invalidate('maker.snapshot')
+          // Saving lasts until the project's new version is known, so the preview's restart
+          // follows straight on and the editor never looks caught up in between
+          await invalidate('maker.snapshot').catch(() => undefined)
           return result.success
         },
         () => {
