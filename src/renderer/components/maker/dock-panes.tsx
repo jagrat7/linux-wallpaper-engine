@@ -32,7 +32,9 @@ const CLASS_NAMES = {
   // A folded pane is as tall as its tab list, so the list sets the header's height
   tabList: 'flex h-10 min-w-0 flex-1 items-center gap-2',
   toolbar: 'flex shrink-0 items-center data-tabset-collapsed:hidden',
-  tabPanels: 'flex min-h-0 flex-1 flex-col',
+  // The workspace wraps each pane in a scroller with an unstyled scrollbar, so a pane never
+  // grows past it; its own content scrolls inside instead
+  tabPanels: 'flex min-h-0 flex-1 flex-col overflow-hidden',
   tabContent: 'flex min-h-0 flex-1 flex-col',
   dropIndicator:
     'border-primary/70 bg-primary/10 rounded-md border-2 border-dashed transition-[inset] duration-150',

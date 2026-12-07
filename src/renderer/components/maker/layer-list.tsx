@@ -35,11 +35,12 @@ export function LayerList({
   const [open, setOpen] = useState<ReadonlySet<number>>(
     () => new Set(selected === null ? [] : [selected]),
   )
-  const [shown, setShown] = useState(selected)
+  const [shown, setShown] = useState({ selected, part })
 
-  // A layer picked anywhere, on the preview too, unfolds to show its rows
-  if (selected !== shown) {
-    setShown(selected)
+  // A layer or row picked anywhere, on the preview or in the Effects pane too, unfolds its layer,
+  // so a new effect's row is there to take focus
+  if (selected !== shown.selected || part !== shown.part) {
+    setShown({ selected, part })
     if (selected !== null && !open.has(selected)) setOpen(new Set([...open, selected]))
   }
 
