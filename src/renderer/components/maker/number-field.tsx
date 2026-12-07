@@ -71,6 +71,8 @@ export function NumberField({
         value={draft ?? shown(value)}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
+        // The wheel scrolls the panel; a focused number field would otherwise step under it
+        onWheel={(event) => event.currentTarget.blur()}
         onKeyDown={(event) => {
           // Enter takes the value and Escape drops it; either way the field keeps focus
           if (event.key === 'Enter') commit()
