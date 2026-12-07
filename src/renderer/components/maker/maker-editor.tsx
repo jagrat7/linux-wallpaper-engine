@@ -478,7 +478,7 @@ export function MakerEditor({
                       defaultSize: '20%',
                       minSize: '6rem',
                       children: (
-                        <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+                        <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
                           <SceneSettings document={document} change={change} />
                         </div>
                       ),
