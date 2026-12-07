@@ -55,7 +55,7 @@ export function LayerList({
 
   return (
     <section ref={section} className="flex min-h-0 flex-col gap-1.5" aria-label="Layers">
-      <div className="flex min-h-7 items-center justify-between px-3 pt-2">
+      <div className="flex h-10 shrink-0 items-center justify-between pr-2 pl-3">
         <h3 className="text-muted-foreground flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase">
           Layers
           {addingImage && <Loader2 className="size-3 animate-spin" aria-label="Adding picture" />}

@@ -54,7 +54,7 @@ export function EffectSettings({
       <div
         className={cn(
           // -top-3 takes up the scrolling panel's padding, so no row shows above it
-          'bg-card sticky -top-3 z-10 flex items-center gap-2 rounded-t-lg py-1 pr-1 pl-1.5',
+          'bg-sidebar sticky -top-3 z-10 flex items-center gap-2 rounded-t-lg py-1 pr-1 pl-1.5',
           properties.length > 0 && 'border-border border-b',
         )}
       >

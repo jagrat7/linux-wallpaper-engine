@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useDefaultLayout, usePanelRef } from 'react-resizable-panels'
 import {
   ArrowLeft,
-  ChevronRight,
   Globe,
   MoreVertical,
   PanelRightClose,
@@ -41,7 +40,6 @@ import {
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
-import { useGlass } from '@/hooks/use-glass'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
 import { SCENE_ID, addEffect, addParticleLayer, addTextLayer, pickImage } from '@/lib/maker'
 import { rpcCall } from '@/lib/rpc'
@@ -58,7 +56,8 @@ import { SceneSettings } from './scene-settings'
 import { WallpaperSettingsMenu } from './wallpaper-settings-menu'
 
 const NEEDS_ASSETS = 'Needs Wallpaper Engine installed through Steam'
-const PANEL = 'border-border bg-card min-h-0 overflow-hidden rounded-xl border'
+// Lines between the editor's bars and the side panel's sections, as in the app's own sidebar
+const DIVIDER = 'border-border/65'
 
 // Typing in a field keeps the field's own undo
 const TEXT_INPUTS = new Set(['text', 'number', 'search', 'email', 'url', 'tel', 'password'])
@@ -81,7 +80,6 @@ export function MakerEditor({
   snapshot: MakerSnapshot
 }) {
   const navigate = useNavigate()
-  const glass = useGlass()
   const editor = useMakerEditor(project)
   const { document, change } = editor
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -208,8 +206,8 @@ export function MakerEditor({
   return (
     <>
       {/* Held still while a picture is added, since the document it comes back in replaces this one */}
-      <div className="flex h-full min-h-0 flex-col gap-3 pt-4" inert={addingImage}>
-        <header className="flex items-center gap-2">
+      <div className="flex h-full min-h-0 flex-col" inert={addingImage}>
+        <header className={cn('flex h-12 shrink-0 items-center gap-2 border-b px-3', DIVIDER)}>
           <Button
             size="icon-sm"
             variant="ghost"
@@ -283,16 +281,16 @@ export function MakerEditor({
         <ErrorMessage
           message={message}
           setMessage={setMessage}
-          className="bg-destructive/10 mb-0"
+          className="bg-destructive/10 mx-3 mt-3 mb-0"
         />
 
         <ResizablePanelGroup
           orientation="horizontal"
           defaultLayout={layout.defaultLayout}
           onLayoutChanged={layout.onLayoutChanged}
-          className="min-h-0 flex-1 pb-3"
+          className="min-h-0 flex-1"
         >
-          <ResizablePanel id="preview" minSize="20rem" className="relative flex h-full min-w-0">
+          <ResizablePanel id="preview" minSize="20rem" className="relative flex h-full min-w-0 p-4">
             <MakerPreview
               project={project}
               width={document.width}
@@ -342,9 +340,8 @@ export function MakerEditor({
           </ResizablePanel>
 
           <ResizableHandle
-            withHandle
             aria-label="Resize side panel"
-            className={cn('bg-transparent', panelOpen && 'mx-1.5')}
+            className="bg-border/65 hover:bg-primary/50 data-[separator=active]:bg-primary transition-colors"
           />
 
           <ResizablePanel
@@ -359,11 +356,11 @@ export function MakerEditor({
             className="h-full"
           >
             <aside
-              className="flex h-full min-h-0 flex-col gap-3"
+              className="bg-sidebar flex h-full min-h-0 flex-col"
               aria-label="Layers and settings"
               hidden={!panelOpen}
             >
-              <div className={cn(PANEL, 'flex max-h-[38%] shrink-0 flex-col', glass)}>
+              <div className={cn('flex max-h-[40%] shrink-0 flex-col border-b', DIVIDER)}>
                 <LayerList
                   document={document}
                   selected={selected?.id ?? null}
@@ -375,24 +372,24 @@ export function MakerEditor({
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={() => select(SCENE_ID)}
-                aria-pressed={sceneOpen}
-                className={cn(
-                  PANEL,
-                  'flex shrink-0 items-center gap-2 px-3 py-2.5 text-left transition-colors',
-                  sceneOpen ? 'border-primary/50 bg-primary/10' : cn('hover:bg-accent/50', glass),
-                )}
-              >
-                <Globe className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
-                <span className="text-muted-foreground flex-1 text-xs font-semibold tracking-wide uppercase">
+              <div className={cn('shrink-0 border-b p-2', DIVIDER)}>
+                <button
+                  type="button"
+                  onClick={() => select(SCENE_ID)}
+                  aria-pressed={sceneOpen}
+                  className={cn(
+                    'flex w-full items-center gap-2 rounded-md border py-2 pr-2 pl-[1.875rem] text-left text-sm transition-colors',
+                    sceneOpen
+                      ? 'border-primary/50 bg-primary/10'
+                      : 'hover:bg-accent/50 border-transparent',
+                  )}
+                >
+                  <Globe className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
                   Scene
-                </span>
-                <ChevronRight className="text-muted-foreground size-3.5" aria-hidden />
-              </button>
+                </button>
+              </div>
 
-              <div className={cn(PANEL, 'relative flex flex-1 flex-col', glass)}>
+              <div className="relative flex min-h-0 flex-1 flex-col">
                 {palette && (
                   <EffectPalette
                     onClose={closePalette}

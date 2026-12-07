@@ -13,12 +13,16 @@ function RootLayout() {
   const standalone = useRouterState({
     select: (state) => import.meta.env.DEV && state.location.pathname === '/design',
   })
+  // The project editor fills the window to its edges, with its side panel docked on the right
+  const fullBleed = useRouterState({
+    select: (state) => state.location.pathname === '/create/editor',
+  })
   if (standalone) return <Outlet />
   return (
     <ThemeProvider>
       <WallpaperSearchProvider>
         <WorkshopSearchProvider>
-          <AppShell>
+          <AppShell className={fullBleed ? 'px-0 pb-0' : undefined}>
             <Outlet />
           </AppShell>
         </WorkshopSearchProvider>
