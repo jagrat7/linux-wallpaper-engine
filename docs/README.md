@@ -3,7 +3,7 @@
 
 [![GitHub Downloads](https://img.shields.io/github/downloads/jagrat7/linux-wallpaper-engine/total?style=for-the-badge&logo=linux&logoColor=white&label=Downloads)](https://github.com/jagrat7/linux-wallpaper-engine/releases) [![GitHub Release](https://img.shields.io/github/v/release/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/releases/latest) [![GitHub Stars](https://img.shields.io/github/stars/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=starship&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/stargazers)
 
-This app aims to be a fully functional linux implementation of [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/), which offers the best dynamic wallpapers. It uses [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) to apply the wallpapers and [steamworks.js](https://github.com/ceifa/steamworks.js) to interact with the Steam Workshop.
+This app aims to be a fully functional linux implementation of [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/), which offers the best dynamic wallpapers. It uses [our fork](https://github.com/jagrat7/wallpaperengine) of [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) to apply the wallpapers and [steamworks.js](https://github.com/ceifa/steamworks.js) to interact with the Steam Workshop.
 
 ![Overview](preview.gif)
 
@@ -23,7 +23,7 @@ This app aims to be a fully functional linux implementation of [Wallpaper Engine
 
 You need to own and install [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) on Steam. Open Wallpaper Engine via Steam so the wallpapers are downloaded to your system.
 > [!NOTE]
-> If you use Arch btw, you can install everything with the command below and you can skip steps 2 & 3. It installs a prebuilt build of this app, plus [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine), which will take a few minutes to build.
+> If you use Arch btw, you can install the app with the command below and skip step 3. It installs a prebuilt build of this app, which downloads linux-wallpaperengine itself (step 2).
 >
 > ```bash
 > yay -S wallpaperx-bin
@@ -33,17 +33,18 @@ You need to own and install [Wallpaper Engine](https://store.steampowered.com/ap
 
 ### 2. Install linux-wallpaperengine
 
-You need to go to the [linux-wallpaperengine repo](https://github.com/Almamu/linux-wallpaperengine) page and follow the build instructions to compile and install it. Please read carefully and make sure it supports your OS and configuration — if it doesn't, this app is useless. Wayland works with compositors that support wlr-layer-shell-unstable, while X11 requires XRandr and `--screen-root <screen_name>` (as shown in `xrandr`) and currently does not work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background.
+The app draws wallpapers with its own build of linux-wallpaperengine, from [our fork](https://github.com/jagrat7/wallpaperengine). Upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks what the wallpaper maker needs, such as off-screen previews (`--headless`, `--frame-stream`), camera shake and zoom fixes.
 
-If you installed via build from source, you need to copy(or symlink) the binary that was produced in the build directory. So it is accessible in your PATH:
+You don't need to build it. When the app needs it, it offers **Install** (in Settings, or when you apply a wallpaper). Install downloads the fork's latest release, checks it against its published SHA-256, and unpacks it into the app's own folder, `~/.config/Linux Wallpaper Engine/backends/linux-wallpaperengine/`. It asks for no password and uses no package manager. The app then runs that build ahead of any `linux-wallpaperengine` on your PATH.
 
-```bash
-sudo cp /<path>/<to>/<your_build>/linux-wallpaperengine /usr/local/bin/linux-wallpaperengine
-```
+The release is built for x86_64 with its libraries bundled, and needs glibc 2.39 or newer: Arch, Fedora 40 or newer, Ubuntu 24.04 or newer, Debian 13. Wayland works with compositors that support wlr-layer-shell-unstable, while X11 requires XRandr and `--screen-root <screen_name>` (as shown in `xrandr`) and currently does not work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background. On NixOS, the flake's package (step 3) brings it.
 
-Verify the installation:
+To install it by hand instead, download `linux-wallpaperengine-<version>-linux-x86_64.tar.gz` from the [fork's releases](https://github.com/jagrat7/wallpaperengine/releases/latest), unpack it and put it on your PATH:
 
 ```bash
+mkdir -p ~/.local/lib/linux-wallpaperengine ~/.local/bin
+tar -xzf linux-wallpaperengine-*-linux-x86_64.tar.gz -C ~/.local/lib/linux-wallpaperengine --strip-components=1
+ln -s ~/.local/lib/linux-wallpaperengine/linux-wallpaperengine ~/.local/bin/linux-wallpaperengine
 linux-wallpaperengine --help
 ```
 

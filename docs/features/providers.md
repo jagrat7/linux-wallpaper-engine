@@ -45,6 +45,8 @@ The Configure dialog of Wallhaven, dharmx, bjarneo and Local folders has a **Ren
 
 Give the fake helper a marker file that makes it exit 1 after resolving, to test a failure. On Omarchy or Arch the route is `paru` (or `yay`), elevated.
 
+Steam's `linux-wallpaperengine` takes none of these: its Install downloads the latest release of our fork from GitHub into the app's userData (`backends/linux-wallpaperengine/`, ADR 0015), with no password, so its button has no tooltip. Its phases are `Resolving`, `Downloading` with a percentage, `Installing` while it unpacks, and `Verifying`. That reaches github.com; the steps below drive the package-manager route, so run them with a backend that has one, such as awww (Wallhaven → Configure → Renderer), or read the release route in `backend.test.ts`.
+
 You also need a temporary `HOME` holding a fake Steam library. Under `$HOME/.local/share/Steam/steamapps/`:
 
 - one wallpaper in `workshop/content/431960/<id>/`

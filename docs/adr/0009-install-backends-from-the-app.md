@@ -1,6 +1,6 @@
 # 9. The app installs backends through the system package manager
 
-Status: accepted, 2026-11-30. Builds on ADRs 0001 and 0007. Issue: JAG-239. Amended 2026-11-30 by ADR 0010: apt-get on Debian and Ubuntu and dnf on Fedora, through `pkexec`, for a backend that names a package there, as swaybg does.
+Status: accepted, 2026-11-30. Builds on ADRs 0001 and 0007. Issue: JAG-239. Amended 2026-11-30 by ADR 0010: apt-get on Debian and Ubuntu and dnf on Fedora, through `pkexec`, for a backend that names a package there, as swaybg does. Amended 2026-12-07 by ADR 0015: `linux-wallpaperengine` is downloaded from our fork's GitHub release, the binary download this ADR gave up.
 
 ## Context
 
