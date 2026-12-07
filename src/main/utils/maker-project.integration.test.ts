@@ -244,6 +244,35 @@ describe('scene project generator', () => {
     expect(scene(document).objects[0].parallaxDepth).toBe('-1.00000 2.00000')
   })
 
+  it('writes only non-default particle multipliers and color as instance overrides', () => {
+    const document = newDocument('particle settings', WIDTH, HEIGHT)
+    const particle = {
+      kind: 'particle',
+      id: nextMakerId(document),
+      name: 'Snow',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      preset: 'snow-2',
+    } as const
+    document.layers.push({
+      ...particle,
+      origin: [...particle.origin],
+      overrides: { count: 1, rate: 1, size: 1, speed: 1, lifetime: 1, alpha: 1, color: '1 1 1' },
+    })
+    expect(scene(document).objects[1]).not.toHaveProperty('instanceoverride')
+
+    const numbers = { count: 2, rate: 0.5, size: 3, speed: 0, lifetime: 1.5, alpha: 0.75 }
+    document.layers[1] = {
+      ...particle,
+      origin: [...particle.origin],
+      overrides: { ...numbers, color: '1 0.5 0' },
+    }
+    expect(scene(document).objects[1].instanceoverride).toEqual({
+      ...numbers,
+      colorn: '1.00000 0.50000 0.00000',
+    })
+  })
+
   it('writes changed scene options, and bound ones as user values', () => {
     const document: MakerDocument = {
       ...newDocument('scene', WIDTH, HEIGHT),

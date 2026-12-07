@@ -375,6 +375,8 @@ const PropertyName = Schema.String.check(Schema.isPattern(/^[a-z_][a-z0-9_]*$/))
 const ObjectId = Schema.Int.check(Schema.isGreaterThan(0))
 const Pair = Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite]))
 const Bindings = Schema.optional(Schema.Record(Schema.String, PropertyName))
+const Opacity = Schema.optional(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })))
+const ParticleMultiplier = Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)))
 
 /** A maker project's folder name, `wpx-<slug>`. */
 export const MakerProjectId = Schema.String.check(
@@ -420,7 +422,7 @@ export const MakerLayer = Schema.Union([
     scale: Pair,
     parallaxDepth: Schema.optional(Pair),
     rotation: Schema.optional(Schema.Finite),
-    alpha: Schema.optional(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+    alpha: Opacity,
     brightness: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
     color: Schema.optional(Schema.String),
     colorBlendMode: Schema.optional(
@@ -448,6 +450,17 @@ export const MakerLayer = Schema.Union([
     kind: Schema.Literal('particle'),
     preset: Stem,
     parallaxDepth: Schema.optional(Pair),
+    overrides: Schema.optional(
+      Schema.Struct({
+        count: ParticleMultiplier,
+        rate: ParticleMultiplier,
+        size: ParticleMultiplier,
+        speed: ParticleMultiplier,
+        lifetime: ParticleMultiplier,
+        alpha: Opacity,
+        color: Schema.optional(Schema.String),
+      }),
+    ),
   }),
 ])
 export type MakerLayer = typeof MakerLayer.Type

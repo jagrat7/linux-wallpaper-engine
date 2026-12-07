@@ -94,6 +94,8 @@ const unitColor = (color: string) =>
       .map((channel) => Number(channel) || 0),
   )
 
+const WHITE = unitColor('1 1 1')
+
 /**
  * The installed renderer splits a text value on ASCII spaces and reads it as a vector, so a
  * caption with a space draws nothing. It draws a tab as a blank of the same width, and reads
@@ -185,13 +187,13 @@ function layerObject(
     const effects = layer.effects.flatMap((instance) => effectObject(instance, known) ?? [])
     const scaled = layer.scale[0] !== 1 || layer.scale[1] !== 1
     const alpha = bound(layer.alpha ?? 1, layer.bindings?.alpha, known)
-    const color = unitColor(layer.color ?? '1 1 1')
+    const color = layer.color === undefined ? WHITE : unitColor(layer.color)
     return {
       ...base,
       ...(alpha !== 1 && { alpha }),
       ...(layer.rotation && { angles: vector(0, 0, (-layer.rotation * Math.PI) / 180) }),
       ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
-      ...(color !== unitColor('1 1 1') && { color }),
+      ...(color !== WHITE && { color }),
       ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
       ...(effects.length > 0 && { effects }),
       image: `models/${layer.texture}.json`,
@@ -234,7 +236,20 @@ function layerObject(
 
   const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
   if (!preset) return null
-  return { ...base, particle: preset.particle, solid: true }
+  const { color, ...numbers } = layer.overrides ?? {}
+  const tint = color === undefined ? WHITE : unitColor(color)
+  const instanceoverride = {
+    ...Object.fromEntries(
+      Object.entries(numbers).filter(([, value]) => value !== undefined && value !== 1),
+    ),
+    ...(tint !== WHITE && { colorn: tint }),
+  }
+  return {
+    ...base,
+    particle: preset.particle,
+    solid: true,
+    ...(Object.keys(instanceoverride).length > 0 && { instanceoverride }),
+  }
 }
 
 function propertyEntry(property: MakerUserProperty, index: number) {

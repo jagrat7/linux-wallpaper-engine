@@ -31,6 +31,14 @@ const IMAGE_VALUES = [
   },
   { field: 'brightness', label: 'Brightness', initial: 1, min: 0, max: 2, step: 0.01, floor: 0 },
 ] as const
+const PARTICLE_VALUES = [
+  { field: 'count', label: 'Count' },
+  { field: 'rate', label: 'Playback rate' },
+  { field: 'size', label: 'Size' },
+  { field: 'speed', label: 'Speed' },
+  { field: 'lifetime', label: 'Lifetime' },
+  { field: 'alpha', label: 'Opacity' },
+] as const
 
 interface LayerInspectorProps {
   document: MakerDocument
@@ -219,6 +227,56 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           {particleNote(layer.preset) && (
             <p className="text-muted-foreground px-1 text-xs">{particleNote(layer.preset)}</p>
           )}
+          {PARTICLE_VALUES.map(({ field, label }) => {
+            const value = layer.overrides?.[field] ?? 1
+            // linux-wallpaperengine plays particles no faster than their own rate
+            const ceiling = field === 'alpha' || field === 'rate' ? 1 : undefined
+            const set = (next: number | undefined) =>
+              update(field, (current) =>
+                current.kind === 'particle'
+                  ? { ...current, overrides: { ...current.overrides, [field]: next } }
+                  : current,
+              )
+            return (
+              <InspectorRow
+                key={field}
+                label={label}
+                onReset={value === 1 ? undefined : () => set(undefined)}
+              >
+                {(labelId) => (
+                  <ValueSlider
+                    min={0}
+                    max={ceiling ?? 3}
+                    step={0.01}
+                    floor={0}
+                    ceiling={ceiling}
+                    value={value}
+                    labelledBy={labelId}
+                    suffix={field === 'alpha' ? undefined : '×'}
+                    onChange={set}
+                  />
+                )}
+              </InspectorRow>
+            )
+          })}
+          <InspectorRow label="Color">
+            {(labelId) => (
+              <ColorControl
+                value={propertyColorToHex(layer.overrides?.color ?? '1 1 1')}
+                labelledBy={labelId}
+                onChange={(hex) =>
+                  update('color', (current) =>
+                    current.kind === 'particle'
+                      ? {
+                          ...current,
+                          overrides: { ...current.overrides, color: hexToPropertyColor(hex) },
+                        }
+                      : current,
+                  )
+                }
+              />
+            )}
+          </InspectorRow>
         </>
       )}
     </div>
