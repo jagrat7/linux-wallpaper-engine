@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { flushSync } from 'react-dom'
-import { Globe, Image as ImageIcon, Loader2, Plus, Sparkles, Type } from 'lucide-react'
+import { Image as ImageIcon, Loader2, Plus, Sparkles, Type } from 'lucide-react'
 import type { MakerDocument, MakerLayer, MakerLayerKind } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,13 +11,12 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Sortable } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { SCENE_ID, layerLabel, layerReplacing, removeLayer, reorderLayers } from '@/lib/maker'
-import { cn } from '@/lib/utils'
+import { layerLabel, layerReplacing, removeLayer, reorderLayers } from '@/lib/maker'
 import { LayerRow } from './layer-row'
 
 interface LayerListProps {
   document: MakerDocument
-  /** The picked layer's id, or `SCENE_ID` while the scene's options are shown. */
+  /** The picked layer's id, if one is picked. */
   selected: number | null
   onSelect: (id: number) => void
   change: MakerChange
@@ -30,7 +29,6 @@ interface LayerListProps {
 
 /**
  * The project's layers, top first as they stack on screen: pick, order, hide and remove them.
- * The scene sits under them all, where its options are picked.
  */
 export function LayerList({
   document,
@@ -113,21 +111,6 @@ export function LayerList({
           />
         ))}
       </Sortable>
-
-      <button
-        type="button"
-        onClick={() => onSelect(SCENE_ID)}
-        aria-pressed={selected === SCENE_ID}
-        className={cn(
-          'mx-2 mb-2 flex items-center gap-2 rounded-md border py-2 pr-2 pl-[1.875rem] text-left text-sm transition-colors',
-          selected === SCENE_ID
-            ? 'border-primary/50 bg-primary/10'
-            : 'hover:bg-accent/50 border-border/60 border-dashed',
-        )}
-      >
-        <Globe className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
-        Scene
-      </button>
     </section>
   )
 }

@@ -2,8 +2,11 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'framer-motion'
+import { useDefaultLayout, usePanelRef } from 'react-resizable-panels'
 import {
   ArrowLeft,
+  ChevronRight,
+  Globe,
   MoreVertical,
   PanelRightClose,
   PanelRightOpen,
@@ -37,6 +40,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useGlass } from '@/hooks/use-glass'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
 import { SCENE_ID, addEffect, addParticleLayer, addTextLayer, pickImage } from '@/lib/maker'
@@ -65,9 +69,9 @@ const isTyping = (target: EventTarget | null) =>
     (target instanceof HTMLInputElement && TEXT_INPUTS.has(target.type)))
 
 /**
- * The editor for one project: the live preview, where layers are picked and moved, and a side
- * panel with the layer list over the picked layer's settings and effects. Edits save on their
- * own and can be undone.
+ * The editor for one project: the live preview, where layers are picked and moved, and a
+ * resizable side panel with the layer list and the scene over the picked one's settings and
+ * effects. Edits save on their own and can be undone.
  */
 export function MakerEditor({
   project,
@@ -86,7 +90,11 @@ export function MakerEditor({
   const [addingImage, setAddingImage] = useState(false)
   // The picture whose effect palette replaces its settings in the side panel, while it is open
   const [browsing, setBrowsing] = useState<number | null>(null)
+  // Follows the side panel, which the toggle or its handle can fold away
   const [panelOpen, setPanelOpen] = useState(true)
+  const sidePanel = usePanelRef()
+  // The side panel keeps its width across projects and restarts
+  const layout = useDefaultLayout({ id: 'maker-editor', panelIds: ['preview', 'side'] })
   // A caption just added, whose text field takes focus
   const [newText, setNewText] = useState<number | null>(null)
   // What the title field shows while it is being typed in, even when emptied
@@ -246,7 +254,9 @@ export function MakerEditor({
               aria-label="Side panel"
               title="Side panel"
               aria-pressed={panelOpen}
-              onClick={() => setPanelOpen(!panelOpen)}
+              onClick={() =>
+                panelOpen ? sidePanel.current?.collapse() : sidePanel.current?.expand()
+              }
             />
             <div className="ml-1">
               <ApplyProjectButton project={project} flush={editor.flush} />
@@ -276,13 +286,13 @@ export function MakerEditor({
           className="bg-destructive/10 mb-0"
         />
 
-        <div
-          className={cn(
-            'grid min-h-0 flex-1 grid-cols-1 gap-3 pb-3',
-            panelOpen && 'md:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22rem]',
-          )}
+        <ResizablePanelGroup
+          orientation="horizontal"
+          defaultLayout={layout.defaultLayout}
+          onLayoutChanged={layout.onLayoutChanged}
+          className="min-h-0 flex-1 pb-3"
         >
-          <div className="relative flex min-h-64 min-w-0">
+          <ResizablePanel id="preview" minSize="20rem" className="relative flex h-full min-w-0">
             <MakerPreview
               project={project}
               width={document.width}
@@ -329,14 +339,34 @@ export function MakerEditor({
                 </motion.div>
               )}
             </AnimatePresence>
-          </div>
+          </ResizablePanel>
 
-          {panelOpen && (
-            <aside className="flex min-h-0 flex-col gap-3" aria-label="Layers and settings">
+          <ResizableHandle
+            withHandle
+            aria-label="Resize side panel"
+            className={cn('bg-transparent', panelOpen && 'mx-1.5')}
+          />
+
+          <ResizablePanel
+            id="side"
+            panelRef={sidePanel}
+            defaultSize="22rem"
+            minSize="16rem"
+            maxSize="50%"
+            collapsible
+            groupResizeBehavior="preserve-pixel-size"
+            onResize={(size) => setPanelOpen(size.inPixels > 0)}
+            className="h-full"
+          >
+            <aside
+              className="flex h-full min-h-0 flex-col gap-3"
+              aria-label="Layers and settings"
+              hidden={!panelOpen}
+            >
               <div className={cn(PANEL, 'flex max-h-[38%] shrink-0 flex-col', glass)}>
                 <LayerList
                   document={document}
-                  selected={sceneOpen ? SCENE_ID : (selected?.id ?? null)}
+                  selected={selected?.id ?? null}
                   onSelect={select}
                   change={change}
                   onAdd={addLayer}
@@ -344,6 +374,23 @@ export function MakerEditor({
                   addingImage={addingImage}
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={() => select(SCENE_ID)}
+                aria-pressed={sceneOpen}
+                className={cn(
+                  PANEL,
+                  'flex shrink-0 items-center gap-2 px-3 py-2.5 text-left transition-colors',
+                  sceneOpen ? 'border-primary/50 bg-primary/10' : cn('hover:bg-accent/50', glass),
+                )}
+              >
+                <Globe className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
+                <span className="text-muted-foreground flex-1 text-xs font-semibold tracking-wide uppercase">
+                  Scene
+                </span>
+                <ChevronRight className="text-muted-foreground size-3.5" aria-hidden />
+              </button>
 
               <div className={cn(PANEL, 'relative flex flex-1 flex-col', glass)}>
                 {palette && (
@@ -375,8 +422,8 @@ export function MakerEditor({
                 </div>
               </div>
             </aside>
-          )}
-        </div>
+          </ResizablePanel>
+        </ResizablePanelGroup>
 
         <input
           ref={imageInput}
