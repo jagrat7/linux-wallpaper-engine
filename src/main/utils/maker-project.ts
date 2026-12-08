@@ -173,6 +173,7 @@ function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
   groups: ReadonlyMap<number, readonly [number, number]>,
+  height: number,
 ): Record<string, unknown> | null {
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
@@ -183,15 +184,16 @@ function layerObject(
     known,
   )
   const depth = 'parallaxDepth' in layer ? layer.parallaxDepth : undefined
-  // A layer in a group sits relative to it, and the renderer adds the group's origin back
+  // The editor counts Y down from the top of the canvas and scene.json counts it up from the
+  // bottom. A layer in a group sits relative to it, and the renderer adds the group's origin back
   const parent = 'parent' in layer ? layer.parent : undefined
   const group = parent === undefined ? undefined : groups.get(parent)
-  const [x, y] = group ?? [0, 0]
+  const [x, y] = group ?? [0, height]
   const base = {
     disablepropagation: false,
     id: layer.id,
     name: layer.name,
-    origin: vector(layer.origin[0] - x, layer.origin[1] - y, 0),
+    origin: vector(layer.origin[0] - x, y - layer.origin[1], 0),
     ...(group && { parent }),
     ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
     ...(visible !== true && { visible }),
@@ -393,7 +395,9 @@ export function buildProject(document: MakerDocument): MakerBuild {
         windstrength: 1,
         ...sceneOptions(document.scene, known),
       },
-      objects: document.layers.flatMap((layer) => layerObject(layer, known, groups) ?? []),
+      objects: document.layers.flatMap(
+        (layer) => layerObject(layer, known, groups, document.height) ?? [],
+      ),
       version: 5,
     }),
   })

@@ -174,14 +174,15 @@ describe('scene project generator', () => {
       id: nextMakerId(document),
       name: 'Solid color',
       visible: true,
-      origin: [320, 180],
+      origin: [100, 80],
       size: [256, 256],
       color: '1 0.5 0',
     })
 
     expect(scene(document).objects[1]).toMatchObject({
       image: 'models/util/solidlayer.json',
-      origin: '320.00000 180.00000 0.00000',
+      // Y counts up from the bottom in scene.json
+      origin: '100.00000 280.00000 0.00000',
       size: '256.00000 256.00000',
       color: '1.00000 0.50000 0.00000',
     })
@@ -350,9 +351,9 @@ describe('scene project generator', () => {
       disablepropagation: false,
       id: 30,
       name: 'Group',
-      origin: '400.00000 200.00000 0.00000',
+      origin: '400.00000 160.00000 0.00000',
     })
-    expect(solid).toMatchObject({ origin: '100.00000 100.00000 0.00000', parent: 30 })
+    expect(solid).toMatchObject({ origin: '100.00000 -100.00000 0.00000', parent: 30 })
   })
 
   it('writes a sound with its file, how it plays and its volume, and leaves a muted one out', () => {

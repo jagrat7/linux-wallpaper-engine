@@ -418,7 +418,7 @@ const MakerLayerBase = {
   id: ObjectId,
   name: Schema.String,
   visible: Schema.Boolean,
-  /** Centre of the layer in canvas pixels, from the top left as linux-wallpaperengine places it. */
+  /** Centre of the layer in canvas pixels from the top left; scene.json counts Y up from the bottom. */
   origin: Pair,
   /** Layer field (`visible`, a text layer's `color` or `text`) to the user property that drives it. */
   bindings: Bindings,
