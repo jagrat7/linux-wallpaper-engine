@@ -61,7 +61,7 @@ export interface BackendRequirements {
   /**
    * The first release that lists every flag, for the message, such as `0.12.0`.
    * For a backend the app downloads (`packages.release`), it is also the oldest
-   * release this version of the app runs: an older download is `unusable`.
+   * release this version of the app runs: any older build of that fork is `unusable`.
    */
   since: string
 }
@@ -309,13 +309,14 @@ export interface BackendState {
   installed: boolean
   /** Where the program on PATH came from. Set when it is installed. */
   source?: BackendSource
-  /** Its version, from the package that holds it. Missing for a file no package owns. */
+  /** Its version, from the package that holds it or the program's own `--version`. */
   version?: string
   /** Why it does not start, when it is installed but broken, such as a missing library. Reinstall fixes it. */
   broken?: string
   /**
-   * Why the app cannot drive this version: its help lacks a flag in `requires`.
-   * The renderer refuses to start it (`unusable-backend`). Updating fixes it.
+   * Why the app cannot drive this version: its help lacks a flag in `requires`, or
+   * its fork version is older than `requires.since`. The renderer refuses to start
+   * it (`unusable-backend`). Updating fixes it.
    */
   unusable?: string
   /** The flags in `requires.optional` its help lists. Set when it is installed and its help was read. */
