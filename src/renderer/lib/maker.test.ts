@@ -15,6 +15,7 @@ import {
   editedAgo,
   effectNote,
   isAngleProperty,
+  isLayerShown,
   layerAt,
   layerBox,
   layerParts,
@@ -251,6 +252,18 @@ describe('layers on the canvas', () => {
       ...document,
       layers: document.layers.map((layer) => ({ ...layer, visible: layer.id === 17 })),
     }
+    expect(layerAt(hidden, 960, 540)?.id).toBe(17)
+  })
+
+  it('passes over a layer the picked dropdown choice hides, as the preview does', () => {
+    const document = addTextLayer(structuredClone(picture))
+    const text = document.layers.at(-1)?.id ?? 0
+    // The caption gets the dropdown's first choice, which it starts on
+    const shown = showLayerWhen(document, text, {})
+    expect(layerAt(shown, 960, 540)?.id).toBe(text)
+    const other = showLayerWhen(shown, 17, { name: 'choice' })
+    const hidden = changeUserProperty(other, 'choice', (property) => ({ ...property, value: '2' }))
+    expect(isLayerShown(hidden, hidden.layers[1])).toBe(false)
     expect(layerAt(hidden, 960, 540)?.id).toBe(17)
   })
 

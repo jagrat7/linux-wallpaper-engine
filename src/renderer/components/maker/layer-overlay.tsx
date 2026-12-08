@@ -3,6 +3,7 @@ import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   coversCanvas,
+  isLayerShown,
   layerAt,
   layerBox,
   layerLabel,
@@ -236,7 +237,7 @@ export function LayerOverlay({
             backdrop
               ? 'border-primary/70 inset-0 focus-visible:border-2'
               : 'border-primary focus-visible:ring-primary/40 rounded-[2px] border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] focus-visible:ring-4',
-            !selected.visible && 'border-dashed opacity-60',
+            !isLayerShown(document, selected) && 'border-dashed opacity-60',
           )}
           style={backdrop ? undefined : asPercent(selectedBox, document)}
         >

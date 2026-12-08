@@ -868,9 +868,17 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
   )
 }
 
+/** Whether the preview draws a layer: shown, and while a dropdown drives it, its choice picked. */
+export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolean {
+  const binding = layer.bindings?.visible
+  if (!layer.visible || typeof binding !== 'object') return layer.visible
+  const property = document.properties.find(({ name }) => name === binding.name)
+  return !property || property.value === binding.condition
+}
+
 /**
- * The top visible layer under a point on the canvas, in pixels from the top left. A group is
- * found only while picked, by its centre, ahead of the layers over it.
+ * The top layer the preview draws under a point on the canvas, in pixels from the top left. A
+ * group is found only while picked, by its centre, ahead of the layers over it.
  */
 export function layerAt(
   document: MakerDocument,
@@ -879,7 +887,7 @@ export function layerAt(
   picked?: MakerLayer | null,
 ): MakerLayer | null {
   const under = (layer: MakerLayer) => {
-    if (!layer.visible || layer.kind === 'sound') return false
+    if (!isLayerShown(document, layer) || layer.kind === 'sound') return false
     const box = layerBox(layer, document)
     const dx = x - layer.origin[0]
     const dy = y - layer.origin[1]
