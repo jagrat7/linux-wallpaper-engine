@@ -1,6 +1,6 @@
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeLayer, moveLayer } from '@/lib/maker'
+import { changeLayer, layerKind, moveLayer } from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
 import { NumberField } from './number-field'
 import { ValueSlider } from './value-slider'
@@ -17,15 +17,21 @@ interface PositionPaneProps {
  * canvas (for a particle layer, where it emits from) and, for a picture, how large it is.
  */
 export function PositionPane({ document, layer, change }: PositionPaneProps) {
-  if (!layer) {
+  if (!layer || layer.kind === 'sound') {
     return (
       <p className="text-muted-foreground px-4 py-6 text-center text-xs">
-        Pick a layer to place it
+        {layer ? 'A sound has no place on the canvas' : 'Pick a layer to place it'}
       </p>
     )
   }
 
   const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
+  const depth =
+    layer.kind !== 'text' &&
+    layer.kind !== 'group' &&
+    document.scene?.values.cameraparallax === true
+      ? (layer.parallaxDepth ?? [1, 1])
+      : null
   const setScale = (scale: number, group?: string) =>
     change(
       (current) =>
@@ -93,6 +99,76 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
               labelledBy={labelId}
               onChange={(scale) => setScale(scale, 'scale')}
             />
+          )}
+        </InspectorRow>
+      )}
+      {'size' in layer && layerKind(layer) !== 'image' && (
+        <InspectorRow label="Width / height">
+          {(labelId) => (
+            <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
+              {(['Width', 'Height'] as const).map((dimension, index) => (
+                <NumberField
+                  key={dimension}
+                  label={dimension}
+                  prefix={dimension[0]}
+                  value={layer.size[index]}
+                  step={1}
+                  min={1}
+                  className="flex-1"
+                  onChange={(value) =>
+                    change((current) =>
+                      changeLayer(current, layer.id, (edit) => {
+                        if (!('size' in edit)) return edit
+                        const size: [number, number] = [...edit.size]
+                        size[index] = value
+                        return { ...edit, size }
+                      }),
+                    )
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </InspectorRow>
+      )}
+      {depth && (
+        <InspectorRow
+          label="Parallax depth"
+          onReset={
+            depth[0] === 1 && depth[1] === 1
+              ? undefined
+              : () =>
+                  change((current) =>
+                    changeLayer(current, layer.id, (edit) =>
+                      edit.kind === 'text' ? edit : { ...edit, parallaxDepth: undefined },
+                    ),
+                  )
+          }
+        >
+          {(labelId) => (
+            <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
+              {(['X', 'Y'] as const).map((axis, index) => (
+                <NumberField
+                  key={axis}
+                  label={`Parallax depth ${axis}`}
+                  prefix={axis}
+                  value={depth[index]}
+                  step={0.05}
+                  className="flex-1"
+                  onChange={(value) =>
+                    change((current) =>
+                      changeLayer(current, layer.id, (edit) => {
+                        if (edit.kind === 'text' || edit.kind === 'sound' || edit.kind === 'group')
+                          return edit
+                        const parallaxDepth: [number, number] = [...(edit.parallaxDepth ?? [1, 1])]
+                        parallaxDepth[index] = value
+                        return { ...edit, parallaxDepth }
+                      }),
+                    )
+                  }
+                />
+              ))}
+            </div>
           )}
         </InspectorRow>
       )}

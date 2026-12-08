@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { nextMakerId, type MakerDocument } from '@wallpaperx/contracts/maker'
+import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
 import { hostCommandExists, hostExecFileAsync } from './host'
 import {
@@ -69,6 +69,41 @@ async function write(name: string, document: MakerDocument) {
   return projectDir
 }
 
+const composed = (dx: number): MakerDocument => {
+  const document = newDocument('composed', WIDTH, HEIGHT)
+  const solid = (id: number, [x, y]: [number, number], color: string) =>
+    ({
+      kind: 'solid',
+      id,
+      name: 'Solid color',
+      visible: true,
+      origin: [x + dx, y],
+      size: [100, 100],
+      color,
+      parent: 30,
+    }) satisfies MakerLayer
+  document.layers.push(
+    { ...solid(20, [WIDTH / 2 - dx, 180], '0 0 0'), size: [WIDTH, HEIGHT], parent: undefined },
+    solid(31, [270, 160], '1 0 0'),
+    solid(32, [400, 180], '0 0 1'),
+    {
+      kind: 'image',
+      id: 30,
+      name: 'Composition',
+      visible: true,
+      origin: [320 + dx, 180],
+      size: [200, 200],
+      scale: [1, 1],
+      effects: [],
+    },
+  )
+  return document
+}
+
+const at = ({ pixels }: { pixels: ReturnType<typeof decodePng> }, x: number, y: number) => [
+  ...pixels.rgba.subarray((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3),
+]
+
 const rippling = () => {
   const document = newDocument('rippling', WIDTH, HEIGHT)
   const [layer] = document.layers
@@ -90,6 +125,17 @@ const renderersOf = async (projectDir: string) => {
   )
   return lines.filter((line) => line.includes('--frame-stream') && line.includes(projectDir))
 }
+
+const sound = (loop: boolean, visible = true): MakerLayer => ({
+  kind: 'sound',
+  id: 18,
+  name: 'rain',
+  visible,
+  origin: [320, 180],
+  sound: 'sounds/rain.ogg',
+  loop,
+  volume: 0.5,
+})
 
 describe('scene project generator', () => {
   it('writes an image layer with Water Ripple the way the editor saved it', () => {
@@ -156,6 +202,59 @@ describe('scene project generator', () => {
     expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
   })
 
+  it('writes a solid color as a utility model with its own dimensions', () => {
+    const document = newDocument('solid color', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'solid',
+      id: nextMakerId(document),
+      name: 'Solid color',
+      visible: true,
+      origin: [100, 80],
+      size: [256, 256],
+      color: '1 0.5 0',
+    })
+
+    expect(scene(document).objects[1]).toMatchObject({
+      image: 'models/util/solidlayer.json',
+      // Y counts up from the bottom in scene.json
+      origin: '100.00000 280.00000 0.00000',
+      size: '256.00000 256.00000',
+      color: '1.00000 0.50000 0.00000',
+    })
+  })
+
+  it('writes changed picture settings and keeps a bound opacity', () => {
+    const document = newDocument('picture settings', WIDTH, HEIGHT)
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected an image layer')
+    const original = scene(document).objects
+    Object.assign(layer, {
+      rotation: 0,
+      alpha: 1,
+      brightness: 1,
+      color: '1 1 1',
+      colorBlendMode: 0,
+    })
+    expect(scene(document).objects).toEqual(original)
+
+    document.properties.push({ name: 'opacity', text: 'Opacity', type: 'slider', value: '0.5' })
+    Object.assign(layer, {
+      rotation: 90,
+      alpha: 0.5,
+      bindings: { alpha: 'opacity' },
+      brightness: 1.5,
+      color: '1 0.5 0',
+      colorBlendMode: 2,
+    })
+    expect(scene(document).objects[0]).toMatchObject({
+      angles: '0.00000 0.00000 -1.57080',
+      alpha: { user: 'opacity', value: 0.5 },
+      brightness: 1.5,
+      color: '1.00000 0.50000 0.00000',
+      colorBlendMode: 2,
+    })
+  })
+
   it('writes the editor’s scene defaults for a document with no scene options', () => {
     expect(scene(newDocument('plain', WIDTH, HEIGHT)).general).toMatchObject({
       bloom: false,
@@ -167,6 +266,57 @@ describe('scene project generator', () => {
       perspectiveoverridefov: 90,
       windenabled: false,
       zoom: 1,
+    })
+  })
+
+  it('writes each layer’s non-default parallax depth independently of the scene toggle', () => {
+    const document = newDocument('layer depths', WIDTH, HEIGHT)
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected an image layer')
+    document.layers[0] = { ...layer, parallaxDepth: [1, 1] }
+    document.layers.push({
+      kind: 'particle',
+      id: nextMakerId(document),
+      name: 'Snow',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      preset: 'snow-2',
+      parallaxDepth: [0, 0.5],
+    })
+
+    const [image, particle] = scene(document).objects
+    expect(image).not.toHaveProperty('parallaxDepth')
+    expect(particle.parallaxDepth).toBe('0.00000 0.50000')
+    document.layers[0] = { ...layer, parallaxDepth: [-1, 2] }
+    expect(scene(document).objects[0].parallaxDepth).toBe('-1.00000 2.00000')
+  })
+
+  it('writes only non-default particle multipliers and color as instance overrides', () => {
+    const document = newDocument('particle settings', WIDTH, HEIGHT)
+    const particle = {
+      kind: 'particle',
+      id: nextMakerId(document),
+      name: 'Snow',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      preset: 'snow-2',
+    } as const
+    document.layers.push({
+      ...particle,
+      origin: [...particle.origin],
+      overrides: { count: 1, rate: 1, size: 1, speed: 1, lifetime: 1, alpha: 1, color: '1 1 1' },
+    })
+    expect(scene(document).objects[1]).not.toHaveProperty('instanceoverride')
+
+    const numbers = { count: 2, rate: 0.5, size: 3, speed: 0, lifetime: 1.5, alpha: 0.75 }
+    document.layers[1] = {
+      ...particle,
+      origin: [...particle.origin],
+      overrides: { ...numbers, color: '1 0.5 0' },
+    }
+    expect(scene(document).objects[1].instanceoverride).toEqual({
+      ...numbers,
+      colorn: '1.00000 0.50000 0.00000',
     })
   })
 
@@ -182,6 +332,136 @@ describe('scene project generator', () => {
     expect(scene(document).general).toMatchObject({
       bloom: true,
       clearcolor: { user: 'background', value: '1.00000 0.00000 0.00000' },
+    })
+  })
+
+  it('writes effect texture overrides into pass textures and switches on mask combos', () => {
+    const document = newDocument('masked', WIDTH, HEIGHT)
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected an image layer')
+    layer.effects.push(
+      {
+        id: nextMakerId(document),
+        effect: 'waterripple',
+        visible: true,
+        values: { texture_1: 'ripple_mask' },
+      },
+      {
+        id: 25,
+        effect: 'iris',
+        visible: true,
+        values: { texture_1: 'eye_mask', BACKGROUND: true, color: '1 0 0' },
+      },
+    )
+
+    const [ripple, iris] = scene(document).objects[0].effects
+    expect(ripple.passes[0]).toMatchObject({
+      combos: { MASK: 1 },
+      textures: [null, 'ripple_mask', 'effects/waterripplenormal'],
+    })
+    expect(iris.passes[0]).toMatchObject({
+      combos: { BACKGROUND: 1, MASK: 1 },
+      constantshadervalues: { color: '1 0 0' },
+      textures: [null, 'eye_mask'],
+    })
+  })
+
+  it('writes a group, and the layers in it relative to it', () => {
+    const document = newDocument('group', WIDTH, HEIGHT)
+    document.layers.push(
+      { kind: 'group', id: 30, name: 'Group', visible: true, origin: [400, 200] },
+      {
+        kind: 'solid',
+        id: 31,
+        name: 'Solid color',
+        visible: true,
+        origin: [500, 300],
+        size: [100, 100],
+        color: '0 0 1',
+        parent: 30,
+      },
+    )
+    const [, group, solid] = scene(document).objects
+    expect(group).toEqual({
+      disablepropagation: false,
+      id: 30,
+      name: 'Group',
+      origin: '400.00000 160.00000 0.00000',
+    })
+    expect(solid).toMatchObject({ origin: '100.00000 -100.00000 0.00000', parent: 30 })
+  })
+
+  it('writes a composition layer as an image of the compose model, with no model of its own', () => {
+    const document = composed(0)
+    const [, , red, , composition] = scene(document).objects
+    expect(composition).toMatchObject({
+      id: 30,
+      image: 'models/util/composelayer.json',
+      size: '200.00000 200.00000',
+    })
+    expect(red).toMatchObject({ origin: '-50.00000 20.00000 0.00000', parent: 30 })
+    const paths = buildProject(document).files.map((file) => file.path)
+    expect(paths.filter((file) => file.startsWith('models/'))).toEqual(['models/background.json'])
+  })
+
+  it('writes a sound with its file, how it plays and its volume, and leaves a muted one out', () => {
+    const document = newDocument('sound', WIDTH, HEIGHT)
+    document.layers.push(sound(true))
+    expect(scene(document).objects[1]).toMatchObject({
+      sound: ['sounds/rain.ogg'],
+      playbackmode: 'loop',
+      volume: 0.5,
+    })
+    document.layers[1] = sound(false)
+    expect(scene(document).objects[1].playbackmode).toBe('single')
+    document.layers[1] = sound(true, false)
+    expect(scene(document).objects).toHaveLength(1)
+  })
+
+  it('writes a dropdown and a text box, and the layers they drive', () => {
+    const document = newDocument('settings', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'text',
+      id: nextMakerId(document),
+      name: 'Caption',
+      visible: true,
+      origin: [320, 180],
+      text: 'Good evening',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      bindings: { text: 'caption', visible: { name: 'choice', condition: '2' } },
+    })
+    document.layers[0] = {
+      ...document.layers[0],
+      visible: false,
+      bindings: { visible: { name: 'choice', condition: '1' } },
+    }
+    document.properties.push(
+      {
+        name: 'choice',
+        text: 'Choice',
+        type: 'combo',
+        value: '2',
+        options: [
+          { label: 'Picture', value: '1' },
+          { label: 'Caption', value: '2' },
+        ],
+      },
+      { name: 'caption', text: 'Caption', type: 'textinput', value: 'Good evening' },
+    )
+    const build = buildProject(document)
+    const project = JSON.parse(build.files.find((file) => file.path === 'project.json')?.data ?? '')
+    expect(project.general.properties).toMatchObject({
+      choice: { type: 'combo', value: '2', options: [{ label: 'Picture', value: '1' }, {}] },
+      caption: { type: 'textinput', value: 'Good evening' },
+    })
+    const [picture, caption] = scene(document).objects
+    // Hidden in the editor, the picture stays hidden whichever choice is picked
+    expect(picture.visible).toBe(false)
+    expect(caption).toMatchObject({
+      text: { user: 'caption', value: 'Good\tevening' },
+      visible: { user: { name: 'choice', condition: '2' }, value: true },
     })
   })
 
@@ -223,6 +503,35 @@ describe('scene project generator', () => {
       expect(distinctColors(baseline.pixels)).toBeGreaterThan(1000)
       expect(distinctColors(effects.pixels)).toBeGreaterThan(1000)
       expect(differingShare(baseline.pixels, effects.pixels)).toBeGreaterThan(0.1)
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'draws a composition layer’s layers into it, blurred together and cut to its size',
+    async () => {
+      const plain = await render('composed', composed(0), true)
+      expect(at(plain, 270, 115)).toEqual([255, 0, 0])
+      expect(at(plain, 270, 215)).toEqual([0, 0, 0])
+      expect(at(plain, 400, 180)).toEqual([0, 0, 255])
+      const pastLayerEdge = 435
+      expect(at(plain, pastLayerEdge, 180)).toEqual([0, 0, 0])
+      expect(at(plain, 324, 180)).toEqual([0, 0, 0])
+      expect(at(plain, 346, 180)).toEqual([0, 0, 0])
+
+      const blurred = composed(0)
+      const layer = blurred.layers[4]
+      if (layer.kind !== 'image') throw new Error('expected the composition layer')
+      layer.effects.push({ id: 40, effect: 'blur', visible: true, values: { scale: '4 4' } })
+      const soft = await render('composed-blurred', blurred, true)
+      expect(at(soft, 324, 180)[0]).toBeGreaterThan(10)
+      expect(at(soft, 346, 180)[2]).toBeGreaterThan(10)
+      expect(at(soft, pastLayerEdge, 180)).toEqual([0, 0, 0])
+
+      const moved = await render('composed-moved', composed(100), true)
+      expect(at(moved, 270, 180)).toEqual([0, 0, 0])
+      expect(at(moved, 370, 180)).toEqual([255, 0, 0])
+      expect(at(moved, 500, 180)).toEqual([0, 0, 255])
     },
     60_000,
   )

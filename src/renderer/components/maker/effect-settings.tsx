@@ -30,7 +30,7 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
 
   // Rows keep a slot for the toggle when any row in the card has one, so controls line up
   const exposable = properties.some(isBindable)
-  const note = effectNote(instance.effect, Object.keys(instance.values).length > 0)
+  const note = effectNote(instance.effect, instance)
 
   return (
     <div role="group" aria-label={`${name} settings`} className="py-1.5">

@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react'
-import { ChevronRight, Eye, EyeOff, Trash2 } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { MAKER_FONTS, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { Sortable, SortableHandle, SortableItem } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   changeLayer,
+  layerKind,
   layerLabel,
   partTitle,
   reorderEffects,
@@ -31,6 +31,8 @@ interface LayerRowProps {
   change: MakerChange
   /** Absent when the layer is the last one, which a wallpaper needs. */
   onRemove?: () => void
+  /** Indented under the group it is in. */
+  nested?: boolean
   onRemoveEffect: (effectId: number) => void
 }
 
@@ -48,23 +50,25 @@ export function LayerRow({
   change,
   onRemove,
   onRemoveEffect,
+  nested,
 }: LayerRowProps) {
-  const Icon = LAYER_ICONS[layer.kind]
+  const Icon = LAYER_ICONS[layerKind(layer)]
   const label = layerLabel(layer)
   const effects = layer.kind === 'image' ? layer.effects : []
-  const own = (row: LayerPart, icon: ReactNode, tag?: string) => (
-    <PartRow
-      part={`${layer.id}:${row}`}
-      icon={icon}
-      label={partTitle(layer, row)}
-      tag={tag}
-      selected={part === row}
-      onSelect={() => onSelect(row)}
-    />
-  )
+  // A sound is muted rather than hidden
+  const [show, hide, Shown, Hidden] =
+    layer.kind === 'sound'
+      ? (['Unmute', 'Mute', Volume2, VolumeX] as const)
+      : (['Show', 'Hide', Eye, EyeOff] as const)
+  const settingsTag =
+    layer.kind === 'text'
+      ? `${MAKER_FONTS.find(({ value }) => value === layer.font)?.label ?? 'Font'} · ${layer.pointSize}`
+      : layer.kind === 'sound'
+        ? `${layer.loop ? 'Loop' : 'Once'} · ${Math.round(layer.volume * 100)}%`
+        : undefined
 
   return (
-    <SortableItem value={String(layer.id)}>
+    <SortableItem value={String(layer.id)} className={cn(nested && 'ml-5')}>
       <PartRow
         part={String(layer.id)}
         icon={<Icon className={ROW_ICON} aria-hidden />}
@@ -97,11 +101,11 @@ export function LayerRow({
         actions={
           <>
             <IconButton
-              icon={layer.visible ? Eye : EyeOff}
+              icon={layer.visible ? Shown : Hidden}
               size="sm"
               className={cn(layer.visible && REVEAL)}
-              aria-label={layer.visible ? `Hide ${label}` : `Show ${label}`}
-              title={layer.visible ? 'Hide' : 'Show'}
+              aria-label={`${layer.visible ? hide : show} ${label}`}
+              title={layer.visible ? hide : show}
               onClick={() =>
                 change((document) =>
                   changeLayer(document, layer.id, (current) => ({
@@ -127,6 +131,14 @@ export function LayerRow({
 
       {open && (
         <div className="border-border/65 mt-0.5 ml-[2.375rem] space-y-0.5 border-l pl-1">
+          <PartRow
+            part={`${layer.id}:settings`}
+            icon={<Icon className={ROW_ICON} aria-hidden />}
+            label={partTitle(layer, 'settings')}
+            tag={settingsTag}
+            selected={part === 'settings'}
+            onSelect={() => onSelect('settings')}
+          />
           {layer.kind === 'image' && (
             <Sortable
               value={effects.map((effect) => String(effect.id))}
@@ -148,13 +160,6 @@ export function LayerRow({
               ))}
             </Sortable>
           )}
-          {layer.kind === 'text' &&
-            own(
-              'settings',
-              <Icon className={ROW_ICON} aria-hidden />,
-              `${MAKER_FONTS.find(({ value }) => value === layer.font)?.label ?? 'Font'} · ${layer.pointSize}`,
-            )}
-          {layer.kind === 'particle' && own('settings', <Icon className={ROW_ICON} aria-hidden />)}
         </div>
       )}
     </SortableItem>

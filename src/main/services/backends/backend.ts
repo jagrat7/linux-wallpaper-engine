@@ -50,6 +50,7 @@ import {
   programFacts,
   readInstalledPackages,
   readInstallLine,
+  readProgramVersion,
   readProvidedPackages,
   readSource,
   releaseSource,
@@ -207,8 +208,8 @@ export class BackendService implements IBackendService {
       const origin = appUserData().then(
         (userData) => releaseSource(file, userData, backend) ?? readSource(file, backend),
       )
-      facts = Promise.all([runHelp(path, helpArgs(backend)), origin]).then(([run, found]) =>
-        programFacts(backend, run, found),
+      facts = Promise.all([runHelp(path, helpArgs(backend)), origin]).then(async ([run, found]) =>
+        programFacts(backend, run, found, await readProgramVersion(backend, path, run, found)),
       )
       this.facts.set(key, facts)
     }

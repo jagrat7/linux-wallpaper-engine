@@ -1,6 +1,6 @@
 // Renders every catalog effect once, alone and with its default settings, on a test picture
 // and records how linux-wallpaperengine handles it. Nothing is applied to a screen: each
-// render is the renderer's screenshot mode in a window of its own.
+// render is the renderer's headless screenshot mode.
 //
 //   bun dev/maker/sweep.ts [--effects 1 | --particles 1] [--only pulse,snow-1] [--keep <dir>]
 //
@@ -77,7 +77,8 @@ async function capture(name: string, target?: Target): Promise<Pixels> {
     assetsDir,
     width: WIDTH / 2,
     height: HEIGHT / 2,
-    ...(target && 'preset' in target && { settleMs: 2500 }),
+    headless: true,
+    settleMs: target && 'preset' in target ? 2500 : 500,
   })
   if (keep) writeFileSync(join(keep, `${name}.png`), png)
   return decodePng(png)

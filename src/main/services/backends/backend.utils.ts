@@ -677,19 +677,53 @@ export const unusableReason = (backend: Backend, run: HealthRun): string | undef
   return `This version of ${backend.label} cannot be used: \`${command}\` has no ${missing.join(', ')}. ${backend.label} ${requires.since} or later${from} is needed.`
 }
 
+const PROGRAM_VERSION = /^v?(\d+(?:\.\d+)+(?:-[A-Za-z0-9.-]+)?)$/
+
 /**
- * Why the app cannot drive a build it downloaded for `backend`: its release is
- * older than `requires.since`, the release this version of the app ships with.
- * Undefined for any other program, whose help alone says whether it is usable.
+ * The version a program printed to stdout for `--version`, without a leading `v`.
+ * Undefined when the run failed, was interrupted, or printed anything else.
+ */
+export const parseProgramVersion = (run: HealthRun): string | undefined => {
+  if (unreadable(run) || run.code !== 0) return undefined
+  return PROGRAM_VERSION.exec(run.stdout.trim())?.[1]
+}
+
+/**
+ * Reads the version from a release-tracked backend binary via `--version` when it
+ * did not come from the app's own release folder. Runs only after `--help` proved
+ * the binary starts, passes `requires.flags` (identifying our fork), and lists
+ * `--version`, so upstream or non-fork builds are never queried or misread.
+ */
+export const readProgramVersion = async (
+  backend: Backend,
+  path: string,
+  run: HealthRun,
+  origin: { source: BackendSource; version?: string },
+): Promise<string | undefined> => {
+  if (!backend.packages.release || !backend.requires?.since) return undefined
+  if (origin.source.kind === 'release') return undefined
+  if (unreadable(run) || unusableReason(backend, run) !== undefined) return undefined
+  if (!helpListsFlag(`${run.stdout}\n${run.stderr}`, '--version')) return undefined
+  return parseProgramVersion(await runHelp(path, ['--version']))
+}
+
+/**
+ * Why the app cannot drive a build of `backend`: its fork version is older than
+ * `requires.since`, the release this version of the app ships with. Checked for
+ * downloaded releases (`origin.version`) and for any other build whose fork
+ * version was read from the binary (`programVersion`). Undefined for distro
+ * package versions or builds whose line cannot be told.
  */
 export const outdatedReason = (
   backend: Backend,
   origin: { source: BackendSource; version?: string },
+  programVersion?: string,
 ): string | undefined => {
   const since = backend.requires?.since
-  if (origin.source.kind !== 'release' || !origin.version || !since) return undefined
-  if (!isNewerVersion(since, origin.version)) return undefined
-  return `This version of ${backend.label} is too old for this version of the app: ${origin.version} is installed, ${since} or later is needed.`
+  if (!backend.packages.release || !since) return undefined
+  const version = origin.source.kind === 'release' ? origin.version : programVersion
+  if (!version || !isNewerVersion(since, version)) return undefined
+  return `This version of ${backend.label} is too old for this version of the app: ${version} is installed, ${since} or later is needed.`
 }
 
 /**
@@ -805,17 +839,20 @@ const readNativeSource = async (
   return { source: { kind: 'path' } }
 }
 
-/** What one help run and a look at its package say about the program at `file`. */
+/** What one help run, optional `--version` probe and package lookup say about the program at `file`. */
 export const programFacts = (
   backend: Backend,
   run: HealthRun,
   origin: { source: BackendSource; version?: string },
+  programVersion?: string,
 ): ProgramFacts => {
   const broken = brokenReason(run)
-  const unusable = unusableReason(backend, run) ?? outdatedReason(backend, origin)
+  const unusable = unusableReason(backend, run) ?? outdatedReason(backend, origin, programVersion)
   const accepts = acceptedFlags(backend, run)
+  const version = programVersion ?? origin.version
   return {
     ...origin,
+    ...(version && { version }),
     ...(broken && { broken }),
     ...(unusable && { unusable }),
     ...(accepts && { accepts }),

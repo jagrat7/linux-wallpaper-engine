@@ -1,7 +1,14 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, ImagePlus, Loader2, RotateCcw } from 'lucide-react'
-import { makerPreviewUrl, type MakerProject } from '@wallpaperx/contracts/maker'
+import { AlertCircle, ImagePlus, Loader2, Maximize, RotateCcw } from 'lucide-react'
+import { makerPreviewUrl, MAKER_PREVIEW_SIDE, type MakerProject } from '@wallpaperx/contracts/maker'
 import { useImageDrop } from '@/hooks/use-image-drop'
 import { usePreviewStream } from '@/hooks/use-preview-stream'
 import { isElectronRenderer, mediaUrl } from '@/lib/platform'
@@ -21,6 +28,18 @@ interface MakerPreviewProps {
   onDropImage: (file: File) => void
   /** Drawn over the frame, at its size: the layer outlines. Told whether the frame is behind. */
   children?: (busy: boolean) => ReactNode
+}
+
+const FIT = { zoom: 1, x: 0, y: 0 }
+const MAX_ZOOM = 4
+
+function previewView(zoom: number, x: number, y: number) {
+  const limit = (zoom - 1) / 2
+  return {
+    zoom,
+    x: Math.max(-limit, Math.min(limit, x)),
+    y: Math.max(-limit, Math.min(limit, y)),
+  }
 }
 
 /**
@@ -80,10 +99,29 @@ export function MakerPreview({
     })
   })
   useEffect(() => () => leave(), [])
+  const [view, setView] = useState(FIT)
+  const [pan, setPan] = useState<{ clientX: number; clientY: number; x: number; y: number } | null>(
+    null,
+  )
+  const detail = view.zoom > 1 && Math.max(width, height) > MAKER_PREVIEW_SIDE ? 'high' : 'fit'
   const live = usePreviewStream(
     canvas,
-    canStream ? `${makerPreviewUrl(project.id, streamed.at)}&attempt=${attempt}` : null,
+    canStream
+      ? `${makerPreviewUrl(project.id, streamed.at)}&attempt=${attempt}&detail=${detail}`
+      : null,
   )
+  const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (!canStream || !event.isPrimary) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const x = (event.clientX - rect.left) / rect.width
+    const y = (event.clientY - rect.top) / rect.height
+    const inside = x >= 0 && x <= 1 && y >= 0 && y <= 1 && event.type !== 'pointerleave'
+    live.setPointer(
+      Math.max(0, Math.min(1, x)),
+      Math.max(0, Math.min(1, y)),
+      inside ? (event.buttons & 3) | 4 : 0,
+    )
+  }
 
   const { dragging, dropProps } = useImageDrop(onDropImage)
   const shown = frame ?? (project.thumbnail ? mediaUrl(project.thumbnail, project.updatedAt) : null)
@@ -102,38 +140,97 @@ export function MakerPreview({
       className="[container-type:size] relative flex min-h-0 min-w-0 flex-1 items-center justify-center"
     >
       <div
-        className={cn('bg-muted relative overflow-hidden', dragging && 'ring-primary ring-2')}
+        onWheel={(event) => {
+          if (!canStream || event.deltaY === 0 || event.ctrlKey || pan) return
+          const rect = event.currentTarget.getBoundingClientRect()
+          const x = (event.clientX - rect.left) / rect.width - 0.5
+          const y = (event.clientY - rect.top) / rect.height - 0.5
+          setView((current) => {
+            const zoom = Math.max(
+              1,
+              Math.min(MAX_ZOOM, current.zoom * (event.deltaY < 0 ? 1.2 : 1 / 1.2)),
+            )
+            const scale = zoom / current.zoom
+            return previewView(zoom, x - (x - current.x) * scale, y - (y - current.y) * scale)
+          })
+        }}
+        onPointerDown={(event) => {
+          if (!canStream || view.zoom === 1 || event.button !== 1) return
+          event.preventDefault()
+          event.currentTarget.setPointerCapture(event.pointerId)
+          setPan({ clientX: event.clientX, clientY: event.clientY, x: view.x, y: view.y })
+        }}
+        onPointerMove={(event) => {
+          if (!pan) return
+          const rect = event.currentTarget.getBoundingClientRect()
+          setView(
+            previewView(
+              view.zoom,
+              pan.x + (event.clientX - pan.clientX) / rect.width,
+              pan.y + (event.clientY - pan.clientY) / rect.height,
+            ),
+          )
+        }}
+        onLostPointerCapture={(event) => {
+          if (event.target === event.currentTarget) setPan(null)
+        }}
+        className={cn(
+          'bg-muted relative overflow-hidden overscroll-contain',
+          dragging && 'ring-primary ring-2',
+          pan && 'cursor-grabbing',
+        )}
         style={{
           aspectRatio: `${width} / ${height}`,
           width: `min(100cqw, calc(100cqh * ${width / height}))`,
         }}
       >
-        {shown ? (
-          <img
-            src={shown}
-            alt={`Preview of ${project.document.title}`}
-            draggable={false}
-            className={cn(
-              'size-full object-contain',
-              !frame && canRender && 'opacity-60 blur-[1px]',
-            )}
-          />
-        ) : (
-          <div className="size-full" />
-        )}
+        <div
+          onPointerDown={forwardPointer}
+          onPointerMove={forwardPointer}
+          onPointerUp={forwardPointer}
+          onPointerLeave={forwardPointer}
+          onPointerCancel={() => live.setPointer(0.5, 0.5, 0)}
+          className={cn('absolute inset-0', pan && 'pointer-events-none')}
+          style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.zoom})` }}
+        >
+          {shown && (
+            <img
+              src={shown}
+              alt={`Preview of ${project.document.title}`}
+              draggable={false}
+              className={cn(
+                'size-full object-contain',
+                !frame && canRender && 'opacity-60 blur-[1px]',
+              )}
+            />
+          )}
 
-        {canStream && (
-          <canvas
-            ref={canvas}
-            aria-label={`Live preview of ${project.document.title}`}
-            className={cn(
-              'absolute inset-0 size-full object-contain',
-              !live.showing && 'invisible',
-            )}
-          />
-        )}
+          {canStream && (
+            <canvas
+              ref={canvas}
+              aria-label={`Live preview of ${project.document.title}`}
+              className={cn(
+                'absolute inset-0 size-full object-contain',
+                !live.showing && 'invisible',
+              )}
+            />
+          )}
 
-        {children?.(busy)}
+          {children?.(busy)}
+        </div>
+
+        {view.zoom > 1 && (
+          <button
+            type="button"
+            aria-label="Reset preview to fit"
+            title="Reset preview to fit · Middle-drag to pan"
+            className="bg-background/90 hover:bg-background absolute top-2 left-2 flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs shadow-sm"
+            onClick={() => setView(FIT)}
+          >
+            <Maximize className="size-3.5" aria-hidden />
+            Fit
+          </button>
+        )}
 
         {dragging && (
           <div className="bg-background/70 absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm">

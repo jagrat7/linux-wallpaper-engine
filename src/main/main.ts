@@ -175,8 +175,8 @@ void app.whenReady().then(() => {
     const filePath = decodeURIComponent(request.url.replace('local-file://', '').split('?')[0])
     return net.fetch(`file://${filePath}`)
   })
-  protocol.handle(MAKER_PREVIEW_SCHEME, async (request) =>
-    makerPreviewResponse(request, await makerService.snapshot()),
+  protocol.handle(MAKER_PREVIEW_SCHEME, (request) =>
+    makerPreviewResponse(request, () => makerService.snapshot()),
   )
 
   if (opensWindow) {
