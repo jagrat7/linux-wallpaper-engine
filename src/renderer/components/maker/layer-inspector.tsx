@@ -387,8 +387,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             ),
         )}
 
-      {/* A dropdown cannot keep a sound quiet or hide a group's layers, so neither has Shown */}
-      {layer.kind !== 'sound' && layer.kind !== 'group' && (
+      {/* A dropdown cannot keep a sound quiet, so it has no Shown */}
+      {layer.kind !== 'sound' && (
         <InspectorRow label="Shown">
           {(labelId) => (
             <SelectControl

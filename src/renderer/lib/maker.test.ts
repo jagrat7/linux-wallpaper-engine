@@ -27,6 +27,7 @@ import {
   partTitle,
   particleNote,
   pickSound,
+  changeLayer,
   changeUserProperty,
   removeLayer,
   removeUserProperty,
@@ -363,6 +364,15 @@ describe('groups', () => {
     expect(layerAt(grouped, 960, 540)?.id).toBe(image)
     expect(layerAt(grouped, 960, 540, picked)?.id).toBe(group)
     expect(layerAt(grouped, 10, 10, picked)?.id).toBe(image)
+  })
+
+  it('hides a group’s layers on the canvas while the group is hidden, as the preview does', () => {
+    const member = grouped.layers.find(({ id }) => id === image)
+    if (!member) throw new Error('the picture is missing')
+    expect(isLayerShown(grouped, member)).toBe(true)
+    const hidden = changeLayer(grouped, group, (layer) => ({ ...layer, visible: false }))
+    expect(isLayerShown(hidden, member)).toBe(false)
+    expect(layerAt(hidden, 10, 10)).toBeNull()
   })
 })
 

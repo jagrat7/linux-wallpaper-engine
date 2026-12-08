@@ -868,8 +868,13 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
   )
 }
 
-/** Whether the preview draws a layer: shown, and while a dropdown drives it, its choice picked. */
+/**
+ * Whether the preview draws a layer: shown, while a dropdown drives it its choice picked, and
+ * its group drawn too.
+ */
 export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolean {
+  const group = document.layers.find(({ id }) => id === layerGroup(layer))
+  if (group && !isLayerShown(document, group)) return false
   const binding = layer.bindings?.visible
   if (!layer.visible || typeof binding !== 'object') return layer.visible
   const property = document.properties.find(({ name }) => name === binding.name)

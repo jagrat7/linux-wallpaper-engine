@@ -99,24 +99,21 @@ export function LayerRow({
         }
         actions={
           <>
-            {/* The renderer draws a hidden group's layers all the same, so a group has no eye */}
-            {layer.kind !== 'group' && (
-              <IconButton
-                icon={layer.visible ? Shown : Hidden}
-                size="sm"
-                className={cn(layer.visible && REVEAL)}
-                aria-label={`${layer.visible ? hide : show} ${label}`}
-                title={layer.visible ? hide : show}
-                onClick={() =>
-                  change((document) =>
-                    changeLayer(document, layer.id, (current) => ({
-                      ...current,
-                      visible: !current.visible,
-                    })),
-                  )
-                }
-              />
-            )}
+            <IconButton
+              icon={layer.visible ? Shown : Hidden}
+              size="sm"
+              className={cn(layer.visible && REVEAL)}
+              aria-label={`${layer.visible ? hide : show} ${label}`}
+              title={layer.visible ? hide : show}
+              onClick={() =>
+                change((document) =>
+                  changeLayer(document, layer.id, (current) => ({
+                    ...current,
+                    visible: !current.visible,
+                  })),
+                )
+              }
+            />
             {onRemove && (
               <IconButton
                 icon={Trash2}
