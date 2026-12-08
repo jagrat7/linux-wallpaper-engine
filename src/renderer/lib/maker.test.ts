@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { MAKER_EFFECTS, MAKER_SCENE_OPTIONS, findMakerEffect } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_EFFECTS,
+  MAKER_SCENE_OPTIONS,
+  findMakerEffect,
+  isMakerPropertyActive,
+} from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
+  addCompositionLayer,
   addEffect,
+  addGroupLayer,
   addParticleLayer,
   addTextLayer,
   editedAgo,
+  effectNote,
   isAngleProperty,
+  isLayerShown,
   layerAt,
   layerBox,
   layerParts,
@@ -18,9 +27,16 @@ import {
   partReplacing,
   partTitle,
   particleNote,
+  pickSound,
+  changeLayer,
+  changeUserProperty,
+  removeLayer,
   removeUserProperty,
-  renameUserProperty,
   reorderLayers,
+  setCaption,
+  setLayerGroup,
+  showLayerWhen,
+  toggleCaptionInput,
   searchMakerEffects,
   setSceneValue,
   toggleBinding,
@@ -83,7 +99,8 @@ describe('rows under a layer', () => {
   const ids = image?.kind === 'image' ? image.effects.map(({ id }) => id) : []
 
   it('lists a picture’s effects in the order they apply', () => {
-    expect(image && layerParts(image)).toEqual(ids)
+    expect(image && layerParts(image)).toEqual(['settings', ...ids])
+    expect(image && partTitle(image, 'settings')).toBe('Look')
   })
 
   it('lists a caption’s own settings', () => {
@@ -111,24 +128,12 @@ describe('rows under a layer', () => {
 })
 
 describe('what the editor offers', () => {
-  it('offers every effect the renderer draws, once, and none it draws blank or needs a mask for', () => {
+  it('offers every effect the renderer draws with picture inputs, leaving out only Refraction', () => {
     const offered = MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id))
     expect(offered.toSorted()).toEqual(
-      MAKER_EFFECTS.filter(({ support }) => support !== 'broken')
+      MAKER_EFFECTS.filter(({ id, support }) => support !== 'broken' || id === 'blendgradient')
         .map(({ id }) => id)
-        .filter(
-          (id) =>
-            ![
-              'shake',
-              'waterflow',
-              'iris',
-              'blend',
-              'xray',
-              'depthparallax',
-              'refraction',
-              'fire',
-            ].includes(id),
-        )
+        .filter((id) => id !== 'refraction')
         .toSorted(),
     )
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
@@ -144,6 +149,13 @@ describe('what the editor offers', () => {
     expect(preset).toBe('snow-2')
     expect(particleNote(preset)).toBeUndefined()
     expect(particleNote('snow-0')).toMatch(/while/)
+  })
+
+  it('keeps asking for the texture an effect needs until that one is picked', () => {
+    expect(effectNote('blend', { values: {} })).toMatch(/blend texture/)
+    expect(effectNote('blend', { values: { texture_7: 'mask' } })).toMatch(/blend texture/)
+    expect(effectNote('blend', { values: { texture_1: 'clouds' } })).toBeUndefined()
+    expect(effectNote('skew', { values: { amount: 1 } })).toBeUndefined()
   })
 
   it("names an area's points as its corners, and a line's as its ends", () => {
@@ -244,6 +256,27 @@ describe('layers on the canvas', () => {
     }
     expect(layerAt(hidden, 960, 540)?.id).toBe(17)
   })
+
+  it('passes over a layer the picked dropdown choice hides, as the preview does', () => {
+    const document = addTextLayer(structuredClone(picture))
+    const text = document.layers.at(-1)?.id ?? 0
+    // The caption gets the dropdown's first choice, which it starts on
+    const shown = showLayerWhen(document, text, {})
+    expect(layerAt(shown, 960, 540)?.id).toBe(text)
+    const other = showLayerWhen(shown, 17, { name: 'choice' })
+    const hidden = changeUserProperty(other, 'choice', (property) => ({ ...property, value: '2' }))
+    expect(isLayerShown(hidden, hidden.layers[1])).toBe(false)
+    expect(layerAt(hidden, 960, 540)?.id).toBe(17)
+  })
+
+  it('picks a rotated picture inside its outline', () => {
+    const document = {
+      ...structuredClone(picture),
+      layers: [{ ...picture.layers[0], size: [120, 40] as [number, number], rotation: 45 }],
+    }
+    expect(layerAt(document, 995, 575)?.id).toBe(17)
+    expect(layerAt(document, 995, 505)).toBeNull()
+  })
 })
 
 describe('effect values', () => {
@@ -256,6 +289,23 @@ describe('effect values', () => {
     // The light shafts' start and end angles are a 0 to 1 share, not radians
     expect(angles).not.toContain('lightshafts.rayzstartangle')
     expect(angles.some((key) => key.endsWith('.speed'))).toBe(false)
+  })
+
+  it('shows texture-gated properties only when the texture is set, and honours >= combo bounds', () => {
+    const iris = findMakerEffect('iris')
+    const eyeColor = iris?.properties.find(({ key }) => key === 'color')
+    if (!iris || !eyeColor) throw new Error('iris is missing color')
+    expect(isMakerPropertyActive({ values: { BACKGROUND: true } }, iris, eyeColor)).toBe(false)
+    expect(
+      isMakerPropertyActive({ values: { BACKGROUND: true, texture_1: 'mask' } }, iris, eyeColor),
+    ).toBe(true)
+
+    const blend = findMakerEffect('blend')
+    const secondTex = blend?.properties.find(({ key }) => key === 'texture_2')
+    if (!blend || !secondTex) throw new Error('blend is missing texture_2')
+    expect(isMakerPropertyActive({ values: {} }, blend, secondTex)).toBe(false)
+    expect(isMakerPropertyActive({ values: { NUMBLENDTEXTURES: 2 } }, blend, secondTex)).toBe(true)
+    expect(isMakerPropertyActive({ values: { NUMBLENDTEXTURES: 4 } }, blend, secondTex)).toBe(true)
   })
 })
 
@@ -270,12 +320,109 @@ describe('wallpaper settings', () => {
     if (!instance || !property) throw new Error('blur has no slider')
     const bound = toggleBinding(withBlur, 17, instance, property)
     const name = bound.properties[0]?.name ?? ''
-    expect(renameUserProperty(bound, name, 'Softness').properties[0]?.text).toBe('Softness')
+    const renamed = changeUserProperty(bound, name, (edit) => ({ ...edit, text: 'Softness' }))
+    expect(renamed.properties[0]?.text).toBe('Softness')
 
     const removed = removeUserProperty(bound, name)
     const after = removed.layers[0]
     expect(removed.properties).toEqual([])
     expect(after?.kind === 'image' && after.effects[0]?.bindings).toEqual({})
+  })
+})
+
+describe('groups', () => {
+  // Bottom first: the picture, a caption, then an empty group
+  const document = addGroupLayer(addTextLayer(structuredClone(picture)))
+  const [image, text, group] = document.layers.map(({ id }) => id)
+  const grouped = setLayerGroup(document, image, group)
+  const order = (current: typeof document) => current.layers.map(({ id }) => id)
+
+  it('keeps a group’s layers right under it, wherever they are dragged', () => {
+    expect(order(grouped)).toEqual([text, image, group])
+    // The list is top first; dragging the picture to the top puts it back under its group
+    expect(order(reorderLayers(grouped, [image, group, text].map(String)))).toEqual([
+      text,
+      image,
+      group,
+    ])
+    expect(order(reorderLayers(grouped, [text, group, image].map(String)))).toEqual([
+      image,
+      group,
+      text,
+    ])
+  })
+
+  it('moves a group’s layers with it, and lets them go when it is removed', () => {
+    const moved = moveLayer(grouped, group, [1060, 640])
+    expect(moved.layers.find(({ id }) => id === image)?.origin).toEqual([1060, 640])
+    expect(moved.layers.find(({ id }) => id === text)?.origin).toEqual([960, 540])
+    const freed = removeLayer(moved, group).layers.find(({ id }) => id === image)
+    expect(freed?.kind === 'image' && freed.parent).toBeUndefined()
+  })
+
+  it('finds a group on the canvas by its centre only while it is picked', () => {
+    const picked = grouped.layers.find(({ id }) => id === group)
+    expect(layerAt(grouped, 960, 540)?.id).toBe(image)
+    expect(layerAt(grouped, 960, 540, picked)?.id).toBe(group)
+    expect(layerAt(grouped, 10, 10, picked)?.id).toBe(image)
+  })
+
+  it('lets a composition layer hold layers and move them, as a group does', () => {
+    const composed = addCompositionLayer(structuredClone(picture))
+    const [member, composition] = composed.layers.map(({ id }) => id)
+    const held = setLayerGroup(composed, member, composition)
+    const moved = moveLayer(held, composition, [1060, 640])
+    expect(moved.layers.find(({ id }) => id === member)?.origin).toEqual([1060, 640])
+    expect(layerAt(moved, 1060, 640)?.id).toBe(composition)
+  })
+
+  it('hides a group’s layers on the canvas while the group is hidden, as the preview does', () => {
+    const member = grouped.layers.find(({ id }) => id === image)
+    if (!member) throw new Error('the picture is missing')
+    expect(isLayerShown(grouped, member)).toBe(true)
+    const hidden = changeLayer(grouped, group, (layer) => ({ ...layer, visible: false }))
+    expect(isLayerShown(hidden, member)).toBe(false)
+    expect(layerAt(hidden, 10, 10)).toBeNull()
+  })
+})
+
+describe('dropdowns and text boxes', () => {
+  it('shows layers for choices of a dropdown, and drops choices no layer uses', () => {
+    const document = addParticleLayer(addTextLayer(structuredClone(picture)))
+    const [image, text, particle] = document.layers.map(({ id }) => id)
+    const picked = showLayerWhen(document, image, {})
+    expect(picked.properties).toEqual([
+      {
+        name: 'choice',
+        text: 'Choice',
+        type: 'combo',
+        value: '1',
+        options: [{ label: 'dusk', value: '1' }],
+      },
+    ])
+    const both = showLayerWhen(picked, text, { name: 'choice' })
+    expect(both.properties[0]?.options).toEqual([
+      { label: 'dusk', value: '1' },
+      { label: 'Caption', value: '2' },
+    ])
+    const shared = showLayerWhen(both, particle, { name: 'choice', condition: '2' })
+    expect(shared.layers[2]?.bindings?.visible).toEqual({ name: 'choice', condition: '2' })
+
+    // The picture shown always, its choice goes and the dropdown starts on the one left
+    const always = showLayerWhen(shared, image)
+    expect(always.properties[0]).toMatchObject({ value: '2', options: [{ value: '2' }] })
+    expect(removeLayer(removeLayer(always, text), particle).properties).toEqual([])
+  })
+
+  it('lets a caption be typed in the settings, and keeps the text box in step', () => {
+    const document = addTextLayer(structuredClone(picture))
+    const id = document.layers[1]?.id ?? 0
+    const exposed = toggleCaptionInput(document, id)
+    expect(exposed.properties).toEqual([
+      { name: 'caption', text: 'Caption', type: 'textinput', value: 'Caption' },
+    ])
+    expect(setCaption(exposed, id, 'Hello there').properties[0]?.value).toBe('Hello there')
+    expect(toggleCaptionInput(exposed, id).properties).toEqual([])
   })
 })
 
@@ -335,5 +482,12 @@ describe('editedAgo', () => {
     expect(editedAgo(now - 26 * 3_600_000, now)).toBe('yesterday')
     expect(editedAgo(now - 4 * 86_400_000, now)).toBe('4 days ago')
     expect(editedAgo(now - 40 * 86_400_000, now)).toMatch(/9|Feb/)
+  })
+})
+
+describe('picking a sound', () => {
+  it('turns away a file that is not audio, or is empty, before reading it', async () => {
+    await expect(pickSound(new File(['x'], 'notes.txt'))).rejects.toThrow('MP3, OGG or WAV')
+    await expect(pickSound(new File([], 'rain.mp3'))).rejects.toThrow('empty')
   })
 })

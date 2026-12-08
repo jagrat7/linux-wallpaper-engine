@@ -5,6 +5,7 @@ import { Switch } from '@/components/ui/switch'
 import { isAngleProperty, toDegrees, toRadians } from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { NumberField, PANEL_FIELD } from './number-field'
+import { TextureControl } from './texture-control'
 import { ValueSlider } from './value-slider'
 
 interface EffectPropertyControlProps {
@@ -125,6 +126,8 @@ export function EffectPropertyControl({
         </div>
       )
     }
+    case 'texture':
+      return <TextureControl value={String(value)} onChange={onChange} labelledBy={labelledBy} />
     default:
       return null
   }

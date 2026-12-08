@@ -10,12 +10,13 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
-import type {
-  MakerCondition,
-  MakerEffectDefinition,
-  MakerEffectProperty,
-  MakerEffectSupport,
-  MakerParticlePreset,
+import {
+  MAKER_BLEND_MODES,
+  type MakerCondition,
+  type MakerEffectDefinition,
+  type MakerEffectProperty,
+  type MakerEffectSupport,
+  type MakerParticlePreset,
 } from '@wallpaperx/contracts/maker'
 
 const root = join(import.meta.dirname, '..')
@@ -39,43 +40,6 @@ const RUNTIME_EXTENSIONS = new Set(['.json', '.vert', '.frag', '.h', '.tex'])
 // Internal, or unusable without input this prototype has no editor for
 const SKIPPED_EFFECTS = new Set(['_empty', 'fluidsimulation'])
 
-// BLENDMODE values, in the order of ApplyBlending in assets/shaders/common_blending.h
-const BLEND_MODES = [
-  'Normal',
-  'Darken',
-  'Multiply',
-  'Color burn',
-  'Subtract',
-  'Min',
-  'Lighten',
-  'Screen',
-  'Color dodge',
-  'Add',
-  'Max',
-  'Overlay',
-  'Soft light',
-  'Hard light',
-  'Vivid light',
-  'Linear light',
-  'Pin light',
-  'Hard mix',
-  'Difference',
-  'Exclusion',
-  'Linear burn',
-  'Reflect',
-  'Glow',
-  'Phoenix',
-  'Average',
-  'Negation',
-  'Hue',
-  'Saturation',
-  'Color',
-  'Luminosity',
-  'Tint',
-  'Linear add',
-  'Multiply add',
-]
-
 interface SurveyProperty {
   id: string
   type: string
@@ -90,13 +54,33 @@ interface SurveyProperty {
   metadata: { range?: [number, number]; require?: Record<string, number>; material?: string }
 }
 
+interface SurveyTextureAnnotation {
+  preprocessor_branches: string[]
+  label: string | null
+  metadata: {
+    hidden?: boolean
+    label?: string
+    combo?: string
+    require?: Record<string, number>
+  }
+}
+
+interface SurveyTexture {
+  index: number
+  enabling_combos?: string[]
+  annotations?: SurveyTextureAnnotation[]
+}
+
 interface SurveyEffect {
   id: string
   name: string | null
   description: string | null
   group: string
   dependencies: string[]
-  passes: Array<{ material: string; material_passes: Array<{ properties: SurveyProperty[] }> }>
+  passes: Array<{
+    material: string
+    material_passes: Array<{ properties: SurveyProperty[]; textures?: SurveyTexture[] }>
+  }>
 }
 
 const prettify = (key: string) => {
@@ -107,8 +91,8 @@ const prettify = (key: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-// "#if PERSPECTIVE == 0", "#if PERSPECTIVE == 0 → #else", "#if MASK"; anything else is not a condition we can evaluate
-const BRANCH_PATTERN = /^#if (\w+)(?: == (\d+))?( → #else)?$/
+// "#if PERSPECTIVE == 0", "#if NUMBLENDTEXTURES >= 2", "#if PERSPECTIVE == 0 → #else", "#if MASK"
+const BRANCH_PATTERN = /^#if (\w+)(?: (==|>=) (\d+))?( → #else)?$/
 
 /**
  * The #if branches every use of a uniform sits in, in the survey's notation. A uniform can be
@@ -137,23 +121,37 @@ function usageBranches(property: SurveyProperty): string[] {
   return shared ?? []
 }
 
-function conditions(property: SurveyProperty): MakerCondition[] {
+function conditionsFor(
+  branches: Iterable<string>,
+  require?: Record<string, number>,
+): MakerCondition[] {
   const result: MakerCondition[] = []
-  const branches = new Set([...property.preprocessor_branches, ...usageBranches(property)])
   for (const branch of branches) {
     const match = BRANCH_PATTERN.exec(branch)
     // Not a condition we can evaluate: treat the property as live
     if (!match) continue
-    const [, key, value, isElse] = match
+    const [, key, op, value, isElse] = match
     // `#if X` holds for any non-zero X, so it reads as "not 0"
     const negate = value === undefined ? !isElse : Boolean(isElse)
-    result.push({ key, value: Number(value ?? 0), ...(negate && { negate }) })
+    const atLeast = op === '>='
+    result.push({
+      key,
+      value: Number(value ?? 0),
+      ...(negate && { negate }),
+      ...(atLeast && { atLeast }),
+    })
   }
-  for (const [key, value] of Object.entries(property.metadata.require ?? {})) {
+  for (const [key, value] of Object.entries(require ?? {})) {
     result.push({ key, value })
   }
   return result
 }
+
+const conditions = (property: SurveyProperty): MakerCondition[] =>
+  conditionsFor(
+    new Set([...property.preprocessor_branches, ...usageBranches(property)]),
+    property.metadata.require,
+  )
 
 const stepFor = (min: number, max: number) => (max - min > 20 ? 0.1 : 0.01)
 
@@ -174,10 +172,16 @@ function control(property: SurveyProperty): ControlShape | null {
       return {
         control: 'combo',
         default: fallback,
-        options: BLEND_MODES.map((label, value) => ({ label, value })),
+        options: MAKER_BLEND_MODES.map((label, value) => ({ label, value })),
       }
     }
-    if (type === 'audioprocessingoptions') return null
+    if (type === 'audioprocessingoptions') {
+      return {
+        control: 'combo',
+        default: fallback,
+        options: ['Off', 'Left', 'Right', 'Both'].map((label, value) => ({ label, value })),
+      }
+    }
     if (property.options?.length) {
       return { control: 'combo', default: fallback, options: property.options }
     }
@@ -202,6 +206,36 @@ function control(property: SurveyProperty): ControlShape | null {
   return null
 }
 
+const formatLabel = (raw: string | null | undefined, fallback: string) =>
+  raw?.startsWith('ui_editor_') ? prettify(raw) : (raw ?? prettify(fallback))
+
+interface MaterialFile {
+  passes?: Array<{ textures?: Array<string | null>; combos?: Record<string, number> }>
+}
+
+function materialPassData(effect: SurveyEffect, materialPath: string) {
+  // A pass can also use a material from the shared assets rather than the effect's own
+  const own = join(assets, 'effects', effect.id, materialPath)
+  const material: MaterialFile = parseLoose(
+    readFileSync(existsSync(own) ? own : join(assets, materialPath), 'utf8'),
+  )
+  return material.passes?.[0]
+}
+
+const holds = (fixed: Map<string, number>, { key, value, negate, atLeast }: MakerCondition) => {
+  const current = fixed.get(key) ?? 0
+  return (atLeast ? current >= value : current === value) !== Boolean(negate)
+}
+
+// A slot the shader names takes a picked picture, which can switch on a combo
+function pickableTexture(texture: SurveyTexture) {
+  const annotation = texture.annotations?.find(
+    (entry) => !entry.metadata.hidden && (entry.label || entry.metadata.label),
+  )
+  if (!annotation) return undefined
+  return { annotation, combo: annotation.metadata.combo ?? texture.enabling_combos?.[0] }
+}
+
 function properties(effect: SurveyEffect): MakerEffectProperty[] {
   const byKey = new Map<string, MakerEffectProperty>()
   // Override blocks line up with material passes only; command passes (copy, swap) have none
@@ -209,24 +243,33 @@ function properties(effect: SurveyEffect): MakerEffectProperty[] {
   const declared = materialPasses.flatMap((pass) =>
     pass.material_passes.flatMap((material) => material.properties),
   )
-  // Combos the page has a control for. Any other combo stays at its default: 0 unless the
-  // shader says otherwise (a mask or audio response switches on with input this app lacks)
-  const offered = new Set(
-    declared.filter((property) => property.directive && control(property)).map(({ id }) => id),
+  const textures = (pass: SurveyEffect['passes'][number]) =>
+    pass.material_passes.flatMap((material) => material.textures ?? [])
+  // Combos the page has a control for (including masks switched on by picking a picture).
+  // Any other combo stays at its material/shader default
+  const offered = new Set([
+    ...declared.filter((property) => property.directive && control(property)).map(({ id }) => id),
+    ...materialPasses.flatMap((pass) =>
+      textures(pass).flatMap((texture) => pickableTexture(texture)?.combo ?? []),
+    ),
+  ])
+  const fixedCombos = declared
+    .filter((property) => property.directive && !offered.has(property.id))
+    .map((property) => [property.id, Number(property.default)] as const)
+  const fixedByPass = materialPasses.map(
+    (pass) =>
+      new Map([
+        ...fixedCombos,
+        ...Object.entries(materialPassData(effect, pass.material)?.combos ?? {}),
+      ]),
   )
-  const fixed = new Map(
-    declared
-      .filter((property) => property.directive && !offered.has(property.id))
-      .map((property) => [property.id, Number(property.default)]),
-  )
-  const holds = ({ key, value, negate }: MakerCondition) =>
-    ((fixed.get(key) ?? 0) === value) !== Boolean(negate)
 
   materialPasses.forEach((pass, passIndex) => {
+    const fixed = fixedByPass[passIndex]
     for (const property of pass.material_passes.flatMap((material) => material.properties)) {
       const all = conditions(property)
       // A branch a fixed combo never selects: this declaration is dead
-      if (all.some((condition) => !offered.has(condition.key) && !holds(condition))) continue
+      if (all.some((condition) => !offered.has(condition.key) && !holds(fixed, condition))) continue
       const when = all.filter((condition) => offered.has(condition.key))
       const shape = control(property)
       if (!shape) continue
@@ -245,17 +288,46 @@ function properties(effect: SurveyEffect): MakerEffectProperty[] {
         }
         continue
       }
-      // A label the locale has no entry for comes through as its key
-      const label = property.label?.startsWith('ui_editor_')
-        ? prettify(property.label)
-        : (property.label ?? prettify(property.id))
       byKey.set(property.id, {
         key: property.id,
-        label,
+        label: formatLabel(property.label, property.id),
         target: property.directive ? 'combo' : 'value',
         passes: [passIndex],
         ...(when.length > 0 ? { when } : {}),
         ...shape,
+      })
+    }
+  })
+
+  const labelCounts = new Map<string, number>()
+  materialPasses.forEach((pass, passIndex) => {
+    const fixed = fixedByPass[passIndex]
+    for (const texture of textures(pass)) {
+      const pickable = pickableTexture(texture)
+      if (!pickable) continue
+      const { annotation, combo } = pickable
+      const all = conditionsFor(annotation.preprocessor_branches, annotation.metadata.require)
+      if (all.some((condition) => !offered.has(condition.key) && !holds(fixed, condition))) continue
+      const key = `texture_${texture.index}`
+      const existing = byKey.get(key)
+      if (existing) {
+        if (!existing.passes.includes(passIndex)) existing.passes.push(passIndex)
+        continue
+      }
+      const when = all.filter((condition) => offered.has(condition.key))
+      const label = formatLabel(annotation.label ?? annotation.metadata.label, key)
+      const seen = (labelCounts.get(label) ?? 0) + 1
+      labelCounts.set(label, seen)
+      byKey.set(key, {
+        key,
+        label: seen > 1 ? `${label} ${seen}` : label,
+        target: 'texture',
+        passes: [passIndex],
+        ...(when.length > 0 ? { when } : {}),
+        control: 'texture',
+        default: '',
+        slot: texture.index,
+        ...(combo ? { combo } : {}),
       })
     }
   })
@@ -288,12 +360,7 @@ function effectPasses(effect: SurveyEffect): MakerEffectDefinition['passes'] {
   return effect.passes
     .filter((pass) => pass.material_passes.length > 0)
     .map((pass) => {
-      // A pass can also use a material from the shared assets rather than the effect's own
-      const own = join(assets, 'effects', effect.id, pass.material)
-      const material = parseLoose(
-        readFileSync(existsSync(own) ? own : join(assets, pass.material), 'utf8'),
-      )
-      const textures: Array<string | null> | undefined = material.passes?.[0]?.textures
+      const textures = materialPassData(effect, pass.material)?.textures
       return textures?.some((texture) => texture !== null) ? { textures } : {}
     })
 }

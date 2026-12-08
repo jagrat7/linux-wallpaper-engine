@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import {
   MAKER_MAX_IMAGE_SIDE,
+  MAKER_SOUND_EXTENSIONS,
   makerTextureStem,
   type MakerImageInput,
 } from '@wallpaperx/contracts/maker'
@@ -94,6 +95,25 @@ export async function writeTexture(dir: string, input: MakerImageInput, picture:
     }),
   )
   return texture
+}
+
+/**
+ * A picked audio file copied under sounds/, where the editor puts imported sounds. Returns its
+ * path in the project, or why it cannot be a sound.
+ */
+export async function writeSound(
+  dir: string,
+  input: MakerImageInput,
+): Promise<string | { error: string }> {
+  const extension = path.extname(input.name).toLowerCase()
+  if (!MAKER_SOUND_EXTENSIONS.some((allowed) => allowed === extension)) {
+    return { error: 'Pick an MP3, OGG or WAV file' }
+  }
+  const sounds = path.join(dir, 'sounds')
+  await fs.mkdir(sounds, { recursive: true })
+  const stem = await freeName(sounds, makerTextureStem(input.name), extension)
+  await fs.writeFile(path.join(sounds, `${stem}${extension}`), Buffer.from(input.data, 'base64'))
+  return `sounds/${stem}${extension}`
 }
 
 /**
