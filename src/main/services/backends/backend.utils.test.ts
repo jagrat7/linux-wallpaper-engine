@@ -29,6 +29,7 @@ import {
   parseNixStorePath,
   parseOsRelease,
   parsePacmanOwner,
+  parseProgramVersion,
   parseRpmOwner,
   pickInstallRoute,
   pickReleaseBuild,
@@ -809,6 +810,26 @@ const fromFork = (version: string) => ({
   version,
 })
 
+describe('parseProgramVersion', () => {
+  it('reads a bare or v-prefixed version printed to stdout with exit code 0', () => {
+    expect(parseProgramVersion(ran('1.2.0\n'))).toBe('1.2.0')
+    expect(parseProgramVersion(ran('  v1.3.3 \n'))).toBe('1.3.3')
+    expect(parseProgramVersion(ran('1.2.0-rc.1\n'))).toBe('1.2.0-rc.1')
+    expect(parseProgramVersion(ran('1.2\n', { stderr: 'warning: harmless\n' }))).toBe('1.2')
+  })
+
+  it('ignores non-zero exits, interrupted runs, and anything other than a single version line', () => {
+    expect(parseProgramVersion(ran('1.2.0\n', { code: 1 }))).toBeUndefined()
+    expect(parseProgramVersion(ran('1.2.0\n', { timedOut: true }))).toBeUndefined()
+    expect(parseProgramVersion(ran('1.2.0\n', { code: null, signal: 'SIGTERM' }))).toBeUndefined()
+    expect(parseProgramVersion(ran(''))).toBeUndefined()
+    expect(parseProgramVersion(ran('linux-wallpaperengine 1.2.0\n'))).toBeUndefined()
+    expect(parseProgramVersion(ran('1.2.0\nextra\n'))).toBeUndefined()
+    expect(parseProgramVersion(ran('nightly\n'))).toBeUndefined()
+    expect(parseProgramVersion(ran(ENGINE_HELP))).toBeUndefined()
+  })
+})
+
 describe('outdatedReason', () => {
   it('reads a download older than the release the app ships with as unusable', () => {
     expect(outdatedReason(FORK_ENGINE, fromFork('1.1.9'))).toBe(
@@ -819,7 +840,26 @@ describe('outdatedReason', () => {
     )
   })
 
-  it('passes that release and newer ones, and leaves every other program to its help', () => {
+  it('reads any fork build whose binary reported an older version as unusable, whatever its source', () => {
+    const origins = [
+      { source: { kind: 'path' } as const },
+      { source: { kind: 'nix', package: 'linux-wallpaperengine' } as const, version: '1.1.9' },
+      {
+        source: { kind: 'aur', package: 'linux-wallpaperengine-fork-git' } as const,
+        version: 'r1800.b5a38a6',
+      },
+      { source: { kind: 'pacman', package: 'linux-wallpaperengine' } as const, version: '1.1.9' },
+    ]
+    for (const origin of origins) {
+      expect(outdatedReason(FORK_ENGINE, origin, '1.1.9')).toBe(
+        'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+      )
+      expect(outdatedReason(FORK_ENGINE, origin, '1.2.0')).toBeUndefined()
+      expect(outdatedReason(FORK_ENGINE, origin, '1.3.3')).toBeUndefined()
+    }
+  })
+
+  it('passes that release and newer ones, and leaves distro versions and non-release backends alone', () => {
     expect(outdatedReason(FORK_ENGINE, fromFork('1.2.0'))).toBeUndefined()
     expect(outdatedReason(FORK_ENGINE, fromFork('1.10.0'))).toBeUndefined()
     expect(outdatedReason(FORK_ENGINE, fromFork('nightly'))).toBeUndefined()
@@ -829,12 +869,38 @@ describe('outdatedReason', () => {
         version: '0.1',
       }),
     ).toBeUndefined()
+    expect(outdatedReason(PACKAGED_ENGINE, { source: { kind: 'path' } }, '1.0.0')).toBeUndefined()
+    expect(outdatedReason(AWWW_BACKEND, { source: { kind: 'path' } }, '0.1.0')).toBeUndefined()
   })
 
-  it('makes an outdated download unusable in its facts', () => {
+  it('makes an outdated download or fork build on PATH unusable in its facts', () => {
     expect(programFacts(FORK_ENGINE, ran(ENGINE_HELP), fromFork('1.0.0'))).toEqual({
       ...fromFork('1.0.0'),
       unusable: expect.stringContaining('1.0.0 is installed, 1.2.0 or later is needed'),
+      accepts: ['--headless', '--frame-stream'],
+    })
+    expect(
+      programFacts(FORK_ENGINE, ran(ENGINE_HELP), { source: { kind: 'path' } }, '1.1.9'),
+    ).toEqual({
+      source: { kind: 'path' },
+      version: '1.1.9',
+      unusable: expect.stringContaining('1.1.9 is installed, 1.2.0 or later is needed'),
+      accepts: ['--headless', '--frame-stream'],
+    })
+    expect(
+      programFacts(
+        FORK_ENGINE,
+        ran(ENGINE_HELP),
+        {
+          source: { kind: 'aur', package: 'linux-wallpaperengine-fork-git' },
+          version: 'r1800.abc',
+        },
+        '1.1.9',
+      ),
+    ).toEqual({
+      source: { kind: 'aur', package: 'linux-wallpaperengine-fork-git' },
+      version: '1.1.9',
+      unusable: expect.stringContaining('1.1.9 is installed, 1.2.0 or later is needed'),
       accepts: ['--headless', '--frame-stream'],
     })
   })

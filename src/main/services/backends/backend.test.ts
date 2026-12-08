@@ -2119,6 +2119,14 @@ describe('a swaybg already on PATH', () => {
 
 // ── Our fork's release, downloaded by the app ───────────────────────────────
 
+// A fork build script that answers --help and --version as our fork does
+const forkBuild = (version: string, help: string = BACKEND_HELP.engine) =>
+  [
+    `if [ "$*" = --help ]; then ${printText(help)}\nexit 0; fi`,
+    `if [ "$*" = --version ]; then printf '%s\\n' ${quote(version)}; exit 0; fi`,
+    'exit 1',
+  ].join('\n')
+
 describe('a backend downloaded from its release', () => {
   const engine = FORK_ENGINE
   const repo = engine.packages.release ?? ''
@@ -2364,5 +2372,83 @@ describe('a backend downloaded from its release', () => {
 
     expect(state).toMatchObject({ installed: false, install: { state: 'cancelled' } })
     expect(downloaded()).toEqual([])
+  })
+
+  it('catches an outdated fork build on PATH via --version and updates by downloading ahead of it', async () => {
+    writeBackend(forkBuild('1.1.9'))
+    github.publish(repo, engine.command, { tag: 'v1.2.0' })
+    const backends = service()
+    const before = await engineState(backends)
+
+    expect(before).toMatchObject({
+      installed: true,
+      source: { kind: 'path' },
+      version: '1.1.9',
+      unusable:
+        'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+      route: { method: 'release', tool: 'github', package: repo, elevated: false },
+    })
+    expect(backendOrigin(before)).toBe('1.1.9 · not from a package')
+    expect(providerSetup(steamWith(before))).toMatchObject({ kind: 'reinstall', update: true })
+
+    expect(await backends.mutate({ kind: 'install', backend: engine })).toEqual({ success: true })
+    const after = await installEnded(backends)
+    expect(after).toMatchObject({
+      installed: true,
+      source: { kind: 'release', package: repo },
+      version: '1.2.0',
+    })
+    expect(after.unusable).toBeUndefined()
+  })
+
+  it('accepts a current fork build on PATH and catches an outdated packaged fork build', async () => {
+    writeBackend(forkBuild('1.3.3'))
+    const currentOnPath = await engineState(service())
+    expect(currentOnPath).toMatchObject({
+      installed: true,
+      source: { kind: 'path' },
+      version: '1.3.3',
+    })
+    expect(currentOnPath.unusable).toBeUndefined()
+    expect(backendOrigin(currentOnPath)).toBe('1.3.3 · not from a package')
+
+    // A packaged fork build (e.g. AUR -git) older than requires.since is caught via --version
+    writeBackend(forkBuild('1.1.9'))
+    setTools({ pacman: ownedBy('aur', 'r1800.b5a38a6'), yay: [], pkexec: [] })
+    const packagedFork = await engineState(service())
+    expect(packagedFork).toMatchObject({
+      installed: true,
+      source: { kind: 'aur', package: PACKAGE },
+      version: '1.1.9',
+      unusable:
+        'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+    })
+    expect(backendOrigin(packagedFork)).toBe(`1.1.9 · AUR ${PACKAGE}`)
+  })
+
+  it('does not call upstream or non-fork distro packages outdated by their package version', async () => {
+    // Upstream build from AUR with a low package version: caught by missing flags, never outdatedReason
+    writeBackend(
+      `if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engineUpstream)}\nexit 0; fi\necho "At least one background ID must be specified" >&2; exit 1`,
+    )
+    setTools({ pacman: ownedBy('aur', '0.1'), yay: [], pkexec: [] })
+    const upstream = await engineState(service())
+    expect(upstream).toMatchObject({
+      installed: true,
+      source: { kind: 'aur', package: PACKAGE },
+      version: '0.1',
+      unusable: expect.stringContaining('has no --headless, --frame-stream'),
+    })
+
+    // A distro build whose help passes flags but does not answer --version: not called outdated
+    writeBackend(`if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi\nexit 1`)
+    setTools({ pacman: ownedBy('aur', '0.1'), yay: [], pkexec: [] })
+    const unknownLine = await engineState(service())
+    expect(unknownLine).toMatchObject({
+      installed: true,
+      source: { kind: 'aur', package: PACKAGE },
+      version: '0.1',
+    })
+    expect(unknownLine.unusable).toBeUndefined()
   })
 })

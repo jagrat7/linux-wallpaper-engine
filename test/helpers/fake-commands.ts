@@ -111,7 +111,10 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
     'linux-wallpaperengine',
     [
       ...(real === undefined
-        ? [`if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi`]
+        ? [
+            `if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi`,
+            `if [ "$*" = --version ]; then printf '%s\\n' ${quote(WALLPAPER_ENGINE_BACKEND.requires?.since ?? '')}; exit 0; fi`,
+          ]
         : []),
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       ...(real === undefined
