@@ -16,7 +16,6 @@ import {
 import {
   MAKER_IMAGE_TYPES,
   MAKER_SOUND_EXTENSIONS,
-  type MakerLayerKind,
   type MakerProject,
   type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
@@ -43,6 +42,7 @@ import { Input } from '@/components/ui/input'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
 import {
+  addCompositionLayer,
   addEffect,
   addParticleLayer,
   addGroupLayer,
@@ -55,6 +55,7 @@ import {
   pickSound,
   removeEffect,
   type LayerPart,
+  type NewLayerKind,
 } from '@/lib/maker'
 import { rpcCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
@@ -256,7 +257,7 @@ export function MakerEditor({
     }
   }
 
-  const addLayer = (kind: MakerLayerKind) => {
+  const addLayer = (kind: NewLayerKind) => {
     if (kind === 'image' || kind === 'sound') {
       fileInputs.current[kind]?.click()
       return
@@ -268,9 +269,11 @@ export function MakerEditor({
           ? addTextLayer(current)
           : kind === 'group'
             ? addGroupLayer(current)
-            : kind === 'solid'
-              ? addSolidLayer(current)
-              : addParticleLayer(current)
+            : kind === 'composition'
+              ? addCompositionLayer(current)
+              : kind === 'solid'
+                ? addSolidLayer(current)
+                : addParticleLayer(current)
       const id = next.layers.at(-1)?.id ?? null
       select(id ?? 0, 'settings')
       if (kind === 'text') setNewText(id)

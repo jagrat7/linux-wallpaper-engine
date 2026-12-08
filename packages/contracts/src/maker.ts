@@ -410,7 +410,8 @@ export const MakerEffectInstance = Schema.Struct({
 })
 export type MakerEffectInstance = typeof MakerEffectInstance.Type
 
-// The group a picture or solid moves with. Its origin stays on the canvas, like any other layer's
+// The group or composition layer a picture or solid moves with. Its origin stays on the canvas,
+// like any other layer's
 const Parent = Schema.optional(ObjectId)
 
 const MakerLayerBase = {
@@ -429,8 +430,11 @@ export const MakerLayer = Schema.Union([
     ...MakerLayerBase,
     kind: Schema.Literal('image'),
     parent: Parent,
-    /** Texture stem under materials/, without the extension. */
-    texture: Stem,
+    /**
+     * Texture stem under materials/, without the extension. A composition layer has none: it
+     * draws the layers in it, so its effects apply to them together.
+     */
+    texture: Schema.optional(Stem),
     /** The picture's size in pixels. */
     size: Pair,
     scale: Pair,
@@ -663,6 +667,10 @@ export const nextMakerId = (document: MakerDocument): number =>
         : []),
     ]),
   ) + 1
+
+/** Whether layers can go in this one: a group, or a composition layer, a group with a size and effects. */
+export const isMakerGroup = (layer: MakerLayer): boolean =>
+  layer.kind === 'group' || (layer.kind === 'image' && layer.texture === undefined)
 
 /** The user property a binding names. */
 export const makerBindingName = (binding: MakerBinding): string =>

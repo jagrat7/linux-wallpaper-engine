@@ -5,6 +5,7 @@ import { Sortable, SortableHandle, SortableItem } from '@/components/ui/sortable
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   changeLayer,
+  layerKind,
   layerLabel,
   partTitle,
   reorderEffects,
@@ -51,7 +52,7 @@ export function LayerRow({
   onRemoveEffect,
   nested,
 }: LayerRowProps) {
-  const Icon = LAYER_ICONS[layer.kind]
+  const Icon = LAYER_ICONS[layerKind(layer)]
   const label = layerLabel(layer)
   const effects = layer.kind === 'image' ? layer.effects : []
   // A sound is muted rather than hidden

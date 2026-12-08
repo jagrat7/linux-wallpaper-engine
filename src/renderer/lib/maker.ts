@@ -5,6 +5,7 @@ import {
   MAKER_PARTICLE_PRESETS,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
+  isMakerGroup,
   makerBindingName,
   makerEffectValue,
   nextMakerId,
@@ -14,6 +15,7 @@ import {
   type MakerEffectInstance,
   type MakerEffectProperty,
   type MakerLayer,
+  type MakerLayerKind,
   type MakerImageInput,
   type MakerSceneSettings,
   type MakerUserProperty,
@@ -133,6 +135,13 @@ export const changeLayer = (
   layers: document.layers.map((layer) => (layer.id === id ? change(layer) : layer)),
 })
 
+/** What the Add menu makes: a kind of layer, or a composition layer. */
+export type NewLayerKind = MakerLayerKind | 'composition'
+
+/** What a layer was added as: its kind, or a composition layer for a picture without one. */
+export const layerKind = (layer: MakerLayer): NewLayerKind =>
+  layer.kind === 'image' && layer.texture === undefined ? 'composition' : layer.kind
+
 /** The group a layer is in, if it is in one. */
 export const layerGroup = (layer: MakerLayer): number | undefined =>
   layer.kind === 'image' || layer.kind === 'solid' ? layer.parent : undefined
@@ -140,10 +149,10 @@ export const layerGroup = (layer: MakerLayer): number | undefined =>
 // A group's layers stay right under it in the list, in their own order, so a group stacks as one
 const keepGroupsTogether = (layers: MakerLayer[]): MakerLayer[] => {
   const grouped = (layer: MakerLayer) =>
-    layers.some((group) => group.kind === 'group' && group.id === layerGroup(layer))
+    layers.some((group) => isMakerGroup(group) && group.id === layerGroup(layer))
   return layers.flatMap((layer) => {
     if (grouped(layer)) return []
-    if (layer.kind !== 'group') return [layer]
+    if (!isMakerGroup(layer)) return [layer]
     return [...layers.filter((member) => layerGroup(member) === layer.id), layer]
   })
 }
@@ -218,7 +227,7 @@ export function moveLayer(
     ...document,
     layers: document.layers.map((current) => {
       if (current.id === id) return { ...current, origin: [x, y] }
-      if (layer.kind !== 'group' || layerGroup(current) !== id) return current
+      if (!isMakerGroup(layer) || layerGroup(current) !== id) return current
       return { ...current, origin: [current.origin[0] + dx, current.origin[1] + dy] }
     }),
   }
@@ -254,6 +263,24 @@ export const addSolidLayer = (document: MakerDocument): MakerDocument => ({
       origin: [document.width / 2, document.height / 2],
       size: [256, 256],
       color: '1 1 1',
+    },
+  ],
+})
+
+/** A new empty composition layer on the canvas's centre, at the top of the list. */
+export const addCompositionLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'image',
+      id: nextMakerId(document),
+      name: 'Composition',
+      visible: true,
+      origin: [document.width / 2, document.height / 2],
+      size: [512, 512],
+      scale: [1, 1],
+      effects: [],
     },
   ],
 })

@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import {
   MAKER_BLEND_MODES,
   MAKER_FONTS,
+  isMakerGroup,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
@@ -366,10 +367,11 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         </>
       )}
 
-      {layer.kind === 'group' &&
+      {isMakerGroup(layer) &&
         document.layers.toReversed().map(
           (member) =>
-            (member.kind === 'image' || member.kind === 'solid') && (
+            (member.kind === 'image' || member.kind === 'solid') &&
+            !isMakerGroup(member) && (
               <InspectorRow key={member.id} label={layerLabel(member)}>
                 {(labelId) => (
                   <Switch

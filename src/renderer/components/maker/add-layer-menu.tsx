@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import {
   Folder,
   Image as ImageIcon,
+  Layers,
   Loader2,
   Music,
   Plus,
@@ -9,7 +10,6 @@ import {
   Square,
   Type,
 } from 'lucide-react'
-import type { MakerLayerKind } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -17,10 +17,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import type { NewLayerKind } from '@/lib/maker'
 
 interface AddLayerMenuProps {
   /** Adds a layer of a kind; a picture or sound one asks for its file first. */
-  onAdd: (kind: MakerLayerKind) => void
+  onAdd: (kind: NewLayerKind) => void
   /** Why particles cannot be added, when they cannot: they copy Wallpaper Engine's files. */
   particlesUnavailable?: string
   addingImage: boolean
@@ -32,7 +33,7 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
   // straight away, it can unfold Effects and move the closing menu under the pointer, which takes
   // focus back. Other kinds put focus nowhere, so it goes back to Add
   const pendingCaption = useRef(false)
-  const add = (kind: MakerLayerKind) => {
+  const add = (kind: NewLayerKind) => {
     if (kind === 'text') pendingCaption.current = true
     else onAdd(kind)
   }
@@ -73,6 +74,10 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
           <DropdownMenuItem onClick={() => add('group')}>
             <Folder className="size-4" />
             Group
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('composition')}>
+            <Layers className="size-4" />
+            Composition
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('sound')}>
             <Music className="size-4" />

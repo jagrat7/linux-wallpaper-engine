@@ -1,5 +1,5 @@
-import { Folder, Image as ImageIcon, Music, Sparkles, Square, Type } from 'lucide-react'
-import type { MakerLayerKind } from '@wallpaperx/contracts/maker'
+import { Folder, Image as ImageIcon, Layers, Music, Sparkles, Square, Type } from 'lucide-react'
+import type { NewLayerKind } from '@/lib/maker'
 
 /** The icon the editor shows for each kind of layer. */
 export const LAYER_ICONS = {
@@ -9,4 +9,5 @@ export const LAYER_ICONS = {
   particle: Sparkles,
   sound: Music,
   group: Folder,
-} as const satisfies Record<MakerLayerKind, unknown>
+  composition: Layers,
+} as const satisfies Record<NewLayerKind, unknown>

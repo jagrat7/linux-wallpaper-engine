@@ -13,6 +13,7 @@ import {
   MAKER_PROJECT_PREFIX,
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
+  isMakerGroup,
   isMakerPropertyActive,
   makerBindingName,
   makerEffectValue,
@@ -212,7 +213,10 @@ function layerObject(
       ...(color !== WHITE && { color }),
       ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
       ...(effects.length > 0 && { effects }),
-      image: `models/${layer.texture}.json`,
+      image:
+        layer.texture === undefined
+          ? 'models/util/composelayer.json'
+          : `models/${layer.texture}.json`,
       ...(scaled && { scale: vector(layer.scale[0], layer.scale[1], 1) }),
       size: vector(layer.size[0], layer.size[1]),
     }
@@ -307,13 +311,18 @@ function propertyEntry(property: MakerUserProperty, index: number) {
 export function buildProject(document: MakerDocument): MakerBuild {
   const known = new Set(document.properties.map((property) => property.name))
   const groups = new Map(
-    document.layers.flatMap((layer) => (layer.kind === 'group' ? [[layer.id, layer.origin]] : [])),
+    document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer.origin]] : [])),
   )
   const files: MakerFile[] = []
   const copies = new Map<string, MakerCopy>()
 
   for (const layer of document.layers) {
     if (layer.kind === 'image') {
+      for (const instance of layer.effects) {
+        for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
+      }
+    }
+    if (layer.kind === 'image' && layer.texture !== undefined) {
       files.push({
         path: `models/${layer.texture}.json`,
         data: makerJson({ autosize: true, material: `materials/${layer.texture}.json` }),
@@ -334,9 +343,6 @@ export function buildProject(document: MakerDocument): MakerBuild {
           ],
         }),
       })
-      for (const instance of layer.effects) {
-        for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
-      }
     }
     if (layer.kind === 'particle') {
       const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)

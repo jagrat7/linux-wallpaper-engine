@@ -1,6 +1,6 @@
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeLayer, moveLayer } from '@/lib/maker'
+import { changeLayer, layerKind, moveLayer } from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
 import { NumberField } from './number-field'
 import { ValueSlider } from './value-slider'
@@ -102,7 +102,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
           )}
         </InspectorRow>
       )}
-      {layer.kind === 'solid' && (
+      {'size' in layer && layerKind(layer) !== 'image' && (
         <InspectorRow label="Width / height">
           {(labelId) => (
             <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
@@ -118,7 +118,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
                   onChange={(value) =>
                     change((current) =>
                       changeLayer(current, layer.id, (edit) => {
-                        if (edit.kind !== 'solid') return edit
+                        if (!('size' in edit)) return edit
                         const size: [number, number] = [...edit.size]
                         size[index] = value
                         return { ...edit, size }

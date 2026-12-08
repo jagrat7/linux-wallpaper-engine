@@ -69,6 +69,41 @@ async function write(name: string, document: MakerDocument) {
   return projectDir
 }
 
+const composed = (dx: number): MakerDocument => {
+  const document = newDocument('composed', WIDTH, HEIGHT)
+  const solid = (id: number, [x, y]: [number, number], color: string) =>
+    ({
+      kind: 'solid',
+      id,
+      name: 'Solid color',
+      visible: true,
+      origin: [x + dx, y],
+      size: [100, 100],
+      color,
+      parent: 30,
+    }) satisfies MakerLayer
+  document.layers.push(
+    { ...solid(20, [WIDTH / 2 - dx, 180], '0 0 0'), size: [WIDTH, HEIGHT], parent: undefined },
+    solid(31, [270, 160], '1 0 0'),
+    solid(32, [400, 180], '0 0 1'),
+    {
+      kind: 'image',
+      id: 30,
+      name: 'Composition',
+      visible: true,
+      origin: [320 + dx, 180],
+      size: [200, 200],
+      scale: [1, 1],
+      effects: [],
+    },
+  )
+  return document
+}
+
+const at = ({ pixels }: { pixels: ReturnType<typeof decodePng> }, x: number, y: number) => [
+  ...pixels.rgba.subarray((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3),
+]
+
 const rippling = () => {
   const document = newDocument('rippling', WIDTH, HEIGHT)
   const [layer] = document.layers
@@ -356,6 +391,19 @@ describe('scene project generator', () => {
     expect(solid).toMatchObject({ origin: '100.00000 -100.00000 0.00000', parent: 30 })
   })
 
+  it('writes a composition layer as an image of the compose model, with no model of its own', () => {
+    const document = composed(0)
+    const [, , red, , composition] = scene(document).objects
+    expect(composition).toMatchObject({
+      id: 30,
+      image: 'models/util/composelayer.json',
+      size: '200.00000 200.00000',
+    })
+    expect(red).toMatchObject({ origin: '-50.00000 20.00000 0.00000', parent: 30 })
+    const paths = buildProject(document).files.map((file) => file.path)
+    expect(paths.filter((file) => file.startsWith('models/'))).toEqual(['models/background.json'])
+  })
+
   it('writes a sound with its file, how it plays and its volume, and leaves a muted one out', () => {
     const document = newDocument('sound', WIDTH, HEIGHT)
     document.layers.push(sound(true))
@@ -455,6 +503,35 @@ describe('scene project generator', () => {
       expect(distinctColors(baseline.pixels)).toBeGreaterThan(1000)
       expect(distinctColors(effects.pixels)).toBeGreaterThan(1000)
       expect(differingShare(baseline.pixels, effects.pixels)).toBeGreaterThan(0.1)
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'draws a composition layer’s layers into it, blurred together and cut to its size',
+    async () => {
+      const plain = await render('composed', composed(0), true)
+      expect(at(plain, 270, 115)).toEqual([255, 0, 0])
+      expect(at(plain, 270, 215)).toEqual([0, 0, 0])
+      expect(at(plain, 400, 180)).toEqual([0, 0, 255])
+      const pastLayerEdge = 435
+      expect(at(plain, pastLayerEdge, 180)).toEqual([0, 0, 0])
+      expect(at(plain, 324, 180)).toEqual([0, 0, 0])
+      expect(at(plain, 346, 180)).toEqual([0, 0, 0])
+
+      const blurred = composed(0)
+      const layer = blurred.layers[4]
+      if (layer.kind !== 'image') throw new Error('expected the composition layer')
+      layer.effects.push({ id: 40, effect: 'blur', visible: true, values: { scale: '4 4' } })
+      const soft = await render('composed-blurred', blurred, true)
+      expect(at(soft, 324, 180)[0]).toBeGreaterThan(10)
+      expect(at(soft, 346, 180)[2]).toBeGreaterThan(10)
+      expect(at(soft, pastLayerEdge, 180)).toEqual([0, 0, 0])
+
+      const moved = await render('composed-moved', composed(100), true)
+      expect(at(moved, 270, 180)).toEqual([0, 0, 0])
+      expect(at(moved, 370, 180)).toEqual([255, 0, 0])
+      expect(at(moved, 500, 180)).toEqual([0, 0, 255])
     },
     60_000,
   )

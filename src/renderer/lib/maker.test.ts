@@ -8,6 +8,7 @@ import {
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
+  addCompositionLayer,
   addEffect,
   addGroupLayer,
   addParticleLayer,
@@ -364,6 +365,15 @@ describe('groups', () => {
     expect(layerAt(grouped, 960, 540)?.id).toBe(image)
     expect(layerAt(grouped, 960, 540, picked)?.id).toBe(group)
     expect(layerAt(grouped, 10, 10, picked)?.id).toBe(image)
+  })
+
+  it('lets a composition layer hold layers and move them, as a group does', () => {
+    const composed = addCompositionLayer(structuredClone(picture))
+    const [member, composition] = composed.layers.map(({ id }) => id)
+    const held = setLayerGroup(composed, member, composition)
+    const moved = moveLayer(held, composition, [1060, 640])
+    expect(moved.layers.find(({ id }) => id === member)?.origin).toEqual([1060, 640])
+    expect(layerAt(moved, 1060, 640)?.id).toBe(composition)
   })
 
   it('hides a group’s layers on the canvas while the group is hidden, as the preview does', () => {
