@@ -5,16 +5,22 @@ import {
   MAKER_DOCUMENT_FILE,
   MAKER_DOCUMENT_VERSION,
   MAKER_FRAME_HEADER_BYTES,
+  MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
+  MAKER_PREVIEW_SIDE,
+  MAKER_ZOOMED_PREVIEW_SIDE,
   MAKER_PARTICLE_PRESETS,
   MAKER_PROJECT_PREFIX,
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
+  isMakerGroup,
   isMakerPropertyActive,
+  makerBindingName,
   makerEffectValue,
   nextMakerId,
   MakerDocument,
   MakerProjectId,
+  type MakerBinding,
   type MakerEffectInstance,
   type MakerLayer,
   type MakerProject,
@@ -25,7 +31,7 @@ import {
 } from '@wallpaperx/contracts/maker'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
-import { Readable } from 'node:stream'
+import { Duplex } from 'node:stream'
 import { hostExecFileAsync, hostSpawn } from './host'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
@@ -91,6 +97,8 @@ const unitColor = (color: string) =>
       .map((channel) => Number(channel) || 0),
   )
 
+const WHITE = unitColor('1 1 1')
+
 /**
  * The installed renderer splits a text value on ASCII spaces and reads it as a vector, so a
  * caption with a space draws nothing. It draws a tab as a blank of the same width, and reads
@@ -99,8 +107,8 @@ const unitColor = (color: string) =>
 const captionText = (text: string) => text.replaceAll(' ', '\t')
 
 // A literal, or the `{ user, value }` wrapper when a user property drives the field
-const bound = (value: MakerValue, userProperty: string | undefined, known: ReadonlySet<string>) =>
-  userProperty && known.has(userProperty) ? { user: userProperty, value } : value
+const bound = (value: MakerValue, binding: MakerBinding | undefined, known: ReadonlySet<string>) =>
+  binding && known.has(makerBindingName(binding)) ? { user: binding, value } : value
 
 /** Every scene option as scene.json's `general` block writes it, defaults included. */
 function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<string>) {
@@ -123,11 +131,19 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
   const passes = definition.passes.map((pass, passIndex) => {
     const combos: Record<string, number> = {}
     const constantshadervalues: Record<string, unknown> = {}
+    const textures: Array<string | null> = [...(pass.textures ?? [])]
     for (const property of definition.properties) {
       if (!property.passes.includes(passIndex)) continue
       if (property.target === 'combo') {
         const value = instance.values[property.key]
         if (value !== undefined) combos[property.key] = Number(value)
+      } else if (property.control === 'texture') {
+        if (!isMakerPropertyActive(instance, definition, property)) continue
+        const value = instance.values[property.key]
+        if (typeof value !== 'string' || value.length === 0) continue
+        while (textures.length <= property.slot) textures.push(null)
+        textures[property.slot] = value
+        if (property.combo) combos[property.combo] = 1
       } else if (isMakerPropertyActive(instance, definition, property)) {
         constantshadervalues[property.key] = bound(
           makerEffectValue(instance, property),
@@ -141,7 +157,7 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
       ...(Object.keys(constantshadervalues).length > 0 && { constantshadervalues }),
       // Pass ids follow the effect's own
       id: instance.id + 1 + passIndex,
-      ...(pass.textures && { textures: pass.textures }),
+      ...(textures.some((texture) => texture !== null) && { textures }),
     }
   })
 
@@ -157,27 +173,75 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
 function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
+  groups: ReadonlyMap<number, readonly [number, number]>,
+  height: number,
 ): Record<string, unknown> | null {
-  // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one
-  const visible = bound(layer.visible, layer.bindings?.visible, known)
+  // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
+  // layer hidden in the editor stays hidden whichever dropdown choice is picked
+  const shownWhen = layer.bindings?.visible
+  const visible = bound(
+    layer.visible,
+    typeof shownWhen === 'object' && !layer.visible ? undefined : shownWhen,
+    known,
+  )
+  const depth = 'parallaxDepth' in layer ? layer.parallaxDepth : undefined
+  // The editor counts Y down from the top of the canvas and scene.json counts it up from the
+  // bottom. A layer in a group sits relative to it, and the renderer adds the group's origin back
+  const parent = 'parent' in layer ? layer.parent : undefined
+  const group = parent === undefined ? undefined : groups.get(parent)
+  const [x, y] = group ?? [0, height]
   const base = {
     disablepropagation: false,
     id: layer.id,
     name: layer.name,
-    origin: vector(layer.origin[0], layer.origin[1], 0),
+    origin: vector(layer.origin[0] - x, y - layer.origin[1], 0),
+    ...(group && { parent }),
+    ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
     ...(visible !== true && { visible }),
   }
 
   if (layer.kind === 'image') {
     const effects = layer.effects.flatMap((instance) => effectObject(instance, known) ?? [])
     const scaled = layer.scale[0] !== 1 || layer.scale[1] !== 1
+    const alpha = bound(layer.alpha ?? 1, layer.bindings?.alpha, known)
+    const color = layer.color === undefined ? WHITE : unitColor(layer.color)
     return {
       ...base,
-      ...(layer.bindings?.alpha && { alpha: bound(1, layer.bindings.alpha, known) }),
+      ...(alpha !== 1 && { alpha }),
+      ...(layer.rotation && { angles: vector(0, 0, (-layer.rotation * Math.PI) / 180) }),
+      ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
+      ...(color !== WHITE && { color }),
+      ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
       ...(effects.length > 0 && { effects }),
-      image: `models/${layer.texture}.json`,
+      image:
+        layer.texture === undefined
+          ? 'models/util/composelayer.json'
+          : `models/${layer.texture}.json`,
       ...(scaled && { scale: vector(layer.scale[0], layer.scale[1], 1) }),
       size: vector(layer.size[0], layer.size[1]),
+    }
+  }
+
+  if (layer.kind === 'solid') {
+    return {
+      ...base,
+      image: 'models/util/solidlayer.json',
+      size: vector(...layer.size),
+      color: unitColor(layer.color),
+    }
+  }
+
+  if (layer.kind === 'group') return base
+
+  if (layer.kind === 'sound') {
+    // The renderer plays a sound whatever its `visible` says, so a muted one is left out. It
+    // plays `loop` over and over and anything else once, and reads the volume once
+    if (!layer.visible) return null
+    return {
+      ...base,
+      playbackmode: layer.loop ? 'loop' : 'single',
+      sound: [layer.sound],
+      volume: layer.volume,
     }
   }
 
@@ -199,20 +263,35 @@ function layerObject(
       padding: 32,
       pointsize: layer.pointSize,
       spacing: vector(0, 0),
-      text: captionText(layer.text),
+      text: bound(captionText(layer.text), layer.bindings?.text, known),
       verticalalign: 'center',
     }
   }
 
   const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
   if (!preset) return null
-  return { ...base, particle: preset.particle, solid: true }
+  const { color, ...numbers } = layer.overrides ?? {}
+  const tint = color === undefined ? WHITE : unitColor(color)
+  const instanceoverride = {
+    ...Object.fromEntries(
+      Object.entries(numbers).filter(([, value]) => value !== undefined && value !== 1),
+    ),
+    ...(tint !== WHITE && { colorn: tint }),
+  }
+  return {
+    ...base,
+    particle: preset.particle,
+    solid: true,
+    ...(Object.keys(instanceoverride).length > 0 && { instanceoverride }),
+  }
 }
 
 function propertyEntry(property: MakerUserProperty, index: number) {
   const base = { index, order: 100 + index, text: property.text, type: property.type }
   if (property.type === 'bool') return { ...base, value: property.value === '1' }
-  if (property.type === 'color') return { ...base, value: property.value }
+  if (property.type === 'combo')
+    return { ...base, options: property.options ?? [], value: property.value }
+  if (property.type !== 'slider') return { ...base, value: property.value }
   return {
     ...base,
     fraction: true,
@@ -231,11 +310,19 @@ function propertyEntry(property: MakerUserProperty, index: number) {
  */
 export function buildProject(document: MakerDocument): MakerBuild {
   const known = new Set(document.properties.map((property) => property.name))
+  const groups = new Map(
+    document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer.origin]] : [])),
+  )
   const files: MakerFile[] = []
   const copies = new Map<string, MakerCopy>()
 
   for (const layer of document.layers) {
     if (layer.kind === 'image') {
+      for (const instance of layer.effects) {
+        for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
+      }
+    }
+    if (layer.kind === 'image' && layer.texture !== undefined) {
       files.push({
         path: `models/${layer.texture}.json`,
         data: makerJson({ autosize: true, material: `materials/${layer.texture}.json` }),
@@ -256,9 +343,6 @@ export function buildProject(document: MakerDocument): MakerBuild {
           ],
         }),
       })
-      for (const instance of layer.effects) {
-        for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
-      }
     }
     if (layer.kind === 'particle') {
       const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
@@ -277,12 +361,17 @@ export function buildProject(document: MakerDocument): MakerBuild {
   document.properties.forEach((property, index) => {
     properties[property.name] = propertyEntry(property, index)
   })
+  const audioReactive = document.layers.some(
+    (layer) =>
+      layer.kind === 'image' &&
+      layer.effects.some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
+  )
 
   files.push({
     path: 'project.json',
     data: makerJson({
       file: 'scene.json',
-      general: { properties },
+      general: { properties, ...(audioReactive && { supportsaudioprocessing: true }) },
       // Not written by the editor until a wallpaper is shared; this app's library shows it
       preview: MAKER_PREVIEW_FILE,
       tags: ['Unspecified'],
@@ -312,7 +401,9 @@ export function buildProject(document: MakerDocument): MakerBuild {
         windstrength: 1,
         ...sceneOptions(document.scene, known),
       },
-      objects: document.layers.flatMap((layer) => layerObject(layer, known) ?? []),
+      objects: document.layers.flatMap(
+        (layer) => layerObject(layer, known, groups, document.height) ?? [],
+      ),
       version: 5,
     }),
   })
@@ -460,7 +551,7 @@ export interface RenderOptions {
 const CAPTURE_FRAME = 5
 
 /** The largest size with the canvas's aspect ratio that fits the preview bounds. */
-export function previewSize(width: number, height: number, longestSide = 960) {
+export function previewSize(width: number, height: number, longestSide = MAKER_PREVIEW_SIDE) {
   const scale = Math.min(1, longestSide / Math.max(width, height))
   return {
     width: Math.max(2, Math.round(width * scale)),
@@ -507,13 +598,13 @@ const previewArgs = (options: {
   width: number
   height: number
   fps: number
+  mouse?: boolean
 }): string[] => [
   '--window',
   `0x0x${options.width}x${options.height}`,
   '--silent',
-  '--no-audio-processing',
   '--no-fullscreen-pause',
-  '--disable-mouse',
+  ...(options.mouse ? [] : ['--disable-mouse']),
   ...(options.assetsDir ? ['--assets-dir', options.assetsDir] : []),
   '--fps',
   String(options.fps),
@@ -618,7 +709,11 @@ export interface StreamOptions {
   width: number
   height: number
   fps: number
+  /** The preview URL which owns the socket and can send pointer samples to it. */
+  pointerSession?: string
 }
+
+const pointerStreams = new Map<string, Duplex>()
 
 /**
  * Plays a project off screen and streams every frame it draws, for a live preview. The bytes
@@ -635,10 +730,11 @@ export function streamProject({
   width,
   height,
   fps,
+  pointerSession,
 }: StreamOptions): ReadableStream<Uint8Array> {
   const args = [
     '--headless',
-    ...previewArgs({ assetsDir, width, height, fps }),
+    ...previewArgs({ assetsDir, width, height, fps, mouse: Boolean(pointerSession) }),
     // Node hands the child a socket as its fourth descriptor; the renderer writes to it as is
     '--frame-stream',
     '/dev/fd/3',
@@ -649,12 +745,19 @@ export function streamProject({
   })
   const { exited, detail } = watchRenderer(proc)
   const frames = proc.stdio[3]
-  if (!(frames instanceof Readable)) {
+  if (!(frames instanceof Duplex)) {
     void stopRenderer(proc, exited)
     throw new Error('The renderer was started without a frame stream')
   }
   const frameBytes = MAKER_FRAME_HEADER_BYTES + width * height * 4
   let finished = false
+  if (pointerSession) pointerStreams.set(pointerSession, frames)
+  const forgetPointer = () => {
+    if (pointerSession && pointerStreams.get(pointerSession) === frames) {
+      pointerStreams.delete(pointerSession)
+    }
+  }
+  frames.on('error', () => void stopRenderer(proc, exited))
 
   return new ReadableStream<Uint8Array>(
     {
@@ -678,6 +781,7 @@ export function streamProject({
           if ((controller.desiredSize ?? 0) <= 0) frames.pause()
         })
         void exited.then(({ code, error }) => {
+          forgetPointer()
           if (finished) return
           finished = true
           if (code === 0) controller.close()
@@ -689,6 +793,7 @@ export function streamProject({
       },
       async cancel() {
         finished = true
+        forgetPointer()
         frames.destroy()
         await stopRenderer(proc, exited)
       },
@@ -698,19 +803,29 @@ export function streamProject({
 }
 
 /**
- * Answers `maker-preview://project/<id>` with the project's live preview, given the maker's
- * current snapshot: the renderer's frame stream at the preview size (`streamProject`), until
- * the page stops fetching it. Only a renderer whose help lists `--headless` and
- * `--frame-stream` can stream; the page shows still frames otherwise.
+ * Streams frames from `maker-preview://project/<id>` until the page stops fetching it.
+ * Pointer samples go back to the same stream with POSTs to its session URL.
  */
 export async function makerPreviewResponse(
   request: Request,
-  { root, assetsDir, canStream }: MakerSnapshot,
+  snapshot: () => Promise<MakerSnapshot>,
 ): Promise<Response> {
   const headers = { 'access-control-allow-origin': '*' }
-  const id = decodeURIComponent(new URL(request.url).pathname.replace(/^\//, ''))
+  if (request.method === 'POST') {
+    const frames = pointerStreams.get(request.url)
+    if (!frames) return new Response(null, { status: 404, headers })
+    const sample = Buffer.from(await request.arrayBuffer())
+    if (sample.length !== MAKER_POINTER_SAMPLE_BYTES || sample[4] > 7) {
+      return new Response(null, { status: 400, headers })
+    }
+    if (!frames.destroyed && !frames.writableNeedDrain) frames.write(sample)
+    return new Response(null, { status: 204, headers })
+  }
+  const url = new URL(request.url)
+  const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
+  const { root, assetsDir, canStream } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
@@ -718,11 +833,13 @@ export async function makerPreviewResponse(
   const project = await readProject(id, dir).catch(() => null)
   if (!project) return new Response('No such project', { status: 404, headers })
   const { width, height } = project.document
+  const zoomed = url.searchParams.get('detail') === 'high'
   const body = streamProject({
     projectDir: dir,
     assetsDir,
-    ...previewSize(width, height),
-    fps: MAKER_PREVIEW_FPS,
+    ...previewSize(width, height, zoomed ? MAKER_ZOOMED_PREVIEW_SIDE : MAKER_PREVIEW_SIDE),
+    fps: zoomed ? MAKER_PREVIEW_FPS / 2 : MAKER_PREVIEW_FPS,
+    pointerSession: url.searchParams.has('session') ? request.url : undefined,
   })
   return new Response(body, {
     headers: {

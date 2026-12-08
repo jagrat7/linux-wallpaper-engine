@@ -203,6 +203,28 @@ const ICONS = {
         />
       </>,
     ),
+  blendgradient: (id) =>
+    framed(
+      id,
+      <>
+        {picture()}
+        <defs>
+          <linearGradient id={id('g')} x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0%" stopColor="var(--fx-warm)" stopOpacity={0.9} />
+            <stop offset="55%" stopColor="var(--fx-cool)" stopOpacity={0.75} />
+            <stop offset="100%" stopColor="var(--fx-cool)" stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        <rect
+          x={-16}
+          y={10}
+          width={48}
+          height={28}
+          fill={url(id, 'g')}
+          {...fx('move', 2.2, { vars: { '--x0': '-6px', '--dx': '18px' } })}
+        />
+      </>,
+    ),
   chromaticaberration: (id) =>
     framed(
       id,

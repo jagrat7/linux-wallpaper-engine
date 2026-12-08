@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import {
   MAKER_IMAGE_TYPES,
-  type MakerLayerKind,
+  MAKER_SOUND_EXTENSIONS,
   type MakerProject,
   type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
@@ -42,21 +42,27 @@ import { Input } from '@/components/ui/input'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
 import {
+  addCompositionLayer,
   addEffect,
   addParticleLayer,
+  addGroupLayer,
+  addSolidLayer,
   addTextLayer,
   layerParts,
   partReplacing,
   partTitle,
   pickImage,
+  pickSound,
   removeEffect,
   type LayerPart,
+  type NewLayerKind,
 } from '@/lib/maker'
 import { rpcCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
+import { ImportTextureContext } from './texture-control'
 import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
@@ -80,6 +86,13 @@ const isTyping = (target: EventTarget | null) =>
   (target.isContentEditable ||
     target instanceof HTMLTextAreaElement ||
     (target instanceof HTMLInputElement && TEXT_INPUTS.has(target.type)))
+
+/** Layers made from a picked file, and the files each takes. */
+const FILE_LAYERS = [
+  { kind: 'image', accept: MAKER_IMAGE_TYPES.join(',') },
+  { kind: 'sound', accept: MAKER_SOUND_EXTENSIONS.join(',') },
+] as const
+type FileLayer = (typeof FILE_LAYERS)[number]['kind']
 
 /**
  * The editor for one project: the live preview, where layers are picked and moved, and a
@@ -120,7 +133,8 @@ export function MakerEditor({
   const [newText, setNewText] = useState<number | null>(null)
   // What the title field shows while it is being typed in, even when emptied
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
-  const imageInput = useRef<HTMLInputElement>(null)
+  // The hidden file pickers for the layers made from a file
+  const fileInputs = useRef<Partial<Record<FileLayer, HTMLInputElement | null>>>({})
   const addEffectButton = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const deleted = useRef(false)
@@ -192,42 +206,74 @@ export function MakerEditor({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const addImage = async (file: File) => {
+  const importTexture = async (file: File): Promise<string | null> => {
     setMessage(null)
-    setAddingImage(true)
     try {
       const picked = await pickImage(file)
-      // The service adds the layer to the document on disk, so every edit must be there first
-      if (!(await editor.flush())) {
-        setMessage('The latest edits aren’t saved yet, so the picture can’t be added')
-        return
-      }
       const result = await rpcCall('maker.mutate', {
         kind: 'addImage',
         id: project.id,
         image: picked.image,
+        target: 'texture',
       })
-      if (!result.success || !result.project) {
+      if (!result.success || !result.texture) {
         setMessage(result.success ? 'The picture could not be added' : result.error)
+        return null
+      }
+      return result.texture
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'The picture could not be added')
+      return null
+    }
+  }
+
+  const addFile = async (file: File, kind: FileLayer) => {
+    const noun = kind === 'image' ? 'picture' : 'sound'
+    setMessage(null)
+    setAddingImage(true)
+    try {
+      const picked = kind === 'image' ? (await pickImage(file)).image : await pickSound(file)
+      // The service adds the layer to the document on disk, so every edit must be there first
+      if (!(await editor.flush())) {
+        setMessage(`The latest edits aren’t saved yet, so the ${noun} can’t be added`)
+        return
+      }
+      const result = await rpcCall(
+        'maker.mutate',
+        kind === 'image'
+          ? { kind: 'addImage', id: project.id, image: picked }
+          : { kind: 'addSound', id: project.id, sound: picked },
+      )
+      if (!result.success || !result.project) {
+        setMessage(result.success ? `The ${noun} could not be added` : result.error)
         return
       }
       editor.replace(result.project.document)
       pick(result.project.document.layers.at(-1)?.id ?? 0)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'The picture could not be added')
+      setMessage(error instanceof Error ? error.message : `The ${noun} could not be added`)
     } finally {
       setAddingImage(false)
     }
   }
 
-  const addLayer = (kind: MakerLayerKind) => {
-    if (kind === 'image') {
-      imageInput.current?.click()
+  const addLayer = (kind: NewLayerKind) => {
+    if (kind === 'image' || kind === 'sound') {
+      fileInputs.current[kind]?.click()
       return
     }
     showEffects()
     change((current) => {
-      const next = kind === 'text' ? addTextLayer(current) : addParticleLayer(current)
+      const next =
+        kind === 'text'
+          ? addTextLayer(current)
+          : kind === 'group'
+            ? addGroupLayer(current)
+            : kind === 'composition'
+              ? addCompositionLayer(current)
+              : kind === 'solid'
+                ? addSolidLayer(current)
+                : addParticleLayer(current)
       const id = next.layers.at(-1)?.id ?? null
       select(id ?? 0, 'settings')
       if (kind === 'text') setNewText(id)
@@ -259,7 +305,7 @@ export function MakerEditor({
   })
 
   return (
-    <>
+    <ImportTextureContext value={importTexture}>
       {/* Held still while a picture is added, since the document it comes back in replaces this one */}
       <div className="flex h-full min-h-0 flex-col" inert={addingImage}>
         <header className={cn('flex h-12 shrink-0 items-center gap-2 border-b px-3', DIVIDER)}>
@@ -352,7 +398,7 @@ export function MakerEditor({
               height={document.height}
               canRender={snapshot.canRender}
               pending={editor.saving}
-              onDropImage={(file) => void addImage(file)}
+              onDropImage={(file) => void addFile(file, 'image')}
             >
               {(busy) =>
                 // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
@@ -530,17 +576,22 @@ export function MakerEditor({
           </ResizablePanel>
         </ResizablePanelGroup>
 
-        <input
-          ref={imageInput}
-          type="file"
-          accept={MAKER_IMAGE_TYPES.join(',')}
-          className="hidden"
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            if (file) void addImage(file)
-            event.target.value = ''
-          }}
-        />
+        {FILE_LAYERS.map(({ kind, accept }) => (
+          <input
+            key={kind}
+            ref={(input) => {
+              fileInputs.current[kind] = input
+            }}
+            type="file"
+            accept={accept}
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void addFile(file, kind)
+              event.target.value = ''
+            }}
+          />
+        ))}
         <AlertDialog
           open={blocker.status === 'blocked'}
           onOpenChange={(open) => {
@@ -573,8 +624,8 @@ export function MakerEditor({
         />
       </div>
       <p role="status" className="sr-only">
-        {addingImage && 'Adding picture'}
+        {addingImage && 'Adding layer'}
       </p>
-    </>
+    </ImportTextureContext>
   )
 }

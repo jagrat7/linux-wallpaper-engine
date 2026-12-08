@@ -7,6 +7,8 @@ import {
   nextMakerId,
   MakerAction,
   MakerProjectId,
+  type MakerDocument,
+  type MakerLayer,
   type MakerRender,
   type MakerResult,
   type MakerSnapshot,
@@ -37,6 +39,7 @@ import {
   freeName,
   message,
   rendererAccepts,
+  writeSound,
   writeTexture,
 } from './maker.utils'
 
@@ -123,23 +126,36 @@ class MakerService implements IMakerService {
         invalidationService.emit('wallpaper.getWallpapers')
         return { success: true }
       }
+      // The document on disk with one more layer on top
+      const addLayer = async (layer: (document: MakerDocument) => MakerLayer) => {
+        const { document } = await readProject(action.id, dir)
+        await writeProject(
+          dir,
+          buildProject({ ...document, layers: [...document.layers, layer(document)] }),
+          assetsDir,
+        )
+      }
       if (action.kind === 'addImage') {
         const picture = decodePicture(action.image)
         if ('error' in picture) return { success: false, error: picture.error }
-        const { document } = await readProject(action.id, dir)
         const texture = await writeTexture(dir, action.image, picture)
-        const layer = imageLayer(
-          document,
-          nextMakerId(document),
-          texture,
-          picture.width,
-          picture.height,
+        if (action.target === 'texture') return { success: true, texture }
+        await addLayer((document) =>
+          imageLayer(document, nextMakerId(document), texture, picture.width, picture.height),
         )
-        await writeProject(
-          dir,
-          buildProject({ ...document, layers: [...document.layers, layer] }),
-          assetsDir,
-        )
+      } else if (action.kind === 'addSound') {
+        const sound = await writeSound(dir, action.sound)
+        if (typeof sound !== 'string') return { success: false, error: sound.error }
+        await addLayer((document) => ({
+          kind: 'sound',
+          id: nextMakerId(document),
+          name: path.basename(action.sound.name, path.extname(action.sound.name)),
+          visible: true,
+          origin: [document.width / 2, document.height / 2],
+          sound,
+          loop: true,
+          volume: 1,
+        }))
       } else {
         await writeProject(dir, buildProject(action.document), assetsDir)
       }

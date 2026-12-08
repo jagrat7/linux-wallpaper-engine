@@ -3,6 +3,7 @@ import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   coversCanvas,
+  isLayerShown,
   layerAt,
   layerBox,
   layerLabel,
@@ -56,6 +57,7 @@ const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
     top: `${(box.top / document.height) * 100}%`,
     width: `${(box.width / document.width) * 100}%`,
     height: `${(box.height / document.height) * 100}%`,
+    rotate: box.rotation ? `${box.rotation}deg` : undefined,
   }
 }
 
@@ -117,7 +119,7 @@ export function LayerOverlay({
   }
 
   const traced = hovered && hovered.id !== selected?.id && !coversCanvas(hovered, document)
-  const selectedBox = selected ? layerBox(selected, document) : null
+  const selectedBox = selected && selected.kind !== 'sound' ? layerBox(selected, document) : null
   const backdrop = selected !== null && coversCanvas(selected, document)
 
   return (
@@ -131,7 +133,7 @@ export function LayerOverlay({
       onPointerDown={(event) => {
         if (event.button !== 0) return
         const point = canvasPoint(event)
-        const layer = layerAt(document, point[0], point[1])
+        const layer = layerAt(document, point[0], point[1], selected)
         if (!layer) return
         onSelect(layer.id)
         // The picked layer takes the keyboard, so arrow keys nudge it straight away
@@ -149,7 +151,7 @@ export function LayerOverlay({
         const current = drag.current
         if (!current) {
           const [x, y] = canvasPoint(event)
-          const under = layerAt(document, x, y)
+          const under = layerAt(document, x, y, selected)
           if (under?.id !== hovered?.id) setHovered(under)
           return
         }
@@ -235,12 +237,12 @@ export function LayerOverlay({
             backdrop
               ? 'border-primary/70 inset-0 focus-visible:border-2'
               : 'border-primary focus-visible:ring-primary/40 rounded-[2px] border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] focus-visible:ring-4',
-            !selected.visible && 'border-dashed opacity-60',
+            !isLayerShown(document, selected) && 'border-dashed opacity-60',
           )}
           style={backdrop ? undefined : asPercent(selectedBox, document)}
         >
           {stale && <DragGhost layer={selected} document={document} />}
-          {selected.kind === 'particle' && (
+          {(selected.kind === 'particle' || selected.kind === 'group') && (
             <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />
           )}
         </button>

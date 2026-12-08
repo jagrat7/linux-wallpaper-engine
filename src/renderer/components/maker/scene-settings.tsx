@@ -16,7 +16,7 @@ const ALL = { properties: MAKER_SCENE_OPTIONS }
 // Every row keeps the expose toggle's slot, so controls line up across sections
 const exposable = MAKER_SCENE_OPTIONS.some(isBindable)
 
-/** The scene's own options: bloom, background, camera, camera shake and parallax, and physics. */
+/** The scene's own options: bloom, background, camera, camera shake and parallax. */
 export function SceneSettings({
   document,
   change,

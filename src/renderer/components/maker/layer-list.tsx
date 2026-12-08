@@ -3,7 +3,14 @@ import { flushSync } from 'react-dom'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import { Sortable } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { layerLabel, layerReplacing, removeLayer, reorderLayers, type LayerPart } from '@/lib/maker'
+import {
+  layerGroup,
+  layerLabel,
+  layerReplacing,
+  removeLayer,
+  reorderLayers,
+  type LayerPart,
+} from '@/lib/maker'
 import { LayerRow } from './layer-row'
 
 interface LayerListProps {
@@ -80,6 +87,7 @@ export function LayerList({
             change={change}
             onRemove={document.layers.length > 1 ? () => remove(layer) : undefined}
             onRemoveEffect={(effectId) => onRemoveEffect(layer.id, effectId)}
+            nested={layerGroup(layer) !== undefined}
           />
         ))}
       </Sortable>
