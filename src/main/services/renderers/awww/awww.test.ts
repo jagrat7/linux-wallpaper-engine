@@ -756,20 +756,24 @@ describe('awww', () => {
     const before = env.calls('awww').length
     await s.supervisor.dispatch({ kind: 'stop', screens: [first] })
     await show([second], ITEMS[0])
-    const clearedAfter = () =>
-      env
-        .calls('awww')
-        .slice(before)
-        .filter((call) => call[0] === 'clear')
-    const cleared = await waitFor(clearedAfter, (calls) =>
-      [first, second].every((screen) => calls.some((call) => call[4].split(',').includes(screen))),
-    )
+    const expected = { [first]: '-', [second]: '-', [third]: targetOf(5) }
+    expect(
+      await waitFor(awwwScreens, (now) => now[first] === '-' && now[second] === '-').catch(
+        awwwScreens,
+      ),
+    ).toEqual(expected)
+    const cleared = env
+      .calls('awww')
+      .slice(before)
+      .filter((call) => call[0] === 'clear')
     // Transparent, so what is under awww's surface shows, and never the screen awww still draws
     for (const call of cleared) {
       expect(call).toEqual(['clear', '--namespace', NAMESPACE, '--outputs', call[4], '00000000'])
       expect(call[4].split(',')).not.toContain(third)
     }
-    expect(awwwScreens()).toEqual({ [first]: '-', [second]: '-', [third]: targetOf(5) })
+    expect(cleared.flatMap((call) => call[4].split(',')).toSorted()).toEqual(
+      [first, second].toSorted(),
+    )
     expect(daemons().map(({ pid }) => pid)).toEqual([daemon.pid])
 
     await s.supervisor.dispatch({ kind: 'stop', screens: [third] })
