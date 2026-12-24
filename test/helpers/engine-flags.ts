@@ -22,13 +22,9 @@ export const engineFlags = (
     }),
   }
   return [
-    ...(merged.fps && merged.fps !== 60 ? ['--fps', String(merged.fps)] : []),
+    ...(merged.fps ? ['--fps', String(merged.fps)] : []),
     ...(merged.pauseOnFullscreen ? [] : ['--no-fullscreen-pause']),
-    ...(merged.silent
-      ? ['--silent']
-      : merged.volume !== 100
-        ? ['--volume', String(merged.volume)]
-        : []),
+    ...(merged.silent ? ['--silent'] : ['--volume', String(merged.volume)]),
     ...(merged.noAutomute ? ['--noautomute'] : []),
     ...(merged.audioProcessing ? [] : ['--no-audio-processing']),
     ...(merged.defaultScaling && merged.defaultScaling !== 'default'
