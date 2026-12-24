@@ -195,7 +195,7 @@ describe('the catalog while the first backend checks of a launch run', () => {
       await first.quit()
 
       const checksEnd = path.join(env.root, 'checks-end')
-      env.stub('ps', [{ script: `until [ -e ${quote(checksEnd)} ]; do sleep 0.02; done` }])
+      env.stub('ps', [{ script: `until [ -e '${checksEnd}' ]; do sleep 0.02; done` }])
       const app = await bootApp(env)
       const { providerService: providers } = await app.load('providers')
       const { invalidationService } = await app.load('invalidation')
