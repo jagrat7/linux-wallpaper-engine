@@ -7,9 +7,12 @@ import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/co
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
 import { hostCommandExists, hostExecFileAsync } from './host'
 import {
+  bindDocument,
   buildProject,
+  makerPreviewResponse,
   newDocument,
   renderProject,
+  showInPreview,
   streamProject,
   writeProject,
 } from './maker-project'
@@ -124,6 +127,22 @@ const renderersOf = async (projectDir: string) => {
     pids.map((pid) => fs.readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')),
   )
   return lines.filter((line) => line.includes('--frame-stream') && line.includes(projectDir))
+}
+
+async function openPreview(id: string) {
+  const request = new Request(`maker-preview://project/${id}`)
+  const response = await makerPreviewResponse(request, async () => ({
+    root: scratch,
+    sharedWithEditor: false,
+    assetsDir,
+    canRender: true,
+    canStream: true,
+    canEditLive: true,
+    projects: [],
+  }))
+  const reader = response.body!.getReader()
+  const next = async () => Buffer.from((await reader.read()).value!).subarray(16)
+  return { next, close: () => reader.cancel() }
 }
 
 const sound = (loop: boolean, visible = true): MakerLayer => ({
@@ -465,6 +484,34 @@ describe('scene project generator', () => {
     })
   })
 
+  it('gives edits that can be shown live the same shape, and any other a new one', () => {
+    const document = rippling()
+    document.layers.push(...composed(0).layers.slice(2))
+    const { shape, values } = bindDocument(document)
+    const edited = (edit: (layers: any[]) => void) => {
+      const copy = structuredClone(document)
+      edit(copy.layers)
+      return bindDocument(copy)
+    }
+    for (const edit of [
+      ([picture]: any[]) => (picture.rotation = 30),
+      ([picture]: any[]) => (picture.effects[0].values.ripplestrength = 0.1),
+      ([, solid]: any[]) => Object.assign(solid, { origin: [10, 20], color: '0 1 0' }),
+    ]) {
+      expect(edited(edit).shape).toBe(shape)
+      expect(edited(edit).values).not.toBe(values)
+    }
+    for (const edit of [
+      ([picture]: any[]) => (picture.visible = false),
+      ([picture]: any[]) => (picture.colorBlendMode = 2),
+      ([picture]: any[]) => (picture.effects = []),
+      ([, solid]: any[]) => (solid.size = [10, 10]),
+      (layers: any[]) => layers.push(layers.shift()),
+    ]) {
+      expect(edited(edit).shape).not.toBe(shape)
+    }
+  })
+
   it.skipIf(!canRender)(
     'renders a project with two effects to a frame that shows them',
     async () => {
@@ -602,6 +649,34 @@ describe('scene project generator', () => {
         0, 10, 20,
       ])
       expect(still[2].subarray(16).equals(still[0].subarray(16))).toBe(true)
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'shows an edit in the running preview as a fresh start would draw it',
+    async () => {
+      const project = await write('wpx-live', composed(0))
+      const copies = async () =>
+        (await fs.readdir(project)).filter((name) => name.startsWith('.preview-'))
+      await fs.mkdir(path.join(project, '.preview-0-killed'))
+
+      const preview = await openPreview('wpx-live')
+      const before = await preview.next()
+      expect(await copies()).toHaveLength(1)
+      const [renderer] = await renderersOf(project)
+      const edited = composed(100)
+      await expect.poll(() => showInPreview('wpx-live', edited)).toBe(true)
+      let live = await preview.next()
+      while (live.equals(before)) live = await preview.next()
+      expect(await renderersOf(project)).toEqual([renderer])
+      await preview.close()
+      await expect.poll(copies).toEqual([])
+
+      await write('wpx-live', edited)
+      const fresh = await openPreview('wpx-live')
+      expect(live.equals(await fresh.next())).toBe(true)
+      await fresh.close()
     },
     60_000,
   )

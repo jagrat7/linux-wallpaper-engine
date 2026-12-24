@@ -578,6 +578,8 @@ export const MakerAction = Schema.Union([
   Schema.Struct({ kind: Schema.Literal('addSound'), id: MakerProjectId, sound: MakerImageInput }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
+  /** Show an edited document in the project's running preview, without saving it */
+  Schema.Struct({ kind: Schema.Literal('preview'), id: MakerProjectId, document: MakerDocument }),
   /** Remove a project folder the maker wrote */
   Schema.Struct({ kind: Schema.Literal('delete'), id: MakerProjectId }),
 ])
@@ -597,12 +599,18 @@ export interface MakerSnapshot {
    * (`--headless --frame-stream`), so the preview plays live from `makerPreviewUrl`.
    */
   canStream: boolean
+  /** Whether a playing preview can take edits (`--properties-file`), instead of starting again. */
+  canEditLive: boolean
   projects: MakerProject[]
 }
 
 export type MakerResult =
-  /** The project as it is on disk now (absent after a delete or texture import), or the imported texture stem. */
-  { success: true; project?: MakerProject; texture?: string } | { success: false; error: string }
+  /**
+   * The project as it is on disk now (absent after a preview, a delete or texture import), or the
+   * imported texture stem. `live` when the running preview shows the document sent.
+   */
+  | { success: true; project?: MakerProject; texture?: string; live?: boolean }
+  | { success: false; error: string }
 
 export type MakerRender =
   /** One frame as a PNG data URL */

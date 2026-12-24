@@ -11,7 +11,7 @@ export interface IMakerService {
   /** Where projects are written, whether previews can render, and every project the maker wrote. */
   snapshot(): Promise<MakerSnapshot>
 
-  /** Create a project from a picture, save an edited one, or delete one. */
+  /** Create a project from a picture, save an edited one, show an edit in its preview, or delete one. */
   mutate(action: MakerAction): Promise<MakerResult>
 
   /**

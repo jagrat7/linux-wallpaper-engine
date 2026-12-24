@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -702,6 +703,133 @@ export async function renderProject({
   }
 }
 
+// ── Live edits ─────────────────────────────────────────────────────────────
+
+/** The preview now playing in the editor. */
+interface LivePreview {
+  id: string
+  /** The folder it plays from, a copy of the project whose values can change (`bindDocument`). */
+  dir?: string
+  shape?: string
+  /** Set once the renderer has drawn a frame and listens for SIGUSR1. */
+  renderer?: ChildProcess
+}
+
+let livePreview: LivePreview | null = null
+process.on('exit', () => {
+  if (livePreview?.dir) rmSync(livePreview.dir, { recursive: true, force: true })
+})
+
+const LIVE_COPY = '.preview-'
+const LIVE_VALUES = 'values.json'
+// The layer values a live edit draws just as a fresh start would, at the defaults scene.json omits.
+// Not `visible`: a layer hidden at the start stays hidden
+const LIVE_LAYER = {
+  alpha: 1,
+  angles: vector(0, 0, 0),
+  brightness: 1,
+  color: WHITE,
+  scale: vector(1, 1, 1),
+}
+
+/**
+ * A document's scene with the values that can change live moved to hidden user properties, which
+ * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
+ * anything not bound here, needs a fresh start.
+ */
+export function bindDocument(document: MakerDocument) {
+  const { files } = buildProject(document)
+  const [project, scene] = ['project.json', 'scene.json'].map((name) =>
+    JSON.parse(files.find((file) => file.path === name)?.data ?? ''),
+  )
+  const values: Record<string, string> = {}
+  const properties: Record<string, unknown> = {}
+  const bind = (owner: Record<string, unknown>, id: number | string, keys: string[]) => {
+    for (const key of keys) {
+      let value = owner[key]
+      if (typeof value === 'string') {
+        const parts = value.trim().split(/\s+/).map(Number)
+        if (parts.length < 2 || parts.some(Number.isNaN)) continue
+        // The renderer takes a vector as a colour, which has at least three parts
+        value = vector(...parts, ...(parts.length === 2 ? [0] : []))
+      } else if (typeof value !== 'number') continue
+      const name = `WPX_${id}_${key}`
+      values[name] = String(value)
+      properties[name] = { type: typeof value === 'number' ? 'slider' : 'color', value }
+      owner[key] = { user: name, value: null }
+    }
+  }
+  bind(scene.general, 'scene', ['clearcolor'])
+  for (const object of scene.objects) {
+    // Particles start at random, so nothing tells whether a live edit draws them right
+    if (object.font || object.particle) continue
+    if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
+    bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    for (const effect of object.effects ?? []) {
+      // Its ripples build on the frames before
+      if (effect.file.includes('/cursorripple/')) continue
+      for (const { id, constantshadervalues = {} } of effect.passes) {
+        bind(constantshadervalues, id, Object.keys(constantshadervalues))
+      }
+    }
+  }
+  const shape = makerJson([scene, project.general])
+  Object.assign(project.general.properties, properties)
+  return {
+    shape,
+    values: JSON.stringify({ default: values }),
+    files: { 'project.json': makerJson(project), 'scene.json': makerJson(scene) },
+  }
+}
+
+/** Shows an edited document in the project's running preview; false when it needs a new one. */
+export async function showInPreview(id: string, document: MakerDocument): Promise<boolean> {
+  const preview = livePreview
+  if (!preview?.dir || !preview.renderer || preview.id !== id) return false
+  const { shape, values } = bindDocument(document)
+  if (shape !== preview.shape) return false
+  const written = await fs.writeFile(path.join(preview.dir, LIVE_VALUES), values).then(
+    () => true,
+    () => false,
+  )
+  return written && preview.renderer.kill('SIGUSR1')
+}
+
+/**
+ * Writes the folder a live preview plays from: the bound scene, and hard links to the project's
+ * own files, as the renderer opens nothing outside the folder it plays. Folders left by an app
+ * that was killed go.
+ */
+async function writeLiveCopy(dir: string, document: MakerDocument) {
+  const own = `${LIVE_COPY}${process.pid}-`
+  const copy = await fs.mkdtemp(path.join(dir, own))
+  const folders: string[] = []
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name)
+    if (!entry.name.startsWith(LIVE_COPY)) {
+      if (entry.isDirectory()) folders.push(file)
+    } else if (!entry.name.startsWith(own)) {
+      await fs.rm(file, { recursive: true, force: true })
+    }
+  }
+  // Plain copies where the filesystem has no hard links
+  await hostExecFileAsync('cp', ['-al', ...folders, copy]).catch(() =>
+    hostExecFileAsync('cp', ['-a', ...folders, copy]),
+  )
+  const { shape, values, files } = bindDocument(document)
+  for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
+    await fs.writeFile(path.join(copy, name), data)
+  }
+  return { dir: copy, shape }
+}
+
+/** Whether a process handles SIGUSR1, which ends one that does not, such as a wrapper script. */
+async function handlesReload(pid: number | undefined) {
+  const status = await fs.readFile(`/proc/${pid}/status`, 'utf8').catch(() => '')
+  const caught = BigInt(`0x${/^SigCgt:\s*(\w+)/m.exec(status)?.[1] ?? '0'}`)
+  return (caught & (1n << BigInt(os.constants.signals.SIGUSR1 - 1))) !== 0n
+}
+
 export interface StreamOptions {
   projectDir: string
   assetsDir: string | null
@@ -711,6 +839,8 @@ export interface StreamOptions {
   fps: number
   /** The preview URL which owns the socket and can send pointer samples to it. */
   pointerSession?: string
+  /** The preview that takes edits while this stream plays its copy, deleted when it ends. */
+  live?: LivePreview
 }
 
 const pointerStreams = new Map<string, Duplex>()
@@ -734,6 +864,7 @@ export function streamProject({
   height,
   fps,
   pointerSession,
+  live,
 }: StreamOptions): ReadableStream<Uint8Array> {
   const args = [
     '--headless',
@@ -741,6 +872,7 @@ export function streamProject({
     // Node hands the child a socket as its fourth descriptor; the renderer writes to it as is
     '--frame-stream',
     '/dev/fd/3',
+    ...(live ? ['--properties-file', path.join(projectDir, LIVE_VALUES)] : []),
     projectDir,
   ]
   const proc = hostSpawn('linux-wallpaperengine', args, {
@@ -762,6 +894,16 @@ export function streamProject({
     }
   }
   frames.on('error', () => void stopRenderer(proc, exited))
+  if (live) {
+    // The renderer sets up its signals before it draws
+    frames.once('data', async () => {
+      if (await handlesReload(proc.pid)) live.renderer = proc
+    })
+    void exited.then(() => {
+      live.renderer = undefined
+      return fs.rm(projectDir, { recursive: true, force: true })
+    })
+  }
 
   return new ReadableStream<Uint8Array>(
     {
@@ -838,17 +980,22 @@ export async function makerPreviewResponse(
   const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
-  const { root, assetsDir, canStream } = await snapshot()
+  const { root, assetsDir, canStream, canEditLive } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
   const dir = path.join(root, id)
+  // Before the project is read, so an edit saved since is not taken by the preview this replaces
+  const live: LivePreview = { id }
+  livePreview = live
   const project = await readProject(id, dir).catch(() => null)
   if (!project) return new Response('No such project', { status: 404, headers })
   const { width, height } = project.document
   const zoomed = url.searchParams.get('detail') === 'high'
+  if (canEditLive) Object.assign(live, await writeLiveCopy(dir, project.document))
   const body = streamProject({
-    projectDir: dir,
+    projectDir: live.dir ?? dir,
+    live: live.dir ? live : undefined,
     assetsDir,
     ...previewSize(width, height, zoomed ? MAKER_ZOOMED_PREVIEW_SIDE : MAKER_PREVIEW_SIDE),
     fps: zoomed ? MAKER_PREVIEW_FPS / 2 : MAKER_PREVIEW_FPS,

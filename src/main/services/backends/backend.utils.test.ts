@@ -877,7 +877,7 @@ describe('outdatedReason', () => {
     expect(programFacts(FORK_ENGINE, ran(ENGINE_HELP), fromFork('1.0.0'))).toEqual({
       ...fromFork('1.0.0'),
       unusable: expect.stringContaining('1.0.0 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream'],
+      accepts: ['--headless', '--frame-stream', '--properties-file'],
     })
     expect(
       programFacts(FORK_ENGINE, ran(ENGINE_HELP), { source: { kind: 'path' } }, '1.1.9'),
@@ -885,7 +885,7 @@ describe('outdatedReason', () => {
       source: { kind: 'path' },
       version: '1.1.9',
       unusable: expect.stringContaining('1.1.9 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream'],
+      accepts: ['--headless', '--frame-stream', '--properties-file'],
     })
     expect(
       programFacts(
@@ -901,7 +901,7 @@ describe('outdatedReason', () => {
       source: { kind: 'aur', package: 'linux-wallpaperengine-fork-git' },
       version: '1.1.9',
       unusable: expect.stringContaining('1.1.9 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream'],
+      accepts: ['--headless', '--frame-stream', '--properties-file'],
     })
   })
 })
@@ -920,6 +920,7 @@ describe('acceptedFlags', () => {
     expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual([
       '--headless',
       '--frame-stream',
+      '--properties-file',
     ])
     expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
   })
@@ -980,7 +981,7 @@ describe('programFacts', () => {
     expect(programFacts(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP), origin)).toEqual({
       ...origin,
       unusable: expect.stringContaining('has no --playlist, --disable-particles'),
-      accepts: ['--headless', '--frame-stream'],
+      accepts: ['--headless', '--frame-stream', '--properties-file'],
     })
     expect(
       programFacts(PACKAGED_ENGINE, ran('', { code: null, signal: 'SIGSEGV' }), {
