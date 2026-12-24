@@ -57,7 +57,8 @@ export async function findWallpaperFolders(roots: readonly string[]): Promise<Wa
 /**
  * Every wallpaper in `folders`, in folder order. A wallpaper in two folders is
  * read from the first. Folders without a readable `project.json` are skipped.
- * A folder with the date and size it has in `saved` keeps its saved resolution.
+ * A folder with the date and size it has in `saved` keeps its saved resolution,
+ * unless it is or holds a link, whose target can change without either changing.
  */
 export async function readWallpapers(
   folders: readonly WallpaperFolder[],
@@ -110,7 +111,8 @@ async function readWallpaper(
       before.resolution.width > 0 &&
       before.resolution.height > 0 &&
       before.fileSize === fileSize &&
-      Math.round(before.dateAdded) === Math.round(dateAdded)
+      Math.round(before.dateAdded) === Math.round(dateAdded) &&
+      !(await isOrHoldsLink(wallpaperPath))
     const preview = project.preview ? path.join(wallpaperPath, project.preview) : undefined
 
     return {
@@ -135,6 +137,10 @@ async function readWallpaper(
     return null
   }
 }
+
+const isOrHoldsLink = async (folder: string): Promise<boolean> =>
+  (await fs.lstat(folder)).isSymbolicLink() ||
+  (await fs.readdir(folder, { withFileTypes: true })).some((entry) => entry.isSymbolicLink())
 
 export function parseWallpaperType(rawType?: string): WallpaperType {
   if (!rawType) return 'scene'

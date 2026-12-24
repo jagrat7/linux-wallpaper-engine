@@ -135,6 +135,23 @@ describe('the library', () => {
     fs.writeFileSync(path.join(folder, 'sounds', 'rain.ogg'), 'rain')
     expect((await read()).size).toBe(project + 34)
 
+    const outside = path.join(env.root, 'outside.mp4')
+    fs.writeFileSync(outside, '1280,720\n')
+    fs.rmSync(video)
+    fs.symlinkSync(outside, video)
+    expect((await read()).resolution).toEqual({ width: 1280, height: 720 })
+    fs.writeFileSync(outside, '1920,1080\n')
+    expect((await read()).resolution).toEqual(hd)
+
+    const moved = path.join(env.root, 'moved')
+    fs.renameSync(folder, moved)
+    fs.symlinkSync(moved, folder)
+    fs.rmSync(video)
+    fs.writeFileSync(video, '1280,720\n')
+    expect((await read()).resolution).toEqual({ width: 1280, height: 720 })
+    fs.writeFileSync(video, '1920,1080\n')
+    expect((await read()).resolution).toEqual(hd)
+
     env.steam.remove({ id })
     expect((await read()).title).toBeUndefined()
   })

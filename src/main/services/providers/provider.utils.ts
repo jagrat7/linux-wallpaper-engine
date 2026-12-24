@@ -42,7 +42,7 @@ export function expandPath(p: string): string {
   return p
 }
 
-/** Bytes in a file, or in every file under a folder, as `du -sb` counts them; 0 when it cannot be read. */
+/** Bytes in a file, or in every file under a folder, counting a link as itself; 0 when it cannot be read. */
 export async function diskUsage(target: string): Promise<number> {
   try {
     const stat = await fs.lstat(target)
