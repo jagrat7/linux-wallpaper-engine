@@ -59,7 +59,10 @@ export function usePreviewStream(
     const session = `${url}&session=${crypto.randomUUID()}`
     let onScreen = true
     let wake: (() => void) | null = null
-    const visible = () => document.visibilityState === 'visible' && onScreen
+    // A window nobody sees, on another Wayland workspace too, gets no paints. One paint may cover a
+    // few frames, so the preview catches up after a pause and keeps up on a slow display
+    let unpainted = 0
+    const visible = () => onScreen && unpainted < 6
     const maybeWake = () => {
       if (!visible() && !signal.aborted) return
       wake?.()
@@ -70,11 +73,9 @@ export function usePreviewStream(
       maybeWake()
     })
     observer.observe(canvas)
-    document.addEventListener('visibilitychange', maybeWake, { signal })
     signal.addEventListener('abort', maybeWake)
 
     let first = true
-    let painted: Promise<unknown> | null = null
     const push = frameSplitter((frame) => {
       if (canvas.width !== frame.width) canvas.width = frame.width
       if (canvas.height !== frame.height) canvas.height = frame.height
@@ -83,7 +84,12 @@ export function usePreviewStream(
         first = false
         setDrawn({ url, any: true })
       }
-      painted = new Promise(requestAnimationFrame)
+      unpainted += 1
+      if (unpainted > 1) return
+      requestAnimationFrame(() => {
+        unpainted = 0
+        maybeWake()
+      })
     })
 
     const play = async () => {
@@ -93,8 +99,6 @@ export function usePreviewStream(
       let sent: Uint8Array | null = null
       for (;;) {
         if (!visible()) await new Promise<void>((resolve) => (wake = resolve))
-        // A Wayland window on another workspace still says it is visible, but gets no paints
-        await painted
         const { done, value } = await reader.read()
         // The renderer stopping on its own leaves a frozen frame, so it counts as a failure
         if (done) throw new Error('The live preview stopped')
