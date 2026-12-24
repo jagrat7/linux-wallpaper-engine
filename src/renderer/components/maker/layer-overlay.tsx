@@ -37,8 +37,8 @@ interface LayerOverlayProps {
   change: MakerChange
   /** The preview is still drawing an older version of the document. */
   catchingUp: boolean
-  /** The preview has taken the newest edit; until it answers, whether it can is not known. */
-  taken: boolean
+  /** An edit is not saved yet, so whether the preview shows it may not be known. */
+  saving: boolean
 }
 
 interface Drag {
@@ -76,7 +76,7 @@ export function LayerOverlay({
   onSelect,
   change,
   catchingUp,
-  taken,
+  saving,
 }: LayerOverlayProps) {
   const drag = useRef<Drag | null>(null)
   const handle = useRef<HTMLButtonElement>(null)
@@ -88,7 +88,7 @@ export function LayerOverlay({
   // X/Y, an undo), that spot is veiled and a stand-in shows the layer's new place until it catches up
   const [drawn, setDrawn] = useState<{ id: number; x: number; y: number } | null>(null)
   if (
-    taken &&
+    !saving &&
     !catchingUp &&
     selected &&
     (drawn?.id !== selected.id || drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1])

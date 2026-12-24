@@ -48,8 +48,8 @@ export function useMakerEditor(project: MakerProject) {
   // The last removal, so it can be undone from the notice that reports it
   const [removed, setRemoved] = useState<{ label: string; at: number } | null>(null)
   const [version, setVersion] = useState(0)
-  // The newest document sent to the running preview, and whether it took it
-  const [answer, setAnswer] = useState({ document: project.document, live: true })
+  // Whether the running preview took the newest edit sent to it
+  const [shownLive, setShownLive] = useState(true)
   const sending = useRef(false)
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -85,7 +85,7 @@ export function useMakerEditor(project: MakerProject) {
         // Only the save of the newest edit settles the editor; an older one has a successor
         if (timer.current !== null || latest.current !== next) return
         setSaving(false)
-        setAnswer({ document: next, live: true })
+        setShownLive(true)
       })
     return saves.current
   }
@@ -97,7 +97,7 @@ export function useMakerEditor(project: MakerProject) {
       sent = latest.current
       const action = { kind: 'preview', id: project.id, document: sent } as const
       const result = await rpcCall('maker.mutate', action).catch(() => null)
-      setAnswer({ document: sent, live: result?.success === true && result.live === true })
+      setShownLive(result?.success === true && result.live === true)
       await new Promise((resolve) => setTimeout(resolve, 1000 / MAKER_PREVIEW_FPS))
     }
     sending.current = false
@@ -216,9 +216,7 @@ export function useMakerEditor(project: MakerProject) {
     /** Counts the preview's starts: an edit it cannot show while it plays adds one. */
     version,
     /** An edit is on its way that the running preview does not show. */
-    behind: saving && !answer.live,
-    /** The running preview has taken the newest edit, or starts again from it. */
-    taken: !saving || (answer.live && answer.document === document),
+    behind: saving && !shownLive,
     change,
     flush,
     retry,
