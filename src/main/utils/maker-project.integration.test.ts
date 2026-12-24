@@ -583,4 +583,26 @@ describe('scene project generator', () => {
     },
     60_000,
   )
+
+  it.skipIf(!canStream)(
+    'sends a frame equal to the last one only three times a second',
+    async () => {
+      const projectDir = await write('still', newDocument('still', WIDTH, HEIGHT))
+      const stream = streamProject({ projectDir, assetsDir, width: WIDTH, height: HEIGHT, fps: 30 })
+      const reader = stream.getReader()
+      const frames: Buffer[] = []
+      while (frames.length < 5) {
+        const { done, value } = await reader.read()
+        if (done) throw new Error('the stream ended early')
+        frames.push(Buffer.from(value))
+      }
+      await reader.cancel()
+      const [, , ...still] = frames
+      expect(still.map((frame) => frame.readUInt32LE(12) - still[0].readUInt32LE(12))).toEqual([
+        0, 10, 20,
+      ])
+      expect(still[2].subarray(16).equals(still[0].subarray(16))).toBe(true)
+    },
+    60_000,
+  )
 })
