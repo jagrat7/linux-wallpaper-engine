@@ -42,20 +42,23 @@ async function makeFrame(src: string, signal: AbortSignal): Promise<Omit<StaticF
       desiredWidth: 1280,
       desiredHeight: 1280,
     })
-    const { image } = await decoder.decode()
-    const scale = Math.min(1, SHORT_SIDE / Math.min(image.displayWidth, image.displayHeight))
-    const canvas = new OffscreenCanvas(image.displayWidth * scale, image.displayHeight * scale)
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error('No 2D canvas')
-    context.imageSmoothingQuality = 'medium'
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
-    const animated = decoder.tracks.selectedTrack?.animated ?? false
-    image.close()
-    decoder.close()
+    try {
+      const { image } = await decoder.decode()
+      const scale = Math.min(1, SHORT_SIDE / Math.min(image.displayWidth, image.displayHeight))
+      const canvas = new OffscreenCanvas(image.displayWidth * scale, image.displayHeight * scale)
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('No 2D canvas')
+      context.imageSmoothingQuality = 'medium'
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const animated = decoder.tracks.selectedTrack?.animated ?? false
+      image.close()
 
-    const webp = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
-    const base64 = new Uint8Array(await webp.arrayBuffer()).toBase64()
-    return { url: `data:image/webp;base64,${base64}`, animated }
+      const webp = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
+      const base64 = new Uint8Array(await webp.arrayBuffer()).toBase64()
+      return { url: `data:image/webp;base64,${base64}`, animated }
+    } finally {
+      decoder.close()
+    }
   })
 }
 
