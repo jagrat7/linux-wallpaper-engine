@@ -1,5 +1,5 @@
-import type { ChildProcess } from 'node:child_process'
 import type { Backend, BackendSource, InstallRoute } from '@wallpaperx/contracts/provider'
+import type { HostProcess } from '../../utils/host'
 
 /** What `/etc/os-release` says about the distribution. */
 export interface OsRelease {
@@ -76,6 +76,21 @@ export interface ProgramFacts {
   accepts?: string[]
 }
 
+/**
+ * One build of a backend's program on PATH (`programFile`). What its help run
+ * found is kept by this, so a new build, a new file, size or modification
+ * time, is run again.
+ */
+export interface ProgramFile {
+  backend: Backend
+  /** Where it is on PATH, which its help runs from. */
+  path: string
+  /** `path` with its links followed. */
+  file: string
+  size: number
+  mtimeMs: number
+}
+
 /** How the app would install a backend here, or why it cannot. */
 export type RouteChoice = { route: InstallRoute } | { unsupported: string }
 
@@ -84,7 +99,7 @@ export interface InstallJob {
   backend: Backend
   /** The step running, and its process, which leads its own process group. */
   step?: InstallStep
-  child?: ChildProcess
+  child?: HostProcess
   /** Cancel was asked for and the step's processes were signalled. */
   cancelled: boolean
 }

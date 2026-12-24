@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { Effect } from 'effect'
+import { Effect, Exit, Scope } from 'effect'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
@@ -108,9 +108,13 @@ const READ_ONLY_PACMAN = new Set(['-Si', '-Qo', '-Qmq', '-Qq', '-T'])
 const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
 
 type Backends = BackendService['Service']
+// The services' scope lasts the file, so an install still running at the end is stopped with it
+const scope = Scope.makeUnsafe()
+afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)))
 const service = (announce: () => void = () => {}): Backends =>
   Effect.runSync(
     BackendService.make({ osReleaseFile: OS_RELEASE, announce }).pipe(
+      Scope.provide(scope),
       Effect.provide(InvalidationService.layer),
     ),
   )

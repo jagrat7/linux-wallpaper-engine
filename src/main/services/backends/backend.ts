@@ -1,5 +1,4 @@
-import * as fs from 'node:fs/promises'
-import { Context, Effect, Layer } from 'effect'
+import { Cache, Clock, Context, Effect, FiberHandle, Layer, Stream } from 'effect'
 import type {
   Backend,
   BackendAction,
@@ -8,45 +7,40 @@ import type {
   InstallRoute,
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
-import {
-  hostCommandExists,
-  hostExecFileAsync,
-  hostSpawn,
-  resolveHostCommand,
-} from '../../utils/host'
+import { toError } from '../../utils/effect'
+import { findHostCommand, hostProcess } from '../../utils/host'
 import { InvalidationService } from '../invalidation'
-import type {
-  HostFacts,
-  InstallStep,
-  InstallJob,
-  ProgramFacts,
-  RouteChoice,
-  StepExit,
-} from './backend.types'
+import type { HostFacts, InstallJob, InstallStep, ProgramFile, StepExit } from './backend.types'
 import {
   ANNOUNCE_INTERVAL_MS,
+  BackendRefused,
   backendPackageNames,
+  CACHE_CAPACITY,
   ELEVATE,
   groupProcesses,
-  waitForGroup,
   helpArgs,
   inNixProfile,
+  InstallCancelled,
+  InstallFailed,
   installFailure,
   installSteps,
   isNixEnvProfile,
   LOOKUP_TTL_MS,
   outputLines,
-  parseOsRelease,
+  pacmanRepoHas,
   pickInstallRoute,
   programFacts,
+  programFile,
   readInstalledPackages,
   readInstallLine,
+  readOsRelease,
   readProvidedPackages,
   readSource,
   ROOT_RUNNING,
-  runHelp,
   ROUTE_TOOLS,
   ROUTE_TTL_MS,
+  runHelp,
+  waitForGroup,
 } from './backend.utils'
 
 /**
@@ -58,7 +52,9 @@ import {
  * `wallpaper.getWallpapers` on the invalidation service, whose providers read
  * `query` again for the progress.
  *
- * Its `make` takes its own os-release file and announcer, as tests do.
+ * Its `make` takes its own os-release file and announcer, as tests do. An
+ * install runs as a fiber in the scope `make` runs in, so closing that scope
+ * stops it and the processes of its step.
  */
 export class BackendService extends Context.Service<
   BackendService,
@@ -100,375 +96,386 @@ export class BackendService extends Context.Service<
         ? [options.osReleaseFile]
         : ['/etc/os-release', '/usr/lib/os-release']
       const notify = options.announce ?? (() => invalidation.emit('wallpaper.getWallpapers'))
+      // The install jobs run here, so closing the service's scope stops them
+      const scope = yield* Effect.scope
+
+      // What the app knows about this machine when it picks how to install `backend`
+      const hostFacts = Effect.fnUntraced(function* (
+        backend: Backend,
+        program: HostFacts['program'],
+      ) {
+        const commands = new Set<string>(
+          yield* Effect.filter(ROUTE_TOOLS, (tool) => Effect.map(findHostCommand(tool), Boolean), {
+            concurrency: 'unbounded',
+          }),
+        )
+        const pacman = commands.has('pacman')
+        const { aur, pacman: inRepo } = backend.packages
+        // Reading pacman's sync and local databases needs no root
+        const [os, pacmanHasPackage, installedPackages, provided, nixEnvProfile] =
+          yield* Effect.all(
+            [
+              readOsRelease(osReleaseFiles),
+              pacman && inRepo ? pacmanRepoHas(inRepo) : Effect.succeed(false),
+              pacman ? readInstalledPackages(backendPackageNames(backend)) : Effect.succeed([]),
+              pacman
+                ? readProvidedPackages(
+                    [...new Set([inRepo, aur])].filter((name): name is string => Boolean(name)),
+                  )
+                : Effect.succeed([]),
+              isNixEnvProfile(),
+            ],
+            { concurrency: 'unbounded' },
+          )
+        return {
+          os,
+          commands,
+          pacmanHasPackage,
+          installedPackages,
+          provided,
+          nixEnvProfile,
+          ...(program && { program }),
+        } satisfies HostFacts
+      })
 
       // PATH lookups by command, trusted for LOOKUP_TTL_MS
-      const lookups = new Map<string, { at: number; path: Promise<string | undefined> }>()
-      // What one help run and a package lookup found, by help command, file, size and
-      // modification time, so a file is run again only once it changes
-      const factCache = new Map<string, Promise<ProgramFacts | undefined>>()
-      // The route picked for each command and the program on PATH, trusted for ROUTE_TTL_MS
-      const routes = new Map<string, { at: number; choice: Promise<RouteChoice> }>()
+      const lookups = yield* Cache.make({
+        capacity: CACHE_CAPACITY,
+        timeToLive: LOOKUP_TTL_MS,
+        lookup: findHostCommand,
+      })
+      // What one help run and a package lookup found for each build of a program, so a
+      // file is run again only once it changes
+      const facts = yield* Cache.make({
+        capacity: CACHE_CAPACITY,
+        lookup: ({ backend, path, file }: ProgramFile) =>
+          Effect.all([runHelp(path, helpArgs(backend)), readSource(file, backend)], {
+            concurrency: 'unbounded',
+          }).pipe(Effect.map(([help, origin]) => programFacts(backend, help, origin))),
+      })
+      // The route picked for each backend and the program on PATH, trusted for ROUTE_TTL_MS
+      const routes = yield* Cache.make({
+        capacity: CACHE_CAPACITY,
+        timeToLive: ROUTE_TTL_MS,
+        lookup: ({ backend, program }: { backend: Backend; program: HostFacts['program'] }) =>
+          Effect.map(hostFacts(backend, program), (found) => pickInstallRoute(backend, found)),
+      })
       // The install running, or the last that failed or was cancelled, by command
       const installs = new Map<string, BackendInstall>()
       let current: InstallJob | null = null
-      let announceTimer: ReturnType<typeof setTimeout> | null = null
+      // The progress announcement waiting out ANNOUNCE_INTERVAL_MS, and when the last one went
+      const pending = yield* FiberHandle.make<void>()
       let lastAnnounce = 0
 
-      /** Where each backend stands, by command. See `IBackendService.query`. */
-      async function query(backends: readonly Backend[]): Promise<Map<string, BackendState>> {
-        const entries = await Promise.all(
-          backends.map(async (backend) => [backend.command, await stateOf(backend)] as const),
-        )
-        return new Map(entries)
-      }
-
-      /** Install, reinstall or cancel. See `IBackendService.mutate`. */
-      async function mutate(action: BackendAction & { backend: Backend }): Promise<MutationResult> {
-        const { backend } = action
-        if (action.kind === 'cancel') return await cancel(backend)
-        if (current) {
-          return { success: false, error: `${current.backend.label} is being installed already.` }
-        }
-        // Taken before looking, so a second call meanwhile is turned away
-        const job: InstallJob = { backend, cancelled: false }
-        current = job
-        forget(backend.command)
-        const state = await stateOf(backend)
-        const refusal =
-          action.kind === 'install' && state.installed && !state.broken && !state.unusable
-            ? `${backend.label} is already installed.`
-            : !state.route
-              ? (state.unsupported ?? `${backend.label} cannot be installed.`)
-              : undefined
-        if (refusal || !state.route) {
-          current = null
-          return { success: false, error: refusal }
-        }
-        // An install of a program already on PATH updates its package, which is a reinstall
-        run(job, state.installed ? 'reinstall' : action.kind, state.route)
-          .catch((error: unknown) => {
-            update(backend.command, (install) => ({
-              ...install,
-              state: 'failed',
-              error: error instanceof Error ? error.message : String(error),
-            }))
-          })
-          .finally(() => {
-            if (current === job) current = null
-            announce(true)
-          })
-        return { success: true }
-      }
-
-      async function stateOf(backend: Backend): Promise<BackendState> {
+      /** Where `backend` stands. See `query`. */
+      const stateOf = Effect.fnUntraced(function* (backend: Backend) {
         const stored = installs.get(backend.command)
         // The files change under a running install, so it is not run until the install ends
         const running = stored?.state === 'running'
         const job = current?.backend.command === backend.command ? current : null
         const install =
           stored && running && job
-            ? { ...stored, cancellable: !(await uncancellable(job)) }
+            ? { ...stored, cancellable: !(yield* uncancellable(job)) }
             : stored
-        const path = await lookup(backend.command)
+        const path = yield* Cache.get(lookups, backend.command)
         const state: BackendState = { installed: path !== undefined, ...(install && { install }) }
         // Its source, version, and what its help run said; fields it does not know are left out
-        const facts = path && !running ? await inspect(backend, path) : undefined
-        if (facts) Object.assign(state, facts)
+        const found = path && !running ? yield* inspect(backend, path) : undefined
+        if (found) Object.assign(state, found)
         if (!state.installed || state.broken || state.unusable || running) {
           // A program on PATH is updated through its own package, never replaced by another build
           const program =
-            path && facts ? { source: facts.source, inNixProfile: inNixProfile(path) } : undefined
-          const choice = await routeFor(backend, program)
+            path && found ? { source: found.source, inNixProfile: inNixProfile(path) } : undefined
+          const choice = yield* Cache.get(routes, { backend, program })
           if ('route' in choice) state.route = choice.route
           else state.unsupported = choice.unsupported
         }
         return state
-      }
-
-      function lookup(command: string): Promise<string | undefined> {
-        const now = Date.now()
-        let entry = lookups.get(command)
-        if (!entry || now - entry.at > LOOKUP_TTL_MS) {
-          entry = { at: now, path: resolveHostCommand(command) }
-          lookups.set(command, entry)
-        }
-        return entry.path
-      }
+      })
 
       /**
-       * One help run and one package lookup for the file at `path`, kept until the
-       * file changes. `fresh` runs them again whatever is kept, as after an install:
-       * a package can replace the program behind a launcher at `path` and leave the
-       * launcher as it was.
+       * What one help run and one package lookup found for the program at `path`,
+       * kept until the file changes. `fresh` runs them again whatever is kept, as after
+       * an install: a package can replace the program behind a launcher at `path` and
+       * leave the launcher as it was.
        */
-      async function inspect(
-        backend: Backend,
-        path: string,
-        fresh = false,
-      ): Promise<ProgramFacts | undefined> {
-        let key: string
-        let file: string
-        try {
-          file = await fs.realpath(path)
-          const stat = await fs.stat(file)
-          key = `${helpArgs(backend).join(' ')}:${file}:${stat.size}:${stat.mtimeMs}`
-        } catch {
-          return undefined
-        }
-        let facts = fresh ? undefined : factCache.get(key)
-        if (!facts) {
-          facts = Promise.all([runHelp(path, helpArgs(backend)), readSource(file, backend)]).then(
-            ([help, origin]) => programFacts(backend, help, origin),
-          )
-          factCache.set(key, facts)
-        }
-        return facts
-      }
-
-      function routeFor(backend: Backend, program?: HostFacts['program']): Promise<RouteChoice> {
-        const now = Date.now()
-        const key = `${backend.command}\0${JSON.stringify(program ?? null)}`
-        let entry = routes.get(key)
-        if (!entry || now - entry.at > ROUTE_TTL_MS) {
-          entry = {
-            at: now,
-            choice: hostFacts(backend, program).then((facts) => pickInstallRoute(backend, facts)),
-          }
-          routes.set(key, entry)
-        }
-        return entry.choice
-      }
-
-      async function hostFacts(
-        backend: Backend,
-        program?: HostFacts['program'],
-      ): Promise<HostFacts> {
-        let text = ''
-        for (const file of osReleaseFiles) {
-          text = await fs.readFile(file, 'utf8').catch(() => '')
-          if (text) break
-        }
-        const found = await Promise.all(
-          ROUTE_TOOLS.map(async (tool) => ((await hostCommandExists(tool)) ? [tool] : [])),
-        )
-        const commands = new Set<string>(found.flat())
-        const pacman = commands.has('pacman')
-        // Reading pacman's sync and local databases needs no root
-        const [pacmanHasPackage, installedPackages, provided] = await Promise.all([
-          pacman && backend.packages.pacman
-            ? hostExecFileAsync('pacman', ['-Si', backend.packages.pacman]).then(
-                () => true,
-                () => false,
-              )
-            : false,
-          pacman ? readInstalledPackages(backendPackageNames(backend)) : [],
-          pacman
-            ? readProvidedPackages(
-                [...new Set([backend.packages.pacman, backend.packages.aur])].filter(
-                  (name): name is string => Boolean(name),
-                ),
-              )
-            : [],
-        ])
-        return {
-          os: parseOsRelease(text),
-          commands,
-          pacmanHasPackage,
-          installedPackages,
-          provided,
-          nixEnvProfile: await isNixEnvProfile(),
-          ...(program && { program }),
-        }
-      }
+      const inspect = Effect.fnUntraced(function* (backend: Backend, path: string, fresh = false) {
+        const program = yield* programFile(backend, path)
+        if (!program) return undefined
+        return yield* fresh ? Cache.refresh(facts, program) : Cache.get(facts, program)
+      })
 
       // Drops what is remembered about a command, so the next read looks again
-      function forget(command: string): void {
-        lookups.delete(command)
-        for (const key of routes.keys()) {
-          if (key.startsWith(`${command}\0`)) routes.delete(key)
+      const forget = Effect.fnUntraced(function* (command: string) {
+        yield* Cache.invalidate(lookups, command)
+        // A copy, as reading the keys drops expired entries from under the loop
+        for (const key of Array.from(yield* Cache.keys(routes))) {
+          if (key.backend.command === command) yield* Cache.invalidate(routes, key)
         }
-      }
+      })
+
+      /**
+       * Starts installing `backend`, and answers once it has started. The one
+       * install slot is taken before looking, so a second call meanwhile is turned
+       * away, and it is given back when no install starts, refused or interrupted.
+       */
+      const start = (kind: 'install' | 'reinstall', backend: Backend) =>
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            if (current) {
+              return yield* new BackendRefused({
+                message: `${current.backend.label} is being installed already.`,
+              })
+            }
+            const job: InstallJob = { backend, cancelled: false }
+            current = job
+            const how = yield* restore(routeOf(kind, backend)).pipe(
+              Effect.onError(() =>
+                Effect.sync(() => {
+                  current = null
+                }),
+              ),
+            )
+            // Running from now, so `query` shows it as soon as this answers
+            installs.set(backend.command, {
+              kind: how.kind,
+              route: how.route,
+              state: 'running',
+              phase: 'starting',
+              output: [],
+              startedAt: yield* Clock.currentTimeMillis,
+            })
+            yield* Effect.forkIn(runJob(job, how.kind, how.route), scope)
+            return { success: true }
+          }),
+        )
+
+      // The route an install of `backend` takes and whether it is a reinstall, or why there is none
+      const routeOf = Effect.fnUntraced(function* (
+        kind: 'install' | 'reinstall',
+        backend: Backend,
+      ) {
+        yield* forget(backend.command)
+        const state = yield* stateOf(backend)
+        if (kind === 'install' && state.installed && !state.broken && !state.unusable) {
+          return yield* new BackendRefused({ message: `${backend.label} is already installed.` })
+        }
+        if (!state.route) {
+          return yield* new BackendRefused({
+            message: state.unsupported ?? `${backend.label} cannot be installed.`,
+          })
+        }
+        // An install of a program already on PATH updates its package, which is a reinstall
+        const how: 'install' | 'reinstall' = state.installed ? 'reinstall' : kind
+        return { kind: how, route: state.route }
+      })
 
       /**
        * Stops the running install's step, unless it cannot be stopped (`uncancellable`).
-       * Answers once the step's processes are signalled; `run` records how it ended.
+       * Answers once the step's processes are signalled; the job records how it ended.
        */
-      async function cancel(backend: Backend): Promise<MutationResult> {
+      const cancel = Effect.fnUntraced(function* (backend: Backend) {
         const job = current
         if (!job || job.backend.command !== backend.command) {
-          return { success: false, error: `${backend.label} is not being installed.` }
+          return yield* new BackendRefused({ message: `${backend.label} is not being installed.` })
         }
+        // A second Cancel finds it being cancelled already
         if (job.cancelled) return { success: true }
-        const refusal = await uncancellable(job)
-        if (refusal) return { success: false, error: refusal }
+        const refusal = yield* uncancellable(job)
+        if (refusal) return yield* new BackendRefused({ message: refusal })
         job.cancelled = true
-        announce(true)
-        const pid = job.child?.pid
-        // Between steps: the next one does not start
-        if (pid === undefined) return { success: true }
-        try {
-          // The step runs in its own process group, so its children stop with it
-          process.kill(-pid, 'SIGTERM')
-          return { success: true }
-        } catch {
+        yield* announce(true)
+        const step = job.child
+        // Between steps the next one does not start. A step runs in its own process
+        // group, so its children stop with it
+        if (step?.pid !== undefined && !(yield* step.kill('SIGTERM'))) {
           job.cancelled = false
-          return { success: false, error: ROOT_RUNNING }
+          return yield* new BackendRefused({ message: ROOT_RUNNING })
         }
-      }
+        return { success: true }
+      })
 
       /**
        * Why Cancel cannot stop `job` now, or undefined when it can: the packages are
        * in and the app is checking the backend, or a step's process runs as root
        * (pkexec, or pacman under it), which the app cannot signal.
        */
-      async function uncancellable(job: InstallJob): Promise<string | undefined> {
+      const uncancellable = Effect.fnUntraced(function* (job: InstallJob) {
         if (job.cancelled) return `${job.backend.label} is being cancelled.`
         if (installs.get(job.backend.command)?.phase === 'verifying') {
           return `${job.backend.label} is installed, and the app is checking that it starts. It cannot be cancelled now.`
         }
         const pid = job.child?.pid
         if (job.step?.file === ELEVATE) return ROOT_RUNNING
-        if (pid !== undefined && (await groupProcesses(pid)).some((entry) => entry.elevated)) {
+        if (pid !== undefined && (yield* groupProcesses(pid)).some((entry) => entry.elevated)) {
           return ROOT_RUNNING
         }
         return undefined
+      })
+
+      /** Runs `job`'s install by `route` to its end, and records how it ended. */
+      const runJob = (job: InstallJob, kind: 'install' | 'reinstall', route: InstallRoute) => {
+        const { command } = job.backend
+        const end = (change: Partial<BackendInstall>) =>
+          Effect.sync(() => update(command, (install) => ({ ...install, ...change })))
+        return Effect.gen(function* () {
+          yield* announce(true)
+          const ended = yield* runSteps(job, kind, route)
+          const failure = yield* verify(job.backend, ended)
+          // Installed, and the app can use it: nothing is left to show
+          if (failure === undefined) installs.delete(command)
+          else yield* new InstallFailed({ message: failure })
+        }).pipe(
+          Effect.catchTags({
+            InstallCancelled: () => end({ state: 'cancelled' }),
+            InstallFailed: ({ message }) => end({ state: 'failed', error: message }),
+          }),
+          // A bug ends the install too, with its message, so it never shows as running
+          Effect.catchDefect((defect) =>
+            Effect.logError(`Installing ${command} failed`, defect).pipe(
+              Effect.andThen(end({ state: 'failed', error: toError(defect).message })),
+            ),
+          ),
+          Effect.ensuring(
+            Effect.suspend(() => {
+              if (current === job) current = null
+              return announce(true)
+            }),
+          ),
+        )
       }
 
-      async function run(
+      /**
+       * Runs the route's steps in turn, and answers how their processes ended, for the
+       * messages after them. Fails with `InstallFailed` when a step fails, and with
+       * `InstallCancelled` when Cancel stopped a step before the package manager
+       * changed anything.
+       */
+      const runSteps = Effect.fnUntraced(function* (
         job: InstallJob,
         kind: 'install' | 'reinstall',
         route: InstallRoute,
-      ): Promise<void> {
+      ) {
         const { command } = job.backend
-        installs.set(command, {
-          kind,
-          route,
-          state: 'running',
-          phase: 'starting',
-          output: [],
-          startedAt: Date.now(),
-        })
-        announce(true)
-
-        // How the install's processes ended, for the messages below
-        let ended = `${route.tool} finished`
         for (const step of installSteps(route, kind)) {
-          if (job.cancelled) {
-            update(command, (install) => ({ ...install, state: 'cancelled' }))
-            return
-          }
-          const running = runStep(job, step)
-          const pid = job.child?.pid
-          const exit = await running
+          if (job.cancelled) return yield* new InstallCancelled()
+          const { pid, exit } = yield* runStep(job, step)
           if (job.cancelled) {
             // Cancelled only when nothing it started ran on, and it did not finish first
-            const outlived = pid !== undefined && (await waitForGroup(pid))
-            if (!outlived && exit.code !== 0) {
-              update(command, (install) => ({ ...install, state: 'cancelled' }))
-              return
-            }
+            const outlived = pid !== undefined && (yield* waitForGroup(pid))
+            if (!outlived && exit.code !== 0) return yield* new InstallCancelled()
             // What the package manager did is the outcome, so the app checks the backend as usual
-            if (outlived)
-              ended = `${route.tool} was cancelled, but the package manager ran on as root`
-            break
+            return outlived
+              ? `${route.tool} was cancelled, but the package manager ran on as root`
+              : `${route.tool} finished`
           }
           if (exit.code !== 0 && !step.optional) {
-            update(command, (install) => ({
-              ...install,
-              state: 'failed',
-              error: installFailure({ step, exit, output: install.output }),
-            }))
-            return
+            const output = installs.get(command)?.output ?? []
+            return yield* new InstallFailed({ message: installFailure({ step, exit, output }) })
           }
         }
-
-        update(command, ({ progress: _done, ...install }) => ({ ...install, phase: 'verifying' }))
-        announce(true)
-        forget(command)
-        const path = await lookup(command)
-        // Run again, whatever is kept: the program behind a launcher can change while the launcher does not
-        const facts = path ? await inspect(job.backend, path, true) : undefined
-        const broken = facts?.broken
-        if (!path) {
-          update(command, (install) => ({
-            ...install,
-            state: 'failed',
-            error: `${ended}, but ${command} is still not on PATH. Restart the app if it was installed somewhere new.`,
-          }))
-        } else if (broken) {
-          update(command, (install) => ({
-            ...install,
-            state: 'failed',
-            error: `${command} was installed, but it does not start: ${broken}`,
-          }))
-        } else if (facts?.unusable) {
-          update(command, (install) => ({
-            ...install,
-            state: 'failed',
-            error: `${command} was installed, but the app cannot use it. ${facts.unusable}`,
-          }))
-        } else {
-          installs.delete(command)
-        }
-      }
+        return `${route.tool} finished`
+      })
 
       // Runs one step in its own process group, feeding what it writes to the install
-      function runStep(job: InstallJob, step: InstallStep): Promise<StepExit> {
-        const { command } = job.backend
-        const read = (chunk: Buffer) => {
-          for (const line of outputLines(chunk.toString())) {
-            let moved = false
-            update(command, (install) => {
-              const next = readInstallLine(install, line)
-              moved = next.phase !== install.phase
-              return next
-            })
-            announce(moved)
-          }
-        }
-        return new Promise((resolve) => {
-          const child = hostSpawn(step.file, step.args, {
+      const runStep = Effect.fnUntraced(
+        function* (job: InstallJob, step: InstallStep) {
+          const child = yield* hostProcess(step.file, step.args, {
             detached: true,
-            stdio: ['ignore', 'pipe', 'pipe'],
             env: { ...process.env, LC_ALL: 'C', TERM: 'dumb' },
           })
           job.step = step
           job.child = child
-          child.stdout?.on('data', read)
-          child.stderr?.on('data', read)
-          let error: string | undefined
-          child.on('error', (cause) => {
-            error = cause.message
-          })
-          child.on('close', (code, signal) => {
-            job.step = undefined
-            job.child = undefined
-            resolve({ code, signal, ...(error && { error }) })
-          })
-        })
-      }
+          yield* child.output.pipe(
+            Stream.runForEach(({ text }) => readOutput(job.backend.command, text)),
+          )
+          const { code, signal, error } = yield* child.exit
+          const exit: StepExit = { code, signal, ...(error && { error: error.message }) }
+          return { pid: child.pid, exit }
+        },
+        (running, job) =>
+          running.pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                job.step = undefined
+                job.child = undefined
+              }),
+            ),
+            Effect.scoped,
+          ),
+      )
+
+      // What the step wrote: each line joins the install's output, and one that names a new phase is announced at once
+      const readOutput = Effect.fnUntraced(function* (command: string, text: string) {
+        for (const line of outputLines(text)) {
+          const phase = installs.get(command)?.phase
+          update(command, (install) => readInstallLine(install, line))
+          yield* announce(installs.get(command)?.phase !== phase)
+        }
+      })
+
+      /**
+       * The packages are in: looks at the backend they left, and answers why the app
+       * cannot use it (not on PATH, it does not start, or the app cannot drive it), or
+       * undefined when it can. `ended` says how the package manager ended.
+       */
+      const verify = Effect.fnUntraced(function* (backend: Backend, ended: string) {
+        const { command } = backend
+        update(command, ({ progress: _done, ...install }) => ({ ...install, phase: 'verifying' }))
+        yield* announce(true)
+        yield* forget(command)
+        const path = yield* Cache.get(lookups, command)
+        if (!path) {
+          return `${ended}, but ${command} is still not on PATH. Restart the app if it was installed somewhere new.`
+        }
+        // Run again, whatever is kept: the program behind a launcher can change while the launcher does not
+        const found = yield* inspect(backend, path, true)
+        if (found?.broken) return `${command} was installed, but it does not start: ${found.broken}`
+        if (found?.unusable) {
+          return `${command} was installed, but the app cannot use it. ${found.unusable}`
+        }
+        return undefined
+      })
 
       function update(command: string, change: (install: BackendInstall) => BackendInstall): void {
         const install = installs.get(command)
         if (install) installs.set(command, change(install))
       }
 
-      // Announces the providers: at once for a new phase or an ending, otherwise at most once per interval
-      function announce(now: boolean): void {
-        const emit = () => {
-          lastAnnounce = Date.now()
-          if (announceTimer) clearTimeout(announceTimer)
-          announceTimer = null
-          notify()
+      const emit = Effect.gen(function* () {
+        lastAnnounce = yield* Clock.currentTimeMillis
+        notify()
+      })
+
+      // Announces the providers: at once for a new phase or an ending, otherwise at most
+      // once per interval, the last of them when it ends
+      const announce = Effect.fnUntraced(function* (now: boolean) {
+        const wait = lastAnnounce + ANNOUNCE_INTERVAL_MS - (yield* Clock.currentTimeMillis)
+        if (now || wait <= 0) {
+          // At once, and the one waiting is no longer needed
+          yield* FiberHandle.clear(pending)
+          yield* emit
+        } else {
+          yield* FiberHandle.run(pending, Effect.delay(emit, wait), { onlyIfMissing: true })
         }
-        const wait = lastAnnounce + ANNOUNCE_INTERVAL_MS - Date.now()
-        if (now || wait <= 0) emit()
-        else announceTimer ??= setTimeout(emit, wait)
-      }
+      })
 
       return BackendService.of({
-        query: (backends) => Effect.promise(() => query(backends)),
-        mutate: (action) => Effect.promise(() => mutate(action)),
+        query: (backends) =>
+          Effect.forEach(
+            backends,
+            (backend) => Effect.map(stateOf(backend), (state) => [backend.command, state] as const),
+            { concurrency: 'unbounded' },
+          ).pipe(Effect.map((entries) => new Map(entries))),
+        mutate: (action) =>
+          (action.kind === 'cancel'
+            ? cancel(action.backend)
+            : start(action.kind, action.backend)
+          ).pipe(
+            Effect.catchTag('BackendRefused', ({ message }) =>
+              Effect.succeed<MutationResult>({ success: false, error: message }),
+            ),
+          ),
       })
     })
 
