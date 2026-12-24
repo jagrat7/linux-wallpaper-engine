@@ -8,6 +8,7 @@ The Installed page lists every Wallpaper Engine wallpaper downloaded through Ste
 - `library-search`: the `Search wallpapers...` box narrows the grid by title as you type.
 - `library-filter`: the `Filters` menu toggles Tags, Compatibility, Resolution, Age rating and Type. The button label counts active filters, for example `1 Filters` for the default age rating `G`.
 - `library-sort`: the sort menu offers Name, Date Added, Size, Recent and Ascending/Descending.
+- `library-preview`: a card shows a small still of its preview. An animated preview plays while the card is hovered or has keyboard focus, never with reduced motion. The details panel always plays it.
 - `library-details`: clicking a card opens the details panel (`complementary`) with title, author, Type, Resolution, Size, Tags, Compatibility and Settings.
 - `library-refresh`: `Refresh` rescans the Steam folders.
 
@@ -29,6 +30,7 @@ Preconditions:
 - **Clear search.** Run `$LWE drive fill --role textbox --name "Search wallpapers..." --value ""`. The full grid returns.
 - **Filter.** Open the filters menu and pick a tag. Run `$LWE drive click --role button --name Filters`, `$LWE drive snapshot --css '[role=menu]'` to list the options, then `$LWE drive click --role menuitem --name "<tag>" --exact` and `$LWE drive press --key Escape`. The button reads `2 Filters` and the grid shrinks. Undo it with `Filters` → `Clear All`, which also clears the default `G`, so re-check `G`, or relaunch. The choice persists to the store as `filterTags`, readable with `$LWE store settings`.
 - **Sort.** Run `$LWE drive click --role button --name Name --exact`, then `$LWE drive click --role menuitem --name Size`. The sort button now reads `Size` and the card order changes. `$LWE store settings` shows `"sortBy": "size"`.
+- **Preview.** Run `$LWE drive attr --css '[data-wallpaper-path] img' --attr src`, which prints a `data:image/webp` still. `$LWE drive hover --css '[data-wallpaper-path]'` on an animated one turns it into the preview file's own URL.
 - **Details.** Click a card. Run `$LWE drive click --role heading --name "$T" --exact`, then `$LWE drive wait --role heading --name "$T" --exact --within aside` and `$LWE drive snapshot --css aside --path $A/library-details.aria.txt`. The panel has `heading "$T" [level=2]`, an `Apply` button, `Type`/`Resolution`/`Size`, and a `Settings` section. If `--within aside` doesn't match, use `--css 'xpath=//*[@role="complementary" or local-name()="aside"]'` with `snapshot`.
 - **Proof.** Run `$LWE drive screenshot --path $A/library-details.png`. The screenshot shows the sidebar, the filtered or searched grid, and the open details panel.
 
