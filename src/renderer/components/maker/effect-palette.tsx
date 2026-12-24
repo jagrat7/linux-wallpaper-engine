@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties } from 'react'
+import { useId, useRef, useState } from 'react'
 import { ArrowLeft, Search } from 'lucide-react'
 import type { MakerEffectDefinition } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
@@ -12,13 +12,6 @@ import {
   searchMakerEffects,
 } from '@/lib/maker'
 import { EffectIcon } from './effect-icons'
-
-const LOOP_OFFSETS = new Map(
-  MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects).map((effect, index) => [
-    effect.id,
-    { '--fx-delay': `-${(index * 0.61) % 3}s` } as CSSProperties,
-  ]),
-)
 
 const tilesIn = (root: HTMLElement) => [
   ...root.querySelectorAll<HTMLElement>('[data-slot="icon-tile"]'),
@@ -57,9 +50,10 @@ interface EffectPaletteProps {
 }
 
 /**
- * Every effect, each tile moving the way the effect would, in the side panel where the layer's
- * settings were. Type to filter and Enter to add the first match; Down enters the tiles, which
- * are one Tab stop, and arrow keys move between them as they sit on screen.
+ * Every effect, in the side panel where the layer's settings were. A tile moves the way the
+ * effect would while it is pointed at, focused or the search match. Type to filter and Enter to
+ * add the first match; Down enters the tiles, which are one Tab stop, and arrow keys move between
+ * them as they sit on screen.
  */
 export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
   const [query, setQuery] = useState('')
@@ -170,7 +164,7 @@ export function EffectPalette({ onAdd, onClose }: EffectPaletteProps) {
                   aria-label={`Add ${effect.name}`}
                   aria-describedby={`${descriptionId}-${effect.id}`}
                   selected={inSearch && effect === match}
-                  style={LOOP_OFFSETS.get(effect.id)}
+                  play={inSearch && effect === match ? 'always' : 'hover'}
                   // Arrowing up shows the group's heading too, not just the tile
                   className="scroll-mt-6"
                   onPointerEnter={() => setPointed(effect)}

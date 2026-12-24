@@ -15,7 +15,7 @@ interface Motion {
 function fx(name: string, seconds: number, motion: Motion = {}) {
   const { ease = 'ease-in-out', delay = 0, direction = 'alternate', vars, origin, box } = motion
   const style: CSSProperties = {
-    animation: `fx-${name} ${seconds}s ${ease} calc(var(--fx-delay, 0s) + ${delay}s) infinite ${direction}`,
+    animation: `fx-${name} ${seconds}s ${ease} ${delay}s infinite ${direction}`,
     ...(origin && { transformOrigin: origin }),
     ...(box && { transformBox: box }),
     ...vars,
