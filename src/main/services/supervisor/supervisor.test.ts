@@ -615,3 +615,52 @@ describe('which screens a command means', () => {
     timeout(20_000),
   )
 })
+
+// ── Quitting ───────────────────────────────────────────────────────────────
+// `shutdown` interrupts the command that runs and the ones waiting for it. Each
+// fails as quitting, and none of them changes the screens or the saved rows.
+
+describe('quitting', () => {
+  it('cuts the running command short, never runs the waiting ones, and keeps the saved screens', async () => {
+    fs.rmSync(env.dbPath, { force: true })
+    const app = await bootApp(env)
+    await app.seedLibrary(
+      WALLPAPERS.map((id, index) => ({ id: `steam:${id}`, path: folderOf(index) })),
+    )
+    await app.run(app.service(SettingsService).resetSettings)
+    const supervisor = app.service(SupervisorService)
+    const [screen] = SCREENS
+    await app.run(
+      supervisor.dispatch({ kind: 'show', placements: [{ screens: [screen], item: item(0) }] }),
+    )
+    await waitFor(env.liveBackends, (live) => live.length === 1)
+
+    // A show that waits inside the queue until the test lets it go, and a stop behind it
+    const inside = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    const running = app.run(
+      supervisor.dispatch({
+        kind: 'show',
+        placements: async () => {
+          inside.resolve()
+          await gate.promise
+          return [{ screens: [screen], item: item(1) }]
+        },
+      }),
+    )
+    const waiting = app.run(supervisor.dispatch({ kind: 'stop' }))
+    await inside.promise
+    supervisor.shutdown()
+    gate.resolve()
+
+    await expect(running).rejects.toThrow('The app is quitting')
+    await expect(waiting).rejects.toThrow('The app is quitting')
+    await expect(app.run(supervisor.dispatch({ kind: 'restart' }))).rejects.toThrow(
+      'The app is quitting',
+    )
+    // Quitting killed the backend, and the screen stays saved for the next launch
+    await waitFor(env.liveBackends, (live) => live.length === 0)
+    expect(await savedRows(app)).toEqual([{ screen, wallpaper_id: keyOf(0), paused: 0 }])
+    await app.quit()
+  })
+})
