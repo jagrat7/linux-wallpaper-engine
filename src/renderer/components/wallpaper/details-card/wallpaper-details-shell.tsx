@@ -23,8 +23,9 @@ const focusPanel = (panel: HTMLElement | null) => {
   const opener = document.activeElement
   panel?.focus({ preventScroll: true })
   return () => {
+    // Deferred because React drops focus events while it removes the panel, so the card wouldn't play
     if (panel?.contains(document.activeElement) && opener instanceof HTMLElement)
-      opener.focus({ preventScroll: true })
+      queueMicrotask(() => opener.focus({ preventScroll: true }))
   }
 }
 

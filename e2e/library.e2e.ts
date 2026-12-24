@@ -70,7 +70,6 @@ previewTest(
     await screen.getByRole('heading', 'Installed').hover()
     await expect(preview(aurora.title)).toHaveAttribute('src', still)
 
-    await screen.getByRole('textbox', 'Search wallpapers...').fill('aurora')
     await card.press('Enter')
     await expect(detailsPanel({ electron })).toBeFocused()
     await expect(detailsPanel({ electron }).getByRole('img', aurora.title)).toHaveAttribute(
@@ -79,5 +78,6 @@ previewTest(
     )
     await electron.locator('#wallpaper-details button').first().press('Enter')
     await expect(card).toBeFocused()
+    await expect(preview(aurora.title)).toHaveAttribute('src', original)
   },
 )
