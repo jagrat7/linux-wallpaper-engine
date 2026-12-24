@@ -750,6 +750,7 @@ export function streamProject({
     throw new Error('The renderer was started without a frame stream')
   }
   const frameBytes = MAKER_FRAME_HEADER_BYTES + width * height * 4
+  const maxSkipped = fps / 3 - 1
   let finished = false
   if (pointerSession) pointerStreams.set(pointerSession, frames)
   const forgetPointer = () => {
@@ -766,6 +767,8 @@ export function streamProject({
         // copy, and spares the page hundreds of small chunks a second
         let frame = Buffer.allocUnsafeSlow(frameBytes)
         let filled = 0
+        let sentPixels: Buffer | null = null
+        let skipped = 0
         frames.on('data', (chunk: Buffer) => {
           if (finished) return
           let offset = 0
@@ -774,9 +777,16 @@ export function streamProject({
             filled += taken
             offset += taken
             if (filled < frameBytes) continue
-            controller.enqueue(frame)
-            frame = Buffer.allocUnsafeSlow(frameBytes)
             filled = 0
+            const pixels = frame.subarray(MAKER_FRAME_HEADER_BYTES)
+            if (sentPixels?.equals(pixels) && skipped < maxSkipped) {
+              skipped += 1
+              continue
+            }
+            controller.enqueue(frame)
+            sentPixels = pixels
+            skipped = 0
+            frame = Buffer.allocUnsafeSlow(frameBytes)
           }
           if ((controller.desiredSize ?? 0) <= 0) frames.pause()
         })
