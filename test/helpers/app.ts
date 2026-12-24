@@ -1,4 +1,4 @@
-import { Effect, type Context } from 'effect'
+import { Effect, type Context, type Layer } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { vi } from 'vite-plus/test'
 import type { AppRuntime, AppServices } from '../../src/main/runtime'
@@ -37,14 +37,23 @@ export interface TestApp {
   quit(): Promise<void>
 }
 
+export interface BootOptions {
+  /**
+   * What the services run with in place of the app's own, such as
+   * `TestClock.layer()` for a clock the test moves (`app.run(TestClock.adjust(...))`),
+   * or `ConfigProvider.layer(...)` for environment variables the machine does not set.
+   */
+  layer?: Layer.Layer<never>
+}
+
 /**
  * Builds a runtime from fresh app modules and opens the database at `env.dbPath`,
  * migrating it and importing the old JSON files from `env.userData`, as main does at launch.
  */
-export const bootApp = async (env: TestEnv): Promise<TestApp> => {
+export const bootApp = async (env: TestEnv, options: BootOptions = {}): Promise<TestApp> => {
   vi.resetModules()
   const { makeAppRuntime } = await import('../../src/main/runtime')
-  const runtime = makeAppRuntime()
+  const runtime = makeAppRuntime(options.layer)
   // Tags are found by their key, so the ones a test imports find this runtime's services
   const service = <I extends AppServices, S>(tag: Context.Key<I, S>): S =>
     runtime.runSync(Effect.service(tag))
