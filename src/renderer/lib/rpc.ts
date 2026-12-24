@@ -185,8 +185,7 @@ export const invalidate = async (tag: RpcTag, input?: unknown) => {
   const firstFetches = queryClient
     .getQueryCache()
     .findAll({ ...filters, fetchStatus: 'fetching' })
-    .filter(({ state }) => state.data === undefined)
-    .map((query) => query.promise)
+    .flatMap(({ state, promise }) => (state.data === undefined && promise ? [promise] : []))
   await queryClient.invalidateQueries(filters)
   if (firstFetches.length === 0) return
   // `invalidateQueries` does not wait for a query whose page was left
