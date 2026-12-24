@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { Button } from '@/components/ui/button'
@@ -18,17 +18,6 @@ interface WallpaperDetailsShellProps {
   children?: ReactNode
 }
 
-// The panel comes after every card, so the keyboard couldn't reach it from the card that opened it
-const focusPanel = (panel: HTMLElement | null) => {
-  const opener = document.activeElement
-  panel?.focus({ preventScroll: true })
-  return () => {
-    // Deferred because React drops focus events while it removes the panel, so the card wouldn't play
-    if (panel?.contains(document.activeElement) && opener instanceof HTMLElement)
-      queueMicrotask(() => opener.focus({ preventScroll: true }))
-  }
-}
-
 export function WallpaperDetailsShell({
   wallpaper,
   onClose,
@@ -36,11 +25,23 @@ export function WallpaperDetailsShell({
   children,
 }: WallpaperDetailsShellProps) {
   const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const panel = useRef<HTMLDivElement>(null)
+  const [opener] = useState(() => document.activeElement)
+
+  // The panel comes after every card, so the keyboard couldn't reach it from the card that opened it
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true })
+    return () => {
+      // Focus is on the body once the panel that held it is gone
+      if (document.activeElement === document.body && opener instanceof HTMLElement)
+        opener.focus({ preventScroll: true })
+    }
+  }, [opener])
 
   return (
     <motion.div
       id="wallpaper-details"
-      ref={focusPanel}
+      ref={panel}
       tabIndex={-1}
       // Keep opacity in Motion's frame loop to avoid a flash at native completion.
       style={{ opacity: 'var(--details-opacity)' }}
