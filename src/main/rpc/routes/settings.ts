@@ -37,7 +37,7 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
 
       // Write / delete autostart file on update
       if (input.launchOnLogin !== undefined) {
-        setAutostart(input.launchOnLogin)
+        await run(setAutostart(input.launchOnLogin))
       }
 
       // Only restart the screens if backend-relevant settings changed

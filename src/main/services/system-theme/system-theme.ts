@@ -69,7 +69,9 @@ export class SystemThemeService extends Context.Service<
           Effect.catch((error) =>
             Effect.logWarning('Failed to refresh system theme:', error).pipe(
               Effect.andThen(
-                previous === null ? Effect.fail(error) : Effect.succeed([previous, previous] as const),
+                previous === null
+                  ? Effect.fail(error)
+                  : Effect.succeed([previous, previous] as const),
               ),
             ),
           ),
@@ -81,7 +83,9 @@ export class SystemThemeService extends Context.Service<
       // read runs need only one more read after it
       const watch = Stream.merge(
         SubscriptionRef.changes(platform).pipe(
-          Stream.switchMap((current) => (current === null ? Stream.empty : platformChanges(current))),
+          Stream.switchMap((current) =>
+            current === null ? Stream.empty : platformChanges(current),
+          ),
         ),
         themeFileChanges(provider?.watchPaths ?? []).pipe(Stream.debounce(WATCH_DEBOUNCE_MS)),
       ).pipe(

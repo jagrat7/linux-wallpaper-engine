@@ -104,7 +104,8 @@ export const readText = (filePath: string): string | null => {
   }
 }
 
-const warnWatchFailed = (error: unknown) => Effect.logWarning('Failed to watch system theme:', error)
+const warnWatchFailed = (error: unknown) =>
+  Effect.logWarning('Failed to watch system theme:', error)
 
 /**
  * Each change to one of `filePaths`, while the stream runs. Their folders are
@@ -131,7 +132,8 @@ export const themeFileChanges = (filePaths: readonly string[]): Stream.Stream<vo
           Effect.try({
             try: () => {
               const watcher = watch(directory, (_, fileName) => {
-                if (fileName === null || fileNames.has(fileName)) Queue.offerUnsafe(queue, undefined)
+                if (fileName === null || fileNames.has(fileName))
+                  Queue.offerUnsafe(queue, undefined)
               })
               watcher.on('error', (error) => runWarning(warnWatchFailed(error)))
               return watcher

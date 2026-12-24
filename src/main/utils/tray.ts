@@ -166,7 +166,11 @@ export const createAppTray = ({
     if (isQuitting() || tray !== null) return
     if (startup !== null && startup.pollUnsafe() === undefined) return
     startup = runtime.runFork(
-      startTray({ createTray: initializeTray, hasTray: () => tray !== null, shouldStop: isQuitting }),
+      startTray({
+        createTray: initializeTray,
+        hasTray: () => tray !== null,
+        shouldStop: isQuitting,
+      }),
     )
   }
 

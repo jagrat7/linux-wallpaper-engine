@@ -64,7 +64,8 @@ export class UpdaterService extends Context.Service<
         autoUpdater.allowPrerelease = false
         const result = yield* Effect.tryPromise({
           try: () => autoUpdater.checkForUpdates(),
-          catch: (cause) => new UpdateCheckError({ message: 'Reading the update feed failed', cause }),
+          catch: (cause) =>
+            new UpdateCheckError({ message: 'Reading the update feed failed', cause }),
         })
         const found = result?.updateInfo.version ?? app.getVersion()
         latestVersion = found
@@ -86,7 +87,9 @@ export class UpdaterService extends Context.Service<
       }).pipe(
         Effect.catchTag(['UpdateCheckError', 'UpdateDownloadError'], (error) =>
           Effect.logError('AppImage update download failed:', error).pipe(
-            Effect.andThen(Effect.sync(() => setStatus({ state: 'failed', version: latestVersion }))),
+            Effect.andThen(
+              Effect.sync(() => setStatus({ state: 'failed', version: latestVersion })),
+            ),
           ),
         ),
       )
