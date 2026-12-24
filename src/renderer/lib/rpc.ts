@@ -170,9 +170,19 @@ export const rpcMutation = <T extends RpcTag>(tag: T) => ({
     callUntyped(tag, input) as Promise<Output<T>>,
 })
 
-/** Refetches the queries of a procedure, for one input or all of them. */
-export const invalidate = (tag: RpcTag, input?: unknown) =>
-  queryClient.invalidateQueries({ queryKey: rpcKey(tag, input) })
+/**
+ * Refetches the queries of a procedure, for one input or all of them. TanStack Query waits for a
+ * query's first fetch instead of restarting it, so one under way is followed by a second.
+ */
+export const invalidate = async (tag: RpcTag, input?: unknown) => {
+  const filters = { queryKey: rpcKey(tag, input) }
+  const firstFetchUnderWay = queryClient
+    .getQueryCache()
+    .findAll({ ...filters, fetchStatus: 'fetching' })
+    .some(({ state }) => state.data === undefined)
+  await queryClient.invalidateQueries(filters)
+  if (firstFetchUnderWay) await queryClient.invalidateQueries(filters)
+}
 
 /**
  * Follows a streaming procedure while the component is mounted, and
