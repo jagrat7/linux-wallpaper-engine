@@ -716,10 +716,13 @@ export interface StreamOptions {
 const pointerStreams = new Map<string, Duplex>()
 
 /**
- * Plays a project off screen and streams every frame it draws, for a live preview. The bytes
+ * Plays a project off screen and streams the frames it draws, for a live preview. The bytes
  * are the renderer's `--frame-stream`: per frame a 16-byte header (`LWEF`, then width, height
  * and frame number as little-endian uint32) and the RGBA pixels, top row first. The renderer
  * must take `--headless`.
+ *
+ * A frame equal to the last one sent is skipped, except three a second: a page that gets no
+ * frames has nothing to paint, so it cannot tell that its window is hidden and stop reading.
  *
  * The stream holds about one frame. A reader that stops reading leaves the renderer waiting
  * without drawing, so a paused preview costs no frames; cancelling the stream stops it.
