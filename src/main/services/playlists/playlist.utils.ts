@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomInt } from 'node:crypto'
 import { glob } from 'glob'
-import { Effect, Predicate, Schema } from 'effect'
+import { Effect, Option, Predicate, Schema } from 'effect'
 import { STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
 import type { PlaylistOrder, SteamPlaylist } from '@wallpaperx/contracts/playlist'
 import { toError } from '../../utils/effect'
@@ -123,7 +123,15 @@ const DEFAULT_STEAMUSER: NonNullable<(typeof SteamConfigJson.Type)['steamuser']>
   wallpaperconfig: { selectedwallpapers: {} },
 }
 
-/** The Steam config at `configPath`; none when it is not there. Fails when it is not JSON shaped as Wallpaper Engine writes it. */
+// An object of the file as written, each key in its place; one that is not an object reads as none
+const decodeObject = Schema.decodeUnknownOption(JsonObject)
+const objectAt = (value: unknown) => Option.getOrUndefined(decodeObject(value))
+
+/**
+ * The Steam config at `configPath`, twice: `config` to read, and `file`, the same
+ * object with every key where Wallpaper Engine wrote it, to write back. An empty
+ * one when it is not there. Fails when it is not JSON shaped as Wallpaper Engine writes it.
+ */
 const readSteamConfig = (configPath: string) =>
   Effect.tryPromise({
     try: () => fs.readFile(configPath, 'utf-8'),
@@ -133,22 +141,27 @@ const readSteamConfig = (configPath: string) =>
       (error) => 'code' in error && error.code === 'ENOENT',
       () => Effect.succeed('{}'),
     ),
-    Effect.flatMap(decodeJson(SteamConfigJson, configPath)),
+    Effect.flatMap((text) =>
+      Effect.all({
+        config: decodeJson(SteamConfigJson, configPath)(text),
+        file: decodeJson(JsonObject, configPath)(text),
+      }),
+    ),
   )
 
 /**
  * Puts `entry` in the Steam config at `configPath`, for `linux-wallpaperengine
  * --playlist` to read: it replaces the items and settings of the playlist with
  * that name, keeping any other field Wallpaper Engine saved there, or adds it.
- * Every other playlist stays as it was. Leaves the file alone when nothing
- * changes; otherwise copies it to `config.json.backup` first.
+ * Every other playlist, and every other field, stays as it was and where it was.
+ * Leaves the file alone when nothing changes; otherwise copies it to
+ * `config.json.backup` first.
  */
 export const writeSteamPlaylist = (configPath: string, entry: SteamPlaylist) =>
   Effect.gen(function* () {
-    const config = yield* readSteamConfig(configPath)
-    const steamuser = config.steamuser ?? DEFAULT_STEAMUSER
+    const { config, file } = yield* readSteamConfig(configPath)
     // Wallpaper Engine's file may hold entries that are not playlists; they stay as they are
-    const playlists = steamuser.general?.playlists ?? []
+    const playlists = config.steamuser?.general?.playlists ?? []
     const index = playlists.findIndex(
       (playlist) =>
         Predicate.isObject(playlist) && 'name' in playlist && playlist.name === entry.name,
@@ -161,12 +174,14 @@ export const writeSteamPlaylist = (configPath: string, entry: SteamPlaylist) =>
       ? { ...before, items: entry.items, settings: { ...settings, ...entry.settings } }
       : entry
     if (before && JSON.stringify(before) === JSON.stringify(after)) return
+    // Each object is rebuilt from the file's own, so a replaced key keeps its place
+    const steamuser = objectAt(file.steamuser) ?? DEFAULT_STEAMUSER
     const written = {
-      ...config,
+      ...file,
       steamuser: {
         ...steamuser,
         general: {
-          ...steamuser.general,
+          ...objectAt(steamuser.general),
           playlists: before ? playlists.with(index, after) : [...playlists, after],
         },
       },

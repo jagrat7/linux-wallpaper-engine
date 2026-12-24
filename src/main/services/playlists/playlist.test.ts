@@ -227,6 +227,14 @@ describe('playlists', () => {
 
 // ── The playlist runner ────────────────────────────────────────────────────
 
+/** `value` with each object as its list of entries, so comparing two also compares their key order. */
+const keyOrder = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(keyOrder)
+    : typeof value === 'object' && value !== null
+      ? Object.entries(value).map(([key, entry]) => [key, keyOrder(entry)])
+      : value
+
 const steamEntry = fc.oneof(
   {
     weight: 4,
@@ -353,13 +361,16 @@ describe('the playlist runner', () => {
                   })
                 : [...others, { name: playlist.name, ...ours }]
             const written = env.steam.readConfig()
-            expect(written).toEqual({
+            const expected = {
               ...config,
               steamuser: {
                 ...config.steamuser,
                 general: { ...config.steamuser.general, playlists },
               },
-            })
+            }
+            expect(written).toEqual(expected)
+            // Each key stays where Wallpaper Engine wrote it
+            expect(keyOrder(written)).toEqual(keyOrder(expected))
 
             // Starting it again with nothing changed leaves the file alone
             const mtime = fs.statSync(env.steam.configPath).mtimeMs
