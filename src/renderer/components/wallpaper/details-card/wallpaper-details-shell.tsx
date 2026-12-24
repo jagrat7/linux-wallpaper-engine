@@ -19,7 +19,14 @@ interface WallpaperDetailsShellProps {
 }
 
 // The panel comes after every card, so the keyboard couldn't reach it from the card that opened it
-const focusPanel = (panel: HTMLElement | null) => panel?.focus({ preventScroll: true })
+const focusPanel = (panel: HTMLElement | null) => {
+  const opener = document.activeElement
+  panel?.focus({ preventScroll: true })
+  return () => {
+    if (panel?.contains(document.activeElement) && opener instanceof HTMLElement)
+      opener.focus({ preventScroll: true })
+  }
+}
 
 export function WallpaperDetailsShell({
   wallpaper,

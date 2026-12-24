@@ -77,5 +77,7 @@ previewTest(
       'src',
       original,
     )
+    await electron.locator('#wallpaper-details button').first().press('Enter')
+    await expect(card).toBeFocused()
   },
 )
