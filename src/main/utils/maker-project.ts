@@ -782,7 +782,7 @@ export function streamProject({
             if (filled < frameBytes) continue
             filled = 0
             const pixels = frame.subarray(MAKER_FRAME_HEADER_BYTES)
-            if (sentPixels?.equals(pixels) && skipped < maxSkipped) {
+            if (skipped < maxSkipped && sentPixels?.equals(pixels)) {
               skipped += 1
               continue
             }
