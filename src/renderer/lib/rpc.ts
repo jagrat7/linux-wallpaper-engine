@@ -102,7 +102,13 @@ class AppClient extends Context.Service<
 
 const runtime = ManagedRuntime.make(
   Layer.effect(AppClient)(RpcClient.make(AppRpcs, { flatten: true })).pipe(
-    Layer.provide(RpcClient.layerProtocolSocket({ retryTransientErrors: true })),
+    Layer.provide(
+      RpcClient.layerProtocolSocket({
+        retryTransientErrors: true,
+        // A MessagePort fires `close` when the other end goes away, so only the browser's WebSocket needs pings
+        pingInterval: isElectronRenderer() ? Infinity : undefined,
+      }),
+    ),
     Layer.provide(SocketLive),
     Layer.provide(RpcSerialization.layerJson),
     Layer.provide(ConnectionHooksLive),

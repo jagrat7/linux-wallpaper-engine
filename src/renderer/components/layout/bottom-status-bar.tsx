@@ -41,7 +41,6 @@ function buildScreensTooltip(
 export function StatusBar({ className }: StatusBarProps) {
   const { data: activeWallpapers = [] } = useQuery({
     ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
     refetchOnMount: true,
   })
 
@@ -49,7 +48,6 @@ export function StatusBar({ className }: StatusBarProps) {
   const { data: settings } = useQuery(rpcQuery('settings.get'))
   const { data: activePlaylists = [] } = useQuery({
     ...rpcQuery('playlist.active'),
-    refetchInterval: 5000,
     refetchOnMount: true,
   })
 

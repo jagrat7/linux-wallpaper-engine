@@ -29,10 +29,7 @@ function DisplaysPage() {
   // Fetch displays from backend
   const { data: displays, isLoading, error } = useQuery(rpcQuery('display.list'))
   const { data: session } = useQuery(rpcQuery('display.session'))
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
+  const { data: activeWallpapers = [] } = useQuery(rpcQuery('wallpaper.getActiveWallpaper'))
 
   // Transform backend displays to our monitor format
   const monitors: DisplayMonitor[] = useMemo(() => {

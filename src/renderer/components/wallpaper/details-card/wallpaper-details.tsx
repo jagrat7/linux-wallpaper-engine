@@ -46,10 +46,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
   const capabilities = KIND_CAPABILITIES[wallpaper.kind]
   const { data: settings } = useQuery(rpcQuery('settings.get'))
 
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
+  const { data: activeWallpapers = [] } = useQuery(rpcQuery('wallpaper.getActiveWallpaper'))
 
   const activeScreens = activeWallpapers
     .filter((w) => w.wallpaper.backgroundId === backgroundId)

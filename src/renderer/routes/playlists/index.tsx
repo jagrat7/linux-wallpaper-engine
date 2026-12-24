@@ -54,10 +54,7 @@ function PlaylistsPage() {
   const { data: playlists = [], isLoading, refetch } = useQuery(rpcQuery('playlist.list'))
   const { data: wallpaperData } = useQuery(rpcQuery('wallpaper.getWallpapers'))
   const wallpapers = wallpaperData?.wallpapers ?? []
-  const { data: activePlaylist } = useQuery({
-    ...rpcQuery('playlist.active'),
-    refetchInterval: 5000,
-  })
+  const { data: activePlaylist } = useQuery(rpcQuery('playlist.active'))
   const deleteMutation = useMutation(rpcMutation('playlist.delete'))
   const applyMutation = useMutation(rpcMutation('playlist.start'))
   const stopMutation = useMutation(rpcMutation('playlist.stop'))
@@ -102,6 +99,7 @@ function PlaylistsPage() {
   const handleDelete = async (id: string) => {
     await deleteMutation.mutateAsync({ id })
     void refetch()
+    void invalidate('playlist.active')
   }
 
   const handleEdit = (playlist: Playlist) => {

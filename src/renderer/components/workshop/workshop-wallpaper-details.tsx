@@ -44,10 +44,7 @@ export function WorkshopWallpaperDetails({
 
   const { data: remoteStatus } = useQuery(rpcQuery('remote.status', { remote }))
   const { data: libraryData } = useQuery(rpcQuery('wallpaper.getWallpapers'))
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
+  const { data: activeWallpapers = [] } = useQuery(rpcQuery('wallpaper.getActiveWallpaper'))
 
   const installedWallpaper = libraryData?.wallpapers.find(
     (entry) => entry.provider === remote && entry.id === itemId,

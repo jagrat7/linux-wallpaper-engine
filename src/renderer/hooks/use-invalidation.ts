@@ -12,8 +12,6 @@ const activeDownloadIds = (): Set<string> =>
 export function useInvalidation() {
   useRpcStream('invalidation.onInvalidate', undefined, (key) => {
     if (isPlaybackInvalidationKey(key)) {
-      // These events describe state changes, not procedure names. Update both
-      // mounted clients immediately instead of waiting for their polling timers.
       void Promise.all([invalidate('wallpaper.getActiveWallpaper'), invalidate('playlist.active')])
     } else if (key === 'remote.status') {
       const previousDownloads = activeDownloadIds()
@@ -34,6 +32,7 @@ export function useInvalidation() {
       })
     } else {
       void invalidate(key)
+      if (key === 'wallpaper.getWallpapers') void invalidate('wallpaper.getActiveWallpaper')
     }
   })
 }
