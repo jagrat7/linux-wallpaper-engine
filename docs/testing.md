@@ -57,7 +57,7 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 
 ### Safety rules the helpers enforce
 
-- **The PATH is hermetic.** PATH holds only the run's `bin` folder. A few host tools are linked into it (`bash`, `sh`, `env`, `sleep`, `cat`, `pkill`, `du`, `file`, `ffprobe`, and `tar` and `gzip`, which unpack a downloaded backend). `bootApp` puts the app's folder of downloaded backends ahead of it, as `main.ts` does (`withReleaseFolders`). A real `linux-wallpaperengine` elsewhere on the machine can never be found from a test.
+- **The PATH is hermetic.** PATH holds only the run's `bin` folder. A few host tools are linked into it (`bash`, `sh`, `env`, `sleep`, `cat`, `pkill`, `du`, `file`, `ffprobe`, `tar` and `gzip`, which unpack a downloaded backend, and `cp`, which links a preview's copy). `bootApp` puts the app's folder of downloaded backends ahead of it, as `main.ts` does (`withReleaseFolders`). A real `linux-wallpaperengine` elsewhere on the machine can never be found from a test.
 - **Steam is never reached.** `steamworks.js` resolves to `test/helpers/steamworks.ts` in every test.
 - **Wallhaven is never reached.** A test that browses or downloads from Wallhaven starts the fake in `test/helpers/wallhaven.ts` first; its `fetch` stub refuses any host but the fake's.
 - **GitHub, bjarneo's storage and wsrv.nl are never reached.** A test that browses or downloads from dharmx or bjarneo starts the fake in `test/helpers/index-catalogs.ts` first, and one that installs `linux-wallpaperengine` from its release starts `test/helpers/github-releases.ts`; each `fetch` stub refuses any host but the fake's.

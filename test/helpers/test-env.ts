@@ -86,6 +86,8 @@ const HOST_TOOLS = [
   // A backend downloaded from its release is unpacked with them
   'tar',
   'gzip',
+  // A live preview plays from a linked copy of its project
+  'cp',
 ]
 
 const linkHostTools = (binDir: string) => {

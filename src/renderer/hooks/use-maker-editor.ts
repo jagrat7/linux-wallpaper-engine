@@ -47,8 +47,9 @@ export function useMakerEditor(project: MakerProject) {
   const [saving, setSaving] = useState(false)
   // The last removal, so it can be undone from the notice that reports it
   const [removed, setRemoved] = useState<{ label: string; at: number } | null>(null)
-  const [version, setVersion] = useState(project.updatedAt)
-  const [shownLive, setShownLive] = useState(true)
+  const [version, setVersion] = useState(0)
+  // The newest document sent to the running preview, and whether it took it
+  const [answer, setAnswer] = useState({ document: project.document, live: true })
   const sending = useRef(false)
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -67,7 +68,7 @@ export function useMakerEditor(project: MakerProject) {
         async (result) => {
           setError(result.success ? null : result.error)
           if (result.success) {
-            if (!result.live) setVersion(result.project?.updatedAt ?? Date.now())
+            if (!result.live) setVersion((current) => current + 1)
             void invalidate('maker.render', { id: project.id })
           }
           // Saving lasts until the project's new version is known, so the preview's restart
@@ -82,7 +83,9 @@ export function useMakerEditor(project: MakerProject) {
       )
       .finally(() => {
         // Only the save of the newest edit settles the editor; an older one has a successor
-        if (timer.current === null && latest.current === next) setSaving(false)
+        if (timer.current !== null || latest.current !== next) return
+        setSaving(false)
+        setAnswer({ document: next, live: true })
       })
     return saves.current
   }
@@ -94,7 +97,7 @@ export function useMakerEditor(project: MakerProject) {
       sent = latest.current
       const action = { kind: 'preview', id: project.id, document: sent } as const
       const result = await rpcCall('maker.mutate', action).catch(() => null)
-      setShownLive(result?.success === true && result.live === true)
+      setAnswer({ document: sent, live: result?.success === true && result.live === true })
       await new Promise((resolve) => setTimeout(resolve, 1000 / MAKER_PREVIEW_FPS))
     }
     sending.current = false
@@ -201,7 +204,7 @@ export function useMakerEditor(project: MakerProject) {
     setRemoved(null)
     latest.current = next
     setDocument(next)
-    setVersion(Date.now())
+    setVersion((current) => current + 1)
     void invalidate('maker.render', { id: project.id })
     void invalidate('maker.snapshot')
   }
@@ -210,10 +213,12 @@ export function useMakerEditor(project: MakerProject) {
     document,
     error,
     saving,
-    /** The saved version the preview started from. Edits shown live leave it; a new one restarts it. */
+    /** Counts the preview's starts: an edit it cannot show while it plays adds one. */
     version,
     /** An edit is on its way that the running preview does not show. */
-    behind: saving && !shownLive,
+    behind: saving && !answer.live,
+    /** The running preview has taken the newest edit, or starts again from it. */
+    taken: !saving || (answer.live && answer.document === document),
     change,
     flush,
     retry,

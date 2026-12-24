@@ -22,9 +22,9 @@ interface MakerPreviewProps {
   height: number
   /** Whether linux-wallpaperengine is installed to draw frames. */
   canRender: boolean
-  /** The saved version the stream plays from; a new one starts it again. */
+  /** A new number starts the stream again, from the project as saved. */
   version: number
-  /** An edit is waiting for its save, so the frame shown is about to change. */
+  /** An edit the running preview cannot show is on its way, so the frame shown is out of date. */
   pending: boolean
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void

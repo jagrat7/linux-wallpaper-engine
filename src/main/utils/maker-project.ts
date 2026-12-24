@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -705,7 +705,7 @@ export async function renderProject({
 
 // ── Live edits ─────────────────────────────────────────────────────────────
 
-/** The preview now playing in the editor. */
+/** The preview now in the editor. */
 interface LivePreview {
   id: string
   /** The folder it plays from, a copy of the project whose values can change (`bindDocument`). */
@@ -715,12 +715,20 @@ interface LivePreview {
   renderer?: ChildProcess
 }
 
+// The newest request for a preview takes this, so an older one still starting knows to give up
 let livePreview: LivePreview | null = null
+
+// Every folder made for a preview and not removed yet
+const liveCopies = new Set<string>()
+const removeLiveCopy = (dir: string) =>
+  fs.rm(dir, { recursive: true, force: true }).then(
+    () => void liveCopies.delete(dir),
+    () => undefined,
+  )
 process.on('exit', () => {
-  if (livePreview?.dir) rmSync(livePreview.dir, { recursive: true, force: true })
+  for (const dir of liveCopies) rmSync(dir, { recursive: true, force: true })
 })
 
-const LIVE_COPY = '.preview-'
 const LIVE_VALUES = 'values.json'
 // The layer values a live edit draws just as a fresh start would, at the defaults scene.json omits.
 // Not `visible`: a layer hidden at the start stays hidden
@@ -749,8 +757,8 @@ export function bindDocument(document: MakerDocument) {
       let value = owner[key]
       if (typeof value === 'string') {
         const parts = value.trim().split(/\s+/).map(Number)
-        if (parts.length < 2 || parts.some(Number.isNaN)) continue
-        // The renderer takes a vector as a colour, which has at least three parts
+        if (![2, 3, 4].includes(parts.length) || parts.some(Number.isNaN)) continue
+        // The renderer takes a vector as a colour, which has three or four parts
         value = vector(...parts, ...(parts.length === 2 ? [0] : []))
       } else if (typeof value !== 'number') continue
       const name = `WPX_${id}_${key}`
@@ -784,43 +792,51 @@ export function bindDocument(document: MakerDocument) {
 
 /** Shows an edited document in the project's running preview; false when it needs a new one. */
 export async function showInPreview(id: string, document: MakerDocument): Promise<boolean> {
-  const preview = livePreview
-  if (!preview?.dir || !preview.renderer || preview.id !== id) return false
-  const { shape, values } = bindDocument(document)
-  if (shape !== preview.shape) return false
-  const written = await fs.writeFile(path.join(preview.dir, LIVE_VALUES), values).then(
-    () => true,
-    () => false,
-  )
-  return written && preview.renderer.kill('SIGUSR1')
+  if (livePreview?.id !== id) return false
+  const { dir, renderer, shape } = livePreview
+  if (!dir || !renderer) return false
+  const next = bindDocument(document)
+  if (next.shape !== shape) return false
+  const file = path.join(dir, LIVE_VALUES)
+  try {
+    // Moved into place whole, as the renderer may be reading the one before
+    await fs.writeFile(`${file}.new`, next.values)
+    await fs.rename(`${file}.new`, file)
+    return renderer.kill('SIGUSR1')
+  } catch {
+    return false
+  }
 }
 
 /**
  * Writes the folder a live preview plays from: the bound scene, and hard links to the project's
- * own files, as the renderer opens nothing outside the folder it plays. Folders left by an app
- * that was killed go.
+ * own files, as the renderer opens nothing outside the folder it plays. It goes beside the folder
+ * of projects, as a change inside a project would make it look newly added to the library. Folders
+ * left by an app that was killed go.
  */
-async function writeLiveCopy(dir: string, document: MakerDocument) {
-  const own = `${LIVE_COPY}${process.pid}-`
-  const copy = await fs.mkdtemp(path.join(dir, own))
-  const folders: string[] = []
-  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-    const file = path.join(dir, entry.name)
-    if (!entry.name.startsWith(LIVE_COPY)) {
-      if (entry.isDirectory()) folders.push(file)
-    } else if (!entry.name.startsWith(own)) {
-      await fs.rm(file, { recursive: true, force: true })
+async function writeLiveCopy(root: string, id: string, document: MakerDocument) {
+  const beside = path.dirname(root)
+  for (const name of await fs.readdir(beside)) {
+    const pid = /^\.preview-(\d+)-/.exec(name)?.[1]
+    if (pid && !existsSync(`/proc/${pid}`)) await removeLiveCopy(path.join(beside, name))
+  }
+  const copy = await fs.mkdtemp(path.join(beside, `.preview-${process.pid}-`))
+  liveCopies.add(copy)
+  try {
+    const entries = await fs.readdir(path.join(root, id), { withFileTypes: true })
+    const folders = entries.flatMap((entry) =>
+      entry.isDirectory() ? path.join(root, id, entry.name) : [],
+    )
+    await hostExecFileAsync('cp', ['-al', ...folders, copy])
+    const { shape, values, files } = bindDocument(document)
+    for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
+      await fs.writeFile(path.join(copy, name), data)
     }
+    return { dir: copy, shape }
+  } catch (error) {
+    await removeLiveCopy(copy)
+    throw error
   }
-  // Plain copies where the filesystem has no hard links
-  await hostExecFileAsync('cp', ['-al', ...folders, copy]).catch(() =>
-    hostExecFileAsync('cp', ['-a', ...folders, copy]),
-  )
-  const { shape, values, files } = bindDocument(document)
-  for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
-    await fs.writeFile(path.join(copy, name), data)
-  }
-  return { dir: copy, shape }
 }
 
 /** Whether a process handles SIGUSR1, which ends one that does not, such as a wrapper script. */
@@ -879,6 +895,7 @@ export function streamProject({
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
   })
   const { exited, detail } = watchRenderer(proc)
+  if (live) void exited.then(() => removeLiveCopy(projectDir))
   const frames = proc.stdio[3]
   if (!(frames instanceof Duplex)) {
     void stopRenderer(proc, exited)
@@ -898,10 +915,6 @@ export function streamProject({
     // The renderer sets up its signals before it draws
     frames.once('data', async () => {
       if (await handlesReload(proc.pid)) live.renderer = proc
-    })
-    void exited.then(() => {
-      live.renderer = undefined
-      return fs.rm(projectDir, { recursive: true, force: true })
     })
   }
 
@@ -980,19 +993,27 @@ export async function makerPreviewResponse(
   const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
+  // Before the project is read, so an edit saved since is not taken by the preview this replaces
+  const live: LivePreview = { id }
+  livePreview = live
   const { root, assetsDir, canStream, canEditLive } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
   const dir = path.join(root, id)
-  // Before the project is read, so an edit saved since is not taken by the preview this replaces
-  const live: LivePreview = { id }
-  livePreview = live
   const project = await readProject(id, dir).catch(() => null)
   if (!project) return new Response('No such project', { status: 404, headers })
   const { width, height } = project.document
   const zoomed = url.searchParams.get('detail') === 'high'
-  if (canEditLive) Object.assign(live, await writeLiveCopy(dir, project.document))
+  // Without a copy, as on a disk that is full or has no hard links, the project itself plays and
+  // every edit restarts it
+  if (canEditLive) {
+    Object.assign(live, await writeLiveCopy(root, id, project.document).catch(() => undefined))
+  }
+  if (livePreview !== live) {
+    if (live.dir) await removeLiveCopy(live.dir)
+    return new Response('A newer preview replaced this one', { status: 409, headers })
+  }
   const body = streamProject({
     projectDir: live.dir ?? dir,
     live: live.dir ? live : undefined,

@@ -410,6 +410,7 @@ export function MakerEditor({
                     onSelect={select}
                     change={change}
                     catchingUp={busy}
+                    taken={editor.taken}
                   />
                 )
               }
