@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import fc from 'fast-check'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
@@ -21,9 +23,13 @@ import { createTestEnv } from '#test/helpers/test-env'
 const env = createTestEnv()
 afterAll(() => env.dispose())
 
-const steamRuns = (running: boolean) => {
+// The default pid is above Linux's highest, so it is never a process of this machine
+const steamRuns = (running: boolean, pid = 9_999_999) => {
   fakeSteam().running = running
-  env.stub('pgrep', running ? [{ args: '-x steam', stdout: '4242\n' }] : [{ exitCode: 1 }])
+  env.stub(
+    'pgrep',
+    running ? [{ args: '-x steam|steamwebhelper', stdout: `${pid}\n` }] : [{ exitCode: 1 }],
+  )
 }
 
 /** A fresh app process: the remote, its routes and the invalidation service, none connected yet. */
@@ -261,6 +267,26 @@ describe('Steam', () => {
     },
     timeout(20_000),
   )
+
+  it('is looked up again only when the process found is gone or has become another program', async () => {
+    vi.resetModules()
+    const { defaultIsSteamRunning } = await import('./steam.utils')
+    for (const end of ['exit', 'exec sleep 60']) {
+      const steam = spawn('bash', [
+        '-c',
+        `printf steam > /proc/$$/comm; echo named; read -r; ${end}`,
+      ])
+      disposers.push(() => steam.kill())
+      await once(steam.stdout, 'data')
+      steamRuns(true, steam.pid)
+      expect(await defaultIsSteamRunning()).toBe(true)
+
+      steamRuns(false)
+      expect(await defaultIsSteamRunning()).toBe(true)
+      steam.stdin.write('\n')
+      await waitFor(defaultIsSteamRunning, (running) => !running)
+    }
+  })
 
   it('answers only for a remote this version has, which every provider that says it has one does (ADR 0004)', async () => {
     const { call } = await launch()
