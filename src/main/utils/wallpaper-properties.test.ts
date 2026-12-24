@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { Effect } from 'effect'
 import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import { PROPERTY_CONTROL_TYPES } from '@wallpaperx/contracts/wallpaper'
@@ -180,7 +181,7 @@ describe('wallpaper properties', () => {
           if (written) {
             fs.writeFileSync(path.join(folder, 'project.json'), JSON.stringify(project(properties)))
           }
-          expect(await listProperties(folder)).toEqual(
+          expect(await Effect.runPromise(listProperties(folder))).toEqual(
             written ? parseProjectProperties(JSON.parse(JSON.stringify(project(properties)))) : [],
           )
         },
