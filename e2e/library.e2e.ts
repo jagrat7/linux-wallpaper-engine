@@ -72,6 +72,7 @@ previewTest(
 
     await screen.getByRole('textbox', 'Search wallpapers...').fill('aurora')
     await card.press('Enter')
+    await expect(detailsPanel({ electron })).toBeFocused()
     await expect(detailsPanel({ electron }).getByRole('img', aurora.title)).toHaveAttribute(
       'src',
       original,
