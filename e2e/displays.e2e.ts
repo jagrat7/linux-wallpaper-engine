@@ -86,6 +86,8 @@ const imageTest = machineTest({ wallpapers: [aurora] }, (env) => {
   for (const name of ['swaybg', 'awww', 'awww-daemon']) {
     fs.rmSync(path.join(env.bin.binDir, name), { force: true })
   }
+  // Images are drawn on Wayland only, and CI has just X. The app itself stays on X11
+  return { WAYLAND_DISPLAY: 'wayland-lwe-test', GDK_BACKEND: 'x11' }
 })
 
 imageTest(
