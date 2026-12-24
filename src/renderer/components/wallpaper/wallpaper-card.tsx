@@ -1,6 +1,7 @@
-import { memo } from 'react'
+import { memo, useState, type SyntheticEvent } from 'react'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useStaticFrame } from '@/hooks/use-static-frame'
 import { WallpaperThumbnail } from './wallpaper-thumbnail'
 import { COMPATIBILITY_CONFIG, type CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
@@ -28,6 +29,14 @@ export const WallpaperCard = memo(function WallpaperCard({
   showCompatibilityDot = true,
   glassClassName,
 }: WallpaperCardProps) {
+  const still = useStaticFrame(wallpaper.thumbnail)
+  const [playing, setPlaying] = useState(false)
+  const updatePlaying = (event: SyntheticEvent<HTMLElement>) =>
+    setPlaying(
+      event.currentTarget.matches(':is(:hover, :has(:focus-visible))') &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    )
+
   return (
     <div
       className={cn(
@@ -38,8 +47,21 @@ export const WallpaperCard = memo(function WallpaperCard({
           : 'border-border hover:border-ring/50 hover:shadow-lg',
       )}
       onClick={() => onClick?.(wallpaper)}
+      onPointerEnter={updatePlaying}
+      onPointerLeave={updatePlaying}
+      onFocus={updatePlaying}
+      onBlur={updatePlaying}
     >
-      <WallpaperThumbnail src={wallpaper.thumbnail} alt={wallpaper.title} enableHover={true}>
+      <WallpaperThumbnail
+        src={playing && still?.animated ? wallpaper.thumbnail : still?.url}
+        alt={wallpaper.title}
+        enableHover={true}
+      >
+        <button
+          type="button"
+          aria-label={wallpaper.title}
+          className="focus-visible:ring-ring absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset"
+        />
         {/* Gradient overlay at bottom */}
         {/* Gradient overlay with smooth fade and blur */}
         <div className="from-card via-card/60 absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t to-transparent" />

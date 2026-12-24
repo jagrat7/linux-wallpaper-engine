@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils'
 
 interface WallpaperThumbnailProps {
-  src: string
+  src: string | undefined
   alt: string
   className?: string
   containerClassName?: string
