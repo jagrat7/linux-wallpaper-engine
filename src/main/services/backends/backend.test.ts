@@ -693,6 +693,42 @@ const isHelper = (pid: number): boolean => {
   }
 }
 
+describe('closing the service', () => {
+  it('stops the install running in it, and every process of its step', async () => {
+    // The helper builds in the background too, in its own process group
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          script: '( exec sleep 600 ) &\nexec sleep 600',
+        },
+      ],
+      pkexec: [],
+    })
+    // Its own scope, closed as the app's runtime is when it is disposed
+    const own = Scope.makeUnsafe()
+    const backends = Effect.runSync(
+      BackendService.make({ osReleaseFile: OS_RELEASE }).pipe(
+        Scope.provide(own),
+        Effect.provide(InvalidationService.layer),
+      ),
+    )
+
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
+    const helpers = await waitFor(
+      () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
+      (pids) => pids.length === 2,
+    )
+    await Effect.runPromise(Scope.close(own, Exit.void))
+
+    await waitFor(
+      () => helpers.filter((pid) => processAlive(Number(pid))),
+      (alive) => alive.length === 0,
+    )
+  })
+})
+
 // ── Broken, and reinstall ──────────────────────────────────────────────────
 
 // How an installed backend can answer `--help`, and whether that means it does not start
