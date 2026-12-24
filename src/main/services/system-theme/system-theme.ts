@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Stream, SubscriptionRef, SynchronizedRef } from 'effect'
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
 import { currentDesktop } from '../../utils/config'
+import { fromPromise } from '../../utils/effect'
 import { InvalidationService } from '../invalidation'
 import type { SystemThemePlatform } from './system-theme.interface'
 import {
@@ -55,7 +56,7 @@ export class SystemThemeService extends Context.Service<
       const refresh = SynchronizedRef.modifyEffect(lastTheme, (previous) =>
         SubscriptionRef.get(platform).pipe(
           Effect.flatMap((current) =>
-            Effect.tryPromise(() => detectSystemTheme(provider, current?.readScheme() ?? null)),
+            fromPromise(() => detectSystemTheme(provider, current?.readScheme() ?? null)),
           ),
           Effect.tap((theme) =>
             previous !== null && !sameTheme(previous, theme)
