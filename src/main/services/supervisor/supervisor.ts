@@ -1,6 +1,18 @@
 import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
-import { Context, Effect, Layer } from 'effect'
-import type * as SqlClient from 'effect/sql/SqlClient'
+import {
+  Cause,
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Layer,
+  Queue,
+  Result,
+  Semaphore,
+} from 'effect'
 import { fromPromise } from '../../utils/effect'
 import { DatabaseService } from '../database/database'
 import { DisplayService } from '../display'
@@ -15,10 +27,10 @@ import type {
   SupervisorCommand,
   SupervisorResults,
 } from '@wallpaperx/contracts/supervisor'
-import type { ScreenEntry, Start } from './supervisor.types'
+import type { SavedScreen, ScreenEntry, Start } from './supervisor.types'
 import {
   FALLBACK_SCREEN,
-  QUITTING,
+  SupervisorQuitting,
   chooseRenderer,
   distinctPlacements,
   keepsScreens,
@@ -26,6 +38,7 @@ import {
   pickRenderer,
   renderersFor,
   restartPlacements,
+  startFailure,
 } from './supervisor.utils'
 import { saveScreens, savedScreens } from './supervisor.sql'
 
@@ -35,8 +48,8 @@ import { saveScreens, savedScreens } from './supervisor.sql'
  * them, and hand back sessions. It is what callers ask to change the screens:
  * it works out which screens a command means, from the connected screens and
  * window mode, and announces each change on the invalidation service.
- * Commands run one at a time through one queue,
- * so two callers never interleave on the same screen. Screens are saved in
+ * Commands run one at a time, each in a fiber of the supervisor's own that
+ * holds its one permit, so two callers never interleave on the same screen. Screens are saved in
  * `screen_state` after every command, so the next launch can restore them,
  * and read back before the first command runs. When the database cannot be
  * read, screens still show but are not remembered across launches. See
@@ -47,13 +60,15 @@ export class SupervisorService extends Context.Service<
   SupervisorService,
   {
     /**
-     * Commands run one at a time, in order. Fails once the app is quitting.
+     * Commands run one at a time, in order. Fails with `SupervisorQuitting`
+     * once the app is quitting, as does a command `shutdown` cut short; a
+     * `show` whose placements function rejects fails with its error.
      * A start refused because the app is quitting never forgets a screen.
      * When a backend dies by itself, its screens are forgotten and `wallpaper.stopped` is announced.
      */
     dispatch<K extends SupervisorCommand['kind']>(
       command: Extract<SupervisorCommand, { kind: K }>,
-    ): Effect.Effect<SupervisorResults[K], Error>
+    ): Effect.Effect<SupervisorResults[K], SupervisorQuitting | Error>
 
     /**
      * What each screen shows right now. Answers at once. The screens saved by the
@@ -61,7 +76,10 @@ export class SupervisorService extends Context.Service<
      */
     screens(): ReadonlyMap<string, ScreenState>
 
-    /** Synchronous. Refuses new work, tells every renderer to stop, and keeps the saved screens for next launch. */
+    /**
+     * Synchronous. Refuses new work, tells every renderer to stop, interrupts
+     * the command running and those waiting, and keeps the saved screens for next launch.
+     */
     shutdown(): void
   }
 >()('wallpaperx/SupervisorService') {
@@ -73,24 +91,30 @@ export class SupervisorService extends Context.Service<
       const invalidation = yield* InvalidationService
       const renderer = yield* RendererService
       const settings = yield* SettingsService
-      const run = <A, E>(program: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> =>
-        Effect.runPromise(database.run(program))
 
       const entries = new Map<string, ScreenEntry>()
-      let queue: Promise<unknown> = Promise.resolve()
       let closed = false
       // Whether the saved screens have been read; the first command reads them
       let loaded = false
       // False once reading the saved screens failed, so a save cannot wipe what is there
       let remembers = true
-      // The last save, which the next one waits for, so they land in order
-      let saving: Promise<void> = Promise.resolve()
+
+      // One permit, so commands run one at a time, in the order they came
+      const commandLock = yield* Semaphore.make(1)
+      // Each command runs in a fiber of its own here: a caller that stops waiting
+      // does not cut it short, and `shutdown` interrupts them all
+      const commands = yield* FiberSet.make()
+      // Saves waiting to be written, each with the screens as they were when it was asked for
+      const saves = yield* Queue.unbounded<{
+        screens: ReadonlyMap<string, SavedScreen>
+        written: Deferred.Deferred<void>
+      }>()
 
       // Each command's handler, so `dispatch` answers with that command's result
       const handlers: {
         [K in SupervisorCommand['kind']]: (
           command: Extract<SupervisorCommand, { kind: K }>,
-        ) => Promise<SupervisorResults[K]>
+        ) => Effect.Effect<SupervisorResults[K], Error>
       } = {
         show: ({ placements, replace }) => show(placements, replace ?? false),
         restart: ({ kinds }) => restart(kinds),
@@ -101,9 +125,23 @@ export class SupervisorService extends Context.Service<
 
       function dispatch<K extends SupervisorCommand['kind']>(
         command: Extract<SupervisorCommand, { kind: K }>,
-      ): Promise<SupervisorResults[K]> {
+      ): Effect.Effect<SupervisorResults[K], SupervisorQuitting | Error> {
         const handle = handlers[command.kind]
-        return enqueue(() => handle(command))
+        const run = commandLock.withPermit(
+          Effect.suspend(() => {
+            // A command queued before quit never runs
+            if (closed) return Effect.fail(new SupervisorQuitting())
+            return loaded ? handle(command) : Effect.andThen(load, handle(command))
+          }),
+        )
+        return Effect.gen(function* () {
+          if (closed) return yield* new SupervisorQuitting()
+          const fiber = yield* FiberSet.run(commands, run)
+          const exit = yield* Fiber.await(fiber)
+          // Cut short by `shutdown`
+          if (Exit.hasInterrupts(exit)) return yield* new SupervisorQuitting()
+          return yield* exit
+        })
       }
 
       function snapshot(): ReadonlyMap<string, ScreenState> {
@@ -118,28 +156,23 @@ export class SupervisorService extends Context.Service<
       function shutdown(): void {
         closed = true
         for (const each of Object.values(renderer.renderers)) each.shutdown()
+        for (const fiber of commands) fiber.interruptUnsafe()
       }
 
       // ── Commands ───────────────────────────────────────────────────────────
 
-      function enqueue<T>(task: () => Promise<T>): Promise<T> {
-        if (closed) return Promise.reject(new Error(QUITTING))
-        const result = queue.then(async () => {
-          // A command queued before quit never runs
-          if (closed) throw new Error(QUITTING)
-          if (!loaded) await load()
-          return task()
-        })
-        queue = result.catch(() => undefined)
-        return result
-      }
-
-      async function show(placements: Placements, replace: boolean): Promise<ShowResult> {
-        const asked = typeof placements === 'function' ? await placements(snapshot()) : placements
-        const windowMode = await readWindowMode()
+      const show = Effect.fnUntraced(function* (
+        placements: Placements,
+        replace: boolean,
+      ): Effect.fn.Return<ShowResult, Error> {
+        const asked =
+          typeof placements === 'function'
+            ? yield* fromPromise(() => placements(snapshot()))
+            : placements
+        const windowMode = yield* readWindowMode
         const connected =
           !windowMode && asked.some((placement) => !placement.screens)
-            ? await connectedScreens()
+            ? yield* connectedScreens
             : []
         const list = distinctPlacements(onScreens(asked, { windowMode, connected }))
         const placed = new Set(list.flatMap((placement) => placement.screens))
@@ -149,48 +182,50 @@ export class SupervisorService extends Context.Service<
         const fallback = new Map(
           list.flatMap((placement) => placement.screens.map((screen) => [screen, placement.item])),
         )
-        const rest = await release([...placed, ...cleared], fallback)
+        const rest = yield* release([...placed, ...cleared], fallback)
 
         const result: ShowResult = { shown: [], failed: [], pauseFailed: [] }
-        for (const start of rest) await startOn(start, result)
+        for (const start of rest) yield* startOn(start, result)
         for (const placement of list) {
-          if (await startOn(placement, result)) result.shown.push(...placement.screens)
+          if (yield* startOn(placement, result)) result.shown.push(...placement.screens)
         }
         // What a placement moved away from stays saved while the backend is missing or unusable, as the placement could not start
         const missing = result.failed.some((failed) => keepsScreens(failed.reason))
         if (!missing && !closed) for (const screen of cleared) entries.delete(screen)
-        await save()
+        yield* save
         invalidation.emit('wallpaper.applied')
         return result
-      }
+      })
 
-      async function restart(kinds?: readonly WallpaperKind[]): Promise<ShowResult> {
-        const windowMode = await readWindowMode()
+      const restart = Effect.fnUntraced(function* (kinds?: readonly WallpaperKind[]) {
+        const windowMode = yield* readWindowMode
         const placements = async (current: ReadonlyMap<string, ScreenState>) =>
           restartPlacements(current, windowMode).filter(
             (placement) => !kinds || kinds.includes(placement.item.kind),
           )
-        return show(placements, !kinds)
-      }
+        return yield* show(placements, !kinds)
+      })
 
-      async function stop(screens?: string[]): Promise<SupervisorResults['stop']> {
+      const stop = Effect.fnUntraced(function* (
+        screens?: string[],
+      ): Effect.fn.Return<SupervisorResults['stop']> {
         // In window mode one windowed backend stands in for the screens
-        const named = screens && (await readWindowMode()) ? [...screens, WINDOW_SCREEN] : screens
+        const named = screens && (yield* readWindowMode) ? [...screens, WINDOW_SCREEN] : screens
         const stopped = known(named)
-        const rest = await release(stopped)
+        const rest = yield* release(stopped)
         for (const screen of stopped) entries.delete(screen)
         // Restart failures only forget those screens, which the stop announces anyway
         const ignored: ShowResult = { shown: [], failed: [], pauseFailed: [] }
-        for (const start of rest) await startOn(start, ignored)
-        await save()
+        for (const start of rest) yield* startOn(start, ignored)
+        yield* save
         invalidation.emit('wallpaper.stopped')
         return { stopped }
-      }
+      })
 
-      async function setPaused(
+      const setPaused = Effect.fnUntraced(function* (
         screens: string[] | undefined,
         paused: boolean,
-      ): Promise<SupervisorResults['pause']> {
+      ): Effect.fn.Return<SupervisorResults['pause']> {
         const changed: string[] = []
         const failed: string[] = []
         const targets = known(screens)
@@ -208,7 +243,8 @@ export class SupervisorService extends Context.Service<
         }
 
         for (const [session, requested] of bySession) {
-          const reached = paused ? await session.pause?.() : await session.resume?.()
+          const toggle = paused ? session.pause : session.resume
+          const reached = toggle ? yield* toggle : false
           if (!reached) {
             failed.push(...requested)
             continue
@@ -221,11 +257,11 @@ export class SupervisorService extends Context.Service<
           }
         }
         if (changed.length > 0) {
-          await save()
+          yield* save
           invalidation.emit(paused ? 'wallpaper.paused' : 'wallpaper.resumed')
         }
         return { changed, failed }
-      }
+      })
 
       // ── Sessions ───────────────────────────────────────────────────────────
 
@@ -235,10 +271,10 @@ export class SupervisorService extends Context.Service<
        * back the rest of each stopped session, one per session, with its own item.
        * The screens keep their entries, no longer live.
        */
-      async function release(
+      const release = Effect.fnUntraced(function* (
         screens: string[],
         fallback: ReadonlyMap<string, ScreenItem> = new Map(),
-      ): Promise<Start[]> {
+      ) {
         const targets = new Set(screens)
         // Read before any session stops: only these may be cleared by command line
         const idle = screens.filter((screen) => !entries.get(screen)?.session)
@@ -247,7 +283,7 @@ export class SupervisorService extends Context.Service<
         const rest: Start[] = []
         for (const session of sessions) {
           const left = screensOf(session).filter((screen) => !targets.has(screen))
-          await session.stop()
+          yield* session.stop
           for (const screen of screensOf(session)) delete entries.get(screen)?.session
           const first = left[0] && entries.get(left[0])
           if (first) rest.push({ screens: left, item: first.item })
@@ -258,11 +294,11 @@ export class SupervisorService extends Context.Service<
           if (!item) continue
           // Whichever renderer drew it, as the choice may have changed since
           for (const each of renderersFor(renderer.renderers, item.kind)) {
-            await each.clear({ screens: [screen], item })
+            yield* each.clear({ screens: [screen], item })
           }
         }
         return rest
-      }
+      })
 
       /**
        * Start `item` on `screens` and record the sessions, pausing any whose
@@ -270,12 +306,12 @@ export class SupervisorService extends Context.Service<
        * screens unless the backend is missing or the app is quitting. Returns
        * whether it started.
        */
-      async function startOn(
+      const startOn = Effect.fnUntraced(function* (
         { screens, item, paused }: Start,
         result: ShowResult,
-      ): Promise<boolean> {
-        const choice = await chooseRenderer(renderer, item.kind)
-        if (choice.fallback) console.warn(`[supervisor] ${choice.fallback}`)
+      ) {
+        const choice = yield* chooseRenderer(renderer, item.kind)
+        if (choice.fallback) yield* Effect.logWarning(`[supervisor] ${choice.fallback}`)
         const picked = pickRenderer(renderer.renderers, item, choice.id)
         if (!picked) {
           result.failed.push({
@@ -287,23 +323,21 @@ export class SupervisorService extends Context.Service<
           return false
         }
 
-        let sessions: RenderSession[] = []
-        const started = await picked.start({
-          screens,
-          item,
-          onExit: (lost) => lose(sessions, lost),
-        })
+        let sessions: readonly RenderSession[] = []
+        const started = yield* Effect.result(
+          picked.start({ screens, item, onExit: (lost) => lose(sessions, lost) }),
+        )
 
-        if (!started.ok) {
-          result.failed.push({ screens, reason: started.reason, message: started.message })
+        if (Result.isFailure(started)) {
+          result.failed.push(startFailure(screens, started.failure))
           // A missing or unusable backend, or a quit, keeps what the screens showed, so the next start brings it back
-          if (!keepsScreens(started.reason) && !closed) {
+          if (!keepsScreens(started.failure.reason) && !closed) {
             for (const screen of screens) entries.delete(screen)
           }
           return false
         }
 
-        sessions = started.sessions
+        sessions = started.success
         for (const session of sessions) {
           const marks = session.screens.map(
             (screen) => paused ?? entries.get(screen)?.paused ?? false,
@@ -311,20 +345,20 @@ export class SupervisorService extends Context.Service<
           for (const screen of session.screens) {
             entries.set(screen, { item, paused: false, session })
           }
-          if (marks.some(Boolean)) await pauseNew(session, result)
+          if (marks.some(Boolean)) yield* pauseNew(session, result)
         }
         return true
-      }
+      })
 
       // Pause a session that just started on screens marked paused
-      async function pauseNew(session: RenderSession, result: ShowResult): Promise<void> {
-        const ok = (await session.pause?.()) ?? false
+      const pauseNew = Effect.fnUntraced(function* (session: RenderSession, result: ShowResult) {
+        const ok = session.pause ? yield* session.pause : false
         if (!ok) result.pauseFailed.push(...session.screens)
         for (const screen of session.screens) {
           const entry = entries.get(screen)
           if (entry?.session === session) entry.paused = ok
         }
-      }
+      })
 
       // A backend died by itself: forget the screens it still drew and announce it
       function lose(sessions: readonly RenderSession[], screens: readonly string[]): void {
@@ -335,28 +369,25 @@ export class SupervisorService extends Context.Service<
         })
         if (lost.length === 0) return
         for (const screen of lost) entries.delete(screen)
-        void save()
+        queueSave()
         invalidation.emit('wallpaper.stopped')
       }
 
       // Whether the app draws in one window instead of on the screens. Off when the settings cannot be read
-      async function readWindowMode(): Promise<boolean> {
-        try {
-          return (await Effect.runPromise(settings.loadSettings)).windowMode
-        } catch (error) {
-          console.error('Reading the window mode setting failed:', error)
-          return false
-        }
-      }
+      const readWindowMode = settings.loadSettings.pipe(
+        Effect.map(({ windowMode }) => windowMode),
+        Effect.catchCause((cause) =>
+          Effect.logError('Reading the window mode setting failed:', Cause.squash(cause)).pipe(
+            Effect.as(false),
+          ),
+        ),
+      )
 
       // Every connected screen, by name
-      async function connectedScreens(): Promise<string[]> {
-        try {
-          return (await Effect.runPromise(display.detectDisplays)).map(({ name }) => name)
-        } catch {
-          return [FALLBACK_SCREEN]
-        }
-      }
+      const connectedScreens = display.detectDisplays.pipe(
+        Effect.map((displays) => displays.map(({ name }) => name)),
+        Effect.catchCause(() => Effect.succeed([FALLBACK_SCREEN])),
+      )
 
       // The named screens the supervisor knows, each once; every screen when none are named
       function known(screens?: string[]): string[] {
@@ -376,37 +407,58 @@ export class SupervisorService extends Context.Service<
        * live. When that fails, screens are not remembered this run: a save then
        * could replace what the next launch would restore.
        */
-      async function load(): Promise<void> {
+      const load = Effect.suspend(() => {
         loaded = true
-        try {
-          const saved = await run(savedScreens)
+        return database.run(savedScreens)
+      }).pipe(
+        Effect.map((saved) => {
           for (const [screen, { item, paused }] of saved) entries.set(screen, { item, paused })
-        } catch (error) {
+        }),
+        Effect.catchCause((cause) => {
           remembers = false
-          console.error(
+          return Effect.logError(
             'Reading the saved screens failed; screens are not remembered this run:',
-            error,
+            Cause.squash(cause),
           )
-        }
-      }
+        }),
+      )
 
-      // Saved screens must outlive a quit, so nothing is saved once it starts. A failed save is logged
-      function save(): Promise<void> {
-        if (closed || !remembers) return saving
+      // One fiber writes the saves, one at a time in the order they were asked
+      // for, so they land in order. A failed save is logged
+      yield* Queue.take(saves).pipe(
+        Effect.flatMap(({ screens, written }) =>
+          Clock.currentTimeMillis.pipe(
+            Effect.flatMap((at) => database.run(saveScreens(screens, at))),
+            Effect.catchCause((cause) =>
+              Effect.logError('Saving the screens failed:', Cause.squash(cause)),
+            ),
+            Effect.andThen(Deferred.succeed(written, undefined)),
+          ),
+        ),
+        Effect.forever,
+        Effect.forkScoped,
+      )
+
+      // Ask for the screens as they are now to be saved. Saved screens must outlive
+      // a quit, so nothing is saved once it starts
+      function queueSave(): Deferred.Deferred<void> | undefined {
+        if (closed || !remembers) return undefined
+        const written = Deferred.makeUnsafe<void>()
         const screens = new Map(
           [...entries].map(([screen, { item, paused }]) => [screen, { item, paused }]),
         )
-        saving = saving
-          .then(() => run(saveScreens(screens, Date.now())))
-          .then(
-            () => undefined,
-            (error: unknown) => console.error('Saving the screens failed:', error),
-          )
-        return saving
+        Queue.offerUnsafe(saves, { screens, written })
+        return written
       }
 
+      // `queueSave`, then wait until it is written
+      const save = Effect.suspend(() => {
+        const written = queueSave()
+        return written ? Deferred.await(written) : Effect.void
+      })
+
       return SupervisorService.of({
-        dispatch: (command) => fromPromise(() => dispatch(command)),
+        dispatch,
         screens: snapshot,
         shutdown,
       })

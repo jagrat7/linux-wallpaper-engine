@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
+import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
@@ -25,35 +26,37 @@ const APP_AWWW_NAMESPACE = `wallpaperx-${createHash('sha256')
   .slice(0, 8)}`
 const loadUtils = () => import('./renderer.utils')
 let tools: Awaited<ReturnType<typeof loadUtils>>
-type WallpaperTool = Awaited<ReturnType<typeof tools.runningWallpaperTools>>[number]
+type WallpaperTool = Effect.Success<ReturnType<typeof tools.runningWallpaperTools>>[number]
+/** The background programs running now, as `runningWallpaperTools` reads them. */
+const running = (self?: number) => Effect.runPromise(tools.runningWallpaperTools(self))
 
 beforeAll(async () => {
   tools = await loadUtils()
 })
 afterAll(() => env.dispose())
 
+/** Why a start of linux-wallpaperengine in `state` is refused, if it is. */
+const refusal = (state: Parameters<typeof tools.backendRefusal>[1]) => {
+  const refused = tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, state)
+  return refused && { reason: refused.reason, message: refused.message }
+}
+
 describe('backendRefusal', () => {
   it('refuses a missing backend and a version the app cannot drive, and lets a broken one run', () => {
     const unusable =
       'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist. linux-wallpaperengine built on 2025-12-10 or later is needed.'
-    expect(tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, undefined)).toEqual({
-      ok: false,
+    expect(refusal(undefined)).toEqual({
       reason: 'missing-backend',
       message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
     })
-    expect(tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, { installed: false })).toMatchObject({
-      reason: 'missing-backend',
-    })
-    expect(tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, { installed: true, unusable })).toEqual({
-      ok: false,
+    expect(refusal({ installed: false })).toMatchObject({ reason: 'missing-backend' })
+    expect(refusal({ installed: true, unusable })).toEqual({
       reason: 'unusable-backend',
       message: unusable,
     })
     // A broken program still runs, so the start reports what it says
-    expect(
-      tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, { installed: true, broken: 'it crashed' }),
-    ).toBeUndefined()
-    expect(tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, { installed: true })).toBeUndefined()
+    expect(refusal({ installed: true, broken: 'it crashed' })).toBeUndefined()
+    expect(refusal({ installed: true })).toBeUndefined()
   })
 })
 
@@ -161,7 +164,7 @@ describe('the wallpaper tools that are already running', () => {
           ])
           fs.rmSync(path.join(env.bin.logDir, 'ps.calls'), { force: true })
 
-          const found = await tools.runningWallpaperTools(self)
+          const found = await running(self)
 
           const parentOf = new Map(rows.map(({ pid, ppid }) => [pid, ppid]))
           const expected = rows.flatMap(({ pid, listed }) =>
@@ -189,9 +192,9 @@ describe('the wallpaper tools that are already running', () => {
 
   it('is empty when ps cannot be run', async () => {
     fs.rmSync(path.join(env.bin.binDir, 'ps'), { force: true })
-    expect(await tools.runningWallpaperTools()).toEqual([])
+    expect(await running()).toEqual([])
     env.stub('ps', [{ args: PS_ARGS.join(' '), exitCode: 1 }])
-    expect(await tools.runningWallpaperTools()).toEqual([])
+    expect(await running()).toEqual([])
   })
 
   it('finds the decoys this run starts, skips what runs under the app, and stops none of them', async () => {
@@ -246,13 +249,13 @@ describe('the wallpaper tools that are already running', () => {
 
     // Waits until every process has started under its name, and the app's own swaybg with it
     const everyone = await waitFor(
-      async () => byPid(await tools.runningWallpaperTools(-1)),
+      async () => byPid(await running(-1)),
       (found) => found.length === expected.length + 1,
     )
     expect(everyone.filter(({ pid }) => !expected.some((one) => one.pid === pid))).toEqual([
       expect.objectContaining({ command: 'swaybg', label: 'swaybg' }),
     ])
-    expect(byPid(await tools.runningWallpaperTools(self))).toEqual(expected)
+    expect(byPid(await running(self))).toEqual(expected)
     expect(tools.wallpaperToolsWarning(expected)).toBe(
       "swaybg, Omarchy's swaybg, hyprpaper, swww-daemon, Omarchy's background and awww-daemon are also drawing the desktop background, so they may cover the app's wallpaper or show through it. The app leaves them running.",
     )

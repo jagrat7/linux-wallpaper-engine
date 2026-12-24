@@ -2,7 +2,6 @@ import * as fs from 'node:fs/promises'
 import type { ChildProcess, StdioOptions } from 'node:child_process'
 import * as path from 'node:path'
 import type { AppSettings } from '@wallpaperx/contracts/app'
-import type { ScalingOption } from '@wallpaperx/contracts/display'
 import {
   KIND_RENDERERS,
   RENDERER_BACKENDS,
@@ -13,14 +12,15 @@ import {
   type RendererOption,
   type WallpaperKey,
 } from '@wallpaperx/contracts/provider'
-import type { StartResult } from '@wallpaperx/contracts/renderer'
+import { MissingBackend, StartFailed, UnusableBackend } from '@wallpaperx/contracts/renderer'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   WALLPAPER_KINDS,
   type DebugInfo,
   type WallpaperKind,
+  type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { Effect } from 'effect'
+import { Cause, Effect } from 'effect'
 import type { BackendService } from '../backends/backend'
 import type { SettingsService } from '../settings'
 import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
@@ -43,6 +43,12 @@ const EARLY_EXIT_GRACE_MS = 100
 // How long `waitForExit` waits for a SIGKILLed process
 const EXIT_TIMEOUT_MS = 2000
 
+/** What a start answers once the app is quitting. */
+export const QUITTING_MESSAGE = 'The app is quitting'
+
+/** The failed start once the app is quitting: `shutdown` could no longer kill what it would spawn. */
+export const quitting = (): StartFailed => new StartFailed({ message: QUITTING_MESSAGE })
+
 /** Freeze or resume a backend through its handle. False if it could not be reached. */
 export const signalBackend = (signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess): boolean => {
   try {
@@ -54,70 +60,69 @@ export const signalBackend = (signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess)
 
 /**
  * Kill, by command line, backends this app has no handle for, such as ones a
- * crashed run left behind. A pattern that matches nothing is fine. Returns
- * whether any pattern matched.
+ * crashed run left behind. A pattern that matches nothing is fine. Succeeds
+ * with whether any pattern matched.
  */
-export const killMatching = async (patterns: string[]): Promise<boolean> => {
-  let matched = false
-  for (const pattern of patterns) {
+export const killMatching = (patterns: string[]): Effect.Effect<boolean> =>
+  Effect.forEach(patterns, (pattern) =>
     // pkill exits 1 when nothing matched
-    const killed = await hostExecFileAsync('pkill', ['-9', '-f', pattern]).then(
-      () => true,
-      () => false,
-    )
-    matched ||= killed
-  }
-  return matched
-}
+    Effect.promise(() =>
+      hostExecFileAsync('pkill', ['-9', '-f', pattern]).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  ).pipe(Effect.map((killed) => killed.some(Boolean)))
+
+const hasExited = (proc: ChildProcess): boolean =>
+  proc.exitCode !== null || proc.signalCode !== null
 
 /** Whether `proc` dies within a short grace period, as a backend that cannot show its wallpaper does. */
 export const exitedEarly = (
   proc: ChildProcess,
   graceMs = EARLY_EXIT_GRACE_MS,
-): Promise<boolean> => {
-  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve(true)
-  return new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => {
+): Effect.Effect<boolean> =>
+  Effect.callback<boolean>((resume) => {
+    if (hasExited(proc)) return resume(Effect.succeed(true))
+    const stopListening = () => {
       proc.off('exit', onExit)
       proc.off('error', onError)
-      resolve(false)
-    }, graceMs)
+    }
     const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-      clearTimeout(timer)
-      proc.off('error', onError)
-      console.warn(`[renderer] backend exited early (code=${code}, signal=${signal ?? 'none'})`)
-      resolve(true)
+      stopListening()
+      resume(
+        Effect.logWarning(
+          `[renderer] backend exited early (code=${code}, signal=${signal ?? 'none'})`,
+        ).pipe(Effect.as(true)),
+      )
     }
     // A backend that could not be started at all reports an error and may never exit
     const onError = (error: Error) => {
       if (proc.pid !== undefined) return
-      clearTimeout(timer)
-      proc.off('exit', onExit)
-      console.warn(`[renderer] backend failed to start: ${error.message}`)
-      resolve(true)
+      stopListening()
+      resume(
+        Effect.logWarning(`[renderer] backend failed to start: ${error.message}`).pipe(
+          Effect.as(true),
+        ),
+      )
     }
     proc.once('exit', onExit)
     proc.on('error', onError)
-  })
-}
+    return Effect.sync(stopListening)
+  }).pipe(Effect.timeoutOrElse({ duration: graceMs, orElse: () => Effect.succeed(false) }))
 
 /**
- * Resolves once `proc` has exited, or after `timeoutMs` if it never does. The
+ * Ends once `proc` has exited, or after `timeoutMs` if it never does. The
  * bound is deliberate: SIGKILL cannot be ignored, but a process stuck in the
  * kernel can outlive it, and a caller must not hang on it.
  */
-export const waitForExit = (proc: ChildProcess, timeoutMs = EXIT_TIMEOUT_MS): Promise<void> => {
-  if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve()
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      proc.off('exit', done)
-      resolve()
-    }
-    const timer = setTimeout(done, timeoutMs)
+export const waitForExit = (proc: ChildProcess, timeoutMs = EXIT_TIMEOUT_MS): Effect.Effect<void> =>
+  Effect.callback<void>((resume) => {
+    if (hasExited(proc)) return resume(Effect.void)
+    const done = () => resume(Effect.void)
     proc.once('exit', done)
-  })
-}
+    return Effect.sync(() => proc.off('exit', done))
+  }).pipe(Effect.timeoutOption(timeoutMs), Effect.asVoid)
 
 /**
  * Every process one process-based renderer started. Starts them detached,
@@ -177,18 +182,15 @@ export class BackendProcesses {
    * Freeze (SIGSTOP) or resume (SIGCONT) a backend, as `signalBackend` does.
    * Remembers which handles are frozen, so `kill` can resume them first.
    */
-  async signal(signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess): Promise<boolean> {
-    const delivered = signalBackend(signal, proc)
-    if (delivered) {
-      if (signal === 'SIGSTOP') this.frozen.add(proc)
-      else this.frozen.delete(proc)
-    }
-    return delivered
-  }
-
-  /** Whether `proc` is held with SIGSTOP. */
-  isFrozen(proc: ChildProcess): boolean {
-    return this.frozen.has(proc)
+  signal(signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess): Effect.Effect<boolean> {
+    return Effect.sync(() => {
+      const delivered = signalBackend(signal, proc)
+      if (delivered) {
+        if (signal === 'SIGSTOP') this.frozen.add(proc)
+        else this.frozen.delete(proc)
+      }
+      return delivered
+    })
   }
 
   /** SIGKILL one process. Its `onExit` reports `killed`. */
@@ -201,6 +203,14 @@ export class BackendProcesses {
     } catch {
       /* already dead */
     }
+  }
+
+  /** `kill`, then wait for it to exit (`waitForExit`). */
+  stop(proc: ChildProcess): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      this.kill(proc)
+      return waitForExit(proc)
+    })
   }
 
   /** SIGKILL every process still running. Synchronous, for app quit. */
@@ -240,34 +250,40 @@ export const backendMissingMessage = (backend: Backend): string =>
 
 /**
  * The failed start for a backend in `state` that a renderer must not run:
- * `missing-backend` when it is not on PATH, `unusable-backend` with the reason
+ * `MissingBackend` when it is not on PATH, `UnusableBackend` with the reason
  * when it is a version the app cannot drive. Undefined when it can run. A
  * broken backend is still run, so the start reports what the program says.
  */
 export const backendRefusal = (
   backend: Backend,
   state: BackendState | undefined,
-): StartResult | undefined => {
-  if (!state?.installed) {
-    return { ok: false, reason: 'missing-backend', message: backendMissingMessage(backend) }
-  }
-  if (state.unusable) return { ok: false, reason: 'unusable-backend', message: state.unusable }
+): MissingBackend | UnusableBackend | undefined => {
+  if (!state?.installed) return new MissingBackend({ message: backendMissingMessage(backend) })
+  if (state.unusable) return new UnusableBackend({ message: state.unusable })
   return undefined
 }
 
 /**
- * Where `backend` stands, from the backend service, and the failed start when
- * a renderer must not run it (`backendRefusal`). The first thing a `start`
+ * Where `backend` stands, from the backend service, failing with its refusal
+ * when a renderer must not run it (`backendRefusal`). The first thing a `start`
  * does. The service trusts its lookups for a few seconds and runs the help
  * only once per file, so this is cheap at every start.
  */
-export const checkBackend = async (
+export const checkBackend = (
   deps: Pick<RendererDeps, 'backend'>,
   backend: Backend,
-): Promise<{ state: BackendState | undefined; refusal: StartResult | undefined }> => {
-  const state = (await Effect.runPromise(deps.backend.query([backend]))).get(backend.command)
-  return { state, refusal: backendRefusal(backend, state) }
-}
+): Effect.Effect<BackendState | undefined, MissingBackend | UnusableBackend> =>
+  deps.backend.query([backend]).pipe(
+    Effect.flatMap((states) => {
+      const state = states.get(backend.command)
+      const refusal = backendRefusal(backend, state)
+      return refusal ? Effect.fail(refusal) : Effect.succeed(state)
+    }),
+  )
+
+/** Whether `command` is on PATH, found as `spawn` finds it. */
+export const commandExists = (command: string): Effect.Effect<boolean> =>
+  Effect.promise(() => hostCommandExists(command))
 
 /** The programs that draw the desktop background, found by the name they run as. */
 export const WALLPAPER_TOOL_COMMANDS = [
@@ -362,13 +378,13 @@ export const wallpaperToolsWarning = (tools: readonly WallpaperTool[]): string |
  * (`findWallpaperTools`), read from `ps`. Empty when `ps` cannot be run. Reads
  * only: the app never stops them.
  */
-export const runningWallpaperTools = async (self = process.pid): Promise<WallpaperTool[]> => {
-  const listed = await hostExecFileAsync('ps', ['-e', '-ww', '-o', 'pid=,ppid=,args=']).then(
-    ({ stdout }) => stdout,
-    () => '',
-  )
-  return findWallpaperTools(parseProcessList(listed), self)
-}
+export const runningWallpaperTools = (self = process.pid): Effect.Effect<WallpaperTool[]> =>
+  Effect.promise(() =>
+    hostExecFileAsync('ps', ['-e', '-ww', '-o', 'pid=,ppid=,args=']).then(
+      ({ stdout }) => stdout,
+      () => '',
+    ),
+  ).pipe(Effect.map((listed) => findWallpaperTools(parseProcessList(listed), self)))
 
 // ── Debug log ──────────────────────────────────────────────────────────────
 
@@ -404,57 +420,80 @@ export const makeDebugLog = (settings: SettingsService['Service']) => {
   }
 }
 
-// ── Still images: the file and overrides a renderer shows ───────────────────
-
-/** The file the library saved for `wallpaperId`. Null when it has none or cannot be read. */
-export const savedImageFile = async (
-  deps: Pick<RendererDeps, 'provider'>,
-  wallpaperId: WallpaperKey,
-): Promise<string | null> => {
-  try {
-    return (await Effect.runPromise(deps.provider.findWallpapers([wallpaperId])))[0]?.folder ?? null
-  } catch (error) {
-    console.error(`Finding the file of ${wallpaperId} failed:`, error)
-    return null
-  }
-}
+// ── What a start shows: the wallpaper's path and overrides ─────────────────
 
 /**
- * The file wallpaper `wallpaperId` is. When the library has none for it, or the
- * saved one is gone, the library is scanned first. Null when it still has none.
+ * `effect`, or `fallback` once it fails or dies, logged with `message`: for a
+ * read a start can do without. An interruption still interrupts.
  */
-export const imageFileOf = async (
+const orLogged =
+  <B>(message: string, fallback: B) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A | B, never, R> =>
+    effect.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError(message, Cause.squash(cause)).pipe(Effect.as(fallback)),
+      ),
+    )
+
+/** Whether `folder` is there on disk. */
+const folderExists = (folder: string): Effect.Effect<boolean> =>
+  Effect.promise(() =>
+    fs.access(folder).then(
+      () => true,
+      () => false,
+    ),
+  )
+
+/**
+ * The path the library saved for `wallpaperId`: a project's folder, or an
+ * image's file. Null when it has none or cannot be read.
+ */
+export const savedPathOf = (
   deps: Pick<RendererDeps, 'provider'>,
   wallpaperId: WallpaperKey,
-): Promise<string | null> => {
-  const saved = await savedImageFile(deps, wallpaperId)
-  if (saved !== null && (await folderExists(saved))) return saved
-  const library = await Effect.runPromise(deps.provider.readLibrary({ settled: true })).catch(
-    (error: unknown) => {
-      console.error(`Scanning the library for ${wallpaperId} failed:`, error)
-      return []
-    },
+): Effect.Effect<string | null> =>
+  deps.provider.findWallpapers([wallpaperId]).pipe(
+    Effect.map((saved) => saved[0]?.folder ?? null),
+    orLogged(`Finding the path of ${wallpaperId} failed:`, null),
   )
+
+/**
+ * The path wallpaper `wallpaperId` starts from. When the library has none for
+ * it, or the saved one is gone, as when the library moved while the app was
+ * closed or on the first launch after an import, the library is scanned first.
+ * Null when it still has none.
+ */
+export const wallpaperPathOf = Effect.fnUntraced(function* (
+  deps: Pick<RendererDeps, 'provider'>,
+  wallpaperId: WallpaperKey,
+) {
+  const saved = yield* savedPathOf(deps, wallpaperId)
+  if (saved !== null && (yield* folderExists(saved))) return saved
+  // Answers from the scans when the database cannot be read, so a wallpaper still shows then
+  const library = yield* deps.provider
+    .readLibrary({ settled: true })
+    .pipe(orLogged(`Scanning the library for ${wallpaperId} failed:`, []))
   const scanned = library.find(({ provider, id }) => wallpaperKey(provider, id) === wallpaperId)
   return scanned?.path ?? saved
-}
+})
 
-/** The scaling `wallpaperId` shows with: its override, else the setting. The setting alone when the overrides cannot be read. */
-export const imageScalingOf = async (
+/** The user's overrides of wallpaper `wallpaperId`. None when they cannot be read, so the wallpaper still shows. */
+export const overridesOf = (
+  deps: Pick<RendererDeps, 'provider'>,
+  wallpaperId: WallpaperKey,
+): Effect.Effect<WallpaperOverrides> =>
+  deps.provider
+    .readOverrides(wallpaperId)
+    .pipe(orLogged(`Reading the overrides of ${wallpaperId} failed, showing it without:`, {}))
+
+/** The scaling `wallpaperId` shows with: its override, else the setting. */
+export const imageScalingOf = Effect.fnUntraced(function* (
   deps: Pick<RendererDeps, 'provider' | 'settings'>,
   wallpaperId: WallpaperKey,
-): Promise<ScalingOption> => {
-  const settings = await Effect.runPromise(deps.settings.loadSettings)
-  try {
-    return (
-      (await Effect.runPromise(deps.provider.readOverrides(wallpaperId))).scaling ??
-      settings.defaultScaling
-    )
-  } catch (error) {
-    console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
-    return settings.defaultScaling
-  }
-}
+) {
+  const settings = yield* deps.settings.loadSettings
+  return (yield* overridesOf(deps, wallpaperId)).scaling ?? settings.defaultScaling
+})
 
 // ── Picking the renderer for a kind ────────────────────────────────────────
 
@@ -580,14 +619,14 @@ export const CHOOSABLE_KINDS = WALLPAPER_KINDS.filter((kind) => KIND_RENDERERS[k
 /**
  * Every kind with more than one renderer, each renderer with whether it works
  * on this machine, and the one that draws the kind. Reads the settings, the
- * backend service, the session's environment and the running processes.
- * `wallpaperEngineShowing` adds awww's warning, and other background programs
- * running (`runningWallpaperTools`) add theirs to swaybg's and awww's.
+ * backend service, the session's environment and the running processes, all at
+ * once. `wallpaperEngineShowing` adds awww's warning, and other background
+ * programs running (`runningWallpaperTools`) add theirs to swaybg's and awww's.
  */
-export const detectRenderers = async (
+export const detectRenderers = Effect.fnUntraced(function* (
   deps: { backend: BackendService['Service']; settings: SettingsService['Service'] },
   options: { wallpaperEngineShowing?: boolean; env?: NodeJS.ProcessEnv } = {},
-): Promise<KindRenderers[]> => {
+) {
   const backends = [
     ...new Map(
       CHOOSABLE_KINDS.flatMap((kind) => KIND_RENDERERS[kind]).map((id) => {
@@ -597,26 +636,24 @@ export const detectRenderers = async (
     ).values(),
   ]
   const daemons = backends.flatMap((backend) => backend.daemon ?? [])
-  const [states, settings, found, tools] = await Promise.all([
-    Effect.runPromise(deps.backend.query(backends)),
-    Effect.runPromise(deps.settings.loadSettings),
-    Promise.all(daemons.map(async (daemon) => [daemon, await hostCommandExists(daemon)] as const)),
-    runningWallpaperTools(),
-  ])
+  const [states, settings, missingDaemons, tools] = yield* Effect.all(
+    [
+      deps.backend.query(backends),
+      deps.settings.loadSettings,
+      Effect.filter(daemons, (daemon) => Effect.map(commandExists(daemon), (found) => !found), {
+        concurrency: 'unbounded',
+      }),
+      runningWallpaperTools(),
+    ],
+    { concurrency: 'unbounded' },
+  )
   const toolsWarning = wallpaperToolsWarning(tools)
   const facts: RendererFacts = {
     states,
-    missingDaemons: new Set(found.filter(([, exists]) => !exists).map(([daemon]) => daemon)),
+    missingDaemons: new Set(missingDaemons),
     layerShell: layerShellProblem(options.env ?? process.env),
     wallpaperEngineShowing: options.wallpaperEngineShowing ?? false,
     ...(toolsWarning && { toolsWarning }),
   }
   return CHOOSABLE_KINDS.map((kind) => kindRenderers(kind, chosenRenderer(kind, settings), facts))
-}
-
-/** Whether `folder` is there on disk. */
-export const folderExists = (folder: string): Promise<boolean> =>
-  fs.access(folder).then(
-    () => true,
-    () => false,
-  )
+})

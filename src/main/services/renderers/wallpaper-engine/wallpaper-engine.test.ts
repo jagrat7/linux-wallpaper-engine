@@ -1,9 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
+import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import type { RenderSession, StartError } from '@wallpaperx/contracts/renderer'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   type WallpaperOverrides,
@@ -42,6 +44,17 @@ afterAll(async () => {
 })
 
 const SCREENS = [env.screen('DP-1'), env.screen('HDMI-A-1'), 'default']
+
+/** A start, run: its sessions, or why it failed and the message, if it has one. */
+const startResult = (start: Effect.Effect<RenderSession[], StartError>) =>
+  app.run(
+    start.pipe(
+      Effect.map((sessions) => ({ ok: true as const, sessions })),
+      Effect.catch(({ reason, message }) =>
+        Effect.succeed({ ok: false as const, reason, ...(message && { message }) }),
+      ),
+    ),
+  )
 
 const backendSettings = fc.record(
   {
@@ -138,11 +151,13 @@ it(
             }),
           )
 
-          const started = await wallpaperEngineRenderer.start({
-            screens,
-            item: { kind: 'wallpaper-engine', wallpaperId: KEY },
-            onExit: () => {},
-          })
+          const started = await startResult(
+            wallpaperEngineRenderer.start({
+              screens,
+              item: { kind: 'wallpaper-engine', wallpaperId: KEY },
+              onExit: () => {},
+            }),
+          )
           expect(started.ok).toBe(true)
 
           const args = expectedArgs(
@@ -158,7 +173,7 @@ it(
           )
 
           debugLog.clear(screens[0])
-          if (started.ok) for (const session of started.sessions) await session.stop()
+          if (started.ok) for (const session of started.sessions) await app.run(session.stop)
           expect(env.liveBackends()).toEqual([])
         },
       ),
@@ -173,13 +188,15 @@ it('reports a backend that dies at once, and records the wallpaper as broken', a
   const wallpaperEngineRenderer = app.service(RendererService).renderers['linux-wallpaperengine']
   const compatibilityService = app.service(CompatibilityService)
 
-  const started = await wallpaperEngineRenderer.start({
-    screens: [env.screen('DP-1')],
-    item: { kind: 'wallpaper-engine', wallpaperId: 'steam:exit-early' },
-    onExit: () => {
-      throw new Error('onExit is never called for a start that failed')
-    },
-  })
+  const started = await startResult(
+    wallpaperEngineRenderer.start({
+      screens: [env.screen('DP-1')],
+      item: { kind: 'wallpaper-engine', wallpaperId: 'steam:exit-early' },
+      onExit: () => {
+        throw new Error('onExit is never called for a start that failed')
+      },
+    }),
+  )
 
   expect(started).toEqual({ ok: false, reason: 'exited-early' })
   expect(env.liveBackends()).toEqual([])

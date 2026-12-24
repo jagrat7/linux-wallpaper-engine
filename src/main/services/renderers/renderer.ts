@@ -52,7 +52,7 @@ export class RendererService extends Context.Service<
   static readonly detectWith = (
     deps: { backend: BackendService['Service']; settings: SettingsService['Service'] },
     options?: { wallpaperEngineShowing?: boolean },
-  ): Effect.Effect<KindRenderers[]> => Effect.promise(() => detectRenderers(deps, options))
+  ): Effect.Effect<KindRenderers[]> => detectRenderers(deps, options)
 
   static readonly layer = Layer.effect(
     RendererService,
@@ -65,6 +65,7 @@ export class RendererService extends Context.Service<
         provider: yield* ProviderService,
         settings,
         debugLog: makeDebugLog(settings),
+        scope: yield* Effect.scope,
       }
       const wallpaperEngine = new WallpaperEngineRenderer(deps)
 
@@ -75,7 +76,7 @@ export class RendererService extends Context.Service<
           awww: new AwwwRenderer(deps),
         },
         debugLog: deps.debugLog,
-        probe: (wallpaperPath) => Effect.promise(() => wallpaperEngine.probe(wallpaperPath)),
+        probe: (wallpaperPath) => wallpaperEngine.probe(wallpaperPath),
         detect: (options) => RendererService.detectWith(deps, options),
       })
     }),
