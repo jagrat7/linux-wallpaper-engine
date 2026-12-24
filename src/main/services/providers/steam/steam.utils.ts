@@ -111,7 +111,7 @@ async function readWallpaper(
       before.resolution.width > 0 &&
       before.resolution.height > 0 &&
       before.fileSize === fileSize &&
-      Math.round(before.dateAdded) === Math.round(dateAdded) &&
+      before.dateAdded === Math.round(dateAdded) &&
       !(await isOrHoldsLink(wallpaperPath))
     const preview = project.preview ? path.join(wallpaperPath, project.preview) : undefined
 

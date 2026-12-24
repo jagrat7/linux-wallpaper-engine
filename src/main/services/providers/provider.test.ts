@@ -131,6 +131,15 @@ describe('the library', () => {
       size: project + 30,
     })
 
+    const sameSize = path.join(env.root, 'same-size.mp4')
+    fs.writeFileSync(sameSize, '2560,1440\n'.padEnd(30))
+    fs.renameSync(sameSize, video)
+    expect(await read()).toEqual({
+      title: 'Again',
+      resolution: { width: 2560, height: 1440 },
+      size: project + 30,
+    })
+
     fs.mkdirSync(path.join(folder, 'sounds'))
     fs.writeFileSync(path.join(folder, 'sounds', 'rain.ogg'), 'rain')
     expect((await read()).size).toBe(project + 34)
