@@ -1,8 +1,10 @@
-import { Effect, type Context, type Layer } from 'effect'
+import { Effect, Stream, type Context, type Layer } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { vi } from 'vite-plus/test'
+import type { InvalidationKey } from '@wallpaperx/contracts/app'
 import type { AppRuntime, AppServices } from '../../src/main/runtime'
 import { DatabaseService } from '../../src/main/services/database/database'
+import { InvalidationService } from '../../src/main/services/invalidation'
 import { SupervisorService } from '../../src/main/services/supervisor/supervisor'
 import type { TestEnv } from './test-env'
 
@@ -101,4 +103,22 @@ export const bootApp = async (env: TestEnv, options: BootOptions = {}): Promise<
       await runtime.dispose()
     },
   }
+}
+
+/**
+ * Calls `onKey` with each key `runtime`'s services announce from now on, until the
+ * returned function is called or the runtime is disposed. It subscribes before it
+ * returns, and a key reaches `onKey` as it is emitted.
+ */
+export const onInvalidate = (
+  runtime: AppRuntime,
+  onKey: (key: InvalidationKey) => void,
+): (() => void) => {
+  const listening = runtime.runFork(
+    Effect.gen(function* () {
+      const invalidation = yield* InvalidationService
+      yield* Stream.runForEach(invalidation.subscribe, (key) => Effect.sync(() => onKey(key)))
+    }),
+  )
+  return () => listening.interruptUnsafe()
 }

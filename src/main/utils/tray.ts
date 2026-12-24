@@ -8,6 +8,7 @@ import {
   Tray,
   type NativeImage,
 } from 'electron'
+import { Effect, Stream } from 'effect'
 import { serviceOf, type AppRuntime } from '../runtime'
 import { InvalidationService } from '../services/invalidation'
 import { SupervisorService } from '../services/supervisor/supervisor'
@@ -173,16 +174,19 @@ export const createAppTray = ({
   }
 
   // Keep the tray menu in sync with playback state (apply/stop/pause/resume)
-  const unsubscribeInvalidation = invalidation.subscribe((key) => {
-    if (isPlaybackInvalidationKey(key)) refreshMenu()
-  })
+  const menuRefresh = runtime.runFork(
+    invalidation.subscribe.pipe(
+      Stream.filter(isPlaybackInvalidationKey),
+      Stream.runForEach(() => Effect.sync(refreshMenu)),
+    ),
+  )
 
   // Swap menu icon variants when the system theme flips between dark and light
   const handleThemeUpdated = () => refreshMenu()
   nativeTheme.on('updated', handleThemeUpdated)
 
   const dispose = (): void => {
-    unsubscribeInvalidation()
+    menuRefresh.interruptUnsafe()
     nativeTheme.off('updated', handleThemeUpdated)
     if (trayStartupRetry !== null) {
       trayStartupRetry.stop()

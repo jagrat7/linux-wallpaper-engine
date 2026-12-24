@@ -3,11 +3,10 @@ import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { processAlive, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
-import { InvalidationService } from '../invalidation'
 import { SettingsService } from '../settings'
 import { SupervisorService } from './supervisor'
 
@@ -119,7 +118,7 @@ const item = (wallpaper: number): ScreenItem => ({
 const launch = async (real: Pick<Real, 'stopped'>): Promise<Real> => {
   const app = await bootApp(env)
   const launched = Object.assign(real, { app, supervisor: app.service(SupervisorService) })
-  app.service(InvalidationService).subscribe((key) => {
+  onInvalidate(app.runtime, (key) => {
     if (key === 'wallpaper.stopped' && launched.app === app) launched.stopped++
   })
   return launched

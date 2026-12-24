@@ -8,11 +8,11 @@ import {
 import { WORKSHOP_RESOLUTION_OPTIONS, WORKSHOP_TAG_OPTIONS } from '@wallpaperx/contracts/workshop'
 import { PROVIDER_DESCRIPTORS } from '@wallpaperx/contracts/provider'
 import { REMOTE_IDS, type BrowseQuery, type RemoteItem } from '@wallpaperx/contracts/remote'
+import { onInvalidate } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
 import { fakeSteam, resetFakeSteam, type FakeWorkshopItem } from '#test/helpers/steamworks'
 import { createTestEnv } from '#test/helpers/test-env'
-import { InvalidationService } from '../../invalidation'
 
 // The Steam remote through its RPC routes, against the fake `steamworks.js` in
 // test/helpers/steamworks.ts: a Workshop held in memory that answers queries by
@@ -30,13 +30,13 @@ const steamRuns = (running: boolean) => {
 /** A fresh app process: the remote, its routes and the invalidation service, none connected yet. */
 const launch = async () => {
   vi.resetModules()
-  const { makeAppRuntime, serviceOf } = await import('../../../runtime')
+  const { makeAppRuntime } = await import('../../../runtime')
   const { inProcessCaller } = await import('../../../rpc/client')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
   const runtime = makeAppRuntime()
   const announced = { status: 0 }
-  serviceOf(runtime, InvalidationService).subscribe((key) => {
+  onInvalidate(runtime, (key) => {
     if (key === 'remote.status') announced.status++
   })
   // Disposing the runtime disposes the remotes, as quitting does
