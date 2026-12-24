@@ -240,6 +240,9 @@ export interface FakeMonitor {
   y?: number
   refreshRate?: number
   primary?: boolean
+  /** Hyprland's scale and rotation (1 is a quarter turn); only `hyprctl` reports them. */
+  scale?: number
+  transform?: number
 }
 
 /**
@@ -267,6 +270,8 @@ export const writeFakeDisplays = (
       x: m.x ?? 0,
       y: m.y ?? 0,
       refreshRate: m.refreshRate ?? 60,
+      scale: m.scale ?? 1,
+      transform: m.transform ?? 0,
       focused: m.primary ?? false,
     })),
   )

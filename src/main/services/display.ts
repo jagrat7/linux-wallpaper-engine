@@ -1,4 +1,3 @@
-import { z } from 'zod'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import {
@@ -11,14 +10,24 @@ import {
   type Display,
 } from '@wallpaperx/contracts/display'
 import { hostExecAsync } from '../utils/host'
-import { hyprlandMonitorSchema } from './display.utils'
+import { parseHyprlandDisplays } from './display.utils'
 import { settingsService } from './settings'
 
 export const displayService = {
   async detectDisplays(): Promise<Display[]> {
     const displays: Display[] = []
 
-    // Try xrandr first (X11)
+    // Try Hyprland first: its XWayland answers xrandr too, with sizes and
+    // positions that need not match the real layout
+    try {
+      const { stdout } = await hostExecAsync(DISPLAY_COMMANDS.hyprlandMonitors)
+      const monitors = parseHyprlandDisplays(stdout)
+      if (monitors.length > 0) return monitors
+    } catch {
+      // hyprctl not available, or Hyprland is not running
+    }
+
+    // Try xrandr (X11, and XWayland elsewhere)
     try {
       const { stdout } = await hostExecAsync(DISPLAY_COMMANDS.xrandrQuery)
       const lines = stdout.split('\n')
@@ -117,42 +126,6 @@ export const displayService = {
       }
     } catch {
       // wlr-randr not available or failed
-    }
-
-    // Try Hyprland's native monitor API
-    try {
-      const { stdout } = await hostExecAsync(DISPLAY_COMMANDS.hyprlandMonitors)
-      const monitors = z
-        .array(z.unknown())
-        .parse(JSON.parse(stdout))
-        .flatMap((entry) => {
-          const parsed = hyprlandMonitorSchema.safeParse(entry)
-          return parsed.success ? [parsed.data] : []
-        })
-
-      for (const monitor of monitors) {
-        if (!monitor.name || !monitor.width || !monitor.height) continue
-
-        displays.push({
-          id: monitor.name,
-          name: monitor.name,
-          resolution: `${monitor.width}x${monitor.height}`,
-          width: monitor.width,
-          height: monitor.height,
-          x: monitor.x ?? 0,
-          y: monitor.y ?? 0,
-          refreshRate: Math.round(monitor.refreshRate ?? DEFAULT_REFRESH_RATE),
-          primary: monitor.focused ?? displays.length === 0,
-          connected: true,
-          degraded: false,
-        })
-      }
-
-      if (displays.length > 0) {
-        return displays
-      }
-    } catch {
-      // hyprctl not available or failed
     }
 
     // Try gnome-randr for GNOME Wayland
