@@ -817,10 +817,10 @@ export async function showInPreview(id: string, document: MakerDocument): Promis
 async function writeLiveCopy(root: string, id: string, document: MakerDocument) {
   const beside = path.dirname(root)
   for (const name of await fs.readdir(beside)) {
-    const pid = /^\.preview-(\d+)-/.exec(name)?.[1]
+    const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
     if (pid && !existsSync(`/proc/${pid}`)) await removeLiveCopy(path.join(beside, name))
   }
-  const copy = await fs.mkdtemp(path.join(beside, `.preview-${process.pid}-`))
+  const copy = await fs.mkdtemp(path.join(beside, `.wallpaperx-preview-${process.pid}-`))
   liveCopies.add(copy)
   try {
     const entries = await fs.readdir(path.join(root, id), { withFileTypes: true })

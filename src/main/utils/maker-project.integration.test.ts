@@ -153,7 +153,7 @@ async function openPreview(id: string) {
 }
 
 const copies = async () =>
-  (await fs.readdir(scratch)).filter((name) => name.startsWith('.preview-'))
+  (await fs.readdir(scratch)).filter((name) => name.startsWith('.wallpaperx-preview-'))
 
 const sound = (loop: boolean, visible = true): MakerLayer => ({
   kind: 'sound',
@@ -528,9 +528,9 @@ describe('scene project generator', () => {
       const project = await write('wpx-opened', newDocument('opened', WIDTH, HEIGHT))
       const added = new Date('2024-01-01')
       await fs.utimes(project, added, added)
-      const running = `.preview-${process.ppid}-other-app`
+      const running = `.wallpaperx-preview-${process.ppid}-other-app`
       await fs.mkdir(path.join(scratch, running))
-      await fs.mkdir(path.join(scratch, '.preview-99999999-killed'))
+      await fs.mkdir(path.join(scratch, '.wallpaperx-preview-99999999-killed'))
 
       const preview = await openPreview('wpx-opened')
       const [renderer] = await waitFor(env.liveBackends, (backends) => backends.length > 0)
