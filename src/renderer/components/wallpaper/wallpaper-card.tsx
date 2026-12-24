@@ -40,7 +40,7 @@ export const WallpaperCard = memo(function WallpaperCard({
   return (
     <div
       className={cn(
-        'cv-auto group bg-card relative cursor-pointer overflow-hidden rounded-xl border transition-all duration-200',
+        'cv-auto group bg-card has-focus-visible:border-ring has-focus-visible:ring-ring/50 relative cursor-pointer overflow-hidden rounded-xl border transition-all duration-200 has-focus-visible:ring-3',
         glassClassName,
         selected
           ? '!border-primary ring-primary/20 ring-2'
@@ -53,14 +53,16 @@ export const WallpaperCard = memo(function WallpaperCard({
       onBlur={updatePlaying}
     >
       <WallpaperThumbnail
-        src={playing && still?.animated ? wallpaper.thumbnail : still?.url}
+        src={
+          !wallpaper.thumbnail || (playing && still?.animated) ? wallpaper.thumbnail : still?.url
+        }
         alt={wallpaper.title}
         enableHover={true}
       >
         <button
           type="button"
           aria-label={wallpaper.title}
-          className="focus-visible:ring-ring absolute inset-0 cursor-pointer rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset"
+          className="absolute inset-0 cursor-pointer outline-none"
         />
         {/* Gradient overlay at bottom */}
         {/* Gradient overlay with smooth fade and blur */}

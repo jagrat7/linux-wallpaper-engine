@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
 
 interface WallpaperThumbnailProps {
+  /** Nothing is drawn while it is undefined; an empty one shows as a missing image. */
   src: string | undefined
   alt: string
   className?: string
@@ -19,16 +20,18 @@ export function WallpaperThumbnail({
 }: WallpaperThumbnailProps) {
   return (
     <div className={cn('relative aspect-square overflow-hidden', containerClassName)}>
-      <img
-        src={src}
-        alt={alt}
-        draggable={false}
-        className={cn(
-          'size-full object-cover',
-          enableHover && 'transition-transform duration-300 group-hover:scale-105',
-          className,
-        )}
-      />
+      {src !== undefined && (
+        <img
+          src={src}
+          alt={alt}
+          draggable={false}
+          className={cn(
+            'size-full object-cover',
+            enableHover && 'transition-transform duration-300 group-hover:scale-105',
+            className,
+          )}
+        />
+      )}
       {children}
     </div>
   )

@@ -37,19 +37,16 @@ async function makeFrame(src: string, signal: AbortSignal): Promise<Omit<StaticF
   return inDecodeTurn(signal, async () => {
     const decoder = new ImageDecoder({ data: file.stream(), type: file.type })
     const { image } = await decoder.decode()
-    const { displayWidth, displayHeight } = image
-    const scale = Math.min(1, SHORT_SIDE / Math.min(displayWidth, displayHeight))
-    const small = await createImageBitmap(image, {
-      resizeWidth: Math.round(displayWidth * scale),
-      resizeHeight: Math.round(displayHeight * scale),
-      resizeQuality: 'medium',
-    })
+    const scale = Math.min(1, SHORT_SIDE / Math.min(image.displayWidth, image.displayHeight))
+    const canvas = new OffscreenCanvas(image.displayWidth * scale, image.displayHeight * scale)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('No 2D canvas')
+    context.imageSmoothingQuality = 'medium'
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
     const animated = decoder.tracks.selectedTrack?.animated ?? false
     image.close()
     decoder.close()
 
-    const canvas = new OffscreenCanvas(small.width, small.height)
-    canvas.getContext('bitmaprenderer')?.transferFromImageBitmap(small)
     const webp = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
     const base64 = new Uint8Array(await webp.arrayBuffer()).toBase64()
     return { url: `data:image/webp;base64,${base64}`, animated }
