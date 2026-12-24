@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import { Effect } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import {
   providerDescriptor,
@@ -44,7 +45,7 @@ export class SteamProvider implements IProvider {
   constructor(
     private readonly roots: () => Promise<string[]>,
     private readonly remote: () =>
-      | { mutate(action: RemoteAction): Promise<MutationResult> }
+      | { mutate(action: RemoteAction): Effect.Effect<MutationResult> }
       | undefined,
     private readonly announce: () => void,
   ) {}
@@ -93,7 +94,9 @@ export class SteamProvider implements IProvider {
     if (wallpaper && !wallpaper.workshopId) return { success: false, error: PRESET_REMOVE_MESSAGE }
 
     const remote = this.remote()
-    return remote ? remote.mutate({ kind: 'remove', id: action.id }) : noRemote('steam')
+    return remote
+      ? Effect.runPromise(remote.mutate({ kind: 'remove', id: action.id }))
+      : noRemote('steam')
   }
 
   /** Scan every library, then watch the folders it found. */

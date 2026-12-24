@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import { Effect } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import {
   providerDescriptor,
@@ -38,7 +39,7 @@ export class WallhavenProvider implements IProvider {
    */
   constructor(
     private readonly remote: () =>
-      | { mutate(action: RemoteAction): Promise<MutationResult> }
+      | { mutate(action: RemoteAction): Effect.Effect<MutationResult> }
       | undefined,
     private readonly announce: () => void,
     private readonly folder: () => string | Promise<string> = () => downloadFolder('wallhaven'),
@@ -81,7 +82,9 @@ export class WallhavenProvider implements IProvider {
   async mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult> {
     if (action.kind !== 'remove') return { success: false, error: FOLDERS_MESSAGE }
     const remote = this.remote()
-    return remote ? remote.mutate({ kind: 'remove', id: action.id }) : noRemote('wallhaven')
+    return remote
+      ? Effect.runPromise(remote.mutate({ kind: 'remove', id: action.id }))
+      : noRemote('wallhaven')
   }
 
   /** Make the folder when it is not there yet, so it can be watched, then read it. */

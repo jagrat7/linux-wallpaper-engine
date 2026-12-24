@@ -1,5 +1,6 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
+import { Effect } from 'effect'
 import {
   KIND_BACKENDS,
   PROVIDER_DESCRIPTORS,
@@ -251,8 +252,8 @@ export const noRemote = (id: ProviderId): MutationResult => ({
  * when this version has none.
  */
 export const remoteOf = (remotes: RemoteService['Service'], id: RemoteId) => ({
-  mutate: (action: RemoteAction): Promise<MutationResult> =>
-    remotes.remoteFor(id)?.mutate(action) ?? Promise.resolve(noRemote(id)),
+  mutate: (action: RemoteAction): Effect.Effect<MutationResult> =>
+    remotes.remoteFor(id)?.mutate(action) ?? Effect.succeed(noRemote(id)),
 })
 
 // How long the folders may stay quiet before a change counts as finished
