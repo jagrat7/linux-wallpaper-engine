@@ -176,12 +176,16 @@ export const rpcMutation = <T extends RpcTag>(tag: T) => ({
  */
 export const invalidate = async (tag: RpcTag, input?: unknown) => {
   const filters = { queryKey: rpcKey(tag, input) }
-  const firstFetchUnderWay = queryClient
+  const firstFetches = queryClient
     .getQueryCache()
     .findAll({ ...filters, fetchStatus: 'fetching' })
-    .some(({ state }) => state.data === undefined)
+    .filter(({ state }) => state.data === undefined)
+    .map((query) => query.promise)
   await queryClient.invalidateQueries(filters)
-  if (firstFetchUnderWay) await queryClient.invalidateQueries(filters)
+  if (firstFetches.length === 0) return
+  // `invalidateQueries` does not wait for a query whose page was left
+  await Promise.allSettled(firstFetches)
+  await queryClient.invalidateQueries(filters)
 }
 
 /**
