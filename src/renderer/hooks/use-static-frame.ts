@@ -11,7 +11,7 @@ export interface StaticFrame {
 const SHORT_SIDE = 512
 const MAX_FRAMES = 300
 const MAX_AGE_MS = 5 * 60_000
-const MAX_DECODES = 2
+const MAX_DECODES = 4
 
 const frames = new Map<string, StaticFrame>()
 
@@ -35,7 +35,13 @@ async function makeFrame(src: string, signal: AbortSignal): Promise<Omit<StaticF
   const response = await fetch(src, { signal })
   const file = await response.blob()
   return inDecodeTurn(signal, async () => {
-    const decoder = new ImageDecoder({ data: file.stream(), type: file.type })
+    const decoder = new ImageDecoder({
+      data: file.stream(),
+      type: file.type,
+      // Lets a large JPEG decode at a fraction of its size
+      desiredWidth: 1280,
+      desiredHeight: 1280,
+    })
     const { image } = await decoder.decode()
     const scale = Math.min(1, SHORT_SIDE / Math.min(image.displayWidth, image.displayHeight))
     const canvas = new OffscreenCanvas(image.displayWidth * scale, image.displayHeight * scale)
