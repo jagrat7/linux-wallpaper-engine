@@ -210,7 +210,6 @@ void app.whenReady().then(() => {
 
 // Dispose tray before quitting
 app.on('before-quit', () => {
-  serviceOf(runtime, SystemThemeService).stopWatching()
   serviceOf(runtime, RemoteService).disposeRemotes()
   isQuitting = true
   appTray?.dispose()

@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs'
+import { existsSync, readFileSync, watch } from 'node:fs'
 import path from 'node:path'
+import { Effect, Queue, Stream } from 'effect'
 import { hostExecAsync } from '../../utils/host'
 import type { SystemThemePlatform } from './system-theme.interface'
 import type { SystemTheme, SystemThemePalette, ThemeScheme } from '@wallpaperx/contracts/theme'
@@ -8,17 +9,8 @@ import type { DesktopThemeProvider } from './system-theme.types'
 /** How long theme file changes may keep coming before the theme is read again. */
 export const WATCH_DEBOUNCE_MS = 100
 
-type TimerHandle = ReturnType<typeof setTimeout>
 type ElectronNativeTheme = typeof import('electron').nativeTheme
 type ElectronSystemPreferences = typeof import('electron').systemPreferences
-type ThemeRefreshCoordinatorOptions = {
-  detect: () => Promise<SystemTheme>
-  onChange: (theme: SystemTheme) => void
-  onError?: (error: unknown) => void
-  debounceMs: number
-  setTimer?: (callback: () => void, delay: number) => TimerHandle
-  clearTimer?: (timer: TimerHandle) => void
-}
 
 const PORTAL_DESTINATION = 'org.freedesktop.portal.Desktop'
 const PORTAL_PATH = '/org/freedesktop/portal/desktop'
@@ -91,81 +83,18 @@ export const portal = {
   },
 }
 
-export const themeRefresh = {
-  createCoordinator({
-    detect,
-    onChange,
-    onError = () => {},
-    debounceMs,
-    setTimer = setTimeout,
-    clearTimer = clearTimeout,
-  }: ThemeRefreshCoordinatorOptions) {
-    let activeRefresh: Promise<SystemTheme> | null = null
-    let trailingRefreshRequested = false
-    let debounceTimer: TimerHandle | null = null
-    let lastSuccessfulTheme: SystemTheme | null = null
-    let lastSerializedTheme: string | null = null
+/** Each change `platform` reports, while the stream runs. */
+export const platformChanges = (platform: SystemThemePlatform): Stream.Stream<void> =>
+  Stream.callback<void>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => platform.subscribe(() => Queue.offerUnsafe(queue, undefined))),
+      (unsubscribe) => Effect.sync(unsubscribe),
+    ),
+  )
 
-    const runRefreshes = async (): Promise<SystemTheme> => {
-      let result: SystemTheme | null = null
-      let detectionError: unknown
-
-      do {
-        trailingRefreshRequested = false
-        try {
-          const theme = await detect()
-          const serialized = JSON.stringify(theme)
-          if (lastSerializedTheme !== null && serialized !== lastSerializedTheme) onChange(theme)
-          lastSuccessfulTheme = theme
-          lastSerializedTheme = serialized
-          result = theme
-          detectionError = undefined
-        } catch (error) {
-          onError(error)
-          detectionError = error
-          result = lastSuccessfulTheme
-        }
-      } while (trailingRefreshRequested)
-
-      if (result !== null) return result
-      throw detectionError
-    }
-
-    const refresh = (): Promise<SystemTheme> => {
-      if (activeRefresh !== null) {
-        trailingRefreshRequested = true
-        return activeRefresh
-      }
-      activeRefresh = runRefreshes().finally(() => {
-        activeRefresh = null
-      })
-      return activeRefresh
-    }
-
-    const requestRefresh = () => void refresh().catch(() => {})
-
-    const cancelDebouncedRefresh = () => {
-      if (debounceTimer === null) return
-      clearTimer(debounceTimer)
-      debounceTimer = null
-    }
-
-    const requestDebouncedRefresh = () => {
-      cancelDebouncedRefresh()
-      debounceTimer = setTimer(() => {
-        debounceTimer = null
-        requestRefresh()
-      }, debounceMs)
-    }
-
-    return {
-      refresh,
-      requestRefresh,
-      requestDebouncedRefresh,
-      cancelDebouncedRefresh,
-    }
-  },
-}
+/** Whether two reads of the theme give the same scheme and palette. */
+export const sameTheme = (a: SystemTheme, b: SystemTheme): boolean =>
+  JSON.stringify(a) === JSON.stringify(b)
 
 export const readText = (filePath: string): string | null => {
   try {
@@ -175,34 +104,45 @@ export const readText = (filePath: string): string | null => {
   }
 }
 
-export const watchThemeFiles = (
-  filePaths: readonly string[],
-  onChange: () => void,
-  onError: (error: unknown) => void = () => {},
-): FSWatcher[] => {
-  const filesByDirectory = new Map<string, Set<string>>()
-  filePaths.forEach((filePath) => {
-    const directory = path.dirname(filePath)
-    if (!existsSync(directory)) return
-    const fileNames = filesByDirectory.get(directory) ?? new Set<string>()
-    fileNames.add(path.basename(filePath))
-    filesByDirectory.set(directory, fileNames)
-  })
+const warnWatchFailed = (error: unknown) => Effect.logWarning('Failed to watch system theme:', error)
 
-  const watchers: FSWatcher[] = []
-  filesByDirectory.forEach((fileNames, directory) => {
-    try {
-      const watcher = watch(directory, (_, fileName) => {
-        if (fileName === null || fileNames.has(fileName)) onChange()
+/**
+ * Each change to one of `filePaths`, while the stream runs. Their folders are
+ * watched, so a file replaced by a rename counts too; a folder that does not
+ * exist is left out. A folder that cannot be watched, or a watch that fails
+ * later, logs a warning and the other watches go on. They close when the stream ends.
+ */
+export const themeFileChanges = (filePaths: readonly string[]): Stream.Stream<void> =>
+  Stream.callback<void>((queue) =>
+    Effect.gen(function* () {
+      // A watch fails outside any fiber, so its warning runs with this stream's services
+      const runWarning = Effect.runForkWith(yield* Effect.context())
+      const filesByDirectory = new Map<string, Set<string>>()
+      filePaths.forEach((filePath) => {
+        const directory = path.dirname(filePath)
+        if (!existsSync(directory)) return
+        const fileNames = filesByDirectory.get(directory) ?? new Set<string>()
+        fileNames.add(path.basename(filePath))
+        filesByDirectory.set(directory, fileNames)
       })
-      watcher.on('error', onError)
-      watchers.push(watcher)
-    } catch (error) {
-      onError(error)
-    }
-  })
-  return watchers
-}
+
+      for (const [directory, fileNames] of filesByDirectory) {
+        yield* Effect.acquireRelease(
+          Effect.try({
+            try: () => {
+              const watcher = watch(directory, (_, fileName) => {
+                if (fileName === null || fileNames.has(fileName)) Queue.offerUnsafe(queue, undefined)
+              })
+              watcher.on('error', (error) => runWarning(warnWatchFailed(error)))
+              return watcher
+            },
+            catch: (error) => error,
+          }),
+          (watcher) => Effect.sync(() => watcher.close()),
+        ).pipe(Effect.catch(warnWatchFailed))
+      }
+    }),
+  )
 
 export const subtleSidebarColor = (
   accent: string | undefined,
