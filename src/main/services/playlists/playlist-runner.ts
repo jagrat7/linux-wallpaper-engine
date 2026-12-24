@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import type { Playlist, PlaylistRef } from '@wallpaperx/contracts/playlist'
 import type { DatabaseService } from '../database/database'
 import type { SettingsService } from '../settings'
-import { fromPromise } from '../../utils/effect'
+import { toError } from '../../utils/effect'
 import { hostCommandExists } from '../../utils/host'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
@@ -11,7 +11,7 @@ import {
   type ApplyWallpaperOptions,
 } from '@wallpaperx/contracts/wallpaper'
 import { ensureSteamConfigPath, writeSteamPlaylist } from './playlist.utils'
-import { playableFolders } from './playlist.sql'
+import { PlaylistRejected, playableFolders } from './playlist.sql'
 
 // Starts the backend and records it against `screens`, as playing from wallpaper
 // `lead`. Injected by the renderer, which owns every backend, to avoid a circular import
@@ -27,14 +27,17 @@ interface PlaylistRunnerDeps {
   database: DatabaseService['Service']
   settings: SettingsService['Service']
   getPlaylist(ref: PlaylistRef): Effect.Effect<Playlist | null>
-  resolveWallpaperEngineAssetsDir(): Effect.Effect<string | null>
+  /** The Steam libraries, where Wallpaper Engine's config and assets are. */
+  readonly steamLibraries: Effect.Effect<string[], Error>
+  readonly assetsDir: Effect.Effect<string | null>
 }
 
 /**
  * Starts `linux-wallpaperengine --playlist` for playlist `id`. The database
  * holds the playlist, but the backend reads it from Steam's `config.json`, so
  * the playlist's installed wallpapers are written there under its name, in
- * their saved order, just before launch.
+ * their saved order, just before launch. Answers why it could not start, in
+ * words the UI shows.
  * Goes when native playlists replace `--playlist` (JAG-74).
  */
 export const startPlaylistProcess = (
@@ -45,53 +48,49 @@ export const startPlaylistProcess = (
 ): Effect.Effect<{ success: boolean; error?: string }> =>
   Effect.gen(function* () {
     const playlist = yield* deps.getPlaylist({ id })
-    if (!playlist) {
-      return { success: false, error: 'Playlist not found' }
-    }
-
+    if (!playlist) return yield* new PlaylistRejected({ message: 'Playlist not found' })
     if (playlist.items.length === 0) {
-      return { success: false, error: 'Playlist has no wallpapers' }
+      return yield* new PlaylistRejected({ message: 'Playlist has no wallpapers' })
     }
-
     if (!(yield* Effect.promise(() => hostCommandExists('linux-wallpaperengine')))) {
-      return { success: false, error: BACKEND_NOT_INSTALLED_ERROR_MESSAGE }
+      return yield* new PlaylistRejected({ message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE })
     }
 
-    return yield* Effect.gen(function* () {
-      const playable = yield* deps.database.run(playableFolders(playlist.id))
-      const folders = playable.map((wallpaper) => wallpaper.path)
-      if (playable.length === 0) {
-        return { success: false, error: 'None of the playlist’s wallpapers are installed' }
-      }
+    const playable = yield* deps.database.run(playableFolders(playlist.id))
+    if (playable.length === 0) {
+      return yield* new PlaylistRejected({
+        message: 'None of the playlist’s wallpapers are installed',
+      })
+    }
 
-      const { delay, timeunit, mode, order, updateonpause, videosequence } = playlist.settings
-      yield* fromPromise(async () =>
-        writeSteamPlaylist(await ensureSteamConfigPath(), {
-          name: playlist.name,
-          items: folders,
-          settings: { delay, timeunit, mode, order, updateonpause, videosequence },
-        }),
-      )
+    const { delay, timeunit, mode, order, updateonpause, videosequence } = playlist.settings
+    const configPath = yield* ensureSteamConfigPath(yield* deps.steamLibraries)
+    yield* writeSteamPlaylist(configPath, {
+      name: playlist.name,
+      items: playable.map((wallpaper) => wallpaper.path),
+      settings: { delay, timeunit, mode, order, updateonpause, videosequence },
+    })
 
-      const settings = yield* deps.settings.loadSettings
-      const screenKeys = settings.windowMode ? ['default'] : screens
-      const settingsArgs = deps.settings.settingsToArgs(
-        applyOverridesToSettings(settings, playlist.settings.overrides),
-      )
-      const assetsDir = settings.assetsDir ?? (yield* deps.resolveWallpaperEngineAssetsDir())
-      const args: string[] = []
-      if (!settings.windowMode) {
-        for (const screen of screenKeys) {
-          args.push('--screen-root', screen)
-        }
+    const settings = yield* deps.settings.loadSettings
+    const screenKeys = settings.windowMode ? ['default'] : screens
+    const settingsArgs = deps.settings.settingsToArgs(
+      applyOverridesToSettings(settings, playlist.settings.overrides),
+    )
+    const assetsDir = settings.assetsDir ?? (yield* deps.assetsDir)
+    const args: string[] = []
+    if (!settings.windowMode) {
+      for (const screen of screenKeys) {
+        args.push('--screen-root', screen)
       }
-      args.push('--playlist', playlist.name)
-      args.push(...settingsArgs)
-      if (!settings.assetsDir && assetsDir) {
-        args.push('--assets-dir', assetsDir)
-      }
+    }
+    args.push('--playlist', playlist.name)
+    args.push(...settingsArgs)
+    if (!settings.assetsDir && assetsDir) {
+      args.push('--assets-dir', assetsDir)
+    }
 
-      yield* fromPromise(() =>
+    yield* Effect.tryPromise({
+      try: () =>
         launch(
           screenKeys,
           args,
@@ -101,15 +100,11 @@ export const startPlaylistProcess = (
           },
           playable[0].id,
         ),
-      )
-
-      return { success: true }
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.succeed({
-          success: false,
-          error: error instanceof Error ? error.message : 'Failed to apply playlist',
-        }),
-      ),
-    )
-  })
+      catch: toError,
+    })
+    return { success: true }
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.succeed({ success: false, error: error.message || 'Failed to apply playlist' }),
+    ),
+  )

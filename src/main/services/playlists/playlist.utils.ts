@@ -2,150 +2,139 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { randomInt } from 'node:crypto'
 import { glob } from 'glob'
-import { Effect, Predicate } from 'effect'
-import { CACHE_TTL, STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
-import type { PlaylistOrder, SteamConfig, SteamPlaylist } from '@wallpaperx/contracts/playlist'
-import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
-import { PlaylistRejected } from './playlist.sql'
-
-let steamLibraryPathsCache: { value: string[]; timestamp: number; key: string } | null = null
+import { Effect, Predicate, Schema } from 'effect'
+import { STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
+import type { PlaylistOrder, SteamPlaylist } from '@wallpaperx/contracts/playlist'
+import { toError } from '../../utils/effect'
+import { decodeJson } from '../../utils/json'
 
 // Steam installed as a Snap keeps its root in the Snap's home
 const SNAP_STEAM_ROOTS = '.local/share/Steam'
 
+// Inside a Steam library: Wallpaper Engine's folder, its assets and its config
+const WALLPAPER_ENGINE = 'steamapps/common/wallpaper_engine'
+
 const expandHome = (basePath: string) =>
   basePath.startsWith('~') ? path.join(process.env.HOME ?? '', basePath.slice(1)) : basePath
 
-/** Steam's usual roots, and the roots of Snap installs. */
-async function steamRoots(): Promise<string[]> {
-  const snapRoots = await glob(path.join(process.env.HOME ?? '', 'snap/steam/*', SNAP_STEAM_ROOTS))
-  return [...STEAM_ROOT_PATHS.map(expandHome), ...snapRoots.toSorted()]
-}
+/** Whether something is at `target`. */
+const exists = (target: string): Effect.Effect<boolean> =>
+  Effect.promise(() =>
+    fs.access(target).then(
+      () => true,
+      () => false,
+    ),
+  )
+
+/** The Steam roots to look in: `basePaths`, or Steam's usual roots and the roots of Snap installs. */
+export const steamRoots = (basePaths?: readonly string[]): Effect.Effect<string[], Error> =>
+  basePaths
+    ? Effect.succeed(basePaths.map(expandHome))
+    : Effect.tryPromise({
+        try: () => glob(path.join(process.env.HOME ?? '', 'snap/steam/*', SNAP_STEAM_ROOTS)),
+        catch: toError,
+      }).pipe(
+        Effect.map((snapRoots) => [...STEAM_ROOT_PATHS.map(expandHome), ...snapRoots.toSorted()]),
+      )
 
 /**
- * Every Steam library under `basePaths`, or by default under Steam's usual roots
- * and Snap installs: each root, and the libraries its `libraryfolders.vdf` lists.
+ * Every Steam library under `roots`: each root, and the libraries its
+ * `libraryfolders.vdf` lists. A root that is not a Steam root adds only itself.
  */
-export async function resolveSteamLibraryPaths(basePaths?: readonly string[]): Promise<string[]> {
-  const roots = basePaths ? basePaths.map(expandHome) : await steamRoots()
-  const key = roots.join('\0')
-  if (
-    steamLibraryPathsCache?.key === key &&
-    Date.now() - steamLibraryPathsCache.timestamp <= CACHE_TTL
-  ) {
-    return steamLibraryPathsCache.value
-  }
-
-  const libraries = new Set<string>()
-
-  for (const expanded of roots) {
-    libraries.add(expanded)
-
-    const libraryFoldersPath = path.join(expanded, 'steamapps/libraryfolders.vdf')
-    try {
-      const data = await fs.readFile(libraryFoldersPath, 'utf-8')
-      const matches = data.matchAll(/"path"\s+"([^"]+)"/g)
-      for (const match of matches) {
+export const readSteamLibraries = (roots: readonly string[]): Effect.Effect<string[]> =>
+  Effect.gen(function* () {
+    const libraries = new Set<string>()
+    for (const root of roots) {
+      libraries.add(root)
+      const data = yield* Effect.promise(() =>
+        fs.readFile(path.join(root, 'steamapps/libraryfolders.vdf'), 'utf-8').catch(() => ''),
+      )
+      for (const match of data.matchAll(/"path"\s+"([^"]+)"/g)) {
         libraries.add(match[1].replace(/\\\\/g, '\\'))
       }
-    } catch {
-      /* path may not be a Steam root */
     }
-  }
+    return [...libraries]
+  })
 
-  const value = [...libraries]
-  steamLibraryPathsCache = { value, timestamp: Date.now(), key }
-  return value
-}
-
-export async function resolveWallpaperEngineAssetsDir(
-  basePaths?: string[],
-): Promise<string | null> {
-  const steamLibraryPaths = await resolveSteamLibraryPaths(basePaths)
-
-  for (const steamLibraryPath of steamLibraryPaths) {
-    const assetsDir = path.join(steamLibraryPath, 'steamapps/common/wallpaper_engine/assets')
-    try {
-      await fs.access(assetsDir)
-      return assetsDir
-    } catch {
-      /* path doesn't exist */
+/** Wallpaper Engine's `assets` folder in the first of `libraries` that has one; null when none does. */
+export const findAssetsDir = (libraries: readonly string[]): Effect.Effect<string | null> =>
+  Effect.gen(function* () {
+    for (const library of libraries) {
+      const assetsDir = path.join(library, WALLPAPER_ENGINE, 'assets')
+      if (yield* exists(assetsDir)) return assetsDir
     }
-  }
+    return null
+  })
 
-  return null
-}
-
-const DEFAULT_CONFIG: SteamConfig = {
-  steamuser: {
-    general: { playlists: [] },
-    wallpaperconfig: { selectedwallpapers: {} },
-  },
-}
-
-export async function findSteamConfigPath(): Promise<string | null> {
-  const steamLibraryPaths = await resolveSteamLibraryPaths()
-
-  for (const steamLibraryPath of steamLibraryPaths) {
-    const configPath = path.join(steamLibraryPath, 'steamapps/common/wallpaper_engine/config.json')
-    try {
-      await fs.access(configPath)
-      return configPath
-    } catch {
-      // Continue searching
+/**
+ * Wallpaper Engine's `config.json` in the first of `libraries` that has one, or
+ * a new one with no playlists in the first library it can be made in.
+ */
+export const ensureSteamConfigPath = (libraries: readonly string[]): Effect.Effect<string, Error> =>
+  Effect.gen(function* () {
+    for (const library of libraries) {
+      const configPath = path.join(library, WALLPAPER_ENGINE, 'config.json')
+      if (yield* exists(configPath)) return configPath
     }
-  }
-  return null
-}
-
-export async function ensureSteamConfigPath(): Promise<string> {
-  const existing = await findSteamConfigPath()
-  if (existing) return existing
-
-  const steamLibraryPaths = await resolveSteamLibraryPaths()
-
-  for (const steamLibraryPath of steamLibraryPaths) {
-    const configDir = path.join(steamLibraryPath, 'steamapps/common/wallpaper_engine')
-    const configPath = path.join(configDir, 'config.json')
-
-    try {
-      await fs.mkdir(configDir, { recursive: true })
-      await fs.writeFile(configPath, JSON.stringify(DEFAULT_CONFIG, null, 2))
-      return configPath
-    } catch {
-      // Continue to next path
+    for (const library of libraries) {
+      const configDir = path.join(library, WALLPAPER_ENGINE)
+      const configPath = path.join(configDir, 'config.json')
+      const made = yield* Effect.promise(() =>
+        fs
+          .mkdir(configDir, { recursive: true })
+          .then(() =>
+            fs.writeFile(configPath, JSON.stringify({ steamuser: DEFAULT_STEAMUSER }, null, 2)),
+          )
+          .then(
+            () => true,
+            () => false,
+          ),
+      )
+      if (made) return configPath
     }
-  }
+    return yield* Effect.fail(new Error('Could not find or create Wallpaper Engine config.json'))
+  })
 
-  throw new Error('Could not find or create Wallpaper Engine config.json')
+// Wallpaper Engine's file: an object whose playlists, when it has some, are a
+// list. Every field the app does not read is kept as it was
+const JsonObject = Schema.Record(Schema.String, Schema.Unknown)
+const SteamConfigJson = Schema.StructWithRest(
+  Schema.Struct({
+    steamuser: Schema.optionalKey(
+      Schema.StructWithRest(
+        Schema.Struct({
+          general: Schema.optionalKey(
+            Schema.StructWithRest(
+              Schema.Struct({ playlists: Schema.optionalKey(Schema.Array(Schema.Unknown)) }),
+              [JsonObject],
+            ),
+          ),
+        }),
+        [JsonObject],
+      ),
+    ),
+  }),
+  [JsonObject],
+)
+
+// What a config gets when it has no `steamuser`, as Wallpaper Engine starts one
+const DEFAULT_STEAMUSER: NonNullable<(typeof SteamConfigJson.Type)['steamuser']> = {
+  general: { playlists: [] },
+  wallpaperconfig: { selectedwallpapers: {} },
 }
 
-export async function readSteamConfig(configPath: string): Promise<SteamConfig> {
-  try {
-    const content = await fs.readFile(configPath, 'utf-8')
-    const parsed = JSON.parse(content)
-    // Normalise structure so callers can always assume keys are present
-    parsed.steamuser ??= DEFAULT_CONFIG.steamuser
-    parsed.steamuser.general ??= { playlists: [] }
-    parsed.steamuser.general.playlists ??= []
-    return parsed
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return structuredClone(DEFAULT_CONFIG)
-    }
-    throw error
-  }
-}
-
-export async function writeSteamConfig(configPath: string, config: SteamConfig): Promise<void> {
-  // Create backup before writing
-  try {
-    await fs.copyFile(configPath, `${configPath}.backup`)
-  } catch {
-    // Ignore backup errors
-  }
-  await fs.writeFile(configPath, JSON.stringify(config, null, 2))
-}
+/** The Steam config at `configPath`; none when it is not there. Fails when it is not JSON shaped as Wallpaper Engine writes it. */
+const readSteamConfig = (configPath: string) =>
+  Effect.tryPromise({
+    try: () => fs.readFile(configPath, 'utf-8'),
+    catch: toError,
+  }).pipe(
+    Effect.catchIf(
+      (error) => 'code' in error && error.code === 'ENOENT',
+      () => Effect.succeed('{}'),
+    ),
+    Effect.flatMap(decodeJson(SteamConfigJson, configPath)),
+  )
 
 /**
  * Puts `entry` in the Steam config at `configPath`, for `linux-wallpaperengine
@@ -154,26 +143,44 @@ export async function writeSteamConfig(configPath: string, config: SteamConfig):
  * Every other playlist stays as it was. Leaves the file alone when nothing
  * changes; otherwise copies it to `config.json.backup` first.
  */
-export async function writeSteamPlaylist(configPath: string, entry: SteamPlaylist): Promise<void> {
-  const config = await readSteamConfig(configPath)
-  // Wallpaper Engine's file may hold entries that are not playlists; they stay as they are
-  const playlists: unknown[] = (config.steamuser.general.playlists ??= [])
-  const index = playlists.findIndex(
-    (playlist) =>
-      Predicate.isObject(playlist) && 'name' in playlist && playlist.name === entry.name,
-  )
-  const found = playlists[index]
-  const before = Predicate.isObject(found) ? found : undefined
-  const settings =
-    before && 'settings' in before && Predicate.isObject(before.settings) ? before.settings : {}
-  const after = before
-    ? { ...before, items: entry.items, settings: { ...settings, ...entry.settings } }
-    : entry
-  if (before && JSON.stringify(before) === JSON.stringify(after)) return
-  if (before) playlists[index] = after
-  else playlists.push(after)
-  await writeSteamConfig(configPath, config)
-}
+export const writeSteamPlaylist = (configPath: string, entry: SteamPlaylist) =>
+  Effect.gen(function* () {
+    const config = yield* readSteamConfig(configPath)
+    const steamuser = config.steamuser ?? DEFAULT_STEAMUSER
+    // Wallpaper Engine's file may hold entries that are not playlists; they stay as they are
+    const playlists = steamuser.general?.playlists ?? []
+    const index = playlists.findIndex(
+      (playlist) =>
+        Predicate.isObject(playlist) && 'name' in playlist && playlist.name === entry.name,
+    )
+    const found = playlists[index]
+    const before = Predicate.isObject(found) ? found : undefined
+    const settings =
+      before && 'settings' in before && Predicate.isObject(before.settings) ? before.settings : {}
+    const after = before
+      ? { ...before, items: entry.items, settings: { ...settings, ...entry.settings } }
+      : entry
+    if (before && JSON.stringify(before) === JSON.stringify(after)) return
+    const written = {
+      ...config,
+      steamuser: {
+        ...steamuser,
+        general: {
+          ...steamuser.general,
+          playlists: before ? playlists.with(index, after) : [...playlists, after],
+        },
+      },
+    }
+    yield* Effect.tryPromise({
+      // A copy of the file as it was, kept beside it; one that cannot be made is not missed
+      try: () =>
+        fs
+          .copyFile(configPath, `${configPath}.backup`)
+          .catch(() => {})
+          .then(() => fs.writeFile(configPath, JSON.stringify(written, null, 2))),
+      catch: toError,
+    })
+  })
 
 type RandomIndex = (maxExclusive: number) => number
 
@@ -215,24 +222,3 @@ export function experimentalRandomizeStartItem<T>(
   if (items.length <= 1) return items
   return shuffle(items, getRandomIndex)
 }
-
-/**
- * The answer to a playlist write that threw: a refusal's own words, or else the
- * error's message or `fallback`, logged with `fallback` as its label.
- */
-export function writeFailure(error: unknown, fallback: string): MutationResult {
-  if (error instanceof PlaylistRejected) return { success: false, error: error.message }
-  console.error(`${fallback}:`, error)
-  return { success: false, error: error instanceof Error ? error.message : fallback }
-}
-
-/** `write`, answering with its failure as the result the UI shows. */
-export const answer = <A extends MutationResult>(
-  write: Effect.Effect<A, unknown>,
-  fallback: string,
-): Effect.Effect<A | MutationResult> =>
-  Effect.catch(write, (error) => Effect.sync(() => writeFailure(error, fallback)))
-
-/** `resolveWallpaperEngineAssetsDir` as an Effect. */
-export const findAssetsDir = (basePaths?: string[]): Effect.Effect<string | null> =>
-  Effect.promise(() => resolveWallpaperEngineAssetsDir(basePaths))
