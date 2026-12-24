@@ -1,6 +1,35 @@
 # Editor parity gaps
 
-Large gaps between WallpaperX's Create page and Wallpaper Engine's own editor, plus features we deliberately leave out. Renderer paths are under `dev/re/renderer/src/WallpaperEngine/`.
+Gaps between WallpaperX's Create page and Wallpaper Engine's own editor, plus features we deliberately leave out. Renderer paths are under `dev/re/renderer/src/WallpaperEngine/`.
+
+## Checklist
+
+The full list from the December 2026 parity review, most important first. "Done" means merged into `create`.
+
+| # | Gap | Status |
+|---|---|---|
+| 1 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230. Tilting a layer isn't possible, because the renderer doesn't support it. |
+| 2 | Mouse-driven effects (parallax, Cursor Ripple, X-Ray, Depth Parallax) never move in the preview | [x] Done in #224 |
+| 3 | Zoom the preview with the scroll wheel, and drag to pan | [x] Done in #225 |
+| 4 | Parallax depth per layer | [x] Done in #231 |
+| 5 | Sound-reactive effects (Pulse, Shake) don't move in the preview | [x] Done in #223 |
+| 6 | The editor's labels for which effects work are out of date | [x] Done in #228 |
+| 7 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
+| 8 | Particle settings beyond picking a preset | [x] Done in #233 |
+| 9 | An applied wallpaper ignores the mouse under windows on Hyprland | [x] Done in #236 |
+| 10 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
+| 11 | Solid colour layer | [x] Done in #232 |
+| 12 | Sound layer | [x] Done in #238 |
+| 13 | Groups (move several layers together) | [x] Done in #239, with hiding in #235 and #242 |
+| 14 | Composition layers (apply an effect to several layers at once) | [x] Done in #244 and #245. Known limits: clicking a layer inside a composition selects the composition, and its blend mode mixes with its own contents rather than with what's behind it. |
+| 15 | More user setting types (dropdown, text box) | [x] Done in #237 and #241 |
+| 16 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
+| 17 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
+| 18 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
+| 19 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
+| — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
+
+Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
 
 ## Keyframe animation and a timeline
 
