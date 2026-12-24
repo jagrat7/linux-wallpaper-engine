@@ -57,8 +57,13 @@ export async function findWallpaperFolders(roots: readonly string[]): Promise<Wa
 /**
  * Every wallpaper in `folders`, in folder order. A wallpaper in two folders is
  * read from the first. Folders without a readable `project.json` are skipped.
+ * A folder with the date and size it has in `saved` keeps its saved resolution.
  */
-export async function readWallpapers(folders: readonly WallpaperFolder[]): Promise<Wallpaper[]> {
+export async function readWallpapers(
+  folders: readonly WallpaperFolder[],
+  saved: readonly Wallpaper[],
+): Promise<Wallpaper[]> {
+  const savedByPath = new Map(saved.map((wallpaper) => [wallpaper.path, wallpaper]))
   const wallpapers: Wallpaper[] = []
   const seen = new Set<string>()
 
@@ -71,7 +76,9 @@ export async function readWallpapers(folders: readonly WallpaperFolder[]): Promi
     }
     for (const itemId of itemIds) {
       if (seen.has(itemId)) continue
-      const wallpaper = await readWallpaper(path.join(folder.path, itemId), itemId, folder.preset)
+      const wallpaperPath = path.join(folder.path, itemId)
+      const before = savedByPath.get(wallpaperPath)
+      const wallpaper = await readWallpaper(wallpaperPath, itemId, folder.preset, before)
       if (!wallpaper) continue
       wallpapers.push(wallpaper)
       seen.add(itemId)
@@ -89,6 +96,7 @@ async function readWallpaper(
   wallpaperPath: string,
   itemId: string,
   preset: boolean,
+  before: Wallpaper | undefined,
 ): Promise<Wallpaper | null> {
   try {
     const project = JSON.parse(await fs.readFile(path.join(wallpaperPath, 'project.json'), 'utf-8'))
@@ -97,6 +105,12 @@ async function readWallpaper(
       (stat) => stat.mtimeMs,
       () => 0,
     )
+    const keepResolution =
+      before &&
+      before.resolution.width > 0 &&
+      before.resolution.height > 0 &&
+      before.fileSize === fileSize &&
+      Math.round(before.dateAdded) === Math.round(dateAdded)
     const preview = project.preview ? path.join(wallpaperPath, project.preview) : undefined
 
     return {
@@ -110,7 +124,7 @@ async function readWallpaper(
       type: parseWallpaperType(project.type),
       thumbnail: preview ?? '',
       previewUrl: preview,
-      resolution: await detectResolution(wallpaperPath),
+      resolution: keepResolution ? before.resolution : await detectResolution(wallpaperPath),
       fileSize,
       dateAdded,
       tags: project.tags ?? [],

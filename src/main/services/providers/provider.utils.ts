@@ -42,11 +42,14 @@ export function expandPath(p: string): string {
   return p
 }
 
-/** Size on disk of a file or folder in bytes, or 0 when it cannot be read. */
+/** Bytes in a file, or in every file under a folder, as `du -sb` counts them; 0 when it cannot be read. */
 export async function diskUsage(target: string): Promise<number> {
   try {
-    const { stdout } = await hostExecFileAsync('du', ['-sb', target])
-    return parseInt(stdout.split('\t')[0], 10) || 0
+    const stat = await fs.lstat(target)
+    if (!stat.isDirectory()) return stat.size
+    let total = 0
+    for (const entry of await fs.readdir(target)) total += await diskUsage(path.join(target, entry))
+    return total
   } catch {
     return 0
   }

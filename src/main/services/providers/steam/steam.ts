@@ -6,9 +6,11 @@ import {
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { databaseService } from '../../database/database'
 import { invalidationService } from '../../invalidation'
 import { remoteService } from '../../remotes/remote'
 import type { IProvider } from '../provider.interface'
+import { libraryOnDisk } from '../provider.sql'
 import { CHANGE_DEBOUNCE_MS, noRemote } from '../provider.utils'
 import {
   FOLDERS_MESSAGE,
@@ -92,7 +94,8 @@ export class SteamProvider implements IProvider {
   /** Scan every library, then watch the folders it found. */
   private async read(): Promise<Wallpaper[]> {
     const folders = await findWallpaperFolders(await this.roots())
-    const wallpapers = await readWallpapers(folders)
+    const saved = await databaseService.run(libraryOnDisk).catch(() => [])
+    const wallpapers = await readWallpapers(folders, saved)
     this.folders = folders
     this.watch(folders)
     return wallpapers

@@ -256,8 +256,7 @@ export class ProviderService implements IProviderService {
     const run = (async () => {
       const scans = await this.scanProviders(options)
       const unsaved = scans.filter((scan) => this.savedScans.get(scan.provider) !== scan.wallpapers)
-      const changed =
-        unsaved.length > 0 ? await databaseService.run(tables.saveScans(unsaved, Date.now())) : 0
+      const changed = unsaved.length > 0 ? await databaseService.run(tables.saveScans(unsaved)) : 0
       for (const scan of unsaved) this.savedScans.set(scan.provider, scan.wallpapers)
       // A provider's status can change with no row changing, such as its library folder going
       const next = new Map(this.providers.map((p) => [p.descriptor.id, p.status()] as const))

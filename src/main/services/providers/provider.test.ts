@@ -1,3 +1,4 @@
+import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
@@ -91,6 +92,52 @@ describe('the library', () => {
     },
     timeout(20_000),
   )
+
+  it('probes a video once, over relaunches too, and again when its files change or the probe failed', async () => {
+    fs.rmSync(path.join(env.bin.binDir, 'ffprobe'), { force: true })
+    env.stub('ffprobe', [{ script: 'read -r size < "${@: -1}"; echo "$size"' }])
+    const id = '700000009'
+    const folder = env.steam.add({ id, title: 'First', type: 'video' })
+    const video = path.join(folder, 'clip.mp4')
+    const read = async () => {
+      providers.refreshLibrary()
+      const library = await providers.readLibrary({ settled: true })
+      const found = library.find((wallpaper) => wallpaper.id === id)
+      return { title: found?.title, resolution: found?.resolution, size: found?.fileSize }
+    }
+    const project = fs.statSync(path.join(folder, 'project.json')).size
+    const hd = { width: 1920, height: 1080 }
+
+    fs.writeFileSync(video, 'moov atom not found\n')
+    expect((await read()).resolution).toEqual({ width: 0, height: 0 })
+    fs.writeFileSync(video, '1920,1080\n'.padEnd(20))
+    expect(await read()).toEqual({ title: 'First', resolution: hd, size: project + 20 })
+
+    const probes = env.calls('ffprobe').length
+    await app.quit()
+    app = await bootApp(env)
+    providers = await loadProviders(app)
+    expect((await read()).resolution).toEqual(hd)
+    env.steam.add({ id, title: 'Again', type: 'video' })
+    expect(await read()).toEqual({ title: 'Again', resolution: hd, size: project + 20 })
+    expect(env.calls('ffprobe')).toHaveLength(probes)
+
+    const { mtimeMs } = fs.statSync(folder)
+    fs.writeFileSync(video, '3840,2160\n'.padEnd(30))
+    expect(fs.statSync(folder).mtimeMs).toBe(mtimeMs)
+    expect(await read()).toEqual({
+      title: 'Again',
+      resolution: { width: 3840, height: 2160 },
+      size: project + 30,
+    })
+
+    fs.mkdirSync(path.join(folder, 'sounds'))
+    fs.writeFileSync(path.join(folder, 'sounds', 'rain.ogg'), 'rain')
+    expect((await read()).size).toBe(project + 34)
+
+    env.steam.remove({ id })
+    expect((await read()).title).toBeUndefined()
+  })
 
   it('picks a random wallpaper away from the ones the screens show, unless they show them all', async () => {
     await app.sql('DELETE FROM wallpapers')
