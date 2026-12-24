@@ -1252,7 +1252,10 @@ describe('downloads', () => {
       const announcements = () =>
         s.announced.filter((key) => key === 'wallpaper.getWallpapers').length
       const status = async (id: IndexCatalogId) => {
-        const { providers } = await s.wallpaper('wallpaper.getWallpapers')
+        const { providers } = await waitFor(
+          () => s.wallpaper('wallpaper.getWallpapers'),
+          (read) => read.providers.length > 0,
+        )
         return providers.find((provider) => provider.id === id)?.built?.status
       }
 

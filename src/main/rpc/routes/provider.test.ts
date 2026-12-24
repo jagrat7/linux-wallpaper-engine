@@ -59,7 +59,13 @@ describe('provider.mutate and the catalog', () => {
       const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
       const announced: string[] = []
       invalidationService.subscribe((key) => announced.push(key))
-      const steam = async () => (await wallpaper('wallpaper.getWallpapers')).providers[0]
+      const steam = async () => {
+        const { providers } = await waitFor(
+          () => wallpaper('wallpaper.getWallpapers'),
+          (read) => read.providers.length > 0,
+        )
+        return providers[0]
+      }
 
       try {
         const before = await steam()
@@ -179,6 +185,55 @@ const writeSwaybg = (body: string | null) => {
   if (body !== null) fs.writeFileSync(SWAYBG, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
 }
 
+describe('the catalog while the first backend checks of a launch run', () => {
+  it(
+    'gives the saved library alone, then announces it once and gives where the backends stand',
+    async () => {
+      const first = await bootApp(env)
+      const { providerService } = await first.load('providers')
+      const saved = await providerService.readLibrary({ settled: true })
+      await first.quit()
+
+      const checksEnd = path.join(env.root, 'checks-end')
+      env.stub('ps', [{ script: `until [ -e ${quote(checksEnd)} ]; do sleep 0.02; done` }])
+      const app = await bootApp(env)
+      const { providerService: providers } = await app.load('providers')
+      const { invalidationService } = await app.load('invalidation')
+      const { rendererService } = await app.load('renderer')
+      try {
+        await providers.readLibrary({ settled: true })
+        const announced: string[] = []
+        invalidationService.subscribe((key) => announced.push(key))
+
+        const early = await providers.readCatalog()
+        expect(early.wallpapers).toEqual(saved)
+        expect(saved).toHaveLength(SAMPLE_WALLPAPERS.length)
+        expect({ providers: early.providers, renderers: early.renderers }).toEqual({
+          providers: [],
+          renderers: [],
+        })
+        expect(announced).toEqual([])
+
+        const next = providers.readCatalog()
+        fs.writeFileSync(checksEnd, '')
+        const checked = await next
+        expect(checked.providers).toHaveLength(5)
+        expect(checked.renderers).toEqual(await rendererService.detect())
+        await waitFor(
+          () => announced.length,
+          (count) => count > 0,
+        )
+        await providers.readCatalog()
+        expect(announced).toEqual(['wallpaper.getWallpapers'])
+      } finally {
+        await app.quit()
+        env.stub('ps', [])
+      }
+    },
+    timeout(20_000),
+  )
+})
+
 describe('the catalog for the image providers', () => {
   it(
     'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
@@ -201,6 +256,7 @@ describe('the catalog for the image providers', () => {
             const providers = await waitFor(
               async () => (await wallpaper('wallpaper.getWallpapers')).providers,
               (read) =>
+                read.length > 0 &&
                 read.every(({ backends }) =>
                   backends.every(
                     ({ backend, installed }) =>

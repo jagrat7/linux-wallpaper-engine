@@ -89,9 +89,13 @@ const removeFolder = (folder: string) =>
     action: { kind: 'remove-folder', path: folder },
   })
 const localFolders = async () => (await s.settings('settings.get')).localFolders
-const localStatus = async () =>
-  (await s.wallpaper('wallpaper.getWallpapers')).providers.find(({ id }) => id === 'local')?.built
-    ?.status
+const localStatus = async () => {
+  const { providers } = await waitFor(
+    () => s.wallpaper('wallpaper.getWallpapers'),
+    (read) => read.providers.length > 0,
+  )
+  return providers.find(({ id }) => id === 'local')?.built?.status
+}
 
 /** Empties the folders and the folder list, so each run starts from nothing added. */
 const reset = async () => {

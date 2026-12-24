@@ -54,6 +54,7 @@ export class ProviderService implements IProviderService {
   private savedScans = new Map<ProviderId, readonly Wallpaper[]>()
   // What each provider's status was after the last reconcile, to announce a change
   private statuses = new Map<ProviderId, ProviderStatus>()
+  private catalogRead = false
 
   constructor(
     private readonly providers: readonly IProvider[] = [
@@ -113,18 +114,23 @@ export class ProviderService implements IProviderService {
    * The library, and every provider in `PROVIDER_DESCRIPTORS` as the Providers
    * section in Settings shows it: the status and wallpaper count of the ones
    * this version has, and where each backend their kinds need stands: installed,
-   * how it would be installed here, and the install running for it.
+   * how it would be installed here, and the install running for it. The first
+   * read of a launch does not wait for the backend checks, which start programs:
+   * while they run it answers the library alone, and announces
+   * `wallpaper.getWallpapers` once they end. Every later read waits for them.
    */
   async readCatalog(): Promise<Catalog> {
-    const { rendererService, supervisorService } = await screenServices()
-    const wallpaperEngineShowing = [...supervisorService.screens().values()].some(
-      ({ live, item }) => live && item.kind === 'wallpaper-engine',
-    )
-    const [wallpapers, backends, renderers] = await Promise.all([
-      this.readLibrary(),
-      backendService.query(rendererBackends()),
-      rendererService.detect({ wallpaperEngineShowing }),
-    ])
+    const library = this.readLibrary()
+    const checks = this.checkBackends()
+    if (!this.catalogRead) {
+      this.catalogRead = true
+      const libraryFirst = await Promise.race([library.then(() => true), checks.then(() => false)])
+      if (libraryFirst) {
+        void checks.catch(() => {}).then(() => invalidationService.emit('wallpaper.getWallpapers'))
+        return { wallpapers: await library, providers: [], renderers: [] }
+      }
+    }
+    const [wallpapers, { backends, renderers }] = await Promise.all([library, checks])
     const built = this.providers.map((provider) => ({
       id: provider.descriptor.id,
       status: provider.status(),
@@ -134,6 +140,18 @@ export class ProviderService implements IProviderService {
       providers: providerSnapshots({ built, wallpapers, backends, renderers }),
       renderers,
     }
+  }
+
+  private async checkBackends() {
+    const { rendererService, supervisorService } = await screenServices()
+    const wallpaperEngineShowing = [...supervisorService.screens().values()].some(
+      ({ live, item }) => live && item.kind === 'wallpaper-engine',
+    )
+    const [backends, renderers] = await Promise.all([
+      backendService.query(rendererBackends()),
+      rendererService.detect({ wallpaperEngineShowing }),
+    ])
+    return { backends, renderers }
   }
 
   // ── One wallpaper: what the library holds on it ──────────────────────────
