@@ -81,7 +81,6 @@ export const createAppTray = ({
   // Stops playlists too, since they run as the same tracked backend processes
   const stopAllWallpapers = () => call('wallpaper.stopWalpaper', {})
   let tray: Tray | null = null
-  // The fiber that waits for the bar and makes the tray
   let startup: Fiber.Fiber<void> | null = null
   const trayIcon = appIcon.resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE })
 

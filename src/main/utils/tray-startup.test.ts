@@ -5,21 +5,14 @@ import { waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 import { startTray } from './tray-startup'
 
-// The tray's startup on the test machine: `gdbus` is a stub that answers whether
-// the bar's StatusNotifierWatcher is on the session bus, and the waits between
-// checks run on a clock the test moves.
-
 const env = createTestEnv()
 afterAll(() => env.dispose())
 
-/** Answers NameHasOwner: whether a StatusNotifierWatcher is on the bus. */
 const watcherIs = (present: boolean) => env.stub('gdbus', [{ stdout: `(${present},)\n` }])
 const checks = () => env.calls('gdbus').length
 const checked = (count: number) => Effect.promise(() => waitFor(checks, (n) => n === count))
-// Real time, for checks that would run if the wait were not on the clock
 const settle = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 50)))
 
-/** A tray that `startTray` makes, counted. */
 const trayCounter = (shouldStop: () => boolean = () => false) => {
   let made = 0
   return {
@@ -52,7 +45,6 @@ it('looks again after 1, 2, 4, 8, 16 and 30 s, then makes the tray anyway', () =
       yield* checked(before + 1)
 
       for (const [index, seconds] of [1, 2, 4, 8, 16, 30].entries()) {
-        // A moment early, it has not looked again
         yield* TestClock.adjust(seconds * 1000 - 1)
         yield* settle
         expect(checks()).toBe(before + index + 1)

@@ -44,6 +44,16 @@ export class SettingsService extends Context.Service<
 
 The `local/service-file-shape` lint rule is unchanged in what it allows: a service's public file holds one class, here the `Context.Service`.
 
+### Logging, errors, config and time
+
+Added 2026-12-24, as the app shell moved onto Effect.
+
+- **Logs go through `Effect.log*`**, at a level (`logInfo`, `logWarning`, `logError`). The runtime's `Platform` layer (`src/main/runtime.ts`) replaces Effect's default logger with the one in `src/main/utils/logger.ts`: `[time] LEVEL message`, Info and Debug on stdout and Warn and Error on stderr, where `console.log` and `console.error` wrote them. A message's parts reach the console as they are, so an Error prints with its stack, and a `Cause` passed as a part prints as one. Only an effect run on the runtime reaches this logger: one run with `Effect.runPromise` logs through Effect's default logger instead, so code that logs runs on the runtime (`yield*` it, or `runtime.run*` from an Electron callback). Work nothing waits on, such as what main starts from an Electron event, logs how it failed with `logFailures(message)` from `src/main/utils/effect.ts`.
+- **Expected failures are tagged errors.** A service fails with a `Data.TaggedError` from a file beside it (`updater.errors.ts`), or a `Schema.TaggedError` when the error crosses RPC (`src/shared/rpc/schema.ts`), and callers handle it by tag (`Effect.catchTag`). What a caller can't act on, a bug or a broken invariant, is a defect (`Effect.orDie`).
+- **Environment variables are `Config`**, declared in `src/main/utils/config.ts` and read where a layer is built (`yield* appImageFile`). The runtime's ConfigProvider reads `process.env` as it is when a config is read, so each test machine's variables reach the runtime built on it; Effect's default provider keeps the first environment it read. A test passes other values through `bootApp(env, { layer: ConfigProvider.layer(...) })`.
+- **Events go through a `PubSub`.** `InvalidationService.emit` publishes synchronously, and `subscribe` is a `Stream` (`Stream.fromPubSub`), which the invalidation route returns and the tray runs. A fiber waiting on it gets each key as it is emitted.
+- **Watches and retries are fibers in a scope, and their time is the `Clock`.** The system theme's watch is forked into its layer's scope on the first read, so disposing the runtime stops it; the tray's startup is a fiber the tray interrupts. Waits are a `Schedule` (`TRAY_STARTUP_RETRY`) or `Stream.debounce`, never `setTimeout`, so a test moves them with a `TestClock` (`docs/testing.md`).
+
 ## Consequences
 
 - The `I*Service` interfaces (`backend.interface.ts`, `playlist.interface.ts`, `renderer.interface.ts`, `supervisor.interface.ts`, `IRemoteService`, `IProviderService`) are gone: the shape is the class's type parameter, and callers name it as `XService['Service']`.

@@ -43,7 +43,6 @@ export const setAutostart = (enabled: boolean | undefined): Effect.Effect<void> 
   Effect.gen(function* () {
     if (enabled === undefined) return
 
-    // If MacOS
     if (process.platform === 'darwin') {
       app.setLoginItemSettings({
         openAtLogin: enabled,
@@ -52,7 +51,6 @@ export const setAutostart = (enabled: boolean | undefined): Effect.Effect<void> 
       return
     }
 
-    // If Linux
     const desktopFile = getDesktopFilePath()
 
     if (!enabled) {

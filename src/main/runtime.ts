@@ -16,8 +16,6 @@ import { UpdaterService } from './services/updater'
 import { EnvConfigLayer } from './utils/config'
 import { AppLoggerLayer } from './utils/logger'
 
-// What every layer and every effect on the runtime reads: the app's logger, and
-// Config from this process's environment
 const Platform = Layer.mergeAll(AppLoggerLayer, EnvConfigLayer)
 
 // Each tier needs only the tiers below it. A service layer is built once per
@@ -44,7 +42,6 @@ const Screens = SupervisorService.layer.pipe(
   Layer.provideMerge(Library),
 )
 
-// `overrides` come last, so a test's layer replaces what Platform provides
 const appLayer = (overrides: Layer.Layer<never>) =>
   Screens.pipe(Layer.provideMerge(Layer.merge(Platform, overrides)))
 

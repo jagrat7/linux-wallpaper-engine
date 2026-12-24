@@ -41,7 +41,7 @@ const launchPage = pageFromArgv(process.argv)
 const isPrimaryInstance = app.requestSingleInstanceLock({ page: launchPage })
 
 // Every main-process service, built once. The RPC server, the tray and the app's
-// own events below all use these instances, and log through the runtime's logger
+// own events below all use these instances
 const runtime = makeAppRuntime()
 const settings = serviceOf(runtime, SettingsService)
 const supervisor = serviceOf(runtime, SupervisorService)
@@ -227,9 +227,7 @@ app.on('before-quit', () => {
 })
 
 // Backends die with the app; the next launch restores them from saved state.
-// Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence.
-// Disposing the runtime then runs every layer's finalizers, such as the system
-// theme's watch, as a test's quit does
+// Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence
 app.on('will-quit', () => {
   if (isPrimaryInstance) supervisor.shutdown()
   void runtime.runPromise(database.close).finally(() => runtime.dispose())

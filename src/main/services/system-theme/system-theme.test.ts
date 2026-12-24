@@ -15,8 +15,7 @@ import { WATCH_DEBOUNCE_MS } from './system-theme.utils'
 // The system theme service on a Hyprland desktop, reading theme files
 // fast-check writes into a test HOME, with the fake desktop portal answering or
 // missing. Each property writes the files, asks for the theme, and compares it
-// with what the documented reading rules give. Then the watch: a change the
-// platform reports, and theme file writes on a clock the test moves.
+// with what the documented reading rules give.
 
 const env = createTestEnv({ desktop: 'Hyprland' })
 let app: TestApp
@@ -319,15 +318,8 @@ it(
   timeout(20_000),
 )
 
-// ── Watching ───────────────────────────────────────────────────────────────
-
-/** An Omarchy colors.toml with `background`. */
 const colors = (background: string) => `background = "${background}"\nforeground = "#eeeeee"`
 
-/**
- * A platform standing in for Electron's native theme: a scheme the test switches,
- * announced to its subscribers as Electron's `updated` event announces it.
- */
 const testPlatform = (initial: ThemeScheme) => {
   let scheme = initial
   const listeners = new Set<() => void>()
@@ -346,7 +338,6 @@ const testPlatform = (initial: ThemeScheme) => {
 }
 
 it('announces a scheme the platform switches to, and watches only the platform it was given last', async () => {
-  // No portal and no theme files, so the scheme is the platform's
   writeThemeFiles({})
   env.setPortal()
   const first = testPlatform('dark')
@@ -386,9 +377,7 @@ it(
       const theme = clocked.service(SystemThemeService)
       expect((await clocked.run(theme.getTheme)).palette?.background).toBe('#101010')
 
-      // Written in place, so the watched folder stays the same one
       fs.writeFileSync(FILES.get('omarchyColors')!, colors('#f0f0f0'))
-      // The write reaches the watch at once, and nothing is read while the clock stands still
       await new Promise((resolve) => setTimeout(resolve, 200))
       expect(announced).toEqual([])
 

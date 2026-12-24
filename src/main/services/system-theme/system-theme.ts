@@ -44,15 +44,12 @@ export class SystemThemeService extends Context.Service<
     Effect.gen(function* () {
       const invalidation = yield* InvalidationService
       const desktop = yield* currentDesktop
-      // The watch runs with the services this layer is built with, until its scope closes
       const services = yield* Effect.context()
       const scope = yield* Effect.scope
 
       // The theme provider of the current desktop, picked once from XDG_CURRENT_DESKTOP
       const provider = desktopThemeProviders.find((candidate) => candidate.matches(desktop))
       const platform = yield* SubscriptionRef.make<SystemThemePlatform | null>(null)
-      // The last theme read without error. A refresh holds it while it reads, so reads
-      // happen one at a time and each one compares against the one before
       const lastTheme = yield* SynchronizedRef.make<SystemTheme | null>(null)
 
       const refresh = SynchronizedRef.modifyEffect(lastTheme, (previous) =>
@@ -78,9 +75,6 @@ export class SystemThemeService extends Context.Service<
         ),
       )
 
-      // The platform's own change events read the theme again at once, and theme
-      // file writes once they stop for WATCH_DEBOUNCE_MS. Changes that come while a
-      // read runs need only one more read after it
       const watch = Stream.merge(
         SubscriptionRef.changes(platform).pipe(
           Stream.switchMap((current) =>

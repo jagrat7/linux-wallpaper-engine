@@ -116,7 +116,6 @@ const warnWatchFailed = (error: unknown) =>
 export const themeFileChanges = (filePaths: readonly string[]): Stream.Stream<void> =>
   Stream.callback<void>((queue) =>
     Effect.gen(function* () {
-      // A watch fails outside any fiber, so its warning runs with this stream's services
       const runWarning = Effect.runForkWith(yield* Effect.context())
       const filesByDirectory = new Map<string, Set<string>>()
       filePaths.forEach((filePath) => {

@@ -26,7 +26,6 @@ interface TrayStartupOptions {
   shouldStop: () => boolean
 }
 
-/** Whether the session bus has no StatusNotifierWatcher yet. A check that fails counts as one being there. */
 const statusNotifierWatcherMissing = Effect.tryPromise(() =>
   hostExecAsync(STATUS_NOTIFIER_WATCHER_COMMAND),
 ).pipe(

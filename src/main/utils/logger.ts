@@ -5,7 +5,6 @@ const pad = (value: number, length = 2) => String(value).padStart(length, '0')
 const formatTime = (date: Date) =>
   `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
 
-// Each level goes where `console` wrote it before main logged through Effect
 const write = (
   console: Console.Console,
   level: LogLevel.LogLevel,
@@ -25,13 +24,6 @@ const write = (
   }
 }
 
-/**
- * The main process's logger: one line per log, `[time] LEVEL message`, on stdout
- * for Info and Debug and on stderr for Warn and Error, as `console.log` and
- * `console.error` wrote them. The parts of a message reach the console as they
- * are, so an Error prints with its stack. A cause, the log's spans and its
- * annotations follow.
- */
 const appLogger = Logger.make<unknown, void>(({ cause, date, fiber, logLevel, message }) => {
   const now = date.getTime()
   const spans = fiber
@@ -47,5 +39,10 @@ const appLogger = Logger.make<unknown, void>(({ cause, date, fiber, logLevel, me
   write(fiber.getRef(Console.Console), logLevel, parts)
 })
 
-/** Logs what the app's runtime runs through `appLogger`, in place of Effect's default logger. */
+/**
+ * The runtime's logger, in place of Effect's default one: one line per log,
+ * `[time] LEVEL message`, on stdout for Info and Debug and on stderr for Warn and
+ * Error. The parts of a message reach the console as they are, so an Error prints
+ * with its stack. A cause, the log's spans and its annotations follow.
+ */
 export const AppLoggerLayer = Logger.layer([appLogger])
