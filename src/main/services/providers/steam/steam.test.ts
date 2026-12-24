@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import { Effect, Exit, Scope } from 'effect'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { AGE_RATINGS, AGE_RATING_VALUES } from '@wallpaperx/contracts/wallpaper'
@@ -17,15 +18,20 @@ import { SteamProvider } from './steam'
 const env = createTestEnv()
 let app: TestApp
 
+// Where the providers these tests build keep their watches, as the provider service's layer does
+const scope = Effect.runSync(Scope.make())
+
 /** A Steam provider wired as the provider service wires its own: the app's libraries, remote and invalidation. */
 const steamProviderOf = (of: TestApp) => {
   const playlist = of.service(PlaylistService)
   const remotes = of.service(RemoteService)
   const invalidation = of.service(InvalidationService)
-  return new SteamProvider(
-    () => of.run(playlist.resolveSteamLibraryPaths()),
-    () => remotes.remoteFor('steam'),
-    () => invalidation.emit('wallpaper.getWallpapers'),
+  return of.run(
+    SteamProvider.make({
+      roots: playlist.resolveSteamLibraryPaths(),
+      remote: () => remotes.remoteFor('steam'),
+      announce: () => invalidation.emit('wallpaper.getWallpapers'),
+    }).pipe(Scope.provide(scope)),
   )
 }
 
@@ -33,6 +39,7 @@ beforeAll(async () => {
   app = await bootApp(env)
 })
 afterAll(async () => {
+  await Effect.runPromise(Scope.close(scope, Exit.void))
   await app.quit()
   env.dispose()
 })
@@ -89,7 +96,7 @@ describe('the Steam provider', () => {
   it(
     'reads exactly the readable wallpapers of a generated library',
     async () => {
-      const steamProvider = steamProviderOf(app)
+      const steamProvider = await steamProviderOf(app)
       await fc.assert(
         fc.asyncProperty(
           fc.uniqueArray(fakeWallpaper, {
@@ -103,7 +110,7 @@ describe('the Steam provider', () => {
             fs.mkdirSync(env.steam.presetsDir, { recursive: true })
             for (const wallpaper of wallpapers) env.steam.add(wallpaper)
 
-            const read = await steamProvider.query({ fresh: true })
+            const read = await app.run(steamProvider.query({ fresh: true }))
 
             expect(
               read
@@ -130,26 +137,30 @@ describe('the Steam provider', () => {
   )
 
   it('answers from its last scan until the folders change, then announces the change', async () => {
-    const steamProvider = steamProviderOf(app)
+    const steamProvider = await steamProviderOf(app)
     const invalidationService = app.service(InvalidationService)
     env.steam.add({ id: 'kept-preset', preset: true })
-    const before = await steamProvider.query({ fresh: true })
+    const before = await app.run(steamProvider.query({ fresh: true }))
     const announced: string[] = []
     const unsubscribe = invalidationService.subscribe((key) => announced.push(key))
 
     env.steam.add({ id: '400000001' })
-    expect(await steamProvider.query()).toBe(before)
+    expect(await app.run(steamProvider.query())).toBe(before)
     await waitFor(
       () => announced,
       (keys) => keys.includes('wallpaper.getWallpapers'),
     )
-    expect((await steamProvider.query()).map((wallpaper) => wallpaper.id)).toContain('400000001')
+    expect((await app.run(steamProvider.query())).map((wallpaper) => wallpaper.id)).toContain(
+      '400000001',
+    )
     unsubscribe()
 
     // A preset has no Workshop item, so it is refused without asking Steam
-    expect(await steamProvider.mutate({ kind: 'remove', id: 'kept-preset' })).toEqual({
-      success: false,
-      error: 'Presets that ship with Wallpaper Engine cannot be removed',
+    expect(
+      await app.run(Effect.flip(steamProvider.mutate({ kind: 'remove', id: 'kept-preset' }))),
+    ).toMatchObject({
+      _tag: 'ProviderRejected',
+      message: 'Presets that ship with Wallpaper Engine cannot be removed',
     })
   })
 })
