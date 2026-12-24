@@ -1,192 +1,124 @@
-import { mediaUrl } from '@/lib/platform'
-import { createFileRoute } from '@tanstack/react-router'
-import { Monitor, Plus, Loader2, AlertCircle, Info } from 'lucide-react'
-import { WallpaperThumbnail } from '@/components/wallpaper/wallpaper-thumbnail'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { PageHeader } from '@/components/page-header'
 import { useQuery } from '@tanstack/react-query'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { AlertCircle, Loader2 } from 'lucide-react'
+import { z } from 'zod'
+import type { Display } from '@wallpaperx/contracts/display'
+import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import { DisplayMap, type ScreenView } from '@/components/displays/display-map'
+import { ScreenPanel } from '@/components/displays/screen-panel'
+import { EmptyState } from '@/components/empty-state'
+import { PageHeader } from '@/components/page-header'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { useGlass } from '@/hooks/use-glass'
 import { rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
-import { useGlass } from '@/hooks/use-glass'
-import { useMemo } from 'react'
+
+const ALL = 'all'
 
 export const Route = createFileRoute('/displays')({
   component: DisplaysPage,
+  // The selected screen's name, or `all`; the primary one when left out
+  validateSearch: z.object({ screen: z.string().optional() }),
 })
 
-interface DisplayMonitor {
-  id: string
-  name: string
-  resolution: string
-  position: { x: number; y: number }
-  wallpaper: { name: string; thumbnail: string } | null
-  scaling: 'fill' | 'stretch' | 'fit' | 'default'
-}
+// Window mode draws in one window, which stands in for every screen
+const windowOf = (displays: Display[]): Display[] =>
+  displays.slice(0, 1).map((display) => ({ ...display, name: WINDOW_SCREEN, primary: false }))
 
 function DisplaysPage() {
   const glass = useGlass()
+  const { screen: requested } = Route.useSearch()
+  const navigate = Route.useNavigate()
 
-  // Fetch displays from backend
   const { data: displays, isLoading, error } = useQuery(rpcQuery('display.list'))
   const { data: session } = useQuery(rpcQuery('display.session'))
+  const { data: settings } = useQuery(rpcQuery('settings.get'))
   const { data: activeWallpapers = [] } = useQuery({
     ...rpcQuery('wallpaper.getActiveWallpaper'),
     refetchInterval: 5000,
   })
-
-  // Transform backend displays to our monitor format
-  const monitors: DisplayMonitor[] = useMemo(() => {
-    if (!displays) return []
-    return displays.map((d) => {
-      // Find active wallpaper for this display
-      const active = activeWallpapers.find((w) => w.screen === d.name)
-      return {
-        id: d.name,
-        name: d.name,
-        resolution: d.resolution,
-        position: { x: d.x, y: d.y },
-        wallpaper: active
-          ? {
-              name: active.title ?? 'Unknown',
-              thumbnail: active.thumbnail ? mediaUrl(active.thumbnail) : '',
-            }
-          : null,
-        scaling: active?.wallpaper.scaling ?? 'default',
-      }
-    })
-  }, [displays, activeWallpapers])
+  const { data: activePlaylists = [] } = useQuery({
+    ...rpcQuery('playlist.active'),
+    refetchInterval: 5000,
+  })
 
   if (isLoading) {
     return (
-      <div
-        className={cn(
-          'text-muted-foreground flex flex-col items-center justify-center py-20',
-          glass,
-        )}
-      >
+      <div className="text-muted-foreground flex flex-col items-center justify-center py-20">
         <Loader2 className="mb-4 size-8 animate-spin" />
         <p>Detecting displays...</p>
       </div>
     )
   }
 
-  if (error) {
+  if (error || !displays?.length) {
     return (
-      <div
-        className={cn('text-destructive flex flex-col items-center justify-center py-20', glass)}
-      >
-        <AlertCircle className="mb-4 size-8" />
-        <p className="font-medium">Failed to detect displays</p>
-        <p className="text-muted-foreground mt-1 text-sm">{error.message}</p>
-      </div>
+      <EmptyState
+        icon={AlertCircle}
+        title={error ? 'Failed to detect displays' : 'No displays detected'}
+        description={error?.message}
+      />
     )
   }
+
+  const windowMode = settings?.windowMode ?? false
+  const screens = (windowMode ? windowOf(displays) : displays).map((display): ScreenView => ({
+    display,
+    label: windowMode ? 'Window' : display.name,
+    active: activeWallpapers.find(({ screen }) => screen === display.name),
+    playlist: activePlaylists.find(({ screen }) => screen === display.name),
+  }))
+
+  const all = requested === ALL && screens.length > 1
+  const selected =
+    screens.find(({ display }) => display.name === requested) ??
+    screens.find(({ display }) => display.primary) ??
+    screens[0]
+  const select = (screen: string) => navigate({ search: { screen }, replace: true })
 
   return (
     <div className="p-6">
       <PageHeader
         title="Displays"
-        action={
-          session ? (
-            <span className="bg-secondary text-muted-foreground rounded px-2 py-0.5 text-xs">
-              {session.type.toUpperCase()}
-            </span>
-          ) : undefined
-        }
+        action={session && <Badge variant="secondary">{session.type.toUpperCase()}</Badge>}
       />
 
-      <div
-        className={cn(
-          'border-border bg-card mb-8 min-h-[200px] rounded-xl border p-6 md:min-h-[300px] lg:min-h-[400px] xl:min-h-[450px]',
-          glass,
-        )}
-      >
-        <h2 className="text-muted-foreground mb-4 text-sm font-medium">Monitor Layout</h2>
-        <div className="flex items-center justify-center gap-4 py-8 md:gap-6 md:py-12 lg:gap-8 lg:py-16">
-          {monitors.length === 0 ? (
-            <div className="text-muted-foreground text-center">
-              <Monitor className="mx-auto mb-2 size-12 opacity-50" />
-              <p>No displays detected</p>
-            </div>
+      <div className={cn('border-border bg-card mb-4 rounded-xl border p-4', glass)}>
+        <div className="mb-4 flex min-h-8 items-center justify-between gap-4">
+          {windowMode ? (
+            <p className="text-muted-foreground text-sm">
+              Window mode is on, so wallpapers open in one window instead of on your displays.{' '}
+              <Link to="/settings" className="text-foreground underline underline-offset-4">
+                Change it in Settings
+              </Link>
+            </p>
           ) : (
-            monitors.map((monitor) => (
-              <div
-                key={monitor.id}
-                className="group border-border bg-secondary/50 hover:border-ring relative aspect-video w-36 overflow-hidden rounded-lg border-2 transition-all sm:w-44 md:w-56 lg:w-72 xl:w-80"
-              >
-                {monitor.wallpaper ? (
-                  <WallpaperThumbnail
-                    src={monitor.wallpaper.thumbnail}
-                    alt={monitor.wallpaper.name}
-                    containerClassName="aspect-auto size-full"
-                  />
-                ) : (
-                  <div className="flex size-full items-center justify-center">
-                    <Plus className="text-muted-foreground/50 size-8" />
-                  </div>
-                )}
-                <div className="absolute inset-x-0 top-0 p-2">
-                  <p
-                    className={cn(
-                      'text-primary/90 w-fit rounded-md px-2 py-1 text-xs font-medium',
-                      glass,
-                    )}
-                  >
-                    {monitor.id}
-                  </p>
-                </div>
-              </div>
-            ))
+            <h2 className="text-muted-foreground text-sm font-medium">Monitor layout</h2>
+          )}
+          {screens.length > 1 && (
+            <Button
+              size="sm"
+              variant={all ? 'default' : 'outline'}
+              aria-pressed={all}
+              onClick={() => select(all ? selected.display.name : ALL)}
+            >
+              All displays
+            </Button>
           )}
         </div>
+        <DisplayMap
+          screens={screens}
+          isSelected={(name) => all || name === selected.display.name}
+          onSelect={select}
+        />
       </div>
 
-      <div className="space-y-4">
-        <h2 className="text-lg font-semibold">Display Settings</h2>
-        {monitors.map((monitor) => (
-          <div
-            key={monitor.id}
-            className={cn(
-              'border-border bg-card flex items-center justify-between rounded-lg border p-4',
-              glass,
-            )}
-          >
-            <div className="flex items-center gap-4">
-              <div className="bg-secondary flex size-10 items-center justify-center rounded-lg">
-                <Monitor className="text-muted-foreground size-5" />
-              </div>
-              <div>
-                <h3 className="font-medium">{monitor.name}</h3>
-                <p className="text-muted-foreground text-sm">
-                  {monitor.id} - {monitor.resolution}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4">
-              <div className="text-right">
-                <p className="text-sm font-medium">{monitor.wallpaper?.name ?? 'No wallpaper'}</p>
-                <p className="text-muted-foreground text-xs">Scaling: {monitor.scaling}</p>
-              </div>
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <div className="text-muted-foreground flex size-8 cursor-help items-center justify-center rounded-md">
-                      <Info className="size-4" />
-                    </div>
-                  </TooltipTrigger>
-                  <TooltipContent side="left" className="max-w-xs">
-                    <p className="text-sm">
-                      Select a wallpaper from the gallery to apply it here. Use per-wallpaper
-                      settings to customize settings for each wallpaper.
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </div>
-          </div>
-        ))}
-      </div>
+      <ScreenPanel
+        key={all ? ALL : selected.display.name}
+        screens={all ? screens : [selected]}
+        all={all}
+      />
     </div>
   )
 }
