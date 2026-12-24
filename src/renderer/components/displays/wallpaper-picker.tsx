@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { KIND_CAPABILITIES, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { SearchInput } from '@/components/search-input'
 import { VirtualizedWallpaperGrid } from '@/components/wallpaper/virtualized-wallpaper-grid'
 import { filterAndSortWallpapers, useWallpapers } from '@/hooks/use-wallpapers'
@@ -12,25 +12,30 @@ interface WallpaperPickerProps {
 
 /**
  * The library with a search, for a dialog of a set height. The search and sort
- * are its own, so the library page's stay as they were.
+ * are its own, so the library page's stay as they were. In window mode it lists
+ * only what can open in the window.
  */
 export function WallpaperPicker({ currentPath, onPick }: WallpaperPickerProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const { wallpapers, isLoading, compatibilityMap, appSettings } = useWallpapers()
+  const windowMode = appSettings?.windowMode ?? false
 
   const shown = useMemo(
     () =>
-      filterAndSortWallpapers(wallpapers, {
-        searchQuery,
-        filterType: [],
-        filterAgeRating: [],
-        filterTags: [],
-        filterResolution: [],
-        filterCompatibility: [],
-        sortBy: 'recent',
-        sortOrder: 'desc',
-      }),
-    [wallpapers, searchQuery],
+      filterAndSortWallpapers(
+        windowMode ? wallpapers.filter(({ kind }) => KIND_CAPABILITIES[kind].windowed) : wallpapers,
+        {
+          searchQuery,
+          filterType: [],
+          filterAgeRating: [],
+          filterTags: [],
+          filterResolution: [],
+          filterCompatibility: [],
+          sortBy: 'recent',
+          sortOrder: 'desc',
+        },
+      ),
+    [wallpapers, searchQuery, windowMode],
   )
 
   return (

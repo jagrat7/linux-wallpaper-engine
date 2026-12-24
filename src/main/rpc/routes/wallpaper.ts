@@ -78,17 +78,25 @@ async function applyFolder(backgroundId: string, screen?: string): Promise<Mutat
 }
 
 // An installed wallpaper, preferring one that is not already showing. Only what
-// is on disk now: a wallpaper saved before its files went cannot play
+// is on disk now: a wallpaper saved before its files went cannot play. In window
+// mode, only one that can open in the window
 async function applyRandom(screen?: string): Promise<ApplyResult> {
-  const wallpapers = await providerService.readLibrary({ settled: true })
-  if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
+  const installed = await providerService.readLibrary({ settled: true })
+  if (installed.length === 0) return { success: false, error: 'No wallpapers installed' }
+  const { windowMode } = await settingsService.loadSettings()
+  const wallpapers = windowMode
+    ? installed.filter(({ kind }) => KIND_CAPABILITIES[kind].windowed)
+    : installed
+  if (wallpapers.length === 0) {
+    return { success: false, error: 'No installed wallpaper can open in window mode' }
+  }
 
   const showing = new Set(
     [...supervisorService.screens().values()].map(({ item }) => item.wallpaperId),
   )
   const pick = pickRandomWallpaper(wallpapers, showing)
   const result = await showWallpaper(wallpaperKey(pick.provider, pick.id), pick.kind, screen)
-  return { ...result, wallpaperTitle: pick.title }
+  return { ...result, wallpaperTitle: pick.title, wallpaperKind: pick.kind }
 }
 
 async function stop(screen?: string | string[]): Promise<MutationResult> {
