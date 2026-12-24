@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Effect, Exit, Scope } from 'effect'
+import { TestClock } from 'effect/testing'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
@@ -437,6 +438,67 @@ describe('building from the AUR', () => {
     },
     timeout(30_000),
   )
+})
+
+// ── Announcing progress ────────────────────────────────────────────────────
+
+describe('announcing progress', () => {
+  it('announces a new phase at once, and other lines at most once a second by the clock', async () => {
+    // The helper writes a new phase and progress in it, then builds until the test opens the gate
+    const gate = path.join(env.root, 'announce-gate')
+    fs.rmSync(gate, { force: true })
+    const lines = [
+      '==> Making package: linux-wallpaperengine-git',
+      '[ 10%] Building CXX object',
+      '[ 20%] Building CXX object',
+      '[ 30%] Building CXX object',
+    ]
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: `${lines.join('\n')}\n`,
+          script: `until [ -e ${quote(gate)} ]; do sleep 0.05; done`,
+          exitCode: 1,
+        },
+      ],
+      pkexec: [],
+    })
+    let announced = 0
+    const backends = service(() => {
+      announced += 1
+    })
+
+    // The install runs on this test's clock, which moves only when the test moves it
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+        const read = yield* Effect.promise(() =>
+          waitFor(
+            () => stateOf(backends),
+            (state) => state.install?.output.length === lines.length,
+          ),
+        )
+        expect(read.install).toMatchObject({ phase: 'building', progress: 0.3 })
+        // Its start and the building phase at once; the progress after it waits out the second
+        expect(announced).toBe(2)
+        yield* TestClock.adjust('999 millis')
+        expect(announced).toBe(2)
+        // Well before a second of real time, so only the test clock can have moved it
+        yield* TestClock.adjust('1 millis')
+        yield* Effect.promise(() =>
+          waitFor(
+            () => announced,
+            (count) => count === 3,
+            { timeoutMs: 300 },
+          ),
+        )
+      }).pipe(Effect.provide(TestClock.layer())),
+    )
+
+    fs.writeFileSync(gate, '')
+    expect((await settled(backends)).install).toMatchObject({ state: 'failed' })
+  })
 })
 
 // ── Cancel, one at a time, and refusals ────────────────────────────────────
