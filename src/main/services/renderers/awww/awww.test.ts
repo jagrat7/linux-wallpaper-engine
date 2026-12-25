@@ -1081,7 +1081,11 @@ describe('which image renderer works on this machine', () => {
                 )
               }
 
-              const catalog = await s.wallpaper('wallpaper.getWallpapers')
+              const { wallpaper } = s
+              const catalog = await waitFor(
+                () => wallpaper('wallpaper.getWallpapers'),
+                (read) => read.providers.length > 0,
+              )
               const image = catalog.renderers.find(({ kind }) => kind === 'image')
               const expected = expectedRenderers(machine)
               expect(seen(image)).toEqual({

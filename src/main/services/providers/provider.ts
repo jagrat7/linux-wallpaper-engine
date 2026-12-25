@@ -74,7 +74,10 @@ export class ProviderService extends Context.Service<
      * The library, and every provider in `PROVIDER_DESCRIPTORS` as the Providers
      * section in Settings shows it: the status and wallpaper count of the ones
      * this version has, and where each backend their kinds need stands: installed,
-     * how it would be installed here, and the install running for it.
+     * how it would be installed here, and the install running for it. The first
+     * read of a launch does not wait for the backend checks, which start programs:
+     * while they run it answers the library alone, and announces
+     * `wallpaper.getWallpapers` once they end. Every later read waits for them.
      * `wallpaperEngineShowing` adds awww's warning, as in `RendererService.detect`.
      */
     readCatalog(options?: { wallpaperEngineShowing?: boolean }): Effect.Effect<Catalog>
@@ -164,6 +167,8 @@ export class ProviderService extends Context.Service<
       // The scan each provider last answered with, once saved. A provider answers with the
       // same array while it remembers its scan, so an unchanged one is not compared again
       const savedScans = new Map<ProviderId, readonly Wallpaper[]>()
+      // Whether this launch has read the catalog: only the first read answers before the checks
+      let catalogRead = false
       // What each provider's status was after the last reconcile, to announce a change
       let statuses = new Map<ProviderId, ProviderStatus>()
 
@@ -281,10 +286,28 @@ export class ProviderService extends Context.Service<
       const readCatalog = Effect.fn('ProviderService.readCatalog')(function* (
         options: { wallpaperEngineShowing?: boolean } = {},
       ) {
-        const [wallpapers, backends, renderers] = yield* Effect.all(
-          [readLibrary(), backend.query(rendererBackends()), detect(options)],
-          { concurrency: 'unbounded' },
+        const first = !catalogRead
+        catalogRead = true
+        const library = yield* Effect.forkChild(readLibrary())
+        // In the layer's scope, so the checks outlive a first read that answers before them
+        const checks = yield* Effect.forkIn(
+          Effect.all([backend.query(rendererBackends()), detect(options)], {
+            concurrency: 'unbounded',
+          }),
+          scope,
         )
+        if (first) {
+          const libraryFirst = yield* Effect.raceFirst(
+            Effect.as(Fiber.await(library), true),
+            Effect.as(Fiber.await(checks), false),
+          )
+          if (libraryFirst) {
+            yield* Effect.forkIn(Effect.andThen(Fiber.await(checks), Effect.sync(announce)), scope)
+            return { wallpapers: yield* Fiber.join(library), providers: [], renderers: [] }
+          }
+        }
+        const wallpapers = yield* Fiber.join(library)
+        const [backends, renderers] = yield* Fiber.join(checks)
         const built = providers.map((provider) => ({
           id: provider.descriptor.id,
           status: provider.status(),

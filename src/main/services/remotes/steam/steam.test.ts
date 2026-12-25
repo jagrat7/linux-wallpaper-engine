@@ -278,7 +278,9 @@ describe('Steam', () => {
         '-c',
         `printf steam > /proc/$$/comm; echo named; read -r; ${end}`,
       ])
-      disposers.push(() => steam.kill())
+      disposers.push(async () => {
+        steam.kill()
+      })
       await once(steam.stdout, 'data')
       steamRuns(true, steam.pid)
       expect(await defaultIsSteamRunning()).toBe(true)
