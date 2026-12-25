@@ -124,7 +124,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     (wallpaper: Wallpaper) => {
       if (!isSelected(wallpaper)) return null
       return (
-        <div className="bg-primary ring-primary-foreground/30 animate-in zoom-in-50 fade-in absolute right-2 bottom-2 flex size-6 items-center justify-center rounded-full shadow-md ring-2 shadow-black/30 duration-150 ease-out motion-reduce:animate-none">
+        <div className="bg-primary ring-primary-foreground/30 animate-in zoom-in-50 fade-in pointer-events-none absolute top-2 left-2 flex size-6 items-center justify-center rounded-full shadow-md ring-2 shadow-black/30 duration-150 ease-out motion-reduce:animate-none">
           <Check className="text-primary-foreground size-3.5" strokeWidth={3} />
         </div>
       )

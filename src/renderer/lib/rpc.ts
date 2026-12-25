@@ -428,6 +428,17 @@ export const isLoading = <A, E>(result: AsyncResult.AsyncResult<A, E>): boolean 
 /** Every atom's state, which the app provides to the atom hooks. */
 export const registry = AtomRegistry.make({ scheduleTask, defaultIdleTTL: 400 })
 
+/**
+ * Runs an effect that calls procedures, outside an atom. Each promise settles with its own
+ * result, where the writers of one mutation atom can get each other's.
+ */
+export const run = <A, E>(effect: Effect.Effect<A, E, AppClient>): Promise<A> =>
+  Effect.runPromise(
+    Effect.flatMap(AtomRegistry.getResult(registry, runtime), (services) =>
+      Effect.provide(effect, services),
+    ),
+  )
+
 /** Closes the connection and stops every call and stream still running on it. */
 const disposeRpcClient = () => registry.dispose()
 

@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef } from 'react'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 
 const THROTTLE_MS = 150
 
@@ -11,7 +12,9 @@ export function useWallpaperSelection() {
     const now = Date.now()
     if (now - lastClickTime.current < THROTTLE_MS) return
     lastClickTime.current = now
-    setSelectedWallpaper((prev) => (prev?.id === w.id ? null : w))
+    setSelectedWallpaper((prev) =>
+      prev && wallpaperKey(prev.provider, prev.id) === wallpaperKey(w.provider, w.id) ? null : w,
+    )
   }, [])
 
   const clearSelection = useCallback(() => {

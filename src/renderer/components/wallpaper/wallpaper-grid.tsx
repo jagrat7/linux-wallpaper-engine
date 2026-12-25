@@ -11,12 +11,19 @@ import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
 import { useWallpapers, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
+import { useWallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { useMemo, useEffect } from 'react'
 import { unsubscribedWorkshopIdsAtom } from '@/contexts/atoms/workshop-atoms'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { WallpaperActionDialogs } from './wallpaper-action-dialogs'
 import { WallpaperDetails } from './details-card/wallpaper-details'
 
 export function WallpaperGrid() {
   const { selectedWallpaper, setSelectedWallpaper, toggleWallpaper } = useWallpaperSelection()
+  const selectedKey = selectedWallpaper
+    ? wallpaperKey(selectedWallpaper.provider, selectedWallpaper.id)
+    : undefined
+  const actions = useWallpaperActions()
   const unsubscribedWorkshopIds = useAtomValue(unsubscribedWorkshopIdsAtom)
   const {
     searchQuery,
@@ -163,12 +170,13 @@ export function WallpaperGrid() {
       <GridHeader onRefresh={handleRefresh} isLoading={isFetching} />
 
       <WallpaperGridShell
-        detailsKey={selectedWallpaper?.id}
+        detailsKey={selectedKey}
         details={
           selectedWallpaper ? (
             <WallpaperDetails
-              key={selectedWallpaper.id}
+              key={selectedKey}
               wallpaper={selectedWallpaper}
+              actions={actions}
               onClose={() => setSelectedWallpaper(null)}
               onUnsubscribe={handleUnsubscribe}
             />
@@ -181,8 +189,9 @@ export function WallpaperGrid() {
             isLoading={isLoading}
             compatibilityMap={compatibilityMap}
             showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
-            selectedId={selectedWallpaper?.id}
+            selectedKey={selectedKey}
             onCardClick={toggleWallpaper}
+            actions={actions}
             columns={columns}
             width={width}
             emptyIcon={FolderOpen}
@@ -204,6 +213,7 @@ export function WallpaperGrid() {
           />
         )}
       </WallpaperGridShell>
+      <WallpaperActionDialogs actions={actions} />
     </div>
   )
 }

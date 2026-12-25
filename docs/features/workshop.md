@@ -8,6 +8,7 @@ The Workshop page browses Steam Workshop wallpapers for Wallpaper Engine (app 43
 - `workshop-browse`: the `Browse` tab is a paged grid of workshop items.
 - `workshop-search`: `Search workshop...` queries the Workshop.
 - `workshop-filter-sort`: the `Filters` menu and the sort button (`Trending`, ...). These persist as `workshopFilter*` and `workshopSortBy` in the store.
+- `workshop-tile-download`: a tile's button downloads the item, with its progress on the tile, and turns into Apply once it is in the library. The same for Wallhaven, dharmx and bjarneo.
 - `workshop-details`: clicking an item opens its details. Subscribing downloads it into the Installed library.
 
 ## How to get to it (user POV)
