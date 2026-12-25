@@ -58,7 +58,7 @@ export class SettingsService extends Context.Service<
           const args: string[] = []
 
           // FPS
-          if (settings.fps && settings.fps !== 60) {
+          if (settings.fps) {
             args.push('--fps', settings.fps.toString())
           }
 
@@ -70,7 +70,7 @@ export class SettingsService extends Context.Service<
           // Audio
           if (settings.silent) {
             args.push('--silent')
-          } else if (settings.volume !== 100) {
+          } else {
             args.push('--volume', settings.volume.toString())
           }
 
