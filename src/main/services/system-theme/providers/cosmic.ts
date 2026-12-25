@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import path from 'node:path'
-import type { DesktopThemeProvider, SystemThemePalette } from '../system-theme.types'
+import type { SystemThemePalette } from '@wallpaperx/contracts/theme'
+import type { DesktopThemeProvider } from '../system-theme.types'
 import { readText, subtleSidebarColor } from '../system-theme.utils'
 
 const RON_COLOR_PATTERN =

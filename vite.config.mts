@@ -37,7 +37,21 @@ export default defineConfig({
   resolve: { alias: alias('./src/renderer') },
   test: {
     globals: true,
-    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**'],
+    // e2e/ and bombadil/ drive the packaged app, through `bun run test:e2e` and
+    // `bun run test:bombadil` only (docs/testing.md)
+    exclude: ['**/node_modules/**', '**/.git/**', 'promo/**', '.repos/**', 'e2e/**', 'bombadil/**'],
+    // Logs of passing tests stay quiet; a failing test still prints its own (docs/testing.md)
+    silent: 'passed-only',
+    // Main-process code runs outside Electron in tests: `electron` is a stub whose
+    // userData is the test's temporary XDG_CONFIG_HOME, and electron-store is run
+    // through Vite so its own `import electron` reaches that stub
+    alias: {
+      electron: path.resolve(import.meta.dirname, 'test/helpers/electron.ts'),
+      // The shared test machine (docs/testing.md), for tests next to the code they cover
+      '#test': path.resolve(import.meta.dirname, 'test'),
+      'steamworks.js': path.resolve(import.meta.dirname, 'test/helpers/steamworks.ts'),
+    },
+    server: { deps: { inline: ['electron-store'] } },
   },
   fmt: {
     semi: false,
@@ -64,6 +78,8 @@ export default defineConfig({
       '.codex/**',
       '.devin/**',
       '.repos/**',
+      '.e2e/**',
+      'bombadil-output/**',
       '.github/ISSUE_TEMPLATE/**',
       'docs/**',
       '.impeccable.md',
@@ -108,6 +124,8 @@ export default defineConfig({
       '.codex/**',
       '.devin/**',
       '.repos/**',
+      '.e2e/**',
+      'bombadil-output/**',
       '**/*.gen.ts',
       '**/*.d.ts',
     ],
@@ -124,6 +142,8 @@ export default defineConfig({
           serverDirectory: 'src/main/services',
         },
       ],
+      // Applies to service public files only; the rule picks them out by path
+      'local/service-file-shape': 'error',
       'react/react-in-jsx-scope': 'off',
       'react/no-multi-comp': 'error',
       'react/set-state-in-effect': 'warn',
@@ -137,22 +157,6 @@ export default defineConfig({
     },
     overrides: [
       {
-        files: [
-          'src/main/services/compatibility.ts',
-          'src/main/services/display.ts',
-          'src/main/services/invalidation.ts',
-          'src/main/services/settings.ts',
-          'src/main/services/store.ts',
-          'src/main/services/playlists/playlist.ts',
-          'src/main/services/system-theme/system-theme.ts',
-          'src/main/services/wallpaper/wallpaper.ts',
-          'src/main/services/workshop/workshop.ts',
-        ],
-        rules: {
-          'local/only-service-export': 'error',
-        },
-      },
-      {
         // Every scrollbar uses the scrollbar-styled utility from src/renderer/styles/global.css
         files: ['src/renderer/**'],
         rules: {
@@ -162,7 +166,7 @@ export default defineConfig({
       {
         // steamworks.js declares UGCQueryType and UGCType as ambient const enums, which
         // isolatedModules can't reference, so the Steam query calls pass their numeric values
-        files: ['src/main/services/workshop/workshop.ts'],
+        files: ['src/main/services/remotes/steam/steam.ts'],
         rules: {
           'typescript/no-unsafe-enum-assignment': 'off',
         },

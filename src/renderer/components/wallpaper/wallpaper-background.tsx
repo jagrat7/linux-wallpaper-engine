@@ -1,5 +1,5 @@
+import { useAtomSet } from '@effect/atom-react'
 import { useEffect } from 'react'
-import { useSetAtom } from 'jotai'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
 import { wallpaperBackgroundPaintedAtom } from '@/contexts/atoms/wallpaper-background-atoms'
 import { useStaticFrame } from '@/hooks/use-static-frame'
@@ -9,8 +9,8 @@ const backgroundOverlay = <div className="bg-background/30 absolute inset-0" />
 
 export function WallpaperBackground() {
   const { backgroundUrl } = useWallpaperBackground()
-  const staticUrl = useStaticFrame(backgroundUrl)
-  const setPainted = useSetAtom(wallpaperBackgroundPaintedAtom)
+  const staticUrl = useStaticFrame(backgroundUrl)?.url ?? null
+  const setPainted = useAtomSet(wallpaperBackgroundPaintedAtom)
 
   // Keep surfaces stable through the fade-out. Removing their glass while the
   // background is still visible makes the whole page flash opaque on close.

@@ -1,4 +1,7 @@
 import { clsx, type ClassValue } from 'clsx'
+import { Predicate, type Schema } from 'effect'
+import { KeyValueStore } from 'effect/persistence'
+import { Atom } from 'effect/reactivity'
 import { twMerge } from 'tailwind-merge'
 import { BASE_FPS_OPTIONS } from '@wallpaperx/contracts/display'
 import {
@@ -13,7 +16,8 @@ import {
   type PlaylistSettings,
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
-import type { WorkshopItem } from '@wallpaperx/contracts/workshop'
+import type { ProviderId } from '@wallpaperx/contracts/provider'
+import type { RemoteItem } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 export function cn(...inputs: ClassValue[]) {
@@ -102,12 +106,12 @@ export function editedPlaylistSettings(
   return { ...DEFAULT_PLAYLIST_SETTINGS, ...settings, ...changes }
 }
 
-export function toWallpaper(item: WorkshopItem): Wallpaper {
+export function toWallpaper(item: RemoteItem, provider: ProviderId = 'steam'): Wallpaper {
   return {
     id: item.id,
-    provider: 'steam',
-    kind: 'wallpaper-engine',
-    workshopId: item.id,
+    provider,
+    kind: item.kind,
+    ...(provider === 'steam' && { workshopId: item.id }),
     title: item.title,
     author: item.author,
     ageRating: item.ageRating,
@@ -186,3 +190,46 @@ export function columnsForWidth(
     Math.max(1, Math.floor((width + WALLPAPER_GRID_GAP) / (minCardWidth + WALLPAPER_GRID_GAP))),
   )
 }
+
+/**
+ * `next`, keeping every part of `previous` that is deeply equal to it, as React Query's
+ * structural sharing does: an unchanged refetch returns `previous` itself, and a changed one
+ * keeps the objects and arrays that did not change, so memoized readers skip them.
+ */
+export function replaceEqualDeep<T>(previous: unknown, next: T): T {
+  if (previous === next) return next
+  if (Array.isArray(previous) && Array.isArray(next)) {
+    const items: unknown[] = next.map((item, index) => replaceEqualDeep(previous[index], item))
+    const unchanged =
+      items.length === previous.length && items.every((item, index) => item === previous[index])
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    return (unchanged ? previous : items) as T
+  }
+  if (!isPlainObject(previous) || !isPlainObject(next)) return next
+  const entries = Object.entries(next).map(
+    ([key, value]) => [key, replaceEqualDeep(previous[key], value)] as const,
+  )
+  const unchanged =
+    Object.keys(previous).length === entries.length &&
+    entries.every(([key, value]) => key in previous && value === previous[key])
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return (unchanged ? previous : Object.fromEntries(entries)) as T
+}
+
+const isPlainObject = (value: unknown): value is Record<PropertyKey, unknown> => {
+  if (!Predicate.isObject(value)) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+const localStorageRuntime = Atom.runtime(KeyValueStore.layerStorage(() => localStorage))
+
+/** A state atom saved in localStorage under `key` as JSON, read back on the next launch. */
+export const localStorageAtom = <S extends Schema.ConstraintCodec<unknown, unknown>>(
+  key: string,
+  schema: S,
+  defaultValue: S['Type'],
+) =>
+  Atom.kvs({ runtime: localStorageRuntime, key, schema, defaultValue: () => defaultValue }).pipe(
+    Atom.keepAlive,
+  )

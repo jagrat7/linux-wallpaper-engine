@@ -1,3 +1,4 @@
+import { Context, Effect, Layer } from 'effect'
 import Store from 'electron-store'
 import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 
@@ -5,24 +6,20 @@ import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 // the database's `screen_state` (docs/adr/0005-sqlite-through-effect-sql.md),
 // which imports the old file once and never writes it
 
-class StoreService {
-  private static instance: StoreService | null = null
-
-  readonly settings: Store<AppSettings>
-
-  private constructor() {
-    this.settings = new Store<AppSettings>({
-      name: 'settings',
-      defaults: DEFAULT_SETTINGS,
-    })
+/** The app's electron-store files. Each is opened when the layer is built. */
+export class StoreService extends Context.Service<
+  StoreService,
+  {
+    /** The user's settings, in `settings.json`, filled from `DEFAULT_SETTINGS`. */
+    readonly settings: Store<AppSettings>
   }
-
-  static getInstance(): StoreService {
-    if (!StoreService.instance) {
-      StoreService.instance = new StoreService()
-    }
-    return StoreService.instance
-  }
+>()('wallpaperx/StoreService') {
+  static readonly layer = Layer.effect(
+    StoreService,
+    Effect.sync(() =>
+      StoreService.of({
+        settings: new Store<AppSettings>({ name: 'settings', defaults: DEFAULT_SETTINGS }),
+      }),
+    ),
+  )
 }
-
-export const storeService = StoreService.getInstance()

@@ -1,6 +1,6 @@
 # 3. The supervisor takes commands and picks the renderer
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`, and by ADR 0006, whose rotation service sends the launch restore. Issues: JAG-72, JAG-199, JAG-77.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77. Amended 2026-11-30 by ADR 0008: the supervisor gains `restart`, works out which screens a command means, and announces every change; the wallpaper service is gone. Amended 2026-12-24, after ADR 0015: `dispatch` returns an Effect. The queue is a one-permit semaphore, and each command runs in a fiber of the supervisor's own, so a caller that stops waiting does not cut it short; `shutdown` interrupts the running and waiting commands, which fail with `SupervisorQuitting`. One fiber writes the saves, in the order they were asked for. Amended by ADR 0006: `restart` takes placements of its own (`instead`), which the rotation service sends at launch, and `show` lost `replace`, which only `restart` needs.
 
 ## Context
 
@@ -11,7 +11,7 @@ Today the supervisor has nine members and owns every process. The wallpaper serv
 The supervisor has one action that takes a command, one read, and `shutdown`. It picks the renderer for each item.
 
 ```ts
-// src/main/services/supervisor/supervisor.types.ts
+// packages/contracts/src/supervisor.ts
 
 export interface Placement {
   screens: string[]
@@ -94,15 +94,14 @@ export interface ISupervisorService {
 ```ts
 // src/main/services/supervisor/supervisor.utils.ts
 
-/** Which renderer shows this item. Only the supervisor decides. */
-export const pickRenderer = (item: ScreenItem): IRenderer | undefined =>
-  RENDERERS.find((renderer) => renderer.kinds.includes(item.kind))
+/** Which renderer shows this item: renderer `id`, when it draws the item's kind. Only the supervisor decides. */
+export const pickRenderer = (item: ScreenItem, id: RendererId | undefined): IRenderer | undefined
 ```
 
 Rules:
 
 - The supervisor saves the screens in `screen_state` (ADR 0005), one row per screen, after every command that changed them, and when a backend dies by itself. Saves run one after another, and a command answers once its save has landed.
-- The saved screens are read inside the queue, before the first command runs, because the database answers only once it is open. Restore is a `show` with `replace` whose placements are built from the screens as the queue sees them, so it brings them back even though `screens()` was empty when it was sent. Since native playlists (ADR 0006) the rotation service sends that `show`, as its `restore`: it places each rotating screen with its item, and the wallpaper service builds the placements of the rest.
+- The saved screens are read inside the queue, before the first command runs, because the database answers only once it is open. A `restart` places the screens as the queue sees them, so it brings them back even though `screens()` was empty when it was sent. At launch the rotation service sends it (ADR 0006), with each rotating screen's item in `instead`.
 - A screen names its wallpaper and its playlist by id. A screen whose wallpaper has no row in `wallpapers` cannot be saved and is left out, logged; the supervisor writes no `wallpapers` row itself. A playlist that is gone is saved as none.
 - When the saved screens cannot be read, as when the database cannot be opened, screens still show, and nothing is saved for the rest of the run, so a save cannot replace what the next launch would restore.
 - If no renderer can show an item, `show` reports its screens in `failed`.

@@ -78,7 +78,7 @@ Use browser automation when you think `drive` cannot test the change or leaves g
 Locator flags: `--role R [--name N] [--exact]`, `--label`, `--placeholder`, `--text`, `--css` (also accepts `xpath=...`), `--nth i`, `--within <css>`, `--timeout ms`. There is also **`--row "<label>"`**: Settings and override rows render `<div><span>Label</span>control</div>` with unnamed switches, sliders and comboboxes. `--row "Mute audio"` gets the row's `switch`; add `--role combobox` or `--role slider` for other controls.
 
 Stable handles in this app:
-- Sidebar buttons are `Installed`, `Steam Workshop` (its visible text is "Workshop"), `Playlists`, `Displays` and `Settings`. Use `--exact`, because `Settings` also matches other buttons.
+- Sidebar buttons are `Installed`, `Browse` (the Workshop page, `#/workshop`), `Playlists`, `Displays` and `Settings`. Use `--exact`, because `Settings` also matches other buttons.
 - Status bar (`contentinfo`): the text `<screen> No active wallpaper` or the active title, plus the buttons `Pause wallpaper`/`Resume wallpaper`, `Mute`/`Unmute`, `Stop wallpaper`.
 - Wallpaper cards are `heading "<title>" [level=3]`. Clicking one opens the details panel, a `complementary` with `heading [level=2]` and the `Apply` split button.
 - Unnamed icon buttons show up as bare `button` in snapshots. Reach them by structure (see the feature files), not by coordinates.

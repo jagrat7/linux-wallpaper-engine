@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
-import { useAtom, useSetAtom } from 'jotai'
 import { useDebounce } from '@uidotdev/usehooks'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
   availableResolutionsAtom,
   availableTagsAtom,
@@ -20,6 +19,8 @@ import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallp
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 
 export type { AgeRating, WallpaperFilterType, SortBy, SortOrder }
+
+const updateSettingsAtom = rpcMutation('settings.update')
 
 interface WallpaperSearchQueryContextType {
   searchQuery: string
@@ -57,15 +58,15 @@ interface WallpaperFilterContextType {
 }
 
 export function WallpaperSearchProvider({ children }: { children: ReactNode }) {
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
-  const setFilterType = useSetAtom(filterTypeAtom)
-  const setFilterAgeRating = useSetAtom(filterAgeRatingAtom)
-  const setFilterTags = useSetAtom(filterTagsAtom)
-  const setFilterResolution = useSetAtom(filterResolutionAtom)
-  const setFilterCompatibility = useSetAtom(filterCompatibilityAtom)
-  const setSortBy = useSetAtom(sortByAtom)
-  const setSortOrder = useSetAtom(sortOrderAtom)
+  const setFilterType = useAtomSet(filterTypeAtom)
+  const setFilterAgeRating = useAtomSet(filterAgeRatingAtom)
+  const setFilterTags = useAtomSet(filterTagsAtom)
+  const setFilterResolution = useAtomSet(filterResolutionAtom)
+  const setFilterCompatibility = useAtomSet(filterCompatibilityAtom)
+  const setSortBy = useAtomSet(sortByAtom)
+  const setSortOrder = useAtomSet(sortOrderAtom)
 
   useEffect(() => {
     if (settings) {
@@ -106,12 +107,12 @@ export function useWallpaperSearchQuery() {
 export function useWallpaperSort() {
   const [sortBy, setSortByValue] = useAtom(sortByAtom)
   const [sortOrder, setSortOrderValue] = useAtom(sortOrderAtom)
-  const updateSettings = useMutation(rpcMutation('settings.update'))
+  const updateSettings = useAtomSet(updateSettingsAtom)
 
   const setSortBy = useCallback(
     (sort: SortBy) => {
       setSortByValue(sort)
-      updateSettings.mutate({ sortBy: sort })
+      updateSettings({ sortBy: sort })
     },
     [setSortByValue, updateSettings],
   )
@@ -119,7 +120,7 @@ export function useWallpaperSort() {
   const setSortOrder = useCallback(
     (order: SortOrder) => {
       setSortOrderValue(order)
-      updateSettings.mutate({ sortOrder: order })
+      updateSettings({ sortOrder: order })
     },
     [setSortOrderValue, updateSettings],
   )
@@ -143,12 +144,12 @@ export function useWallpaperFilter() {
   const [filterResolution, setFilterResolutionValue] = useAtom(filterResolutionAtom)
   const [availableResolutions, setAvailableResolutions] = useAtom(availableResolutionsAtom)
   const [filterCompatibility, setFilterCompatibilityValue] = useAtom(filterCompatibilityAtom)
-  const updateSettings = useMutation(rpcMutation('settings.update'))
+  const updateSettings = useAtomSet(updateSettingsAtom)
 
   const setFilterType = useCallback(
     (types: WallpaperFilterType[]) => {
       setFilterTypeValue(types)
-      updateSettings.mutate({ filterType: types })
+      updateSettings({ filterType: types })
     },
     [setFilterTypeValue, updateSettings],
   )
@@ -157,7 +158,7 @@ export function useWallpaperFilter() {
     (type: WallpaperFilterType) => {
       setFilterTypeValue((prev) => {
         const next = prev.includes(type) ? prev.filter((item) => item !== type) : [...prev, type]
-        updateSettings.mutate({ filterType: next })
+        updateSettings({ filterType: next })
         return next
       })
     },
@@ -167,7 +168,7 @@ export function useWallpaperFilter() {
   const setFilterAgeRating = useCallback(
     (ratings: AgeRating[]) => {
       setFilterAgeRatingValue(ratings)
-      updateSettings.mutate({ filterAgeRating: ratings })
+      updateSettings({ filterAgeRating: ratings })
     },
     [setFilterAgeRatingValue, updateSettings],
   )
@@ -178,7 +179,7 @@ export function useWallpaperFilter() {
         const next = prev.includes(rating)
           ? prev.filter((item) => item !== rating)
           : [...prev, rating]
-        updateSettings.mutate({ filterAgeRating: next })
+        updateSettings({ filterAgeRating: next })
         return next
       })
     },
@@ -188,7 +189,7 @@ export function useWallpaperFilter() {
   const setFilterTags = useCallback(
     (tags: string[]) => {
       setFilterTagsValue(tags)
-      updateSettings.mutate({ filterTags: tags })
+      updateSettings({ filterTags: tags })
     },
     [setFilterTagsValue, updateSettings],
   )
@@ -197,7 +198,7 @@ export function useWallpaperFilter() {
     (tag: string) => {
       setFilterTagsValue((prev) => {
         const next = prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
-        updateSettings.mutate({ filterTags: next })
+        updateSettings({ filterTags: next })
         return next
       })
     },
@@ -207,7 +208,7 @@ export function useWallpaperFilter() {
   const setFilterResolution = useCallback(
     (resolutions: string[]) => {
       setFilterResolutionValue(resolutions)
-      updateSettings.mutate({ filterResolution: resolutions })
+      updateSettings({ filterResolution: resolutions })
     },
     [setFilterResolutionValue, updateSettings],
   )
@@ -218,7 +219,7 @@ export function useWallpaperFilter() {
         const next = prev.includes(resolution)
           ? prev.filter((item) => item !== resolution)
           : [...prev, resolution]
-        updateSettings.mutate({ filterResolution: next })
+        updateSettings({ filterResolution: next })
         return next
       })
     },
@@ -228,7 +229,7 @@ export function useWallpaperFilter() {
   const setFilterCompatibility = useCallback(
     (statuses: CompatibilityStatus[]) => {
       setFilterCompatibilityValue(statuses)
-      updateSettings.mutate({ filterCompatibility: statuses })
+      updateSettings({ filterCompatibility: statuses })
     },
     [setFilterCompatibilityValue, updateSettings],
   )
@@ -239,7 +240,7 @@ export function useWallpaperFilter() {
         const next = prev.includes(status)
           ? prev.filter((item) => item !== status)
           : [...prev, status]
-        updateSettings.mutate({ filterCompatibility: next })
+        updateSettings({ filterCompatibility: next })
         return next
       })
     },

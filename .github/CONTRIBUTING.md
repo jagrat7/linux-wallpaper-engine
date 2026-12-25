@@ -116,7 +116,7 @@ The app follows a 3-layer Electron architecture:
 ```text
 src/
 ├── main/                  # Electron main process (backend)
-│   ├── services/          # Business logic (singleton pattern)
+│   ├── services/          # Business logic, one instance per service
 │   │   └── <name>/        # Bigger services: <name>.ts, .interface.ts, .types.ts, .utils.ts, tests
 │   ├── rpc/routes/        # Effect RPC handlers, one file per procedure group
 │   ├── utils/             # Main-process helpers (tray, autostart, launch, version)
@@ -168,14 +168,16 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 
 ### "Backend" (`src/main/`)
 
-- **Services** — `src/main/services/`, follow the singleton pattern. Keep complex logic here, not in the API layer. Big services should be split into smaller, focused services and utilities
+- **Services** — `src/main/services/`, one instance per service. Keep complex logic here, not in the API layer. Big services should be split into smaller, focused services and utilities
+- **Service shape** — Don't force a service into a class. If it gets nothing from a constructor and fields, write it as a plain object with `satisfies` its interface (`export const fooService = { ... } satisfies IFooService`). Keep a class when it holds state its methods read, takes dependencies through its constructor, or has more than one instance, such as a provider that tests construct
 - **Service docs** — Add JSDoc to service functions and methods
 - **Service files** — Don't litter a service folder with one-off files. Try adding the code to the service's utils file first
 - **Service interfaces** — Keep them small, like the APIs of Effect RPC, React Query or Zod: a few verbs that take a typed input, not one method per case. Adding a member to a service interface is heavily discouraged, so first see whether the behavior fits an existing one:
   - One action with a discriminated input (`apply({ kind: 'random' })`) instead of `applyRandom`, `applyPlaylist`, ...
   - One read that returns a snapshot (`getActive()`) instead of a getter per field (`getActiveScreens`, `getPausedScreens`, ...)
   - Pure helpers that need no service state go in utils, not on the service
-- **Service imports** — A nested service's public file matches its folder name (singular for a plural folder), such as `../../services/wallpaper/wallpaper` or `../../services/playlists/playlist`. Call the service API from outside its folder. Oxlint rejects imports into other files in a service folder from outside it.
+- **Service public files** — A service's public file (`<name>.ts`, or `<folder>/<name>.ts` as below) holds only imports and one service: a class and its instance, or one object (`{ ... } satisfies IXService`). It exports nothing else, not even types: callers get them from the service's return types, and a type another folder or layer needs by name goes in `packages/contracts/src/`. The folder's own types go in `<name>.types.ts`. Constants and helpers only the folder uses go in `<name>.utils.ts`; shared constants go in `packages/contracts/src/`. Module state becomes fields of the service, so a service with state is a class. Oxlint's `local/service-file-shape` enforces it
+- **Service imports** — A nested service's public file matches its folder name (singular for a plural folder), such as `../../services/providers/provider` or `../../services/playlists/playlist`. Call the service API from outside its folder. A nested service's own public file, such as `remotes/wallhaven/wallhaven.ts`, is an entry point too, so a test can build one with its own dependencies. Oxlint rejects imports into any other file in a service folder from outside it.
 - **RPC routes** — procedures in `src/shared/rpc/`, handlers in `src/main/rpc/routes/`. The handler layer is for assembling service calls and returning data. Low-complexity logic (e.g. `window.ts`) can live here directly, but anything more complex should go in a service. Validate input with Effect Schema on the procedure, and declare known failures as tagged errors. [ADR 0007](../docs/adr/0007-effect-rpc-between-renderer-and-main.md) has a guide to adding or porting one
 
 ### "Frontend" (`src/renderer/`)
@@ -189,7 +191,7 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 
 ### Configuration (`electron-builder.yml`, `scripts/app.mjs`, `vite.config.mts`)
 
-- **electron-builder config** — controls packaging: targets, package dependencies, what goes into `app.asar`. Changes here affect how the app is built and distributed, so the `Distro tests` workflow runs on them
+- **electron-builder config** — controls packaging: targets, package dependencies, what goes into `app.asar`. Changes here affect how the app is built and distributed. Pull requests don't run the `Distro tests` workflow (the release does), so run it on your branch by hand from the Actions tab before merging one
 - **Vite builds** — `scripts/app.mjs` holds the main and preload configs; `vite.config.mts` is the renderer's, with the React, TanStack Router, and Tailwind plugins
 
 ### Code Rules

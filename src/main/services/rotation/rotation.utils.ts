@@ -1,11 +1,16 @@
 import { randomInt } from 'node:crypto'
-import type { AppSettings } from '@wallpaperx/contracts/app'
-import type { Playlist, PlaylistSettings, Rotation } from '@wallpaperx/contracts/playlist'
+import type { PlaylistSettings, Rotation } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { applyOverridesToSettings, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
-import { WINDOW_SCREEN } from '../renderers/renderer'
-import { buildApplyOptions } from '../../utils/apply-options'
-import type { Recovery, RotationState } from './rotation.types'
+import type { Placement, ShowResult } from '@wallpaperx/contracts/supervisor'
+import { Clock, Effect } from 'effect'
+import type {
+  Outcome,
+  Recovery,
+  Resolved,
+  RotationCommand,
+  RotationResult,
+  RotationState,
+} from './rotation.types'
 
 type RandomIndex = (maxExclusive: number) => number
 
@@ -33,6 +38,10 @@ const RETRY_MAX_MS = 60_000
 /** How long to wait before trying the next item after `failures` failed shows in a row. */
 export const retryDelayMs = (failures: number): number =>
   Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, failures - 1))
+
+/** Sleeps until `dueAt` on the clock, or not at all when it has passed or is not set. */
+export const sleepUntil = (dueAt: number | null): Effect.Effect<void> =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) => Effect.sleep(Math.max(0, (dueAt ?? now) - now)))
 
 // ── Play order ─────────────────────────────────────────────────────────────
 
@@ -149,51 +158,37 @@ export const planRecovery = (
   throw new Error('Unknown rotation phase', { cause: state.phase satisfies never })
 }
 
-// ── Items ──────────────────────────────────────────────────────────────────
+// ── Showing ────────────────────────────────────────────────────────────────
 
-/**
- * What a rotation shows on `screen`: wallpaper `wallpaperId` from `folder`,
- * with the current settings and the playlist's overrides over them. The
- * wallpaper's own overrides still win, in the renderer. A real screen gets no
- * window, even in window mode; the window-mode screen gets the window.
- */
-export const rotationItem = (
-  screen: string,
-  wallpaperId: WallpaperKey,
-  folder: string,
-  playlist: Pick<Playlist, 'id' | 'settings'>,
-  settings: AppSettings,
-): ScreenItem => {
-  const options = buildApplyOptions(
-    applyOverridesToSettings(settings, playlist.settings.overrides),
-    {
-      backgroundId: folder,
-      screen: screen === WINDOW_SCREEN ? undefined : screen,
-    },
-  )
+/** Where `resolved` goes: its own screen alone, so a switch on one restarts no other. */
+export const placementOf = ({ state, item }: Resolved): Placement => ({
+  screens: [state.screen],
+  item,
+  paused: state.phase === 'paused',
+})
+
+/** A result nothing has gone into yet. */
+export const emptyResult = (): RotationResult => ({ changed: [], failed: [] })
+
+/** The answer to `command` when its rows could not be written. */
+export const unsaved = (command: RotationCommand): RotationResult => ({
+  changed: [],
+  failed: (('screens' in command && command.screens) || []).map((screen) => ({
+    screen,
+    reason: 'failed',
+    message: 'The playlist could not be saved',
+  })),
+})
+
+/** How a `show` went for `screen`. */
+export const outcomeOf = (shown: ShowResult, screen: string): Outcome => {
+  const failure = shown.failed.find((failed) => failed.screens.includes(screen))
+  if (!failure) return shown.shown.includes(screen) ? 'shown' : { reason: 'failed' }
+  const { reason, message } = failure
   return {
-    kind: 'wallpaper-engine',
-    wallpaperId,
-    options: screen === WINDOW_SCREEN ? options : { ...options, windowed: undefined },
-    playlistId: playlist.id,
+    reason: reason === 'missing-backend' || reason === 'unusable-backend' ? reason : 'failed',
+    ...(message && { message }),
   }
-}
-
-/**
- * Whether `shown`, as the supervisor records a screen, already plays `next`:
- * the same wallpaper and playlist with the same options. The supervisor adds
- * the screen to the options it records, so that one is not compared.
- */
-export const showsSame = (shown: ScreenItem, next: ScreenItem): boolean => {
-  if (shown.wallpaperId !== next.wallpaperId || shown.playlistId !== next.playlistId) return false
-  const { screen: _shownScreen, ...shownOptions } = shown.options
-  const { screen: _nextScreen, ...nextOptions } = next.options
-  const before = new Map<string, unknown>(Object.entries(shownOptions))
-  const after = new Map<string, unknown>(Object.entries(nextOptions))
-  const keys = new Set([...before.keys(), ...after.keys()])
-  return [...keys].every(
-    (key) => JSON.stringify(before.get(key)) === JSON.stringify(after.get(key)),
-  )
 }
 
 /** Rotation `state` as the app shows it. */
@@ -201,9 +196,5 @@ export const toRotation = (state: RotationState): Rotation => ({
   screen: state.screen,
   playlistId: state.playlistId,
   wallpaperId: state.sequence[state.position],
-  phase: state.phase,
-  dueAt: state.dueAt,
-  remainingMs: state.remainingMs,
-  position: state.position,
-  length: state.sequence.length,
+  paused: state.phase === 'paused',
 })

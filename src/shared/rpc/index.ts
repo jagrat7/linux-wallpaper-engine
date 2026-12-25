@@ -4,10 +4,11 @@ import { AppInfoRpcs } from './app'
 import { DisplayRpcs } from './display'
 import { InvalidationRpcs } from './invalidation'
 import { PlaylistRpcs } from './playlist'
+import { ProviderRpcs } from './provider'
+import { RemoteRpcs } from './remote'
 import { SettingsRpcs } from './settings'
 import { WallpaperRpcs } from './wallpaper'
 import { WindowRpcs } from './window'
-import { WorkshopRpcs } from './workshop'
 
 export const HealthRpcs = RpcGroup.make(
   Rpc.make('health', { success: Schema.Struct({ status: Schema.String }) }),
@@ -19,10 +20,11 @@ export const AppRpcs = HealthRpcs.merge(
   DisplayRpcs,
   InvalidationRpcs,
   PlaylistRpcs,
+  ProviderRpcs,
+  RemoteRpcs,
   SettingsRpcs,
   WallpaperRpcs,
   WindowRpcs,
-  WorkshopRpcs,
 )
 
 export type AppRpc = RpcGroup.Rpcs<typeof AppRpcs>

@@ -2,7 +2,8 @@ import fs from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import path from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { wallpaperService } from '../services/wallpaper/wallpaper.ts'
+import type { AppRuntime } from '../runtime.ts'
+import { ProviderService } from '../services/providers/provider.ts'
 
 const mimeTypes: Record<string, string> = {
   '.png': 'image/png',
@@ -15,8 +16,8 @@ const mimeTypes: Record<string, string> = {
   '.webm': 'video/webm',
 }
 
-// Streams a file only if it lives inside an installed wallpaper's directory
-export async function serveMedia(req: IncomingMessage, res: ServerResponse) {
+// Streams a file only if it is an installed wallpaper, as an image is, or lives inside one's directory
+export async function serveMedia(runtime: AppRuntime, req: IncomingMessage, res: ServerResponse) {
   const requested = new URL(req.url ?? '', 'http://localhost').searchParams.get('path')
   if (!requested) {
     res.writeHead(400).end()
@@ -27,11 +28,15 @@ export async function serveMedia(req: IncomingMessage, res: ServerResponse) {
     res.writeHead(404).end()
     return
   }
-  const { wallpapers } = await wallpaperService.catalog()
+  const wallpapers = await runtime.runPromise(
+    ProviderService.use((provider) => provider.readLibrary()),
+  )
   const directories = await Promise.all(
     wallpapers.map((item) => fs.realpath(item.path).catch(() => null)),
   )
-  const known = directories.some((directory) => directory && file.startsWith(directory + path.sep))
+  const known = directories.some(
+    (directory) => directory && (file === directory || file.startsWith(directory + path.sep)),
+  )
   if (!known) {
     res.writeHead(403).end()
     return

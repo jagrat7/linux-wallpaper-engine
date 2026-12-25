@@ -1,87 +1,112 @@
+import { Context, Effect, Layer } from 'effect'
 import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
-import { storeService } from './store'
+import { StoreService } from './store'
 
-export type { AppSettings }
+/** The user's settings, kept in `settings.json` by the store service. */
+export class SettingsService extends Context.Service<
+  SettingsService,
+  {
+    /** Every setting. */
+    readonly loadSettings: Effect.Effect<AppSettings>
 
-const store = storeService.settings
+    /** Saves the settings given, keeps the rest, and answers with all of them. */
+    saveSettings(settings: Partial<AppSettings>): Effect.Effect<AppSettings>
 
-export const settingsService = {
-  async loadSettings(): Promise<AppSettings> {
-    return store.store
-  },
+    /** Puts every setting back to its default, and answers with them. */
+    readonly resetSettings: Effect.Effect<AppSettings>
 
-  async saveSettings(settings: Partial<AppSettings>): Promise<AppSettings> {
-    store.store = { ...store.store, ...settings }
-    return store.store
-  },
+    /** A copy of the defaults. */
+    getDefaultSettings(): AppSettings
 
-  async resetSettings(): Promise<AppSettings> {
-    store.clear()
-    return store.store
-  },
+    /** One setting, read at once. */
+    getSetting<K extends keyof AppSettings>(key: K): AppSettings[K]
 
-  getDefaultSettings(): AppSettings {
-    return { ...DEFAULT_SETTINGS }
-  },
+    /** Saves one setting. */
+    setSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void
 
-  getSetting<K extends keyof AppSettings>(key: K): AppSettings[K] {
-    return store.get(key)
-  },
+    /** The `linux-wallpaperengine` flags `settings` asks for. */
+    settingsToArgs(settings: AppSettings): string[]
+  }
+>()('wallpaperx/SettingsService') {
+  static readonly layer = Layer.effect(
+    SettingsService,
+    Effect.gen(function* () {
+      const store = (yield* StoreService).settings
+      return SettingsService.of({
+        loadSettings: Effect.sync(() => store.store),
 
-  setSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): void {
-    store.set(key, value)
-  },
+        saveSettings: (settings) =>
+          Effect.sync(() => {
+            store.store = { ...store.store, ...settings }
+            return store.store
+          }),
 
-  settingsToArgs(settings: AppSettings): string[] {
-    const args: string[] = []
+        resetSettings: Effect.sync(() => {
+          store.clear()
+          return store.store
+        }),
 
-    // FPS
-    if (settings.fps && settings.fps !== 60) {
-      args.push('--fps', settings.fps.toString())
-    }
+        getDefaultSettings: () => ({ ...DEFAULT_SETTINGS }),
 
-    // Fullscreen pause (inverted - flag means DON'T pause)
-    if (!settings.pauseOnFullscreen) {
-      args.push('--no-fullscreen-pause')
-    }
+        getSetting: (key) => store.get(key),
 
-    // Audio
-    if (settings.silent) {
-      args.push('--silent')
-    } else if (settings.volume !== 100) {
-      args.push('--volume', settings.volume.toString())
-    }
+        setSetting: (key, value) => {
+          store.set(key, value)
+        },
 
-    if (settings.noAutomute) {
-      args.push('--noautomute')
-    }
+        settingsToArgs(settings: AppSettings): string[] {
+          const args: string[] = []
 
-    if (!settings.audioProcessing) {
-      args.push('--no-audio-processing')
-    }
+          // FPS
+          if (settings.fps) {
+            args.push('--fps', settings.fps.toString())
+          }
 
-    // Display
-    if (settings.defaultScaling && settings.defaultScaling !== 'default') {
-      args.push('--scaling', settings.defaultScaling)
-    }
+          // Fullscreen pause (inverted - flag means DON'T pause)
+          if (!settings.pauseOnFullscreen) {
+            args.push('--no-fullscreen-pause')
+          }
 
-    if (settings.disableMouse) {
-      args.push('--disable-mouse')
-    }
+          // Audio
+          if (settings.silent) {
+            args.push('--silent')
+          } else {
+            args.push('--volume', settings.volume.toString())
+          }
 
-    if (settings.disableParallax) {
-      args.push('--disable-parallax')
-    }
+          if (settings.noAutomute) {
+            args.push('--noautomute')
+          }
 
-    if (settings.disableParticles) {
-      args.push('--disable-particles')
-    }
+          if (!settings.audioProcessing) {
+            args.push('--no-audio-processing')
+          }
 
-    // Paths
-    if (settings.assetsDir) {
-      args.push('--assets-dir', settings.assetsDir)
-    }
+          // Display
+          if (settings.defaultScaling && settings.defaultScaling !== 'default') {
+            args.push('--scaling', settings.defaultScaling)
+          }
 
-    return args
-  },
+          if (settings.disableMouse) {
+            args.push('--disable-mouse')
+          }
+
+          if (settings.disableParallax) {
+            args.push('--disable-parallax')
+          }
+
+          if (settings.disableParticles) {
+            args.push('--disable-particles')
+          }
+
+          // Paths
+          if (settings.assetsDir) {
+            args.push('--assets-dir', settings.assetsDir)
+          }
+
+          return args
+        },
+      })
+    }),
+  )
 }

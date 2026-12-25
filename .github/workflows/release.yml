@@ -127,9 +127,36 @@ jobs:
       ref: ${{ github.sha }}
       version: ${{ needs.version.outputs.version }}
 
+  # The Wallpaper Engine renderer against the real linux-wallpaperengine
+  backend:
+    name: Real backend tests
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/backend-test.yml
+    with:
+      ref: ${{ github.sha }}
+
+  # The core e2e suite against the packaged app
+  e2e:
+    name: E2E tests
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/e2e.yml
+    with:
+      ref: ${{ github.sha }}
+
+  # Bombadil explores the packaged app's window
+  bombadil:
+    name: UI checks
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    uses: ./.github/workflows/bombadil.yml
+    with:
+      ref: ${{ github.sha }}
+
   release:
     name: GitHub release
-    needs: [version, checks, packages]
+    needs: [version, checks, packages, backend, e2e, bombadil]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

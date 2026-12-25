@@ -1,17 +1,13 @@
 import { Button } from '@/components/ui/button'
 import { Download } from 'lucide-react'
 import { LoadingButton } from '@/components/loading-button'
+import type { RemoteDownload } from '@wallpaperx/contracts/remote'
 import { ApplyButton } from '../wallpaper/apply-button'
 import { UnsubscribeButton } from './unsubscribe-button'
 
-type DownloadProgress = {
-  current: number
-  total: number
-}
-
 interface WorkshopActionButtonsProps {
   wallpaperPath: string | null
-  downloadProgress: DownloadProgress | null
+  downloadProgress: Pick<RemoteDownload, 'current' | 'total'> | null
   isDownloading: boolean
   onDownload: () => void
   onUnsubscribe: () => void
@@ -19,6 +15,8 @@ interface WorkshopActionButtonsProps {
   onStop: (screen?: string | string[]) => Promise<void>
   isApplying: boolean
   isUnsubscribing?: boolean
+  /** The remove button's label, which depends on the remote. */
+  removeLabel?: string
   activeScreens?: string[]
 }
 
@@ -32,6 +30,7 @@ export function WorkshopActionButtons({
   onStop,
   isApplying,
   isUnsubscribing = false,
+  removeLabel,
   activeScreens,
 }: WorkshopActionButtonsProps) {
   const isSubscribed = wallpaperPath != null
@@ -72,7 +71,7 @@ export function WorkshopActionButtons({
         activeScreens={activeScreens}
         className="flex-1"
       />
-      <UnsubscribeButton onClick={onUnsubscribe} disabled={isUnsubscribing} />
+      <UnsubscribeButton onClick={onUnsubscribe} disabled={isUnsubscribing} label={removeLabel} />
     </div>
   )
 }

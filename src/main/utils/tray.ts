@@ -8,18 +8,23 @@ import {
   Tray,
   type NativeImage,
 } from 'electron'
-import { invalidationService } from '../services/invalidation'
-import { wallpaperService } from '../services/wallpaper/wallpaper'
-import { supervisorService } from '../services/supervisor/supervisor'
-import { rotationService } from '../services/rotation/rotation'
-import { Effect } from 'effect'
+import { Effect, Stream, type Fiber } from 'effect'
+import { serviceOf, type AppRuntime } from '../runtime'
+import { InvalidationService } from '../services/invalidation'
+import { RotationService } from '../services/rotation/rotation'
+import { SupervisorService } from '../services/supervisor/supervisor'
 import { APP_NAME } from '@wallpaperx/contracts/app'
 import { isPlaybackInvalidationKey } from '@wallpaperx/contracts/wallpaper'
+import { PlaylistRpcs } from '../../shared/rpc/playlist'
+import { WallpaperRpcs } from '../../shared/rpc/wallpaper'
+import { inProcessCaller } from '../rpc/client'
+import { PlaylistHandlers } from '../rpc/routes/playlist'
+import { WallpaperHandlers } from '../rpc/routes/wallpaper'
 import { resolveAssetPath } from './assets'
-import { createTrayStartupRetry, type TrayStartupRetry } from './tray-startup'
+import { startTray } from './tray-startup'
 
 export interface AppTray {
-  /** Create the tray (with the StatusNotifier startup retry). No-op if it already exists. */
+  /** Create the tray once the bar can show it (the StatusNotifier startup retry). No-op if it exists or is on its way. */
   ensure: () => void
   /** Rebuild the context menu from current playback state / theme. No-op without a tray. */
   refreshMenu: () => void
@@ -31,6 +36,8 @@ interface AppTrayOptions {
   mainWindow: BrowserWindow
   appIcon: NativeImage
   isQuitting: () => boolean
+  /** The app's runtime, whose services the tray reads and acts through. */
+  runtime: AppRuntime
 }
 
 // Standard tray icon size (22x22 ensures pixmap data is sent via SNI on Wayland)
@@ -59,24 +66,27 @@ const runTrayAction = async (
   new Notification({ title: APP_NAME, body: error ?? fallback }).show()
 }
 
-// Stops playlists too: their rotations end and their screens clear
-const stopAllWallpapers = () => wallpaperService.stop()
-
-// Every rotating screen shows its next or previous item now
-const stepPlaylists = async (kind: 'next' | 'previous') => {
-  const result = await Effect.runPromise(rotationService.dispatch({ kind }))
-  if (result.changed.length > 0) invalidationService.emit('wallpaper.applied')
-  return { success: result.failed.length === 0 }
-}
-
 /**
  * Owns the system tray: the tray icon, the live context menu
  * (pause/resume/random/stop), the StatusNotifier startup retry, and the
  * theme- and playback-state-driven menu refreshes.
  */
-export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOptions): AppTray => {
+export const createAppTray = ({
+  mainWindow,
+  appIcon,
+  isQuitting,
+  runtime,
+}: AppTrayOptions): AppTray => {
+  const supervisor = serviceOf(runtime, SupervisorService)
+  const rotation = serviceOf(runtime, RotationService)
+  const invalidation = serviceOf(runtime, InvalidationService)
+  // The tray asks for what the UI asks for, through the same handlers (ADR 0007)
+  const call = inProcessCaller(WallpaperRpcs, WallpaperHandlers, runtime)
+  const callPlaylist = inProcessCaller(PlaylistRpcs, PlaylistHandlers, runtime)
+  // Ends playlists too
+  const stopAllWallpapers = () => call('wallpaper.stopWalpaper', {})
   let tray: Tray | null = null
-  let trayStartupRetry: TrayStartupRetry | null = null
+  let startup: Fiber.Fiber<void> | null = null
   const trayIcon = appIcon.resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE })
 
   const toggleMainWindow = (): void => {
@@ -88,15 +98,14 @@ export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOption
   }
 
   // Tray menu reflects live playback state; rebuilt whenever it changes.
-  // Pause/resume/stop work for playlists too: pausing a rotating screen freezes
-  // its backend and its rotation's clock. Next and previous show while one rotates.
+  // Pause/resume/stop work for playlists too: pausing one stops its clock as well.
+  // Next and previous show while one plays.
   const buildTrayContextMenu = () => {
     // A screen kept without a backend, such as after a missing backend, is not playing
-    const screens = [...supervisorService.screens().values()].filter((screen) => screen.live)
+    const screens = [...supervisor.screens().values()].filter((screen) => screen.live)
     const hasActive = screens.length > 0
     const hasPaused = screens.some((screen) => screen.paused)
     const hasUnpaused = screens.some((screen) => !screen.paused)
-    const rotating = rotationService.rotations().size > 0
 
     return Menu.buildFromTemplate([
       {
@@ -109,27 +118,34 @@ export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOption
         label: 'Pause Wallpaper',
         icon: trayMenuIcon('pause'),
         enabled: hasUnpaused,
-        click: () =>
-          runTrayAction(() => wallpaperService.setPaused(true), 'Failed to pause wallpapers'),
+        click: () => runTrayAction(() => call('wallpaper.pause', {}), 'Failed to pause wallpapers'),
       },
       {
         label: 'Resume Wallpaper',
         icon: trayMenuIcon('play'),
         enabled: hasPaused,
         click: () =>
-          runTrayAction(() => wallpaperService.setPaused(false), 'Failed to resume wallpapers'),
+          runTrayAction(() => call('wallpaper.resume', {}), 'Failed to resume wallpapers'),
       },
-      ...(rotating
+      ...(rotation.rotations().size > 0
         ? [
             {
               label: 'Next Wallpaper',
               icon: trayMenuIcon('next'),
-              click: () => runTrayAction(() => stepPlaylists('next'), 'Failed to switch'),
+              click: () =>
+                runTrayAction(
+                  () => callPlaylist('playlist.step', { direction: 'next' }),
+                  'Failed to show the next wallpaper',
+                ),
             },
             {
               label: 'Previous Wallpaper',
               icon: trayMenuIcon('previous'),
-              click: () => runTrayAction(() => stepPlaylists('previous'), 'Failed to switch'),
+              click: () =>
+                runTrayAction(
+                  () => callPlaylist('playlist.step', { direction: 'previous' }),
+                  'Failed to show the previous wallpaper',
+                ),
             },
           ]
         : []),
@@ -137,10 +153,7 @@ export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOption
         label: 'Random Wallpaper',
         icon: trayMenuIcon('shuffle'),
         click: () =>
-          runTrayAction(
-            () => wallpaperService.apply({ kind: 'random' }),
-            'Failed to apply a random wallpaper',
-          ),
+          runTrayAction(() => call('wallpaper.random', {}), 'Failed to apply a random wallpaper'),
       },
       {
         label: 'Stop Wallpaper',
@@ -176,33 +189,34 @@ export const createAppTray = ({ mainWindow, appIcon, isQuitting }: AppTrayOption
   }
 
   const ensure = (): void => {
-    if (trayStartupRetry === null) {
-      trayStartupRetry = createTrayStartupRetry({
+    if (isQuitting() || tray !== null) return
+    if (startup !== null && startup.pollUnsafe() === undefined) return
+    startup = runtime.runFork(
+      startTray({
         createTray: initializeTray,
         hasTray: () => tray !== null,
         shouldStop: isQuitting,
-      })
-    }
-
-    trayStartupRetry.start()
+      }),
+    )
   }
 
   // Keep the tray menu in sync with playback state (apply/stop/pause/resume)
-  const unsubscribeInvalidation = invalidationService.subscribe((key) => {
-    if (isPlaybackInvalidationKey(key)) refreshMenu()
-  })
+  const menuRefresh = runtime.runFork(
+    invalidation.subscribe.pipe(
+      Stream.filter(isPlaybackInvalidationKey),
+      Stream.runForEach(() => Effect.sync(refreshMenu)),
+    ),
+  )
 
   // Swap menu icon variants when the system theme flips between dark and light
   const handleThemeUpdated = () => refreshMenu()
   nativeTheme.on('updated', handleThemeUpdated)
 
   const dispose = (): void => {
-    unsubscribeInvalidation()
+    menuRefresh.interruptUnsafe()
     nativeTheme.off('updated', handleThemeUpdated)
-    if (trayStartupRetry !== null) {
-      trayStartupRetry.stop()
-      trayStartupRetry = null
-    }
+    startup?.interruptUnsafe()
+    startup = null
     if (tray) {
       tray.destroy()
       tray = null

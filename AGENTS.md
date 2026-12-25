@@ -1,5 +1,6 @@
 - dont shared redfine types, look at /packages/contracts/src (imported as `@wallpaperx/contracts/<file>`) to see if it already exists
 - add jsdocs for services
+- A main-process service is an Effect `Context.Service` class: its shape inline with jsdoc on each member, its implementation a `static readonly layer` that `yield*`s the services it needs and keeps its state in the layer's closure. Add its layer to `src/main/runtime.ts`. A member that does I/O returns an Effect (`fromPromise` in `src/main/utils/effect.ts` wraps promise code); in-memory reads stay plain functions. Drivers (renderers, providers, remotes) are classes their parent service's layer constructs. See docs/adr/0015-services-are-context-services-on-one-runtime.md
 - Avoid litering services with one of files, try to see if you can add it to utils first
 - Adding new members (methods or properties) to a service interface is heavily discouraged. First see whether the behavior fits an existing member, for example as a new `kind` of an existing action or a field on an existing result
 - Keep service interfaces small, like the APIs of Effect RPC, React Query, React hooks, Zod or the AI SDK: a few verbs that take a typed input, not one method per case
@@ -9,3 +10,4 @@
 - `/design` (dev only, `#/design` in `bun dev`) shows the design system: tokens from `src/renderer/styles/global.css` and a demo of every UI component. A new file in `src/renderer/components/ui/` needs a `src/renderer/design/demos/<name>.demo.tsx`, written from the component's own variants; the page lists any component without one. Rerun `bun scripts/design-preset.ts` after changing `components.json`
 - Effect 4 is newer than most models' training data. Read `.repos/effect/LLMS.md` and the guides in `.repos/effect/ai-docs/src/` before writing Effect code, and check APIs against `.repos/effect/packages/effect/src/` (SQL clients in `.repos/effect/packages/sql/`) instead of guessing
 - `.repos/` holds read-only library source at the version `package.json` pins. Never edit or import from it. After bumping `effect`, run `bun run sync:repos`; it re-vendors and commits `.repos/` on its own
+- Tests sit next to their code and run the real code: no `vi.mock`, `vi.fn` or `vi.spyOn`. Services run on the throwaway machine in `test/helpers/` (`#test/helpers/...`). Read `docs/testing.md` before adding or porting one

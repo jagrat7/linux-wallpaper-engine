@@ -1,91 +1,104 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, invalidateAtom, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { WallpaperDetailsShell } from '../wallpaper/details-card/wallpaper-details'
 import { WorkshopActionButtons } from './action-buttons'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
-import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-  WALLPAPER_APPLY_FAILED_MESSAGE,
-  type Wallpaper,
-} from '@wallpaperx/contracts/wallpaper'
 import { ErrorMessage } from '@/components/error-message'
-import { useAtomValue, useSetAtom } from 'jotai'
 import {
   addUnsubscribedWorkshopIdAtom,
   removeUnsubscribedWorkshopIdAtom,
   unsubscribedWorkshopIdsAtom,
 } from '@/contexts/atoms/workshop-atoms'
+import type { RemoteId } from '@wallpaperx/contracts/remote'
+import {
+  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  WALLPAPER_APPLY_FAILED_MESSAGE,
+  type Wallpaper,
+} from '@wallpaperx/contracts/wallpaper'
+
+const applyAtom = rpcMutation('wallpaper.setWallpaper')
+const stopAtom = rpcMutation('wallpaper.stopWalpaper')
+const downloadAtom = rpcMutation('remote.mutate', { invalidates: ['remote.status'] })
+const removeAtom = rpcMutation('remote.mutate', { invalidates: ['remote.status'] })
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 interface WorkshopWallpaperDetailsProps {
+  remote: RemoteId
   wallpaper: Wallpaper
   onClose: () => void
 }
 
-export function WorkshopWallpaperDetails({ wallpaper, onClose }: WorkshopWallpaperDetailsProps) {
+export function WorkshopWallpaperDetails({
+  remote,
+  wallpaper,
+  onClose,
+}: WorkshopWallpaperDetailsProps) {
   const [isApplying, setIsApplying] = useState(false)
   const [showBackendDialog, setShowBackendDialog] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const workshopId = wallpaper.workshopId ?? wallpaper.id
+  const itemId = wallpaper.workshopId ?? wallpaper.id
   const unsubscribedWorkshopIds = useAtomValue(unsubscribedWorkshopIdsAtom)
-  const addUnsubscribedWorkshopId = useSetAtom(addUnsubscribedWorkshopIdAtom)
-  const removeUnsubscribedWorkshopId = useSetAtom(removeUnsubscribedWorkshopIdAtom)
-  const applyMutation = useMutation(rpcMutation('wallpaper.setWallpaper'))
-  const stopMutation = useMutation(rpcMutation('wallpaper.stopWalpaper'))
-  const isUnsubscribed = unsubscribedWorkshopIds.has(workshopId)
+  const addUnsubscribedWorkshopId = useAtomSet(addUnsubscribedWorkshopIdAtom)
+  const removeUnsubscribedWorkshopId = useAtomSet(removeUnsubscribedWorkshopIdAtom)
+  const apply = useAtomSet(applyAtom, { mode: 'promise' })
+  const stop = useAtomSet(stopAtom, { mode: 'promise' })
+  const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
+  const isUnsubscribed = unsubscribedWorkshopIds.has(itemId)
 
-  const subscribeMutation = useMutation({
-    ...rpcMutation('workshop.subscribe'),
-    onSuccess: () => removeUnsubscribedWorkshopId(workshopId),
-  })
+  const [downloading, download] = useAtom(downloadAtom, { mode: 'promise' })
+  const [removing, removeDownload] = useAtom(removeAtom, { mode: 'promise' })
 
-  const { data: workshopStatus } = useQuery({
-    ...rpcQuery('workshop.status', { workshopId }),
-    // Stop polling once unsubscribed — Steam keeps files until app close
-    // so status would still return a path, but the user already unsubscribed.
-    refetchInterval: (query) =>
-      subscribeMutation.data === true && !query.state.data?.path ? 1000 : 3000,
-    enabled: !isUnsubscribed,
-  })
+  const remoteStatus = useAtomValue(rpcQuery('remote.status', { remote }), dataOf)
+  const libraryData = useAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
+  const activeWallpapers = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
 
-  const unsubscribeMutation = useMutation(rpcMutation('workshop.unsubscribe'))
+  const installedWallpaper = libraryData?.wallpapers.find(
+    (entry) => entry.provider === remote && entry.id === itemId,
+  )
 
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
-
-  // Treat as not installed when user has unsubscribed (files linger until app close)
-  const wallpaperPath = isUnsubscribed ? null : (workshopStatus?.path ?? null)
-  const downloadProgress = workshopStatus?.download ?? null
-
-  // Derive from server status so state survives navigation away and back; a
-  // successful subscribe covers the brief window before the first poll returns.
+  // Steam deletes unsubscribed files only after app exit, so keep hiding them locally
+  const wallpaperPath = isUnsubscribed ? null : (installedWallpaper?.path ?? null)
+  const downloadProgress = remoteStatus?.downloads.find((entry) => entry.id === itemId) ?? null
   const isDownloading =
-    !isUnsubscribed &&
-    !wallpaperPath &&
-    (subscribeMutation.data === true || downloadProgress != null)
+    !isUnsubscribed && !wallpaperPath && (downloading.waiting || downloadProgress != null)
+  const isRemoving = removing.waiting
 
   const activeScreens = activeWallpapers
-    .filter((w) => w.wallpaper.backgroundId === wallpaperPath)
-    .map((w) => w.screen)
+    .filter((entry) => entry.wallpaper.backgroundId === wallpaperPath)
+    .map((entry) => entry.screen)
 
   const handleDownload = () => {
-    subscribeMutation.mutate({ workshopId })
+    setErrorMessage(null)
+    download({ remote, action: { kind: 'download', id: itemId } }).then(
+      (result) => {
+        if (!result.success) {
+          setErrorMessage(result.error ?? 'Failed to download wallpaper.')
+          return
+        }
+        removeUnsubscribedWorkshopId(itemId)
+      },
+      (error: unknown) => setErrorMessage(messageOf(error)),
+    )
   }
 
   const handleUnsubscribe = () => {
-    unsubscribeMutation.mutate(
-      { workshopId },
-      {
-        onSuccess: (didUnsubscribe) => {
-          if (!didUnsubscribe) return
-
-          // Steam only deletes files after the app closes, so we track
-          // unsubscribed state locally to show the download button.
-          addUnsubscribedWorkshopId(workshopId)
-        },
+    setErrorMessage(null)
+    removeDownload({ remote, action: { kind: 'remove', id: itemId } }).then(
+      (result) => {
+        if (!result.success) {
+          setErrorMessage(
+            result.error ??
+              (remote === 'steam'
+                ? 'Failed to unsubscribe from wallpaper.'
+                : 'Failed to delete the download.'),
+          )
+          return
+        }
+        addUnsubscribedWorkshopId(itemId)
       },
+      (error: unknown) => setErrorMessage(messageOf(error)),
     )
   }
 
@@ -94,23 +107,20 @@ export function WorkshopWallpaperDetails({ wallpaper, onClose }: WorkshopWallpap
     setIsApplying(true)
     setErrorMessage(null)
     try {
-      const result = await applyMutation.mutateAsync({
+      const result = await apply({
         backgroundId: wallpaperPath,
         screen,
       })
-      // Clear applying state in the same tick as any error update so the
-      // button and error message stay in sync.
       setIsApplying(false)
       if (!result.success) {
-        if (result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
+        if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
           setShowBackendDialog(true)
           return
         }
         setErrorMessage(WALLPAPER_APPLY_FAILED_MESSAGE)
       }
 
-      await invalidate('wallpaper.getActiveWallpaper')
-      await invalidate('playlist.active')
+      await invalidate(['wallpaper.getActiveWallpaper', 'playlist.active'])
     } catch {
       setIsApplying(false)
       setErrorMessage(WALLPAPER_APPLY_FAILED_MESSAGE)
@@ -118,9 +128,8 @@ export function WorkshopWallpaperDetails({ wallpaper, onClose }: WorkshopWallpap
   }
 
   const handleStop = async (screen?: string | string[]) => {
-    await stopMutation.mutateAsync({ screen })
-    await invalidate('wallpaper.getActiveWallpaper')
-    await invalidate('playlist.active')
+    await stop({ screen })
+    await invalidate(['wallpaper.getActiveWallpaper', 'playlist.active'])
   }
 
   return (
@@ -138,7 +147,8 @@ export function WorkshopWallpaperDetails({ wallpaper, onClose }: WorkshopWallpap
             onApply={handleApply}
             onStop={handleStop}
             isApplying={isApplying}
-            isUnsubscribing={unsubscribeMutation.isPending}
+            isUnsubscribing={isRemoving}
+            removeLabel={remote === 'steam' ? 'Unsubscribe' : 'Delete download'}
             activeScreens={activeScreens}
           />
           <ErrorMessage
@@ -149,7 +159,11 @@ export function WorkshopWallpaperDetails({ wallpaper, onClose }: WorkshopWallpap
         </>
       }
     >
-      <BackendNotInstalledDialog open={showBackendDialog} onOpenChange={setShowBackendDialog} />
+      <BackendNotInstalledDialog
+        open={showBackendDialog}
+        onOpenChange={setShowBackendDialog}
+        kind={wallpaper.kind}
+      />
     </WallpaperDetailsShell>
   )
 }

@@ -1,5 +1,20 @@
-import type { ApplyWallpaperOptions, WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import {
+  WINDOW_SCREEN,
+  type ApplyWallpaperOptions,
+  type WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
+import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { escapeRegExp } from '../../../utils/host'
+
+/** The command the renderer runs. */
+export const BACKEND = WALLPAPER_ENGINE_BACKEND.command
+
+// How long a compatibility probe runs before what it wrote counts as its verdict
+export const PROBE_TIMEOUT_MS = 5000
+
+// How long a probe that died waits for the rest of its output, which can still be in the pipe
+export const PROBE_DRAIN_MS = 1000
 
 // ── Finding linux-wallpaperengine by command line ──────────────────────────
 
@@ -16,29 +31,68 @@ const windowedPattern = (flag: string, value: string): string =>
 /**
  * The command-line patterns of a backend drawing on `screen`. A real screen is
  * found by its `--screen-root`. The window-mode `'default'` screen has none, so
- * it is found by the wallpaper it shows, and by `--playlist`: this app no
- * longer starts one, so a windowed `--playlist` backend is one a release before
- * native playlists left running, which a crash could leave under any name.
+ * it is found by the wallpaper it shows, or by the playlist a release before
+ * native playlists started it with (`--playlist`), which a crash can leave running.
  */
 export const screenPatterns = (
   screen: string,
-  { backgroundId }: { backgroundId?: string },
+  { playlist, backgroundId }: { playlist?: string; backgroundId?: string },
 ): string[] => {
   if (screen !== WINDOW_SCREEN) return [backendArgPattern('--screen-root', screen)]
   return [
     ...(backgroundId ? [windowedPattern('--bg', backgroundId)] : []),
-    OLD_WINDOWED_PLAYLIST_PATTERN,
+    ...(playlist ? [windowedPattern('--playlist', playlist)] : []),
   ]
 }
 
-/** A windowed `linux-wallpaperengine --playlist <name>`, as releases before native playlists started one. */
-export const OLD_WINDOWED_PLAYLIST_PATTERN =
-  'linux-wallpaperengine[^ ]* (--window [^ ]+ )?--playlist [^ ]+'
-
 // ── Building the command line ──────────────────────────────────────────────
 
-/** The screen key of the one window window mode draws in, rather than a real screen. */
-export const WINDOW_SCREEN = 'default'
+const WINDOW_SIZE_PATTERN = /^(\d+)x(\d+)$/
+
+/** The `--window` geometry of a window-size setting such as `800x600`; `'emit-flag'` when it names none. */
+export const parseWindowGeometry = (
+  size: string | null | undefined,
+): ApplyWallpaperOptions['windowed'] => {
+  const match = size?.trim().match(WINDOW_SIZE_PATTERN)
+  if (!match) return 'emit-flag'
+
+  const [, width, height] = match
+  const parsed = {
+    x: 0,
+    y: 0,
+    width: Number(width),
+    height: Number(height),
+  }
+
+  if (parsed.width <= 0 || parsed.height <= 0) return 'emit-flag'
+
+  return parsed
+}
+
+/**
+ * How the wallpaper in `folder` plays on `screens` with the settings as they
+ * are now. The window-mode screen draws in a window of the size the settings give.
+ */
+export const startOptions = (
+  settings: AppSettings,
+  folder: string,
+  screens: readonly string[],
+): ApplyWallpaperOptions => ({
+  backgroundId: folder,
+  scaling: settings.defaultScaling,
+  fps: settings.fps,
+  volume: settings.volume,
+  silent: settings.silent,
+  noAutomute: settings.noAutomute,
+  noAudioProcessing: !settings.audioProcessing,
+  disableMouse: settings.disableMouse,
+  disableParallax: settings.disableParallax,
+  disableParticles: settings.disableParticles,
+  noFullscreenPause: !settings.pauseOnFullscreen,
+  windowed: screens.includes(WINDOW_SCREEN)
+    ? parseWindowGeometry(settings.windowGeometry)
+    : undefined,
+})
 
 /**
  * Where the backend draws. A windowed wallpaper gets its `--window` geometry

@@ -1,8 +1,8 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import { THEME_OPTIONS, type ThemeOption } from '@wallpaperx/contracts/theme'
-import { useQuery } from '@tanstack/react-query'
-import { rpcQuery } from '@/lib/rpc'
+import { useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { findOptionValue } from '@/lib/utils'
 
 /** Where the user's theme choice is kept in localStorage */
@@ -30,10 +30,10 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       findOptionValue(THEME_OPTIONS, localStorage.getItem(THEME_STORAGE_KEY) ?? '') ??
       DEFAULT_SETTINGS.theme,
   )
-  const { data: systemTheme } = useQuery({
-    ...rpcQuery('settings.systemTheme'),
-    enabled: mode === 'system',
-  })
+  const systemTheme = useAtomValue(
+    rpcQuery('settings.systemTheme', undefined, { enabled: mode === 'system' }),
+    dataOf,
+  )
 
   useLayoutEffect(() => {
     const root = window.document.documentElement

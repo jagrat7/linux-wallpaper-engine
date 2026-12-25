@@ -1,0 +1,2261 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { Effect, Exit, Scope } from 'effect'
+import { TestClock } from 'effect/testing'
+import fc from 'fast-check'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
+import {
+  AWWW_BACKEND,
+  IMAGE_BACKEND,
+  WALLPAPER_ENGINE_BACKEND,
+  type Backend,
+  type BackendInstall,
+  type BackendSource,
+  type BackendState,
+  type InstallRoute,
+  type ProviderSnapshot,
+} from '@wallpaperx/contracts/provider'
+import {
+  backendOrigin,
+  needsUpdate,
+  providerProblem,
+  providerSetup,
+  providerState,
+} from '@wallpaperx/contracts/utils/provider-state'
+import { params, timeout } from '#test/helpers/arbitraries'
+import {
+  BACKEND_HELP,
+  printText,
+  processAlive,
+  waitFor,
+  writeFakeBackend,
+  type StubAnswer,
+} from '#test/helpers/fake-commands'
+import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
+import { createTestEnv } from '#test/helpers/test-env'
+import { InvalidationService } from '../invalidation'
+import { BackendService } from './backend'
+import { HEALTH_TIMEOUT_MS } from './backend.utils'
+
+// Installing a provider's backend (JAG-239) through the backend service, on a machine
+// whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs that
+// fail until a test answers them, so nothing is ever installed and no password is asked.
+// The distribution is a generated os-release file. No linux-wallpaperengine is on PATH
+// until a fake installer writes one. pacman also answers who owns the program on PATH
+// (`-Qo`), as the app asks it to tell which package to update.
+
+const env = createTestEnv({ noBackend: true, wallpapers: SAMPLE_WALLPAPERS })
+afterAll(() => env.dispose())
+
+const BIN = env.bin.binDir
+const BACKEND = path.join(BIN, 'linux-wallpaperengine')
+const OS_RELEASE = path.join(env.root, 'os-release')
+const PACKAGE = 'linux-wallpaperengine-git'
+const TOOLS = ['pacman', 'paru', 'yay', 'nix', 'pkexec'] as const
+type Tool = (typeof TOOLS)[number]
+
+// chmod and rm are not on the sealed PATH, so a fake installer calls them by their full paths
+const CHMOD = ['/usr/bin/chmod', '/bin/chmod'].find((file) => fs.existsSync(file)) ?? 'chmod'
+const RM = ['/usr/bin/rm', '/bin/rm'].find((file) => fs.existsSync(file)) ?? 'rm'
+
+// Prints the real help, which lists every flag the app passes
+const HEALTHY = `${printText(BACKEND_HELP.engine)}\nexit 0`
+const LOADER_ERRORS = [
+  'error while loading shared libraries: libavcodec.so.61: cannot open shared object file: No such file or directory',
+  'symbol lookup error: /usr/bin/linux-wallpaperengine: undefined symbol: _ZN5boost6system',
+  "/usr/lib/libc.so.6: version `GLIBC_2.42' not found (required by linux-wallpaperengine)",
+]
+const BROKEN = `echo "linux-wallpaperengine: ${LOADER_ERRORS[0]}" >&2; exit 127`
+
+/** Bash that installs a backend running `body` at `file`, as a package manager would. */
+const installs = (body: string, file = BACKEND) =>
+  [
+    `printf '%s\\n' '#!/usr/bin/env bash' ${quote(body)} > ${quote(file)}`,
+    `${CHMOD} 755 ${quote(file)}`,
+  ].join('\n')
+const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
+
+const writeBackend = (body: string | null) => {
+  fs.rmSync(BACKEND, { force: true })
+  if (body !== null) fs.writeFileSync(BACKEND, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+}
+
+// The tools this machine has: each present one is a stub, each absent one is gone from PATH
+const setTools = (present: Partial<Record<Tool, Parameters<typeof env.stub>[1]>>) => {
+  for (const tool of TOOLS) {
+    const answers = present[tool]
+    if (answers) env.stub(tool, answers)
+    else fs.rmSync(path.join(BIN, tool), { force: true })
+  }
+}
+
+const setOs = (text: string) => fs.writeFileSync(OS_RELEASE, text)
+
+// pacman's answers when `owner` holds the backend on PATH: a repository package, or
+// one built from the AUR, which `-Qm` lists
+const ownedBy = (owner: 'pacman' | 'aur', version = 'r1520.a76a18a') => [
+  {
+    args: `-Qo ${fs.realpathSync(BIN)}/linux-wallpaperengine`,
+    stdout: `${BACKEND} is owned by ${PACKAGE} ${version}-1\n`,
+  },
+  {
+    args: `-Qmq ${PACKAGE}`,
+    stdout: owner === 'aur' ? `${PACKAGE}\n` : '',
+    exitCode: owner === 'aur' ? 0 : 1,
+  },
+]
+// The pacman queries that only read its databases
+const READ_ONLY_PACMAN = new Set(['-Si', '-Qo', '-Qmq', '-Qq', '-T'])
+const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
+
+type Backends = BackendService['Service']
+// The services' scope lasts the file, so an install still running at the end is stopped with it
+const scope = Scope.makeUnsafe()
+afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)))
+const service = (announce: () => void = () => {}): Backends =>
+  Effect.runSync(
+    BackendService.make({ osReleaseFile: OS_RELEASE, announce }).pipe(
+      Scope.provide(scope),
+      Effect.provide(InvalidationService.layer),
+    ),
+  )
+const stateOf = async (backends: Backends): Promise<BackendState> => {
+  const state = (await Effect.runPromise(backends.query([WALLPAPER_ENGINE_BACKEND]))).get(
+    'linux-wallpaperengine',
+  )
+  if (!state) throw new Error('no state for linux-wallpaperengine')
+  return state
+}
+// Waits until the install has ended, and answers where the backend stands then
+const settled = (backends: Backends) =>
+  waitFor(
+    () => stateOf(backends),
+    (state) => state.install?.state !== 'running',
+    { timeoutMs: timeout(5000) },
+  )
+
+const clearCalls = () => {
+  for (const file of fs.readdirSync(env.bin.logDir)) {
+    if (file.endsWith('.calls')) fs.rmSync(path.join(env.bin.logDir, file))
+  }
+}
+
+beforeEach(() => {
+  clearCalls()
+  writeBackend(null)
+  setOs(OMARCHY)
+})
+
+// ── Which route, per distribution ──────────────────────────────────────────
+
+const DISTROS = [
+  { id: 'arch', like: '', name: 'Arch Linux', arch: true },
+  { id: 'omarchy', like: 'arch', name: 'Omarchy', arch: true },
+  { id: 'cachyos', like: 'arch', name: 'CachyOS Linux', arch: true },
+  { id: 'endeavouros', like: 'arch', name: 'EndeavourOS', arch: true },
+  { id: 'manjaro', like: 'arch', name: 'Manjaro Linux', arch: true },
+  { id: 'debian', like: '', name: 'Debian GNU/Linux 13 (trixie)', arch: false },
+  { id: 'ubuntu', like: 'debian', name: 'Ubuntu 24.04.1 LTS', arch: false },
+  { id: 'linuxmint', like: 'ubuntu debian', name: 'Linux Mint 22', arch: false },
+  { id: 'fedora', like: '', name: 'Fedora Linux 42 (Workstation Edition)', arch: false },
+  { id: 'opensuse-tumbleweed', like: 'opensuse suse', name: 'openSUSE Tumbleweed', arch: false },
+  { id: 'nixos', like: '', name: 'NixOS 25.11 (Xantusia)', arch: false },
+] as const
+
+// os-release as distributions write it: values quoted or not, keys in any order, other keys between
+const osRelease = fc
+  .record({
+    distro: fc.constantFrom(...DISTROS),
+    quote: fc.constantFrom('', '"', "'"),
+    upper: fc.boolean(),
+    extra: fc.array(fc.constantFrom('VERSION_ID="1"', 'HOME_URL="https://x"', '# comment', ''), {
+      maxLength: 3,
+    }),
+  })
+  .map(({ distro, quote: mark, upper, extra }) => {
+    const id = upper ? distro.id.toUpperCase() : distro.id
+    const lines = [
+      `NAME=${mark}${distro.name}${mark}`,
+      `PRETTY_NAME=${mark}${distro.name}${mark}`,
+      `ID=${mark}${id}${mark}`,
+      ...(distro.like ? [`ID_LIKE=${mark}${distro.like}${mark}`] : []),
+      ...extra,
+    ]
+    return { distro, text: `${lines.join('\n')}\n` }
+  })
+
+const machine = fc.record({
+  os: osRelease,
+  tools: fc.subarray([...TOOLS]),
+  repoHasPackage: fc.boolean(),
+})
+
+// The rule, said again: NixOS takes Nix; Arch takes a repository package, then an AUR
+// helper (paru first), both only with pkexec; anything else, or an Arch without them,
+// takes Nix when it is there; otherwise there is no route
+const expectedRoute = (
+  distro: (typeof DISTROS)[number],
+  tools: readonly Tool[],
+  repoHasPackage: boolean,
+): Pick<InstallRoute, 'method' | 'tool' | 'elevated'> | undefined => {
+  const has = (tool: Tool) => tools.includes(tool)
+  const nix = has('nix') ? ({ method: 'nix', tool: 'nix', elevated: false } as const) : undefined
+  if (distro.id === 'nixos') return nix
+  if (distro.arch && has('pacman') && has('pkexec')) {
+    if (repoHasPackage) return { method: 'pacman', tool: 'pacman', elevated: true }
+    const helper = (['paru', 'yay'] as const).find(has)
+    if (helper) return { method: 'aur', tool: helper, elevated: true }
+  }
+  return nix
+}
+
+describe('the install route', () => {
+  it(
+    'is the one the rule gives for any distribution and set of tools, and looking runs no installer',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(machine, async ({ os, tools, repoHasPackage }) => {
+          clearCalls()
+          setOs(os.text)
+          setTools(
+            Object.fromEntries(
+              tools.map((tool) => [
+                tool,
+                tool === 'pacman'
+                  ? [{ args: `-Si ${PACKAGE}`, exitCode: repoHasPackage ? 0 : 1 }]
+                  : [],
+              ]),
+            ),
+          )
+
+          const state = await stateOf(service())
+          const expected = expectedRoute(os.distro, tools, repoHasPackage)
+
+          expect(state.installed).toBe(false)
+          if (expected) {
+            expect(state.route).toMatchObject(expected)
+            expect(state.unsupported).toBeUndefined()
+          } else {
+            expect(state.route).toBeUndefined()
+            expect(state.unsupported).toEqual(expect.any(String))
+          }
+          // Looking is read only: pacman's databases are asked, and nothing else runs
+          for (const tool of ['paru', 'yay', 'nix', 'pkexec'] as const) {
+            expect(env.calls(tool)).toEqual([])
+          }
+          for (const [query] of env.calls('pacman')) expect(READ_ONLY_PACMAN).toContain(query)
+        }),
+        params(40),
+      )
+    },
+    timeout(30_000),
+  )
+
+  it('says why, naming the distribution, when it has no package there', async () => {
+    setOs('PRETTY_NAME="Fedora Linux 42"\nID=fedora\n')
+    setTools({ pkexec: [] })
+    expect((await stateOf(service())).unsupported).toBe(
+      'linux-wallpaperengine has no package for Fedora Linux 42. Build it from source, or install Nix and try again.',
+    )
+    setOs(OMARCHY)
+    setTools({ pacman: [{ exitCode: 1 }], pkexec: [] })
+    expect((await stateOf(service())).unsupported).toBe(
+      'No AUR helper found. Install paru or yay, or install linux-wallpaperengine-git from the AUR yourself.',
+    )
+  })
+})
+
+// ── Installing through pkexec ──────────────────────────────────────────────
+
+const PKEXEC_OUTCOMES = {
+  granted: {
+    answer: {
+      stdout: 'resolving dependencies...\n(1/1) installing linux-wallpaperengine-git\n',
+      script: installs(HEALTHY),
+    },
+    error: undefined,
+  },
+  dismissed: { answer: { exitCode: 126 }, error: 'The password prompt was dismissed.' },
+  noAgent: {
+    answer: {
+      stderr: 'Error executing command as another user: No authentication agent found.\n',
+      exitCode: 127,
+    },
+    error: 'No polkit authentication agent is running, so the password prompt could not open.',
+  },
+  refused: {
+    answer: {
+      stderr: 'Error executing command as another user: Not authorized\n',
+      exitCode: 127,
+    },
+    error: 'Admin rights were not granted.',
+  },
+  conflict: {
+    answer: {
+      stdout: 'error: failed to commit transaction (conflicting files)\n',
+      exitCode: 1,
+    },
+    error: 'pacman exited with code 1: error: failed to commit transaction (conflicting files)',
+  },
+} as const
+
+const PKEXEC_OUTCOME_NAMES = ['granted', 'dismissed', 'noAgent', 'refused', 'conflict'] as const
+
+describe('installing from a pacman repository', () => {
+  it(
+    'elevates with pkexec only, and ends installed or with why it failed; a failed install can be tried again',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(fc.constantFrom(...PKEXEC_OUTCOME_NAMES), {
+            minLength: 1,
+            maxLength: 3,
+          }),
+          async (outcomes) => {
+            clearCalls()
+            writeBackend(null)
+            let announced = 0
+            const backends = service(() => {
+              announced += 1
+            })
+            for (const name of outcomes) {
+              const outcome = PKEXEC_OUTCOMES[name]
+              setTools({
+                pacman: [{ args: `-Si ${PACKAGE}`, exitCode: 0 }, ...ownedBy('pacman')],
+                yay: [],
+                pkexec: [
+                  { args: `pacman -S --noconfirm --color never ${PACKAGE}`, ...outcome.answer },
+                ],
+              })
+              const installed = (await stateOf(backends)).installed
+              const result = await Effect.runPromise(
+                backends.mutate({
+                  kind: 'install',
+                  backend: WALLPAPER_ENGINE_BACKEND,
+                }),
+              )
+              if (installed) {
+                expect(result).toEqual({
+                  success: false,
+                  error: 'linux-wallpaperengine is already installed.',
+                })
+                continue
+              }
+              expect(result).toEqual({ success: true })
+              const state = await settled(backends)
+              if (outcome.error) {
+                expect(state.installed).toBe(false)
+                expect(state.install).toMatchObject({ state: 'failed', error: outcome.error })
+              } else {
+                expect(state).toEqual({
+                  installed: true,
+                  source: { kind: 'pacman', package: PACKAGE },
+                  version: 'r1520.a76a18a',
+                })
+              }
+            }
+            // pacman runs only through pkexec, and the AUR helper never runs
+            for (const call of env.calls('pkexec')) {
+              expect(call).toEqual(['pacman', '-S', '--noconfirm', '--color', 'never', PACKAGE])
+            }
+            expect(env.calls('yay')).toEqual([])
+            expect(announced).toBeGreaterThan(0)
+          },
+        ),
+        params(8),
+      )
+    },
+    timeout(30_000),
+  )
+})
+
+// ── Building from the AUR, with progress ───────────────────────────────────
+
+// What an AUR helper writes while it builds, ending on a CMake percent or a pacman count
+const buildOutput = fc
+  .record({
+    percents: fc.uniqueArray(fc.integer({ min: 0, max: 100 }), { maxLength: 6 }),
+    installCount: fc.option(
+      fc.tuple(fc.integer({ min: 1, max: 4 }), fc.integer({ min: 4, max: 6 })),
+    ),
+    noise: fc.array(fc.constantFrom('warning: unused variable', '-- Configuring done'), {
+      maxLength: 3,
+    }),
+  })
+  .map(({ percents, installCount, noise }) => [
+    ':: Resolving dependencies...',
+    "Cloning into 'linux-wallpaperengine'...",
+    '==> Making package: linux-wallpaperengine-git r600-1',
+    ...percents
+      .toSorted((a, b) => a - b)
+      .map((p) => `[${String(p).padStart(3)}%] Building CXX object`),
+    ...noise,
+    ...(installCount
+      ? ['loading packages...', `(${installCount[0]}/${installCount[1]}) installing ${PACKAGE}`]
+      : []),
+  ])
+
+// The phase and progress the last line that names one gives
+const expectedEnd = (lines: readonly string[]): Pick<BackendInstall, 'phase' | 'progress'> => {
+  const count = lines.map((line) => /^\((\d+)\/(\d+)\) installing/.exec(line)).findLast(Boolean)
+  if (count) return { phase: 'installing', progress: Number(count[1]) / Number(count[2]) }
+  const percent = lines.map((line) => /^\[\s*(\d+)%\]/.exec(line)).findLast(Boolean)
+  if (percent) return { phase: 'building', progress: Number(percent[1]) / 100 }
+  return { phase: 'building', progress: undefined }
+}
+
+describe('building from the AUR', () => {
+  it(
+    'reads the phase and progress from what the helper writes, keeping its last lines',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(buildOutput, async (lines) => {
+          clearCalls()
+          setTools({
+            pacman: [{ exitCode: 1 }],
+            paru: [{ stdout: `${lines.join('\n')}\n`, exitCode: 1 }],
+            pkexec: [],
+          })
+          const backends = service()
+
+          await Effect.runPromise(
+            backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+          )
+          const { install } = await settled(backends)
+
+          const end = expectedEnd(lines)
+          expect(install).toMatchObject({ state: 'failed', phase: end.phase })
+          expect(install?.progress).toBe(end.progress)
+          expect(install?.output).toEqual(lines.slice(-12))
+          expect(env.calls('paru')).toEqual([
+            ['-S', '--noconfirm', '--sudo', 'pkexec', '--skipreview', '--removemake', PACKAGE],
+          ])
+          // The helper elevates pacman itself, through pkexec; the app never does
+          expect(env.calls('pkexec')).toEqual([])
+        }),
+        params(10),
+      )
+    },
+    timeout(30_000),
+  )
+})
+
+// ── Announcing progress ────────────────────────────────────────────────────
+
+describe('announcing progress', () => {
+  it('announces a new phase at once, and other lines at most once a second by the clock', async () => {
+    // The helper writes a new phase and progress in it, then builds until the test opens the gate
+    const gate = path.join(env.root, 'announce-gate')
+    fs.rmSync(gate, { force: true })
+    const lines = [
+      '==> Making package: linux-wallpaperengine-git',
+      '[ 10%] Building CXX object',
+      '[ 20%] Building CXX object',
+      '[ 30%] Building CXX object',
+    ]
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: `${lines.join('\n')}\n`,
+          script: `until [ -e ${quote(gate)} ]; do sleep 0.05; done`,
+          exitCode: 1,
+        },
+      ],
+      pkexec: [],
+    })
+    let announced = 0
+    const backends = service(() => {
+      announced += 1
+    })
+
+    // The install runs on this test's clock, which moves only when the test moves it
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+        const read = yield* Effect.promise(() =>
+          waitFor(
+            () => stateOf(backends),
+            (state) => state.install?.output.length === lines.length,
+          ),
+        )
+        expect(read.install).toMatchObject({ phase: 'building', progress: 0.3 })
+        // Its start and the building phase at once; the progress after it waits out the second
+        expect(announced).toBe(2)
+        yield* TestClock.adjust('999 millis')
+        expect(announced).toBe(2)
+        // Well before a second of real time, so only the test clock can have moved it
+        yield* TestClock.adjust('1 millis')
+        yield* Effect.promise(() =>
+          waitFor(
+            () => announced,
+            (count) => count === 3,
+            { timeoutMs: 300 },
+          ),
+        )
+      }).pipe(Effect.provide(TestClock.layer())),
+    )
+
+    fs.writeFileSync(gate, '')
+    expect((await settled(backends)).install).toMatchObject({ state: 'failed' })
+  })
+})
+
+// ── Cancel, one at a time, and refusals ────────────────────────────────────
+
+describe('cancel', () => {
+  it('stops the running install and its processes, and refuses a second one meanwhile', async () => {
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        { stdout: '==> Making package: linux-wallpaperengine-git\n', script: 'exec sleep 600' },
+      ],
+      pkexec: [],
+    })
+    const backends = service()
+
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: true,
+    })
+    const building = await waitFor(
+      () => stateOf(backends),
+      (state) => state.install?.phase === 'building',
+    )
+    expect(building.install).toMatchObject({ state: 'running', cancellable: true })
+    // The sleeping helper is a process of this run: find it by the marker in its environment
+    const helper = await waitFor(
+      () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
+      (pids) => pids.length === 1,
+    )
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: false,
+      error: 'linux-wallpaperengine is being installed already.',
+    })
+
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: true,
+    })
+    const state = await settled(backends)
+
+    expect(state).toMatchObject({ installed: false, install: { state: 'cancelled' } })
+    expect(processAlive(Number(helper[0]))).toBe(false)
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: false,
+      error: 'linux-wallpaperengine is not being installed.',
+    })
+  })
+
+  it('is refused while the helper runs pacman as root, and the install ends as pacman does', async () => {
+    // The helper builds, then runs pacman through pkexec, which takes a moment
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          script: `pkexec pacman -U --noconfirm /tmp/${PACKAGE}.pkg.tar.zst`,
+        },
+      ],
+      pkexec: [
+        {
+          stdout: '(1/1) installing linux-wallpaperengine-git\n',
+          script: `sleep 1\n${installs(HEALTHY)}`,
+        },
+      ],
+    })
+    const backends = service()
+
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
+    await waitFor(
+      () => env.calls('pkexec'),
+      (calls) => calls.length === 1,
+    )
+    const elevated = await stateOf(backends)
+    expect(elevated.install).toMatchObject({ state: 'running', cancellable: false })
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: false,
+      error:
+        'The package manager is running as root, so the app cannot stop it. Dismiss the password prompt if it is open, or let it finish.',
+    })
+
+    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
+  })
+
+  it('reports what the package manager did when part of it outlives the cancel', async () => {
+    // A process that ignores SIGTERM stands in for pacman under pkexec, which the app
+    // cannot signal and which would start just as Cancel is pressed
+    const survivor = `( trap '' TERM; sleep 0.8\n${installs(HEALTHY)}\n) >/dev/null 2>&1 &`
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          script: `${survivor}\nexec sleep 600`,
+        },
+      ],
+      pkexec: [],
+    })
+    const backends = service()
+
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
+    await waitFor(
+      () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
+      (pids) => pids.length === 1,
+    )
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: true,
+    })
+
+    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
+  })
+
+  it('is refused while the app checks the installed backend', async () => {
+    // The new backend takes a second to answer its help, so the check is still running
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [{ script: installs(`sleep 1\n${HEALTHY}`) }],
+      pkexec: [],
+    })
+    const backends = service()
+
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
+    const verifying = await waitFor(
+      () => stateOf(backends),
+      (state) => state.install?.phase === 'verifying',
+    )
+    expect(verifying.install).toMatchObject({ state: 'running', cancellable: false })
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: false,
+      error:
+        'linux-wallpaperengine is installed, and the app is checking that it starts. It cannot be cancelled now.',
+    })
+
+    expect(await settled(backends)).toEqual({ installed: true, source: { kind: 'path' } })
+  })
+
+  it('refuses an install of what is there, and one with no route', async () => {
+    writeBackend(HEALTHY)
+    setTools({ pacman: [{ exitCode: 1 }], yay: [], pkexec: [] })
+    expect(
+      await Effect.runPromise(
+        service().mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: false,
+      error: 'linux-wallpaperengine is already installed.',
+    })
+    writeBackend(null)
+    setTools({})
+    expect(
+      await Effect.runPromise(
+        service().mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toMatchObject({ success: false, error: expect.stringContaining('no package for Omarchy') })
+    expect(env.calls('pkexec')).toEqual([])
+  })
+})
+
+// A `sleep` of this run started by the fake yay
+const isHelper = (pid: number): boolean => {
+  try {
+    const environ = fs.readFileSync(`/proc/${pid}/environ`, 'utf8')
+    const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+    return environ.includes(`LWE_TEST_RUN=${env.runId}`) && cmdline === 'sleep\u0000600\u0000'
+  } catch {
+    return false
+  }
+}
+
+describe('closing the service', () => {
+  it('stops the install running in it, and every process of its step', async () => {
+    // The helper builds in the background too, in its own process group
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          script: '( exec sleep 600 ) &\nexec sleep 600',
+        },
+      ],
+      pkexec: [],
+    })
+    // Its own scope, closed as the app's runtime is when it is disposed
+    const own = Scope.makeUnsafe()
+    const backends = Effect.runSync(
+      BackendService.make({ osReleaseFile: OS_RELEASE }).pipe(
+        Scope.provide(own),
+        Effect.provide(InvalidationService.layer),
+      ),
+    )
+
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
+    const helpers = await waitFor(
+      () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
+      (pids) => pids.length === 2,
+    )
+    await Effect.runPromise(Scope.close(own, Exit.void))
+
+    await waitFor(
+      () => helpers.filter((pid) => processAlive(Number(pid))),
+      (alive) => alive.length === 0,
+    )
+  })
+})
+
+// ── Broken, and reinstall ──────────────────────────────────────────────────
+
+// How an installed backend can answer `--help`, and whether that means it does not start
+const helpRun = fc.oneof(
+  fc
+    .record({ code: fc.integer({ min: 0, max: 126 }), text: fc.stringMatching(/^[a-z ]{0,20}$/) })
+    .map(({ code, text }) => ({
+      body: `${printText(BACKEND_HELP.engine)}\necho "${text}" >&2; exit ${code}`,
+      broken: false,
+    })),
+  fc.constantFrom(...LOADER_ERRORS).map((error) => ({
+    body: `echo ${quote(`linux-wallpaperengine: ${error}`)} >&2; exit 127`,
+    broken: true,
+  })),
+  fc.constant({ body: 'exit 127', broken: true }),
+  // Stopped from outside, as by the app's own pkill: it started, so it is not broken
+  fc.constantFrom('TERM', 'KILL', 'HUP', 'INT').map((signal) => ({
+    body: `kill -${signal} $$`,
+    broken: false,
+  })),
+)
+
+describe('a broken backend', () => {
+  it(
+    'is told apart from one that starts by its --help run, and offers a reinstall',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(helpRun, async (run) => {
+          setTools({ pacman: [...ownedBy('aur'), { exitCode: 1 }], yay: [], pkexec: [] })
+          writeBackend(run.body)
+
+          const state = await stateOf(service())
+          const snapshot = steamWith(state)
+
+          expect(state.installed).toBe(true)
+          expect(Boolean(state.broken)).toBe(run.broken)
+          expect(providerSetup(snapshot)?.kind).toBe(run.broken ? 'reinstall' : 'configure')
+          expect(providerState(snapshot)).toBe(run.broken ? 'needs-backend' : 'installed')
+        }),
+        params(20),
+      )
+    },
+    timeout(30_000),
+  )
+
+  it('is rebuilt by a reinstall, and an install that leaves it broken or missing fails', async () => {
+    writeBackend(BROKEN)
+    const pacman = [...ownedBy('aur'), { exitCode: 1 }]
+    setTools({ pacman, yay: [{ script: installs(HEALTHY) }], pkexec: [] })
+    const backends = service()
+    expect((await stateOf(backends)).broken).toContain('libavcodec.so.61')
+
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
+    expect(await settled(backends)).toEqual({
+      installed: true,
+      source: { kind: 'aur', package: PACKAGE },
+      version: 'r1520.a76a18a',
+    })
+    expect(env.calls('yay')).toEqual([
+      [
+        '-S',
+        '--noconfirm',
+        '--sudo',
+        'pkexec',
+        '--answerclean',
+        'None',
+        '--answerdiff',
+        'None',
+        '--answeredit',
+        'None',
+        '--removemake',
+        '--rebuild',
+        PACKAGE,
+      ],
+    ])
+
+    writeBackend(`${BROKEN}\n# changed`)
+    setTools({ pacman, yay: [{}], pkexec: [] })
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
+    expect((await settled(backends)).install).toMatchObject({
+      state: 'failed',
+      error: expect.stringContaining('was installed, but it does not start'),
+    })
+
+    writeBackend(null)
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
+    expect((await settled(backends)).install).toMatchObject({
+      state: 'failed',
+      error: expect.stringContaining('is still not on PATH'),
+    })
+  })
+
+  it('replaces the backend behind a launcher, and checks the new one, not what it knew', async () => {
+    // An AUR build puts a launcher on PATH that runs the program in /opt; a rebuild
+    // replaces only the program, so the launcher's size and time stay the same
+    const program = path.join(env.root, 'opt/linux-wallpaperengine/linux-wallpaperengine')
+    fs.mkdirSync(path.dirname(program), { recursive: true })
+    fs.writeFileSync(program, `#!/usr/bin/env bash\n${BROKEN}\n`, { mode: 0o755 })
+    writeBackend(`exec ${quote(program)} "$@"`)
+    setTools({
+      pacman: [...ownedBy('aur'), { exitCode: 1 }],
+      yay: [{ script: installs(HEALTHY, program) }],
+      pkexec: [],
+    })
+    const backends = service()
+    expect((await stateOf(backends)).broken).toContain('libavcodec.so.61')
+
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
+
+    expect(await settled(backends)).toEqual({
+      installed: true,
+      source: { kind: 'aur', package: PACKAGE },
+      version: 'r1520.a76a18a',
+    })
+  })
+})
+
+// ── Nix profiles ───────────────────────────────────────────────────────────
+
+describe('a Nix install', () => {
+  // The backend in the user's own Nix profile, linked from a Nix store this run owns
+  const store = path.join(env.root, 'nix-store')
+  const profileDir = path.join(env.home, '.nix-profile')
+  const profileBin = path.join(profileDir, 'bin')
+  const link = path.join(profileBin, 'linux-wallpaperengine')
+  const program = path.join(
+    store,
+    '0123456789abcdfghijklmnpqrsvwxyz-linux-wallpaperengine-0-unstable-2026-10-28',
+    'bin/linux-wallpaperengine',
+  )
+  const flags = ['--extra-experimental-features', 'nix-command flakes', 'profile']
+  const profile = flags.join(' ')
+  const inProfile = (body: string) => {
+    fs.mkdirSync(path.dirname(program), { recursive: true })
+    fs.mkdirSync(profileBin, { recursive: true })
+    fs.writeFileSync(program, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+    fs.symlinkSync(program, link)
+    process.env.PATH = `${BIN}:${profileBin}`
+  }
+  // What `nix profile remove` does to the profile: the link to the backend goes
+  const removes = `${RM} -f ${quote(link)}`
+
+  beforeEach(() => {
+    setOs('ID=nixos\nNAME=NixOS\n')
+    fs.mkdirSync(store, { recursive: true })
+    process.env.NIX_STORE_DIR = fs.realpathSync(store)
+  })
+  afterEach(() => {
+    delete process.env.NIX_STORE_DIR
+    process.env.PATH = BIN
+    for (const dir of [profileDir, store]) fs.rmSync(dir, { recursive: true, force: true })
+    env.stub('nix-env', [])
+  })
+
+  it('reinstalls by upgrading the profile in one step, without elevation', async () => {
+    inProfile(BROKEN)
+    setTools({
+      nix: [
+        { args: `${profile} remove linux-wallpaperengine`, script: removes },
+        { args: `${profile} upgrade linux-wallpaperengine`, script: installs(HEALTHY, program) },
+      ],
+      pkexec: [],
+    })
+    const backends = service()
+
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
+
+    expect(await settled(backends)).toEqual({
+      installed: true,
+      source: { kind: 'nix', package: 'linux-wallpaperengine' },
+      version: '0-unstable-2026-10-28',
+    })
+    expect(env.calls('nix')).toEqual([[...flags, 'upgrade', 'linux-wallpaperengine']])
+    expect(env.calls('pkexec')).toEqual([])
+  })
+
+  it('leaves the old backend in the profile when a reinstall is cancelled', async () => {
+    inProfile(BROKEN)
+    // Downloading the new build takes until it is cancelled
+    const downloads = {
+      stdout: "copying path '/nix/store/x' from 'https://cache.nixos.org'\n",
+      script: 'exec sleep 600',
+    }
+    setTools({
+      nix: [
+        { args: `${profile} remove linux-wallpaperengine`, script: removes },
+        { args: `${profile} install nixpkgs#linux-wallpaperengine`, ...downloads },
+        { args: `${profile} upgrade linux-wallpaperengine`, ...downloads },
+      ],
+      pkexec: [],
+    })
+    const backends = service()
+
+    await Effect.runPromise(
+      backends.mutate({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND }),
+    )
+    await waitFor(
+      () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
+      (pids) => pids.length === 1,
+    )
+    expect(
+      await Effect.runPromise(
+        backends.mutate({ kind: 'cancel', backend: WALLPAPER_ENGINE_BACKEND }),
+      ),
+    ).toEqual({
+      success: true,
+    })
+
+    expect(await settled(backends)).toMatchObject({
+      installed: true,
+      broken: expect.stringContaining('libavcodec.so.61'),
+      install: { state: 'cancelled' },
+    })
+    expect(fs.existsSync(link)).toBe(true)
+  })
+
+  it('installs into a profile nix-env made with nix-env, so the profile keeps its format', async () => {
+    // A profile nix-env manages: a manifest.nix and no manifest.json
+    fs.mkdirSync(profileBin, { recursive: true })
+    fs.writeFileSync(path.join(profileDir, 'manifest.nix'), '[ ]\n')
+    setOs('NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04 LTS"\nID=ubuntu\nID_LIKE=debian\n')
+    const writes = installs(HEALTHY, link)
+    setTools({
+      nix: [{ args: `${profile} install nixpkgs#linux-wallpaperengine`, script: writes }],
+      pkexec: [],
+    })
+    env.stub('nix-env', [
+      {
+        args: '-f <nixpkgs> -iA linux-wallpaperengine',
+        stdout: 'installing linux-wallpaperengine\n',
+        script: writes,
+      },
+    ])
+    process.env.PATH = `${BIN}:${profileBin}`
+    const backends = service()
+    expect((await stateOf(backends)).route).toEqual({
+      method: 'nix',
+      tool: 'nix-env',
+      package: 'linux-wallpaperengine',
+      elevated: false,
+    })
+
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
+
+    expect(await settled(backends)).toMatchObject({ installed: true })
+    expect(env.calls('nix-env')).toEqual([['-f', '<nixpkgs>', '-iA', 'linux-wallpaperengine']])
+    expect(env.calls('nix')).toEqual([])
+  })
+})
+
+describe("the test machine's fake backend", () => {
+  it('answers --help and exits at once, so the check that it starts leaves no backend running', async () => {
+    writeFakeBackend(env.bin)
+    setTools({ pacman: [{ exitCode: 1 }], yay: [], pkexec: [] })
+
+    const started = Date.now()
+    const state = await stateOf(service())
+
+    // A fake that stayed alive would be killed by the check's timeout, and then counted beside
+    // the backend Apply starts
+    expect(Date.now() - started).toBeLessThan(HEALTH_TIMEOUT_MS / 2)
+    expect(state).toMatchObject({ installed: true })
+    expect(state.broken).toBeUndefined()
+    // Its help is the real one, so the version check passes too
+    expect(state.unusable).toBeUndefined()
+    expect(env.liveBackends()).toEqual([])
+  })
+})
+
+const steamWith = (state: BackendState): ProviderSnapshot => ({
+  id: 'steam',
+  built: { status: { state: 'ready' }, wallpaperCount: 0 },
+  backends: [{ kind: 'wallpaper-engine', backend: WALLPAPER_ENGINE_BACKEND, ...state }],
+})
+
+// ── The programs a user already has (JAG-269) ──────────────────────────────
+// Which version the help says it is, where it came from, and how the app updates it
+// without installing a second build. The programs are bash scripts that print generated
+// help, and the Nix store is a folder of this run (`NIX_STORE_DIR`).
+
+const REAL_BIN = fs.realpathSync(BIN)
+const HELP_LOG = path.join(env.root, 'help-runs')
+const STORE = path.join(env.root, 'nix-store')
+const PROFILE_BIN = path.join(env.home, '.nix-profile/bin')
+const SYSTEM_BIN = path.join(env.root, 'run/current-system/sw/bin')
+const savedStore = process.env.NIX_STORE_DIR
+afterAll(() => {
+  if (savedStore === undefined) delete process.env.NIX_STORE_DIR
+  else process.env.NIX_STORE_DIR = savedStore
+})
+
+const BACKENDS = [WALLPAPER_ENGINE_BACKEND, AWWW_BACKEND] as const
+const HELP_OF = new Map<Backend, string>([
+  [WALLPAPER_ENGINE_BACKEND, BACKEND_HELP.engine],
+  [AWWW_BACKEND, BACKEND_HELP.awwwImg],
+])
+const requires = (backend: Backend) => {
+  if (!backend.requires) throw new Error(`${backend.command} requires nothing`)
+  return backend.requires
+}
+const helpCommand = (backend: Backend) => requires(backend).helpArgs ?? ['--help']
+
+const LOADER_ERROR =
+  'error while loading shared libraries: libavcodec.so.61: cannot open shared object file: No such file or directory'
+
+/** How a program answers its help command. */
+type HelpRun =
+  | { kind: 'help'; text: string; stream: 'stdout' | 'stderr'; code: number }
+  | { kind: 'broken' }
+  | { kind: 'stopped'; signal: 'TERM' | 'KILL' | 'HUP' | 'INT' }
+
+// Bash for `backend`'s program: it logs each help run, and answers only its help command
+const programBody = (backend: Backend, run: HelpRun) => {
+  const answer =
+    run.kind === 'broken'
+      ? `echo ${quote(`${backend.command}: ${LOADER_ERROR}`)} >&2; exit 127`
+      : run.kind === 'stopped'
+        ? `kill -${run.signal} $$`
+        : `{ ${printText(run.text)}\n} ${run.stream === 'stderr' ? '>&2' : ''}\nexit ${run.code}`
+  return [
+    `if [ "$*" = ${quote(helpCommand(backend).join(' '))} ]; then`,
+    `printf '%s\\n' ${quote(backend.command)} >> ${quote(HELP_LOG)}`,
+    answer,
+    'fi',
+    'echo "not a help run: $*" >&2; exit 2',
+  ].join('\n')
+}
+
+const writeFile = (file: string, body: string) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.rmSync(file, { force: true })
+  fs.writeFileSync(file, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+}
+
+const helpRuns = (command: string) =>
+  fs.existsSync(HELP_LOG)
+    ? fs
+        .readFileSync(HELP_LOG, 'utf8')
+        .split('\n')
+        .filter((line) => line === command).length
+    : 0
+
+const stateFor = async (backends: Backends, backend: Backend): Promise<BackendState> => {
+  const state = (await Effect.runPromise(backends.query([backend]))).get(backend.command)
+  if (!state) throw new Error(`no state for ${backend.command}`)
+  return state
+}
+
+const clearMachine = () => {
+  for (const file of fs.readdirSync(env.bin.logDir)) fs.rmSync(path.join(env.bin.logDir, file))
+  fs.rmSync(HELP_LOG, { force: true })
+  for (const backend of BACKENDS) {
+    for (const dir of [BIN, PROFILE_BIN, SYSTEM_BIN]) {
+      fs.rmSync(path.join(dir, backend.command), { force: true })
+    }
+  }
+  fs.rmSync(STORE, { recursive: true, force: true })
+  // A test above deletes the Nix profile when it ends, so the folders are made each time
+  for (const dir of [STORE, PROFILE_BIN, SYSTEM_BIN]) fs.mkdirSync(dir, { recursive: true })
+  process.env.PATH = BIN
+  process.env.NIX_STORE_DIR = fs.realpathSync(STORE)
+  for (const tool of TOOLS) env.stub(tool, [])
+}
+
+const prepareMachine = () => {
+  clearMachine()
+  setOs(OMARCHY)
+}
+
+// ── Which version: the help lists what the app passes ──────────────────────
+
+const DESCRIPTIONS = ['Sets the value', 'Turns it off', 'Which screen to use', 'Name of the type']
+
+// One option line, as argparse or clap prints it, or in a usage line
+const optionLine = (flag: string) =>
+  fc
+    .record({
+      style: fc.constantFrom('argparse', 'argparse-short', 'clap', 'usage', 'equals'),
+      text: fc.constantFrom(...DESCRIPTIONS),
+    })
+    .map(({ style, text }) => {
+      if (style === 'argparse') return `  ${flag}                    ${text}`
+      if (style === 'argparse-short')
+        return `  -${flag.at(2) ?? 'x'}, ${flag}               ${text}`
+      if (style === 'clap') return `      ${flag} <VALUE>\n          ${text}`
+      if (style === 'usage') return `Usage: tool [${flag} VAR] [--help]`
+      return `  ${flag}=<VALUE>  ${text}`
+    })
+
+// A flag that only starts with a required one, which must not count for it
+const lookalike = (flag: string) =>
+  fc.constantFrom(`${flag}-span`, `${flag}s`, `${flag}2`, `${flag}_x`)
+
+/** A help that lists some of `backend`'s required flags, with lookalikes of others. */
+const generatedHelp = (backend: Backend) => {
+  const { flags } = requires(backend)
+  return fc
+    .record({
+      listed: fc.shuffledSubarray([...flags]),
+      lookalikes: fc.subarray([...flags]),
+      noCache: fc.boolean(),
+      stream: fc.constantFrom('stdout', 'stderr'),
+      code: fc.constantFrom(0, 1, 2, 64),
+    })
+    .chain(({ listed, lookalikes, noCache, stream, code }) =>
+      fc
+        .tuple(
+          fc.tuple(...listed.map(optionLine)),
+          fc.tuple(...lookalikes.map((flag) => lookalike(flag).chain(optionLine))),
+        )
+        .chain(([lines, fakes]) =>
+          fc.shuffledSubarray([...lines, ...fakes], {
+            minLength: lines.length + fakes.length,
+          }),
+        )
+        .map((lines) => ({
+          listed,
+          noCache,
+          run: {
+            kind: 'help' as const,
+            text: `${[
+              'Usage: tool [OPTIONS]',
+              ...lines,
+              ...(noCache ? ['      --no-cache  Do not write a cache entry'] : []),
+              '  -h, --help  Print help',
+            ].join('\n')}\n`,
+            stream,
+            code,
+          },
+        })),
+    )
+}
+
+/** What the app says about a version whose help lacks `missing`. */
+const unusableMessage = (backend: Backend, missing: readonly string[]) => {
+  const shown = [backend.command, ...helpCommand(backend).filter((arg) => arg !== '--help')]
+  return `This version of ${backend.label} cannot be used: \`${shown.join(' ')}\` has no ${missing.join(', ')}. ${backend.label} ${requires(backend).since} or later is needed.`
+}
+const notFromAPackage = (backend: Backend) =>
+  `The ${backend.label} on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install ${backend.label}.`
+
+describe('the version check (JAG-269)', () => {
+  beforeEach(prepareMachine)
+
+  it(
+    'calls a version unusable exactly when its help leaves out a required flag, naming them in order',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc
+            .constantFrom(...BACKENDS)
+            .chain((backend) => generatedHelp(backend).map((help) => ({ backend, ...help }))),
+          async ({ backend, listed, noCache, run }) => {
+            clearMachine()
+            writeFile(path.join(BIN, backend.command), programBody(backend, run))
+
+            const state = await stateFor(service(), backend)
+
+            const missing = requires(backend).flags.filter((flag) => !listed.includes(flag))
+            // A file no package owns: the app cannot update it, so it says so instead of a route
+            expect(state).toEqual({
+              installed: true,
+              source: { kind: 'path' },
+              ...(missing.length > 0 && {
+                unusable: unusableMessage(backend, missing),
+                unsupported: notFromAPackage(backend),
+              }),
+              ...(backend.requires?.optional && { accepts: noCache ? ['--no-cache'] : [] }),
+            })
+            expect(helpRuns(backend.command)).toBe(1)
+          },
+        ),
+        params(60),
+      )
+    },
+    timeout(30_000),
+  )
+
+  it(
+    'says nothing about flags when the help did not run to its end: broken, or stopped from outside',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom(...BACKENDS),
+          fc.oneof(
+            fc.constant<HelpRun>({ kind: 'broken' }),
+            fc
+              .constantFrom('TERM', 'KILL', 'HUP', 'INT')
+              .map((signal): HelpRun => ({ kind: 'stopped', signal })),
+          ),
+          async (backend, run) => {
+            clearMachine()
+            writeFile(path.join(BIN, backend.command), programBody(backend, run))
+
+            const state = await stateFor(service(), backend)
+
+            expect(state.installed).toBe(true)
+            expect(state.unusable).toBeUndefined()
+            expect(state.accepts).toBeUndefined()
+            if (run.kind === 'broken') expect(state.broken).toBe(LOADER_ERROR)
+            else expect(state.broken).toBeUndefined()
+          },
+        ),
+        params(12),
+      )
+    },
+    timeout(30_000),
+  )
+
+  it(
+    'runs the help once per build of the file, however often it is asked',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom(...BACKENDS),
+          // Each step asks again, or replaces the program with a new build first
+          fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),
+          async (backend, rebuilds) => {
+            clearMachine()
+            const file = path.join(BIN, backend.command)
+            const help = HELP_OF.get(backend) ?? ''
+            let builds = 1
+            const asked = new Set<number>()
+            writeFile(
+              file,
+              programBody(backend, { kind: 'help', text: help, stream: 'stdout', code: 0 }),
+            )
+            const backends = service()
+
+            for (const rebuild of rebuilds) {
+              if (rebuild) {
+                builds += 1
+                // A new build is a new file, as a package manager writes it
+                writeFile(
+                  file,
+                  `${programBody(backend, { kind: 'help', text: help, stream: 'stdout', code: 0 })}\n# build ${builds}`,
+                )
+              }
+              const states = await Promise.all([
+                stateFor(backends, backend),
+                stateFor(backends, backend),
+              ])
+              for (const state of states) expect(state.unusable).toBeUndefined()
+              asked.add(builds)
+            }
+            expect(helpRuns(backend.command)).toBe(asked.size)
+          },
+        ),
+        params(10),
+      )
+    },
+    timeout(30_000),
+  )
+})
+
+// ── Where it came from ─────────────────────────────────────────────────────
+
+/** Where the program on PATH comes from, as generated. */
+type Origin =
+  | { kind: 'path' }
+  | { kind: 'pacman' | 'aur'; package: string; version: string; release: number }
+  | { kind: 'nix-profile' | 'nix-system'; package: string; version?: string }
+
+const NIX_HASH = '0123456789abcdfghijklmnpqrsvwxyz'
+const builds = (name: string) => {
+  const base = name.replace(/-(git|bin)$/, '')
+  return [base, `${base}-git`, `${base}-bin`]
+}
+const pacmanVersion = fc.oneof(
+  fc
+    .tuple(fc.nat(9), fc.nat(20), fc.nat(9))
+    .map(([major, minor, patch]) => `${major}.${minor}.${patch}`),
+  fc
+    .tuple(fc.integer({ min: 1, max: 2000 }), fc.stringMatching(/^[0-9a-f]{7}$/))
+    .map(([count, hash]) => `r${count}.${hash}`),
+  fc.nat(9).map((epoch) => `${epoch + 1}:0.12.1`),
+)
+const origin = (backend: Backend): fc.Arbitrary<Origin> => {
+  const names = builds(backend.packages.pacman ?? backend.packages.aur ?? backend.command)
+  const nix = backend.packages.nix ?? backend.command
+  return fc.oneof(
+    fc.constant<Origin>({ kind: 'path' }),
+    fc
+      .record({
+        kind: fc.constantFrom('pacman' as const, 'aur' as const),
+        package: fc.constantFrom(...names),
+        version: pacmanVersion,
+        release: fc.integer({ min: 1, max: 9 }),
+      })
+      .map((value): Origin => value),
+    fc
+      .record({
+        kind: fc.constantFrom('nix-profile' as const, 'nix-system' as const),
+        package: fc.constantFrom(nix, `${nix}-unstable`),
+        version: fc.option(fc.constantFrom('0.12.1', '0-unstable-2026-10-28', '1.2'), {
+          nil: undefined,
+        }),
+      })
+      .map((value): Origin => value),
+  )
+}
+
+// Puts `backend`'s program where `place` says, and gives pacman's answers to who owns it
+const install = (
+  backend: Backend,
+  place: Origin,
+  body: string,
+  tools: readonly Tool[],
+): StubAnswer[] => {
+  if (place.kind === 'nix-profile' || place.kind === 'nix-system') {
+    const name = place.version ? `${place.package}-${place.version}` : place.package
+    const file = path.join(STORE, `${NIX_HASH}-${name}`, 'bin', backend.command)
+    writeFile(file, body)
+    const dir = place.kind === 'nix-profile' ? PROFILE_BIN : SYSTEM_BIN
+    fs.symlinkSync(file, path.join(dir, backend.command))
+    process.env.PATH = `${BIN}:${dir}`
+    return []
+  }
+  writeFile(path.join(BIN, backend.command), body)
+  if (!tools.includes('pacman')) return []
+  const file = path.join(REAL_BIN, backend.command)
+  if (place.kind === 'pacman' || place.kind === 'aur') {
+    const aur = place.kind === 'aur'
+    return [
+      {
+        args: `-Qo ${file}`,
+        stdout: `${file} is owned by ${place.package} ${place.version}-${place.release}\n`,
+      },
+      {
+        args: `-Qmq ${place.package}`,
+        stdout: aur ? `${place.package}\n` : '',
+        exitCode: aur ? 0 : 1,
+      },
+    ]
+  }
+  return [{ args: `-Qo ${file}`, stderr: `error: No package owns ${file}\n`, exitCode: 1 }]
+}
+
+/** The source and version the app should read for `place` on a machine with `tools`. */
+const expectedSource = (
+  place: Origin,
+  tools: readonly Tool[],
+): { source: BackendSource; version?: string } => {
+  if (place.kind === 'nix-profile' || place.kind === 'nix-system') {
+    return {
+      source: { kind: 'nix', package: place.package },
+      ...(place.version && { version: place.version }),
+    }
+  }
+  // Without pacman nothing owns it
+  if (place.kind === 'path' || !tools.includes('pacman')) return { source: { kind: 'path' } }
+  return { source: { kind: place.kind, package: place.package }, version: place.version }
+}
+
+/** How Settings names where `place` came from beside the backend: its version, then its source. */
+const expectedOrigin = (place: Origin, tools: readonly Tool[]): string => {
+  const { source, version } = expectedSource(place, tools)
+  const from =
+    source.kind === 'path'
+      ? 'not from a package'
+      : source.kind === 'aur'
+        ? `AUR ${source.package}`
+        : source.kind === 'nix'
+          ? 'Nix'
+          : source.kind
+  return version ? `${version} · ${from}` : from
+}
+
+describe('where a program came from', () => {
+  beforeEach(prepareMachine)
+
+  it(
+    'reads its package and version from pacman or the Nix store, and calls anything else path',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom(...BACKENDS).chain((backend) =>
+            fc.record({
+              backend: fc.constant(backend),
+              place: origin(backend),
+              pacman: fc.boolean(),
+            }),
+          ),
+          async ({ backend, place, pacman }) => {
+            clearMachine()
+            const tools: Tool[] = pacman ? ['pacman'] : []
+            if (!pacman) fs.rmSync(path.join(BIN, 'pacman'), { force: true })
+            const help = HELP_OF.get(backend) ?? ''
+            const answers = install(
+              backend,
+              place,
+              programBody(backend, { kind: 'help', text: help, stream: 'stdout', code: 0 }),
+              tools,
+            )
+            if (pacman) env.stub('pacman', answers ?? [])
+
+            const state = await stateFor(service(), backend)
+
+            expect(state).toMatchObject({ installed: true, ...expectedSource(place, tools) })
+            expect(backendOrigin(state)).toBe(expectedOrigin(place, tools))
+            if (expectedSource(place, tools).version === undefined) {
+              expect(state.version).toBeUndefined()
+            }
+            // A program in the Nix store is never asked of pacman
+            const queried = env.calls('pacman').map(([query]) => query)
+            if (place.kind === 'nix-profile' || place.kind === 'nix-system') {
+              expect(queried).not.toContain('-Qo')
+            }
+          },
+        ),
+        params(40),
+      )
+    },
+    timeout(30_000),
+  )
+})
+
+// ── How it is updated, and what is never installed over ────────────────────
+
+const MACHINE_OS = {
+  arch: 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n',
+  ubuntu: 'NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04 LTS"\nID=ubuntu\nID_LIKE=debian\n',
+  nixos: 'NAME=NixOS\nPRETTY_NAME="NixOS 25.11 (Xantusia)"\nID=nixos\n',
+} as const
+type MachineOs = keyof typeof MACHINE_OS
+
+/** One machine: its distribution, tools, packages, and the backend's program if it has one. */
+interface Machine {
+  backend: Backend
+  distro: MachineOs
+  tools: Tool[]
+  repoHasPackage: boolean
+  /** The packages pacman lists as installed, from the backend's builds and conflicts. */
+  installed: string[]
+  /** The backend's packages another installed package provides. */
+  provided: string[]
+  program?: { place: Origin; state: 'unusable' | 'broken' }
+}
+
+const packageNames = (backend: Backend) => [
+  ...new Set([
+    ...[backend.packages.pacman, backend.packages.aur]
+      .filter((name): name is string => Boolean(name))
+      .flatMap(builds),
+    ...(backend.conflicts ?? []),
+  ]),
+]
+const ownPackages = (backend: Backend) => [
+  ...new Set(
+    [backend.packages.pacman, backend.packages.aur].filter((name): name is string => Boolean(name)),
+  ),
+]
+
+const anyMachine: fc.Arbitrary<Machine> = fc.constantFrom(...BACKENDS).chain((backend) =>
+  fc.record({
+    backend: fc.constant(backend),
+    distro: fc.constantFrom<MachineOs>('arch', 'ubuntu', 'nixos'),
+    tools: fc.subarray([...TOOLS]),
+    repoHasPackage: fc.boolean(),
+    installed: fc.subarray(packageNames(backend)),
+    provided: fc.subarray(ownPackages(backend)),
+    program: fc.option(
+      fc.record({
+        place: origin(backend),
+        state: fc.constantFrom('unusable' as const, 'broken' as const),
+      }),
+      { nil: undefined },
+    ),
+  }),
+)
+
+// pacman for `m`: its sync database, the installed packages and what they provide.
+// Every other query fails as an unanswered stub does
+const pacmanAnswers = (m: Machine, owner: readonly StubAnswer[]): StubAnswer[] => {
+  const names = packageNames(m.backend)
+  const own = ownPackages(m.backend)
+  return [
+    ...owner,
+    ...(m.backend.packages.pacman
+      ? [{ args: `-Si ${m.backend.packages.pacman}`, exitCode: m.repoHasPackage ? 0 : 1 }]
+      : []),
+    {
+      args: `-Qq ${names.join(' ')}`,
+      stdout: m.installed.map((name) => `${name}\n`).join(''),
+      stderr: names
+        .filter((name) => !m.installed.includes(name))
+        .map((name) => `error: package '${name}' was not found\n`)
+        .join(''),
+      exitCode: m.installed.length === names.length ? 0 : 1,
+    },
+    ...own.map((name) =>
+      m.provided.includes(name)
+        ? { args: `-T ${name}`, exitCode: 0 }
+        : { args: `-T ${name}`, stdout: `${name}\n`, exitCode: 127 },
+    ),
+  ]
+}
+
+type Choice = { route: InstallRoute } | { unsupported: RegExp }
+
+const listed = (names: readonly string[]) =>
+  names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * The rule, said again. A program on PATH is updated through the package that holds it:
+ * pacman reinstalls a repository package, the AUR helper rebuilds an AUR one, and nix
+ * reinstalls one in the user's own profile; a file no package owns, or a Nix package
+ * from a system configuration, has no route. A missing backend gets the distribution's
+ * route, refused when pacman shows another build installed, or a package that provides it.
+ */
+const expectedChoice = (m: Machine): Choice => {
+  const has = (tool: Tool) => m.tools.includes(tool)
+  const { backend } = m
+  const helper = (['paru', 'yay'] as const).find(has)
+  if (m.program) {
+    const source = expectedSource(m.program.place, m.tools).source
+    if (source.kind === 'path') return { unsupported: /was not installed by a package manager/ }
+    const name = 'package' in source ? source.package : ''
+    if (source.kind === 'pacman') {
+      return has('pkexec')
+        ? { route: { method: 'pacman', tool: 'pacman', package: name, elevated: true } }
+        : { unsupported: /pkexec is not installed/ }
+    }
+    if (source.kind === 'aur') {
+      if (!helper) return { unsupported: /was built from the AUR\. Install paru or yay/ }
+      return has('pkexec')
+        ? { route: { method: 'aur', tool: helper, package: name, elevated: true } }
+        : { unsupported: /pkexec is not installed/ }
+    }
+    if (m.program.place.kind === 'nix-system') {
+      return { unsupported: /in your system or Home Manager configuration\. Update it there\./ }
+    }
+    return has('nix') && name === backend.packages.nix
+      ? { route: { method: 'nix', tool: 'nix', package: name, elevated: false } }
+      : { unsupported: /in your profile\. Update it with `nix profile upgrade`/ }
+  }
+
+  const nix: InstallRoute | undefined =
+    backend.packages.nix && has('nix')
+      ? { method: 'nix', tool: 'nix', package: backend.packages.nix, elevated: false }
+      : undefined
+  let route: InstallRoute | undefined
+  if (m.distro === 'nixos') {
+    if (!nix) return { unsupported: /to your NixOS configuration/ }
+    route = nix
+  } else if (m.distro === 'arch' && has('pacman')) {
+    if (has('pkexec') && backend.packages.pacman && m.repoHasPackage) {
+      route = {
+        method: 'pacman',
+        tool: 'pacman',
+        package: backend.packages.pacman,
+        elevated: true,
+      }
+    } else if (has('pkexec') && backend.packages.aur && helper) {
+      route = { method: 'aur', tool: helper, package: backend.packages.aur, elevated: true }
+    } else if (nix) route = nix
+    else return { unsupported: has('pkexec') ? /No AUR helper found|has no package for/ : /pkexec/ }
+  } else {
+    if (!nix) return { unsupported: /has no package for .*install Nix and try again/ }
+    route = nix
+  }
+
+  // pacman's lists are read only where pacman is
+  const installed = has('pacman') ? m.installed : []
+  const provided = has('pacman') ? m.provided : []
+  const others = installed.filter((name) => route.method === 'nix' || name !== route.package)
+  if (others.length > 0) {
+    return {
+      unsupported: new RegExp(
+        `^${escape(listed(others))} (is|are) installed and holds? another build of ${escape(backend.label)}, so the app will not install ${escape(route.package)} over`,
+      ),
+    }
+  }
+  if (
+    route.method !== 'nix' &&
+    provided.includes(route.package) &&
+    !installed.includes(route.package)
+  ) {
+    return {
+      unsupported: new RegExp(`^An installed package already provides ${escape(route.package)}`),
+    }
+  }
+  return { route }
+}
+
+// The newest required flag, which an older build lacks
+const NEWEST_FLAG = new Map<Backend, string>([
+  [WALLPAPER_ENGINE_BACKEND, '--disable-particles'],
+  [AWWW_BACKEND, '--namespace'],
+])
+const newestFlag = (backend: Backend) => NEWEST_FLAG.get(backend) ?? ''
+/** The real help without its newest required flag: an older build. */
+const OLD_HELP = (backend: Backend) =>
+  (HELP_OF.get(backend) ?? '').replaceAll(
+    new RegExp(`(?<=^|[\\s,\\[(|])${escape(newestFlag(backend))}(?=[\\s,=<\\[\\])|]|$)`, 'gm'),
+    '',
+  )
+
+describe('the install route for a program already there, or another build', () => {
+  beforeEach(prepareMachine)
+
+  it(
+    'updates the package that holds a broken or unusable program, and never installs over another build',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(anyMachine, async (m) => {
+          clearMachine()
+          setOs(MACHINE_OS[m.distro])
+          for (const tool of TOOLS) {
+            if (!m.tools.includes(tool)) fs.rmSync(path.join(BIN, tool), { force: true })
+          }
+          for (const tool of TOOLS)
+            if (m.tools.includes(tool) && tool !== 'pacman') env.stub(tool, [])
+          const owner: StubAnswer[] = m.program
+            ? install(
+                m.backend,
+                m.program.place,
+                programBody(
+                  m.backend,
+                  m.program.state === 'broken'
+                    ? { kind: 'broken' }
+                    : { kind: 'help', text: OLD_HELP(m.backend), stream: 'stdout', code: 0 },
+                ),
+                m.tools,
+              )
+            : []
+          if (m.tools.includes('pacman')) env.stub('pacman', pacmanAnswers(m, owner))
+
+          const state = await stateFor(service(), m.backend)
+          const expected = expectedChoice(m)
+
+          expect(state.installed).toBe(m.program !== undefined)
+          if (m.program?.state === 'unusable') expect(state.unusable).toEqual(expect.any(String))
+          if (m.program?.state === 'broken') expect(state.broken).toBe(LOADER_ERROR)
+          if ('route' in expected) {
+            expect(state.route).toEqual(expected.route)
+            expect(state.unsupported).toBeUndefined()
+          } else {
+            expect(state.route).toBeUndefined()
+            expect(state.unsupported).toMatch(expected.unsupported)
+          }
+          // The provider's one button in Settings and the problem beside its name
+          const snapshot: ProviderSnapshot = {
+            id: 'steam',
+            built: { status: { state: 'ready' }, wallpaperCount: 0 },
+            backends: [{ kind: 'wallpaper-engine', backend: m.backend, ...state }],
+          }
+          expect(providerSetup(snapshot)).toEqual(
+            'route' in expected
+              ? {
+                  kind: m.program ? 'reinstall' : 'install',
+                  backend: m.backend,
+                  route: expected.route,
+                  ...(m.program?.state === 'unusable' && { update: true }),
+                }
+              : { kind: 'manual', backend: m.backend, reason: state.unsupported },
+          )
+          expect(providerProblem(snapshot)).toBe(
+            !m.program
+              ? `${m.backend.label} is not installed`
+              : m.program.state === 'broken'
+                ? `${m.backend.label} does not start: ${LOADER_ERROR}`
+                : unusableMessage(m.backend, [newestFlag(m.backend)]),
+          )
+          // Looking only reads: no installer, helper or password prompt runs
+          for (const tool of ['paru', 'yay', 'nix', 'pkexec'] as const) {
+            expect(env.calls(tool)).toEqual([])
+          }
+          for (const [query] of env.calls('pacman')) {
+            expect(['-Si', '-Qo', '-Qmq', '-Qq', '-T']).toContain(query)
+          }
+        }),
+        params(80),
+      )
+    },
+    timeout(60_000),
+  )
+})
+
+// ── Installing over what is there ──────────────────────────────────────────
+
+const installsProgram = (backend: Backend, help: string) => {
+  const file = path.join(BIN, backend.command)
+  const body = programBody(backend, { kind: 'help', text: help, stream: 'stdout', code: 0 })
+  return [
+    `printf '%s\\n' '#!/usr/bin/env bash' ${quote(body)} > ${quote(file)}`,
+    `${CHMOD} 755 ${quote(file)}`,
+  ].join('\n')
+}
+const settledFor = (backends: Backends, backend: Backend) =>
+  waitFor(
+    () => stateFor(backends, backend),
+    (state) => state.install?.state !== 'running',
+    { timeoutMs: timeout(5000) },
+  )
+
+describe('installing over a version the app cannot use', () => {
+  beforeEach(prepareMachine)
+
+  const engine = WALLPAPER_ENGINE_BACKEND
+  const pkg = 'linux-wallpaperengine-git'
+  const file = path.join(REAL_BIN, engine.command)
+  const fromAur = [
+    { args: `-Qo ${file}`, stdout: `${file} is owned by ${pkg} r1400.abcdef0-1\n` },
+    { args: `-Qmq ${pkg}`, stdout: `${pkg}\n` },
+  ]
+
+  it('rebuilds the AUR package that holds an unusable version, as a reinstall', async () => {
+    writeFile(
+      path.join(BIN, engine.command),
+      programBody(engine, { kind: 'help', text: OLD_HELP(engine), stream: 'stdout', code: 0 }),
+    )
+    env.stub('pacman', [...fromAur, { exitCode: 1 }])
+    env.stub('yay', [{ script: installsProgram(engine, BACKEND_HELP.engine) }])
+    env.stub('pkexec', [])
+    fs.rmSync(path.join(BIN, 'paru'), { force: true })
+    const backends = service()
+    expect(await stateFor(backends, engine)).toMatchObject({
+      unusable: unusableMessage(engine, ['--disable-particles']),
+      route: { method: 'aur', tool: 'yay', package: pkg },
+    })
+
+    // Install, not only reinstall, is allowed for a version the app cannot use
+    expect(await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))).toEqual({
+      success: true,
+    })
+    expect(await settledFor(backends, engine)).toEqual({
+      installed: true,
+      source: { kind: 'aur', package: pkg },
+      version: 'r1400.abcdef0',
+    })
+    expect(env.calls('yay')).toEqual([
+      [
+        '-S',
+        '--noconfirm',
+        '--sudo',
+        'pkexec',
+        '--answerclean',
+        'None',
+        '--answerdiff',
+        'None',
+        '--answeredit',
+        'None',
+        '--removemake',
+        '--rebuild',
+        pkg,
+      ],
+    ])
+    expect(env.calls('pkexec')).toEqual([])
+  })
+
+  it('fails an install that leaves a version the app cannot use', async () => {
+    writeFile(
+      path.join(BIN, engine.command),
+      programBody(engine, { kind: 'help', text: OLD_HELP(engine), stream: 'stdout', code: 0 }),
+    )
+    env.stub('pacman', [...fromAur, { exitCode: 1 }])
+    env.stub('yay', [{ script: installsProgram(engine, `${OLD_HELP(engine)}# rebuilt\n`) }])
+    env.stub('pkexec', [])
+    fs.rmSync(path.join(BIN, 'paru'), { force: true })
+    const backends = service()
+
+    await Effect.runPromise(backends.mutate({ kind: 'reinstall', backend: engine }))
+
+    expect((await settledFor(backends, engine)).install).toMatchObject({
+      state: 'failed',
+      error: `linux-wallpaperengine was installed, but the app cannot use it. ${unusableMessage(engine, ['--disable-particles'])}`,
+    })
+  })
+
+  it('refuses to install awww while swww, which it replaces, is installed', async () => {
+    const m: Machine = {
+      backend: AWWW_BACKEND,
+      distro: 'arch',
+      tools: ['pacman', 'yay', 'pkexec'],
+      repoHasPackage: true,
+      installed: ['swww'],
+      provided: ['awww'],
+    }
+    env.stub('pacman', pacmanAnswers(m, []))
+    env.stub('pkexec', [])
+
+    expect(
+      await Effect.runPromise(service().mutate({ kind: 'install', backend: AWWW_BACKEND })),
+    ).toEqual({
+      success: false,
+      error:
+        'swww is installed and holds another build of awww, so the app will not install awww over it. Remove swww first, or install awww yourself.',
+    })
+    expect(env.calls('pkexec')).toEqual([])
+    expect(env.calls('yay')).toEqual([])
+  })
+})
+
+// ── swaybg, the image backend (ADR 0010) ────────────────────────────────────
+//
+// The route it is installed by on each distribution, an install through pkexec with
+// apt-get or dnf, and a swaybg already on PATH that dpkg or rpm owns, which is
+// updated through its own package manager. apt-get, dnf, dpkg-query and rpm are
+// guarded stubs too; a fake installer writes the swaybg it installs.
+
+const SWAYBG = path.join(BIN, 'swaybg')
+const REAL_SWAYBG = path.join(fs.realpathSync(BIN), 'swaybg')
+const IMAGE_TOOLS = [
+  'pacman',
+  'paru',
+  'apt-get',
+  'dnf',
+  'dpkg-query',
+  'rpm',
+  'nix',
+  'pkexec',
+] as const
+type ImageTool = (typeof IMAGE_TOOLS)[number]
+const SWAYBG_FLAGS = IMAGE_BACKEND.requires?.flags ?? []
+
+const SWAYBG_HEALTHY = `${printText(BACKEND_HELP.swaybg)}\nexit 0`
+const SWAYBG_BROKEN =
+  'echo "swaybg: error while loading shared libraries: libcairo.so.2: cannot open shared object file: No such file or directory" >&2; exit 127'
+// A swaybg whose help lacks `missing`, as an unrelated `swaybg` on PATH would
+const lacking = (missing: readonly string[]) =>
+  `${printText(
+    BACKEND_HELP.swaybgArgNames
+      .split('\n')
+      .filter((line) => !missing.some((flag) => line.includes(`${flag} `)))
+      .join('\n'),
+  )}\nexit 0`
+
+const resetSwaybg = () => {
+  clearCalls()
+  writeSwaybg(null)
+}
+const writeSwaybg = (body: string | null) => {
+  fs.rmSync(SWAYBG, { force: true })
+  if (body !== null) fs.writeFileSync(SWAYBG, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+}
+/** Bash that installsSwaybg a swaybg running `body`, as a package manager would. */
+const installsSwaybg = (body: string) =>
+  [
+    `printf '%s\\n' '#!/usr/bin/env bash' ${quote(body)} > ${quote(SWAYBG)}`,
+    `${CHMOD} 755 ${quote(SWAYBG)}`,
+  ].join('\n')
+
+// The tools this machine has: each present one is a stub, each absent one is gone from PATH
+const setImageTools = (present: Partial<Record<ImageTool, readonly StubAnswer[]>>) => {
+  for (const tool of IMAGE_TOOLS) {
+    const answers = present[tool]
+    if (answers) env.stub(tool, answers)
+    else fs.rmSync(path.join(BIN, tool), { force: true })
+  }
+}
+const swaybgState = async (backends: Backends): Promise<BackendState> => {
+  const state = (await Effect.runPromise(backends.query([IMAGE_BACKEND]))).get('swaybg')
+  if (!state) throw new Error('no state for swaybg')
+  return state
+}
+const swaybgSettled = (backends: Backends) =>
+  waitFor(
+    () => swaybgState(backends),
+    (state) => state.install?.state !== 'running',
+    { timeoutMs: timeout(5000) },
+  )
+
+// What dpkg and rpm answer about the swaybg on PATH, when `owner` holds it
+const dpkgOwns = (version: string): StubAnswer[] => [
+  { args: '-L swaybg', stdout: `/.\n/usr\n${REAL_SWAYBG}\n/usr/share/man/man1/swaybg.1.gz\n` },
+  { args: '-W -f=${Version} swaybg', stdout: version },
+]
+const rpmOwns = (version: string): StubAnswer[] => [{ stdout: `swaybg ${version}\n` }]
+const NOT_OWNED = {
+  'dpkg-query': [
+    { args: '-L swaybg', stderr: "dpkg-query: package 'swaybg' is not installed\n", exitCode: 1 },
+  ],
+  rpm: [{ stdout: `file ${REAL_SWAYBG} is not owned by any package\n`, exitCode: 1 }],
+} satisfies Partial<Record<ImageTool, StubAnswer[]>>
+
+// ── The route on each distribution ─────────────────────────────────────────
+
+const IMAGE_DISTROS = [
+  { id: 'arch', like: '', name: 'Arch Linux', family: 'arch' },
+  { id: 'omarchy', like: 'arch', name: 'Omarchy', family: 'arch' },
+  { id: 'debian', like: '', name: 'Debian GNU/Linux 12 (bookworm)', family: 'debian' },
+  { id: 'ubuntu', like: 'debian', name: 'Ubuntu 24.04.1 LTS', family: 'debian' },
+  { id: 'linuxmint', like: 'ubuntu debian', name: 'Linux Mint 22', family: 'debian' },
+  { id: 'fedora', like: '', name: 'Fedora Linux 42 (Workstation Edition)', family: 'fedora' },
+  {
+    id: 'opensuse-tumbleweed',
+    like: 'opensuse suse',
+    name: 'openSUSE Tumbleweed',
+    family: 'other',
+  },
+  { id: 'nixos', like: '', name: 'NixOS 25.11 (Xantusia)', family: 'nixos' },
+] as const
+type ImageDistro = (typeof IMAGE_DISTROS)[number]
+
+const osText = (distro: ImageDistro, mark: string) =>
+  [
+    `NAME=${mark}${distro.name}${mark}`,
+    `PRETTY_NAME=${mark}${distro.name}${mark}`,
+    `ID=${mark}${distro.id}${mark}`,
+    ...(distro.like ? [`ID_LIKE=${mark}${distro.like}${mark}`] : []),
+  ].join('\n') + '\n'
+
+const IMAGE_INSTALL_TOOLS = ['pacman', 'paru', 'apt-get', 'dnf', 'nix', 'pkexec'] as const
+
+/**
+ * The rule for swaybg, which has a package in pacman's extra, Debian, Ubuntu,
+ * Fedora and nixpkgs, and none in the AUR: NixOS takes Nix; Arch takes pacman with
+ * pkexec when a repository has swaybg; Debian and Ubuntu take apt-get, Fedora dnf,
+ * both with pkexec; anything else, or a machine without those, takes Nix when it is
+ * there. An AUR helper is never used.
+ */
+const expectedImageRoute = (
+  distro: ImageDistro,
+  tools: readonly string[],
+  repoHasPackage: boolean,
+): Pick<InstallRoute, 'method' | 'tool'> | undefined => {
+  const has = (tool: string) => tools.includes(tool)
+  const nix = has('nix') ? ({ method: 'nix', tool: 'nix' } as const) : undefined
+  if (distro.family === 'nixos') return nix
+  if (has('pkexec')) {
+    if (distro.family === 'arch' && has('pacman') && repoHasPackage)
+      return { method: 'pacman', tool: 'pacman' }
+    if (distro.family === 'debian' && has('apt-get')) return { method: 'apt', tool: 'apt-get' }
+    if (distro.family === 'fedora' && has('dnf')) return { method: 'dnf', tool: 'dnf' }
+  }
+  return nix
+}
+
+describe('the route swaybg is installed by', () => {
+  beforeEach(resetSwaybg)
+
+  it(
+    'is the one the rule gives for any distribution and set of tools, and looking runs no installer',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom(...IMAGE_DISTROS),
+          fc.constantFrom('', '"', "'"),
+          fc.subarray([...IMAGE_INSTALL_TOOLS]),
+          fc.boolean(),
+          async (distro, mark, tools, repoHasPackage) => {
+            clearCalls()
+            setOs(osText(distro, mark))
+            setImageTools(
+              Object.fromEntries(
+                tools.map((tool) => [
+                  tool,
+                  tool === 'pacman'
+                    ? [{ args: '-Si swaybg', exitCode: repoHasPackage ? 0 : 1 }]
+                    : [],
+                ]),
+              ),
+            )
+
+            const state = await swaybgState(service())
+            const expected = expectedImageRoute(distro, tools, repoHasPackage)
+
+            expect(state.installed).toBe(false)
+            if (expected) {
+              expect(state.route).toEqual({
+                ...expected,
+                package: 'swaybg',
+                elevated: expected.method !== 'nix',
+              })
+              expect(state.unsupported).toBeUndefined()
+            } else {
+              expect(state.route).toBeUndefined()
+              expect(state.unsupported).toEqual(expect.any(String))
+            }
+            // Looking never installsSwaybg, elevates or builds anything
+            for (const tool of ['pkexec', 'apt-get', 'dnf', 'nix', 'paru'] as const) {
+              expect({ tool, calls: env.calls(tool) }).toEqual({ tool, calls: [] })
+            }
+            for (const call of env.calls('pacman')) expect(call[0]).toMatch(/^-(Si|Qq|T|Qo)$/)
+          },
+        ),
+        params(40),
+      )
+    },
+    timeout(30_000),
+  )
+
+  it('says why, naming the distribution, when it has none there', async () => {
+    setOs(osText(IMAGE_DISTROS[3], '"'))
+    setImageTools({ 'apt-get': [] })
+    expect((await swaybgState(service())).unsupported).toBe(
+      'swaybg has no package for Ubuntu 24.04.1 LTS. Build it from source, or install Nix and try again.',
+    )
+  })
+})
+
+// ── Installing with apt-get or dnf ─────────────────────────────────────────
+
+// What apt-get and dnf write, line by line, with the phase each one names
+const APT_LINES = [
+  ['Reading package lists...', 'resolving'],
+  ['Building dependency tree...', 'resolving'],
+  [
+    'Get:1 http://deb.debian.org/debian bookworm/main amd64 swaybg amd64 1.2-1 [16.6 kB]',
+    'downloading',
+  ],
+  ['Fetched 16.6 kB in 0s (120 kB/s)', 'downloading'],
+  ['Unpacking swaybg (1.2-1) ...', 'installing'],
+  ['Setting up swaybg (1.2-1) ...', 'installing'],
+  ['Processing triggers for man-db (2.11.2-2) ...', null],
+] as const
+const DNF_LINES = [
+  ['Dependencies resolved.', 'resolving'],
+  ['Downloading Packages:', 'downloading'],
+  ['swaybg-1.2.1-1.fc42.x86_64.rpm           31 kB/s |  20 kB     00:00', null],
+  ['Running transaction check', 'installing'],
+  ['Running transaction', 'installing'],
+  ['  Installing       : swaybg-1.2.1-1.fc42.x86_64      1/1', null],
+  ['Complete!', null],
+] as const
+
+const IMAGE_METHODS = {
+  apt: {
+    distro: IMAGE_DISTROS[3],
+    tool: 'apt-get',
+    lines: APT_LINES,
+    args: (reinstall: boolean) => [
+      'env',
+      'DEBIAN_FRONTEND=noninteractive',
+      'apt-get',
+      'install',
+      '-y',
+      ...(reinstall ? ['--reinstall'] : []),
+      'swaybg',
+    ],
+    owner: (version: string) => ({ 'dpkg-query': dpkgOwns(version), rpm: [] }),
+    failure: { line: 'E: Unable to locate package swaybg', code: 100 },
+  },
+  dnf: {
+    distro: IMAGE_DISTROS[5],
+    tool: 'dnf',
+    lines: DNF_LINES,
+    args: (reinstall: boolean) => ['dnf', reinstall ? 'reinstall' : 'install', '-y', 'swaybg'],
+    owner: (version: string) => ({ 'dpkg-query': [], rpm: rpmOwns(version) }),
+    failure: { line: 'Error: Unable to find a match: swaybg', code: 1 },
+  },
+} as const
+
+describe('installing swaybg with apt-get or dnf', () => {
+  beforeEach(resetSwaybg)
+
+  it(
+    'runs it through pkexec only, reads its phase, and ends with swaybg from that package, or why it failed',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom('apt', 'dnf'),
+          fc.boolean(),
+          fc.boolean(),
+          fc.nat(12),
+          async (name, fails, reinstall, take) => {
+            const method = IMAGE_METHODS[name]
+            clearCalls()
+            setOs(osText(method.distro, '"'))
+            const lines = method.lines.slice(0, take % (method.lines.length + 1))
+            const output = [...lines.map(([line]) => line), ...(fails ? [method.failure.line] : [])]
+            const version = name === 'apt' ? '1.2-1' : '1.2.1'
+            const owner = method.owner(version)
+            writeSwaybg(reinstall ? SWAYBG_BROKEN : null)
+            setImageTools({
+              [method.tool]: [],
+              pkexec: [
+                {
+                  args: method.args(reinstall).join(' '),
+                  stdout: output.length > 0 ? `${output.join('\n')}\n` : '',
+                  ...(fails
+                    ? { exitCode: method.failure.code }
+                    : { script: installsSwaybg(SWAYBG_HEALTHY), exitCode: 0 }),
+                },
+              ],
+              // Who owns the swaybg on PATH, once there is one
+              'dpkg-query': reinstall || !fails ? owner['dpkg-query'] : NOT_OWNED['dpkg-query'],
+              rpm: reinstall || !fails ? owner.rpm : NOT_OWNED.rpm,
+            })
+            const backends = service()
+            const before = await swaybgState(backends)
+            if (reinstall) {
+              expect(before).toMatchObject({
+                installed: true,
+                source: { kind: name, package: 'swaybg' },
+                broken: expect.stringContaining('libcairo.so.2'),
+                route: { method: name, tool: method.tool, package: 'swaybg', elevated: true },
+              })
+            } else {
+              expect(before.route).toEqual({
+                method: name,
+                tool: method.tool,
+                package: 'swaybg',
+                elevated: true,
+              })
+            }
+
+            expect(
+              await Effect.runPromise(
+                backends.mutate({
+                  kind: reinstall ? 'reinstall' : 'install',
+                  backend: IMAGE_BACKEND,
+                }),
+              ),
+            ).toEqual({ success: true })
+            const after = await swaybgSettled(backends)
+
+            // The package manager runs once, under pkexec, and never on its own
+            expect(env.calls('pkexec')).toEqual([method.args(reinstall)])
+            expect(env.calls(method.tool)).toEqual([])
+            if (fails) {
+              const phase = lines.map(([, named]) => named).findLast((named) => named !== null)
+              expect(after.install).toMatchObject({
+                state: 'failed',
+                phase: phase ?? 'starting',
+                // Each line as written, without its indent
+                output: output.map((line) => line.trim()),
+                error: `${method.tool} exited with code ${method.failure.code}: ${method.failure.line}`,
+              })
+            } else {
+              expect(after).toEqual({
+                installed: true,
+                source: { kind: name, package: 'swaybg' },
+                version,
+              })
+            }
+          },
+        ),
+        params(16),
+      )
+    },
+    timeout(30_000),
+  )
+})
+
+// ── A swaybg already on PATH ────────────────────────────────────────────────
+
+const onPath = fc.record({
+  owner: fc.constantFrom('apt', 'dnf', 'none'),
+  help: fc.oneof(
+    fc.constant({ kind: 'healthy' as const, missing: [] as string[] }),
+    fc.constant({ kind: 'broken' as const, missing: [] as string[] }),
+    fc
+      .subarray([...SWAYBG_FLAGS], { minLength: 1 })
+      .map((missing) => ({ kind: 'unusable' as const, missing })),
+  ),
+  tools: fc.subarray(['apt-get', 'dnf', 'pkexec'] as const),
+  distro: fc.constantFrom(IMAGE_DISTROS[2], IMAGE_DISTROS[3], IMAGE_DISTROS[5]),
+  version: fc.stringMatching(/^[0-9]\.[0-9]{1,2}(\.[0-9])?(-[0-9])?$/),
+})
+
+describe('a swaybg already on PATH', () => {
+  beforeEach(resetSwaybg)
+
+  it(
+    'is read as the dpkg or rpm package that owns it, and a broken or unusable one is updated through that package',
+    async () => {
+      await fc.assert(
+        fc.asyncProperty(onPath, async ({ owner, help, tools, distro, version }) => {
+          clearCalls()
+          setOs(osText(distro, ''))
+          writeSwaybg(
+            help.kind === 'healthy'
+              ? SWAYBG_HEALTHY
+              : help.kind === 'broken'
+                ? SWAYBG_BROKEN
+                : lacking(help.missing),
+          )
+          setImageTools({
+            ...Object.fromEntries(tools.map((tool) => [tool, []])),
+            'dpkg-query': owner === 'apt' ? dpkgOwns(version) : NOT_OWNED['dpkg-query'],
+            rpm: owner === 'dnf' ? rpmOwns(version) : NOT_OWNED.rpm,
+          })
+
+          const state = await swaybgState(service())
+
+          const source = owner === 'none' ? { kind: 'path' } : { kind: owner, package: 'swaybg' }
+          expect(state).toMatchObject({ installed: true, source })
+          expect(state.version).toBe(owner === 'none' ? undefined : version)
+          // What Settings shows beside swaybg, and whether its button says Update
+          expect(backendOrigin(state)).toBe(
+            owner === 'none' ? 'not from a package' : `${version} · ${owner}`,
+          )
+          expect(needsUpdate(state)).toBe(help.kind === 'unusable')
+          expect(Boolean(state.broken)).toBe(help.kind === 'broken')
+          if (help.kind === 'unusable') {
+            const named = SWAYBG_FLAGS.filter((flag) => help.missing.includes(flag))
+            expect(state.unusable).toContain(named.join(', '))
+          } else {
+            expect(state.unusable).toBeUndefined()
+          }
+          // dpkg is asked about swaybg's own package only, never to search every package
+          for (const call of env.calls('dpkg-query')) expect(call.at(-1)).toBe('swaybg')
+
+          if (help.kind === 'healthy') {
+            expect(state.route).toBeUndefined()
+            expect(state.unsupported).toBeUndefined()
+            return
+          }
+          const tool = owner === 'apt' ? 'apt-get' : 'dnf'
+          if (owner !== 'none' && tools.includes(tool) && tools.includes('pkexec')) {
+            expect(state.route).toEqual({ method: owner, tool, package: 'swaybg', elevated: true })
+          } else {
+            expect(state.route).toBeUndefined()
+            expect(state.unsupported).toBe(
+              owner === 'none'
+                ? 'The swaybg on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install swaybg.'
+                : !tools.includes(tool)
+                  ? `swaybg was installed with ${tool}, but ${tool} is not on PATH.`
+                  : "polkit's pkexec is not installed, so the app cannot ask for your password to update swaybg.",
+            )
+          }
+          expect(env.calls('pkexec')).toEqual([])
+        }),
+        params(40),
+      )
+    },
+    timeout(30_000),
+  )
+})

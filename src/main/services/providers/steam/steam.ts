@@ -1,23 +1,25 @@
-import * as fs from 'node:fs'
-import { CACHE_TTL } from '@wallpaperx/contracts/app'
-import type { ProviderStatus } from '@wallpaperx/contracts/provider'
-import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { invalidationService } from '../../invalidation'
-import type { MutationResult } from '../../wallpaper/wallpaper'
-import { workshopService } from '../../workshop/workshop'
-import type { IProvider } from '../provider.interface'
+import { Effect } from 'effect'
 import {
+  providerDescriptor,
+  type FolderAction,
+  type ProviderStatus,
+} from '@wallpaperx/contracts/provider'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { ProviderRejected, type IProvider } from '../provider.interface'
+import {
+  makeLibraryScan,
+  removeThroughRemote,
+  type LibraryScan,
+  type RemoteOf,
+} from '../provider.utils'
+import {
+  FOLDERS_MESSAGE,
+  NO_LIBRARY_MESSAGE,
+  PRESET_REMOVE_MESSAGE,
   findWallpaperFolders,
   readWallpapers,
-  steamLibraryRoots,
   type WallpaperFolder,
 } from './steam.utils'
-
-// How long the folders may stay quiet before a change counts as finished
-const CHANGE_DEBOUNCE_MS = 500
-
-const NO_LIBRARY_MESSAGE = 'No Steam library with Wallpaper Engine wallpapers was found'
-const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be removed'
 
 /**
  * The wallpapers Steam Workshop downloaded, and the presets Wallpaper Engine
@@ -28,22 +30,42 @@ const PRESET_REMOVE_MESSAGE = 'Presets that ship with Wallpaper Engine cannot be
  * remembered scan and announces `wallpaper.getWallpapers`.
  */
 export class SteamProvider implements IProvider {
-  readonly descriptor = { id: 'steam', label: 'Steam Workshop', hasRemote: true } as const
+  readonly descriptor = providerDescriptor('steam')
 
-  private remembered: { wallpapers: Wallpaper[]; at: number } | null = null
-  // The scan in progress, shared by every caller until it settles
-  private scan: Promise<Wallpaper[]> | null = null
-  // The folders the last scan read; null before the first scan
-  private folders: WallpaperFolder[] | null = null
-  private watchers: fs.FSWatcher[] = []
-  private changeTimer: ReturnType<typeof setTimeout> | undefined
+  /**
+   * `roots` finds the Steam libraries to read, `saved` is the library as last
+   * saved, so a scan only measures what changed since, `remote` is the Steam
+   * remote that unsubscribes, and `announce` tells the UI the library changed.
+   * Its watches close with the scope it is made in.
+   */
+  static readonly make = (deps: {
+    roots: Effect.Effect<string[], Error>
+    saved: Effect.Effect<Wallpaper[]>
+    remote: RemoteOf
+    announce: () => void
+  }) =>
+    Effect.map(
+      // Scan every library, then watch the folders it found
+      makeLibraryScan(
+        Effect.gen(function* () {
+          const folders = yield* findWallpaperFolders(yield* deps.roots)
+          const wallpapers = yield* readWallpapers(folders, yield* deps.saved)
+          return { wallpapers, folders: folders.map((folder) => folder.path), found: folders }
+        }),
+        deps.announce,
+      ),
+      (library) => new SteamProvider(deps.remote, library),
+    )
 
-  /** `roots` finds the Steam libraries to read; tests pass their own. */
-  constructor(private readonly roots: () => Promise<string[]> = steamLibraryRoots) {}
+  private constructor(
+    private readonly remote: RemoteOf,
+    // The folders the last scan read
+    private readonly library: LibraryScan<WallpaperFolder[], Error>,
+  ) {}
 
   /** From the last scan; ready before the first, which has not looked yet. */
   status(): ProviderStatus {
-    return this.folders?.length === 0
+    return this.library.found()?.length === 0
       ? { state: 'unavailable', message: NO_LIBRARY_MESSAGE }
       : { state: 'ready' }
   }
@@ -53,79 +75,27 @@ export class SteamProvider implements IProvider {
    * `CACHE_TTL`, or `fresh` is set. A fresh read drops the scan in progress, and
    * later callers share the new one.
    */
-  query(options: { fresh?: boolean } = {}): Promise<Wallpaper[]> {
-    if (options.fresh) this.forget()
-    if (this.scan) return this.scan
-    if (this.remembered && Date.now() - this.remembered.at <= CACHE_TTL) {
-      return Promise.resolve(this.remembered.wallpapers)
-    }
-
-    const scan = this.read()
-      .then((wallpapers) => {
-        // A scan forgotten while it ran still answers its callers, but isn't remembered
-        if (this.scan === scan) this.remembered = { wallpapers, at: Date.now() }
-        return wallpapers
-      })
-      .finally(() => {
-        if (this.scan === scan) this.scan = null
-      })
-    this.scan = scan
-    return scan
+  query(options?: { fresh?: boolean }) {
+    return this.library.query(options)
   }
 
   /**
-   * Unsubscribes through the workshop service, which becomes the Steam remote
-   * (ADR 0004). Steam then deletes the folder and the watcher sees it go.
-   * A preset in the library has no Workshop item, so it is refused without asking Steam.
+   * Unsubscribes through the Steam remote (ADR 0004). Steam then deletes the
+   * folder and the watcher sees it go. A preset in the library has no Workshop
+   * item, so it is refused without asking Steam. Steam finds its own folders, so
+   * folder actions are refused.
    */
-  async mutate(action: { kind: 'remove'; id: string }): Promise<MutationResult> {
-    const wallpaper = (await this.query()).find(({ id }) => id === action.id)
-    if (wallpaper && !wallpaper.workshopId) return { success: false, error: PRESET_REMOVE_MESSAGE }
-
-    const unsubscribed = await workshopService.unsubscribe(action.id)
-    return unsubscribed
-      ? { success: true }
-      : { success: false, error: 'Steam could not unsubscribe from this wallpaper' }
-  }
-
-  /** Scan every library, then watch the folders it found. */
-  private async read(): Promise<Wallpaper[]> {
-    const folders = await findWallpaperFolders(await this.roots())
-    const wallpapers = await readWallpapers(folders)
-    this.folders = folders
-    this.watch(folders)
-    return wallpapers
-  }
-
-  /** Drop the remembered scan and the one in progress; the next query scans again. */
-  private forget(): void {
-    this.remembered = null
-    this.scan = null
-  }
-
-  /** Watch the folders the last scan read, and only those. */
-  private watch(folders: WallpaperFolder[]): void {
-    for (const watcher of this.watchers) watcher.close()
-    this.watchers = []
-    for (const folder of folders) {
-      try {
-        const watcher = fs.watch(folder.path, { recursive: false }, () => this.changed())
-        watcher.on('error', () => watcher.close())
-        this.watchers.push(watcher)
-      } catch {
-        /* the folder may have gone since the scan */
+  mutate(action: { kind: 'remove'; id: string } | FolderAction) {
+    const { remote, library } = this
+    return Effect.gen(function* () {
+      if (action.kind !== 'remove') {
+        return yield* new ProviderRejected({ message: FOLDERS_MESSAGE })
       }
-    }
-  }
-
-  /** Once the folders are quiet, drop the scan and announce `wallpaper.getWallpapers`. */
-  private changed(): void {
-    clearTimeout(this.changeTimer)
-    this.changeTimer = setTimeout(() => {
-      this.forget()
-      invalidationService.emit('wallpaper.getWallpapers')
-    }, CHANGE_DEBOUNCE_MS)
+      const wallpaper = (yield* Effect.orDie(library.query())).find(({ id }) => id === action.id)
+      if (wallpaper && !wallpaper.workshopId) {
+        return yield* new ProviderRejected({ message: PRESET_REMOVE_MESSAGE })
+      }
+      return yield* removeThroughRemote('steam', remote, action.id)
+    })
   }
 }
-
-export const steamProvider = new SteamProvider()

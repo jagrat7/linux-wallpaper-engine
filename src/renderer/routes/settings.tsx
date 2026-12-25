@@ -17,23 +17,25 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Input } from '@/components/ui/input'
 import { SettingsSection } from '@/components/settings/settings-section'
+import { ProvidersSection } from '@/components/settings/providers-section'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { SliderControl } from '@/components/settings/controls/slider-control'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, errorOf, isLoading, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { useTheme } from '@/components/theme-provider'
 import { THEME_OPTIONS } from '@wallpaperx/contracts/theme'
 import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import { WALLPAPER_GRID_DENSITY_OPTIONS } from '@wallpaperx/contracts/grid'
 import type { WallpaperGridDensity } from '@wallpaperx/contracts/grid'
 import type { AppSettings } from '@wallpaperx/contracts/app'
+import { PROVIDER_IDS } from '@wallpaperx/contracts/provider'
 import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
 import { LicensesDialog } from '@/components/settings/licenses-dialog'
 import { LoadingButton } from '@/components/loading-button'
 import { PageHeader } from '@/components/page-header'
-import { updateCheckQuery } from '@/components/update-reminder-banner'
+import { updateCheckAtom } from '@/components/update-reminder-banner'
 import { useState } from 'react'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
@@ -58,26 +60,27 @@ const DENSITY_ICONS: Record<WallpaperGridDensity, typeof Grid3x3> = {
   large: Square,
 }
 
-export const Route = createFileRoute('/settings')({
-  component: SettingsPage,
+// The provider whose Configure dialog is open, so other pages can link straight to it
+const settingsSearchSchema = z.object({
+  configure: z.enum(PROVIDER_IDS).optional(),
 })
 
+export const Route = createFileRoute('/settings')({
+  component: SettingsPage,
+  validateSearch: settingsSearchSchema,
+})
+
+const updateAtom = rpcMutation('settings.update', { invalidates: ['settings.get'] })
+const resetAtom = rpcMutation('settings.reset', { invalidates: ['settings.get'] })
+
 function SettingsPage() {
-  const { data: settings, isLoading, error } = useQuery(rpcQuery('settings.get'))
+  const settingsResult = useAtomValue(rpcQuery('settings.get'))
+  const settings = dataOf(settingsResult)
+  const error = errorOf(settingsResult)
 
-  const updateMutation = useMutation({
-    ...rpcMutation('settings.update'),
-    onSuccess: () => {
-      void invalidate('settings.get')
-    },
-  })
-
-  const resetMutation = useMutation({
-    ...rpcMutation('settings.reset'),
-    onSuccess: () => {
-      void invalidate('settings.get')
-    },
-  })
+  const [updating, update] = useAtom(updateAtom)
+  const saveSettings = useAtomSet(updateAtom, { mode: 'promise' })
+  const [resetting, reset] = useAtom(resetAtom)
 
   const { mode, setMode } = useTheme()
 
@@ -92,28 +95,25 @@ function SettingsPage() {
   })
 
   // Get max refresh rate from displays
-  const { data: maxRefreshData } = useQuery(rpcQuery('display.maxRefreshRate'))
+  const maxRefreshData = useAtomValue(rpcQuery('display.maxRefreshRate'), dataOf)
 
   // Only main can read the app version, so it comes with the update check the banner already ran
-  const { data: update } = useQuery(updateCheckQuery)
+  const appUpdate = useAtomValue(updateCheckAtom, dataOf)
 
   // Update a single setting immediately
   const updateSetting = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
-    updateMutation.mutate({ [key]: value })
+    update({ [key]: value })
   }
 
   const submitWindowGeometry = windowGeometryForm.handleSubmit(({ windowGeometry }) => {
-    updateMutation.mutate(
-      { windowGeometry: windowGeometry || null },
-      {
-        onError: (mutationError) => {
-          windowGeometryForm.setError('windowGeometry', { message: mutationError.message })
-        },
-      },
-    )
+    saveSettings({ windowGeometry: windowGeometry || null }).catch((mutationError: unknown) => {
+      windowGeometryForm.setError('windowGeometry', {
+        message: mutationError instanceof Error ? mutationError.message : String(mutationError),
+      })
+    })
   })
 
-  if (isLoading) {
+  if (isLoading(settingsResult)) {
     return (
       <div className="text-muted-foreground flex flex-col items-center justify-center py-20">
         <Loader2 className="mb-4 size-8 animate-spin" />
@@ -137,13 +137,12 @@ function SettingsPage() {
     <div className="max-h-[100vh] p-6">
       <PageHeader
         title="Settings"
-        description="Configure global application preferences"
         action={
           <LoadingButton
             variant="ghost"
             size="sm"
-            onClick={() => resetMutation.mutate()}
-            isLoading={resetMutation.isPending}
+            onClick={() => reset()}
+            isLoading={resetting.waiting}
             loadingText="Resetting..."
             className="ring-foreground/20 hover:ring-foreground/40 ring-1"
           >
@@ -155,6 +154,8 @@ function SettingsPage() {
 
       <div className="columns-1 gap-6 2xl:columns-2 [&>*]:mb-6 [&>*]:break-inside-avoid">
         {/* General Section */}
+        <ProvidersSection />
+
         <SettingsSection icon={Settings} title="General" description="App behavior and startup">
           <SettingRow label="Pause on fullscreen apps">
             <Switch
@@ -289,7 +290,7 @@ function SettingsPage() {
                           variant="outline"
                           size="icon"
                           type="submit"
-                          disabled={!settings.windowMode || updateMutation.isPending}
+                          disabled={!settings.windowMode || updating.waiting}
                           title="Save window size"
                           className="bg-transparent"
                         >
@@ -451,11 +452,11 @@ function SettingsPage() {
         {/* About Section */}
         <SettingsSection icon={Info} title="About" description="Version and licenses">
           <SettingRow label="Version">
-            {update ? (
+            {appUpdate ? (
               <span className="text-muted-foreground text-sm tabular-nums">
-                v{update.currentVersion}
-                {update.hasUpdate && update.latestVersion && (
-                  <span className="text-foreground"> · v{update.latestVersion} available</span>
+                v{appUpdate.currentVersion}
+                {appUpdate.hasUpdate && appUpdate.latestVersion && (
+                  <span className="text-foreground"> · v{appUpdate.latestVersion} available</span>
                 )}
               </span>
             ) : (

@@ -1,444 +1,358 @@
-import { execFileSync, spawn } from 'node:child_process'
 import * as fs from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
+import fc from 'fast-check'
+import { Effect } from 'effect'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
+import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
+import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import type { RenderSession, StartError } from '@wallpaperx/contracts/renderer'
 import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
-import type { ApplyWallpaperOptions, ScreenItem } from '@wallpaperx/contracts/wallpaper'
+  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  type WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
+import { bootApp, type TestApp } from '#test/helpers/app'
+import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
+import { BACKEND_HELP, waitFor } from '#test/helpers/fake-commands'
+import { createTestEnv } from '#test/helpers/test-env'
+import { WallpaperRpcs } from '../../../../shared/rpc/wallpaper'
+import { inProcessCaller } from '../../../rpc/client'
+import { WallpaperHandlers } from '../../../rpc/routes/wallpaper'
+import { CompatibilityService } from '../../compatibility'
+import { SettingsService } from '../../settings'
+import { SupervisorService } from '../../supervisor/supervisor'
+import { RendererService } from '../renderer'
 
-// The renderer runs a fake linux-wallpaperengine put first on PATH: a bash
-// script that keeps its arguments in its command line, so it is found by the
-// same patterns as the real backend. Screens are FAKE-*, and every wallpaper
-// path holds MARKER, so nothing here can touch a real backend on this machine.
+// The command lines the Wallpaper Engine renderer builds for linux-wallpaperengine,
+// read from the fake backend's argv, for generated settings and saved overrides,
+// which it reads each time it starts.
 
-const MARKER = 'lwe-renderer-test'
+const env = createTestEnv({ wallpapers: [{ id: '500000001' }, { id: 'exit-early' }] })
+const KEY = 'steam:500000001' as const
+const FOLDER = env.steam.folderOf({ id: '500000001' })
+let app: TestApp
 
-const FAKE_BACKEND = `#!/usr/bin/env bash
-case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac
-case " $* " in *late-error*) (sleep 0.2; echo "cannot load scene" >&2) & echo "loading" >&2; exit 1;; esac
-echo "started $*" >&2
-exec -a "linux-wallpaperengine $*" sleep 600
-`
+beforeAll(async () => {
+  app = await bootApp(env)
+  await app.seedLibrary([
+    { id: KEY, path: FOLDER },
+    { id: 'steam:exit-early', path: env.steam.folderOf({ id: 'exit-early' }) },
+  ])
+})
+afterAll(async () => {
+  await app.quit()
+  env.dispose()
+})
 
-const { settings, savedOverrides, monitorProcess } = vi.hoisted(() => ({
-  monitorProcess: vi.fn(),
-  settings: { debugMode: false, windowMode: false, assetsDir: null as string | null },
-  // The overrides the wallpaper service holds, by wallpaper id
-  savedOverrides: new Map<string, object>(),
-}))
+const SCREENS = [env.screen('DP-1'), env.screen('HDMI-A-1'), 'default']
 
-vi.mock('../../settings', () => ({
-  settingsService: {
-    getSetting: (key: 'debugMode' | 'assetsDir') => settings[key],
-    loadSettings: async () => ({ ...DEFAULT_SETTINGS, windowMode: settings.windowMode }),
-    settingsToArgs: () => ['--fps', '30'],
-  },
-}))
-vi.mock('../../wallpaper/wallpaper', () => ({
-  wallpaperService: {
-    overrides: async ({ wallpaperId }: { wallpaperId: string }) =>
-      savedOverrides.get(wallpaperId) ?? {},
-  },
-}))
-vi.mock('../../compatibility', () => ({ compatibilityService: { monitorProcess } }))
-vi.mock('../../playlists/playlist', () => ({
-  playlistService: { resolveWallpaperEngineAssetsDir: async () => undefined },
-}))
-// Clearing kills by command line with real pkill: a pattern that names any
-// playlist is narrowed to the marker, so a test never touches a real backend
-vi.mock('../renderer.utils', async () => {
-  const actual = await vi.importActual<typeof import('../renderer.utils')>('../renderer.utils')
-  return {
-    ...actual,
-    killMatching: (patterns: string[]) =>
-      actual.killMatching(
-        patterns.map((pattern) => pattern.replace('--playlist [^ ]+', `--playlist ${MARKER}[^ ]*`)),
+/** A start, run: its sessions, or why it failed and the message, if it has one. */
+const startResult = (start: Effect.Effect<RenderSession[], StartError>) =>
+  app.run(
+    start.pipe(
+      Effect.map((sessions) => ({ ok: true as const, sessions })),
+      Effect.catch(({ reason, message }) =>
+        Effect.succeed({ ok: false as const, reason, ...(message && { message }) }),
       ),
-  }
-})
+    ),
+  )
 
-const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-fake-backend-'))
-const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-no-backend-'))
-const originalPath = process.env.PATH
+const backendSettings = fc.record(
+  {
+    silent: fc.boolean(),
+    volume: fc.integer({ min: 0, max: 100 }),
+    noAutomute: fc.boolean(),
+    audioProcessing: fc.boolean(),
+    fps: fc.integer({ min: 0, max: 240 }),
+    disableMouse: fc.boolean(),
+    disableParallax: fc.boolean(),
+    disableParticles: fc.boolean(),
+    pauseOnFullscreen: fc.boolean(),
+    defaultScaling: fc.constantFrom('default', 'fill', 'fit', 'stretch'),
+    windowGeometry: fc.oneof(
+      fc.constant(null),
+      fc.constantFrom('', 'big', '0x600', '800x0', '-1x5', '12x34x56'),
+      fc
+        .tuple(fc.integer({ min: 1, max: 4000 }), fc.integer({ min: 1, max: 4000 }))
+        .map(([width, height]) => `${width}x${height}`),
+    ),
+  },
+  { requiredKeys: [] },
+)
 
-beforeAll(() => {
-  fs.writeFileSync(path.join(binDir, 'linux-wallpaperengine'), FAKE_BACKEND, { mode: 0o755 })
-})
-
-afterAll(() => {
-  fs.rmSync(binDir, { recursive: true, force: true })
-  fs.rmSync(emptyDir, { recursive: true, force: true })
-})
-
-beforeEach(() => {
-  process.env.PATH = `${binDir}:${originalPath}`
-  settings.debugMode = false
-  settings.windowMode = false
-})
-
-afterEach(() => {
-  process.env.PATH = originalPath
-  try {
-    // Only the fake backend, by its executable, never another process naming the marker
-    execFileSync('pkill', ['-9', '-f', `^(bash [^ ]+/)?linux-wallpaperengine .*${MARKER}`])
-  } catch {
-    /* nothing left running */
-  }
-})
-
-// A fresh renderer and its module state, since shutdown is one-way
-const loadRenderer = async () => {
-  vi.resetModules()
-  const module = await import('../renderer')
-  return { renderer: module.wallpaperEngineRenderer, debugLog: module.debugLog }
+/** The command line the renderer's documented rules give: placement, wallpaper, then how it plays, overrides first. */
+const expectedArgs = (
+  screens: string[],
+  settings: AppSettings,
+  overrides: WallpaperOverrides,
+  assetsDir: string,
+) => {
+  const size = /^(\d+)x(\d+)$/.exec(settings.windowGeometry?.trim() ?? '')
+  const window =
+    size && Number(size[1]) > 0 && Number(size[2]) > 0
+      ? ['--window', `0x0x${Number(size[1])}x${Number(size[2])}`]
+      : []
+  const placement = screens.includes('default')
+    ? window
+    : screens.flatMap((screen) => ['--screen-root', screen])
+  const volume = overrides.volume ?? settings.volume
+  const audioProcessing = overrides.audioProcessing ?? settings.audioProcessing
+  const scaling = overrides.scaling ?? settings.defaultScaling
+  return [
+    ...placement,
+    '--bg',
+    FOLDER,
+    ...(settings.silent ? ['--silent'] : ['--volume', String(volume)]),
+    ...(settings.noAutomute ? ['--noautomute'] : []),
+    ...(audioProcessing ? [] : ['--no-audio-processing']),
+    ...(settings.fps ? ['--fps', String(settings.fps)] : []),
+    ...((overrides.disableMouse ?? settings.disableMouse) ? ['--disable-mouse'] : []),
+    ...((overrides.disableParallax ?? settings.disableParallax) ? ['--disable-parallax'] : []),
+    ...((overrides.disableParticles ?? settings.disableParticles) ? ['--disable-particles'] : []),
+    ...(settings.pauseOnFullscreen ? [] : ['--no-fullscreen-pause']),
+    ...(scaling && scaling !== 'default' ? ['--scaling', scaling] : []),
+    '--assets-dir',
+    assetsDir,
+    ...Object.entries(overrides.customProperties ?? {}).flatMap(([name, value]) => [
+      '--set-property',
+      `${name}=${value}`,
+    ]),
+  ]
 }
 
-const wallpaper = (name = 'a', options: Partial<ApplyWallpaperOptions> = {}): ScreenItem => ({
-  kind: 'wallpaper-engine',
-  wallpaperId: `steam:${name.split('/').pop()}`,
-  options: { backgroundId: `/${MARKER}/${name}`, ...options },
-})
+it(
+  'starts the backend with the command line the settings and saved overrides give',
+  async () => {
+    const rendererService = app.service(RendererService)
+    const wallpaperEngineRenderer = rendererService.renderers['linux-wallpaperengine']
+    const { debugLog } = rendererService
+    const settingsService = app.service(SettingsService)
 
-const pidsMatching = (pattern: string): number[] => {
-  try {
-    return execFileSync('pgrep', ['-f', pattern], { encoding: 'utf8' })
-      .split('\n')
-      .filter(Boolean)
-      .map(Number)
-  } catch {
-    return []
-  }
-}
+    await fc.assert(
+      fc.asyncProperty(
+        fc.subarray(SCREENS, { minLength: 1 }),
+        backendSettings,
+        fc.option(wallpaperOverrides, { nil: undefined }),
+        fc.option(fc.constant('/opt/we-assets'), { nil: null }),
+        fc.boolean(),
+        async (screens, changed, overrides, assetsDir, debugMode) => {
+          await app.sql('DELETE FROM wallpaper_overrides')
+          if (overrides) {
+            await app.sql(
+              'INSERT INTO wallpaper_overrides (wallpaper_id, overrides, updated_at) VALUES (?, ?, 0)',
+              [KEY, JSON.stringify(overrides)],
+            )
+          }
+          const settings = await app.run(
+            settingsService.saveSettings({
+              ...DEFAULT_SETTINGS,
+              ...changed,
+              assetsDir,
+              debugMode,
+            }),
+          )
 
-const pidOn = (screen: string): number => {
-  const [pid] = pidsMatching(`linux-wallpaperengine.*--screen-root ${screen}( |$)`)
-  expect(pid).toBeDefined()
-  return pid
-}
+          const started = await startResult(
+            wallpaperEngineRenderer.start({
+              screens,
+              item: { kind: 'wallpaper-engine', wallpaperId: KEY },
+              onExit: () => {},
+            }),
+          )
+          expect(started.ok).toBe(true)
 
-const commandLine = (pid: number) =>
-  fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim()
+          const args = expectedArgs(
+            screens,
+            settings,
+            overrides ?? {},
+            assetsDir ?? env.steam.assetsDir,
+          )
+          const live = await waitFor(env.liveBackends, (backends) => backends.length > 0)
+          expect(live.map((backend) => backend.args)).toEqual([args])
+          expect(debugLog.read(screens[0])?.command).toBe(
+            debugMode ? `linux-wallpaperengine ${args.join(' ')}` : undefined,
+          )
 
-// R, S, T (stopped) ... from /proc/<pid>/stat; the state follows the ")" closing the name
-const processState = (pid: number) => {
-  const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
-  return stat.slice(stat.lastIndexOf(')') + 2)[0]
-}
-
-const isGone = (pid: number) => {
-  try {
-    return processState(pid) === 'Z'
-  } catch {
-    return true
-  }
-}
-
-// Wait for a process outside the renderer's control to die
-const untilGone = async (pid: number) => {
-  for (let i = 0; i < 50 && !isGone(pid); i++) await sleep(20)
-  return isGone(pid)
-}
-
-const startOne = async () => {
-  const { renderer } = await loadRenderer()
-  const onExit = vi.fn()
-  const result = await renderer.start({ screens: ['FAKE-1'], item: wallpaper(), onExit })
-  if (!result.ok) throw new Error(`start failed: ${result.reason}`)
-  return { renderer, onExit, session: result.sessions[0], pid: pidOn('FAKE-1') }
-}
-
-// A backend started by a run that then crashed: the new renderer has no handle for it
-const leaveBehind = async (screens: string[], item: ScreenItem) => {
-  const { renderer: crashed } = await loadRenderer()
-  const result = await crashed.start({ screens, item, onExit: vi.fn() })
-  expect(result.ok).toBe(true)
-  return (await loadRenderer()).renderer
-}
-
-describe('wallpaperEngineRenderer.start', () => {
-  it('starts one backend for every screen and hands back one session', async () => {
-    const { renderer } = await loadRenderer()
-    const onExit = vi.fn()
-
-    const result = await renderer.start({
-      screens: ['FAKE-1', 'FAKE-2'],
-      item: wallpaper('a', { fps: 30 }),
-      onExit,
-    })
-
-    expect(result).toMatchObject({ ok: true, sessions: [{ screens: ['FAKE-1', 'FAKE-2'] }] })
-    const pid = pidOn('FAKE-1')
-    expect(pidOn('FAKE-2')).toBe(pid)
-    expect(commandLine(pid)).toBe(
-      `linux-wallpaperengine --screen-root FAKE-1 --screen-root FAKE-2 --bg /${MARKER}/a --fps 30 600`,
+          debugLog.clear(screens[0])
+          if (started.ok) for (const session of started.sessions) await app.run(session.stop)
+          expect(env.liveBackends()).toEqual([])
+        },
+      ),
+      params(10),
     )
-    expect(onExit).not.toHaveBeenCalled()
-    renderer.shutdown()
-  })
+    await app.run(settingsService.resetSettings)
+  },
+  timeout(20_000),
+)
 
-  it("starts a playlist's item as the one wallpaper it is, with no --playlist", async () => {
-    const { renderer } = await loadRenderer()
-    const item: ScreenItem = { ...wallpaper('b'), playlistId: `${MARKER}-mix` }
+it('reports a backend that dies at once, and records the wallpaper as broken', async () => {
+  const wallpaperEngineRenderer = app.service(RendererService).renderers['linux-wallpaperengine']
+  const compatibilityService = app.service(CompatibilityService)
 
-    const result = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
+  const started = await startResult(
+    wallpaperEngineRenderer.start({
+      screens: [env.screen('DP-1')],
+      item: { kind: 'wallpaper-engine', wallpaperId: 'steam:exit-early' },
+      onExit: () => {
+        throw new Error('onExit is never called for a start that failed')
+      },
+    }),
+  )
 
-    expect(result.ok).toBe(true)
-    expect(commandLine(pidOn('FAKE-1'))).toBe(
-      `linux-wallpaperengine --screen-root FAKE-1 --bg /${MARKER}/b 600`,
-    )
-    expect(monitorProcess).toHaveBeenCalledWith(expect.anything(), 'steam:b')
-    renderer.shutdown()
-  })
-
-  it('passes the overrides the wallpaper service holds for the wallpaper the screen names', async () => {
-    const { renderer } = await loadRenderer()
-    savedOverrides.set('steam:123', { disableParallax: true, volume: 20 })
-    // By the screen's id, not its folder, which names no Steam wallpaper here
-    const item: ScreenItem = { ...wallpaper('elsewhere'), wallpaperId: 'steam:123' }
-
-    const result = await renderer.start({ screens: ['FAKE-1'], item, onExit: vi.fn() })
-
-    expect(result.ok).toBe(true)
-    const args = commandLine(pidOn('FAKE-1'))
-    expect(args).toContain('--disable-parallax')
-    expect(args).toContain('--volume 20')
-    expect(monitorProcess).toHaveBeenCalledWith(expect.anything(), 'steam:123')
-    savedOverrides.clear()
-    renderer.shutdown()
-  })
-
-  it('draws the window-mode screen in a window, with no --screen-root', async () => {
-    const { renderer } = await loadRenderer()
-    const item = wallpaper('win', { windowed: { x: 0, y: 0, width: 800, height: 600 } })
-
-    const result = await renderer.start({ screens: ['default'], item, onExit: vi.fn() })
-
-    expect(result.ok).toBe(true)
-    const [pid] = pidsMatching(`${MARKER}/win`)
-    expect(commandLine(pid)).toBe(
-      `linux-wallpaperengine --window 0x0x800x600 --bg /${MARKER}/win 600`,
-    )
-    renderer.shutdown()
-  })
-
-  it('reports a missing backend before starting anything', async () => {
-    const { renderer } = await loadRenderer()
-    process.env.PATH = emptyDir
-    const onExit = vi.fn()
-
-    const result = await renderer.start({ screens: ['FAKE-1'], item: wallpaper(), onExit })
-
-    expect(result).toMatchObject({ ok: false, reason: 'missing-backend' })
-    expect(onExit).not.toHaveBeenCalled()
-  })
-
-  it('reports a wallpaper whose backend dies at once, and never calls onExit for it', async () => {
-    const { renderer } = await loadRenderer()
-    const onExit = vi.fn()
-
-    const result = await renderer.start({
-      screens: ['FAKE-1'],
-      item: wallpaper('exit-early'),
-      onExit,
-    })
-    await sleep(100)
-
-    expect(result).toEqual({ ok: false, reason: 'exited-early' })
-    expect(onExit).not.toHaveBeenCalled()
-  })
-
-  it('calls onExit with its screens when a backend dies by itself', async () => {
-    const { renderer } = await loadRenderer()
-    const onExit = vi.fn()
-    await renderer.start({ screens: ['FAKE-1', 'FAKE-2'], item: wallpaper(), onExit })
-
-    process.kill(pidOn('FAKE-1'), 'SIGKILL')
-
-    await vi.waitFor(() => expect(onExit).toHaveBeenCalledWith(['FAKE-1', 'FAKE-2']))
-    expect(onExit).toHaveBeenCalledOnce()
-  })
-
-  it('writes the command and output to the debug log in debug mode', async () => {
-    const { renderer, debugLog } = await loadRenderer()
-    settings.debugMode = true
-
-    await renderer.start({ screens: ['FAKE-1'], item: wallpaper(), onExit: vi.fn() })
-
-    await vi.waitFor(() =>
-      expect(debugLog.read('FAKE-1')).toEqual({
-        command: `linux-wallpaperengine --screen-root FAKE-1 --bg /${MARKER}/a`,
-        logs: [`[stderr] started --screen-root FAKE-1 --bg /${MARKER}/a`],
-      }),
-    )
-    debugLog.clear('FAKE-1')
-    expect(debugLog.read('FAKE-1')).toBeUndefined()
-    renderer.shutdown()
-  })
-
-  it.each([
-    ['wallpaper', wallpaper()],
-    ['playlist', { ...wallpaper(), playlistId: `${MARKER}-mix` }],
-  ])('leaves nothing running when the app quits while a %s starts', async (_kind, item) => {
-    const { renderer } = await loadRenderer()
-
-    const starting = renderer.start({ screens: ['FAKE-4'], item, onExit: vi.fn() })
-    renderer.shutdown()
-
-    await expect(starting).resolves.toMatchObject({ ok: false, reason: 'failed' })
-    await sleep(200)
-    expect(pidsMatching('linux-wallpaperengine.*--screen-root FAKE-4')).toEqual([])
-  })
+  expect(started).toEqual({ ok: false, reason: 'exited-early' })
+  expect(env.liveBackends()).toEqual([])
+  const map = await waitFor(
+    () => app.run(compatibilityService.getCompatibilityMap),
+    (statuses) => statuses['steam:exit-early'] !== undefined,
+  )
+  expect(map['steam:exit-early']).toBe('broken')
 })
 
-describe('a render session', () => {
-  it('freezes and resumes its backend', async () => {
-    const { renderer, session, pid } = await startOne()
+// ── A version the app cannot drive ─────────────────────────────────────────
+// The renderer refuses a build whose help lacks a flag it passes, and the supervisor
+// keeps the screen for when it is updated
 
-    await expect(session.pause?.()).resolves.toBe(true)
-    await vi.waitFor(() => expect(processState(pid)).toBe('T'))
+const SCREEN = env.screen('DP-1')
+const BACKEND_FILE = path.join(env.bin.binDir, 'linux-wallpaperengine')
+// The fake backend as the test machine writes it, with the real help
+const CURRENT = fs.readFileSync(BACKEND_FILE, 'utf8')
+const FLAGS = WALLPAPER_ENGINE_BACKEND.requires?.flags ?? []
 
-    await expect(session.resume?.()).resolves.toBe(true)
-    await vi.waitFor(() => expect(processState(pid)).not.toBe('T'))
-    renderer.shutdown()
-  })
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-  it('stops its backend, even a frozen one, without calling onExit', async () => {
-    const { onExit, session, pid } = await startOne()
-    await session.pause?.()
+/** The fake backend of an older build, whose help leaves out `missing`. */
+const olderBuild = (missing: readonly string[]) =>
+  CURRENT.replace(
+    BACKEND_HELP.engine,
+    missing.reduce(
+      (help, flag) =>
+        help.replaceAll(
+          new RegExp(`(?<=^|[\\s,\\[(|])${escape(flag)}(?=[\\s,=<\\[\\])|]|$)`, 'gm'),
+          '',
+        ),
+      BACKEND_HELP.engine,
+    ),
+  )
+// A new file, as a package manager writes it, so the app reads its help again
+const writeBackend = (text: string) => {
+  fs.rmSync(BACKEND_FILE, { force: true })
+  fs.writeFileSync(BACKEND_FILE, text, { mode: 0o755 })
+}
 
-    await session.stop()
+// The route the Apply button calls, which answers the dialog that offers an install
+const setWallpaper = (payload: { backgroundId: string; screen?: string }) =>
+  inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)('wallpaper.setWallpaper', payload)
 
-    expect(isGone(pid)).toBe(true)
-    await sleep(50)
-    expect(onExit).not.toHaveBeenCalled()
-  })
+const savedScreens = () =>
+  app.sql<{ screen: string; wallpaper_id: string }>(
+    'SELECT screen, wallpaper_id FROM screen_state ORDER BY screen',
+  )
+const backendsOn = (screen: string) =>
+  env.liveBackends().filter(({ args }) => args[args.indexOf('--screen-root') + 1] === screen)
 
-  it('cannot pause once its backend is gone', async () => {
-    const { session } = await startOne()
-    await session.stop()
+describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', () => {
+  it(
+    'is refused at start with the flags it lacks, and the screen comes back once it is updated',
+    async () => {
+      const supervisorService = app.service(SupervisorService)
+      const show = () =>
+        app.run(
+          supervisorService.dispatch({
+            kind: 'show',
+            placements: [
+              { screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } },
+            ],
+          }),
+        )
 
-    await expect(session.pause?.()).resolves.toBe(false)
-    await expect(session.resume?.()).resolves.toBe(false)
-  })
-})
+      await fc.assert(
+        fc.asyncProperty(fc.subarray([...FLAGS]), async (missing) => {
+          await app.run(supervisorService.dispatch({ kind: 'stop' }))
+          writeBackend(CURRENT)
+          expect(await show()).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
+          const before = await waitFor(
+            () => backendsOn(SCREEN),
+            (live) => live.length === 1,
+          )
 
-describe('wallpaperEngineRenderer.clear', () => {
-  it("kills a crashed run's backend on the given screens and leaves other screens alone", async () => {
-    const item = wallpaper()
-    await (
-      await loadRenderer()
-    ).renderer.start({
-      screens: ['FAKE-2'],
-      item,
-      onExit: vi.fn(),
-    })
-    const renderer = await leaveBehind(['FAKE-1'], item)
-    const [left, other] = [pidOn('FAKE-1'), pidOn('FAKE-2')]
+          writeBackend(olderBuild(missing))
+          const restarted = await app.run(supervisorService.dispatch({ kind: 'restart' }))
 
-    await renderer.clear({ screens: ['FAKE-1'], item })
+          if (missing.length === 0) {
+            expect(restarted).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
+          } else {
+            const message = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no ${missing.join(', ')}. linux-wallpaperengine built on 2025-12-10 or later is needed.`
+            expect(restarted).toEqual({
+              shown: [],
+              failed: [{ screens: [SCREEN], reason: 'unusable-backend', message }],
+              pauseFailed: [],
+            })
+            // Apply says why, and is not taken for a missing backend, so no install dialog opens
+            expect(await setWallpaper({ backgroundId: FOLDER, screen: SCREEN })).toEqual({
+              success: false,
+              error: message,
+            })
+            // The old build never runs a wallpaper, and the screen stays saved for later
+            expect(backendsOn(SCREEN).filter(({ pid }) => pid !== before[0].pid)).toEqual([])
+            expect(await savedScreens()).toEqual([{ screen: SCREEN, wallpaper_id: KEY }])
 
-    expect(await untilGone(left)).toBe(true)
-    expect(isGone(other)).toBe(false)
-  })
+            writeBackend(CURRENT)
+            expect(await app.run(supervisorService.dispatch({ kind: 'restart' }))).toEqual({
+              shown: [SCREEN],
+              failed: [],
+              pauseFailed: [],
+            })
+          }
+          const after = await waitFor(
+            () => backendsOn(SCREEN),
+            (live) => live.length === 1,
+          )
+          expect(after[0].args.slice(0, 4)).toEqual(['--screen-root', SCREEN, '--bg', FOLDER])
+        }),
+        params(10),
+      )
+      await app.run(supervisorService.dispatch({ kind: 'stop' }))
+    },
+    timeout(30_000),
+  )
 
-  it("finds a crashed run's window by the wallpaper it showed", async () => {
-    const item = wallpaper('win', { windowed: { x: 0, y: 0, width: 800, height: 600 } })
-    const renderer = await leaveBehind(['default'], item)
-    const [pid] = pidsMatching(`${MARKER}/win`)
-
-    await renderer.clear({ screens: ['default'], item })
-
-    expect(await untilGone(pid)).toBe(true)
-  })
-
-  it("finds an older release's windowed playlist backend under any name", async () => {
-    // Releases before native playlists started `--playlist <name>` in the one window
-    const old = spawn(
-      path.join(binDir, 'linux-wallpaperengine'),
-      ['--window', '0x0x800x600', '--playlist', `${MARKER}-renamed`, '--fps', '30'],
-      { detached: true, stdio: 'ignore' },
-    )
-    old.unref()
-    await vi.waitFor(() =>
-      expect(pidsMatching(`linux-wallpaperengine.*--playlist ${MARKER}-renamed`)).toHaveLength(1),
-    )
-    const [pid] = pidsMatching(`linux-wallpaperengine.*--playlist ${MARKER}-renamed`)
-    const { renderer } = await loadRenderer()
-
-    // The screen names no playlist, as after an upgrade that could not read Steam's config
-    await renderer.clear({ screens: ['default'], item: wallpaper('other') })
-
-    expect(await untilGone(pid)).toBe(true)
-  })
-
-  it('does nothing when no backend is running there', async () => {
-    const { renderer } = await loadRenderer()
-
-    await expect(
-      renderer.clear({ screens: ['FAKE-9'], item: wallpaper() }),
-    ).resolves.toBeUndefined()
-  })
-})
-
-describe('wallpaperEngineRenderer.shutdown', () => {
-  it('kills every backend before it returns, never calls onExit, and refuses new starts', async () => {
-    const { renderer } = await loadRenderer()
-    const onExit = vi.fn()
-    await renderer.start({ screens: ['FAKE-1'], item: wallpaper('a'), onExit })
-    await renderer.start({ screens: ['FAKE-2'], item: wallpaper('b'), onExit })
-    const pids = [pidOn('FAKE-1'), pidOn('FAKE-2')]
-
-    renderer.shutdown()
-
-    for (const pid of pids) expect(await untilGone(pid)).toBe(true)
-    expect(onExit).not.toHaveBeenCalled()
-    await expect(
-      renderer.start({ screens: ['FAKE-3'], item: wallpaper(), onExit }),
-    ).resolves.toMatchObject({ ok: false, reason: 'failed' })
-    expect(pidsMatching('linux-wallpaperengine.*--screen-root FAKE-3')).toEqual([])
-  })
-})
-
-describe('wallpaperEngineRenderer.probe', () => {
-  it('waits for everything a dying backend wrote, even what arrives after it exits', async () => {
-    const { renderer } = await loadRenderer()
-
-    await expect(renderer.probe(`/${MARKER}/late-error`)).resolves.toEqual({
-      stderr: 'loading\ncannot load scene\n',
-      exitedEarly: true,
-    })
-  })
-
-  it("hands back a wallpaper's errors when its backend dies", async () => {
-    const { renderer } = await loadRenderer()
-
-    await expect(renderer.probe(`/${MARKER}/exit-early`)).resolves.toEqual({
-      stderr: 'cannot load scene\n',
-      exitedEarly: true,
-    })
-  })
-
-  it('resolves nothing when the app quits mid-probe, so nothing is marked broken', async () => {
-    const { renderer } = await loadRenderer()
-
-    const probing = renderer.probe(`/${MARKER}/a`)
-    await vi.waitFor(() =>
+  it('is told apart from a missing one, which keeps the install dialog message', async () => {
+    const supervisorService = app.service(SupervisorService)
+    await app.run(supervisorService.dispatch({ kind: 'stop' }))
+    fs.rmSync(BACKEND_FILE)
+    // A relaunch, so the app looks PATH up again
+    await app.quit()
+    app = await bootApp(env)
+    try {
+      const supervisor = app.service(SupervisorService)
       expect(
-        pidsMatching(`linux-wallpaperengine.*--window 0x0x1x1 --silent /${MARKER}/a`),
-      ).toHaveLength(1),
-    )
-    renderer.shutdown()
-
-    await expect(probing).resolves.toBeUndefined()
+        await app.run(
+          supervisor.dispatch({
+            kind: 'show',
+            placements: [
+              { screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } },
+            ],
+          }),
+        ),
+      ).toEqual({
+        shown: [],
+        failed: [
+          {
+            screens: [SCREEN],
+            reason: 'missing-backend',
+            message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+          },
+        ],
+        pauseFailed: [],
+      })
+      // Apply flags it, so the renderer opens the install dialog
+      expect(await setWallpaper({ backgroundId: FOLDER, screen: SCREEN })).toEqual({
+        success: false,
+        error: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+        missingBackend: true,
+      })
+      expect(env.liveBackends()).toEqual([])
+    } finally {
+      writeBackend(CURRENT)
+    }
   })
 })

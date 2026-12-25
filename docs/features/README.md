@@ -42,4 +42,8 @@ Each feature file starts with an H1 title and one paragraph describing the behav
 - [Settings](./settings.md): global preferences that persist to the store, plus reset to defaults.
 - [Apply wallpaper](./wallpaper-apply.md): apply, stop, pause, mute and per-wallpaper overrides, from the details panel, the status bar and Displays. Spawns real backend processes.
 - [Playlists](./playlists.md): create, apply, edit and delete playlists, and drive their rotation: next, previous, pause, manual apply, crashes and the upgrade from `--playlist`.
+- [Local folders](./local-folders.md): add folders of images from disk, read in place, and apply them with swaybg.
+- [Providers](./providers.md): Settings → Providers, the Browse page's provider dropdown, and each wallpaper's source on its card and in the details panel.
 - [Workshop](./workshop.md): discover, browse and search Steam Workshop wallpapers. Needs network and Steam.
+- [Wallhaven](./wallhaven.md): browse and search Wallhaven on the Browse page, download images into the library and apply them. Needs network.
+- [Index catalogs](./index-catalogs.md): browse dharmx and bjarneo, two wallpaper catalogs read from the index each publishes, download single images into the library and apply them. Needs network.

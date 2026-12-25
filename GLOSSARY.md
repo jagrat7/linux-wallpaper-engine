@@ -5,7 +5,7 @@ The words for where wallpapers come from, how they are shown, and what runs them
 ## Sources
 
 **Provider**:
-A place wallpapers come from, such as Steam Workshop, Wallhaven, git repositories or local folders. It knows which of its wallpapers are on disk. Browsing and downloading belong to its remote.
+A place wallpapers come from, such as Steam Workshop, Wallhaven, dharmx, bjarneo or local folders. It knows which of its wallpapers are on disk. Browsing and downloading belong to its remote.
 _Avoid_: Source, driver, workshop (as a general word)
 
 **Library**:
@@ -17,12 +17,16 @@ The wallpapers a provider offers on the internet that are not on disk yet. Local
 _Avoid_: Workshop
 
 **Remote**:
-The driver for one online catalog. It searches the catalog, downloads from it and takes back downloads. It has the same id as the provider whose library its downloads land in. The workshop service is the Steam remote.
+The driver for one online catalog. It searches the catalog, downloads from it and takes back downloads. It has the same id as the provider whose library its downloads land in. The Steam remote (`src/main/services/remotes/steam/`) replaces the old workshop service.
 _Avoid_: Catalog service, `provider.remote`
 
-**Git repository**:
-A repository of wallpapers the user adds, such as dharmx/walls. The repository is never cloned. The git remote browses it online through the index file it ships, and downloads each wallpaper the user picks, one file at a time, into the app's library folder, as Wallhaven does. The git provider reads those downloads.
-_Avoid_: Collection, cloned repo, git provider (for the repository)
+**API catalog**:
+An online catalog its own server searches, such as Steam Workshop or Wallhaven.
+_Avoid_: Live provider
+
+**Index catalog**:
+An online catalog published as one list file, its index, which the app reads whole and searches itself, such as dharmx's or bjarneo's. Each one is a provider of its own.
+_Avoid_: Git repository, git provider, non-API provider, collection
 
 **Local folder**:
 A folder on disk the user adds. The local provider reads its files where they are; nothing is downloaded or copied. It has no online catalog.
@@ -32,8 +36,16 @@ _Avoid_: Collection, import
 Whether a provider can be used right now, and the reason when it cannot. What is downloading is part of the remote's status.
 _Avoid_: Snapshot, connection state
 
+**Installed provider**:
+A provider this version has whose backends are on this machine. Until the app installs providers itself, nothing else decides it. One that is installed but cannot be used right now, such as Steam with no library folder, is still installed and shows why.
+_Avoid_: Enabled provider
+
+**Providers section**:
+The part of Settings that lists every provider, installed ones first, and whether each is set up here. Providers have no page of their own; the Browse page picks one from a dropdown.
+_Avoid_: Providers page, sources page, providers screen
+
 **Browse page**:
-The page where the user browses the online catalog of any provider. It replaces the Workshop page.
+The page where the user browses the online catalog of any provider, one at a time, picked from a dropdown in its header. It replaces the Workshop page.
 _Avoid_: Workshop page
 
 ## Playback
@@ -47,8 +59,12 @@ The part that knows how to show wallpapers of one or more kinds using one backen
 _Avoid_: Player, engine
 
 **Backend**:
-The outside program that draws a wallpaper on a screen, such as `linux-wallpaperengine` or awww.
+The outside program that draws a wallpaper on a screen, such as `linux-wallpaperengine`, swaybg or awww.
 _Avoid_: Engine, daemon (as a general word)
+
+**Renderer choice**:
+The renderer the user picks for a wallpaper kind that has more than one, such as swaybg or awww for images. When it cannot work on the machine, another one that can draws the kind instead.
+_Avoid_: Backend setting, image engine
 
 **Session**:
 One running backend and the screens it draws, together with the means to stop, pause and resume it.

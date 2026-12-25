@@ -1,5 +1,5 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
-import type { InvalidationKey } from '../../main/services/invalidation'
+import type { InvalidationKey } from '@wallpaperx/contracts/app'
 import { contract } from './schema'
 
 export const InvalidationRpcs = RpcGroup.make(

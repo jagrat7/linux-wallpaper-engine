@@ -14,6 +14,7 @@ optdepends=(
   'xorg-xrandr: detect monitors on X11'
   'wlr-randr: detect monitors on wlroots compositors (Sway, River, ...)'
   'ffmpeg: show the resolution of video wallpapers'
+  'swaybg: show still image wallpapers'
 )
 provides=("$_pkgname")
 conflicts=("$_pkgname" 'linux-wallpaper-engine-ux')

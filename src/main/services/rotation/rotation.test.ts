@@ -1,1408 +1,743 @@
 import * as fs from 'node:fs'
-import * as os from 'node:os'
 import * as path from 'node:path'
-import { Clock, Effect, Exit, Fiber, Scope } from 'effect'
-import * as SqlClient from 'effect/sql/SqlClient'
+import { Schema } from 'effect'
+import fc from 'fast-check'
 import { TestClock } from 'effect/testing'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
+import {
+  DEFAULT_PLAYLIST_SETTINGS,
+  type PlaylistDraft,
+  type PlaylistSettings,
+} from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
-import type { StartResult } from '../renderers/renderer'
-import type { Placement, ScreenState } from '../supervisor/supervisor'
-import type { RotationCommand } from './rotation'
+import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import { bootApp } from '#test/helpers/app'
+import { params, timeout } from '#test/helpers/arbitraries'
+import { processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { pacedClock } from '#test/helpers/paced-clock'
+import { createTestEnv } from '#test/helpers/test-env'
+import { DatabaseService } from '../database/database'
+import { SettingsService } from '../settings'
+import { RotationService } from './rotation'
 
-// ── A fake renderer: backends outlive the app that started them, as real ones do ──
+// Playlists on the real supervisor, renderers and SQLite, driven through the
+// playlist and wallpaper routes as the UI drives them. An interval passes when
+// the test moves the clock. What a screen shows is read from the live fake
+// backends' argv, never from the services.
 
-interface FakeBackend {
-  screens: string[]
-  item: ScreenItem
-  alive: boolean
-  paused: boolean
+const IDS = ['401', '402', '403', '404', '405'].map((id) => `600000${id}`)
+const env = createTestEnv({ wallpapers: IDS.map((id) => ({ id, title: `W${id.at(-1)}` })) })
+const SCREENS = [env.screen('DP-1'), env.screen('HDMI-A-1')]
+const [A, B] = SCREENS
+const MINUTE = 60_000
+const START = 1_800_000_000_000
+
+const folderOf = (wallpaper: number) => env.steam.folderOf({ id: IDS[wallpaper] })
+const keyOf = (wallpaper: number): WallpaperKey => `steam:${IDS[wallpaper]}`
+
+/** A launch of the app at `at` on the clock, with the routes the UI calls. */
+const launch = async (at: number) => {
+  const clock = pacedClock(at)
+  const app = await bootApp(env, { layer: clock.layer })
+  const { inProcessCaller } = await import('../../rpc/client')
+  const { PlaylistRpcs } = await import('../../../shared/rpc/playlist')
+  const { SettingsRpcs } = await import('../../../shared/rpc/settings')
+  const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
+  const { PlaylistHandlers } = await import('../../rpc/routes/playlist')
+  const { SettingsHandlers } = await import('../../rpc/routes/settings')
+  const { WallpaperHandlers } = await import('../../rpc/routes/wallpaper')
+  const rotation = app.service(RotationService)
+  return {
+    app,
+    playlist: inProcessCaller(PlaylistRpcs, PlaylistHandlers, app.runtime),
+    settings: inProcessCaller(SettingsRpcs, SettingsHandlers, app.runtime),
+    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime),
+    /** What main does at launch. */
+    restore: () => app.run(rotation.dispatch({ kind: 'restore' })),
+    /** The machine sleeps for `ms`, then main hears it woke. */
+    async suspend(ms: number) {
+      clock.suspend(ms)
+      await app.run(rotation.dispatch({ kind: 'wake' }))
+    },
+    advance: (ms: number) => app.run(TestClock.adjust(ms)),
+    /** Ends the app as a SIGKILL would: its backends go on running, and nothing more is saved. */
+    async crash() {
+      await app.run(app.service(DatabaseService).close)
+      await app.runtime.dispose()
+    },
+  }
+}
+type Launch = Awaited<ReturnType<typeof launch>>
+
+let real: Launch
+
+const killBackends = async () => {
+  for (const { pid } of env.liveBackends()) process.kill(pid, 'SIGKILL')
+  await waitFor(env.liveBackends, (live) => live.length === 0)
 }
 
-const { renderer, backends, violations, gates, failures } = vi.hoisted(() => {
-  const all: FakeBackend[] = []
-  const broken: string[] = []
-  // Starts that wait for the test, by wallpaper id, as a kill can land while one runs
-  const held = new Map<string, Promise<void>>()
-  // Starts that fail, by wallpaper id
-  const failing = new Map<string, StartResult>()
-  const liveOn = (screen: string) =>
-    all.filter((backend) => backend.alive && backend.screens.includes(screen))
-  const fake = {
-    kinds: ['wallpaper-engine'] as const,
-    start: vi.fn(
-      async (request: {
-        screens: string[]
-        item: ScreenItem
-        onExit(screens: readonly string[]): void
-      }): Promise<StartResult> => {
-        const failure = failing.get(request.item.wallpaperId)
-        if (failure) return failure
-        for (const screen of request.screens) {
-          if (liveOn(screen).length > 0) {
-            broken.push(`${screen} already had a backend when ${request.item.wallpaperId} started`)
-          }
-        }
-        const backend: FakeBackend = {
-          screens: [...request.screens],
-          item: request.item,
-          alive: true,
-          paused: false,
-        }
-        all.push(backend)
-        await held.get(request.item.wallpaperId)
-        return {
-          ok: true,
-          sessions: [
-            {
-              screens: [...request.screens],
-              stop: async () => {
-                backend.alive = false
-              },
-              pause: async () => {
-                backend.paused = true
-                return backend.alive
-              },
-              resume: async () => {
-                backend.paused = false
-                return backend.alive
-              },
-            },
-          ],
-        }
-      },
-    ),
-    // Kills, by screen, a backend an earlier run left
-    // Kills, by command line, a backend an earlier run left: a real screen by its
-    // --screen-root, the window by the wallpaper it shows, as the real renderer does
-    clear: vi.fn(async ({ screens, item }: { screens: string[]; item: ScreenItem }) => {
-      for (const screen of screens) {
-        for (const backend of liveOn(screen)) {
-          const found =
-            screen !== 'default' || backend.item.options.backgroundId === item.options.backgroundId
-          if (found) backend.alive = false
-        }
-      }
-    }),
-    shutdown: vi.fn(() => {
-      for (const backend of all) backend.alive = false
-    }),
+/** A fresh database and a library of every wallpaper, on disk. */
+const freshLaunch = async () => {
+  fs.rmSync(env.dbPath, { force: true })
+  for (const [index, id] of IDS.entries()) {
+    env.steam.remove({ id })
+    env.steam.add({ id, title: `W${index + 1}` })
   }
-  return { renderer: fake, backends: all, violations: broken, gates: held, failures: failing }
-})
+  real = await launch(START)
+  await real.app.run(real.app.service(SettingsService).resetSettings)
+  await real.app.seedLibrary(
+    IDS.map((id, index) => ({ id: `steam:${id}`, path: folderOf(index), title: `W${index + 1}` })),
+  )
+  await real.restore()
+}
 
-vi.mock('../renderers/renderer', () => ({ RENDERERS: [renderer], WINDOW_SCREEN: 'default' }))
-vi.mock('../invalidation', () => ({ invalidationService: { emit: () => undefined } }))
-vi.mock('../settings', () => ({
-  settingsService: { loadSettings: async () => DEFAULT_SETTINGS },
-}))
+const quit = async () => {
+  await real.app.quit()
+  await waitFor(env.liveBackends, (live) => live.length === 0)
+}
 
-// ── The app, launched and killed like the real one ─────────────────────────
+afterAll(() => env.dispose())
 
-const MINUTE = 60_000
-let tmpDir: string
-let dbFile: string
-// Folders that are gone from disk
-const missing = new Set<string>()
-const rescan = vi.fn(async () => undefined)
-// The app's settings, as the rotation reads them at each item
-const settings = { ...DEFAULT_SETTINGS }
+// ── What can be seen from outside ──────────────────────────────────────────
 
-type App = Effect.Success<ReturnType<typeof boot>>
+/** Waits up to 3 s for `read` to give `want`, and fails showing the difference when it does not. */
+const eventually = async (read: () => unknown, want: unknown) => {
+  const wanted = JSON.stringify(want)
+  await waitFor(
+    async () => JSON.stringify(await read()),
+    (found) => found === wanted,
+    {
+      timeoutMs: 3000,
+    },
+  ).catch(() => {})
+  expect(await read()).toEqual(want)
+}
 
-/**
- * One launch of the app: fresh modules on the same database file, as after a
- * restart. Backends started by an earlier launch are still running.
- */
-const boot = (options: { brokenDatabase?: boolean } = {}) =>
-  Effect.gen(function* () {
-    const modules = yield* Effect.promise(async () => {
-      vi.resetModules()
-      const database = await import('../database/database')
-      const opened = options.brokenDatabase
-        ? database.databaseService
-            .open({ filename: path.join(tmpDir, 'missing', 'folder', 'library.db') })
-            .catch(() => undefined)
-        : database.databaseService.open({
-            filename: dbFile,
-            migrations: database.appMigrations(tmpDir),
-          })
-      await opened
-      return {
-        database: database.databaseService,
-        supervisor: (await import('../supervisor/supervisor')).supervisorService,
-        playlists: (await import('../playlists/playlist')).playlistService,
-        makeRotationService: (await import('./rotation')).makeRotationService,
-      }
+/** Each live backend's screens and the file it shows, from its argv, first screen first. */
+const backends = () =>
+  env
+    .liveBackends()
+    .map(({ args, stopped, pid }) => {
+      const flag = args.includes('--image') ? '--image' : '--bg'
+      const screens = args.flatMap((arg, index) =>
+        ['--screen-root', '--output'].includes(args[index - 1]) ? arg : [],
+      )
+      return { screens, shows: args[args.indexOf(flag) + 1], paused: stopped, pid, args }
     })
-    const scope = yield* Scope.make()
-    const rotation = yield* Scope.provide(
-      modules.makeRotationService({
-        supervisor: modules.supervisor,
-        database: modules.database,
-        playlists: modules.playlists,
-        settings: async () => ({ ...settings }),
-        rescan,
-        folderExists: async (folder) => !missing.has(folder),
-        randomIndex: () => 0,
-      }),
-      scope,
+    .toSorted((a, b) => (a.screens[0] < b.screens[0] ? -1 : 1))
+
+const shownOnScreens = () =>
+  backends()
+    .flatMap(({ screens, shows: shown }) =>
+      (screens.length > 0 ? screens : [WINDOW_SCREEN]).map((screen) => `${screen} ${shown}`),
     )
-    const dispatch = (command: RotationCommand) => rotation.dispatch(command)
-    return {
-      ...modules,
-      rotation,
-      dispatch,
-      /** The launch restore, placing every other screen on what it showed. */
-      restore: () =>
-        dispatch({
-          kind: 'restore',
-          others: async (current) =>
-            [...current].map(([screen, { item }]): Placement => ({ screens: [screen], item })),
-        }),
-      /** SIGKILL: nothing more is written, and every backend keeps running. */
-      kill: Effect.gen(function* () {
-        yield* Scope.close(scope, Exit.void)
-        yield* Effect.promise(() => modules.database.close())
-      }),
-      shows: (screen: string) => modules.supervisor.screens().get(screen),
-    }
-  })
+    .toSorted()
 
-const run = (program: Effect.Effect<void>) =>
-  Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(TestClock.layer())))
-
-/** Waits, in real time, until `check` holds: work after a timer fires goes through promises. */
-const eventually = (label: string, check: () => boolean | Promise<boolean>) =>
-  Effect.gen(function* () {
-    for (let attempt = 0; attempt < 400; attempt++) {
-      if (yield* Effect.promise(async () => check())) return
-      yield* TestClock.withLive(Effect.sleep(5))
-    }
-    throw new Error(`Never happened: ${label}`)
-  })
-
-/** Lets every pending promise settle, in real time. */
-const settle = TestClock.withLive(Effect.sleep(30))
-
-const exec = <A extends object = Record<string, unknown>>(
-  app: Pick<App, 'database'>,
-  statement: string,
-  params: unknown[] = [],
-) =>
-  Effect.promise(() =>
-    app.database.run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient
-        return yield* sql.unsafe<A>(statement, params)
-      }),
-    ),
+/** Expects each screen in `want`, and no other, to show that wallpaper, by number or by file. */
+const shows = (want: Record<string, number | string>) =>
+  eventually(
+    shownOnScreens,
+    Object.entries(want)
+      .map(([screen, shown]) => `${screen} ${typeof shown === 'number' ? folderOf(shown) : shown}`)
+      .toSorted(),
   )
 
 interface Row {
   screen: string
-  playlist_id: string
-  revision: number
-  sequence: string
-  position: number
   phase: string
+  position: number
   due_at: number | null
   remaining_ms: number | null
+  sequence: string
   failures: number
 }
+const rows = () => real.app.sql<Row>('SELECT * FROM playlist_rotations ORDER BY screen')
 
-const rowOf = (app: Pick<App, 'database'>, screen: string) =>
-  Effect.map(
-    exec<Row>(app, 'SELECT * FROM playlist_rotations WHERE screen = ?', [screen]),
-    (rows) => rows[0],
+const keysIn = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+/** The rows as the model writes them: what is left of the interval under one name. */
+const rowsAsModel = async () =>
+  (await rows()).map((row) => ({
+    screen: row.screen,
+    phase: row.phase,
+    position: row.position,
+    due: row.phase === 'paused' ? row.remaining_ms : row.due_at,
+    sequence: keysIn(row.sequence),
+  }))
+
+/** The rotation rows once `ready` holds of them. */
+const settledRows = async (ready: (found: readonly Row[]) => boolean) => {
+  await waitFor(rows, ready, { timeoutMs: 3000 }).catch(() => {})
+  return rows()
+}
+const waiting = (found: readonly Row[]) => found.every(({ phase }) => phase === 'waiting')
+
+const draft = (
+  items: readonly WallpaperKey[],
+  settings: Partial<PlaylistSettings> = {},
+  name = 'Mix',
+): PlaylistDraft => ({
+  name,
+  items: [...items],
+  settings: { ...DEFAULT_PLAYLIST_SETTINGS, delay: 10, ...settings },
+})
+
+const create = async (...given: Parameters<typeof draft>) => {
+  const { id } = await real.playlist('playlist.create', draft(...given))
+  return String(id)
+}
+
+/** The key of the item the one rotation is on, once it waits. */
+const itemShown = async () => {
+  const [{ sequence, position }] = await settledRows(waiting)
+  return keysIn(sequence)[position]
+}
+
+/** A playlist of `wallpapers` playing on `screens`, on its first item. */
+const playing = async (
+  wallpapers: readonly number[],
+  { screens = [A], ...settings }: Partial<PlaylistSettings> & { screens?: string[] } = {},
+) => {
+  const id = await create(wallpapers.map(keyOf), settings)
+  for (const screen of screens) {
+    expect(await real.playlist('playlist.start', { playlistId: id, screen })).toMatchObject({
+      success: true,
+    })
+  }
+  return id
+}
+
+// ── The model ──────────────────────────────────────────────────────────────
+// Random commands against a toy version of the rules: a playlist screen shows
+// its item until the interval is up, then the next one, and a user's command
+// wins over the clock. Items differ from their neighbours, so every switch is seen.
+
+const DELAY = 10 * MINUTE
+
+interface Playing {
+  playlist: string
+  items: number[]
+  position: number
+  /** When the next switch is due, or the time left while paused. */
+  due: number
+}
+type Screen = { wallpaper: number; paused: boolean; playing?: Playing }
+interface Model {
+  now: number
+  playlists: { id: string; items: number[] }[]
+  screens: Map<string, Screen>
+}
+
+const put = (model: Model, screen: string, state: Playing, paused: boolean) =>
+  model.screens.set(screen, { wallpaper: state.items[state.position], paused, playing: state })
+
+const step = (model: Model, screen: string, by: number) => {
+  const shown = model.screens.get(screen)
+  if (!shown?.playing) return
+  const { items, position } = shown.playing
+  put(
+    model,
+    screen,
+    {
+      ...shown.playing,
+      position: (position + by + items.length) % items.length,
+      due: shown.paused ? DELAY : model.now + DELAY,
+    },
+    shown.paused,
   )
+}
 
-const savedScreen = (app: Pick<App, 'database'>, screen: string) =>
-  Effect.map(
-    exec<{ wallpaper_id: string; playlist_id: string | null; paused: number }>(
-      app,
-      'SELECT wallpaper_id, playlist_id, paused FROM screen_state WHERE screen = ?',
-      [screen],
-    ),
-    (rows) => rows[0],
-  )
+/** Every playlist screen whose time is up at `model.now` switches once. */
+const passTime = (model: Model) => {
+  for (const [screen, { playing: state, paused }] of model.screens) {
+    if (state && !paused && state.due <= model.now) step(model, screen, 1)
+  }
+}
 
-/**
- * Wallpapers a, b, c, d, e at /wp/<id>; playlist `mix` plays a, b, c and
- * `pair` plays d, e, each every minute, in order.
- */
-const seed = (app: Pick<App, 'database'>) =>
-  Effect.gen(function* () {
-    for (const id of ['a', 'b', 'c', 'd', 'e', 'w']) {
-      yield* exec(
-        app,
-        `INSERT INTO wallpapers (id, provider, provider_item_id, kind, path, on_disk)
-         VALUES (?, 'steam', ?, 'wallpaper-engine', ?, 1)`,
-        [`steam:${id}`, id, `/wp/${id}`],
-      )
-    }
-    yield* playlist(app, 'mix', ['a', 'b', 'c'])
-    yield* playlist(app, 'pair', ['d', 'e'])
-  })
+const check = async (model: Model) => {
+  await shows(Object.fromEntries([...model.screens].map(([s, { wallpaper }]) => [s, wallpaper])))
+  const live = backends()
+  for (const [screen, { paused, playing: state }] of model.screens) {
+    const backend = live.find(({ screens }) => screens.includes(screen))
+    expect({ screen, paused: backend?.paused }).toEqual({ screen, paused })
+    // A switch on one screen must never restart another
+    if (state) expect(backend?.screens).toEqual([screen])
+  }
 
-const playlist = (
-  app: Pick<App, 'database'>,
-  id: string,
-  items: string[],
-  { order = 'sequential', delay = 1 }: { order?: string; delay?: number } = {},
-) =>
-  Effect.gen(function* () {
-    yield* exec(app, 'DELETE FROM playlist_items WHERE playlist_id = ?', [id])
-    yield* exec(
-      app,
-      `INSERT INTO playlists (id, name, delay, time_unit, mode, play_order, updated_at)
-       VALUES (?, ?, ?, 'minutes', 'timer', ?, 0)
-       ON CONFLICT (id) DO UPDATE SET delay = excluded.delay, play_order = excluded.play_order`,
-      [id, id, delay, order],
+  const expected = [...model.screens]
+    .flatMap(([screen, { playing: state, paused }]) =>
+      state
+        ? {
+            screen,
+            phase: paused ? 'paused' : 'waiting',
+            position: state.position,
+            due: state.due,
+            sequence: state.items.map(keyOf),
+          }
+        : [],
     )
-    for (const [position, item] of items.entries()) {
-      yield* exec(
-        app,
-        'INSERT INTO playlist_items (playlist_id, position, wallpaper_id) VALUES (?, ?, ?)',
-        [id, position, `steam:${item}`],
+    .toSorted((a, b) => (a.screen < b.screen ? -1 : 1))
+  await eventually(rowsAsModel, expected)
+
+  const active = await real.playlist('playlist.active', undefined)
+  expect(
+    active.map(({ screen, wallpaperId, paused }) => ({ screen, wallpaperId, paused })),
+  ).toEqual(
+    [...real.app.service(RotationService).rotations().keys()].map((screen) => {
+      const shown = model.screens.get(screen)
+      return { screen, wallpaperId: keyOf(shown?.wallpaper ?? -1), paused: shown?.paused }
+    }),
+  )
+}
+
+type Command = fc.AsyncCommand<Model, null>
+const command = (
+  name: string,
+  run: (model: Model) => Promise<unknown>,
+  when: (model: Readonly<Model>) => boolean = () => true,
+): Command => ({
+  check: when,
+  async run(model) {
+    await run(model)
+    await check(model)
+  },
+  toString: () => name,
+})
+const onScreens = (screen: string | undefined) => (screen ? [screen] : SCREENS)
+const anyScreen = fc.option(fc.constantFrom(...SCREENS), { nil: undefined })
+
+const start = fc.tuple(fc.nat(1), anyScreen).map(([pick, screen]) =>
+  command(`start(#${pick}, ${screen ?? 'all'})`, async (model) => {
+    const { id, items } = model.playlists[pick]
+    expect(await real.playlist('playlist.start', { playlistId: id, screen })).toMatchObject({
+      success: true,
+    })
+    for (const target of onScreens(screen)) {
+      put(model, target, { playlist: id, items, position: 0, due: model.now + DELAY }, false)
+    }
+  }),
+)
+const commands: fc.Arbitrary<Command>[] = [
+  start,
+  fc.constantFrom(0.4, 1, 1.3).map((intervals) =>
+    command(`wait(${intervals})`, async (model) => {
+      model.now += intervals * DELAY
+      await real.advance(intervals * DELAY)
+      passTime(model)
+    }),
+  ),
+  fc.tuple(fc.constantFrom('next', 'previous'), anyScreen).map(([direction, screen]) =>
+    command(
+      `${direction}(${screen ?? 'all'})`,
+      async (model) => {
+        const screens = screen ? [screen] : undefined
+        await real.playlist('playlist.step', { direction, screens })
+        for (const target of onScreens(screen)) step(model, target, direction === 'next' ? 1 : -1)
+      },
+      (model) => [...model.screens.values()].some((shown) => shown.playing),
+    ),
+  ),
+  fc.tuple(fc.boolean(), anyScreen).map(([paused, screen]) =>
+    command(`${paused ? 'pause' : 'resume'}(${screen ?? 'all'})`, async (model) => {
+      await real.wallpaper(paused ? 'wallpaper.pause' : 'wallpaper.resume', { screen })
+      for (const target of onScreens(screen)) {
+        const shown = model.screens.get(target)
+        if (!shown || shown.paused === paused) continue
+        shown.paused = paused
+        // The time left when it paused, and that long again from when it resumes
+        if (shown.playing) {
+          shown.playing = {
+            ...shown.playing,
+            due: paused ? shown.playing.due - model.now : model.now + shown.playing.due,
+          }
+        }
+      }
+    }),
+  ),
+  fc.tuple(fc.nat(IDS.length - 1), fc.constantFrom(...SCREENS)).map(([wallpaper, screen]) =>
+    command(`apply(${wallpaper}, ${screen})`, async (model) => {
+      const backgroundId = folderOf(wallpaper)
+      await real.wallpaper('wallpaper.setWallpaper', { backgroundId, screen })
+      model.screens.set(screen, { wallpaper, paused: false })
+    }),
+  ),
+  anyScreen.map((screen) =>
+    command(`stop(${screen ?? 'all'})`, async (model) => {
+      await real.wallpaper('wallpaper.stopWalpaper', { screen })
+      for (const target of onScreens(screen)) model.screens.delete(target)
+    }),
+  ),
+  fc.nat(1).map((pick) =>
+    command(`stopPlaylist(#${pick})`, async (model) => {
+      const playlistId = model.playlists[pick].id
+      await real.playlist('playlist.stop', { playlistId })
+      for (const [screen, shown] of model.screens) {
+        if (shown.playing?.playlist === playlistId) model.screens.delete(screen)
+      }
+    }),
+  ),
+  fc.tuple(fc.nat(1), fc.shuffledSubarray([...IDS.keys()], { minLength: 2 })).map(([pick, items]) =>
+    command(`edit(#${pick}, ${items.join('')})`, async (model) => {
+      const playlist = model.playlists[pick]
+      await real.playlist('playlist.update', {
+        id: playlist.id,
+        playlist: draft(items.map(keyOf), {}, `Playlist ${pick}`),
+      })
+      playlist.items = items
+      for (const [screen, { playing: state, paused, wallpaper }] of model.screens) {
+        if (state?.playlist !== playlist.id) continue
+        const kept = items.indexOf(wallpaper)
+        put(
+          model,
+          screen,
+          {
+            ...state,
+            items,
+            // The item showing stays; the one that took a removed item's place shows at once
+            position: kept === -1 ? Math.min(state.position, items.length - 1) : kept,
+            due: kept !== -1 ? state.due : paused ? DELAY : model.now + DELAY,
+          },
+          paused,
+        )
+      }
+    }),
+  ),
+  fc.constant(
+    command('toggleSound', async () => {
+      const { silent } = await real.settings('settings.get')
+      await real.settings('settings.update', { silent: !silent })
+      await waitFor(backends, (live) =>
+        live.every(({ args }) => args.includes('--silent') === !silent),
       )
+    }),
+  ),
+  // Weighed up by repeating: what a crash or a quit leaves is what this is for
+  ...[0, 1].map(() =>
+    fc.tuple(fc.boolean(), fc.constantFrom(0, 0.5, 3.5)).map(([crash, intervals]) =>
+      command(`${crash ? 'crash' : 'quit'}(back after ${intervals})`, async (model) => {
+        if (crash) await real.crash()
+        else await quit()
+        const left = env.liveBackends().map(({ pid }) => pid)
+        expect(left).toHaveLength(crash ? left.length : 0)
+        model.now += intervals * DELAY
+        real = await launch(model.now)
+        await real.restore()
+        // However many intervals passed, each screen switches once
+        passTime(model)
+        await waitFor(
+          () => left.filter(processAlive),
+          (alive) => alive.length === 0,
+        )
+      }),
+    ),
+  ),
+]
+
+it(
+  'plays, waits, switches and survives crashes as a model of the rules says',
+  async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        start,
+        fc.commands(commands, { maxCommands: 10, size: 'max' }),
+        async (first, cmds) => {
+          await freshLaunch()
+          try {
+            const playlists: Model['playlists'] = []
+            for (const [index, items] of [
+              [0, 1, 2],
+              [3, 1, 4, 0],
+            ].entries()) {
+              const id = await create(items.map(keyOf), {}, `Playlist ${index}`)
+              playlists.push({ id, items })
+            }
+            const sequence = function* () {
+              yield first
+              yield* cmds
+            }
+            await fc.asyncModelRun(
+              () => ({ model: { now: START, playlists, screens: new Map() }, real: null }),
+              sequence(),
+            )
+          } finally {
+            await real.app.quit()
+            await killBackends()
+          }
+        },
+      ),
+      params(8),
+    )
+  },
+  timeout(90_000),
+)
+
+// ── Named cases ────────────────────────────────────────────────────────────
+
+describe('a playlist', () => {
+  beforeEach(freshLaunch)
+  afterEach(async () => {
+    await real.app.quit()
+    await killBackends()
+  })
+
+  it('says why it cannot start, and leaves the screen as it was', async () => {
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(4), screen: A })
+    const refused = async (playlistId: string) => {
+      const result = await real.playlist('playlist.start', { playlistId, screen: A })
+      expect(result.success).toBe(false)
+      return result
+    }
+    expect((await refused('gone')).error).toBe('Playlist not found')
+    expect((await refused(await create([], {}, 'Empty'))).error).toBe('Playlist has no wallpapers')
+
+    fs.rmSync(folderOf(3), { recursive: true })
+    expect((await refused(await create([keyOf(3)], {}, 'Gone'))).error).toBe(
+      'None of the playlist’s wallpapers are installed',
+    )
+    await shows({ [A]: 4 })
+    expect(await rows()).toEqual([])
+  })
+
+  it('offers to install a missing backend, and does not start later by itself', async () => {
+    const binary = path.join(env.bin.binDir, 'linux-wallpaperengine')
+    const id = await create([0, 1].map(keyOf))
+    fs.renameSync(binary, `${binary}.away`)
+    try {
+      expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toMatchObject({
+        success: false,
+        missingBackend: true,
+      })
+      expect(await rows()).toEqual([])
+    } finally {
+      fs.renameSync(`${binary}.away`, binary)
     }
   })
 
-const id = (key: string) => `steam:${key}` as WallpaperKey
-const showing = (app: App, screen: string) => app.shows(screen)?.item.wallpaperId
-const startsOf = (key: string) =>
-  renderer.start.mock.calls.filter(([request]) => request.item.wallpaperId === id(key))
-const liveBackends = (screen: string) =>
-  backends.filter((backend) => backend.alive && backend.screens.includes(screen))
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  backends.length = 0
-  violations.length = 0
-  gates.clear()
-  failures.clear()
-  missing.clear()
-  Object.assign(settings, DEFAULT_SETTINGS)
-  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-rotation-'))
-  dbFile = path.join(tmpDir, 'library.db')
-})
-
-afterEach(() => {
-  fs.rmSync(tmpDir, { recursive: true, force: true })
-  // Never more than one backend on a screen, in every case
-  expect(violations).toEqual([])
-})
-
-// ── The row ────────────────────────────────────────────────────────────────
-
-describe('changeRotation', () => {
-  it('refuses scheduled work whose revision the row has moved past, and writes nothing', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        const before = yield* rowOf(app, 'DP-1')
-        const { changeRotation } = yield* Effect.promise(() => import('./rotation.sql'))
-
-        const stale = yield* Effect.promise(() =>
-          app.database.run(
-            changeRotation(
-              'DP-1',
-              (row) => (row ? { ...row, position: 2 } : 'keep'),
-              5,
-              before.revision - 1,
-            ),
-          ),
-        )
-
-        expect(stale).toBe('stale')
-        expect(yield* rowOf(app, 'DP-1')).toEqual(before)
-      }),
-    ))
-})
-
-// ── Starting, switching and stopping ───────────────────────────────────────
-
-describe('start', () => {
-  it('saves one rotation per screen, then shows its first item as a wallpaper of its own', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-
-        const result = yield* app.dispatch({
-          kind: 'start',
-          screens: ['DP-1', 'HDMI-1'],
-          playlistId: 'mix',
-        })
-
-        expect(result).toEqual({ changed: ['DP-1', 'HDMI-1'], failed: [] })
-        // One backend per screen, each a plain wallpaper start, never a playlist
-        expect(renderer.start.mock.calls.map(([request]) => request.screens)).toEqual([
-          ['DP-1'],
-          ['HDMI-1'],
-        ])
-        expect(renderer.start.mock.calls[0][0].item).toMatchObject({
-          wallpaperId: 'steam:a',
-          playlistId: 'mix',
-          options: { backgroundId: '/wp/a', screen: 'DP-1' },
-        })
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
-          playlist_id: 'mix',
-          sequence: JSON.stringify([id('a'), id('b'), id('c')]),
-          position: 0,
-          phase: 'waiting',
-          due_at: MINUTE,
-          failures: 0,
-        })
-        expect(app.rotation.rotations().get('DP-1')).toEqual({
-          screen: 'DP-1',
-          playlistId: 'mix',
-          wallpaperId: 'steam:a',
-          phase: 'waiting',
-          dueAt: MINUTE,
-          remainingMs: null,
-          position: 0,
-          length: 3,
-        })
-        expect(yield* savedScreen(app, 'DP-1')).toEqual({
-          wallpaper_id: 'steam:a',
-          playlist_id: 'mix',
-          paused: 0,
-        })
-      }),
-    ))
-
-  it('replaces another rotation on the screen in one command', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'pair' })
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('pair switches', () => showing(app, 'DP-1') === 'steam:e')
-
-        expect((yield* rowOf(app, 'DP-1')).playlist_id).toBe('pair')
-        expect(liveBackends('DP-1')).toHaveLength(1)
-      }),
-    ))
-
-  it.each([
-    ['a playlist that is gone', 'gone', 'no-playlist'],
-    ['an empty playlist', 'empty', 'empty-playlist'],
-  ] as const)('refuses %s and touches nothing', (_case, playlistId, reason) =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* playlist(app, 'empty', [])
-
-        const result = yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId })
-
-        expect(result).toEqual({ changed: [], failed: [{ screen: 'DP-1', reason }] })
-        expect(renderer.start).not.toHaveBeenCalled()
-        expect(yield* rowOf(app, 'DP-1')).toBeUndefined()
-      }),
-    ),
-  )
-
-  it('undoes a start when the backend is missing, keeping what the screen showed', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        failures.set(id('a'), { ok: false, reason: 'missing-backend', message: 'not installed' })
-
-        const result = yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-
-        expect(result.failed).toEqual([
-          { screen: 'DP-1', reason: 'missing-backend', message: 'not installed' },
-        ])
-        expect(yield* rowOf(app, 'DP-1')).toBeUndefined()
-        expect(app.rotation.rotations().size).toBe(0)
-      }),
-    ))
-})
-
-describe('switching', () => {
-  it('switches when the interval is up, in order, and wraps around', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-
-        yield* TestClock.adjust(MINUTE - 1)
-        yield* settle
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-
-        for (const next of ['b', 'c', 'a']) {
-          yield* TestClock.adjust(next === 'b' ? 1 : MINUTE)
-          yield* eventually(`shows ${next}`, () => showing(app, 'DP-1') === id(next))
-        }
-        // Saved first, then shown: the row names the item on screen and waits for the next
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
-          position: 0,
-          phase: 'waiting',
-          due_at: 4 * MINUTE,
-        })
-        expect(liveBackends('DP-1')).toHaveLength(1)
-      }),
-    ))
-
-  it('keeps each screen of a playlist in a rotation and a backend of its own', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1', 'HDMI-1'], playlistId: 'mix' })
-        const [hdmi] = liveBackends('HDMI-1')
-
-        yield* app.dispatch({ kind: 'next', screens: ['DP-1'] })
-
-        expect(showing(app, 'DP-1')).toBe('steam:b')
-        expect(showing(app, 'HDMI-1')).toBe('steam:a')
-        // HDMI-1's backend was not restarted
-        expect(liveBackends('HDMI-1')).toEqual([hdmi])
-      }),
-    ))
-
-  it('does not restart the backend when the next item is the wallpaper already showing', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* playlist(app, 'one', ['a'])
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'one' })
-
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('rearmed', async () => {
-          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
-          return row.due_at === 2 * MINUTE
-        })
-
-        expect(renderer.start).toHaveBeenCalledOnce()
-      }),
-    ))
-
-  it('restarts the wallpaper already showing when the playlist’s overrides changed', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* playlist(app, 'one', ['a'])
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'one' })
-
-        yield* exec(app, `UPDATE playlists SET overrides = '{"volume":20}' WHERE id = 'one'`)
-        yield* app.dispatch({ kind: 'reload', playlistId: 'one' })
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('restarted', () => renderer.start.mock.calls.length === 2)
-
-        expect(renderer.start.mock.calls[1][0].item.options.volume).toBe(20)
-        expect(liveBackends('DP-1')).toHaveLength(1)
-      }),
-    ))
-
-  it('restarts a sibling screen that shared a backend on what it showed, and saves that', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        const wallpaper: ScreenItem = {
-          kind: 'wallpaper-engine',
-          wallpaperId: id('w'),
-          options: { backgroundId: '/wp/w' },
-        }
-        yield* Effect.promise(() =>
-          app.supervisor.dispatch({
-            kind: 'show',
-            placements: [{ screens: ['DP-1', 'HDMI-1'], item: wallpaper }],
-          }),
-        )
-
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('DP-1 switched', () => showing(app, 'DP-1') === 'steam:b')
-
-        expect(showing(app, 'HDMI-1')).toBe('steam:w')
-        expect(app.shows('HDMI-1')?.live).toBe(true)
-        expect(app.shows('HDMI-1')?.item.playlistId).toBeUndefined()
-        expect(yield* savedScreen(app, 'HDMI-1')).toEqual({
-          wallpaper_id: 'steam:w',
-          playlist_id: null,
-          paused: 0,
-        })
-        expect(yield* savedScreen(app, 'DP-1')).toEqual({
-          wallpaper_id: 'steam:b',
-          playlist_id: 'mix',
-          paused: 0,
-        })
-
-        // And after a restart, each screen comes back on what it really showed
-        yield* app.kill
-        const again = yield* boot()
-        yield* again.restore()
-        expect(showing(again, 'HDMI-1')).toBe('steam:w')
-        expect(showing(again, 'DP-1')).toBe('steam:b')
-      }),
-    ))
-})
-
-describe('reapply', () => {
-  it('keeps rotating when a deadline passes while a reapply restarts the screen', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(MINUTE - 1_000)
-        // The reapply's restart of a is held while the deadline passes
-        const release = Promise.withResolvers<void>()
-        gates.set(id('a'), release.promise)
-        const reapplying = yield* Effect.forkChild(app.restore())
-        yield* eventually('a restarting', () => renderer.start.mock.calls.length === 2)
-        yield* TestClock.adjust(2_000)
-        yield* settle
-        gates.clear()
-        release.resolve()
-        yield* Fiber.join(reapplying)
-
-        yield* eventually('switches to b', () => showing(app, 'DP-1') === 'steam:b')
-        yield* eventually('b waits', async () => {
-          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
-          return row?.phase === 'waiting'
-        })
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('and on to c', () => showing(app, 'DP-1') === 'steam:c')
-        expect(liveBackends('DP-1')).toHaveLength(1)
-      }),
-    ))
-
-  it('restarts each rotating screen on its item and keeps it rotating, past an item gone since', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1', 'HDMI-1'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'next', screens: ['HDMI-1'] })
-        missing.add('/wp/a')
-
-        const result = yield* app.restore()
-
-        expect(result.changed).toEqual(['DP-1', 'HDMI-1'])
-        expect(showing(app, 'DP-1')).toBe('steam:b')
-        expect(showing(app, 'HDMI-1')).toBe('steam:b')
-        expect(liveBackends('DP-1')).toHaveLength(1)
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually(
-          'both rotate on',
-          () => showing(app, 'DP-1') === 'steam:c' && showing(app, 'HDMI-1') === 'steam:c',
-        )
-      }),
-    ))
-})
-
-describe('window mode', () => {
-  it('ends the rotation in the window when window mode is turned off, so the window clears', () =>
-    run(
-      Effect.gen(function* () {
-        settings.windowMode = true
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['default'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'pair' })
-        settings.windowMode = false
-
-        // The reapply after the setting, placing no window out of window mode
-        yield* app.dispatch({
-          kind: 'restore',
-          others: async (current) =>
-            [...current]
-              .filter(([screen]) => screen !== 'default')
-              .map(([screen, { item }]): Placement => ({ screens: [screen], item })),
-        })
-
-        expect([...app.rotation.rotations().keys()]).toEqual(['DP-1'])
-        expect(yield* rowOf(app, 'default')).toBeUndefined()
-        expect(liveBackends('default')).toHaveLength(0)
-        expect(showing(app, 'DP-1')).toBe('steam:d')
-      }),
-    ))
-})
-
-describe('stop', () => {
-  it('ends rotation and leaves the current wallpaper showing', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(MINUTE / 2)
-
-        expect(yield* app.dispatch({ kind: 'stop', screens: ['DP-1', 'HDMI-1'] })).toEqual({
-          changed: ['DP-1'],
-          failed: [{ screen: 'HDMI-1', reason: 'not-rotating' }],
-        })
-        yield* TestClock.adjust(10 * MINUTE)
-        yield* settle
-
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-        expect(app.shows('DP-1')?.live).toBe(true)
-        expect(renderer.start).toHaveBeenCalledOnce()
-        expect(yield* rowOf(app, 'DP-1')).toBeUndefined()
-        expect(app.rotation.rotations().size).toBe(0)
-      }),
-    ))
-})
-
-// ── Crashes: the prototype's cases ─────────────────────────────────────────
-
-describe('after a crash', () => {
-  it('a kill during the wait comes back on the same item and switches at the saved deadline', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(MINUTE / 2)
-        yield* app.kill
-        yield* TestClock.adjust(10_000)
-
-        const again = yield* boot()
-        yield* again.restore()
-
-        expect(showing(again, 'DP-1')).toBe('steam:a')
-        // The backend the killed run left was cleared before the new one started
-        expect(liveBackends('DP-1')).toHaveLength(1)
-        yield* TestClock.adjust(20_000 - 1)
-        yield* settle
-        expect(showing(again, 'DP-1')).toBe('steam:a')
-        yield* TestClock.adjust(1)
-        yield* eventually('switches once', () => showing(again, 'DP-1') === 'steam:b')
-        expect(renderer.start).toHaveBeenCalledTimes(3)
-      }),
-    ))
-
-  it('a restart after the deadline switches once and replays none it missed', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(10_000)
-        yield* app.kill
-        // Three deadlines pass while the app is down
-        yield* TestClock.adjust(3 * MINUTE)
-
-        const again = yield* boot()
-        yield* again.restore()
-
-        expect(showing(again, 'DP-1')).toBe('steam:b')
-        expect(yield* rowOf(again, 'DP-1')).toMatchObject({
-          position: 1,
-          phase: 'waiting',
-          due_at: 3 * MINUTE + 10_000 + MINUTE,
-        })
-        expect(renderer.start).toHaveBeenCalledTimes(2)
-      }),
-    ))
-
-  it('a kill during the apply shows the saved item again, with the half-started backend cleared', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        // b's start never answers before the kill
-        gates.set(id('b'), new Promise(() => undefined))
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('b is starting', () => renderer.start.mock.calls.length === 2)
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 1, phase: 'applying' })
-        yield* app.kill
-        gates.clear()
-
-        const again = yield* boot()
-        yield* again.restore()
-
-        expect(showing(again, 'DP-1')).toBe('steam:b')
-        expect(liveBackends('DP-1')).toHaveLength(1)
-        expect(yield* rowOf(again, 'DP-1')).toMatchObject({
-          position: 1,
-          phase: 'waiting',
-          due_at: 2 * MINUTE,
-        })
-      }),
-    ))
-
-  it('a kill during a switch in the window leaves one window, though the screen saved the old one', () =>
-    run(
-      Effect.gen(function* () {
-        settings.windowMode = true
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['default'], playlistId: 'mix' })
-        // b's window opens, then the app dies before the screen is saved as b
-        gates.set(id('b'), new Promise(() => undefined))
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('b is starting', () => renderer.start.mock.calls.length === 2)
-        expect(yield* savedScreen(app, 'default')).toMatchObject({ wallpaper_id: 'steam:a' })
-        yield* app.kill
-        gates.clear()
-
-        const again = yield* boot()
-        yield* again.restore()
-
-        expect(showing(again, 'default')).toBe('steam:b')
-        expect(liveBackends('default')).toHaveLength(1)
-      }),
-    ))
-
-  it('a playlist changed mid-switch wins: the switch in flight is never finished', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        const release = Promise.withResolvers<void>()
-        gates.set(id('b'), release.promise)
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('b is starting', () => renderer.start.mock.calls.length === 2)
-
-        const changing = yield* Effect.forkChild(
-          app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'pair' }),
-        )
-        yield* settle
-        release.resolve()
-        yield* eventually('pair shows', () => showing(app, 'DP-1') === 'steam:d')
-        yield* Fiber.join(changing)
-
-        const row = yield* rowOf(app, 'DP-1')
-        expect(row).toMatchObject({ playlist_id: 'pair', position: 0, phase: 'waiting' })
-        // Nothing of mix's switch lands after the change
-        yield* TestClock.adjust(MINUTE - 1)
-        yield* settle
-        expect(yield* rowOf(app, 'DP-1')).toEqual(row)
-        expect(showing(app, 'DP-1')).toBe('steam:d')
-      }),
-    ))
-
-  it('a change, a kill, and the old deadline passing after the restart switch nothing back', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(MINUTE / 2)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'pair' })
-        yield* app.kill
-        yield* TestClock.adjust(10_000)
-
-        const again = yield* boot()
-        yield* again.restore()
-        expect(showing(again, 'DP-1')).toBe('steam:d')
-
-        // mix's old deadline
-        yield* TestClock.adjust(MINUTE / 2 - 10_000)
-        yield* settle
-        expect(showing(again, 'DP-1')).toBe('steam:d')
-        // pair's own
-        yield* TestClock.adjust(MINUTE / 2)
-        yield* eventually('pair switches', () => showing(again, 'DP-1') === 'steam:e')
-        // mix showed once, before the change, and never again
-        expect(
-          renderer.start.mock.calls.filter(([request]) => request.item.playlistId === 'mix'),
-        ).toHaveLength(1)
-      }),
-    ))
-
-  it('a paused rotation comes back paused, with its time left', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(20_000)
-        yield* app.dispatch({ kind: 'pause', screens: ['DP-1'] })
-        yield* app.kill
-        yield* TestClock.adjust(10 * MINUTE)
-
-        const again = yield* boot()
-        yield* again.restore()
-
-        expect(again.shows('DP-1')).toMatchObject({ paused: true, live: true })
-        expect(liveBackends('DP-1')[0].paused).toBe(true)
-        yield* again.dispatch({ kind: 'resume', screens: ['DP-1'] })
-        yield* TestClock.adjust(40_000)
-        yield* eventually(
-          'switches after the time left',
-          () => showing(again, 'DP-1') === 'steam:b',
-        )
-      }),
-    ))
-})
-
-describe('the upgrade from --playlist', () => {
-  it("clears the old release's backend and starts rotating on the item the screen saved", () =>
-    run(
-      Effect.gen(function* () {
-        const first = yield* boot()
-        yield* seed(first)
-        // The old release, killed while playing mix on DP-1: its screen is imported, no rotation
-        yield* exec(
-          first,
-          `INSERT INTO screen_state (screen, wallpaper_id, playlist_id, options, paused, updated_at)
-           VALUES ('DP-1', 'steam:b', 'mix', '{"backgroundId":"/wp/b","screen":"DP-1"}', 0, 0)`,
-        )
-        yield* first.kill
-        backends.push({
-          screens: ['DP-1'],
-          item: { kind: 'wallpaper-engine', wallpaperId: id('b'), options: { backgroundId: '' } },
-          alive: true,
-          paused: false,
-        })
-
-        const app = yield* boot()
-        yield* app.restore()
-
-        expect(renderer.clear).toHaveBeenCalledWith(expect.objectContaining({ screens: ['DP-1'] }))
-        expect(liveBackends('DP-1')).toHaveLength(1)
-        expect(showing(app, 'DP-1')).toBe('steam:b')
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
-          playlist_id: 'mix',
-          position: 1,
-          phase: 'waiting',
-        })
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('rotates on', () => showing(app, 'DP-1') === 'steam:c')
-      }),
-    ))
-})
-
-// ── Controls ───────────────────────────────────────────────────────────────
-
-describe('pause and resume', () => {
-  it('pause freezes the backend and the clock; resume continues with the time left', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(20_000)
-
-        expect(yield* app.dispatch({ kind: 'pause' })).toEqual({ changed: ['DP-1'], failed: [] })
-        expect(liveBackends('DP-1')[0].paused).toBe(true)
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
-          phase: 'paused',
-          due_at: null,
-          remaining_ms: 40_000,
-        })
-        yield* TestClock.adjust(10 * MINUTE)
-        yield* settle
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-
-        expect(yield* app.dispatch({ kind: 'resume' })).toEqual({ changed: ['DP-1'], failed: [] })
-        expect(liveBackends('DP-1')[0].paused).toBe(false)
-        expect(app.rotation.rotations().get('DP-1')?.dueAt).toBe(10 * MINUTE + 20_000 + 40_000)
-        yield* TestClock.adjust(40_000 - 1)
-        yield* settle
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-        yield* TestClock.adjust(1)
-        yield* eventually('switches', () => showing(app, 'DP-1') === 'steam:b')
-      }),
-    ))
-})
-
-describe('next and previous', () => {
-  it('switch at once and start a full interval; previous wraps to the end', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(50_000)
-
-        yield* app.dispatch({ kind: 'next' })
-        expect(showing(app, 'DP-1')).toBe('steam:b')
-        expect(app.rotation.rotations().get('DP-1')?.dueAt).toBe(50_000 + MINUTE)
-
-        yield* app.dispatch({ kind: 'previous', screens: ['DP-1'] })
-        yield* app.dispatch({ kind: 'previous', screens: ['DP-1'] })
-        expect(showing(app, 'DP-1')).toBe('steam:c')
-
-        // The old deadline does nothing
-        yield* TestClock.adjust(10_000)
-        yield* settle
-        expect(showing(app, 'DP-1')).toBe('steam:c')
-      }),
-    ))
-
-  it('keep a paused screen paused, on the new item, with a full interval left', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'pause' })
-
-        yield* app.dispatch({ kind: 'next' })
-
-        expect(app.shows('DP-1')).toMatchObject({
-          paused: true,
-          item: { wallpaperId: 'steam:b' },
-        })
-        expect(liveBackends('DP-1')[0].paused).toBe(true)
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
-          position: 1,
-          phase: 'paused',
-          remaining_ms: MINUTE,
-        })
-      }),
-    ))
-
-  it('finish a switch whose caller went away, and switch again on schedule', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        const release = Promise.withResolvers<void>()
-        gates.set(id('b'), release.promise)
-
-        // The caller is interrupted while b starts, as when a window reload closes its RPC port
-        const step = yield* Effect.forkChild(app.dispatch({ kind: 'next' }))
-        yield* eventually('b is starting', () => renderer.start.mock.calls.length === 2)
-        yield* Fiber.interrupt(step)
-        release.resolve()
-
-        yield* eventually(
-          'the next switch is armed',
-          () => app.rotation.rotations().get('DP-1')?.phase === 'waiting',
-        )
-        expect(showing(app, 'DP-1')).toBe('steam:b')
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('c shows on schedule', () => showing(app, 'DP-1') === 'steam:c')
-      }),
-    ))
-
-  it('refuse a screen with no rotation', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-
-        expect(yield* app.dispatch({ kind: 'next', screens: ['DP-1'] })).toEqual({
-          changed: [],
-          failed: [{ screen: 'DP-1', reason: 'not-rotating' }],
-        })
-      }),
-    ))
-})
-
-// ── Playlist changes ───────────────────────────────────────────────────────
-
-describe('reload', () => {
-  it('keeps the item showing when it is still in the edited playlist, and its deadline', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'next' })
-        const before = yield* rowOf(app, 'DP-1')
-
-        yield* playlist(app, 'mix', ['c', 'b', 'd'])
-        yield* app.dispatch({ kind: 'reload', playlistId: 'mix' })
-
-        expect(renderer.start).toHaveBeenCalledTimes(2)
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
-          sequence: JSON.stringify([id('c'), id('b'), id('d')]),
-          position: 1,
-          phase: 'waiting',
-          due_at: before.due_at,
-          revision: before.revision + 1,
-        })
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('goes on in the new order', () => showing(app, 'DP-1') === 'steam:d')
-      }),
-    ))
-
-  it('switches at once to the item that took the place of one that was removed', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'next' })
-
-        yield* playlist(app, 'mix', ['a', 'c'])
-        yield* app.dispatch({ kind: 'reload', playlistId: 'mix' })
-
-        expect(showing(app, 'DP-1')).toBe('steam:c')
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 1, phase: 'waiting' })
-      }),
-    ))
-
-  it('shortens the wait when the interval was shortened', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-
-        yield* playlist(app, 'mix', ['a', 'b', 'c'], { delay: 0.5 })
-        yield* app.dispatch({ kind: 'reload', playlistId: 'mix' })
-        yield* TestClock.adjust(30_000)
-
-        yield* eventually('switches sooner', () => showing(app, 'DP-1') === 'steam:b')
-      }),
-    ))
-
-  it('ends the rotations of a deleted playlist, leaving their screens on their wallpaper', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1', 'HDMI-1'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'start', screens: ['eDP-1'], playlistId: 'pair' })
-
-        yield* exec(app, `DELETE FROM playlists WHERE id = 'mix'`)
-        expect(yield* app.dispatch({ kind: 'reload', playlistId: 'mix' })).toEqual({
-          changed: ['DP-1', 'HDMI-1'],
-          failed: [],
-        })
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('pair goes on', () => showing(app, 'eDP-1') === 'steam:e')
-
-        expect([...app.rotation.rotations().keys()]).toEqual(['eDP-1'])
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-        expect(app.shows('DP-1')?.live).toBe(true)
-        expect(yield* savedScreen(app, 'DP-1')).toEqual({
-          wallpaper_id: 'steam:a',
-          playlist_id: null,
-          paused: 0,
-        })
-      }),
-    ))
-
-  it('ends the rotations of a playlist edited to nothing', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-
-        yield* playlist(app, 'mix', [])
-        yield* app.dispatch({ kind: 'reload', playlistId: 'mix' })
-
-        expect(app.rotation.rotations().size).toBe(0)
-        expect(yield* rowOf(app, 'DP-1')).toBeUndefined()
-      }),
-    ))
-})
-
-describe('shuffle', () => {
-  it('plays a shuffled cycle, shuffles again when it wraps, and previous steps back across it', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* playlist(app, 'mix', ['a', 'b', 'c'], { order: 'random' })
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-
-        // With every random pick 0, Fisher–Yates turns a, b, c into b, c, a
-        expect((yield* rowOf(app, 'DP-1')).sequence).toBe(
-          JSON.stringify([id('b'), id('c'), id('a')]),
-        )
-        const seen = [showing(app, 'DP-1')]
-        for (let step = 0; step < 3; step++) {
-          yield* app.dispatch({ kind: 'next' })
-          seen.push(showing(app, 'DP-1'))
-        }
-
-        expect(seen).toEqual(['steam:b', 'steam:c', 'steam:a', 'steam:c'])
-        // The new cycle starts with the item shown last, so it is not repeated
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
-          sequence: JSON.stringify([id('a'), id('c'), id('b')]),
-          position: 1,
-        })
-        yield* app.dispatch({ kind: 'previous' })
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-      }),
-    ))
-})
-
-// ── Missing files and failed starts ────────────────────────────────────────
-
-describe('missing files and retries', () => {
-  it('tries every item once in a failure streak that crosses the shuffle boundary', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* playlist(app, 'mix', ['a', 'b', 'c'], { order: 'random' })
-        // Shuffled to b, c, a; a shows last in the cycle
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'next' })
-        yield* app.dispatch({ kind: 'next' })
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-        missing.add('/wp/b')
-        missing.add('/wp/c')
-
-        // The wrap reshuffles to a, c, b at c; the streak then tries b and comes back to a
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('comes back to a', async () => {
-          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
-          return row?.phase === 'waiting'
-        })
-
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 0, failures: 0 })
-        expect(app.rotation.rotations().get('DP-1')?.wallpaperId).toBe('steam:a')
-      }),
-    ))
-
-  it('keeps waiting out a retry after a restart, rather than trying at once', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        failures.set(id('b'), { ok: false, reason: 'exited-early' })
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('b failed', async () => {
-          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
-          return row?.failures === 1
-        })
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({
-          position: 2,
-          phase: 'applying',
-          due_at: MINUTE + 2_000,
-        })
-        yield* app.kill
-        yield* TestClock.adjust(500)
-
-        const again = yield* boot()
-        yield* again.restore()
-        expect(startsOf('c')).toHaveLength(0)
-        yield* TestClock.adjust(1_499)
-        yield* settle
-        expect(startsOf('c')).toHaveLength(0)
-        yield* TestClock.adjust(1)
-        yield* eventually('c shows on time', () => showing(again, 'DP-1') === 'steam:c')
-      }),
-    ))
-
-  it('steps back past an item that is not installed when going to the previous one', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'next' })
-        yield* app.dispatch({ kind: 'next' })
-        expect(showing(app, 'DP-1')).toBe('steam:c')
-        missing.add('/wp/b')
-
-        yield* app.dispatch({ kind: 'previous' })
-
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-      }),
-    ))
-
-  it('retries backwards after a failed start when going to the previous one', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* app.dispatch({ kind: 'next' })
-        yield* app.dispatch({ kind: 'next' })
-        failures.set(id('b'), { ok: false, reason: 'exited-early' })
-
-        yield* app.dispatch({ kind: 'previous' })
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 0, failures: 1 })
-        yield* TestClock.adjust(2_000)
-
-        yield* eventually('a shows', () => showing(app, 'DP-1') === 'steam:a')
-      }),
-    ))
-
-  it('skips an item whose files are gone, after one library scan, and counts it', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        missing.add('/wp/b')
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('skips to c', () => showing(app, 'DP-1') === 'steam:c')
-
-        expect(rescan).toHaveBeenCalledOnce()
-        expect(renderer.start.mock.calls.map(([request]) => request.item.wallpaperId)).toEqual([
-          'steam:a',
-          'steam:c',
-        ])
-        // A show that worked clears the count
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 2, failures: 0 })
-      }),
-    ))
-
-  it('ends the rotation after a full cycle of items that are not installed', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        for (const item of ['a', 'b', 'c']) missing.add(`/wp/${item}`)
-
-        const result = yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-
-        expect(result).toEqual({
-          changed: [],
-          failed: [{ screen: 'DP-1', reason: 'nothing-playable' }],
-        })
-        expect(renderer.start).not.toHaveBeenCalled()
-        expect(yield* rowOf(app, 'DP-1')).toBeUndefined()
-      }),
-    ))
-
-  it('retries the next item after a pause when a start fails, and ends after a full cycle', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        for (const item of ['b', 'c', 'a']) {
-          failures.set(id(item), { ok: false, reason: 'exited-early' })
-        }
-
-        yield* TestClock.adjust(MINUTE)
-        yield* eventually('b failed', async () => {
-          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
-          return row?.failures === 1
-        })
-        expect(yield* rowOf(app, 'DP-1')).toMatchObject({ position: 2, phase: 'applying' })
-        // The first retry waits 2 s, the next 4 s
-        yield* TestClock.adjust(2_000)
-        yield* eventually('c failed', async () => {
-          const row = await Effect.runPromise(rowOf(app, 'DP-1'))
-          return row?.failures === 2
-        })
-        yield* TestClock.adjust(4_000)
-        yield* eventually(
-          'ends',
-          async () => (await Effect.runPromise(rowOf(app, 'DP-1'))) === undefined,
-        )
-        expect(app.rotation.rotations().size).toBe(0)
-      }),
-    ))
-})
-
-// ── Suspend ────────────────────────────────────────────────────────────────
-
-describe('wake', () => {
-  it('switches once when the deadline passed during suspend, replaying none', () => {
-    // Suspend moves the wall clock on while Node's timers stand still
-    let suspended = 0
-    return run(
-      Effect.gen(function* () {
-        const inner = yield* TestClock.testClockWith((testClock) => Effect.succeed(testClock))
-        const wall: TestClock.TestClock = {
-          ...inner,
-          adjust: (duration) => inner.adjust(duration),
-          setTime: (timestamp) => inner.setTime(timestamp),
-          withLive: (effect) => inner.withLive(effect),
-          currentTimeMillisUnsafe: () => inner.currentTimeMillisUnsafe() + suspended,
-          currentTimeMillis: Effect.sync(() => inner.currentTimeMillisUnsafe() + suspended),
-          currentTimeNanosUnsafe: () =>
-            inner.currentTimeNanosUnsafe() + BigInt(suspended) * 1_000_000n,
-          currentTimeNanos: Effect.sync(
-            () => inner.currentTimeNanosUnsafe() + BigInt(suspended) * 1_000_000n,
-          ),
-          monotonicTimeNanosUnsafe: () => inner.monotonicTimeNanosUnsafe(),
-          monotonicTimeNanos: inner.monotonicTimeNanos,
-          sleep: (duration) => inner.sleep(duration),
-        }
-        yield* Effect.gen(function* () {
-          const app = yield* boot()
-          yield* seed(app)
-          yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-          yield* TestClock.adjust(10_000)
-          suspended = 5 * MINUTE
-
-          expect(yield* app.dispatch({ kind: 'wake' })).toEqual({ changed: ['DP-1'], failed: [] })
-          yield* eventually('switches once', () => showing(app, 'DP-1') === 'steam:b')
-          yield* settle
-
-          expect(renderer.start).toHaveBeenCalledTimes(2)
-          expect(app.rotation.rotations().get('DP-1')?.dueAt).toBe(10_000 + 5 * MINUTE + MINUTE)
-          // The timer from before the suspend was replaced, so it does not switch again
-          yield* TestClock.adjust(50_000)
-          yield* settle
-          expect(showing(app, 'DP-1')).toBe('steam:b')
-        }).pipe(Effect.provideService(Clock.Clock, wall))
-      }),
+  it('mixes Wallpaper Engine wallpapers and images, each drawn by its own renderer', async () => {
+    writeFakeSwaybg(env.bin)
+    const folder = path.join(env.home, 'Pictures')
+    fs.mkdirSync(folder, { recursive: true })
+    const image = path.join(folder, 'dunes.png')
+    fs.writeFileSync(image, 'png')
+    await real.app.sql(
+      `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
+       VALUES (?, 'local', ?, 'image', 'Dunes', ?, 1)`,
+      [`local:${image}`, image, image],
     )
+    const id = await create([keyOf(0), `local:${image}`], { overrides: { scaling: 'fit' } })
+    await real.playlist('playlist.start', { playlistId: id, screen: A })
+    await shows({ [A]: 0 })
+    expect(backends()[0].args).toEqual(expect.arrayContaining(['--scaling', 'fit']))
+
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: image })
+    // The playlist's overrides reach the image renderer too
+    expect(backends()[0].args).toEqual(expect.arrayContaining(['--mode', 'fit']))
+    expect(await real.playlist('playlist.active', undefined)).toEqual([
+      expect.objectContaining({ title: 'Dunes', wallpaperId: `local:${image}` }),
+    ])
+
+    await settledRows(waiting)
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: 0 })
   })
 
-  it('waits for the rest of the time when the deadline has not passed', () =>
-    run(
-      Effect.gen(function* () {
-        const app = yield* boot()
-        yield* seed(app)
-        yield* app.dispatch({ kind: 'start', screens: ['DP-1'], playlistId: 'mix' })
-        yield* TestClock.adjust(10_000)
+  it('does not restart a wallpaper it already shows, unless the playlist’s overrides changed', async () => {
+    const id = await playing([0])
+    await shows({ [A]: 0 })
+    const [{ pid }] = backends()
+    await settledRows(waiting)
+    await real.advance(10 * MINUTE)
+    const due = START + 20 * MINUTE
+    expect(await settledRows(([row]) => row.due_at === due)).toMatchObject([{ due_at: due }])
+    expect(backends()[0].pid).toBe(pid)
 
-        yield* app.dispatch({ kind: 'wake' })
-        yield* TestClock.adjust(50_000 - 1)
-        yield* settle
-        expect(showing(app, 'DP-1')).toBe('steam:a')
-        yield* TestClock.adjust(1)
-        yield* eventually('switches', () => showing(app, 'DP-1') === 'steam:b')
-        expect(renderer.start).toHaveBeenCalledTimes(2)
-      }),
-    ))
+    const quieter = draft([keyOf(0)], { overrides: { volume: 5 } })
+    await real.playlist('playlist.update', { id, playlist: quieter })
+    expect(backends()[0].pid).toBe(pid)
+    await real.advance(10 * MINUTE)
+    await waitFor(backends, ([backend]) => backend !== undefined && backend.pid !== pid)
+    expect(backends()[0].args).toEqual(expect.arrayContaining(['--volume', '5']))
+  })
+
+  it('shows the saved item, with one backend, after a kill between saving a switch and showing it', async () => {
+    await playing([0, 1, 2])
+    await shows({ [A]: 0 })
+    await real.crash()
+    // The switch to the second item was saved, and its backend started, but the screen was not saved yet
+    real = await launch(START)
+    await real.app.sql(
+      `UPDATE playlist_rotations SET position = 1, phase = 'applying', due_at = NULL`,
+    )
+    env.spawn(`linux-wallpaperengine --screen-root ${A} --bg ${folderOf(1)}`)
+    await real.restore()
+    await shows({ [A]: 1 })
+    expect(await settledRows(waiting)).toMatchObject([{ position: 1, due_at: START + 10 * MINUTE }])
+  })
+
+  it('shortens the wait when its interval is shortened, and ends when it is deleted', async () => {
+    const id = await playing([0, 1], { screens: SCREENS })
+    await real.playlist('playlist.update', { id, playlist: draft([0, 1].map(keyOf), { delay: 1 }) })
+    expect((await settledRows(waiting)).map(({ due_at }) => due_at)).toEqual([
+      START + MINUTE,
+      START + MINUTE,
+    ])
+
+    await real.playlist('playlist.delete', { id })
+    expect(await rows()).toEqual([])
+    await real.advance(5 * MINUTE)
+    await shows({ [A]: 0, [B]: 0 })
+  })
+
+  it('shuffles every item once a cycle, never repeats across the wrap, and steps back over it', async () => {
+    await playing([0, 1, 2, 3, 4], { order: 'random' })
+    const seen: string[] = []
+    for (let index = 0; index < 11; index++) {
+      seen.push(await itemShown())
+      await real.playlist('playlist.step', { direction: 'next' })
+    }
+    const all = IDS.map((id) => `steam:${id}`).toSorted()
+    expect(seen.slice(0, 5).toSorted()).toEqual(all)
+    // The last item of a cycle leads the next, so each later cycle adds the four others
+    expect(seen.slice(4, 9).toSorted()).toEqual(all)
+    for (const [index, id] of seen.entries()) expect(id).not.toBe(seen[index + 1])
+
+    await real.playlist('playlist.step', { direction: 'previous' })
+    expect(await itemShown()).toBe(seen.at(-1))
+  })
+
+  it('skips items whose files are gone, both ways, and ends when none is left', async () => {
+    await playing([0, 1, 2])
+    fs.rmSync(folderOf(1), { recursive: true })
+    await real.playlist('playlist.step', { direction: 'next' })
+    await shows({ [A]: 2 })
+    await real.playlist('playlist.step', { direction: 'previous' })
+    await shows({ [A]: 0 })
+    expect(await settledRows(waiting)).toMatchObject([{ position: 0, failures: 0 }])
+
+    for (const wallpaper of [0, 2]) fs.rmSync(folderOf(wallpaper), { recursive: true })
+    expect(await real.playlist('playlist.step', { direction: 'next' })).toEqual({
+      success: false,
+      error: 'None of the playlist’s wallpapers are installed',
+    })
+    expect(await rows()).toEqual([])
+  })
+
+  it('tries the next item after a pause when one cannot start, over a relaunch too', async () => {
+    await playing([0, 1, 2])
+    for (const broken of [1, 2]) fs.writeFileSync(path.join(folderOf(broken), 'backend-exits'), '')
+    await real.advance(10 * MINUTE)
+    // The second item died, so the third is next, 2 s later
+    const at = START + 10 * MINUTE
+    const retry = await settledRows(([row]) => row?.failures === 1)
+    expect(retry).toMatchObject([{ phase: 'applying', position: 2, due_at: at + 2_000 }])
+
+    await quit()
+    real = await launch(at + 500)
+    await real.restore()
+    expect(await rows()).toEqual(retry)
+    await real.advance(1_500)
+    const second = await settledRows(([row]) => row?.failures === 2)
+    expect(second).toMatchObject([{ position: 0, due_at: at + 2_000 + 4_000 }])
+    await real.advance(4_000)
+    await shows({ [A]: 0 })
+    expect(await settledRows(waiting)).toMatchObject([{ position: 0, failures: 0 }])
+  })
+
+  it('ends after a full cycle of items that cannot start', async () => {
+    await playing([0, 1])
+    for (const broken of [0, 1]) fs.writeFileSync(path.join(folderOf(broken), 'backend-exits'), '')
+    await real.advance(10 * MINUTE)
+    await settledRows(([row]) => row?.failures === 1)
+    await real.advance(2_000)
+    expect(await settledRows((found) => found.length === 0)).toEqual([])
+    await shows({})
+  })
+
+  it('plays in the window in window mode, on the first screen’s item, and ends when the window goes', async () => {
+    await playing([0, 1], { screens: SCREENS })
+    await real.playlist('playlist.step', { direction: 'next', screens: [A] })
+    await shows({ [A]: 1, [B]: 0 })
+    const first = [...real.app.service(RotationService).rotations().keys()]
+    expect(first).toEqual([A, B])
+
+    await real.settings('settings.update', { windowMode: true })
+    await shows({ [WINDOW_SCREEN]: 1 })
+    expect(await settledRows(waiting)).toMatchObject([{ screen: WINDOW_SCREEN, position: 1 }])
+    await real.advance(10 * MINUTE)
+    await shows({ [WINDOW_SCREEN]: 0 })
+
+    // A crash between the start and its save leaves a window only its new wallpaper names
+    await settledRows(waiting)
+    await real.crash()
+    real = await launch(START + 10 * MINUTE)
+    await real.app.sql(
+      `UPDATE playlist_rotations SET position = 1, phase = 'applying', due_at = NULL`,
+    )
+    env.spawn(`linux-wallpaperengine --bg ${folderOf(1)}`)
+    await real.restore()
+    await shows({ [WINDOW_SCREEN]: 1 })
+
+    await real.settings('settings.update', { windowMode: false })
+    await shows({})
+    expect(await rows()).toEqual([])
+  })
+
+  it('takes over a screen a release before native playlists left playing one', async () => {
+    const id = await create([0, 1, 2].map(keyOf))
+    const at = START + MINUTE
+    await quit()
+    real = await launch(at)
+    await real.app.sql(
+      `INSERT INTO screen_state (screen, wallpaper_id, playlist_id, paused, updated_at)
+       VALUES (?, ?, ?, 0, 0)`,
+      [A, keyOf(1), id],
+    )
+    const old = env.spawn(`linux-wallpaperengine --screen-root ${A} --playlist Mix`)
+    await real.restore()
+    await shows({ [A]: 1 })
+    expect(processAlive(old)).toBe(false)
+    expect(await settledRows(waiting)).toMatchObject([
+      { screen: A, position: 1, due_at: at + 10 * MINUTE },
+    ])
+  })
+
+  it('waits out the rest of its interval after a suspend, and switches once when it is over', async () => {
+    await playing([0, 1, 2])
+    await settledRows(waiting)
+    await real.suspend(4 * MINUTE)
+    await real.advance(5 * MINUTE)
+    await shows({ [A]: 0 })
+    await real.advance(MINUTE)
+    await shows({ [A]: 1 })
+
+    await settledRows(waiting)
+    await real.suspend(35 * MINUTE)
+    await shows({ [A]: 2 })
+    expect(await settledRows(waiting)).toMatchObject([
+      { position: 2, due_at: START + (10 + 35 + 10) * MINUTE },
+    ])
+  })
+
+  it('goes on switching when the caller of a command goes away', async () => {
+    await playing([0, 1, 2])
+    const { runtime } = real.app
+    const caller = runtime.runFork(real.app.service(RotationService).dispatch({ kind: 'next' }))
+    caller.interruptUnsafe()
+    await shows({ [A]: 1 })
+    expect(await settledRows(waiting)).toMatchObject([{ position: 1 }])
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: 2 })
+  })
 })
 
-// ── Without a database ─────────────────────────────────────────────────────
-
-describe('when the database cannot be opened', () => {
-  it('still restores the other screens, and finds no playlist to start', () =>
-    run(
-      Effect.gen(function* () {
-        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-        const app = yield* boot({ brokenDatabase: true })
-
-        const restored = yield* app.dispatch({
-          kind: 'restore',
-          others: async (current: ReadonlyMap<string, ScreenState>) =>
-            current.size === 0
-              ? [
-                  {
-                    screens: ['DP-1'],
-                    item: {
-                      kind: 'wallpaper-engine',
-                      wallpaperId: id('w'),
-                      options: { backgroundId: '/wp/w' },
-                    },
-                  },
-                ]
-              : [],
-        })
-        const started = yield* app.dispatch({
-          kind: 'start',
-          screens: ['DP-1'],
-          playlistId: 'mix',
-        })
-
-        expect(restored.shown?.shown).toEqual(['DP-1'])
-        expect(started.failed).toEqual([{ screen: 'DP-1', reason: 'no-playlist' }])
-        error.mockRestore()
-      }),
-    ))
+it('keeps the other screens when the saved rotations cannot be read', async () => {
+  await freshLaunch()
+  await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: A })
+  await quit()
+  real = await launch(START)
+  await real.app.sql('DROP TABLE playlist_rotations')
+  await real.restore()
+  await shows({ [A]: 3 })
+  await quit()
 })

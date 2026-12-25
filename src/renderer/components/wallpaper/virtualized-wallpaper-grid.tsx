@@ -37,6 +37,7 @@ interface VirtualizedWallpaperGridProps {
   emptyIcon?: LucideIcon
   emptyMessage?: string
   emptySubMessage?: string
+  emptyAction?: ReactNode
   renderCardOverlay?: (wallpaper: Wallpaper) => ReactNode
   columns?: number
   /** Available width from the shell, updated in the same render as its columns. */
@@ -56,6 +57,7 @@ export function VirtualizedWallpaperGrid({
   emptyIcon: EmptyIcon = FolderOpen,
   emptyMessage = 'No wallpapers found',
   emptySubMessage,
+  emptyAction,
   renderCardOverlay,
   columns: columnsOverride,
   width: widthOverride,
@@ -187,7 +189,12 @@ export function VirtualizedWallpaperGrid({
       {isLoading ? (
         skeleton
       ) : wallpapers.length === 0 ? (
-        <EmptyState icon={EmptyIcon} title={emptyMessage} description={emptySubMessage} />
+        <EmptyState
+          icon={EmptyIcon}
+          title={emptyMessage}
+          description={emptySubMessage}
+          action={emptyAction}
+        />
       ) : (
         rows
       )}

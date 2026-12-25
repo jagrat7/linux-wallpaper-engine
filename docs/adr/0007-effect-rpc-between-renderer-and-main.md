@@ -62,7 +62,7 @@ Outputs are the shared types from `src/shared/contracts` (`Wallpaper`, `Playlist
 
 ### Invalidation is a streaming procedure
 
-`invalidation.onInvalidate` is `Rpc.make(..., { stream: true })`. Its handler is a `Stream.callback` that subscribes to the invalidation service and unsubscribes when the stream ends. A window's stream ends when its port closes. `workshop.onConnectionEvent` works the same way.
+`invalidation.onInvalidate` is `Rpc.make(..., { stream: true })`. Its handler is a `Stream.callback` that subscribes to the invalidation service and unsubscribes when the stream ends. A window's stream ends when its port closes. Remote connection and download updates flow through `'remote.status'` on the same stream.
 
 ### The UI keeps TanStack Query
 
@@ -84,7 +84,7 @@ Route input moves from Zod to Effect Schema. Literal lists come from `src/shared
 
 ### Errors
 
-A procedure with a known failure declares it as a `Schema.TaggedError` class, and the UI gets that class back. Today that is `workshop.*`, which fails with `WorkshopUnavailable` when Steam cannot be reached (it was `PRECONDITION_FAILED`). Results that already carry `{ success: false, error }` keep doing so. Anything else, such as a service that throws, is a defect: the call fails with the defect's message and the server keeps running (`disableFatalDefects`), as a thrown tRPC procedure did.
+A procedure with a known failure declares it as a `Schema.TaggedError` class, and the UI gets that class back. Today that is `remote.*`, which fails with `RemoteUnavailable` when a remote cannot be reached or is not built yet (it was `PRECONDITION_FAILED`). Results that already carry `{ success: false, error }` keep doing so. Anything else, such as a service that throws, is a defect: the call fails with the defect's message and the server keeps running (`disableFatalDefects`), as a thrown tRPC procedure did.
 
 ### The CLI and remotes call the same group in process
 
@@ -108,7 +108,7 @@ For the branches still on tRPC:
 ## Why
 
 - **One schema per call, end to end.** Input, output and failures are on the procedure; the client and server both read them.
-- **Typed failures.** The UI matches `WorkshopUnavailable` by tag instead of a status code.
+- **Typed failures.** The UI matches `RemoteUnavailable` by tag instead of a status code.
 - **Any caller.** The group does not know about Electron. The window, the browser tab, tests and the CLI call it the same way.
 - **Effect all the way down.** Handlers are Effects and streams are Effect streams, the same model as the services moving to Effect.
 

@@ -1,34 +1,35 @@
 import type { ReactNode } from 'react'
 import { ArrowUpCircle } from 'lucide-react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { Duration } from 'effect'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ReminderBanner, reminderBannerLinkClass } from '@/components/reminder-banner'
 
 const linkClass = `font-medium underline underline-offset-2 transition-colors ${reminderBannerLinkClass.info}`
 
 /** Checks for an update once per launch; Settings reads the running version from the same result */
-export const updateCheckQuery = {
-  ...rpcQuery('app.checkUpdate'),
-  staleTime: Infinity,
-  refetchOnWindowFocus: false,
+export const updateCheckAtom = rpcQuery('app.checkUpdate', undefined, {
+  staleTime: Duration.infinity,
   retry: false,
-}
+})
+
+const updateSettingsAtom = rpcMutation('settings.update', { invalidates: ['settings.get'] })
+const openExternalAtom = rpcMutation('window.openExternal')
+const downloadUpdateAtom = rpcMutation('app.downloadUpdate')
+const installUpdateAtom = rpcMutation('app.installUpdate')
 
 export function UpdateReminderBanner() {
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
-  const { data: update } = useQuery(updateCheckQuery)
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const update = useAtomValue(updateCheckAtom, dataOf)
   // Only the AppImage downloads its own update; main pushes progress via `app.updateStatus`
-  const { data: download } = useQuery({
-    ...rpcQuery('app.updateStatus'),
-    enabled: Boolean(update?.canAutoUpdate),
-  })
-  const updateSettings = useMutation({
-    ...rpcMutation('settings.update'),
-    onSuccess: () => invalidate('settings.get'),
-  })
-  const openExternal = useMutation(rpcMutation('window.openExternal'))
-  const downloadUpdate = useMutation(rpcMutation('app.downloadUpdate'))
-  const installUpdate = useMutation(rpcMutation('app.installUpdate'))
+  const download = useAtomValue(
+    rpcQuery('app.updateStatus', undefined, { enabled: Boolean(update?.canAutoUpdate) }),
+    dataOf,
+  )
+  const updateSettings = useAtomSet(updateSettingsAtom)
+  const openExternal = useAtomSet(openExternalAtom)
+  const downloadUpdate = useAtomSet(downloadUpdateAtom)
+  const installUpdate = useAtomSet(installUpdateAtom)
 
   if (!settings || !update?.hasUpdate || !update.latestVersion) return null
   // Closing the banner hides it for this version, whatever the download is doing
@@ -37,7 +38,7 @@ export function UpdateReminderBanner() {
 
   const viewRelease = (
     <button
-      onClick={() => update.releaseUrl && openExternal.mutate({ url: update.releaseUrl })}
+      onClick={() => update.releaseUrl && openExternal({ url: update.releaseUrl })}
       className={linkClass}
     >
       View release
@@ -58,7 +59,7 @@ export function UpdateReminderBanner() {
     message = (
       <>
         <span className="font-medium">v{update.latestVersion} is ready.</span>{' '}
-        <button onClick={() => installUpdate.mutate()} className={linkClass}>
+        <button onClick={() => installUpdate()} className={linkClass}>
           Restart to update
         </button>
       </>
@@ -70,7 +71,7 @@ export function UpdateReminderBanner() {
           {downloadState === 'failed' ? 'Update failed.' : 'Update available:'}
         </span>{' '}
         {downloadState === 'failed' ? '' : `v${update.latestVersion} is out. `}
-        <button onClick={() => downloadUpdate.mutate()} className={linkClass}>
+        <button onClick={() => downloadUpdate()} className={linkClass}>
           {downloadState === 'failed' ? 'Try again' : 'Update now'}
         </button>{' '}
         · {viewRelease}
@@ -82,7 +83,7 @@ export function UpdateReminderBanner() {
     <ReminderBanner
       variant="info"
       icon={<ArrowUpCircle />}
-      onDismiss={() => updateSettings.mutate({ dismissedUpdateVersion: update.latestVersion })}
+      onDismiss={() => updateSettings({ dismissedUpdateVersion: update.latestVersion })}
     >
       {message}
     </ReminderBanner>

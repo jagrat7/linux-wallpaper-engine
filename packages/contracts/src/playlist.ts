@@ -70,37 +70,20 @@ export type PlaylistRef = { id: string }
 
 // ── Rotation ───────────────────────────────────────────────────────────────
 
-/** Where a rotation is: showing its next item, waiting for its next switch, or paused. */
-export type RotationPhase = 'applying' | 'waiting' | 'paused'
-
 /** A playlist running on one screen (docs/adr/0006-playlist-rotation-on-effect-fibers.md). */
 export interface Rotation {
   screen: string
   playlistId: string
-  /** The item shown, or being shown while applying. */
+  /** The wallpaper it shows, or is about to while it switches. */
   wallpaperId: WallpaperKey
-  phase: RotationPhase
-  /** When the next switch is due, in epoch ms; while applying after a failed show, the next try. Null while paused. */
-  dueAt: number | null
-  /** Time left when paused. */
-  remainingMs: number | null
-  /** Where the item is in this cycle's play order, from 0, and how many items the cycle has. */
-  position: number
-  length: number
+  paused: boolean
 }
 
-/** A playlist rotating on one screen, as the Playlists page, the status bar and the tray show it. */
-export interface ActivePlaylist {
+/** A rotation as the Playlists page and the status bar show it. */
+export interface ActivePlaylist extends Pick<Rotation, 'screen' | 'wallpaperId' | 'paused'> {
   /** The playlist's id. */
   id: string
   name: string
-  screen: string
-  /** The item showing, and its title when the library knows it. */
-  wallpaperId: WallpaperKey
+  /** The title of the wallpaper it shows, once the library has read it. */
   title: string | null
-  paused: boolean
-  /** When the next switch is due, in epoch ms; null while paused or switching. */
-  dueAt: number | null
-  position: number
-  length: number
 }

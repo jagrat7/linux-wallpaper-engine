@@ -1,13 +1,26 @@
 import { RotateCcw, Settings } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, queryClient, rpcKey, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { GlobalProperties } from './property-settings/global-properties'
 import { engineFieldDefault } from './property-settings/global-prop-variants'
 import { CustomProperties } from './property-settings/custom-properties'
 import { type Wallpaper } from '../wallpaper-card'
-import { ENGINE_OVERRIDE_FIELDS, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
+import {
+  ENGINE_OVERRIDE_FIELDS,
+  KIND_CAPABILITIES,
+  type WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+
+// Optimistic updates: apply immediately, roll back if the call fails, and
+// refetch on settle so the cache holds what was saved
+const saveAtom = rpcMutation('wallpaper.saveOverrides', {
+  optimistic: ({ id, overrides }) => [rpcQuery('wallpaper.getOverrides', { id }), () => overrides],
+})
+const resetAtom = rpcMutation('wallpaper.resetOverrides', {
+  optimistic: ({ id }) => [rpcQuery('wallpaper.getOverrides', { id }), () => ({})],
+})
 
 interface WallpaperSettingsProps {
   wallpaper: Wallpaper
@@ -17,52 +30,19 @@ interface WallpaperSettingsProps {
 // the engine flag overrides and custom wallpaper properties sections.
 export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
   const id = wallpaperKey(wallpaper.provider, wallpaper.id)
-  const queryKey = { id }
+  // Only the settings the renderer for this kind reads; an image has its scaling and nothing else
+  const capabilities = KIND_CAPABILITIES[wallpaper.kind]
+  const fields = ENGINE_OVERRIDE_FIELDS.filter((field) =>
+    capabilities.overrides.includes(field.key),
+  )
 
-  const { data: overrides } = useQuery(rpcQuery('wallpaper.getOverrides', queryKey))
+  const overrides = useAtomValue(rpcQuery('wallpaper.getOverrides', { id }), dataOf)
 
   // Global settings provide the fallback values unset fields display
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
-  // Optimistic updates: apply immediately, roll back to the snapshot if the
-  // mutation fails, and refetch on settle so the cache holds what was saved
-  const saveMutation = useMutation({
-    ...rpcMutation('wallpaper.saveOverrides'),
-    onMutate: async ({ overrides: newOverrides }) => {
-      await queryClient.cancelQueries({ queryKey: rpcKey('wallpaper.getOverrides', queryKey) })
-      const previous = queryClient.getQueryData(
-        rpcQuery('wallpaper.getOverrides', queryKey).queryKey,
-      )
-      queryClient.setQueryData(rpcQuery('wallpaper.getOverrides', queryKey).queryKey, newOverrides)
-      return { previous }
-    },
-    onError: (_error, _variables, context) => {
-      queryClient.setQueryData(
-        rpcQuery('wallpaper.getOverrides', queryKey).queryKey,
-        context?.previous,
-      )
-    },
-    onSettled: () => invalidate('wallpaper.getOverrides', queryKey),
-  })
-
-  const resetMutation = useMutation({
-    ...rpcMutation('wallpaper.resetOverrides'),
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: rpcKey('wallpaper.getOverrides', queryKey) })
-      const previous = queryClient.getQueryData(
-        rpcQuery('wallpaper.getOverrides', queryKey).queryKey,
-      )
-      queryClient.setQueryData(rpcQuery('wallpaper.getOverrides', queryKey).queryKey, {})
-      return { previous }
-    },
-    onError: (_error, _variables, context) => {
-      queryClient.setQueryData(
-        rpcQuery('wallpaper.getOverrides', queryKey).queryKey,
-        context?.previous,
-      )
-    },
-    onSettled: () => invalidate('wallpaper.getOverrides', queryKey),
-  })
+  const save = useAtomSet(saveAtom)
+  const [resetting, reset] = useAtom(resetAtom)
 
   const updateOverride = <K extends keyof WallpaperOverrides>(
     key: K,
@@ -74,13 +54,13 @@ export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
       clearOverride(key)
       return
     }
-    saveMutation.mutate({ id, overrides: { ...overrides, [key]: value } })
+    save({ id, overrides: { ...overrides, [key]: value } })
   }
 
   const clearOverride = (key: keyof WallpaperOverrides) => {
     const updated = { ...overrides }
     delete updated[key]
-    saveMutation.mutate({ id, overrides: updated })
+    save({ id, overrides: updated })
   }
 
   const hasOverrides = overrides && Object.keys(overrides).length > 0
@@ -100,6 +80,7 @@ export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
         </p>
 
         <GlobalProperties
+          fields={fields}
           overrides={overrides}
           settings={settings}
           onUpdate={updateOverride}
@@ -107,21 +88,25 @@ export function WallpaperSettings({ wallpaper }: WallpaperSettingsProps) {
         />
 
         {/* Per-wallpaper custom properties (--set-property) */}
-        <CustomProperties
-          wallpaperPath={wallpaper.path ?? ''}
-          values={overrides?.customProperties}
-          onChange={(values) =>
-            values ? updateOverride('customProperties', values) : clearOverride('customProperties')
-          }
-        />
+        {capabilities.properties && (
+          <CustomProperties
+            wallpaperPath={wallpaper.path ?? ''}
+            values={overrides?.customProperties}
+            onChange={(values) =>
+              values
+                ? updateOverride('customProperties', values)
+                : clearOverride('customProperties')
+            }
+          />
+        )}
 
         {hasOverrides && (
           <Button
             variant="ghost"
             size="sm"
             className="text-muted-foreground mt-2 w-full gap-2"
-            onClick={() => resetMutation.mutate({ id })}
-            disabled={resetMutation.isPending}
+            onClick={() => reset({ id })}
+            disabled={resetting.waiting}
           >
             <RotateCcw className="size-3.5" />
             Reset to Global Defaults

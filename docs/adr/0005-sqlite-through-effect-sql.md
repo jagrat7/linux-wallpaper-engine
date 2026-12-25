@@ -1,6 +1,6 @@
 # 5. App data lives in one SQLite file, reached through Effect SQL
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library, by step 3, overrides and compatibility, by step 4, playlists, which also swapped steps 4 and 5, by step 5, screen state, and by native playlists (ADR 0006), after which the app never writes Steam's `config.json`. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database.
+Status: accepted, 2026-11-28; amended 2026-11-29 by step 2, the library, by step 3, overrides and compatibility, by step 4, playlists, which also swapped steps 4 and 5, and by step 5, screen state. Issues: JAG-72, JAG-77. Builds on ADR 0001, whose remembered scan moves into the database. Amended 2026-11-30 by ADR 0008: the providers own `wallpapers` and `wallpaper_overrides` in `provider.sql.ts`, where this text says the wallpaper service, and `screen_state.options` is no longer read. Amended by ADR 0006, native playlists: the app never writes Steam's `config.json`.
 
 ## Context
 
@@ -39,9 +39,9 @@ export interface Database {
 export const databaseService: Database & { open(options: DatabaseOptions): Promise<void> }
 ```
 
-`DatabaseOptions.migrations` defaults to `appMigrations(<the database file's folder>)`, so the imports find the app's old JSON files beside `library.db`. Tests pass `appMigrations(<a temporary folder>)` with `:memory:`.
+`DatabaseOptions.migrations` defaults to `appMigrations(oldFilesFolder)`, and `oldFilesFolder` to the database file's folder, so the imports find the app's old JSON files beside `library.db`. Tests pass `oldFilesFolder: <a temporary folder>` with `:memory:`.
 
-`DatabaseOptions.imports` holds the imports that are not migrations: of files another program owns, and of the app's own files whose rows need theirs; see "Files the app does not own" below. Main passes `appImports(<Steam libraries>, <user data folder>)`, the libraries from the same root discovery as the Steam provider. With no libraries the playlist import finds nothing. It defaults to none. Main opens the database even when finding the libraries fails, since the supervisor's first command waits for it; it passes `null` for the libraries then, which leaves `steam_playlists` out, so it stays owed until a launch finds them. An import that ran with no libraries would count as done.
+`DatabaseOptions.imports` holds the imports that are not migrations: of files another program owns, and of the app's own files whose rows need theirs; see "Files the app does not own" below. Main passes `steamLibraries`, the libraries from the same root discovery as the Steam provider, and the database runs `appImports(steamLibraries, oldFilesFolder)`. With no libraries the playlist import finds nothing. Without `steamLibraries` or `imports` it runs none. Main opens the database even when finding the libraries fails, since the supervisor's first command waits for it; it passes `null` for the libraries then, which leaves `steam_playlists` out, so it stays owed until a launch finds them. An import that ran with no libraries would count as done.
 
 Opening the file:
 
@@ -53,7 +53,7 @@ Opening the file:
 
 Each service owns its tables and writes its own SQL. Another service may read a table it does not own, such as finding a wallpaper's id from its folder in `wallpapers`, but writes only its own. Rows are turned into the shared types in `src/shared/contracts/` inside the service, so no row type reaches an RPC procedure (ADR 0007) or the UI. The service interfaces keep their verbs.
 
-A service keeps its SQL in one file beside it, such as [`wallpaper.sql.ts`](../../src/main/services/wallpaper/wallpaper.sql.ts): its queries as Effect programs, the row schema that checks kinds and types, and the mapping to and from the shared type. The service runs them with `databaseService.run`. Imports are not there: each is a migration, or an import of another program's file, in `database.migrations.ts`, which never changes once released, so a later change to a service's queries cannot change an old import.
+A service keeps its SQL in one file beside it, such as [`provider.sql.ts`](../../src/main/services/providers/provider.sql.ts): its queries as Effect programs, the row schema that checks kinds and types, and the mapping to and from the shared type. The service runs them with `databaseService.run`. Imports are not there: each is a migration, or an import of another program's file, in `database.migrations.ts`, which never changes once released, so a later change to a service's queries cannot change an old import.
 
 Saved data is keyed by `<provider>:<id>`, such as `steam:3785631484`. For Steam the id is the Workshop folder name, so the old path keys convert without a library scan.
 
@@ -76,7 +76,7 @@ The first migration, [`0001_initial_schema`](../../src/main/services/database/da
 
 Each step adds a migration that imports its part's old JSON under the new ids, then switches its service over. The old files are read, never changed or deleted. After step 2 the wallpaper service reads and writes `wallpapers`. After step 3 it also owns `wallpaper_overrides`, and the compatibility service owns `compatibility`. After step 4 the playlist service owns `playlists` and `playlist_items`. After step 5 the supervisor owns `screen_state`, and nothing reads or writes `active-wallpapers.json`.
 
-Settings stay in `electron-store`. They are one small record with defaults, read at startup. The lists of local folders and git repositories stay there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
+Settings stay in `electron-store`. They are one small record with defaults, read at startup. The list of local folders stays there too (ADR 0001): a wallpaper's id already says which one it came from, so nothing needs a table.
 
 ## Moving existing users
 

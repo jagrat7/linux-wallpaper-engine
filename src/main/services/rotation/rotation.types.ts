@@ -1,18 +1,18 @@
-import type { RotationPhase } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { Placement, ScreenState, SupervisorResults } from '../supervisor/supervisor'
+import type { Placement } from '@wallpaperx/contracts/supervisor'
 
 export type RotationCommand =
   /**
    * Start a playlist on screens, one rotation per screen, replacing whatever
-   * they show or rotate, in one `show`. Plays, even on a paused screen.
+   * they show or rotate, in one `show`. Every connected screen when `screens` is
+   * left out; the one window in window mode. Plays, even on a paused screen.
    */
-  | { kind: 'start'; screens: string[]; playlistId: string }
+  | { kind: 'start'; screens?: string[]; playlistId: string }
   /**
    * All rotating screens when `screens` is left out. `next` and `previous` keep a
    * paused screen paused, with a full interval left. `pause` and `resume` pause
    * the backend and the clock together. `stop` ends rotation and leaves the
-   * current wallpaper showing.
+   * current wallpaper showing; in window mode the window's goes with any screen named.
    */
   | { kind: 'next' | 'previous' | 'pause' | 'resume' | 'stop'; screens?: string[] }
   /**
@@ -22,15 +22,12 @@ export type RotationCommand =
    */
   | { kind: 'reload'; playlistId: string }
   /**
-   * Show every screen again in one `show` with `replace`: each rotating screen
-   * with its item, and the rest as `others` places them from the screens no
-   * rotation runs on. The first one, at launch, picks each rotation up from its
-   * saved row first. Reapply uses it too.
+   * Start every screen again, as the supervisor's `restart`, with each rotating
+   * screen on its item. The first one, at launch, picks each rotation up from its
+   * saved row first. A change of the settings uses it too, since window mode moves
+   * a rotation into the window.
    */
-  | {
-      kind: 'restore'
-      others: (current: ReadonlyMap<string, ScreenState>) => Promise<Placement[]>
-    }
+  | { kind: 'restore' }
   /** The system woke from suspend: each waiting rotation waits again from its saved deadline. */
   | { kind: 'wake' }
 
@@ -43,18 +40,20 @@ export type RotationFailure =
   | 'empty-playlist'
   /** No item of the playlist is installed, so the rotation ended. */
   | 'nothing-playable'
-  /** The backend is not installed. The rotation is kept for a later launch. */
+  /** The backend is missing, or a version the app cannot drive. The rotation is kept for a later launch. */
   | 'missing-backend'
+  | 'unusable-backend'
   | 'failed'
 
 export interface RotationResult {
   changed: string[]
   failed: { screen: string; reason: RotationFailure; message?: string }[]
-  /** `restore` only: how its `show` went, for every screen it placed. */
-  shown?: SupervisorResults['show']
 }
 
 // ── Inside the rotation service ────────────────────────────────────────────
+
+/** Where a rotation is: showing its next item, waiting for its next switch, or paused. */
+export type RotationPhase = 'applying' | 'waiting' | 'paused'
 
 /** One rotation as its `playlist_rotations` row holds it. */
 export interface RotationState {
@@ -85,3 +84,30 @@ export type Recovery =
   /** The deadline passed while the app was down: switch once. Missed switches are not replayed. */
   | { kind: 'switch-now' }
   | { kind: 'restore-paused' }
+
+/** Which way a rotation moves: forward on its own, or as the user asked. */
+export type Direction = 1 | -1
+
+/** What a rotation's fiber does next. */
+export type Step =
+  /** Wait for the saved deadline, then switch. */
+  | { kind: 'wait'; state: RotationState }
+  /** The deadline passed: save the next item as applying. */
+  | { kind: 'switch'; state: RotationState }
+  /** Show the saved item, then wait or retry; `by` is the way a failure streak walks. */
+  | { kind: 'apply'; state: RotationState; by: Direction }
+  /** A show failed: wait a little, then show the saved item. */
+  | { kind: 'retry'; state: RotationState; by: Direction }
+
+/** The item a rotation shows next. */
+export interface Resolved {
+  state: RotationState
+  item: Placement['item']
+  /** How long it shows. */
+  delay: number
+  /** The playlist's overrides it starts with, as text, to tell when they changed. */
+  overrides: string
+}
+
+/** How a show went for one screen. */
+export type Outcome = 'shown' | { reason: RotationFailure; message?: string }

@@ -36,20 +36,18 @@ describe('screenPatterns', () => {
     expect(matches(patterns, 'linux-wallpaperengine --bg /wp/ab')).toBe(false)
   })
 
-  it("finds an older release's windowed playlist under any name, which this app never starts", () => {
-    for (const patterns of [
-      screenPatterns('default', {}),
-      screenPatterns('default', { backgroundId: '/wp/a' }),
-    ]) {
-      expect(matches(patterns, 'linux-wallpaperengine --playlist Mix --fps 30')).toBe(true)
-      expect(
-        matches(patterns, 'linux-wallpaperengine --window 0x0x800x600 --playlist Renamed'),
-      ).toBe(true)
-    }
+  it('finds a window an older release started on the playlist, by the name it had', () => {
+    const patterns = screenPatterns('default', { playlist: 'Mix', backgroundId: '/wp/a' })
+
+    expect(matches(patterns, 'linux-wallpaperengine --playlist Mix --fps 30')).toBe(true)
+    expect(matches(patterns, 'linux-wallpaperengine --window 0x0x800x600 --playlist Mix')).toBe(
+      true,
+    )
+    expect(matches(patterns, 'linux-wallpaperengine --playlist Mixer')).toBe(false)
   })
 
-  it('never matches a per-screen backend running the same wallpaper or a playlist', () => {
-    const patterns = screenPatterns('default', { backgroundId: '/wp/a' })
+  it('never matches a per-screen backend running the same wallpaper or playlist', () => {
+    const patterns = screenPatterns('default', { playlist: 'Mix', backgroundId: '/wp/a' })
 
     expect(matches(patterns, 'linux-wallpaperengine --screen-root eDP-1 --bg /wp/a')).toBe(false)
     expect(matches(patterns, 'linux-wallpaperengine --screen-root eDP-1 --playlist Mix')).toBe(

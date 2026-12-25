@@ -1,110 +1,82 @@
 import type { ChildProcess } from 'node:child_process'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
+import { Deferred, Effect, Exit, Option, type Scope } from 'effect'
 import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
-  type ScreenItem,
-  type WallpaperOverrides,
-} from '@wallpaperx/contracts/wallpaper'
-import { hostCommandExists } from '../../../utils/host'
-import { compatibilityService } from '../../compatibility'
-import { playlistService } from '../../playlists/playlist'
-import { settingsService } from '../../settings'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { IRenderer } from '../renderer.interface'
-import type { RenderSession, StartResult } from '../renderer.types'
+  ExitedEarly,
+  StartFailed,
+  type IRenderer,
+  type ProbeResult,
+  type RenderSession,
+  type StartError,
+} from '@wallpaperx/contracts/renderer'
 import {
   BackendProcesses,
+  QUITTING_MESSAGE,
   REPLACE_GRACE_MS,
-  debugLog,
+  checkBackend,
   exitedEarly,
   killMatching,
+  overridesOf,
   pipeOutput,
-  waitForExit,
+  quitting,
+  savedPathOf,
+  settingsFor,
+  wallpaperPathOf,
 } from '../renderer.utils'
-import { engineArgs, probeArgs, screenPatterns, wallpaperArgs } from './wallpaper-engine.utils'
-
-const BACKEND = 'linux-wallpaperengine'
-
-// How long a compatibility probe runs before what it wrote counts as its verdict
-const PROBE_TIMEOUT_MS = 5000
-
-// How long a probe that died waits for the rest of its output, which can still be in the pipe
-const PROBE_DRAIN_MS = 1000
-
-const QUITTING_MESSAGE = 'The app is quitting'
-const QUITTING: StartResult = { ok: false, reason: 'failed', message: QUITTING_MESSAGE }
-
-/** What a compatibility probe saw: everything the backend wrote to stderr, and whether it died by itself. */
-export interface ProbeResult {
-  stderr: string
-  exitedEarly: boolean
-}
-
-// A backend that has been spawned but not yet handed out in a session
-interface Launch {
-  proc: ChildProcess
-  /** Call once `start` hands the session out; exits before that are `start`'s to report. */
-  handOut(): void
-}
+import type { Launch, OnExit, RendererDeps } from '../renderer.types'
+import {
+  BACKEND,
+  PROBE_DRAIN_MS,
+  PROBE_TIMEOUT_MS,
+  engineArgs,
+  probeArgs,
+  screenPatterns,
+  startOptions,
+  wallpaperArgs,
+} from './wallpaper-engine.utils'
 
 /**
  * Shows Wallpaper Engine projects with `linux-wallpaperengine`, one process per
  * start: one for every screen showing the same wallpaper, or one window in
- * window mode (screen `'default'`). Owns the command line, the backend's output
- * and the compatibility check on a running backend. See
+ * window mode (screen `'default'`). A screen item names its wallpaper by id, so
+ * each start finds the folder in the library and builds the command line from
+ * the settings and the wallpaper's overrides as they are then. Owns the
+ * backend's output and the compatibility check on a running backend. See
  * docs/adr/0002-renderer-owns-the-session.md.
  */
-class WallpaperEngineRenderer implements IRenderer {
-  private static instance: WallpaperEngineRenderer | null = null
-
+export class WallpaperEngineRenderer implements IRenderer {
   readonly kinds = ['wallpaper-engine'] as const
 
   private processes = new BackendProcesses(BACKEND)
   private closed = false
 
-  private constructor() {}
-
-  /** The one renderer for Wallpaper Engine projects. */
-  static getInstance(): WallpaperEngineRenderer {
-    if (!WallpaperEngineRenderer.instance) {
-      WallpaperEngineRenderer.instance = new WallpaperEngineRenderer()
-    }
-    return WallpaperEngineRenderer.instance
-  }
+  /** `deps` holds the services it reads, from the renderer service's layer. */
+  constructor(private readonly deps: RendererDeps) {}
 
   /**
-   * Start one backend showing `item`'s wallpaper on every screen in `screens`.
-   * A playlist's item is one wallpaper too: the rotation service switches them.
-   * One that dies within a moment counts as `exited-early`. Screen `'default'`
-   * is the window-mode screen and gets no `--screen-root`.
+   * Start one backend for every screen in `screens`. A linux-wallpaperengine
+   * that is missing, or too old to take every flag the app passes, is refused
+   * first (`MissingBackend`, `UnusableBackend`). A wallpaper that dies
+   * within a moment is `ExitedEarly`.
+   * Screen `'default'` is the window-mode screen and gets no `--screen-root`.
    */
-  async start(request: Parameters<IRenderer['start']>[0]): Promise<StartResult> {
+  readonly start = Effect.fnUntraced(function* (
+    this: WallpaperEngineRenderer,
+    request: Parameters<IRenderer['start']>[0],
+  ): Effect.fn.Return<RenderSession[], StartError, Scope.Scope> {
     const { screens, item } = request
     const onExit = (lost: readonly string[]) => request.onExit(lost)
-    if (this.closed) return QUITTING
-    if (screens.length === 0) return { ok: false, reason: 'failed', message: 'No screens given' }
-    if (!(await hostCommandExists(BACKEND))) {
-      return { ok: false, reason: 'missing-backend', message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE }
-    }
+    if (this.closed) return yield* quitting()
+    if (screens.length === 0) return yield* new StartFailed({ message: 'No screens given' })
+    yield* checkBackend(this.deps, WALLPAPER_ENGINE_BACKEND)
 
-    let launch: Launch
-    try {
-      launch = await this.launchWallpaper(screens, item, onExit)
-      if (await exitedEarly(launch.proc))
-        return this.closed ? QUITTING : { ok: false, reason: 'exited-early' }
-    } catch (error) {
-      return {
-        ok: false,
-        reason: 'failed',
-        message: error instanceof Error ? error.message : 'Failed to start the backend',
-      }
-    }
-
+    const launch = yield* this.launch(screens, item, onExit)
     // Shutdown killed it while it started
-    if (this.closed) return QUITTING
+    if (this.closed) return yield* quitting()
     launch.handOut()
-    return { ok: true, sessions: [this.session(launch.proc, screens)] }
-  }
+    return [this.session(launch.proc, screens)]
+  }, Effect.scoped)
 
   /**
    * Kill, by command line, a backend an earlier run left showing `item` on
@@ -112,13 +84,24 @@ class WallpaperEngineRenderer implements IRenderer {
    * per-screen backend is found by its `--screen-root`, so a live one on the
    * same screen would die too.
    */
-  async clear({ screens, item }: Parameters<IRenderer['clear']>[0]): Promise<void> {
+  readonly clear = Effect.fnUntraced(function* (
+    this: WallpaperEngineRenderer,
+    { screens, item }: Parameters<IRenderer['clear']>[0],
+  ) {
+    // A window-mode backend is found by the folder it was started with, or by the
+    // playlist's name when a release before native playlists started it
+    const windowed = screens.includes(WINDOW_SCREEN)
+    const playlist =
+      windowed && item.playlistId
+        ? (yield* this.deps.playlist.getPlaylist({ id: item.playlistId }))?.name
+        : undefined
+    const backgroundId = windowed ? yield* savedPathOf(this.deps, item.wallpaperId) : null
     const patterns = screens.flatMap((screen) =>
-      screenPatterns(screen, { backgroundId: item.options.backgroundId }),
+      screenPatterns(screen, { playlist, backgroundId: backgroundId ?? undefined }),
     )
     // Give the compositor a moment to drop the killed backend's surface
-    if (await killMatching(patterns)) await sleep(REPLACE_GRACE_MS)
-  }
+    if (yield* killMatching(patterns)) yield* Effect.sleep(REPLACE_GRACE_MS)
+  })
 
   /** Kill every backend and compatibility probe this renderer started, and refuse new ones. */
   shutdown(): void {
@@ -129,121 +112,153 @@ class WallpaperEngineRenderer implements IRenderer {
   /**
    * The compatibility scan's way in, not on `IRenderer` since only this backend
    * can be scanned. Runs `wallpaperPath` in a 1×1 window for up to five
-   * seconds and hands back what it wrote to stderr. Resolves `undefined` when
-   * the app quits during the probe, so a quit marks nothing broken.
+   * seconds and hands back what it wrote to stderr. `undefined` when the app
+   * quits during the probe, so a quit marks nothing broken. The probe's
+   * backend dies with it, however it ends.
    */
-  probe(wallpaperPath: string): Promise<ProbeResult | undefined> {
-    if (this.closed) return Promise.resolve(undefined)
-    const { promise, resolve } = Promise.withResolvers<ProbeResult | undefined>()
-    let stderr = ''
-    let proc: ChildProcess | undefined
-    let settled = false
-
-    const finish = (result: ProbeResult | undefined) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      if (proc) this.processes.kill(proc)
-      resolve(result)
-    }
-    const timer = setTimeout(() => finish({ stderr, exitedEarly: false }), PROBE_TIMEOUT_MS)
-
-    try {
-      proc = this.processes.spawn(probeArgs(wallpaperPath), {
-        stdio: ['ignore', 'ignore', 'pipe'],
-        onExit: ({ killed }) => {
-          if (killed) return finish(undefined)
+  readonly probe = Effect.fnUntraced(
+    function* (
+      this: WallpaperEngineRenderer,
+      wallpaperPath: string,
+    ): Effect.fn.Return<ProbeResult | undefined, string, Scope.Scope> {
+      if (this.closed) return undefined
+      let stderr = ''
+      // How the backend ended, and when its output is all read. Both are wired
+      // up as it spawns, so neither event can be missed
+      const ended = Deferred.makeUnsafe<'killed' | 'exited' | 'error'>()
+      const drained = Deferred.makeUnsafe<void>()
+      const spawn = Effect.try({
+        try: () => {
+          const proc = this.processes.spawn(probeArgs(wallpaperPath), {
+            stdio: ['ignore', 'ignore', 'pipe'],
+            onExit: ({ killed }) =>
+              Deferred.doneUnsafe(ended, Exit.succeed(killed ? 'killed' : 'exited')),
+          })
+          proc.stderr?.on('data', (chunk: Buffer) => {
+            stderr += chunk.toString()
+          })
           // 'exit' can come before the last of stderr is read; 'close' comes after it
-          const drained = () => finish({ stderr, exitedEarly: true })
-          proc?.once('close', drained)
-          setTimeout(drained, PROBE_DRAIN_MS)
+          proc.once('close', () => Deferred.doneUnsafe(drained, Exit.void))
+          proc.on('error', () => Deferred.doneUnsafe(ended, Exit.succeed('error')))
+          return proc
         },
+        catch: (error) => (error instanceof Error ? error.message : ''),
       })
-    } catch (error) {
-      finish({ stderr: error instanceof Error ? error.message : '', exitedEarly: true })
-      return promise
-    }
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString()
-    })
-    proc.on('error', () => finish({ stderr, exitedEarly: true }))
-    return promise
-  }
+      yield* Effect.acquireRelease(spawn, (proc) => Effect.sync(() => this.processes.kill(proc)))
+
+      const outcome = yield* Deferred.await(ended).pipe(Effect.timeoutOption(PROBE_TIMEOUT_MS))
+      // Still running after five seconds: what it wrote is the verdict
+      if (Option.isNone(outcome)) return { stderr, exitedEarly: false }
+      if (outcome.value === 'killed') return undefined
+      if (outcome.value === 'exited') {
+        yield* Deferred.await(drained).pipe(Effect.timeoutOption(PROBE_DRAIN_MS))
+      }
+      return { stderr, exitedEarly: true }
+    },
+    // A backend that cannot be spawned at all says why in place of its stderr
+    Effect.catch((stderr) => Effect.succeed({ stderr, exitedEarly: true })),
+    Effect.scoped,
+  )
 
   // ── Private ────────────────────────────────────────────────────────────
 
-  /** Spawn a backend showing `item`'s wallpaper on `screens`, with its overrides and the assets folder. */
-  private async launchWallpaper(
-    screens: string[],
-    { wallpaperId, options }: ScreenItem,
-    onExit: (screens: readonly string[]) => void,
-  ): Promise<Launch> {
-    const overrides = await this.overridesOf(wallpaperId)
-    const assetsDir =
-      settingsService.getSetting('assetsDir') ??
-      (await playlistService.resolveWallpaperEngineAssetsDir())
-    const args = wallpaperArgs(screens, options, engineArgs(options, overrides, assetsDir))
-    return this.spawn(screens, args, wallpaperId, onExit)
-  }
-
   /**
-   * The user's overrides of wallpaper `wallpaperId`, from the wallpaper service.
-   * None when that fails, so the wallpaper still shows.
+   * Spawn the backend showing `item` on `screens`, as a resource of the start,
+   * so it dies with a start that fails. A wallpaper that dies within a moment is
+   * `ExitedEarly`. Anything unexpected fails the start with its message.
    */
-  private async overridesOf(wallpaperId: WallpaperKey): Promise<WallpaperOverrides> {
-    try {
-      // Loaded here: the wallpaper service imports the supervisor, which imports this renderer
-      const { wallpaperService } = await import('../../wallpaper/wallpaper')
-      return (await wallpaperService.overrides({ op: 'get', wallpaperId })) ?? {}
-    } catch (error) {
-      console.error(`Reading the overrides of ${wallpaperId} failed, showing it without:`, error)
-      return {}
-    }
-  }
+  private readonly launch = Effect.fnUntraced(
+    function* (
+      this: WallpaperEngineRenderer,
+      screens: string[],
+      item: ScreenItem,
+      onExit: OnExit,
+    ): Effect.fn.Return<Launch, StartError, Scope.Scope> {
+      const folder = yield* wallpaperPathOf(this.deps, item.wallpaperId)
+      if (folder === null) {
+        return yield* new StartFailed({ message: 'This wallpaper is not in the library' })
+      }
+      const launch = yield* this.launchWallpaper(screens, item, folder, onExit)
+      if (!(yield* exitedEarly(launch.proc))) return launch
+      if (this.closed) return yield* quitting()
+      return yield* new ExitedEarly({})
+    },
+    Effect.catchDefect((defect) =>
+      Effect.fail(
+        new StartFailed({
+          message: defect instanceof Error ? defect.message : 'Failed to start the backend',
+        }),
+      ),
+    ),
+  )
+
+  /** Spawn a backend showing the wallpaper in `folder` on `screens`, with the settings, its overrides and the assets folder. */
+  private readonly launchWallpaper = Effect.fnUntraced(function* (
+    this: WallpaperEngineRenderer,
+    screens: string[],
+    item: ScreenItem,
+    folder: string,
+    onExit: OnExit,
+  ): Effect.fn.Return<Launch, StartFailed, Scope.Scope> {
+    const settings = yield* settingsFor(this.deps, item)
+    const options = startOptions(settings, folder, screens)
+    const overrides = yield* overridesOf(this.deps, item.wallpaperId)
+    const assetsDir =
+      settings.assetsDir ?? (yield* this.deps.playlist.resolveWallpaperEngineAssetsDir())
+    const args = wallpaperArgs(screens, options, engineArgs(options, overrides, assetsDir))
+    return yield* this.spawn(screens, args, item.wallpaperId, onExit)
+  })
 
   /**
-   * Spawn the backend with `args`, wire its output to the debug log and the
+   * Spawn the backend with `args` as a resource of the current scope, killed
+   * when the start fails, wire its output to the debug log and the
    * compatibility check, and hold back `onExit` until `start` hands it out.
-   * Throws once the app is quitting, since `shutdown` could no longer kill it.
+   * Fails once the app is quitting, since `shutdown` could no longer kill it.
    */
   private spawn(
     screens: string[],
     args: string[],
     wallpaperId: WallpaperKey,
-    onExit: (screens: readonly string[]) => void,
-  ): Launch {
-    if (this.closed) throw new Error(QUITTING_MESSAGE)
-    const addLine = debugLog.open(screens[0], `${BACKEND} ${args.join(' ')}`)
-    let handedOut = false
-    const proc = this.processes.spawn(args, {
-      // stderr is always read, for the compatibility check
-      stdio: addLine ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'],
-      onExit: ({ killed }) => {
-        if (handedOut && !killed && !this.closed) onExit(screens)
+    onExit: OnExit,
+  ): Effect.Effect<Launch, StartFailed, Scope.Scope> {
+    const launch = Effect.try({
+      try: (): Launch => {
+        if (this.closed) throw new Error(QUITTING_MESSAGE)
+        const addLine = this.deps.debugLog.open(screens[0], `${BACKEND} ${args.join(' ')}`)
+        let handedOut = false
+        const proc = this.processes.spawn(args, {
+          // stderr is always read, for the compatibility check
+          stdio: addLine ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'],
+          onExit: ({ killed }) => {
+            if (handedOut && !killed && !this.closed) onExit(screens)
+          },
+        })
+        this.deps.compatibility.monitorProcess(proc, wallpaperId)
+        pipeOutput(proc, addLine)
+        return {
+          proc,
+          handOut: () => {
+            handedOut = true
+          },
+        }
       },
+      catch: (error) =>
+        new StartFailed({
+          message: error instanceof Error ? error.message : 'Failed to start the backend',
+        }),
     })
-    compatibilityService.monitorProcess(proc, wallpaperId)
-    pipeOutput(proc, addLine)
-    return {
-      proc,
-      handOut: () => {
-        handedOut = true
-      },
-    }
+    return Effect.acquireRelease(launch, ({ proc }, exit) =>
+      Exit.isSuccess(exit) ? Effect.void : this.processes.stop(proc),
+    )
   }
 
   /** The session that stops, freezes and resumes `proc`, the backend drawing `screens`. */
   private session(proc: ChildProcess, screens: string[]): RenderSession {
     return {
       screens: [...screens],
-      stop: async () => {
-        this.processes.kill(proc)
-        await waitForExit(proc)
-      },
-      pause: () => this.processes.signal('SIGSTOP', proc),
-      resume: () => this.processes.signal('SIGCONT', proc),
+      stop: this.processes.stop(proc),
+      pause: this.processes.signal('SIGSTOP', proc),
+      resume: this.processes.signal('SIGCONT', proc),
     }
   }
 }
-
-export const wallpaperEngineRenderer = WallpaperEngineRenderer.getInstance()

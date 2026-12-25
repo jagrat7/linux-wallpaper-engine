@@ -1,25 +1,10 @@
 name: Distro tests
 
 # Builds the release packages with electron-builder, then installs and launches each
-# one on the distro it targets. The release workflow calls this before publishing.
+# one on the distro it targets and runs the core e2e suite against it. The release
+# workflow calls this before publishing. They are slow, so pull requests skip them;
+# run them on a branch by hand when needed.
 on:
-  pull_request:
-    paths:
-      - electron-builder.yml
-      - package.json
-      - bun.lock
-      - distro/**
-      - scripts/**
-      - src/main/main.ts
-      - src/main/utils/autostart.ts
-      - vite.config.mts
-      - flake.nix
-      - flake.lock
-      - src/main/services/updater.ts
-      - src/main/rpc/routes/app.ts
-      - src/renderer/components/update-reminder-banner.tsx
-      - dev/verify/lwe
-      - .github/workflows/distro-test.yml
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -37,8 +22,8 @@ permissions:
 
 concurrency:
   group: distro-test-${{ inputs.ref || github.ref }}
-  # A release run must finish; only superseded PR runs are cancelled
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A release run must finish
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -101,7 +86,7 @@ jobs:
     name: Test on ${{ matrix.distro }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -125,6 +110,23 @@ jobs:
         with:
           node-version: 26
 
+      # The e2e runner and its engine, which the container runs from the mounted checkout
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          # The suite runs the installed package, never the electron package
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
       - uses: actions/download-artifact@v8
         with:
           name: packages
@@ -138,8 +140,10 @@ jobs:
       - name: Allow user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Install, launch and drive the app
+      - name: Install, launch and drive the app, then run the e2e suite
         run: bash scripts/ci/distro-smoke.sh ${{ matrix.distro }} release smoke-output
+        env:
+          E2E_TELEMETRY_DISABLED: '1'
 
       - uses: actions/upload-artifact@v7
         if: always()

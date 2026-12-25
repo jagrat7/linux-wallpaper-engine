@@ -1,25 +1,18 @@
 import { Effect, Option, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { PROVIDER_IDS, type WallpaperKey } from '@wallpaperx/contracts/provider'
+import { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { RotationState } from './rotation.types'
 
 // ── The rotation service's table ───────────────────────────────────────────
 // Each rotating screen has one row in `playlist_rotations`
 // (docs/adr/0006-playlist-rotation-on-effect-fibers.md). Rows become
-// `RotationState` here and never leave this file. `wallpapers` belongs to the
-// wallpaper service: this file only reads it, to find where an item is.
-
-const WallpaperKeyColumn = Schema.TemplateLiteral([
-  Schema.Literals(PROVIDER_IDS),
-  ':',
-  Schema.String,
-])
+// `RotationState` here and never leave this file.
 
 const RotationRow = Schema.Struct({
   screen: Schema.String,
   playlist_id: Schema.String,
   revision: Schema.Number,
-  sequence: Schema.fromJsonString(Schema.NonEmptyArray(WallpaperKeyColumn)),
+  sequence: Schema.fromJsonString(Schema.NonEmptyArray(WallpaperKey)),
   position: Schema.Number,
   phase: Schema.Literals(['applying', 'waiting', 'paused']),
   due_at: Schema.NullOr(Schema.Number),
@@ -131,17 +124,4 @@ export const deleteRotations = (screens?: readonly string[]) =>
         }>`DELETE FROM playlist_rotations WHERE screen IN ${sql.in(screens)} RETURNING screen`
       : sql<{ screen: string }>`DELETE FROM playlist_rotations RETURNING screen`
     return rows.map((row) => row.screen)
-  })
-
-/**
- * Where wallpaper `id` is, as the library saved it last: its folder and kind.
- * Null when the library has no row for it, or no folder on disk.
- */
-export const savedFolder = (id: WallpaperKey) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const [row] = yield* sql<{ kind: string; path: string | null; on_disk: number }>`
-      SELECT kind, path, on_disk FROM wallpapers WHERE id = ${id}`
-    if (!row || row.on_disk !== 1 || row.path === null) return null
-    return { kind: row.kind, path: row.path }
   })

@@ -6,8 +6,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { findOptionValue } from '@/lib/utils'
 import {
   COMPATIBILITY_OPTIONS,
@@ -15,16 +15,13 @@ import {
 } from '@wallpaperx/contracts/compatibility'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 
-export function CompatibilitySection({ wallpaperId }: { wallpaperId: WallpaperKey }) {
-  const { data: compatibilityMap } = useQuery(rpcQuery('wallpaper.getCompatibilityMap'))
+const setCompatibilityAtom = rpcMutation('wallpaper.setCompatibility', {
+  invalidates: ['wallpaper.getCompatibilityMap', 'wallpaper.getScanReport'],
+})
 
-  const setCompatibility = useMutation({
-    ...rpcMutation('wallpaper.setCompatibility'),
-    onSuccess: () => {
-      void invalidate('wallpaper.getCompatibilityMap')
-      void invalidate('wallpaper.getScanReport')
-    },
-  })
+export function CompatibilitySection({ wallpaperId }: { wallpaperId: WallpaperKey }) {
+  const compatibilityMap = useAtomValue(rpcQuery('wallpaper.getCompatibilityMap'), dataOf)
+  const setCompatibility = useAtomSet(setCompatibilityAtom)
 
   const currentStatus: CompatibilityStatus = compatibilityMap?.[wallpaperId] ?? 'unknown'
 
@@ -39,7 +36,7 @@ export function CompatibilitySection({ wallpaperId }: { wallpaperId: WallpaperKe
           value={currentStatus}
           onValueChange={(value) => {
             const status = findOptionValue(COMPATIBILITY_OPTIONS, value)
-            if (status) setCompatibility.mutate({ id: wallpaperId, status })
+            if (status) setCompatibility({ id: wallpaperId, status })
           }}
         >
           <SelectTrigger className="h-8 w-32 text-xs">

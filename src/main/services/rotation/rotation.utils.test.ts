@@ -1,12 +1,5 @@
-import { describe, expect, it, vi } from 'vite-plus/test'
-import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
-import type { ScreenItem } from '@wallpaperx/contracts/wallpaper'
-import {
-  DEFAULT_PLAYLIST_SETTINGS,
-  PLAYLIST_TIME_UNIT_VALUES,
-  type Playlist,
-  type PlaylistSettings,
-} from '@wallpaperx/contracts/playlist'
+import { describe, expect, it } from 'vite-plus/test'
+import { PLAYLIST_TIME_UNIT_VALUES, type PlaylistSettings } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   MIN_DELAY_MS,
@@ -15,14 +8,10 @@ import {
   playOrder,
   reorder,
   retryDelayMs,
-  rotationItem,
-  showsSame,
   skip,
   step,
   stepPosition,
 } from './rotation.utils'
-
-vi.mock('../renderers/renderer', () => ({ WINDOW_SCREEN: 'default' }))
 
 const keys = (...ids: string[]) => ids.map((id) => `steam:${id}` as WallpaperKey)
 const first = () => 0
@@ -171,67 +160,5 @@ describe('planRecovery', () => {
     })
     expect(planRecovery({ phase: 'waiting', dueAt: 100 }, 100)).toEqual({ kind: 'switch-now' })
     expect(planRecovery({ phase: 'waiting', dueAt: 50 }, 100)).toEqual({ kind: 'switch-now' })
-  })
-})
-
-describe('rotationItem', () => {
-  const playlist: Pick<Playlist, 'id' | 'settings'> = {
-    id: 'mix',
-    settings: { ...DEFAULT_PLAYLIST_SETTINGS, overrides: { volume: 10, scaling: 'fit' } },
-  }
-
-  it('shows one wallpaper with the settings and the playlist’s overrides over them', () => {
-    const item = rotationItem('DP-1', 'steam:a', '/wp/a', playlist, {
-      ...DEFAULT_SETTINGS,
-      fps: 60,
-      volume: 80,
-    })
-
-    expect(item).toEqual({
-      kind: 'wallpaper-engine',
-      wallpaperId: 'steam:a',
-      playlistId: 'mix',
-      options: expect.objectContaining({
-        backgroundId: '/wp/a',
-        screen: 'DP-1',
-        fps: 60,
-        volume: 10,
-        scaling: 'fit',
-        windowed: undefined,
-      }),
-    })
-  })
-
-  it('draws in the window only on the window-mode screen', () => {
-    const settings = { ...DEFAULT_SETTINGS, windowMode: true, windowGeometry: '800x600' }
-
-    expect(rotationItem('default', 'steam:a', '/wp/a', playlist, settings).options).toMatchObject({
-      screen: undefined,
-      windowed: { x: 0, y: 0, width: 800, height: 600 },
-    })
-    expect(
-      rotationItem('DP-1', 'steam:a', '/wp/a', playlist, settings).options.windowed,
-    ).toBeUndefined()
-  })
-})
-
-describe('showsSame', () => {
-  const shown: ScreenItem = {
-    kind: 'wallpaper-engine',
-    wallpaperId: 'steam:a',
-    playlistId: 'mix',
-    options: { backgroundId: '/wp/a', screen: 'DP-1', volume: 80 },
-  }
-
-  it('matches the same wallpaper and options, whatever screen the supervisor recorded', () => {
-    expect(showsSame(shown, { ...shown, options: { backgroundId: '/wp/a', volume: 80 } })).toBe(
-      true,
-    )
-  })
-
-  it('tells apart a change of options, wallpaper or playlist', () => {
-    expect(showsSame(shown, { ...shown, options: { ...shown.options, volume: 20 } })).toBe(false)
-    expect(showsSame(shown, { ...shown, wallpaperId: 'steam:b' })).toBe(false)
-    expect(showsSame(shown, { ...shown, playlistId: 'other' })).toBe(false)
   })
 })

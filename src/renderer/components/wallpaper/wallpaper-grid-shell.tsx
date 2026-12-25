@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type Key, type ReactNode } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { cn, columnsForWidth } from '@/lib/utils'
-import { useQuery } from '@tanstack/react-query'
-import { rpcQuery } from '@/lib/rpc'
+import { useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { DEFAULT_WALLPAPER_GRID_DENSITY, WALLPAPER_GRID_GAP } from '@wallpaperx/contracts/grid'
 
 const WALLPAPER_DETAILS_MIN_WIDTH = 320 // matches the original Installed w-80 panel
@@ -25,7 +25,7 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
   const shellRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const hasDetails = details !== null
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
   useLayoutEffect(() => {
     const node = shellRef.current

@@ -1,14 +1,14 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
 import type { AppSettings } from '@wallpaperx/contracts/app'
-import { THEME_OPTIONS } from '@wallpaperx/contracts/theme'
+import { THEME_OPTIONS, type SystemTheme } from '@wallpaperx/contracts/theme'
 import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/wallpaper'
 import { COMPATIBILITY_OPTIONS } from '@wallpaperx/contracts/compatibility'
 import { SORT_OPTIONS, SORT_ORDER_OPTIONS } from '@wallpaperx/contracts/sort'
 import { WORKSHOP_SORT_OPTIONS } from '@wallpaperx/contracts/workshop'
 import { WALLPAPER_GRID_DENSITY_OPTIONS } from '@wallpaperx/contracts/grid'
-import type { SystemTheme } from '../../main/services/system-theme/system-theme'
+import { IMAGE_RENDERER_IDS } from '@wallpaperx/contracts/provider'
 import { contract } from './schema'
 
 const values = <V extends string>(options: readonly { value: V }[]) =>
@@ -48,6 +48,9 @@ export const SettingsUpdate = Schema.Struct({
 
   // Paths
   assetsDir: clearable(Schema.String),
+
+  // Renderers: null picks the first that works; getWallpapers' renderers says which draws
+  imageRenderer: clearable(Schema.Literals(IMAGE_RENDERER_IDS)),
 
   // App
   theme: optional(values(THEME_OPTIONS)),

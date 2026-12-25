@@ -1,15 +1,14 @@
 import { Link } from '@tanstack/react-router'
 import { ScanSearch } from 'lucide-react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ReminderBanner, reminderBannerLinkClass } from '@/components/reminder-banner'
 
+const updateSettingsAtom = rpcMutation('settings.update', { invalidates: ['settings.get'] })
+
 export function ScanReminderBanner() {
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
-  const updateSettings = useMutation({
-    ...rpcMutation('settings.update'),
-    onSuccess: () => invalidate('settings.get'),
-  })
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const updateSettings = useAtomSet(updateSettingsAtom)
 
   if (!settings || settings.dismissedScanReminder) return null
 
@@ -17,7 +16,7 @@ export function ScanReminderBanner() {
     <ReminderBanner
       variant="warning"
       icon={<ScanSearch />}
-      onDismiss={() => updateSettings.mutate({ dismissedScanReminder: true })}
+      onDismiss={() => updateSettings({ dismissedScanReminder: true })}
     >
       <span className="font-medium">Recommended:</span> Scan your wallpapers for Linux
       compatibility.{' '}

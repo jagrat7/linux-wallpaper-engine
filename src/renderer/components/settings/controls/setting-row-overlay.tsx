@@ -28,8 +28,8 @@ export function SettingRow({
         className,
       )}
     >
-      <span className="text-sm">{label}</span>
-      <div className="flex items-center gap-2">
+      <span className="min-w-0 text-sm">{label}</span>
+      <div className="flex shrink-0 items-center gap-2">
         {children}
         {changed && onClear && !disabled && (
           <button

@@ -1,6 +1,6 @@
 # 2. The renderer starts the backend and returns a session
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which names a screen's wallpaper and playlist by id, and by ADR 0006, after which every session shows one wallpaper. Issues: JAG-72, JAG-199, JAG-73, JAG-77.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which names a screen's wallpaper and playlist by id. Issues: JAG-72, JAG-199, JAG-73, JAG-77. Amended 2026-11-30 by ADR 0008: a screen item holds only ids, and the renderer finds the folder, settings and overrides when it starts. Amended 2026-12-24, after ADR 0015: `start`, `clear` and a session's `stop`, `pause` and `resume` are Effects, a failed start is one of four tagged errors (`MissingBackend`, `UnusableBackend`, `ExitedEarly`, `StartFailed`) that carry the `reason` below, and a backend a start spawns is a resource of the start, so it dies when the start fails or is interrupted. Amended by ADR 0006: every session shows one wallpaper.
 
 ## Context
 
@@ -38,7 +38,7 @@ export interface DebugInfo {
 ```
 
 ```ts
-// src/main/services/renderers/renderer.types.ts
+// packages/contracts/src/renderer.ts
 
 export type StartFailureReason = 'missing-backend' | 'exited-early' | 'failed'
 
@@ -58,7 +58,7 @@ export interface RenderSession {
 ```
 
 ```ts
-// src/main/services/renderers/renderer.interface.ts
+// packages/contracts/src/renderer.ts
 
 /** How wallpapers of one or more kinds are shown with one backend. */
 export interface IRenderer {
@@ -91,7 +91,7 @@ export interface IRenderer {
 ```
 
 ```ts
-// src/main/services/renderers/renderer.utils.ts
+// src/main/services/renderers/renderer.utils.ts; outside the folder, `rendererService.debugLog`
 
 /** The debug log every renderer writes to. One entry per screen; a new run replaces it. */
 export const debugLog: {
@@ -117,7 +117,7 @@ Rules a caller can rely on:
 
 - **Any backend fits.** A process, a daemon or a one-shot command all look like a session from outside.
 - **The supervisor knows no backend.** Backend output, the command line and the compatibility check on a running backend all stay inside the renderer.
-- **The wallpaper kind is the link.** Wallhaven, git repositories and local folders all give images, so they share one renderer.
+- **The wallpaper kind is the link.** Wallhaven, the index catalogs and local folders all give images, so they share one renderer.
 - **Failures are typed.** The UI reads `reason`. It no longer compares error text to find a missing backend.
 - **No missed exits.** The listener is handed to `start`, so a backend that dies at once is still reported.
 - **One debug log.** Every renderer writes to the same log, so Clear works as today and two renderers cannot hide each other's output.
@@ -141,7 +141,7 @@ Rules a caller can rely on:
 - **Killing leftovers inside `start`.** It misses screens that are not started again, and a windowed backend can only be found by its old item.
 - **Output and exit events passed up to the supervisor.** The supervisor only forwarded them.
 - **`debug(screen)` on the renderer.** Each renderer would repeat the log, and one renderer's old log could hide another's.
-- **`id`, `label` and `binaries` on the renderer.** Nothing reads them yet.
+- **`id`, `label` and `binaries` on the renderer.** Nothing reads them yet. When Settings → Providers (JAG-195) needed the backend a provider requires, it went to `KIND_BACKENDS` in the shared contracts instead, so it can name a backend before its renderer exists; the Wallpaper Engine renderer reads its command from there too.
 
 ## Still open
 

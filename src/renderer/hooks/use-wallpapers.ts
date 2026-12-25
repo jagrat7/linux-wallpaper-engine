@@ -1,6 +1,7 @@
 import { mediaUrl } from '@/lib/platform'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { Effect } from 'effect'
+import { call, dataOf, errorOf, isLoading, refetch, rpcQuery, runtime } from '@/lib/rpc'
 import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
@@ -117,20 +118,25 @@ export function filterAndSortWallpapers(
   return result
 }
 
+// Rescans every provider, then reads the library again
+const hardRefreshAtom = runtime.fn((_: void, get) =>
+  Effect.andThen(
+    call('wallpaper.invalidateCache'),
+    refetch(get.registry, ['wallpaper.getWallpapers']),
+  ),
+)
+
 /**
  * Shared hook that fetches wallpapers, compatibility map, and app settings.
  * Handles the raw-to-Wallpaper transformation with platform-compatible media URLs.
  * Fetches installed wallpapers and related metadata.
  */
 export function useWallpapers() {
-  const { data, isLoading, isFetching, error, refetch } = useQuery(
-    rpcQuery('wallpaper.getWallpapers'),
-  )
-
-  const invalidateCache = useMutation(rpcMutation('wallpaper.invalidateCache'))
-  const { data: compatibilityMap } = useQuery(rpcQuery('wallpaper.getCompatibilityMap'))
-  const { data: appSettings } = useQuery(rpcQuery('settings.get'))
-  const rawWallpapers = data?.wallpapers
+  const result = useAtomValue(rpcQuery('wallpaper.getWallpapers'))
+  const hardRefresh = useAtomSet(hardRefreshAtom, { mode: 'promise' })
+  const compatibilityMap = useAtomValue(rpcQuery('wallpaper.getCompatibilityMap'), dataOf)
+  const appSettings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const rawWallpapers = dataOf(result)?.wallpapers
 
   const wallpapers: Wallpaper[] = useMemo(() => {
     if (!rawWallpapers) return []
@@ -156,19 +162,14 @@ export function useWallpapers() {
     }))
   }, [rawWallpapers])
 
-  const hardRefresh = async () => {
-    await invalidateCache.mutateAsync()
-    return refetch()
-  }
-
   return {
     /** Raw data from the backend (before transformation), useful for extracting tags/resolutions */
     rawWallpapers,
     /** Transformed wallpapers with platform-compatible media URLs */
     wallpapers,
-    isLoading,
-    isFetching,
-    error,
+    isLoading: isLoading(result),
+    isFetching: result.waiting,
+    error: errorOf(result),
     refetch: hardRefresh,
     compatibilityMap,
     appSettings,

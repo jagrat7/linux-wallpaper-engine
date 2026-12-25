@@ -11,4 +11,8 @@ export const WindowRpcs = RpcGroup.make(
     },
     success: Success,
   }),
+  // The system folder picker; null when it is cancelled
+  Rpc.make('window.chooseFolder', {
+    success: Schema.Struct({ path: Schema.NullOr(Schema.String) }),
+  }),
 )
