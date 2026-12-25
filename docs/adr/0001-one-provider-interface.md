@@ -1,6 +1,6 @@
 # 1. One provider interface, and one provider per kind of source
 
-Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199, JAG-73. The online catalog moved out to its own service in ADR 0004. Amended 2026-11-30 by ADR 0008: the library read moved from the wallpaper service, which is gone, to `readLibrary` beside the providers. Amended 2026-11-30 by ADR 0011: `mutate` also takes `add-folder` and `remove-folder`, which only the local provider accepts, and the local provider moves a removed image to the trash. Amended 2026-12-01 by ADR 0012: the git repositories are two index catalogs, dharmx and bjarneo, each a provider of its own, in place of one `git` provider.
+Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199, JAG-73. The online catalog moved out to its own service in ADR 0004. Amended 2026-11-30 by ADR 0008: the library read moved from the wallpaper service, which is gone, to `readLibrary` beside the providers. Amended 2026-11-30 by ADR 0011: `mutate` also takes `add-folder` and `remove-folder`, which only the local provider accepts, and the local provider moves a removed image to the trash. Amended 2026-12-01 by ADR 0012: the git repositories are two index catalogs, dharmx and bjarneo, each a provider of its own, in place of one `git` provider. Amended 2026-12-25 by ADR 0016: a `theme` provider lists the wallpapers the desktop's themes come with.
 
 ## Context
 
@@ -13,7 +13,7 @@ We needed one shape that every provider fits, small enough that the library need
 Every provider implements one interface. Shared types live in `src/shared/contracts/`, which replaced `src/shared/constants/` everywhere.
 
 ```ts
-export type ProviderId = 'steam' | 'wallhaven' | 'dharmx' | 'bjarneo' | 'local'
+export type ProviderId = 'steam' | 'wallhaven' | 'dharmx' | 'bjarneo' | 'local' | 'theme'
 
 export interface ProviderStatus {
   state: 'ready' | 'unavailable'

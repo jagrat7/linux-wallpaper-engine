@@ -1,6 +1,6 @@
 # 6. Playlist rotation runs on plain Effect fibers, with its deadlines saved in SQLite
 
-Status: proposed, 2026-11-29; built and amended the same day by the native playlists branch, which decided what was left open (see "Decided while building"). Moved onto ADR 0008 and ADR 0015 on 2026-12-25: the service is a `Context.Service`, a screen item holds only ids, and items of any kind play. Issues: JAG-74, JAG-72, JAG-225. Builds on ADR 0002, 0003 and 0005.
+Status: proposed, 2026-11-29; built and amended the same day by the native playlists branch, which decided what was left open (see "Decided while building"). Moved onto ADR 0008 and ADR 0015 on 2026-12-25: the service is a `Context.Service`, a screen item holds only ids, and items of any kind play. Amended the same day by ADR 0016: a playlist's wallpapers can change while it plays, so `reload` also runs by itself, an edit no longer shuffles a random cycle again, and rules that find nothing keep a rotation waiting. Issues: JAG-74, JAG-72, JAG-225. Builds on ADR 0002, 0003 and 0005.
 
 ## Context
 
@@ -176,7 +176,6 @@ The ADR left these open. Each follows its leaning unless noted.
 ## Still open
 
 - **What a switch looks like on a real screen.** Every item restarts the backend; see "What we gave up".
-- **Filter-based playlists** wait for the shared filter model (JAG-196).
 - **Revisit the workflow engine** if rotation ever moves out of the tray app (JAG-74 keeps it in), or once `effect/workflow` is stable and has retention for workflow entities.
 
 ## Build order

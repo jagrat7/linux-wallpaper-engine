@@ -1,6 +1,6 @@
 # Providers
 
-Settings has a Providers section listing every provider the app knows: Steam Wallpaper Engine, Wallhaven, dharmx, bjarneo and Local folders. Installed providers come first.
+Settings has a Providers section listing every provider the app knows: Steam Wallpaper Engine, Wallhaven, dharmx, bjarneo, Local folders and Desktop themes. Installed providers come first.
 
 Each provider is one row like any other setting. The left side shows the icon, name and wallpaper count, with anything broken next to them in red, cut off with an ellipsis when long (hover for the full text). The right side has one button, chosen by `providerSetup` (ADR 0009):
 
@@ -24,6 +24,7 @@ The Configure dialog of Wallhaven, dharmx, bjarneo and Local folders has a **Ren
 - `providers.unavailable`: with the backend but no Steam library, Steam's row and Configure say why.
 - `providers.image-backend`: Wallhaven, dharmx, bjarneo and Local folders need the image renderer (swaybg by default). One install from any of the four rows moves all four, since they share it.
 - `providers.local-folders`: Local folders' Configure lists the folders, adds one through the system folder picker, and removes one, leaving its files alone. See `local-folders.md`.
+- `providers.desktop-themes`: Desktop themes counts the wallpapers of every theme it found. Without a theme source it says where to write one, and a broken one says what is wrong. Installed lists only the current theme's. See `playlists.md` ("Following the desktop's theme").
 - `providers.coming`: a provider not built yet is greyed out, with a Coming soon badge. Every provider is built today.
 - `providers.browse-dropdown`: the dropdown under the Browse title picks the provider; providers with no remote yet are listed but disabled.
 - `providers.source-row`: the details panel's Source row opens the Workshop item in Steam, or marks a preset.
