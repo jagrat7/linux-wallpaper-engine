@@ -1285,17 +1285,9 @@
     url = "https://registry.npmjs.org/@tanstack/pacer-lite/-/pacer-lite-0.1.1.tgz";
     hash = "sha512-y/xtNPNt/YeyoVxE/JCx+T7yjEzpezmbb+toK8DDD1P4m7Kzs5YR956+7OKexG3f8aXgC3rLZl7b1V+yNUSy5w==";
   };
-  "@tanstack/query-core@5.90.17" = fetchurl {
-    url = "https://registry.npmjs.org/@tanstack/query-core/-/query-core-5.90.17.tgz";
-    hash = "sha512-hDww+RyyYhjhUfoYQ4es6pbgxY7LNiPWxt4l1nJqhByjndxJ7HIjDxTBtfvMr5HwjYavMrd+ids5g4Rfev3lVQ==";
-  };
   "@tanstack/react-form@1.28.3" = fetchurl {
     url = "https://registry.npmjs.org/@tanstack/react-form/-/react-form-1.28.3.tgz";
     hash = "sha512-84yd0swZRcyC3Q46dYBH6bHf1tlIY1flchbdG3VwArg/wLVW5RdBenIrJhleHjk2OxXuF+9HoKQbHglJyWIXQA==";
-  };
-  "@tanstack/react-query@5.90.17" = fetchurl {
-    url = "https://registry.npmjs.org/@tanstack/react-query/-/react-query-5.90.17.tgz";
-    hash = "sha512-PGc2u9KLwohDUSchjW9MZqeDQJfJDON7y4W7REdNBgiFKxQy+Pf7eGjiFWEj5xPqKzAeHYdAb62IWI1a9UJyGQ==";
   };
   "@tanstack/react-router@1.147.2" = fetchurl {
     url = "https://registry.npmjs.org/@tanstack/react-router/-/react-router-1.147.2.tgz";
