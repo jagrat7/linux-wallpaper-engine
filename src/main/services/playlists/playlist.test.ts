@@ -1,7 +1,12 @@
 import * as fs from 'node:fs'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
-import type { PlaylistDraft, PlaylistSettings } from '@wallpaperx/contracts/playlist'
+import type {
+  PlaylistDraft,
+  PlaylistItem,
+  PlaylistSettings,
+  PlaylistWhen,
+} from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
@@ -70,10 +75,29 @@ const settings: fc.Arbitrary<PlaylistSettings> = fc.record(
 )
 
 const NAMES = ['Evenings', 'Random Mix', 'Ünïcødé ✨', '日本語 🎌', `a"b'c`]
+const anyWhen: fc.Arbitrary<PlaylistWhen> = fc.record(
+  {
+    scheme: fc.constantFrom('dark', 'light'),
+    themes: fc
+      .tuple(anyTitle, fc.array(anyTitle, { maxLength: 2 }))
+      .map(([first, rest]): [string, ...string[]] => [first, ...rest]),
+  },
+  { requiredKeys: [] },
+)
+const itemOf = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistItem> =>
+  fc
+    .tuple(
+      fc.oneof(
+        { weight: 4, arbitrary: keys.map((id) => ({ kind: 'wallpaper' as const, id })) },
+        { weight: 1, arbitrary: fc.constant({ kind: 'theme' as const }) },
+      ),
+      fc.option(anyWhen, { nil: undefined }),
+    )
+    .map(([item, when]) => (when ? { ...item, when } : item))
 const playlistDraft = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistDraft> =>
   fc.record({
     name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
-    items: fc.array(keys, { maxLength: 6 }),
+    items: fc.array(itemOf(keys), { maxLength: 6 }),
     settings,
   })
 const knownKey = fc.constantFrom(...LIBRARY.map(({ key }) => key))
@@ -103,8 +127,8 @@ const refusal = (model: Model, id: string | null, next: PlaylistDraft) => {
   if ([...model].some(([other, saved]) => other !== id && saved.name === next.name)) {
     return 'A playlist with this name already exists'
   }
-  const unknown = [...new Set(next.items)].find((item) => item === UNKNOWN)
-  return unknown === undefined ? null : `Wallpaper not in the library: ${unknown}`
+  const unknown = next.items.some((item) => item.kind === 'wallpaper' && item.id === UNKNOWN)
+  return unknown ? `Wallpaper not in the library: ${UNKNOWN}` : null
 }
 
 const checkPlaylists = async (model: Model, real: Real) => {

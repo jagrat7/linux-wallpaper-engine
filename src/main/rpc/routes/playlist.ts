@@ -34,6 +34,7 @@ const FAILURES: Record<RotationFailure['reason'], string> = {
   'not-rotating': 'No playlist is playing there',
   'no-playlist': 'Playlist not found',
   'empty-playlist': 'Playlist has no wallpapers',
+  'nothing-now': 'Nothing in this playlist plays with your desktop’s current theme',
   'nothing-playable': 'None of the playlist’s wallpapers are installed',
   'missing-backend': BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   'unusable-backend': 'The installed renderer is too old to play this playlist',
