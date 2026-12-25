@@ -9,8 +9,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 
 interface DebugLogDialogProps {
   open: boolean
@@ -18,16 +18,21 @@ interface DebugLogDialogProps {
   screen: string
 }
 
+const clearLogsAtom = rpcMutation('wallpaper.clearDebugLogs')
+
 export function DebugLogDialog({ open, onClose, screen }: DebugLogDialogProps) {
   const logEndRef = useRef<HTMLDivElement>(null)
 
-  const { data } = useQuery({
-    ...rpcQuery('wallpaper.getDebugLogs', { screen }),
-    enabled: open && !!screen,
-    refetchInterval: open ? 500 : false,
-  })
+  const data = useAtomValue(
+    rpcQuery(
+      'wallpaper.getDebugLogs',
+      { screen },
+      { enabled: open && !!screen, refetchInterval: open ? 500 : 0 },
+    ),
+    dataOf,
+  )
 
-  const clearMutation = useMutation(rpcMutation('wallpaper.clearDebugLogs'))
+  const clearLogs = useAtomSet(clearLogsAtom)
 
   const logs = data?.logs ?? []
   const command = data?.command ?? ''
@@ -39,7 +44,7 @@ export function DebugLogDialog({ open, onClose, screen }: DebugLogDialogProps) {
   }, [logs.length])
 
   const handleClose = () => {
-    clearMutation.mutate({ screen })
+    clearLogs({ screen })
     onClose()
   }
 

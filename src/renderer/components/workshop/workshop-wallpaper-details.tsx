@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useAtom, useAtomSet, useAtomValue as useEffectAtomValue } from '@effect/atom-react'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { dataOf, invalidateAtom, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { WallpaperDetailsShell } from '../wallpaper/details-card/wallpaper-details'
 import { WorkshopActionButtons } from './action-buttons'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
@@ -17,6 +17,13 @@ import {
   WALLPAPER_APPLY_FAILED_MESSAGE,
   type Wallpaper,
 } from '@wallpaperx/contracts/wallpaper'
+
+const applyAtom = rpcMutation('wallpaper.setWallpaper')
+const stopAtom = rpcMutation('wallpaper.stopWalpaper')
+const downloadAtom = rpcMutation('remote.mutate', { invalidates: ['remote.status'] })
+const removeAtom = rpcMutation('remote.mutate', { invalidates: ['remote.status'] })
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 interface WorkshopWallpaperDetailsProps {
   remote: RemoteId
@@ -36,18 +43,21 @@ export function WorkshopWallpaperDetails({
   const unsubscribedWorkshopIds = useAtomValue(unsubscribedWorkshopIdsAtom)
   const addUnsubscribedWorkshopId = useSetAtom(addUnsubscribedWorkshopIdAtom)
   const removeUnsubscribedWorkshopId = useSetAtom(removeUnsubscribedWorkshopIdAtom)
-  const applyMutation = useMutation(rpcMutation('wallpaper.setWallpaper'))
-  const stopMutation = useMutation(rpcMutation('wallpaper.stopWalpaper'))
+  const apply = useAtomSet(applyAtom, { mode: 'promise' })
+  const stop = useAtomSet(stopAtom, { mode: 'promise' })
+  const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
   const isUnsubscribed = unsubscribedWorkshopIds.has(itemId)
 
-  const remoteMutation = useMutation(rpcMutation('remote.mutate'))
+  const [downloading, download] = useAtom(downloadAtom, { mode: 'promise' })
+  const [removing, removeDownload] = useAtom(removeAtom, { mode: 'promise' })
 
-  const { data: remoteStatus } = useQuery(rpcQuery('remote.status', { remote }))
-  const { data: libraryData } = useQuery(rpcQuery('wallpaper.getWallpapers'))
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
+  const remoteStatus = useEffectAtomValue(rpcQuery('remote.status', { remote }), dataOf)
+  const libraryData = useEffectAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
+  const activeWallpapers =
+    useEffectAtomValue(
+      rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
+      dataOf,
+    ) ?? []
 
   const installedWallpaper = libraryData?.wallpapers.find(
     (entry) => entry.provider === remote && entry.id === itemId,
@@ -59,9 +69,8 @@ export function WorkshopWallpaperDetails({
   const isDownloading =
     !isUnsubscribed &&
     !wallpaperPath &&
-    ((remoteMutation.isPending && remoteMutation.variables?.action.kind === 'download') ||
-      downloadProgress != null)
-  const isRemoving = remoteMutation.isPending && remoteMutation.variables?.action.kind === 'remove'
+    (downloading.waiting || downloadProgress != null)
+  const isRemoving = removing.waiting
 
   const activeScreens = activeWallpapers
     .filter((entry) => entry.wallpaper.backgroundId === wallpaperPath)
@@ -69,46 +78,34 @@ export function WorkshopWallpaperDetails({
 
   const handleDownload = () => {
     setErrorMessage(null)
-    remoteMutation.mutate(
-      { remote, action: { kind: 'download', id: itemId } },
-      {
-        onSuccess: (result) => {
-          if (!result.success) {
-            setErrorMessage(result.error ?? 'Failed to download wallpaper.')
-            return
-          }
-          removeUnsubscribedWorkshopId(itemId)
-          void invalidate('remote.status')
-        },
-        onError: (error) => {
-          setErrorMessage(error.message)
-        },
+    download({ remote, action: { kind: 'download', id: itemId } }).then(
+      (result) => {
+        if (!result.success) {
+          setErrorMessage(result.error ?? 'Failed to download wallpaper.')
+          return
+        }
+        removeUnsubscribedWorkshopId(itemId)
       },
+      (error: unknown) => setErrorMessage(messageOf(error)),
     )
   }
 
   const handleUnsubscribe = () => {
     setErrorMessage(null)
-    remoteMutation.mutate(
-      { remote, action: { kind: 'remove', id: itemId } },
-      {
-        onSuccess: (result) => {
-          if (!result.success) {
-            setErrorMessage(
-              result.error ??
-                (remote === 'steam'
-                  ? 'Failed to unsubscribe from wallpaper.'
-                  : 'Failed to delete the download.'),
-            )
-            return
-          }
-          addUnsubscribedWorkshopId(itemId)
-          void invalidate('remote.status')
-        },
-        onError: (error) => {
-          setErrorMessage(error.message)
-        },
+    removeDownload({ remote, action: { kind: 'remove', id: itemId } }).then(
+      (result) => {
+        if (!result.success) {
+          setErrorMessage(
+            result.error ??
+              (remote === 'steam'
+                ? 'Failed to unsubscribe from wallpaper.'
+                : 'Failed to delete the download.'),
+          )
+          return
+        }
+        addUnsubscribedWorkshopId(itemId)
       },
+      (error: unknown) => setErrorMessage(messageOf(error)),
     )
   }
 
@@ -117,7 +114,7 @@ export function WorkshopWallpaperDetails({
     setIsApplying(true)
     setErrorMessage(null)
     try {
-      const result = await applyMutation.mutateAsync({
+      const result = await apply({
         backgroundId: wallpaperPath,
         screen,
       })
@@ -130,8 +127,7 @@ export function WorkshopWallpaperDetails({
         setErrorMessage(WALLPAPER_APPLY_FAILED_MESSAGE)
       }
 
-      await invalidate('wallpaper.getActiveWallpaper')
-      await invalidate('playlist.active')
+      await invalidate(['wallpaper.getActiveWallpaper', 'playlist.active'])
     } catch {
       setIsApplying(false)
       setErrorMessage(WALLPAPER_APPLY_FAILED_MESSAGE)
@@ -139,9 +135,8 @@ export function WorkshopWallpaperDetails({
   }
 
   const handleStop = async (screen?: string | string[]) => {
-    await stopMutation.mutateAsync({ screen })
-    await invalidate('wallpaper.getActiveWallpaper')
-    await invalidate('playlist.active')
+    await stop({ screen })
+    await invalidate(['wallpaper.getActiveWallpaper', 'playlist.active'])
   }
 
   return (

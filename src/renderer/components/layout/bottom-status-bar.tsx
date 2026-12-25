@@ -3,12 +3,22 @@ import { Square, Volume2, VolumeX, Monitor, ListVideo, Pause, Play } from 'lucid
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 // Single source of truth for the bar height; app-shell exposes it as --status-bar-h
 export const STATUS_BAR_HEIGHT = '2.5rem'
+
+const stopAtom = rpcMutation('wallpaper.stopWalpaper', {
+  invalidates: ['wallpaper.getActiveWallpaper', 'playlist.active'],
+})
+const stopPlaylistAtom = rpcMutation('playlist.stop', {
+  invalidates: ['wallpaper.getActiveWallpaper', 'playlist.active'],
+})
+const pauseAtom = rpcMutation('wallpaper.pause')
+const resumeAtom = rpcMutation('wallpaper.resume')
+const updateSettingsAtom = rpcMutation('settings.update', { invalidates: ['settings.get'] })
 
 interface StatusBarProps {
   className?: string
@@ -39,26 +49,23 @@ function buildScreensTooltip(
 }
 
 export function StatusBar({ className }: StatusBarProps) {
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-    refetchOnMount: true,
-  })
+  const activeWallpapers =
+    useAtomValue(
+      rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
+      dataOf,
+    ) ?? []
 
-  const { data: displays = [] } = useQuery(rpcQuery('display.list'))
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
-  const { data: activePlaylists = [] } = useQuery({
-    ...rpcQuery('playlist.active'),
-    refetchInterval: 5000,
-    refetchOnMount: true,
-  })
+  const displays = useAtomValue(rpcQuery('display.list'), dataOf) ?? []
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const activePlaylists =
+    useAtomValue(rpcQuery('playlist.active', undefined, { refetchInterval: 5000 }), dataOf) ?? []
 
-  const stopMutation = useMutation(rpcMutation('wallpaper.stopWalpaper'))
-  const stopPlaylistMutation = useMutation(rpcMutation('playlist.stop'))
-  const pauseMutation = useMutation(rpcMutation('wallpaper.pause'))
-  const resumeMutation = useMutation(rpcMutation('wallpaper.resume'))
+  const stopWallpaper = useAtomSet(stopAtom, { mode: 'promise' })
+  const stopPlaylist = useAtomSet(stopPlaylistAtom, { mode: 'promise' })
+  const pause = useAtomSet(pauseAtom, { mode: 'promise' })
+  const resume = useAtomSet(resumeAtom, { mode: 'promise' })
   const [pauseFailure, setPauseFailure] = useState<{ key: string; message: string } | null>(null)
-  const updateSettingsMutation = useMutation(rpcMutation('settings.update'))
+  const updateSettings = useAtomSet(updateSettingsAtom, { mode: 'promise' })
   const navigate = useNavigate()
 
   // Get the primary display or first display
@@ -97,34 +104,29 @@ export function StatusBar({ className }: StatusBarProps) {
   const handleStop = async () => {
     if (!activeWallpaper) return
     if (activePlaylist) {
-      await stopPlaylistMutation.mutateAsync({
+      await stopPlaylist({
         playlistId: activePlaylist.id,
         screen: activeWallpaper.screen,
       })
     } else {
-      await stopMutation.mutateAsync({ screen: activeWallpaper.screen })
+      await stopWallpaper({ screen: activeWallpaper.screen })
     }
-    void invalidate('wallpaper.getActiveWallpaper')
-    void invalidate('playlist.active')
   }
 
   const handleMuteToggle = async () => {
     if (!settings) return
 
-    // Toggle between silent mode and normal volume
-    await updateSettingsMutation.mutateAsync({
+    // Toggle between silent mode and normal volume; the settings refetch once it is saved
+    await updateSettings({
       silent: !settings.silent,
     })
-
-    // Refresh settings to update UI
-    void invalidate('settings.get')
   }
 
   // Active-state queries refresh from the service's paused/resumed invalidation events
   const handlePauseToggle = async () => {
     if (!activeWallpaper || !pauseKey) return
-    const mutation = isPaused ? resumeMutation : pauseMutation
-    const result = await mutation.mutateAsync({ screen: activeWallpaper.screen })
+    const toggle = isPaused ? resume : pause
+    const result = await toggle({ screen: activeWallpaper.screen })
     setPauseFailure(
       result.success
         ? null

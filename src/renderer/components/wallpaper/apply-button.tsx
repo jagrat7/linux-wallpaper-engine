@@ -10,8 +10,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAtom } from 'jotai'
 import { lastAppliedTargetAtom, type LastAppliedTarget } from '@/contexts/atoms/display-atoms'
-import { useQuery } from '@tanstack/react-query'
-import { rpcQuery } from '@/lib/rpc'
+import { useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 // Decide which screen the main apply button should target.
@@ -57,7 +57,7 @@ export function ApplyButton({
   size = 'default',
   className,
 }: ApplyButtonProps) {
-  const { data: displays } = useQuery(rpcQuery('display.list'))
+  const displays = useAtomValue(rpcQuery('display.list'), dataOf)
   const [lastApplied, setLastApplied] = useAtom(lastAppliedTargetAtom)
   const activeScreenSet = React.useMemo(() => new Set(activeScreens), [activeScreens])
   const isActive = activeScreenSet.size > 0
