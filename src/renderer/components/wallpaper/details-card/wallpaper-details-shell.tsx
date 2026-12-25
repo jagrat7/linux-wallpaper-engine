@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { Button } from '@/components/ui/button'
@@ -25,10 +25,24 @@ export function WallpaperDetailsShell({
   children,
 }: WallpaperDetailsShellProps) {
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const panel = useRef<HTMLDivElement>(null)
+  const [opener] = useState(() => document.activeElement)
+
+  // The panel comes after every card, so the keyboard couldn't reach it from the card that opened it
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true })
+    return () => {
+      // Focus is on the body once the panel that held it is gone
+      if (document.activeElement === document.body && opener instanceof HTMLElement)
+        opener.focus({ preventScroll: true })
+    }
+  }, [opener])
 
   return (
     <motion.div
       id="wallpaper-details"
+      ref={panel}
+      tabIndex={-1}
       // Keep opacity in Motion's frame loop to avoid a flash at native completion.
       style={{ opacity: 'var(--details-opacity)' }}
       initial={{ '--details-opacity': 0, x: 32 }}
@@ -36,7 +50,7 @@ export function WallpaperDetailsShell({
       exit={{ '--details-opacity': 0 }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
       className={cn(
-        'border-border bg-card scrollbar-styled sticky top-0 max-h-[calc(100vh_-_var(--status-bar-h,0rem)_-_2rem)] w-full shrink-0 overflow-y-auto rounded-xl border',
+        'border-border bg-card scrollbar-styled sticky top-0 max-h-[calc(100vh_-_var(--status-bar-h,0rem)_-_2rem)] w-full shrink-0 overflow-y-auto rounded-xl border outline-none',
         // The selected preview supplies the background. Keep its surface stable
         // while that image loads/fades, and animate the glass itself: an opacity
         // wrapper would block its backdrop blur until the wrapper reaches 1.

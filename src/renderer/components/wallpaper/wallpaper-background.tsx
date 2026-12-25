@@ -9,7 +9,7 @@ const backgroundOverlay = <div className="bg-background/30 absolute inset-0" />
 
 export function WallpaperBackground() {
   const { backgroundUrl } = useWallpaperBackground()
-  const staticUrl = useStaticFrame(backgroundUrl)
+  const staticUrl = useStaticFrame(backgroundUrl)?.url ?? null
   const setPainted = useAtomSet(wallpaperBackgroundPaintedAtom)
 
   // Keep surfaces stable through the fade-out. Removing their glass while the
