@@ -5,11 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
-import { InvalidationService } from '../../invalidation'
 import { SettingsService } from '../../settings'
 import { SupervisorService } from '../../supervisor/supervisor'
 import { RendererService } from '../renderer'
@@ -186,7 +185,7 @@ interface Real {
 const launch = async (real: Pick<Real, 'stopped'>): Promise<Real> => {
   const app = await bootApp(env)
   const launched = Object.assign(real, { app, supervisor: app.service(SupervisorService) })
-  app.service(InvalidationService).subscribe((key) => {
+  onInvalidate(app.runtime, (key) => {
     if (key === 'wallpaper.stopped' && launched.app === app) launched.stopped++
   })
   return launched

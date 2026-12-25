@@ -1,22 +1,25 @@
-import type { FSWatcher } from 'node:fs'
-import { Context, Effect, Layer } from 'effect'
+import { Context, Effect, Layer, Stream, SubscriptionRef, SynchronizedRef } from 'effect'
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
+import { currentDesktop } from '../../utils/config'
+import { fromPromise } from '../../utils/effect'
 import { InvalidationService } from '../invalidation'
 import type { SystemThemePlatform } from './system-theme.interface'
 import {
   detectSystemTheme,
   electronTheme,
-  themeRefresh,
+  platformChanges,
+  sameTheme,
+  themeFileChanges,
   WATCH_DEBOUNCE_MS,
-  watchThemeFiles,
 } from './system-theme.utils'
 import { desktopThemeProviders } from './providers'
 
 /**
  * The desktop's light or dark scheme and palette, read from the platform (Electron
- * or the desktop portal) and the current desktop's theme files. While watching, a
- * change announces `settings.systemTheme` on the invalidation service. Stops
- * watching when its layer is released.
+ * or the desktop portal) and the current desktop's theme files. From the first
+ * read on, it watches them and announces `settings.systemTheme` on the
+ * invalidation service when the theme changes. The watch is a fiber in the
+ * layer's scope, so it stops when the layer is released.
  */
 export class SystemThemeService extends Context.Service<
   SystemThemeService,
@@ -30,77 +33,77 @@ export class SystemThemeService extends Context.Service<
     /** Reads the scheme from `platform` from now on, moving the watch over to it when watching. */
     configurePlatform(platform: SystemThemePlatform): void
 
-    /** The current system theme. Starts watching for changes on the first read. */
+    /**
+     * The current system theme, read again. The first read starts the watch. A read
+     * that fails logs a warning and gives the last theme read; with none, it dies.
+     */
     readonly getTheme: Effect.Effect<SystemTheme>
-
-    /** Watches the platform and the desktop's theme files; does nothing when already watching. */
-    startWatching(): void
-
-    /** Stops every watch and drops a pending debounced refresh. */
-    stopWatching(): void
   }
 >()('wallpaperx/SystemThemeService') {
   static readonly layer = Layer.effect(
     SystemThemeService,
     Effect.gen(function* () {
       const invalidation = yield* InvalidationService
+      const desktop = yield* currentDesktop
+      const services = yield* Effect.context()
+      const scope = yield* Effect.scope
 
       // The theme provider of the current desktop, picked once from XDG_CURRENT_DESKTOP
-      const provider = desktopThemeProviders.find((candidate) =>
-        candidate.matches(process.env.XDG_CURRENT_DESKTOP?.toLowerCase() ?? ''),
+      const provider = desktopThemeProviders.find((candidate) => candidate.matches(desktop))
+      const platform = yield* SubscriptionRef.make<SystemThemePlatform | null>(null)
+      const lastTheme = yield* SynchronizedRef.make<SystemTheme | null>(null)
+
+      const refresh = SynchronizedRef.modifyEffect(lastTheme, (previous) =>
+        SubscriptionRef.get(platform).pipe(
+          Effect.flatMap((current) =>
+            fromPromise(() => detectSystemTheme(provider, current?.readScheme() ?? null)),
+          ),
+          Effect.tap((theme) =>
+            previous !== null && !sameTheme(previous, theme)
+              ? Effect.sync(() => invalidation.emit('settings.systemTheme'))
+              : Effect.void,
+          ),
+          Effect.map((theme) => [theme, theme] as const),
+          Effect.catch((error) =>
+            Effect.logWarning('Failed to refresh system theme:', error).pipe(
+              Effect.andThen(
+                previous === null
+                  ? Effect.fail(error)
+                  : Effect.succeed([previous, previous] as const),
+              ),
+            ),
+          ),
+        ),
       )
-      let platform: SystemThemePlatform | null = null
+
+      const watch = Stream.merge(
+        SubscriptionRef.changes(platform).pipe(
+          Stream.switchMap((current) =>
+            current === null ? Stream.empty : platformChanges(current),
+          ),
+        ),
+        themeFileChanges(provider?.watchPaths ?? []).pipe(Stream.debounce(WATCH_DEBOUNCE_MS)),
+      ).pipe(
+        Stream.buffer({ capacity: 1, strategy: 'sliding' }),
+        Stream.runForEach(() => Effect.ignore(refresh)),
+        Effect.provideContext(services),
+      )
+
       let watching = false
-      let fileWatchers: FSWatcher[] = []
-      let stopPlatformWatching: (() => void) | null = null
-      const refreshCoordinator = themeRefresh.createCoordinator({
-        detect: () => detectSystemTheme(provider, platform?.readScheme() ?? null),
-        debounceMs: WATCH_DEBOUNCE_MS,
-        onChange: () => invalidation.emit('settings.systemTheme'),
-        onError: (error) => console.warn('Failed to refresh system theme:', error),
+      const startWatching = Effect.suspend(() => {
+        if (watching) return Effect.void
+        watching = true
+        return Effect.asVoid(Effect.forkIn(watch, scope))
       })
 
-      const configurePlatform = (nextPlatform: SystemThemePlatform): void => {
-        stopPlatformWatching?.()
-        platform = nextPlatform
-        stopPlatformWatching = watching
-          ? platform.subscribe(refreshCoordinator.requestRefresh)
-          : null
-      }
-
-      const startWatching = (): void => {
-        if (watching) return
-        watching = true
-        stopPlatformWatching = platform?.subscribe(refreshCoordinator.requestRefresh) ?? null
-        fileWatchers = watchThemeFiles(
-          provider?.watchPaths ?? [],
-          refreshCoordinator.requestDebouncedRefresh,
-          (error) => console.warn('Failed to watch system theme:', error),
-        )
-      }
-
-      const stopWatching = (): void => {
-        if (!watching) return
-        watching = false
-        stopPlatformWatching?.()
-        stopPlatformWatching = null
-        fileWatchers.forEach((watcher) => watcher.close())
-        fileWatchers = []
-        refreshCoordinator.cancelDebouncedRefresh()
-      }
-
-      yield* Effect.addFinalizer(() => Effect.sync(stopWatching))
+      const configurePlatform = (next: SystemThemePlatform): void =>
+        Effect.runSync(SubscriptionRef.set(platform, next))
 
       return SystemThemeService.of({
         configureElectronPlatform: (nativeTheme, systemPreferences) =>
           configurePlatform(electronTheme.createPlatform(nativeTheme, systemPreferences)),
         configurePlatform,
-        getTheme: Effect.promise(() => {
-          if (!watching) startWatching()
-          return refreshCoordinator.refresh()
-        }),
-        startWatching,
-        stopWatching,
+        getTheme: startWatching.pipe(Effect.andThen(refresh), Effect.orDie),
       })
     }),
   )

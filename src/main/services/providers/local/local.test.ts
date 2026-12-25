@@ -3,12 +3,11 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { trashFolder } from '#test/helpers/electron'
 import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
-import { InvalidationService } from '../../invalidation'
 import { ProviderService } from '../provider'
 
 // The local provider (JAG-228, ADR 0011) through the RPC routes a user's clicks
@@ -531,9 +530,8 @@ describe('the local provider, by example', () => {
   })
 
   it('says which folder it cannot read, and is unavailable when it can read none', async () => {
-    const invalidationService = app.service(InvalidationService)
     const announced: string[] = []
-    const unsubscribe = invalidationService.subscribe((key) => announced.push(key))
+    const unsubscribe = onInvalidate(app.runtime, (key) => announced.push(key))
     // The folders hold no images, so only the status changes, and Settings still hears of it
     const scanAnnounces = async (announces: boolean) => {
       announced.length = 0

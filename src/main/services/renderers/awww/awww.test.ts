@@ -17,7 +17,7 @@ import {
 } from '@wallpaperx/contracts/utils/provider-state'
 import { rendererProblem, rendererSetup } from '@wallpaperx/contracts/utils/renderer-setup'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
   BACKEND_HELP,
@@ -29,7 +29,6 @@ import {
   writeFakeSwaybg,
 } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
-import { InvalidationService } from '../../invalidation'
 import { SettingsService } from '../../settings'
 import { SupervisorService } from '../../supervisor/supervisor'
 import { RendererService } from '../renderer'
@@ -149,7 +148,7 @@ const boot = async () => {
   const { SettingsHandlers } = await import('../../../rpc/routes/settings')
   const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
   const announced: string[] = []
-  app.service(InvalidationService).subscribe((key) => announced.push(key))
+  onInvalidate(app.runtime, (key) => announced.push(key))
   return {
     app,
     announced,

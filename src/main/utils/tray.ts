@@ -8,6 +8,7 @@ import {
   Tray,
   type NativeImage,
 } from 'electron'
+import { Effect, Stream, type Fiber } from 'effect'
 import { serviceOf, type AppRuntime } from '../runtime'
 import { InvalidationService } from '../services/invalidation'
 import { SupervisorService } from '../services/supervisor/supervisor'
@@ -17,10 +18,10 @@ import { WallpaperRpcs } from '../../shared/rpc/wallpaper'
 import { inProcessCaller } from '../rpc/client'
 import { WallpaperHandlers } from '../rpc/routes/wallpaper'
 import { resolveAssetPath } from './assets'
-import { createTrayStartupRetry, type TrayStartupRetry } from './tray-startup'
+import { startTray } from './tray-startup'
 
 export interface AppTray {
-  /** Create the tray (with the StatusNotifier startup retry). No-op if it already exists. */
+  /** Create the tray once the bar can show it (the StatusNotifier startup retry). No-op if it exists or is on its way. */
   ensure: () => void
   /** Rebuild the context menu from current playback state / theme. No-op without a tray. */
   refreshMenu: () => void
@@ -80,7 +81,7 @@ export const createAppTray = ({
   // Stops playlists too, since they run as the same tracked backend processes
   const stopAllWallpapers = () => call('wallpaper.stopWalpaper', {})
   let tray: Tray | null = null
-  let trayStartupRetry: TrayStartupRetry | null = null
+  let startup: Fiber.Fiber<void> | null = null
   const trayIcon = appIcon.resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE })
 
   const toggleMainWindow = (): void => {
@@ -161,33 +162,34 @@ export const createAppTray = ({
   }
 
   const ensure = (): void => {
-    if (trayStartupRetry === null) {
-      trayStartupRetry = createTrayStartupRetry({
+    if (isQuitting() || tray !== null) return
+    if (startup !== null && startup.pollUnsafe() === undefined) return
+    startup = runtime.runFork(
+      startTray({
         createTray: initializeTray,
         hasTray: () => tray !== null,
         shouldStop: isQuitting,
-      })
-    }
-
-    trayStartupRetry.start()
+      }),
+    )
   }
 
   // Keep the tray menu in sync with playback state (apply/stop/pause/resume)
-  const unsubscribeInvalidation = invalidation.subscribe((key) => {
-    if (isPlaybackInvalidationKey(key)) refreshMenu()
-  })
+  const menuRefresh = runtime.runFork(
+    invalidation.subscribe.pipe(
+      Stream.filter(isPlaybackInvalidationKey),
+      Stream.runForEach(() => Effect.sync(refreshMenu)),
+    ),
+  )
 
   // Swap menu icon variants when the system theme flips between dark and light
   const handleThemeUpdated = () => refreshMenu()
   nativeTheme.on('updated', handleThemeUpdated)
 
   const dispose = (): void => {
-    unsubscribeInvalidation()
+    menuRefresh.interruptUnsafe()
     nativeTheme.off('updated', handleThemeUpdated)
-    if (trayStartupRetry !== null) {
-      trayStartupRetry.stop()
-      trayStartupRetry = null
-    }
+    startup?.interruptUnsafe()
+    startup = null
     if (tray) {
       tray.destroy()
       tray = null

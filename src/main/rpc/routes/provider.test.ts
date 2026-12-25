@@ -9,12 +9,11 @@ import {
   type ImageRendererId,
 } from '@wallpaperx/contracts/provider'
 import { providerSetup } from '@wallpaperx/contracts/utils/provider-state'
-import { bootApp } from '#test/helpers/app'
+import { bootApp, onInvalidate } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
-import { InvalidationService } from '../../services/invalidation'
 
 // provider.mutate and the catalog wallpaper.getWallpapers gives, on the real app, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs, so nothing
@@ -55,11 +54,10 @@ describe('provider.mutate and the catalog', () => {
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { ProviderHandlers } = await import('./provider')
       const { WallpaperHandlers } = await import('./wallpaper')
-      const invalidationService = app.service(InvalidationService)
       const provider = inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime)
       const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
       const announced: string[] = []
-      invalidationService.subscribe((key) => announced.push(key))
+      onInvalidate(app.runtime, (key) => announced.push(key))
       const steam = async () => (await wallpaper('wallpaper.getWallpapers')).providers[0]
 
       try {

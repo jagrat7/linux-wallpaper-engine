@@ -18,12 +18,11 @@ import {
 } from '@wallpaperx/contracts/wallhaven'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { encodeWorkshopCursor } from '../../../../shared/utils/workshop-cursor'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import { clockedRuntime } from '#test/helpers/test-clock'
 import { createTestEnv } from '#test/helpers/test-env'
-import { InvalidationService } from '../../invalidation'
 import { ProviderService } from '../../providers/provider'
 import {
   fakeCatalog,
@@ -79,13 +78,13 @@ const serverDown = (status: number) =>
 const launchRemotes = async () => {
   await quitPrevious()
   vi.resetModules()
-  const { makeAppRuntime, serviceOf } = await import('../../../runtime')
+  const { makeAppRuntime } = await import('../../../runtime')
   const { inProcessCaller } = await import('../../../rpc/client')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
   const runtime = makeAppRuntime()
   const announced: string[] = []
-  serviceOf(runtime, InvalidationService).subscribe((key) => announced.push(key))
+  onInvalidate(runtime, (key) => announced.push(key))
   // Disposing the runtime disposes the remotes, as quitting does
   disposers.push(() => runtime.dispose())
   return { remote: inProcessCaller(RemoteRpcs, RemoteHandlers, runtime), announced }
@@ -104,7 +103,7 @@ const launchApp = async () => {
   const { ProviderHandlers } = await import('../../../rpc/routes/provider')
   const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
   const announced: string[] = []
-  app.service(InvalidationService).subscribe((key) => announced.push(key))
+  onInvalidate(app.runtime, (key) => announced.push(key))
   const providers = app.service(ProviderService)
   return {
     app,

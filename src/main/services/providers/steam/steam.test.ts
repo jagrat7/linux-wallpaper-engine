@@ -3,7 +3,7 @@ import { Effect, Exit, Scope } from 'effect'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { AGE_RATINGS, AGE_RATING_VALUES } from '@wallpaperx/contracts/wallpaper'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { anyTitle, params, timeout, workshopId as anyWorkshopId } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
 import type { FakeWallpaper } from '#test/helpers/steam-library'
@@ -138,11 +138,10 @@ describe('the Steam provider', () => {
 
   it('answers from its last scan until the folders change, then announces the change', async () => {
     const steamProvider = await steamProviderOf(app)
-    const invalidationService = app.service(InvalidationService)
     env.steam.add({ id: 'kept-preset', preset: true })
     const before = await app.run(steamProvider.query({ fresh: true }))
     const announced: string[] = []
-    const unsubscribe = invalidationService.subscribe((key) => announced.push(key))
+    const unsubscribe = onInvalidate(app.runtime, (key) => announced.push(key))
 
     env.steam.add({ id: '400000001' })
     expect(await app.run(steamProvider.query())).toBe(before)

@@ -74,7 +74,7 @@ export const AppInfoHandlers = AppInfoRpcs.toLayer(
       'app.updateStatus': () => Effect.sync(() => updater.getStatus()),
       // Answers at once; the download reports through `app.updateStatus`
       'app.downloadUpdate': () => Effect.asVoid(Effect.forkDetach(updater.download)),
-      'app.installUpdate': () => Effect.sync(() => updater.install()),
+      'app.installUpdate': () => updater.install,
     }
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer))

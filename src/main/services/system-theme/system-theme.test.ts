@@ -1,11 +1,16 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
+import { TestClock } from 'effect/testing'
 import { afterAll, beforeAll, expect, it } from 'vite-plus/test'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import type { ThemeScheme } from '@wallpaperx/contracts/theme'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { hex6, params, timeout } from '#test/helpers/arbitraries'
+import { waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 import { SystemThemeService } from './system-theme'
+import type { SystemThemePlatform } from './system-theme.interface'
+import { WATCH_DEBOUNCE_MS } from './system-theme.utils'
 
 // The system theme service on a Hyprland desktop, reading theme files
 // fast-check writes into a test HOME, with the fake desktop portal answering or
@@ -21,7 +26,6 @@ beforeAll(async () => {
   service = app.service(SystemThemeService)
 })
 afterAll(async () => {
-  service.stopWatching()
   await app.quit()
   env.dispose()
 })
@@ -312,4 +316,84 @@ it(
     env.setPortal()
   },
   timeout(20_000),
+)
+
+const colors = (background: string) => `background = "${background}"\nforeground = "#eeeeee"`
+
+const testPlatform = (initial: ThemeScheme) => {
+  let scheme = initial
+  const listeners = new Set<() => void>()
+  const platform: SystemThemePlatform = {
+    readScheme: () => scheme,
+    subscribe(onChange) {
+      listeners.add(onChange)
+      return () => listeners.delete(onChange)
+    },
+  }
+  const switchTo = (next: ThemeScheme) => {
+    scheme = next
+    listeners.forEach((onChange) => onChange())
+  }
+  return { platform, switchTo, listening: () => listeners.size }
+}
+
+it('announces a scheme the platform switches to, and watches only the platform it was given last', async () => {
+  writeThemeFiles({})
+  env.setPortal()
+  const first = testPlatform('dark')
+  const second = testPlatform('dark')
+  service.configurePlatform(first.platform)
+  expect((await app.run(service.getTheme)).scheme).toBe('dark')
+
+  const announced: string[] = []
+  const stop = onInvalidate(app.runtime, (key) => announced.push(key))
+  const announcements = () => announced.filter((key) => key === 'settings.systemTheme').length
+  try {
+    first.switchTo('light')
+    await waitFor(announcements, (count) => count === 1)
+    expect((await app.run(service.getTheme)).scheme).toBe('light')
+
+    service.configurePlatform(second.platform)
+    await waitFor(
+      () => [first.listening(), second.listening()],
+      ([old, current]) => old === 0 && current === 1,
+    )
+    second.switchTo('dark')
+    await waitFor(announcements, (count) => count === 2)
+    expect((await app.run(service.getTheme)).scheme).toBe('dark')
+  } finally {
+    stop()
+  }
+})
+
+it(
+  'reads the theme files again once their writes stop for the debounce, on a clock the test moves',
+  async () => {
+    writeThemeFiles({ omarchyColors: colors('#101010') })
+    const clocked = await bootApp(env, { layer: TestClock.layer() })
+    const announced: string[] = []
+    const stop = onInvalidate(clocked.runtime, (key) => announced.push(key))
+    try {
+      const theme = clocked.service(SystemThemeService)
+      expect((await clocked.run(theme.getTheme)).palette?.background).toBe('#101010')
+
+      fs.writeFileSync(FILES.get('omarchyColors')!, colors('#f0f0f0'))
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      expect(announced).toEqual([])
+
+      await waitFor(
+        async () => {
+          await clocked.run(TestClock.adjust(WATCH_DEBOUNCE_MS))
+          return announced
+        },
+        (keys) => keys.length > 0,
+      )
+      expect(announced).toEqual(['settings.systemTheme'])
+      expect((await clocked.run(theme.getTheme)).palette?.background).toBe('#f0f0f0')
+    } finally {
+      stop()
+      await clocked.quit()
+    }
+  },
+  timeout(10_000),
 )

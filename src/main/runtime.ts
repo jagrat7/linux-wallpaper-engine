@@ -13,6 +13,10 @@ import { StoreService } from './services/store'
 import { SupervisorService } from './services/supervisor/supervisor'
 import { SystemThemeService } from './services/system-theme/system-theme'
 import { UpdaterService } from './services/updater'
+import { EnvConfigLayer } from './utils/config'
+import { AppLoggerLayer } from './utils/logger'
+
+const Platform = Layer.mergeAll(AppLoggerLayer, EnvConfigLayer)
 
 // Each tier needs only the tiers below it. A service layer is built once per
 // runtime, however many layers above need it
@@ -38,8 +42,11 @@ const Screens = SupervisorService.layer.pipe(
   Layer.provideMerge(Library),
 )
 
+const appLayer = (overrides: Layer.Layer<never>) =>
+  Screens.pipe(Layer.provideMerge(Layer.merge(Platform, overrides)))
+
 /** Every main-process service. Building it opens nothing slow: the database opens when main asks. */
-export const AppLayer = Screens
+export const AppLayer = appLayer(Layer.empty)
 
 /** The services `AppLayer` provides. */
 export type AppServices = Layer.Success<typeof AppLayer>
@@ -47,8 +54,14 @@ export type AppServices = Layer.Success<typeof AppLayer>
 /** The one runtime main runs its services on: the RPC server, the tray and the app's own events. */
 export type AppRuntime = ManagedRuntime.ManagedRuntime<AppServices, never>
 
-/** A fresh runtime with its own copy of every service, as main makes at launch and each test makes. */
-export const makeAppRuntime = (): AppRuntime => ManagedRuntime.make(AppLayer)
+/**
+ * A fresh runtime with its own copy of every service, as main makes at launch and
+ * each test makes. `overrides` replace what the services run with, such as
+ * `TestClock.layer()` for a clock a test moves, or a `ConfigProvider` layer for
+ * other environment variables.
+ */
+export const makeAppRuntime = (overrides: Layer.Layer<never> = Layer.empty): AppRuntime =>
+  ManagedRuntime.make(appLayer(overrides))
 
 /**
  * Service `tag` from `runtime`, for code that is not written in Effect, such as
