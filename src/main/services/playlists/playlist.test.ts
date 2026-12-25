@@ -98,10 +98,19 @@ const anyKey = fc.oneof(
   { weight: 1, arbitrary: fc.constant(UNKNOWN) },
 )
 
+/** The playlist routes on `of`, which answer a refusal as the editor shows it. */
+const playlistCaller = async (of: TestApp) => {
+  const { inProcessCaller } = await import('../../rpc/client')
+  const { PlaylistRpcs } = await import('../../../shared/rpc/playlist')
+  const { PlaylistHandlers } = await import('../../rpc/routes/playlist')
+  return inProcessCaller(PlaylistRpcs, PlaylistHandlers, of.runtime)
+}
+
 type Model = Map<string, PlaylistDraft>
 interface Real {
   app: TestApp
   service: PlaylistService['Service']
+  rpc: Awaited<ReturnType<typeof playlistCaller>>
 }
 
 /** What a write must answer for `draft` saved as `id` over `model`, by the documented checks in order. */
@@ -132,7 +141,7 @@ class Create implements fc.AsyncCommand<Model, Real> {
   constructor(readonly draft: PlaylistDraft) {}
   check = () => true
   async run(model: Model, real: Real) {
-    const result = await real.app.run(real.service.createPlaylist(this.draft))
+    const result = await real.rpc('playlist.create', this.draft)
     const refused = refusal(model, null, this.draft)
     if (refused === null) {
       expect(result).toMatchObject({ success: true })
@@ -155,7 +164,7 @@ class Update implements fc.AsyncCommand<Model, Real> {
     const ids = [...model.keys()]
     // Past the end names a playlist that is not there
     const id = ids[this.pick] ?? 'gone'
-    const result = await real.app.run(real.service.updatePlaylist(id, this.draft))
+    const result = await real.rpc('playlist.update', { id, playlist: this.draft })
     const refused = refusal(model, id, this.draft)
     if (refused === null) {
       expect(result).toEqual({ success: true })
@@ -173,7 +182,7 @@ class Delete implements fc.AsyncCommand<Model, Real> {
   check = () => true
   async run(model: Model, real: Real) {
     const id = [...model.keys()][this.pick] ?? 'gone'
-    const result = await real.app.run(real.service.deletePlaylist(id))
+    const result = await real.rpc('playlist.delete', { id })
     if (model.delete(id)) expect(result).toEqual({ success: true })
     else expect(result).toEqual({ success: false, error: 'Playlist not found' })
     await checkPlaylists(model, real)
@@ -187,6 +196,7 @@ class Relaunch implements fc.AsyncCommand<Model, Real> {
     await real.app.quit()
     real.app = app = await bootApp(env)
     real.service = real.app.service(PlaylistService)
+    real.rpc = await playlistCaller(real.app)
     await checkPlaylists(model, real)
   }
   toString = () => 'relaunch'
@@ -197,7 +207,11 @@ describe('playlists', () => {
     'save, refuse, order and survive a relaunch as a model of the rules says',
     async () => {
       await seedLibrary()
-      const real: Real = { app, service: app.service(PlaylistService) }
+      const real: Real = {
+        app,
+        service: app.service(PlaylistService),
+        rpc: await playlistCaller(app),
+      }
       await fc.assert(
         fc.asyncProperty(
           fc.commands(
@@ -225,6 +239,14 @@ describe('playlists', () => {
 })
 
 // ── The playlist runner ────────────────────────────────────────────────────
+
+/** `value` with each object as its list of entries, so comparing two also compares their key order. */
+const keyOrder = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(keyOrder)
+    : typeof value === 'object' && value !== null
+      ? Object.entries(value).map(([key, entry]) => [key, keyOrder(entry)])
+      : value
 
 const steamEntry = fc.oneof(
   {
@@ -354,13 +376,16 @@ describe('the playlist runner', () => {
                   })
                 : [...others, { name: playlist.name, ...ours }]
             const written = env.steam.readConfig()
-            expect(written).toEqual({
+            const expected = {
               ...config,
               steamuser: {
                 ...config.steamuser,
                 general: { ...config.steamuser.general, playlists },
               },
-            })
+            }
+            expect(written).toEqual(expected)
+            // Each key stays where Wallpaper Engine wrote it
+            expect(keyOrder(written)).toEqual(keyOrder(expected))
 
             // Starting it again with nothing changed leaves the file alone
             const mtime = fs.statSync(env.steam.configPath).mtimeMs

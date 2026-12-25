@@ -6,7 +6,15 @@ export const ProviderHandlers = ProviderRpcs.toLayer(
   Effect.gen(function* () {
     const provider = yield* ProviderService
     return {
-      'provider.mutate': ({ provider: id, action }) => provider.mutate({ ...action, provider: id }),
+      // A refusal from the library is answered in its own words
+      'provider.mutate': ({ provider: id, action }) =>
+        provider
+          .mutate({ ...action, provider: id })
+          .pipe(
+            Effect.catchTag('ProviderRejected', ({ message }) =>
+              Effect.succeed({ success: false, error: message }),
+            ),
+          ),
     }
   }),
 )

@@ -52,7 +52,7 @@ beforeAll(async () => {
   )
   service = app.service(CompatibilityService)
   const renderer = app.service(RendererService)
-  probe = (wallpaperPath) => app.run(renderer.probe(wallpaperPath))
+  probe = (wallpaperPath) => renderer.probe(wallpaperPath)
 })
 afterAll(async () => {
   await app.quit()

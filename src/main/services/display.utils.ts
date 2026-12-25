@@ -1,6 +1,6 @@
-import { z } from 'zod'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
+import { Effect, Option, Schema } from 'effect'
 import {
   DEFAULT_DISPLAY_HEIGHT,
   DEFAULT_DISPLAY_WIDTH,
@@ -10,273 +10,258 @@ import {
   DRM_PATH,
   type Display,
 } from '@wallpaperx/contracts/display'
+import { toError } from '../utils/effect'
 import { hostExecAsync } from '../utils/host'
+import { decodeJson } from '../utils/json'
 
-/** One monitor in `hyprctl monitors -j`; every field the display service reads is optional. */
-export const hyprlandMonitorSchema = z.object({
-  name: z.string().optional(),
-  width: z.number().optional(),
-  height: z.number().optional(),
-  x: z.number().optional(),
-  y: z.number().optional(),
-  refreshRate: z.number().optional(),
-  focused: z.boolean().optional(),
-})
+/** What `command` prints; fails when it cannot run or exits with an error. */
+const output = (command: string): Effect.Effect<string, Error> =>
+  Effect.tryPromise({ try: () => hostExecAsync(command), catch: toError }).pipe(
+    Effect.map(({ stdout }) => stdout),
+  )
 
-/**
- * The connected displays, from the first tool that answers: xrandr, wlr-randr,
- * hyprctl, gnome-randr, then /sys/class/drm. `readFallbackRefreshRate` fills in
- * the refresh rate where the source has none.
- */
-export async function detectDisplays(readFallbackRefreshRate: () => number): Promise<Display[]> {
+/** The connected displays in `xrandr --query`'s output. */
+export function parseXrandr(stdout: string): Display[] {
   const displays: Display[] = []
+  const lines = stdout.split('\n')
 
-  // Try xrandr first (X11)
-  try {
-    const { stdout } = await hostExecAsync(DISPLAY_COMMANDS.xrandrQuery)
-    const lines = stdout.split('\n')
+  // Regex to match: Name connected [primary] WxH+X+Y ...
+  const pattern = /^(\S+)\s+connected\s+(primary\s+)?(\d+)x(\d+)([+-]\d+)([+-]\d+)/
 
-    // Regex to match: Name connected [primary] WxH+X+Y ...
-    const pattern = /^(\S+)\s+connected\s+(primary\s+)?(\d+)x(\d+)([+-]\d+)([+-]\d+)/
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(pattern)
+    if (!match) continue
+    const [, name, primaryStr, width, height, x, y] = match
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
-      const match = line.match(pattern)
-      if (match) {
-        const [, name, primaryStr, width, height, x, y] = match
-
-        // Look for refresh rate in the next line (mode line)
-        // Example: "   1920x1080     60.00*+  59.93"
-        let refreshRate = DEFAULT_REFRESH_RATE
-        if (i + 1 < lines.length) {
-          const modeLine = lines[i + 1]
-          const rateMatch = modeLine.match(/(\d+\.\d+)\*/)
-          if (rateMatch) {
-            refreshRate = Math.round(parseFloat(rateMatch[1]))
-          }
-        }
-
-        displays.push({
-          id: name,
-          name,
-          resolution: `${width}x${height}`,
-          width: parseInt(width, 10),
-          height: parseInt(height, 10),
-          x: parseInt(x, 10),
-          y: parseInt(y, 10),
-          refreshRate,
-          primary: !!primaryStr,
-          connected: true,
-          degraded: false,
-        })
+    // Look for refresh rate in the next line (mode line)
+    // Example: "   1920x1080     60.00*+  59.93"
+    let refreshRate = DEFAULT_REFRESH_RATE
+    if (i + 1 < lines.length) {
+      const rateMatch = lines[i + 1].match(/(\d+\.\d+)\*/)
+      if (rateMatch) {
+        refreshRate = Math.round(parseFloat(rateMatch[1]))
       }
     }
 
-    if (displays.length > 0) {
-      return displays
-    }
-  } catch {
-    // xrandr not available or failed, try Wayland
+    displays.push({
+      id: name,
+      name,
+      resolution: `${width}x${height}`,
+      width: parseInt(width, 10),
+      height: parseInt(height, 10),
+      x: parseInt(x, 10),
+      y: parseInt(y, 10),
+      refreshRate,
+      primary: !!primaryStr,
+      connected: true,
+      degraded: false,
+    })
   }
+  return displays
+}
 
-  // Try wlr-randr (Wayland with wlroots-based compositors)
-  try {
-    const { stdout } = await hostExecAsync(DISPLAY_COMMANDS.wlrRandr)
-    const lines = stdout.split('\n')
+/** The outputs in `wlr-randr`'s output, the first one primary. */
+export function parseWlrRandr(stdout: string): Display[] {
+  const displays: Display[] = []
+  let currentDisplay: Display | null = null
 
-    let currentDisplay: Display | null = null
-
-    for (const line of lines) {
-      // Output line: "eDP-1 \"AU Optronics 0x243D\" (1920x1080, scale 1.00)"
-      const outputMatch = line.match(/^(\S+)\s+"[^"]*"\s+\((\d+)x(\d+)/)
-      if (outputMatch) {
-        if (currentDisplay) displays.push(currentDisplay)
-        const [, name, width, height] = outputMatch
-        currentDisplay = {
-          id: name,
-          name,
-          resolution: `${width}x${height}`,
-          width: parseInt(width, 10),
-          height: parseInt(height, 10),
-          x: 0,
-          y: 0,
-          refreshRate: DEFAULT_REFRESH_RATE,
-          primary: displays.length === 0,
-          connected: true,
-          degraded: false,
-        }
-      }
-
-      if (currentDisplay) {
-        // Refresh rate line: "    1920x1080 px, 144.000 Hz (preferred, current)"
-        const rateMatch = line.match(/([\d.]+)\s*Hz.*current/)
-        if (rateMatch) {
-          currentDisplay.refreshRate = Math.round(parseFloat(rateMatch[1]))
-        }
-
-        // Position line: "Position: 0,0"
-        const posMatch = line.match(/Position:\s*(-?\d+),(-?\d+)/)
-        if (posMatch) {
-          currentDisplay.x = parseInt(posMatch[1], 10)
-          currentDisplay.y = parseInt(posMatch[2], 10)
-        }
-      }
-    }
-
-    if (currentDisplay) displays.push(currentDisplay)
-
-    if (displays.length > 0) {
-      return displays
-    }
-  } catch {
-    // wlr-randr not available or failed
-  }
-
-  // Try Hyprland's native monitor API
-  try {
-    const { stdout } = await hostExecAsync(DISPLAY_COMMANDS.hyprlandMonitors)
-    const monitors = z
-      .array(z.unknown())
-      .parse(JSON.parse(stdout))
-      .flatMap((entry) => {
-        const parsed = hyprlandMonitorSchema.safeParse(entry)
-        return parsed.success ? [parsed.data] : []
-      })
-
-    for (const monitor of monitors) {
-      if (!monitor.name || !monitor.width || !monitor.height) continue
-
-      displays.push({
-        id: monitor.name,
-        name: monitor.name,
-        resolution: `${monitor.width}x${monitor.height}`,
-        width: monitor.width,
-        height: monitor.height,
-        x: monitor.x ?? 0,
-        y: monitor.y ?? 0,
-        refreshRate: Math.round(monitor.refreshRate ?? DEFAULT_REFRESH_RATE),
-        primary: monitor.focused ?? displays.length === 0,
+  for (const line of stdout.split('\n')) {
+    // Output line: "eDP-1 \"AU Optronics 0x243D\" (1920x1080, scale 1.00)"
+    const outputMatch = line.match(/^(\S+)\s+"[^"]*"\s+\((\d+)x(\d+)/)
+    if (outputMatch) {
+      if (currentDisplay) displays.push(currentDisplay)
+      const [, name, width, height] = outputMatch
+      currentDisplay = {
+        id: name,
+        name,
+        resolution: `${width}x${height}`,
+        width: parseInt(width, 10),
+        height: parseInt(height, 10),
+        x: 0,
+        y: 0,
+        refreshRate: DEFAULT_REFRESH_RATE,
+        primary: displays.length === 0,
         connected: true,
         degraded: false,
-      })
+      }
     }
 
-    if (displays.length > 0) {
-      return displays
+    if (currentDisplay) {
+      // Refresh rate line: "    1920x1080 px, 144.000 Hz (preferred, current)"
+      const rateMatch = line.match(/([\d.]+)\s*Hz.*current/)
+      if (rateMatch) {
+        currentDisplay.refreshRate = Math.round(parseFloat(rateMatch[1]))
+      }
+
+      // Position line: "Position: 0,0"
+      const posMatch = line.match(/Position:\s*(-?\d+),(-?\d+)/)
+      if (posMatch) {
+        currentDisplay.x = parseInt(posMatch[1], 10)
+        currentDisplay.y = parseInt(posMatch[2], 10)
+      }
     }
-  } catch {
-    // hyprctl not available or failed
   }
 
-  // Try gnome-randr for GNOME Wayland
-  try {
-    const { stdout } = await hostExecAsync(DISPLAY_COMMANDS.gnomeRandrQuery)
-    // Parse gnome-randr output (format varies)
-    const lines = stdout.split('\n')
+  if (currentDisplay) displays.push(currentDisplay)
+  return displays
+}
 
-    for (const line of lines) {
-      // Basic parsing for connected displays
-      const match = line.match(/^(\S+)\s+(\d+)x(\d+)([+-]\d+)([+-]\d+)/)
-      if (match) {
-        const [, name, width, height, x, y] = match
+/** One monitor in `hyprctl monitors -j`; every field the display service reads is optional. */
+const HyprlandMonitor = Schema.Struct({
+  name: Schema.optionalKey(Schema.String),
+  width: Schema.optionalKey(Schema.Finite),
+  height: Schema.optionalKey(Schema.Finite),
+  x: Schema.optionalKey(Schema.Finite),
+  y: Schema.optionalKey(Schema.Finite),
+  refreshRate: Schema.optionalKey(Schema.Finite),
+  focused: Schema.optionalKey(Schema.Boolean),
+})
+const decodeMonitor = Schema.decodeUnknownOption(HyprlandMonitor)
+
+/**
+ * The monitors `hyprctl monitors -j` lists, as displays. Fails with
+ * `InvalidJson` when it prints something other than a list. A monitor not
+ * shaped as one, or without a name or size, is left out.
+ */
+const hyprlandDisplays = (stdout: string) =>
+  decodeJson(
+    Schema.Array(Schema.Unknown),
+    DISPLAY_COMMANDS.hyprlandMonitors,
+  )(stdout).pipe(
+    Effect.map((entries) => {
+      const displays: Display[] = []
+      for (const entry of entries) {
+        const monitor = Option.getOrUndefined(decodeMonitor(entry))
+        if (!monitor?.name || !monitor.width || !monitor.height) continue
         displays.push({
-          id: name,
-          name,
-          resolution: `${width}x${height}`,
-          width: parseInt(width, 10),
-          height: parseInt(height, 10),
-          x: parseInt(x, 10),
-          y: parseInt(y, 10),
-          refreshRate: DEFAULT_REFRESH_RATE,
-          primary: displays.length === 0,
+          id: monitor.name,
+          name: monitor.name,
+          resolution: `${monitor.width}x${monitor.height}`,
+          width: monitor.width,
+          height: monitor.height,
+          x: monitor.x ?? 0,
+          y: monitor.y ?? 0,
+          refreshRate: Math.round(monitor.refreshRate ?? DEFAULT_REFRESH_RATE),
+          primary: monitor.focused ?? displays.length === 0,
           connected: true,
           degraded: false,
         })
       }
-    }
-
-    if (displays.length > 0) {
       return displays
-    }
-  } catch {
-    // gnome-randr not available
-  }
+    }),
+  )
 
-  // Fallback: parse /sys/class/drm for connector names without compositor tools.
-  // Sysfs modes do not include refresh rate, so use the user's configured value.
-  try {
-    const entries = await fs.readdir(DRM_PATH)
-    const fallbackRefreshRate = readFallbackRefreshRate()
-
-    for (const entry of entries) {
-      const match = entry.match(DRM_CONNECTOR_PATTERN)
-      if (!match) continue
-
-      const connectorName = match[1]
-      if (connectorName.startsWith('Writeback')) continue
-
-      try {
-        const entryPath = path.join(DRM_PATH, entry)
-        const status = (await fs.readFile(path.join(entryPath, 'status'), 'utf-8')).trim()
-        if (status !== 'connected') continue
-
-        let width = DEFAULT_DISPLAY_WIDTH
-        let height = DEFAULT_DISPLAY_HEIGHT
-
-        try {
-          const modes = (await fs.readFile(path.join(entryPath, 'modes'), 'utf-8')).trim()
-          const firstMode = modes.split('\n')[0]
-          const modeMatch = firstMode?.match(/(\d+)x(\d+)/)
-
-          if (modeMatch) {
-            width = parseInt(modeMatch[1], 10)
-            height = parseInt(modeMatch[2], 10)
-          }
-        } catch {
-          // modes may be absent for some connectors
-        }
-
-        displays.push({
-          id: connectorName,
-          name: connectorName,
-          resolution: `${width}x${height}`,
-          width,
-          height,
-          x: 0,
-          y: 0,
-          refreshRate: fallbackRefreshRate,
-          primary: displays.length === 0,
-          connected: true,
-          degraded: true,
-        })
-      } catch {
-        // Individual connector metadata can disappear while scanning.
-      }
-    }
-
-    if (displays.length > 0) {
-      return displays
-    }
-  } catch {
-    // /sys/class/drm not accessible
-  }
-
-  // Last resort fallback
-  const fallbackRefreshRate = readFallbackRefreshRate()
-
-  return [
-    {
-      id: 'default',
-      name: 'Unknown Display',
-      resolution: `${DEFAULT_DISPLAY_WIDTH}x${DEFAULT_DISPLAY_HEIGHT}`,
-      width: DEFAULT_DISPLAY_WIDTH,
-      height: DEFAULT_DISPLAY_HEIGHT,
-      x: 0,
-      y: 0,
-      refreshRate: fallbackRefreshRate,
-      primary: true,
+/** The displays in `gnome-randr`'s output, the first one primary. */
+export function parseGnomeRandr(stdout: string): Display[] {
+  const displays: Display[] = []
+  for (const line of stdout.split('\n')) {
+    // Basic parsing for connected displays
+    const match = line.match(/^(\S+)\s+(\d+)x(\d+)([+-]\d+)([+-]\d+)/)
+    if (!match) continue
+    const [, name, width, height, x, y] = match
+    displays.push({
+      id: name,
+      name,
+      resolution: `${width}x${height}`,
+      width: parseInt(width, 10),
+      height: parseInt(height, 10),
+      x: parseInt(x, 10),
+      y: parseInt(y, 10),
+      refreshRate: DEFAULT_REFRESH_RATE,
+      primary: displays.length === 0,
       connected: true,
-      degraded: true,
-    },
-  ]
+      degraded: false,
+    })
+  }
+  return displays
 }
+
+/**
+ * The connected connectors in /sys/class/drm, for a session without compositor
+ * tools. Sysfs modes have no refresh rate, so each gets `fallbackRefreshRate`.
+ */
+const drmDisplays = (fallbackRefreshRate: () => number) =>
+  Effect.tryPromise({ try: () => fs.readdir(DRM_PATH), catch: toError }).pipe(
+    Effect.flatMap((entries) =>
+      Effect.promise(async () => {
+        const displays: Display[] = []
+        const refreshRate = fallbackRefreshRate()
+        for (const entry of entries) {
+          const match = entry.match(DRM_CONNECTOR_PATTERN)
+          if (!match) continue
+
+          const connectorName = match[1]
+          if (connectorName.startsWith('Writeback')) continue
+
+          try {
+            const entryPath = path.join(DRM_PATH, entry)
+            const status = (await fs.readFile(path.join(entryPath, 'status'), 'utf-8')).trim()
+            if (status !== 'connected') continue
+
+            let width = DEFAULT_DISPLAY_WIDTH
+            let height = DEFAULT_DISPLAY_HEIGHT
+            try {
+              const modes = (await fs.readFile(path.join(entryPath, 'modes'), 'utf-8')).trim()
+              const modeMatch = modes.split('\n')[0]?.match(/(\d+)x(\d+)/)
+              if (modeMatch) {
+                width = parseInt(modeMatch[1], 10)
+                height = parseInt(modeMatch[2], 10)
+              }
+            } catch {
+              // modes may be absent for some connectors
+            }
+
+            displays.push({
+              id: connectorName,
+              name: connectorName,
+              resolution: `${width}x${height}`,
+              width,
+              height,
+              x: 0,
+              y: 0,
+              refreshRate,
+              primary: displays.length === 0,
+              connected: true,
+              degraded: true,
+            })
+          } catch {
+            // Individual connector metadata can disappear while scanning.
+          }
+        }
+        return displays
+      }),
+    ),
+  )
+
+/**
+ * The connected displays, from the first source that names one: xrandr,
+ * wlr-randr, hyprctl, gnome-randr, then /sys/class/drm. A source that cannot
+ * run or names none passes to the next; with none, one stand-in display.
+ * `readFallbackRefreshRate` fills in the refresh rate where the source has none.
+ */
+export const detectDisplays = (readFallbackRefreshRate: () => number): Effect.Effect<Display[]> =>
+  Effect.firstSuccessOf(
+    [
+      Effect.map(output(DISPLAY_COMMANDS.xrandrQuery), parseXrandr),
+      Effect.map(output(DISPLAY_COMMANDS.wlrRandr), parseWlrRandr),
+      Effect.flatMap(output(DISPLAY_COMMANDS.hyprlandMonitors), hyprlandDisplays),
+      Effect.map(output(DISPLAY_COMMANDS.gnomeRandrQuery), parseGnomeRandr),
+      drmDisplays(readFallbackRefreshRate),
+    ].map(Effect.filterOrFail((displays: Display[]) => displays.length > 0)),
+  ).pipe(
+    Effect.orElseSucceed((): Display[] => [
+      {
+        id: 'default',
+        name: 'Unknown Display',
+        resolution: `${DEFAULT_DISPLAY_WIDTH}x${DEFAULT_DISPLAY_HEIGHT}`,
+        width: DEFAULT_DISPLAY_WIDTH,
+        height: DEFAULT_DISPLAY_HEIGHT,
+        x: 0,
+        y: 0,
+        refreshRate: readFallbackRefreshRate(),
+        primary: true,
+        connected: true,
+        degraded: true,
+      },
+    ]),
+  )

@@ -1,7 +1,9 @@
-import { z } from 'zod'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
+import { Effect, Option, Schema } from 'effect'
 import { PROPERTY_CONTROL_TYPES, type WallpaperProperty } from '@wallpaperx/contracts/wallpaper'
+import { toError } from './effect'
+import { decodeJson, type InvalidJson } from './json'
 
 // Serialize a project.json property value into the string form used for
 // `--set-property name=value` (booleans as 1/0, everything else verbatim).
@@ -11,44 +13,79 @@ export const serializePropertyValue = (value: unknown): string => {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 }
 
-const projectSchema = z.object({
-  general: z.object({ properties: z.record(z.string(), z.unknown()) }),
+// A field read leniently: one of the wrong type reads as not there
+const lenient = <S extends Schema.Top>(schema: S) =>
+  Schema.optionalKey(schema.pipe(Schema.catchDecoding(() => Effect.succeedNone)))
+
+/**
+ * The fields of a wallpaper's `project.json` the app reads, as Wallpaper
+ * Engine's editor writes them. Any other field is ignored, and one of the wrong
+ * type reads as not there, so a stray field never hides the wallpaper.
+ */
+export const ProjectJson = Schema.Struct({
+  title: lenient(Schema.String),
+  author: lenient(Schema.String),
+  workshopurl: Schema.optionalKey(Schema.Unknown),
+  preview: lenient(Schema.String),
+  type: lenient(Schema.String),
+  contentrating: lenient(Schema.String),
+  tags: lenient(Schema.Array(Schema.Unknown)),
 })
 
-const optionalNumber = z.number().optional().catch(undefined)
+/** The `project.json` in `wallpaperPath`. Fails when it cannot be read, or with `InvalidJson` saying what is wrong with it. */
+export const readProject = (
+  wallpaperPath: string,
+): Effect.Effect<typeof ProjectJson.Type, Error | InvalidJson> => {
+  const file = path.join(wallpaperPath, 'project.json')
+  return Effect.tryPromise({ try: () => fs.readFile(file, 'utf-8'), catch: toError }).pipe(
+    Effect.flatMap(decodeJson(ProjectJson, file)),
+  )
+}
 
-const propertySchema = z.object({
-  type: z.enum(PROPERTY_CONTROL_TYPES),
-  text: z.string().optional().catch(undefined),
-  value: z.unknown(),
-  min: optionalNumber,
-  max: optionalNumber,
-  step: optionalNumber,
-  order: optionalNumber,
-  index: optionalNumber,
-  options: z.array(z.unknown()).optional().catch(undefined),
+// The block of project.json the backend's PropertyParser reads
+const ProjectProperties = Schema.Struct({
+  general: Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) }),
 })
 
-const optionSchema = z.object({ label: z.union([z.string(), z.number()]), value: z.unknown() })
+const Property = Schema.Struct({
+  type: Schema.Literals(PROPERTY_CONTROL_TYPES),
+  text: lenient(Schema.String),
+  value: Schema.optionalKey(Schema.Unknown),
+  min: lenient(Schema.Finite),
+  max: lenient(Schema.Finite),
+  step: lenient(Schema.Finite),
+  order: lenient(Schema.Finite),
+  index: lenient(Schema.Finite),
+  options: lenient(Schema.Array(Schema.Unknown)),
+})
+
+const PropertyOption = Schema.Struct({
+  label: Schema.Union([Schema.String, Schema.Finite]),
+  value: Schema.optionalKey(Schema.Unknown),
+})
+
+const decodeProjectProperties = Schema.decodeUnknownOption(ProjectProperties)
+const decodeProperty = Schema.decodeUnknownOption(Property)
+const decodeOption = Schema.decodeUnknownOption(PropertyOption)
 
 // Extract user-settable properties from a parsed project.json. This reads the
 // same `general.properties` block the backend's PropertyParser consumes, so it
 // works even for wallpapers whose full project the backend fails to load.
 export function parseProjectProperties(project: unknown): WallpaperProperty[] {
-  const parsedProject = projectSchema.safeParse(project)
-  if (!parsedProject.success) return []
+  const parsedProject = decodeProjectProperties(project)
+  if (Option.isNone(parsedProject)) return []
 
   const result: Array<WallpaperProperty & { sortKey: number }> = []
 
-  for (const [name, def] of Object.entries(parsedProject.data.general.properties)) {
-    const parsed = propertySchema.safeParse(def)
-    if (!parsed.success) continue
-    const d = parsed.data
+  for (const [name, def] of Object.entries(parsedProject.value.general.properties)) {
+    const parsed = decodeProperty(def)
+    if (Option.isNone(parsed)) continue
+    const d = parsed.value
 
     const options = d.options?.flatMap((option) => {
-      const parsedOption = optionSchema.safeParse(option)
-      if (!parsedOption.success) return []
-      const { label, value } = parsedOption.data
+      const parsedOption = decodeOption(option)
+      if (Option.isNone(parsedOption)) return []
+      const { label, value } = parsedOption.value
       if (value === undefined) return []
       return [{ label: String(label), value: serializePropertyValue(value) }]
     })
@@ -70,42 +107,42 @@ export function parseProjectProperties(project: unknown): WallpaperProperty[] {
   return result.map(({ sortKey: _sortKey, ...prop }) => prop)
 }
 
-// List a wallpaper's customizable properties by reading its project.json.
-// Returns an empty array when the file is missing or malformed.
-export async function listProperties(wallpaperPath: string): Promise<WallpaperProperty[]> {
-  try {
-    const raw = await fs.readFile(path.join(wallpaperPath, 'project.json'), 'utf-8')
-    return parseProjectProperties(JSON.parse(raw))
-  } catch {
-    return []
-  }
+/** A wallpaper's customizable properties, read from its project.json. None when the file is missing or is not JSON. */
+export const listProperties = (wallpaperPath: string): Effect.Effect<WallpaperProperty[]> => {
+  const file = path.join(wallpaperPath, 'project.json')
+  return Effect.tryPromise({ try: () => fs.readFile(file, 'utf-8'), catch: toError }).pipe(
+    Effect.flatMap(decodeJson(Schema.Unknown, file)),
+    Effect.map(parseProjectProperties),
+    Effect.orElseSucceed(() => []),
+  )
 }
 
 const PREVIEW_CANDIDATES = ['preview.jpg', 'preview.png', 'preview.gif']
 
-/** Title and preview image of one wallpaper folder, read from its project.json without a library scan. */
-export async function readProjectSummary(
+/**
+ * Title and preview image of one wallpaper folder, read from its project.json
+ * without a library scan. Without a project.json it reads, the first preview
+ * file there is the image.
+ */
+export const readProjectSummary = (
   wallpaperPath: string,
-): Promise<{ title?: string; thumbnail: string }> {
-  try {
-    const projectPath = path.join(wallpaperPath, 'project.json')
-    const projectData = await fs.readFile(projectPath, 'utf-8')
-    const project = JSON.parse(projectData)
-    return {
+): Effect.Effect<{ title?: string; thumbnail: string }> =>
+  readProject(wallpaperPath).pipe(
+    Effect.map((project) => ({
       title: project.title,
       thumbnail: project.preview ? path.join(wallpaperPath, project.preview) : '',
-    }
-  } catch {
-    // Fallback: try common preview filenames
-    for (const candidate of PREVIEW_CANDIDATES) {
-      const candidatePath = path.join(wallpaperPath, candidate)
-      try {
-        await fs.access(candidatePath)
-        return { thumbnail: candidatePath }
-      } catch {
-        /* continue */
-      }
-    }
-  }
-  return { thumbnail: '' }
-}
+    })),
+    Effect.catch(() =>
+      Effect.promise(async () => {
+        for (const candidate of PREVIEW_CANDIDATES) {
+          const candidatePath = path.join(wallpaperPath, candidate)
+          const found = await fs.access(candidatePath).then(
+            () => true,
+            () => false,
+          )
+          if (found) return { thumbnail: candidatePath }
+        }
+        return { thumbnail: '' }
+      }),
+    ),
+  )

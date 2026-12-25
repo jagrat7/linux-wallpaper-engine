@@ -28,7 +28,7 @@ export class DisplayService extends Context.Service<
       const getFallbackRefreshRate = () =>
         settings.getSetting('maxRefreshRate') ?? settings.getSetting('fps') ?? DEFAULT_REFRESH_RATE
 
-      const displays = Effect.promise(() => detectDisplays(getFallbackRefreshRate))
+      const displays = detectDisplays(getFallbackRefreshRate)
 
       return DisplayService.of({
         detectDisplays: displays,

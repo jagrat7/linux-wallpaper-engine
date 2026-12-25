@@ -1,7 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import { Context, Effect, Layer } from 'effect'
-import type * as SqlClient from 'effect/sql/SqlClient'
-import { fromPromise } from '../utils/effect'
+import { Array as Arr, Clock, Context, Effect, Fiber, FiberSet, Layer } from 'effect'
 import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
@@ -67,11 +65,12 @@ export class CompatibilityService extends Context.Service<
     /**
      * Probe every wallpaper without a compatibility mark, three at a time, and
      * record what each probe saw. `probe` is the Wallpaper Engine renderer's,
-     * handed in by the caller because that renderer uses this service.
+     * handed in by the caller because that renderer uses this service. The scan
+     * runs in the layer's scope, so it goes on when the caller stops waiting.
      */
     scanAll(
       wallpapers: Pick<Wallpaper, 'id' | 'provider' | 'title' | 'path'>[],
-      probe: (wallpaperPath: string) => Promise<ProbeResult | undefined>,
+      probe: (wallpaperPath: string) => Effect.Effect<ProbeResult | undefined>,
     ): Effect.Effect<{ total: number; scanned: number }>
   }
 >()('wallpaperx/CompatibilityService') {
@@ -80,10 +79,25 @@ export class CompatibilityService extends Context.Service<
     Effect.gen(function* () {
       const database = yield* DatabaseService
       const invalidation = yield* InvalidationService
-      const run = <A, E>(program: Effect.Effect<A, E, SqlClient.SqlClient>): Promise<A> =>
-        Effect.runPromise(database.run(program))
+      // Where scans run, so one goes on when its caller stops waiting
+      const scope = yield* Effect.scope
+      // For `monitorProcess`, which answers at once and records from the backend's events
+      const runFork = yield* FiberSet.makeRuntime()
 
       let scanProgress: ScanProgress = { ...DEFAULT_SCAN_PROGRESS }
+
+      // Saves a scan's result and announces it when it changed. A failure is logged
+      const record = (wallpaperId: WallpaperKey, status: CompatibilityStatus, errors: string[]) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          if (yield* database.run(recordScan(wallpaperId, status, errors, now))) {
+            invalidation.emit('wallpaper.getCompatibilityMap')
+          }
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.logError(`Recording the compatibility of ${wallpaperId} failed:`, error),
+          ),
+        )
 
       /**
        * Watches a backend showing wallpaper `wallpaperId` and records what
@@ -104,7 +118,7 @@ export class CompatibilityService extends Context.Service<
             return
           }
           const { status, errors } = parseStderrToStatus(stderrData, exitedEarly)
-          void record(wallpaperId, status, errors)
+          runFork(record(wallpaperId, status, errors))
         }
         const onData = (chunk: Buffer) => {
           stderrData += chunk.toString()
@@ -122,139 +136,105 @@ export class CompatibilityService extends Context.Service<
         proc.on('exit', onExit)
         proc.on('error', onError)
 
-        void run(isUntested(wallpaperId))
-          .catch((error: unknown) => {
-            console.error(`Checking the compatibility of ${wallpaperId} failed:`, error)
-            return false
-          })
-          .then((untested) => {
-            recording = untested
-            if (!untested) {
-              stderrData = ''
-              proc.stderr?.off('data', onData)
-              proc.off('exit', onExit)
-              proc.off('error', onError)
-              return
-            }
-            if (stderrData !== '' || diedEarly) classify(diedEarly)
-          })
+        runFork(
+          database.run(isUntested(wallpaperId)).pipe(
+            Effect.catch((error) =>
+              Effect.as(
+                Effect.logError(`Checking the compatibility of ${wallpaperId} failed:`, error),
+                false,
+              ),
+            ),
+            Effect.flatMap((untested) =>
+              Effect.sync(() => {
+                recording = untested
+                if (!untested) {
+                  stderrData = ''
+                  proc.stderr?.off('data', onData)
+                  proc.off('exit', onExit)
+                  proc.off('error', onError)
+                  return
+                }
+                if (stderrData !== '' || diedEarly) classify(diedEarly)
+              }),
+            ),
+          ),
+        )
       }
 
-      // Saves a scan's result and announces it when it changed. A failure is logged
-      async function record(
-        wallpaperId: WallpaperKey,
-        status: CompatibilityStatus,
-        errors: string[],
-      ): Promise<void> {
-        try {
-          if (await run(recordScan(wallpaperId, status, errors, Date.now()))) {
-            invalidation.emit('wallpaper.getCompatibilityMap')
-          }
-        } catch (error) {
-          console.error(`Recording the compatibility of ${wallpaperId} failed:`, error)
-        }
-      }
+      const getScanReport: Effect.Effect<CompatibilityResult[], Error> =
+        database.run(compatibilityResults)
 
-      /** Saves the user's mark on a wallpaper. A scan never replaces it. */
-      async function setCompatibility(
-        wallpaperId: WallpaperKey,
-        status: CompatibilityStatus,
-      ): Promise<void> {
-        await run(markCompatibility(wallpaperId, status, Date.now()))
-      }
+      const getCompatibilityMap = getScanReport.pipe(
+        Effect.catch((error) =>
+          Effect.as(Effect.logError('Reading compatibility results failed:', error), []),
+        ),
+        Effect.map((results) =>
+          Object.fromEntries(results.map((result) => [result.wallpaperId, result.status])),
+        ),
+      )
 
-      /** Each tested wallpaper's status by wallpaper id. Empty, and logged, when the database cannot be read. */
-      async function getCompatibilityMap(): Promise<Record<string, CompatibilityStatus>> {
-        const results = await getScanReport().catch((error: unknown) => {
-          console.error('Reading compatibility results failed:', error)
-          return []
-        })
-        return Object.fromEntries(results.map((result) => [result.wallpaperId, result.status]))
-      }
-
-      /** Every result, from scans and the user, most recently tested first. */
-      function getScanReport(): Promise<CompatibilityResult[]> {
-        return run(compatibilityResults)
-      }
-
-      function getScanProgress(): ScanProgress {
-        return { ...scanProgress }
-      }
-
-      function abortScan(): void {
-        scanProgress.aborted = true
-      }
-
-      /**
-       * Probe every wallpaper without a compatibility mark, three at a time, and
-       * record what each probe saw. `probe` is the Wallpaper Engine renderer's,
-       * handed in by the caller because that renderer imports this service.
-       */
-      async function scanAll(
+      const scanAll = (
         wallpapers: Pick<Wallpaper, 'id' | 'provider' | 'title' | 'path'>[],
-        probe: (wallpaperPath: string) => Promise<ProbeResult | undefined>,
-      ): Promise<{ total: number; scanned: number }> {
-        if (scanProgress.running) {
-          return { total: scanProgress.total, scanned: scanProgress.scanned }
-        }
-
-        const backendInstalled = await hostCommandExists(WALLPAPER_ENGINE_BACKEND.command)
-        if (!backendInstalled) {
-          return { total: 0, scanned: 0 }
-        }
-
-        const tested = await getCompatibilityMap()
-        const toScan = wallpapers.filter((w) => !tested[wallpaperKey(w.provider, w.id)])
-
-        scanProgress = {
-          running: true,
-          current: '',
-          total: toScan.length,
-          scanned: 0,
-          aborted: false,
-        }
-
-        const concurrency = 3
-        let index = 0
-
-        const scanOne = async (wallpaper: (typeof wallpapers)[number]): Promise<void> => {
-          if (scanProgress.aborted) return
-
-          scanProgress.current = wallpaper.title
-          const result = await probe(wallpaper.path)
-          // The app is quitting, so the probe was killed rather than failed
-          if (!result) return
-
-          const { status, errors } = parseStderrToStatus(result.stderr, result.exitedEarly)
-          await record(wallpaperKey(wallpaper.provider, wallpaper.id), status, errors)
-          scanProgress.scanned++
-        }
-
-        const runBatch = async () => {
-          while (index < toScan.length && !scanProgress.aborted) {
-            const batch = toScan.slice(index, index + concurrency)
-            index += concurrency
-            await Promise.all(batch.map(scanOne))
+        probe: (wallpaperPath: string) => Effect.Effect<ProbeResult | undefined>,
+      ) =>
+        Effect.gen(function* () {
+          if (scanProgress.running) {
+            return { total: scanProgress.total, scanned: scanProgress.scanned }
           }
-        }
 
-        await runBatch()
+          const backendInstalled = yield* Effect.promise(() =>
+            hostCommandExists(WALLPAPER_ENGINE_BACKEND.command),
+          )
+          if (!backendInstalled) return { total: 0, scanned: 0 }
 
-        const result = { total: scanProgress.total, scanned: scanProgress.scanned }
-        scanProgress = { ...DEFAULT_SCAN_PROGRESS }
-        return result
-      }
+          const tested = yield* getCompatibilityMap
+          const toScan = wallpapers.filter((w) => !tested[wallpaperKey(w.provider, w.id)])
+
+          scanProgress = {
+            running: true,
+            current: '',
+            total: toScan.length,
+            scanned: 0,
+            aborted: false,
+          }
+
+          const scanOne = (wallpaper: (typeof wallpapers)[number]) =>
+            Effect.gen(function* () {
+              if (scanProgress.aborted) return
+              scanProgress.current = wallpaper.title
+              const result = yield* probe(wallpaper.path)
+              // The app is quitting, so the probe was killed rather than failed
+              if (!result) return
+              const { status, errors } = parseStderrToStatus(result.stderr, result.exitedEarly)
+              yield* record(wallpaperKey(wallpaper.provider, wallpaper.id), status, errors)
+              scanProgress.scanned++
+            })
+
+          // Three at a time, each three after the three before
+          for (const batch of Arr.chunksOf(toScan, 3)) {
+            if (scanProgress.aborted) break
+            yield* Effect.forEach(batch, scanOne, { concurrency: 'unbounded', discard: true })
+          }
+
+          const result = { total: scanProgress.total, scanned: scanProgress.scanned }
+          scanProgress = { ...DEFAULT_SCAN_PROGRESS }
+          return result
+        }).pipe(Effect.forkIn(scope), Effect.flatMap(Fiber.join))
 
       return CompatibilityService.of({
         parseStderrToStatus,
         monitorProcess,
         setCompatibility: (wallpaperId, status) =>
-          fromPromise(() => setCompatibility(wallpaperId, status)),
-        getCompatibilityMap: Effect.promise(getCompatibilityMap),
-        getScanReport: fromPromise(getScanReport),
-        getScanProgress,
-        abortScan,
-        scanAll: (wallpapers, probe) => Effect.promise(() => scanAll(wallpapers, probe)),
+          Effect.flatMap(Clock.currentTimeMillis, (now) =>
+            database.run(markCompatibility(wallpaperId, status, now)),
+          ),
+        getCompatibilityMap,
+        getScanReport,
+        getScanProgress: () => ({ ...scanProgress }),
+        abortScan: () => {
+          scanProgress.aborted = true
+        },
+        scanAll,
       })
     }),
   )

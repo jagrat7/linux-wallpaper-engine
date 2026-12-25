@@ -30,7 +30,7 @@ dharmx and bjarneo are **index catalogs**: online catalogs read from the one ind
 ### One shape, two services
 
 - `IndexCatalogRemote` (`src/main/services/remotes/index-catalog/`) holds everything the two share. `DharmxRemote` and `BjarneoRemote` extend it with their source (`DHARMX_SOURCE`, `BJARNEO_SOURCE` in `packages/contracts/src/index-catalog.ts`) and their index parser. Each is one class and its instance.
-- `IndexCatalogProvider` (`src/main/services/providers/index-catalog/`) reads one catalog's download folder. `DharmxProvider` and `BjarneoProvider` name the id and the remote.
+- `IndexCatalogProvider` (`src/main/services/providers/index-catalog/`) reads one catalog's download folder; the provider service builds one per catalog, by id, with its remote.
 - Adding a third index catalog is a source constant, a parser and two small classes.
 
 ### Reading the index
