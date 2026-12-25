@@ -1,0 +1,19 @@
+import type { Option } from './remote'
+
+/** The main colours the library can be filtered by, around the colour wheel, then grey. */
+export const WALLPAPER_COLORS = [
+  { label: 'Red', value: 'red', swatch: '#c5222b' },
+  { label: 'Orange', value: 'orange', swatch: '#d9762b' },
+  { label: 'Yellow', value: 'yellow', swatch: '#d6c22c' },
+  { label: 'Lime', value: 'lime', swatch: '#8fcf2e' },
+  { label: 'Green', value: 'green', swatch: '#3fc93a' },
+  { label: 'Mint', value: 'mint', swatch: '#33c98a' },
+  { label: 'Cyan', value: 'cyan', swatch: '#35c6c9' },
+  { label: 'Blue', value: 'blue', swatch: '#2f7fd6' },
+  { label: 'Indigo', value: 'indigo', swatch: '#3440c4' },
+  { label: 'Purple', value: 'purple', swatch: '#7a2fd0' },
+  { label: 'Pink', value: 'pink', swatch: '#b52fc4' },
+  { label: 'Rose', value: 'rose', swatch: '#cf2f7e' },
+  { label: 'Grey', value: 'grey', swatch: '#8a8a86' },
+] as const satisfies readonly Option[]
+export type WallpaperColor = (typeof WALLPAPER_COLORS)[number]['value']
