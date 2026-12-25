@@ -17,7 +17,7 @@ import type {
   WallpaperKind,
   WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { Cause, Clock, Context, Effect, Fiber, Layer } from 'effect'
+import { Cause, Clock, Context, Effect, Fiber, Layer, Stream } from 'effect'
 import { BackendService } from '../backends/backend'
 import { DatabaseService } from '../database/database'
 import { InvalidationService } from '../invalidation'
@@ -38,6 +38,7 @@ import { IndexCatalogProvider } from './index-catalog/index-catalog'
 import { LocalProvider } from './local/local'
 import { settingsFolders } from './local/local.utils'
 import { SteamProvider } from './steam/steam'
+import { ThemeProvider } from './theme/theme'
 import { WallhavenProvider } from './wallhaven/wallhaven'
 
 /**
@@ -156,6 +157,10 @@ export class ProviderService extends Context.Service<
         yield* IndexCatalogProvider.make('dharmx', () => remotes.remoteFor('dharmx'), announce),
         yield* IndexCatalogProvider.make('bjarneo', () => remotes.remoteFor('bjarneo'), announce),
         yield* LocalProvider.make(settingsFolders(settings), announce),
+        yield* ThemeProvider.make(
+          Stream.filter(invalidation.subscribe, (key) => key === 'settings.systemTheme'),
+          announce,
+        ),
       ]
 
       // The reconcile in progress, shared by every read until it settles

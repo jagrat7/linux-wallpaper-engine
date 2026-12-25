@@ -23,6 +23,7 @@ describe('providerSnapshots', () => {
       'dharmx',
       'bjarneo',
       'local',
+      'theme',
     ])
     expect(snapshots[0].built).toEqual({ status: { state: 'ready' }, wallpaperCount: 2 })
     expect(snapshots.slice(1).every((snapshot) => snapshot.built === undefined)).toBe(true)

@@ -40,6 +40,22 @@ export const steamWallpaperKey = (folderPath: string): WallpaperKey | null => {
     : null
 }
 
+/** Whether a wallpaper is one the desktop theme `theme` comes with. */
+export const isOfTheme = (
+  { provider, id }: Pick<Wallpaper, 'provider' | 'id'>,
+  theme: string | null,
+): boolean => provider === 'theme' && theme !== null && id.startsWith(`${theme}/`)
+
+/**
+ * Whether the library offers a wallpaper to browse or to pick at random while the
+ * desktop shows `theme`. It holds every theme's, so a playlist can keep one of
+ * another theme, but offers only the current theme's.
+ */
+export const isOffered = (
+  wallpaper: Pick<Wallpaper, 'provider' | 'id'>,
+  theme: string | null,
+): boolean => wallpaper.provider !== 'theme' || isOfTheme(wallpaper, theme)
+
 /** A wallpaper from `wallpapers`, preferring one whose key is not in `activeIds`. */
 export const pickRandomWallpaper = (
   wallpapers: readonly Wallpaper[],

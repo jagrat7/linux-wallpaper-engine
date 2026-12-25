@@ -16,7 +16,12 @@ import {
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
 import type { RemoteAction } from '@wallpaperx/contracts/remote'
-import type { MutationResult, Wallpaper, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
+import {
+  IMAGE_FILE_EXTENSIONS,
+  type MutationResult,
+  type Wallpaper,
+  type WallpaperKind,
+} from '@wallpaperx/contracts/wallpaper'
 import { hostExecFileAsync } from '../../utils/host'
 import { ProviderRejected } from './provider.interface'
 
@@ -175,6 +180,50 @@ export async function detectResolution(
   }
 
   return { width: 0, height: 0 }
+}
+
+/** Whether `file` has an extension in `IMAGE_FILE_EXTENSIONS`, ignoring case. */
+export const isImageFile = (file: string): boolean =>
+  IMAGE_FILE_EXTENSIONS.some((extension) => extension === path.extname(file).toLowerCase())
+
+// How many images a scan reads at once, so a large folder never runs out of file handles
+const READ_BATCH = 64
+
+/** What an image file says about itself as a library wallpaper; its provider adds the rest. */
+export type ImageFile = Omit<Wallpaper, 'id' | 'provider' | 'author' | 'tags'>
+
+/**
+ * The images at `files`, in that order. One that is not a file, such as a broken
+ * link, or that the user cannot read is left out, since nothing could show it.
+ */
+export async function readImages(files: readonly string[]): Promise<ImageFile[]> {
+  const images: ImageFile[] = []
+  for (let start = 0; start < files.length; start += READ_BATCH) {
+    const batch = await Promise.all(files.slice(start, start + READ_BATCH).map(readImage))
+    for (const image of batch) if (image) images.push(image)
+  }
+  return images
+}
+
+async function readImage(file: string): Promise<ImageFile | null> {
+  const stat = await fs.stat(file).catch(() => null)
+  if (!stat?.isFile()) return null
+  const readable = await fs.access(file, fs.constants.R_OK).then(
+    () => true,
+    () => false,
+  )
+  if (!readable) return null
+  return {
+    kind: 'image',
+    type: 'image',
+    title: path.basename(file, path.extname(file)),
+    thumbnail: file,
+    resolution: await parseImageHeader(file),
+    fileSize: stat.size,
+    dateAdded: stat.mtimeMs,
+    installed: true,
+    path: file,
+  }
 }
 
 // ── Providers ──────────────────────────────────────────────────────────────

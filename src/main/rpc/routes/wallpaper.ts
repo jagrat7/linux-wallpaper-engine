@@ -2,6 +2,7 @@ import { Effect, FiberHandle } from 'effect'
 import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
+  isOffered,
   parseWallpaperKey,
   pickRandomWallpaper,
   steamWallpaperKey,
@@ -20,6 +21,7 @@ import { RendererService } from '../../services/renderers/renderer'
 import { RotationService } from '../../services/rotation/rotation'
 import { SettingsService } from '../../services/settings'
 import { SupervisorService } from '../../services/supervisor/supervisor'
+import { SystemThemeService } from '../../services/system-theme/system-theme'
 import { showOutcome } from '../../utils/supervisor'
 import { listProperties, readProjectSummary } from '../../utils/wallpaper-properties'
 
@@ -35,6 +37,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     const rotation = yield* RotationService
     const settings = yield* SettingsService
     const supervisor = yield* SupervisorService
+    const systemTheme = yield* SystemThemeService
 
     const success = { success: true }
 
@@ -102,7 +105,10 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     // is on disk now: a wallpaper saved before its files went cannot play
     const applyRandom = (screen?: string) =>
       Effect.gen(function* () {
-        const wallpapers = yield* provider.readLibrary({ settled: true })
+        const { name: theme } = yield* systemTheme.getTheme()
+        const wallpapers = (yield* provider.readLibrary({ settled: true })).filter((wallpaper) =>
+          isOffered(wallpaper, theme),
+        )
         if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
         const showing = new Set(

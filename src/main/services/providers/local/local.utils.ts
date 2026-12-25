@@ -1,24 +1,18 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { expandPath, parseImageHeader } from '../provider.utils'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { expandPath, isImageFile, readImages } from '../provider.utils'
 import type { SettingsService } from '../../settings'
 import type { FolderList } from './local.types'
 
 // How many folders deep a scan looks below each folder the user added, so adding `~` stays bounded
 const MAX_DEPTH = 8
-// How many images a scan reads at once, so a large folder never runs out of file handles
-const READ_BATCH = 64
 
 /**
  * `input` as the absolute path the folder list holds: `~` expanded, `.` and `..`
  * resolved, no trailing slash. Spaces are kept, since a folder's name can end in one.
  */
 export const normalizeFolder = (input: string): string => path.resolve(expandPath(input))
-
-/** Whether `file` has an extension in `IMAGE_FILE_EXTENSIONS`, ignoring case. */
-export const isImageFile = (file: string): boolean =>
-  IMAGE_FILE_EXTENSIONS.some((extension) => extension === path.extname(file).toLowerCase())
 
 /**
  * The folder to add for `input`: the folder itself, or the folder a file is in.
@@ -51,12 +45,14 @@ export async function readFolders(
   for (const folder of folders) {
     if (!(await collectImages(folder, 0, files, read))) missing.push(folder)
   }
-  const wallpapers: Wallpaper[] = []
-  const queue = [...files]
-  for (let start = 0; start < queue.length; start += READ_BATCH) {
-    const batch = await Promise.all(queue.slice(start, start + READ_BATCH).map(readImage))
-    for (const wallpaper of batch) if (wallpaper) wallpapers.push(wallpaper)
-  }
+  // An image's id is its absolute path, so the id says which folder it came from
+  const wallpapers = (await readImages([...files])).map((image): Wallpaper => ({
+    ...image,
+    id: image.path,
+    provider: 'local',
+    author: path.basename(path.dirname(image.path)),
+    tags: [],
+  }))
   return { wallpapers, missing, read: [...read] }
 }
 
@@ -81,38 +77,6 @@ async function collectImages(
     }
   }
   return true
-}
-
-/**
- * One image as a library wallpaper. Its id is its absolute path, so the id says
- * which folder it came from. Null when it is not a file, such as a broken link,
- * or the user cannot read it, since nothing could show it.
- */
-async function readImage(file: string): Promise<Wallpaper | null> {
-  const stat = await fs.stat(file).catch(() => null)
-  if (!stat?.isFile()) return null
-  if (
-    !(await fs.access(file, fs.constants.R_OK).then(
-      () => true,
-      () => false,
-    ))
-  )
-    return null
-  return {
-    id: file,
-    provider: 'local',
-    kind: 'image',
-    type: 'image',
-    title: path.basename(file, path.extname(file)),
-    author: path.basename(path.dirname(file)),
-    thumbnail: file,
-    resolution: await parseImageHeader(file),
-    fileSize: stat.size,
-    dateAdded: stat.mtimeMs,
-    tags: [],
-    installed: true,
-    path: file,
-  }
 }
 
 export const NO_FOLDERS_MESSAGE = 'No folders added yet'

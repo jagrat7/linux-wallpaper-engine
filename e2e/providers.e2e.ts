@@ -16,7 +16,14 @@ import { machineTest, test } from './fixture.ts'
 // is installed: Install and Update are only looked at, never pressed, and the
 // network is refused, so Wallhaven, dharmx and bjarneo can't be reached.
 
-const PROVIDERS = ['Steam Wallpaper Engine', 'Wallhaven', 'dharmx', 'bjarneo', 'Local folders']
+const PROVIDERS = [
+  'Steam Wallpaper Engine',
+  'Wallhaven',
+  'dharmx',
+  'bjarneo',
+  'Local folders',
+  'Desktop themes',
+]
 const IMAGE_PROVIDERS = PROVIDERS.slice(1)
 const SOURCES = PROVIDERS.slice(0, 4)
 
@@ -56,8 +63,8 @@ pickerTest(
   async ({ screen, electron, machine }) => {
     await screen.getByRole('button', 'Settings', { exact: true }).tap()
     const rows = providerRows(electron)
-    await expect(rows).toHaveCount(5)
-    // Ready ones first, then Local folders, which has no folders yet
+    await expect(rows).toHaveCount(PROVIDERS.length)
+    // Ready ones first, then Local folders, which has no folders yet, and the desktop's themes, which has none
     const texts = await rows.allTextContents()
     expect(texts.map((text) => PROVIDERS.find((label) => text.startsWith(label)))).toEqual(
       PROVIDERS,
@@ -122,7 +129,7 @@ updateTest(
   async ({ screen, electron, machine }) => {
     await screen.getByRole('button', 'Settings', { exact: true }).tap()
     const rows = providerRows(electron)
-    await expect(rows).toHaveCount(5)
+    await expect(rows).toHaveCount(PROVIDERS.length)
     await expect(
       rows.filter({ hasText: 'Steam Wallpaper Engine' }).getByRole('button', 'Configure'),
     ).toBeVisible()
