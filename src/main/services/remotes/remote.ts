@@ -1,4 +1,5 @@
-import { Context, Effect, Layer } from 'effect'
+import { Context, Effect, Exit, Layer, Scope } from 'effect'
+import { FetchHttpClient, HttpClient } from 'effect/http'
 import type { RemoteId } from '@wallpaperx/contracts/remote'
 import { InvalidationService } from '../invalidation'
 import type { IRemote } from './remote.interface'
@@ -10,7 +11,8 @@ import { WallhavenRemote } from './wallhaven/wallhaven'
 /**
  * The remotes this version has. A static list, like providers and renderers;
  * there is no registry. Each announces its status and controls on the
- * invalidation service, and stops its background timers when the layer is released.
+ * invalidation service. Their timers, requests and downloads are fibers in one
+ * scope, which closes when the layer is released or the app quits.
  */
 export class RemoteService extends Context.Service<
   RemoteService,
@@ -21,7 +23,7 @@ export class RemoteService extends Context.Service<
     /** The remote for `id`, or undefined when this version does not have one. */
     remoteFor(id: RemoteId): IRemote | undefined
 
-    /** Stops background timers held by remotes. Called when the app quits. */
+    /** Stops the remotes' timers, requests and downloads. Called when the app quits. */
     disposeRemotes(): void
   }
 >()('wallpaperx/RemoteService') {
@@ -31,25 +33,26 @@ export class RemoteService extends Context.Service<
       const invalidation = yield* InvalidationService
       const emitStatusChange = () => invalidation.emit('remote.status')
       const emitControlsChange = () => invalidation.emit('remote.controls')
-      const steam = new SteamRemote({ emitStatusChange })
-      const wallhaven = new WallhavenRemote({ emitStatusChange })
-      const dharmx = new DharmxRemote({ emitStatusChange, emitControlsChange })
-      const bjarneo = new BjarneoRemote({ emitStatusChange, emitControlsChange })
-      const remotes: readonly IRemote[] = [steam, wallhaven, dharmx, bjarneo]
-
-      const disposeRemotes = () => {
-        steam.dispose()
-        wallhaven.dispose()
-        dharmx.dispose()
-        bjarneo.dispose()
-      }
-      yield* Effect.addFinalizer(() => Effect.sync(disposeRemotes))
+      // A scope of their own, so quitting can close it before the layer is released
+      const scope = yield* Scope.fork(yield* Effect.scope)
+      const remotes: readonly IRemote[] = yield* Effect.all([
+        SteamRemote.make({ emitStatusChange }),
+        WallhavenRemote.make({ emitStatusChange }),
+        DharmxRemote.make({ emitStatusChange, emitControlsChange }),
+        BjarneoRemote.make({ emitStatusChange, emitControlsChange }),
+      ]).pipe(Scope.provide(scope))
 
       return RemoteService.of({
         remotes,
         remoteFor: (id) => remotes.find((remote) => remote.id === id),
-        disposeRemotes,
+        disposeRemotes: () => {
+          Effect.runFork(Scope.close(scope, Exit.void))
+        },
       })
     }),
+  ).pipe(
+    Layer.provide(FetchHttpClient.layer),
+    // Requests to Wallhaven and GitHub carry no trace headers, as before Effect sent them
+    Layer.provide(Layer.succeed(HttpClient.TracerPropagationEnabled, false)),
   )
 }

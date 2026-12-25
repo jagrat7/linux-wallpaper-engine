@@ -1,3 +1,4 @@
+import { Effect, Exit } from 'effect'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
 import {
@@ -44,10 +45,14 @@ const listing = (id: string) => ({
 })
 
 const answer = (count: number, meta: Record<string, unknown> = {}) =>
-  decodeSearchAnswer({
-    data: Array.from({ length: count }, (_, index) => listing(`a${index}`)),
-    meta: { current_page: 1, last_page: 3, per_page: '24', total: 60, ...meta },
-  })
+  Effect.runSync(
+    decodeSearchAnswer(
+      JSON.stringify({
+        data: Array.from({ length: count }, (_, index) => listing(`a${index}`)),
+        meta: { current_page: 1, last_page: 3, per_page: '24', total: 60, ...meta },
+      }),
+    ),
+  )
 
 describe('searchUrl', () => {
   it('asks for SFW wallpapers with the filters Wallhaven lists, by example', () => {
@@ -150,22 +155,32 @@ describe('toRemotePage', () => {
 })
 
 describe('answers', () => {
-  it('refuses an answer that is not the shape the API documents', () => {
-    for (const bad of [null, '<html>', { data: [{ id: 1 }], meta: null }, { data: 'x' }]) {
-      expect(() => decodeSearchAnswer(bad)).toThrow()
-      expect(() => decodeInfoAnswer(bad)).toThrow()
+  it('refuses an answer that is not JSON, or not the shape the API documents', () => {
+    const bodies = [
+      '<html>Just a moment...</html>',
+      ...[null, '<html>', { data: [{ id: 1 }], meta: null }, { data: 'x' }].map((bad) =>
+        JSON.stringify(bad),
+      ),
+    ]
+    for (const body of bodies) {
+      expect(Exit.isFailure(Effect.runSyncExit(decodeSearchAnswer(body)))).toBe(true)
+      expect(Exit.isFailure(Effect.runSyncExit(decodeInfoAnswer(body)))).toBe(true)
     }
   })
 
   it('saves the tags, uploader and source beside a download, and no empty source', () => {
-    const info = decodeInfoAnswer({
-      data: {
-        ...listing('9oe8yd'),
-        source: '',
-        uploader: { username: 'jrmnt' },
-        tags: [{ name: 'Léa Pinto' }, { name: 'digital art' }],
-      },
-    })
+    const info = Effect.runSync(
+      decodeInfoAnswer(
+        JSON.stringify({
+          data: {
+            ...listing('9oe8yd'),
+            source: '',
+            uploader: { username: 'jrmnt' },
+            tags: [{ name: 'Léa Pinto' }, { name: 'digital art' }],
+          },
+        }),
+      ),
+    )
     expect(toDownloadMeta(info)).toEqual({
       id: '9oe8yd',
       url: 'https://wallhaven.cc/w/9oe8yd',

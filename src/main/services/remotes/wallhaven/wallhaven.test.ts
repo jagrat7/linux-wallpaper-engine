@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { Effect } from 'effect'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import type { BrowseQuery, RemoteItem } from '@wallpaperx/contracts/remote'
@@ -20,6 +21,7 @@ import { encodeWorkshopCursor } from '../../../../shared/utils/workshop-cursor'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { clockedRuntime } from '#test/helpers/test-clock'
 import { createTestEnv } from '#test/helpers/test-env'
 import { InvalidationService } from '../../invalidation'
 import { ProviderService } from '../../providers/provider'
@@ -39,7 +41,7 @@ import {
 // and downloads go through the RPC routes the Browse page calls; the library
 // through the providers, on the test machine's database and userData folder.
 // What hangs on time (the rate limit, 429 backoff, the cache, outages) runs the
-// remote on a clock the test moves.
+// remote on Effect's TestClock, which the test moves (test/helpers/test-clock.ts).
 
 const env = createTestEnv()
 writeFakeSwaybg(env.bin)
@@ -129,30 +131,44 @@ const launchApp = async () => {
 }
 
 /**
- * The remote on a clock the test moves. `sleep` jumps the clock instead of
- * waiting; sleepers that overlap wake at the latest of their ends, as real
- * timers would.
+ * The remote on a clock the test moves. A wait it asks for, for the rate limit
+ * or a backoff, jumps the clock to its end; a call times out after `timeoutMs`
+ * only in a browse that `expire`s it, once it has hung that long. The default
+ * is longer than any wait the remote asks for, so the two are told apart.
  */
-const clockedRemote = async (timeoutMs = 5000) => {
+const clockedRemote = async (timeoutMs = 61_000) => {
   const { WallhavenRemote } = await import('./wallhaven')
-  const clock = { now: 1_000_000, sleeps: [] as number[], announced: 0 }
-  const remote = new WallhavenRemote({
-    now: () => clock.now,
-    sleep: async (ms) => {
-      clock.sleeps.push(ms)
-      const until = clock.now + ms
-      await Promise.resolve()
-      clock.now = Math.max(clock.now, until)
-    },
-    emitStatusChange: () => {
-      clock.announced++
-    },
-    folder: () => path.join(env.root, 'clocked-downloads'),
-    timeoutMs,
-  })
-  disposers.push(() => remote.dispose())
-  return { remote, clock }
+  const clock = await clockedRuntime({ start: 1_000_000, timeoutMs })
+  disposers.push(() => clock.dispose())
+  const events = { announced: 0 }
+  const made = await clock.make(
+    WallhavenRemote.make({
+      emitStatusChange: () => {
+        events.announced++
+      },
+      folder: () => path.join(env.root, 'clocked-downloads'),
+      timeoutMs,
+    }),
+  )
+  const remote = {
+    browse: (query: BrowseQuery, options?: { expire?: boolean }) =>
+      clock.run(made.browse(query), options),
+    /** Browses each of `queries` at once. */
+    browseAll: (queries: BrowseQuery[]) =>
+      clock.run(
+        Effect.all(
+          queries.map((query) => made.browse(query)),
+          { concurrency: 'unbounded' },
+        ),
+      ),
+    status: () => made.status(),
+  }
+  return { remote, clock, events }
 }
+
+/** How long after each request the next went out. */
+const gapsOf = (times: readonly number[]) =>
+  times.slice(1).map((time, index) => time - times[index])
 
 /** One wallpaper, for the tests by example. */
 const LISTING: FakeListing = {
@@ -442,16 +458,17 @@ describe('asking Wallhaven over time', () => {
             const { remote, clock } = await clockedRemote()
             fake.clock = () => clock.now
 
+            const asked: number[] = []
             for (const [index, gap] of gaps.entries()) {
-              clock.now += gap
+              await clock.advance(gap)
+              asked.push(clock.now)
               await remote.browse({ cursor: encodeWorkshopCursor(index + 1) })
             }
-            if (gaps.length <= 45) expect(clock.sleeps).toEqual([])
+            // Under the limit, each call went out as it was asked for: none waited
+            if (gaps.length <= 45) expect(clock.requests).toEqual(asked)
             // Then a burst of searches at once, such as a home view's sections
-            const pages = await Promise.all(
-              Array.from({ length: burst }, (_, index) =>
-                remote.browse({ search: `burst ${index}` }),
-              ),
+            const pages = await remote.browseAll(
+              Array.from({ length: burst }, (_, index) => ({ search: `burst ${index}` })),
             )
             expect(pages).toHaveLength(burst)
 
@@ -490,14 +507,16 @@ describe('asking Wallhaven over time', () => {
             if (refusals <= 3) {
               expect((await remote.browse({})).items).toHaveLength(1)
               expect(fake.calls).toHaveLength(refusals + 1)
-              expect(clock.sleeps).toEqual(Array.from({ length: refusals }, (_, i) => backoff(i)))
+              expect(gapsOf(clock.requests)).toEqual(
+                Array.from({ length: refusals }, (_, i) => backoff(i)),
+              )
               expect(remote.status().state).toBe('ready')
               return
             }
 
             await expect(remote.browse({})).rejects.toThrow(RATE_LIMITED)
             expect(fake.calls).toHaveLength(4)
-            expect(clock.sleeps).toEqual([0, 1, 2].map(backoff))
+            expect(gapsOf(clock.requests)).toEqual([0, 1, 2].map(backoff))
             expect(remote.status()).toEqual({
               state: 'unavailable',
               message: RATE_LIMITED,
@@ -506,9 +525,9 @@ describe('asking Wallhaven over time', () => {
             await expect(remote.browse({ search: 'x' })).rejects.toThrow(RATE_LIMITED)
             expect(fake.calls).toHaveLength(4)
 
-            clock.now += 59_999
+            await clock.advance(59_999)
             expect(remote.status().state).toBe('unavailable')
-            clock.now += 1
+            await clock.advance(1)
             expect(remote.status().state).toBe('ready')
             fake.troubles.length = 0
             expect((await remote.browse({})).items).toHaveLength(1)
@@ -553,7 +572,7 @@ describe('asking Wallhaven over time', () => {
 
             for (const next of steps) {
               if (next.kind === 'wait') {
-                clock.now += next.ms
+                await clock.advance(next.ms)
                 continue
               }
               const at = fetchedAt.get(next.page)
@@ -562,8 +581,8 @@ describe('asking Wallhaven over time', () => {
                 fetchedAt.set(next.page, clock.now)
               }
               const query = { sort: 'toplist', cursor: encodeWorkshopCursor(next.page) }
-              const answers = await Promise.all(
-                Array.from({ length: next.kind === 'burst' ? 4 : 1 }, () => remote.browse(query)),
+              const answers = await remote.browseAll(
+                Array.from({ length: next.kind === 'burst' ? 4 : 1 }, () => query),
               )
               for (const answer of answers) expect(answer).toEqual(answers[0])
               expect(fake.calls).toHaveLength(want)
@@ -582,7 +601,7 @@ describe('asking Wallhaven over time', () => {
     await remote.browse({ sort: 'random' })
     await remote.browse({ sort: 'random', cursor: encodeWorkshopCursor(2) })
     await remote.browse({ sort: 'date_added' })
-    clock.now += WALLHAVEN_CACHE_TTL_MS
+    await clock.advance(WALLHAVEN_CACHE_TTL_MS)
     await remote.browse({ sort: 'random' })
     const seeds = fake.calls.map((call) => call.searchParams.get('seed'))
     expect(seeds[0]).toMatch(/^[a-zA-Z0-9]{6}$/)
@@ -608,18 +627,20 @@ describe('asking Wallhaven over time', () => {
           async (listing, failures) => {
             fake.reset()
             fake.catalog = [listing]
-            const { remote, clock } = await clockedRemote(150)
+            const { remote, clock, events } = await clockedRemote(150)
 
             const failInRow = async (index: number, [trouble, message]: [FakeTrouble, string]) => {
               fake.troubles.push(trouble)
-              const announced = clock.announced
-              await expect(remote.browse({ search: `try ${clock.now}` })).rejects.toThrow(message)
+              const announced = events.announced
+              await expect(
+                remote.browse({ search: `try ${clock.now}` }, { expire: trouble.kind === 'hang' }),
+              ).rejects.toThrow(message)
               expect(remote.status()).toEqual({ state: 'unavailable', message, downloads: [] })
-              expect(clock.announced).toBeGreaterThan(announced)
+              expect(events.announced).toBeGreaterThan(announced)
               const lasts = Math.min(30_000 * 2 ** index, 300_000)
-              clock.now += lasts - 1
+              await clock.advance(lasts - 1)
               expect(remote.status().state).toBe('unavailable')
-              clock.now += 1
+              await clock.advance(1)
               expect(remote.status().state).toBe('ready')
             }
 
@@ -641,11 +662,11 @@ describe('asking Wallhaven over time', () => {
     fake.troubles.push({ kind: 'hang' }, { kind: 'stall' })
     for (const search of ['headers', 'body']) {
       const started = Date.now()
-      await expect(remote.browse({ search })).rejects.toThrow(OFFLINE)
+      await expect(remote.browse({ search }, { expire: true })).rejects.toThrow(OFFLINE)
       expect(Date.now() - started).toBeLessThan(2000)
       expect(remote.status()).toMatchObject({ state: 'unavailable', message: OFFLINE })
       // The outage ends, and the next call meets the next trouble
-      clock.now += 30_000
+      await clock.advance(30_000)
     }
   }, 6000)
 

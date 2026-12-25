@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import { Effect } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import type { IndexCatalogId } from '@wallpaperx/contracts/index-catalog'
 import {
@@ -43,7 +44,7 @@ export class IndexCatalogProvider implements IProvider {
    */
   constructor(
     private readonly id: IndexCatalogId,
-    private readonly remote: { mutate(action: RemoteAction): Promise<MutationResult> },
+    private readonly remote: { mutate(action: RemoteAction): Effect.Effect<MutationResult> },
     private readonly announce: () => void,
     private readonly folder: () => Promise<string> = () => downloadFolder(id),
   ) {
@@ -91,7 +92,7 @@ export class IndexCatalogProvider implements IProvider {
         error: `${this.descriptor.label} downloads into a folder the app manages; none can be added or removed`,
       }
     }
-    return this.remote.mutate({ kind: 'remove', id: action.id })
+    return Effect.runPromise(this.remote.mutate({ kind: 'remove', id: action.id }))
   }
 
   /** Make the folder when it is not there yet, so it can be watched, then read it. */
