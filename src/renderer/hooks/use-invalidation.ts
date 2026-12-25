@@ -17,16 +17,19 @@ const onInvalidate = Effect.fnUntraced(function* (key: InvalidationKey) {
   if (isPlaybackInvalidationKey(key)) {
     // These events describe state changes, not procedure names. Update both
     // mounted clients immediately instead of waiting for their polling timers.
-    return yield* refetch(registry, ['wallpaper.getActiveWallpaper', 'playlist.active'])
+    yield* refetch(registry, ['wallpaper.getActiveWallpaper', 'playlist.active'])
+  } else if (key === 'remote.status') {
+    const previousDownloads = activeDownloadIds(registry)
+    yield* refetch(registry, ['remote.status'], { inactive: previousDownloads.size > 0 })
+    const currentDownloads = activeDownloadIds(registry)
+    // A download that finished is in the library now
+    if ([...previousDownloads].some((id) => !currentDownloads.has(id))) {
+      yield* call('wallpaper.invalidateCache')
+      yield* refetch(registry, ['wallpaper.getWallpapers'])
+    }
+  } else {
+    yield* refetch(registry, [key])
   }
-  if (key !== 'remote.status') return yield* refetch(registry, [key])
-  const previousDownloads = activeDownloadIds(registry)
-  yield* refetch(registry, ['remote.status'], { inactive: previousDownloads.size > 0 })
-  if (previousDownloads.size === 0) return
-  const currentDownloads = activeDownloadIds(registry)
-  if (![...previousDownloads].some((id) => !currentDownloads.has(id))) return
-  yield* call('wallpaper.invalidateCache')
-  yield* refetch(registry, ['wallpaper.getWallpapers'])
 })
 
 // Follows main's invalidation events for the app's lifetime, and resubscribes after the connection drops

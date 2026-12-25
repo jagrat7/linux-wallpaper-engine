@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
-import { useAtom, useSetAtom } from 'jotai'
 import { useDebounce } from '@uidotdev/usehooks'
-import { useAtomSet as useEffectAtomSet, useAtomValue as useEffectAtomValue } from '@effect/atom-react'
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
 import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
   availableResolutionsAtom,
@@ -59,15 +58,15 @@ interface WallpaperFilterContextType {
 }
 
 export function WallpaperSearchProvider({ children }: { children: ReactNode }) {
-  const settings = useEffectAtomValue(rpcQuery('settings.get'), dataOf)
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
-  const setFilterType = useSetAtom(filterTypeAtom)
-  const setFilterAgeRating = useSetAtom(filterAgeRatingAtom)
-  const setFilterTags = useSetAtom(filterTagsAtom)
-  const setFilterResolution = useSetAtom(filterResolutionAtom)
-  const setFilterCompatibility = useSetAtom(filterCompatibilityAtom)
-  const setSortBy = useSetAtom(sortByAtom)
-  const setSortOrder = useSetAtom(sortOrderAtom)
+  const setFilterType = useAtomSet(filterTypeAtom)
+  const setFilterAgeRating = useAtomSet(filterAgeRatingAtom)
+  const setFilterTags = useAtomSet(filterTagsAtom)
+  const setFilterResolution = useAtomSet(filterResolutionAtom)
+  const setFilterCompatibility = useAtomSet(filterCompatibilityAtom)
+  const setSortBy = useAtomSet(sortByAtom)
+  const setSortOrder = useAtomSet(sortOrderAtom)
 
   useEffect(() => {
     if (settings) {
@@ -108,7 +107,7 @@ export function useWallpaperSearchQuery() {
 export function useWallpaperSort() {
   const [sortBy, setSortByValue] = useAtom(sortByAtom)
   const [sortOrder, setSortOrderValue] = useAtom(sortOrderAtom)
-  const updateSettings = useEffectAtomSet(updateSettingsAtom)
+  const updateSettings = useAtomSet(updateSettingsAtom)
 
   const setSortBy = useCallback(
     (sort: SortBy) => {
@@ -145,7 +144,7 @@ export function useWallpaperFilter() {
   const [filterResolution, setFilterResolutionValue] = useAtom(filterResolutionAtom)
   const [availableResolutions, setAvailableResolutions] = useAtom(availableResolutionsAtom)
   const [filterCompatibility, setFilterCompatibilityValue] = useAtom(filterCompatibilityAtom)
-  const updateSettings = useEffectAtomSet(updateSettingsAtom)
+  const updateSettings = useAtomSet(updateSettingsAtom)
 
   const setFilterType = useCallback(
     (types: WallpaperFilterType[]) => {

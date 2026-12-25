@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { useAtom, useAtomSet, useAtomValue as useEffectAtomValue } from '@effect/atom-react'
-import { useAtomValue, useSetAtom } from 'jotai'
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
 import { dataOf, invalidateAtom, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { WallpaperDetailsShell } from '../wallpaper/details-card/wallpaper-details'
 import { WorkshopActionButtons } from './action-buttons'
@@ -41,8 +40,8 @@ export function WorkshopWallpaperDetails({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const itemId = wallpaper.workshopId ?? wallpaper.id
   const unsubscribedWorkshopIds = useAtomValue(unsubscribedWorkshopIdsAtom)
-  const addUnsubscribedWorkshopId = useSetAtom(addUnsubscribedWorkshopIdAtom)
-  const removeUnsubscribedWorkshopId = useSetAtom(removeUnsubscribedWorkshopIdAtom)
+  const addUnsubscribedWorkshopId = useAtomSet(addUnsubscribedWorkshopIdAtom)
+  const removeUnsubscribedWorkshopId = useAtomSet(removeUnsubscribedWorkshopIdAtom)
   const apply = useAtomSet(applyAtom, { mode: 'promise' })
   const stop = useAtomSet(stopAtom, { mode: 'promise' })
   const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
@@ -51,10 +50,10 @@ export function WorkshopWallpaperDetails({
   const [downloading, download] = useAtom(downloadAtom, { mode: 'promise' })
   const [removing, removeDownload] = useAtom(removeAtom, { mode: 'promise' })
 
-  const remoteStatus = useEffectAtomValue(rpcQuery('remote.status', { remote }), dataOf)
-  const libraryData = useEffectAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
+  const remoteStatus = useAtomValue(rpcQuery('remote.status', { remote }), dataOf)
+  const libraryData = useAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
   const activeWallpapers =
-    useEffectAtomValue(
+    useAtomValue(
       rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
       dataOf,
     ) ?? []
@@ -67,9 +66,7 @@ export function WorkshopWallpaperDetails({
   const wallpaperPath = isUnsubscribed ? null : (installedWallpaper?.path ?? null)
   const downloadProgress = remoteStatus?.downloads.find((entry) => entry.id === itemId) ?? null
   const isDownloading =
-    !isUnsubscribed &&
-    !wallpaperPath &&
-    (downloading.waiting || downloadProgress != null)
+    !isUnsubscribed && !wallpaperPath && (downloading.waiting || downloadProgress != null)
   const isRemoving = removing.waiting
 
   const activeScreens = activeWallpapers

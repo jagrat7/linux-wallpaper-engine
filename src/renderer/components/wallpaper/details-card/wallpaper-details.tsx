@@ -10,7 +10,6 @@ import { CompatibilitySection } from './compatibility-section'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
 import { UnsubscribeButton } from '@/components/workshop/unsubscribe-button'
-import { useSetAtom } from 'jotai'
 import { addUnsubscribedWorkshopIdAtom } from '@/contexts/atoms/workshop-atoms'
 import { BackendNotInstalledDialog } from '../backend-not-installed-dialog'
 import {
@@ -41,7 +40,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
   const [showBackendDialog, setShowBackendDialog] = useState(false)
   const workshopId = wallpaper.workshopId ?? wallpaper.id
   const canUnsubscribe = !!wallpaper.workshopId
-  const addUnsubscribedWorkshopId = useSetAtom(addUnsubscribedWorkshopIdAtom)
+  const addUnsubscribedWorkshopId = useAtomSet(addUnsubscribedWorkshopIdAtom)
   const apply = useAtomSet(applyAtom, { mode: 'promise' })
   const stop = useAtomSet(stopAtom, { mode: 'promise' })
   const remove = useAtomSet(removeAtom, { mode: 'promise' })

@@ -1,6 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useAtomValue } from '@effect/atom-react'
-import { useSetAtom } from 'jotai'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
 import { Check, ChevronDown } from 'lucide-react'
 import { providerDescriptor } from '@wallpaperx/contracts/provider'
 import { REMOTE_IDS, type RemoteId } from '@wallpaperx/contracts/remote'
@@ -24,7 +23,7 @@ import { dataOf, rpcQuery } from '@/lib/rpc'
  */
 export function BrowseProviderDropdown({ remote }: { remote: RemoteId }) {
   const navigate = useNavigate()
-  const setSearch = useSetAtom(workshopSearchQueryAtom)
+  const setSearch = useAtomSet(workshopSearchQueryAtom)
   const available = useAtomValue(rpcQuery('remote.list'), dataOf) ?? []
   const current = providerDescriptor(remote)
 

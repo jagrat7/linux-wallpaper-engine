@@ -1,7 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { useAtom } from 'jotai'
-import { useAtom as useEffectAtom } from '@effect/atom-react'
+import { useAtom } from '@effect/atom-react'
 import { Effect } from 'effect'
 import { PageHeader } from '@/components/page-header'
 import { WorkshopToolbar } from '@/components/workshop/workshop-toolbar'
@@ -53,7 +52,7 @@ function WorkshopPage() {
   const { sort: workshopSortBy, filters } = useBrowseControls(remote)
   const { debouncedSearchQuery } = useDebouncedWorkshopSearchQuery(remote)
   const { setSelectedUrl } = useWallpaperBackground()
-  const [refreshing, refresh] = useEffectAtom(refreshAtom)
+  const [refreshing, refresh] = useAtom(refreshAtom)
   const [refreshCount, setRefreshCount] = useState(0)
 
   const hasSearchQuery = (debouncedSearchQuery?.trim().length ?? 0) > 0

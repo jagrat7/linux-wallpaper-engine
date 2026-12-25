@@ -230,8 +230,7 @@ export function WorkshopDiscoverView({
   }
 
   const isInitialLoading =
-    !isFocused &&
-    (!controls || (sectionQueries.length > 0 && sectionQueries.every(isLoading)))
+    !isFocused && (!controls || (sectionQueries.length > 0 && sectionQueries.every(isLoading)))
 
   if (isInitialLoading) {
     return (

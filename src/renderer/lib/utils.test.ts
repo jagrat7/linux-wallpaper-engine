@@ -62,7 +62,9 @@ describe('editedPlaylistSettings', () => {
 describe('replaceEqualDeep', () => {
   it('returns the previous value when the next one is deeply equal', () => {
     const previous = { items: [{ id: 'a', tags: ['x'] }], total: 1 }
-    expect(replaceEqualDeep(previous, { items: [{ id: 'a', tags: ['x'] }], total: 1 })).toBe(previous)
+    expect(replaceEqualDeep(previous, { items: [{ id: 'a', tags: ['x'] }], total: 1 })).toBe(
+      previous,
+    )
   })
 
   it('keeps the unchanged parts of a changed value', () => {

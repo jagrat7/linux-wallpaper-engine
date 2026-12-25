@@ -8,9 +8,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useAtom } from 'jotai'
 import { lastAppliedTargetAtom, type LastAppliedTarget } from '@/contexts/atoms/display-atoms'
-import { useAtomValue } from '@effect/atom-react'
+import { useAtom, useAtomValue } from '@effect/atom-react'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 

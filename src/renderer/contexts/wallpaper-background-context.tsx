@@ -1,7 +1,6 @@
 import { mediaUrl } from '@/lib/platform'
 import { useMemo, type ReactNode } from 'react'
-import { useAtom } from 'jotai'
-import { useAtomValue } from '@effect/atom-react'
+import { useAtom, useAtomValue } from '@effect/atom-react'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { selectedWallpaperBackgroundUrlAtom } from '@/contexts/atoms/wallpaper-background-atoms'
 

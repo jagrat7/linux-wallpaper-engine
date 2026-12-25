@@ -14,7 +14,13 @@ import { AsyncResult, Atom, AtomRegistry } from 'effect/reactivity'
 import { type Rpc, RpcClient, type RpcClientError, RpcSerialization } from 'effect/rpc'
 import { Socket } from 'effect/socket'
 import { scheduleTask } from '@effect/atom-react'
-import { AppRpcs, type AppRpc, type RpcInput, type RpcInputArgs, type RpcOutput } from '../../shared/rpc'
+import {
+  AppRpcs,
+  type AppRpc,
+  type RpcInput,
+  type RpcInputArgs,
+  type RpcOutput,
+} from '../../shared/rpc'
 import { portAsWebSocket, RPC_PORT_CHANNEL } from '../../shared/rpc/port'
 import { DEV_API_PATH } from '@wallpaperx/contracts/development'
 import { isElectronRenderer } from './platform'
@@ -132,7 +138,8 @@ export const refetch = (
   registry: AtomRegistry.AtomRegistry,
   tags: ReadonlyArray<RpcTag>,
   options?: { readonly input?: unknown; readonly inactive?: boolean },
-): Effect.Effect<void> => refreshQueries(registry, matchTags(tags, options?.input), options?.inactive)
+): Effect.Effect<void> =>
+  refreshQueries(registry, matchTags(tags, options?.input), options?.inactive)
 
 /** The data each cached query of a procedure holds, shown or not, without fetching. */
 export const cachedData = <T extends CallTag>(
@@ -156,7 +163,9 @@ const ConnectionHooksLive = Layer.effect(RpcClient.ConnectionHooks)(
       onConnect: Effect.suspend(() => {
         const reconnect = connectedBefore
         connectedBefore = true
-        return reconnect ? Effect.asVoid(Effect.forkDetach(refreshQueries(registry, () => true))) : Effect.void
+        return reconnect
+          ? Effect.asVoid(Effect.forkDetach(refreshQueries(registry, () => true)))
+          : Effect.void
       }),
       onDisconnect: Effect.void,
     }
@@ -175,17 +184,6 @@ export const runtime = Atom.runtime(
     Layer.provide(ConnectionHooksLive),
   ),
 )
-
-/** Every atom's state, which the app provides to the atom hooks. */
-export const registry = AtomRegistry.make({ scheduleTask, defaultIdleTTL: 400 })
-
-/** Closes the connection and stops every call and stream still running on it. */
-const disposeRpcClient = () => registry.dispose()
-
-if (import.meta.hot) import.meta.hot.dispose(disposeRpcClient)
-if (!isElectronRenderer()) {
-  window.addEventListener('pagehide', disposeRpcClient, { once: true })
-}
 
 // Window actions in a browser tab belong to the tab, never a native window
 const inBrowserTab = (tag: RpcTag, input: unknown): unknown => {
@@ -241,21 +239,27 @@ const CACHE_TIME = Duration.minutes(5)
 const RETRY = { times: 3, schedule: Schedule.exponential('1 second') }
 
 /** A query's atom: reads its result, and a written `Some` shows that data until `None` is written. */
-export type QueryAtom<A, E = unknown> = Atom.Writable<AsyncResult.AsyncResult<A, E>, Option.Option<A>>
+export type QueryAtom<A, E = unknown> = Atom.Writable<
+  AsyncResult.AsyncResult<A, E>,
+  Option.Option<A>
+>
 
 const idleQuery = Atom.writable(
-  () => AsyncResult.initial<never, never>(),
+  () => AsyncResult.initial(),
   () => undefined,
 ).pipe(Atom.keepAlive)
 
 const cacheAtom = Atom.family((key: QueryKey & { readonly retry: boolean }) => {
   const fetch = runtime.atom((get) => {
-    const previous = get.self<AsyncResult.AsyncResult<unknown, unknown>>().pipe(
-      Option.flatMap(AsyncResult.value),
-      Option.getOrUndefined,
-    )
+    const previous = get
+      .self<AsyncResult.AsyncResult<unknown, unknown>>()
+      .pipe(Option.flatMap(AsyncResult.value), Option.getOrUndefined)
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const read = call(key.tag as CallTag, key.input as never) as Effect.Effect<unknown, unknown, AppClient>
+    const read = call(key.tag as CallTag, key.input as never) as Effect.Effect<
+      unknown,
+      unknown,
+      AppClient
+    >
     return (key.retry ? Effect.retry(read, RETRY) : read).pipe(
       // A refetch that finds the same data keeps the objects already shown
       Effect.map((value) => replaceEqualDeep(previous, value)),
@@ -281,7 +285,7 @@ const cacheAtom = Atom.family((key: QueryKey & { readonly retry: boolean }) => {
 // Polls while shown, and waits while the window is hidden
 const poll =
   (interval: number) =>
-  <A extends Atom.Atom<unknown>>(self: A): A =>
+  <R, W>(self: Atom.Writable<R, W>): Atom.Writable<R, W> =>
     Atom.transform(
       self,
       (get) => {
@@ -293,11 +297,12 @@ const poll =
         return get.once(self)
       },
       { initialValueTarget: self },
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    ) as unknown as A
+    )
 
 const queryAtom = Atom.family(
-  (key: QueryKey & Required<Omit<QueryOptions, 'enabled' | 'staleTime'>> & { staleTime: number }) => {
+  (
+    key: QueryKey & Required<Omit<QueryOptions, 'enabled' | 'staleTime'>> & { staleTime: number },
+  ) => {
     const cache = cacheAtom({ tag: key.tag, input: key.input, retry: key.retry })
     const fresh = Atom.swr(cache, {
       staleTime: key.staleTime,
@@ -400,12 +405,22 @@ export const dataOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | undefin
 
 /** Why a query or call failed: its typed error, or an Error for a defect. */
 export const errorOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | Error | undefined => {
-  if (result._tag !== 'Failure') return undefined
+  if (!AsyncResult.isFailure(result)) return undefined
   const error = Cause.squash(result.cause)
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return error instanceof Error ? (error as E | Error) : new Error(String(error))
+  return error instanceof Error ? error : new Error(String(error))
 }
 
 /** True while a query loads for the first time, as React Query's `isLoading`. */
 export const isLoading = <A, E>(result: AsyncResult.AsyncResult<A, E>): boolean =>
-  result._tag === 'Initial' && result.waiting
+  AsyncResult.isInitial(result) && result.waiting
+
+/** Every atom's state, which the app provides to the atom hooks. */
+export const registry = AtomRegistry.make({ scheduleTask, defaultIdleTTL: 400 })
+
+/** Closes the connection and stops every call and stream still running on it. */
+const disposeRpcClient = () => registry.dispose()
+
+if (import.meta.hot) import.meta.hot.dispose(disposeRpcClient)
+if (!isElectronRenderer()) {
+  window.addEventListener('pagehide', disposeRpcClient, { once: true })
+}

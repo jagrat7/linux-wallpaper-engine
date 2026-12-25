@@ -120,7 +120,10 @@ export function filterAndSortWallpapers(
 
 // Rescans every provider, then reads the library again
 const hardRefreshAtom = runtime.fn((_: void, get) =>
-  Effect.andThen(call('wallpaper.invalidateCache'), refetch(get.registry, ['wallpaper.getWallpapers'])),
+  Effect.andThen(
+    call('wallpaper.invalidateCache'),
+    refetch(get.registry, ['wallpaper.getWallpapers']),
+  ),
 )
 
 /**

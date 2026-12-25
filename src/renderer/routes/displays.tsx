@@ -9,6 +9,7 @@ import { dataOf, errorOf, isLoading, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import { useMemo } from 'react'
+import type { ActiveWallpaperEntry } from '@wallpaperx/contracts/wallpaper'
 
 export const Route = createFileRoute('/displays')({
   component: DisplaysPage,
@@ -23,6 +24,8 @@ interface DisplayMonitor {
   scaling: 'fill' | 'stretch' | 'fit' | 'default'
 }
 
+const NO_ACTIVE_WALLPAPERS: ActiveWallpaperEntry[] = []
+
 function DisplaysPage() {
   const glass = useGlass()
 
@@ -35,7 +38,7 @@ function DisplaysPage() {
     useAtomValue(
       rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
       dataOf,
-    ) ?? []
+    ) ?? NO_ACTIVE_WALLPAPERS
 
   // Transform backend displays to our monitor format
   const monitors: DisplayMonitor[] = useMemo(() => {
