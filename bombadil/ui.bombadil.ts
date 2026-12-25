@@ -17,7 +17,7 @@ const SIDEBAR_PAGES = 5
 
 // Browse's sources, in the order its menu lists them, and the providers in Settings
 const SOURCES = ['Steam Wallpaper Engine', 'Wallhaven', 'dharmx', 'bjarneo']
-const PROVIDERS = 5
+const PROVIDERS = 6
 
 const ROUTES = [
   '/',

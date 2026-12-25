@@ -137,7 +137,7 @@ It needs an X display. CI runs it under `xvfb-run -a`. On a desktop it opens the
 | `playlists.e2e.ts` | Create a playlist in the editor (`playlists`, `playlist_items`), keep it across a relaunch, apply it (the first wallpaper's `--bg`, and Steam's `config.json` never written), step to the next, pause and resume it, stop it, delete it. A playlist of the desktop theme's wallpapers and a pick for one theme, through a switch of theme. |
 | `settings.e2e.ts` | Launch on startup, Maximum FPS and Default scaling are saved, survive a relaunch, and reach the next backend (`--fps 30 --scaling fit`). The autostart entry's `Exec=` starts this binary, and turning the setting off removes it. |
 | `missing-backend.e2e.ts` | With no `linux-wallpaperengine` on PATH, Apply opens the install dialog, which offers `Install` or `How to install`. Dismissing it leaves no backend, no saved screen and a working app. |
-| `providers.e2e.ts` | Settings → Providers (#186) lists the five providers with one button each. Wallhaven's Configure shows `Automatic · swaybg`, swaybg's version and package (a `pacman` stub), awww as too old, and the warning for a running hyprpaper (a `ps` stub); picking awww shows the fallback and Update, and Automatic clears it. With swaybg too old, every image provider offers Update. Browse lists its four sources, each starting with no search, and the proxy refused `wallhaven.cc`. Nothing is installed: Install and Update are only looked at. |
+| `providers.e2e.ts` | Settings → Providers (#186) lists the six providers with one button each. Wallhaven's Configure shows `Automatic · swaybg`, swaybg's version and package (a `pacman` stub), awww as too old, and the warning for a running hyprpaper (a `ps` stub); picking awww shows the fallback and Update, and Automatic clears it. With swaybg too old, every image provider offers Update. Browse lists its four sources, each starting with no search, and the proxy refused `wallhaven.cc`. Nothing is installed: Install and Update are only looked at. |
 
 ### The fixture: `e2e/fixture.ts`
 
@@ -216,7 +216,7 @@ Bombadil bundles the spec itself, so it imports only from `@antithesishq/bombadi
 | `noRouterErrorScreen` | No TanStack Router error screen ("Something went wrong!") or not-found screen ("Not Found"), and `#root` is never emptied by a render crash. |
 | `browseListsItsSources` | Browse's source menu, when open, lists Steam Wallpaper Engine, Wallhaven, dharmx and bjarneo, in that order, and only them. |
 | `newSourceStartsWithNoSearch` | Right after Browse shows another source (by its menu, the sidebar or Back), the search box is empty. |
-| `providersHaveOneButtonEach` | Settings lists all five providers once it has loaded them, each row with one button. |
+| `providersHaveOneButtonEach` | Settings lists all six providers once it has loaded them, each row with one button. |
 | `explore` | Bombadil's `defaultActions`, without clicks on buttons that leave the machine: the updater (`Update now`, `Restart to update`, `Try again`, `View release`), installers (`Install`, `Reinstall`, `Uninstall`, `Update`, `How to install`), Steam (`Download`, `Unsubscribe`, `Open in Steam`) and `Copy`, which writes the X clipboard. |
 
 ### A failure
