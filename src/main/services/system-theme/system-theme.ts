@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Stream, SubscriptionRef, SynchronizedRef } from
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
 import { currentDesktop } from '../../utils/config'
 import { fromPromise } from '../../utils/effect'
+import { readDesktopTheme } from '../../utils/theme-source'
 import { InvalidationService } from '../invalidation'
 import type { SystemThemePlatform } from './system-theme.interface'
 import {
@@ -15,8 +16,9 @@ import {
 import { desktopThemeProviders } from './providers'
 
 /**
- * The desktop's light or dark scheme and palette, read from the platform (Electron
- * or the desktop portal) and the current desktop's theme files. From the first
+ * The desktop's light or dark scheme, palette and theme name, read from the
+ * platform (Electron or the desktop portal), the current desktop's theme files and
+ * its theme source (utils/theme-source.ts). From the first
  * read on, it watches them and announces `settings.systemTheme` on the
  * invalidation service when the theme changes. The watch is a fiber in the
  * layer's scope, so it stops when the layer is released.
@@ -34,10 +36,11 @@ export class SystemThemeService extends Context.Service<
     configurePlatform(platform: SystemThemePlatform): void
 
     /**
-     * The current system theme, read again. The first read starts the watch. A read
+     * The last theme read, which the watch keeps up to date, or a new read when
+     * there is none or `fresh` is set. The first read starts the watch. A read
      * that fails logs a warning and gives the last theme read; with none, it dies.
      */
-    readonly getTheme: Effect.Effect<SystemTheme>
+    getTheme(options?: { fresh?: boolean }): Effect.Effect<SystemTheme>
   }
 >()('wallpaperx/SystemThemeService') {
   static readonly layer = Layer.effect(
@@ -52,12 +55,16 @@ export class SystemThemeService extends Context.Service<
       const provider = desktopThemeProviders.find((candidate) => candidate.matches(desktop))
       const platform = yield* SubscriptionRef.make<SystemThemePlatform | null>(null)
       const lastTheme = yield* SynchronizedRef.make<SystemTheme | null>(null)
+      // The theme source's files, which the user's file can change
+      const sourceFiles = yield* SubscriptionRef.make<readonly string[]>([])
 
       const refresh = SynchronizedRef.modifyEffect(lastTheme, (previous) =>
-        SubscriptionRef.get(platform).pipe(
-          Effect.flatMap((current) =>
-            fromPromise(() => detectSystemTheme(provider, current?.readScheme() ?? null)),
-          ),
+        Effect.gen(function* () {
+          const scheme = (yield* SubscriptionRef.get(platform))?.readScheme() ?? null
+          const { name, watch: files } = yield* readDesktopTheme
+          yield* SubscriptionRef.set(sourceFiles, files)
+          return { ...(yield* fromPromise(() => detectSystemTheme(provider, scheme))), name }
+        }).pipe(
           Effect.tap((theme) =>
             previous !== null && !sameTheme(previous, theme)
               ? Effect.sync(() => invalidation.emit('settings.systemTheme'))
@@ -76,13 +83,21 @@ export class SystemThemeService extends Context.Service<
         ),
       )
 
-      const watch = Stream.merge(
-        SubscriptionRef.changes(platform).pipe(
-          Stream.switchMap((current) =>
-            current === null ? Stream.empty : platformChanges(current),
+      const watch = Stream.mergeAll(
+        [
+          SubscriptionRef.changes(platform).pipe(
+            Stream.switchMap((current) =>
+              current === null ? Stream.empty : platformChanges(current),
+            ),
           ),
-        ),
-        themeFileChanges(provider?.watchPaths ?? []).pipe(Stream.debounce(WATCH_DEBOUNCE_MS)),
+          themeFileChanges(provider?.watchPaths ?? []).pipe(Stream.debounce(WATCH_DEBOUNCE_MS)),
+          SubscriptionRef.changes(sourceFiles).pipe(
+            Stream.changesWith((before, after) => before.join('\0') === after.join('\0')),
+            Stream.switchMap(themeFileChanges),
+            Stream.debounce(WATCH_DEBOUNCE_MS),
+          ),
+        ],
+        { concurrency: 'unbounded' },
       ).pipe(
         Stream.buffer({ capacity: 1, strategy: 'sliding' }),
         Stream.runForEach(() => Effect.ignore(refresh)),
@@ -103,7 +118,12 @@ export class SystemThemeService extends Context.Service<
         configureElectronPlatform: (nativeTheme, systemPreferences) =>
           configurePlatform(electronTheme.createPlatform(nativeTheme, systemPreferences)),
         configurePlatform,
-        getTheme: startWatching.pipe(Effect.andThen(refresh), Effect.orDie),
+        getTheme: (options = {}) =>
+          Effect.gen(function* () {
+            yield* startWatching
+            const last = yield* SynchronizedRef.get(lastTheme)
+            return last === null || options.fresh ? yield* refresh : last
+          }).pipe(Effect.orDie),
       })
     }),
   )

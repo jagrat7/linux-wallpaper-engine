@@ -92,7 +92,7 @@ export const platformChanges = (platform: SystemThemePlatform): Stream.Stream<vo
     ),
   )
 
-/** Whether two reads of the theme give the same scheme and palette. */
+/** Whether two reads of the theme give the same scheme, palette and name. */
 export const sameTheme = (a: SystemTheme, b: SystemTheme): boolean =>
   JSON.stringify(a) === JSON.stringify(b)
 
@@ -182,7 +182,7 @@ export const normalizeSystemThemePalette = (
 export const detectSystemTheme = async (
   provider: DesktopThemeProvider | undefined,
   platformScheme: ThemeScheme | null = null,
-): Promise<SystemTheme> => {
+): Promise<Omit<SystemTheme, 'name'>> => {
   const [schemeSource, accentSource] = await Promise.all([
     portal.readSetting('color-scheme'),
     portal.readSetting('accent-color'),
