@@ -16,10 +16,7 @@ export function WallpaperBackgroundProvider({ children }: { children: ReactNode 
 export function useWallpaperBackground(): WallpaperBackgroundState {
   const [selectedUrl, setSelectedUrl] = useAtom(selectedWallpaperBackgroundUrlAtom)
 
-  const activeWallpapers = useAtomValue(
-    rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
-    dataOf,
-  )
+  const activeWallpapers = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf)
 
   const activeUrl = useMemo(() => {
     const active = activeWallpapers?.[0]

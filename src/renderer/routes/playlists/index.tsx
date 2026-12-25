@@ -18,7 +18,9 @@ export const Route = createFileRoute('/playlists/')({
   component: PlaylistsPage,
 })
 
-const deleteAtom = rpcMutation('playlist.delete', { invalidates: ['playlist.list'] })
+const deleteAtom = rpcMutation('playlist.delete', {
+  invalidates: ['playlist.list', 'playlist.active'],
+})
 const startAtom = rpcMutation('playlist.start')
 const stopAtom = rpcMutation('playlist.stop')
 const NO_PLAYLISTS: Playlist[] = []
@@ -61,10 +63,7 @@ function PlaylistsPage() {
   const playlists = dataOf(playlistsResult) ?? NO_PLAYLISTS
   const wallpaperData = useAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
   const wallpapers = wallpaperData?.wallpapers ?? []
-  const activePlaylist = useAtomValue(
-    rpcQuery('playlist.active', undefined, { refetchInterval: 5000 }),
-    dataOf,
-  )
+  const activePlaylist = useAtomValue(rpcQuery('playlist.active'), dataOf)
   const deletePlaylist = useAtomSet(deleteAtom, { mode: 'promise' })
   const start = useAtomSet(startAtom, { mode: 'promise' })
   const stop = useAtomSet(stopAtom, { mode: 'promise' })

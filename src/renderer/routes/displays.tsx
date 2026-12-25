@@ -35,10 +35,7 @@ function DisplaysPage() {
   const error = errorOf(displaysResult)
   const session = useAtomValue(rpcQuery('display.session'), dataOf)
   const activeWallpapers =
-    useAtomValue(
-      rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
-      dataOf,
-    ) ?? NO_ACTIVE_WALLPAPERS
+    useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? NO_ACTIVE_WALLPAPERS
 
   // Transform backend displays to our monitor format
   const monitors: DisplayMonitor[] = useMemo(() => {

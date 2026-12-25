@@ -15,8 +15,6 @@ const activeDownloadIds = (registry: AtomRegistry.AtomRegistry): Set<string> =>
 const onInvalidate = Effect.fnUntraced(function* (key: InvalidationKey) {
   const registry = yield* AtomRegistry.AtomRegistry
   if (isPlaybackInvalidationKey(key)) {
-    // These events describe state changes, not procedure names. Update both
-    // mounted clients immediately instead of waiting for their polling timers.
     yield* refetch(registry, ['wallpaper.getActiveWallpaper', 'playlist.active'])
   } else if (key === 'remote.status') {
     const previousDownloads = activeDownloadIds(registry)
@@ -28,7 +26,11 @@ const onInvalidate = Effect.fnUntraced(function* (key: InvalidationKey) {
       yield* refetch(registry, ['wallpaper.getWallpapers'])
     }
   } else {
-    yield* refetch(registry, [key])
+    // What a screen shows is named by the library, so a rename there changes both
+    yield* refetch(
+      registry,
+      key === 'wallpaper.getWallpapers' ? [key, 'wallpaper.getActiveWallpaper'] : [key],
+    )
   }
 })
 

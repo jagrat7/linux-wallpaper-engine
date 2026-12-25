@@ -52,11 +52,7 @@ export function WorkshopWallpaperDetails({
 
   const remoteStatus = useAtomValue(rpcQuery('remote.status', { remote }), dataOf)
   const libraryData = useAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
-  const activeWallpapers =
-    useAtomValue(
-      rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
-      dataOf,
-    ) ?? []
+  const activeWallpapers = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
 
   const installedWallpaper = libraryData?.wallpapers.find(
     (entry) => entry.provider === remote && entry.id === itemId,

@@ -49,16 +49,11 @@ function buildScreensTooltip(
 }
 
 export function StatusBar({ className }: StatusBarProps) {
-  const activeWallpapers =
-    useAtomValue(
-      rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
-      dataOf,
-    ) ?? []
+  const activeWallpapers = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
 
   const displays = useAtomValue(rpcQuery('display.list'), dataOf) ?? []
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
-  const activePlaylists =
-    useAtomValue(rpcQuery('playlist.active', undefined, { refetchInterval: 5000 }), dataOf) ?? []
+  const activePlaylists = useAtomValue(rpcQuery('playlist.active'), dataOf) ?? []
 
   const stopWallpaper = useAtomSet(stopAtom, { mode: 'promise' })
   const stopPlaylist = useAtomSet(stopPlaylistAtom, { mode: 'promise' })

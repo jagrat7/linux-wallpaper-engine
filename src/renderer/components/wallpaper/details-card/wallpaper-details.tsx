@@ -51,11 +51,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
   const displays = useAtomValue(rpcQuery('display.list'), dataOf)
 
-  const activeWallpapers =
-    useAtomValue(
-      rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
-      dataOf,
-    ) ?? []
+  const activeWallpapers = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
 
   const activeScreens = activeWallpapers
     .filter((w) => w.wallpaper.backgroundId === backgroundId)
