@@ -89,12 +89,6 @@ export function minutesToDelay(minutes: number): { value: number; unit: Playlist
   return { value: Math.round(totalMs / MS_PER_SECOND), unit: 'seconds' }
 }
 
-/** `items` as they are, repeats included, with each of `added` not among them yet after them. */
-export function appendMissing<T>(items: readonly T[], added: readonly T[]): T[] {
-  const present = new Set(items)
-  return [...items, ...new Set(added.filter((item) => !present.has(item)))]
-}
-
 /**
  * The settings a playlist saves from the editor: what the editor shows from
  * `changes`, and the rest as the playlist had them, or the defaults for a new one.

@@ -6,6 +6,7 @@ import {
   Pencil,
   Trash2,
   Images,
+  Palette,
   SkipBack,
   SkipForward,
 } from 'lucide-react'
@@ -28,7 +29,7 @@ import {
   CarouselButtons,
   type CarouselApi,
 } from '@/components/ui/carousel'
-import type { ActivePlaylist, Playlist } from '@wallpaperx/contracts/playlist'
+import { followsTheme, type ActivePlaylist, type Playlist } from '@wallpaperx/contracts/playlist'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { ApplyButton } from '@/components/wallpaper/apply-button'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
@@ -65,7 +66,7 @@ export function PlaylistRow({
   glassClassName,
 }: PlaylistRowProps) {
   // Get wallpapers for this playlist
-  const playlistWallpapers = playlist.items
+  const playlistWallpapers = playlist.wallpapers
     .map((id) => wallpapers.find((w) => wallpaperKey(w.provider, w.id) === id))
     .filter((wallpaper) => wallpaper !== undefined)
 
@@ -108,7 +109,7 @@ export function PlaylistRow({
           <div className="text-muted-foreground flex items-center gap-3 text-xs">
             <span className="flex items-center gap-1.5 font-medium">
               <Images className="size-3.5" />
-              {playlist.items.length}
+              {playlist.wallpapers.length}
             </span>
             <span className="flex items-center gap-1">
               <Clock className="size-3" />
@@ -118,6 +119,12 @@ export function PlaylistRow({
             {playlist.settings.order === 'random' && (
               <span className="flex items-center gap-1">
                 <Shuffle className="size-3" />
+              </span>
+            )}
+            {followsTheme(playlist.items) && (
+              <span className="flex items-center gap-1">
+                <Palette className="size-3" />
+                Follows your theme
               </span>
             )}
           </div>
@@ -216,7 +223,15 @@ export function PlaylistRow({
           <CarouselButtons />
         </Carousel>
       ) : (
-        <EmptyState className="-p-10 my-8" icon={Shuffle} title="No wallpapers found" />
+        <EmptyState
+          className="-p-10 my-8"
+          icon={Shuffle}
+          title={
+            playlist.items.length > 0 && playlist.wallpapers.length === 0
+              ? 'Nothing plays with your current theme'
+              : 'No wallpapers found'
+          }
+        />
       )}
     </div>
   )

@@ -3,7 +3,7 @@ import { Effect, Schedule, Stream } from 'effect'
 import { AtomRegistry } from 'effect/reactivity'
 import type { InvalidationKey } from '@wallpaperx/contracts/app'
 import { isPlaybackInvalidationKey } from '@wallpaperx/contracts/wallpaper'
-import { cachedData, call, refetch, runtime, stream } from '@/lib/rpc'
+import { cachedData, call, refetch, runtime, stream, type RpcTag } from '@/lib/rpc'
 
 const activeDownloadIds = (registry: AtomRegistry.AtomRegistry): Set<string> =>
   new Set(
@@ -11,6 +11,13 @@ const activeDownloadIds = (registry: AtomRegistry.AtomRegistry): Set<string> =>
       status.downloads.map((download) => download.id),
     ),
   )
+
+// The queries that read what another one's change is about: the library names what a
+// screen shows, and with the desktop's theme says what a playlist's rules stand for
+const ALSO_CHANGES: Partial<Record<InvalidationKey, RpcTag[]>> = {
+  'wallpaper.getWallpapers': ['wallpaper.getActiveWallpaper', 'playlist.list'],
+  'settings.systemTheme': ['playlist.list'],
+}
 
 const onInvalidate = Effect.fnUntraced(function* (key: InvalidationKey) {
   const registry = yield* AtomRegistry.AtomRegistry
@@ -26,11 +33,7 @@ const onInvalidate = Effect.fnUntraced(function* (key: InvalidationKey) {
       yield* refetch(registry, ['wallpaper.getWallpapers'])
     }
   } else {
-    // What a screen shows is named by the library, so a rename there changes both
-    yield* refetch(
-      registry,
-      key === 'wallpaper.getWallpapers' ? [key, 'wallpaper.getActiveWallpaper'] : [key],
-    )
+    yield* refetch(registry, [key, ...(ALSO_CHANGES[key] ?? [])])
   }
 })
 

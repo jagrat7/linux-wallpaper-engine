@@ -1,6 +1,8 @@
 import * as fs from 'node:fs'
 import { expect } from 'e2e'
-import { SAMPLE_WALLPAPERS, flagValue, isAlive, test } from './fixture.ts'
+import { writeFakeSwaybg } from '../test/helpers/fake-commands.ts'
+import { addOmarchyTheme, setOmarchyTheme } from '../test/helpers/omarchy.ts'
+import { SAMPLE_WALLPAPERS, flagValue, isAlive, machineTest, test } from './fixture.ts'
 
 const [aurora, neon] = SAMPLE_WALLPAPERS
 const NAME = 'Evening rotation'
@@ -71,3 +73,48 @@ test('creates, applies and deletes a playlist', async ({ app, screen, electron, 
   await expect.poll(() => machine.sql('SELECT * FROM playlists')).toEqual([])
   await expect.poll(items).toEqual([])
 })
+
+const themedTest = machineTest({ desktop: 'Hyprland' }, (env) => {
+  writeFakeSwaybg(env.bin)
+  addOmarchyTheme(env, 'everforest', ['1-tree-tops.png'])
+  addOmarchyTheme(env, 'gruvbox', ['1-dunes.png', '2-canyon.png'])
+  setOmarchyTheme(env, 'everforest')
+})
+
+themedTest(
+  'plays the desktop theme’s wallpapers with the user’s own, and follows a switch of theme',
+  async ({ screen, electron, machine }) => {
+    await screen.getByRole('button', 'Playlists').tap()
+    await screen.getByRole('button', 'New Playlist').tap()
+    await screen.getByRole('textbox', 'Playlist Name').fill(NAME)
+    await screen.getByRole('heading', aurora.title, { level: 3 }).tap()
+    await screen.getByRole('button', 'Add desktop theme').tap()
+    await expect(electron.locator('main')).toContainText('everforest · 1')
+    // Only the current theme's wallpapers are offered
+    await expect(screen.getByRole('heading', 'Tree tops', { level: 3 })).toBeVisible()
+    await expect(screen.getByRole('heading', 'Dunes', { level: 3 })).toBeHidden()
+
+    await screen.getByRole('button', `When ${aurora.title} plays`).tap()
+    await screen.getByRole('menuitemcheckbox', 'Only everforest').tap()
+    await electron.keyboard.press('Escape')
+    await screen.getByRole('button', 'Save Playlist').tap()
+    await expect(screen.getByRole('heading', NAME)).toBeVisible()
+
+    await electron.locator('main button[aria-haspopup="menu"]').nth(0).tap()
+    await screen.getByRole('menuitem', new RegExp(`^${machine.screenA}`)).tap()
+    const footer = screen.getByRole('contentinfo')
+    await expect(footer.getByRole('button', aurora.title)).toBeVisible()
+    await footer.getByRole('button', 'Next wallpaper').tap()
+    await expect(footer.getByRole('button', 'Tree tops')).toBeVisible()
+
+    setOmarchyTheme(machine.env, 'gruvbox')
+    await expect(footer.getByRole('button', 'Dunes')).toBeVisible()
+    const sequence = () => machine.sql('SELECT sequence FROM playlist_rotations')[0]?.sequence
+    // Aurora Ridge was for Everforest only
+    expect(sequence()).toBe(
+      JSON.stringify(['theme:gruvbox/1-dunes.png', 'theme:gruvbox/2-canyon.png']),
+    )
+    await footer.getByRole('button', 'Stop wallpaper').tap()
+    await expect(footer).toContainText('No active wallpaper')
+  },
+)

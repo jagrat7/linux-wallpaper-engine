@@ -1,4 +1,4 @@
-import { ArrowLeft, Save, Check, CheckCheck, XCircle } from 'lucide-react'
+import { ArrowLeft, Save, Check, CheckCheck, Palette, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { SearchInput } from '@/components/wallpaper/search'
@@ -9,14 +9,18 @@ import {
   type VirtualizedWallpaperGridHandle,
 } from '../wallpaper/virtualized-wallpaper-grid'
 import { PlaylistSettingsBar } from './playlist-settings-bar'
-import { SelectedChips } from './selected-chips'
+import { SelectedChips, type SelectedChip } from './selected-chips'
 import type { Playlist } from '@wallpaperx/contracts/playlist'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { parseWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import {
+  isOfTheme,
+  parseWallpaperKey,
+  wallpaperKey,
+} from '@wallpaperx/contracts/utils/wallpaper-key'
 import { useWallpapers, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
 import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
-import { usePlaylistEditor } from '@/hooks/use-playlist-editor'
+import { itemRef, usePlaylistEditor } from '@/hooks/use-playlist-editor'
 import { useMemo, useCallback, useState, useRef } from 'react'
 import { ErrorMessage } from '@/components/error-message'
 
@@ -39,6 +43,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
   const gridRef = useRef<VirtualizedWallpaperGridHandle>(null)
   const {
     wallpapers: transformedWallpapers,
+    theme,
     isLoading,
     compatibilityMap,
     appSettings,
@@ -50,6 +55,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
   const filteredWallpapers = useMemo(
     () =>
       filterAndSortWallpapers(transformedWallpapers, {
+        theme,
         searchQuery,
         filterType,
         filterAgeRating,
@@ -62,6 +68,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
       }),
     [
       transformedWallpapers,
+      theme,
       searchQuery,
       filterType,
       filterAgeRating,
@@ -80,16 +87,36 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     [editor.selectedSet],
   )
 
-  // The playlist's items in order, as chips. One not installed is named by its id
+  // How many wallpapers the current theme comes with
+  const themeCount = useMemo(
+    () => transformedWallpapers.filter((wallpaper) => isOfTheme(wallpaper, theme)).length,
+    [transformedWallpapers, theme],
+  )
+
+  // The playlist's items in order, as chips. A wallpaper not installed is named by its id
   const selectedChips = useMemo(() => {
     const byId = new Map(transformedWallpapers.map((w) => [wallpaperKey(w.provider, w.id), w]))
-    return [...new Set(editor.selectedIds)].map((id) => {
-      const wallpaper = byId.get(id)
-      return wallpaper
-        ? { id, title: wallpaper.title, installed: true }
-        : { id, title: parseWallpaperKey(id)?.id ?? id, installed: false }
-    })
-  }, [transformedWallpapers, editor.selectedIds])
+    const chips = new Map<string, SelectedChip>()
+    for (const item of editor.items) {
+      const ref = itemRef(item)
+      if (chips.has(ref)) continue
+      const wallpaper = ref === 'theme' ? undefined : byId.get(ref)
+      chips.set(ref, {
+        ref,
+        title:
+          ref === 'theme'
+            ? 'Desktop theme'
+            : (wallpaper?.title ?? parseWallpaperKey(ref)?.id ?? ref),
+        missing:
+          ref === 'theme'
+            ? themeCount === 0 && (theme ? `None in ${theme}` : 'No themes found')
+            : !wallpaper && 'Not installed',
+        ...(ref === 'theme' && { note: `${theme} · ${themeCount}` }),
+        when: item.when,
+      })
+    }
+    return [...chips.values()]
+  }, [transformedWallpapers, editor.items, theme, themeCount])
 
   const handleNavigateToWallpaper = useCallback(
     (id: WallpaperKey) => {
@@ -164,15 +191,21 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
         {/* Settings */}
         <PlaylistSettingsBar
           form={editor.form}
-          selectedCount={editor.selectedIds.length}
+          selectedCount={
+            editor.selectedSet.has('theme')
+              ? editor.items.length - 1 + themeCount
+              : editor.items.length
+          }
           serverError={editor.serverError}
           onClearServerError={editor.clearServerError}
         />
 
-        {/* Selected wallpapers as removable chips */}
+        {/* The playlist's items as removable chips */}
         <SelectedChips
           items={selectedChips}
-          onRemove={editor.handleRemoveWallpaper}
+          theme={theme}
+          onRemove={(ref) => editor.removeItems([ref])}
+          onWhenChange={editor.setWhen}
           onChipClick={handleNavigateToWallpaper}
         />
         <ErrorMessage
@@ -190,8 +223,8 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
               pressed={allFilteredSelected}
               onClick={() =>
                 allFilteredSelected
-                  ? editor.handleDeselectAll(visibleIds())
-                  : editor.handleSelectAll(visibleIds())
+                  ? editor.removeItems(visibleIds())
+                  : editor.addWallpapers(visibleIds())
               }
               title={allFilteredSelected ? 'Deselect All' : 'Select All'}
             />
@@ -205,6 +238,18 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
               <SortDropdown />
             </div>
           </div>
+          {!editor.selectedSet.has('theme') && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="ml-auto"
+              title="Plays the wallpapers of whichever theme your desktop has, and follows it when you switch"
+              onClick={editor.addTheme}
+            >
+              <Palette />
+              Add desktop theme
+            </Button>
+          )}
         </div>
       </div>
 
