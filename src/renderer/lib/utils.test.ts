@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_PLAYLIST_SETTINGS } from '@wallpaperx/contracts/playlist'
-import { appendMissing, columnsForWidth, editedPlaylistSettings } from './utils'
+import { appendMissing, columnsForWidth, editedPlaylistSettings, replaceEqualDeep } from './utils'
 
 describe('columnsForWidth', () => {
   it.each([
@@ -56,5 +56,35 @@ describe('editedPlaylistSettings', () => {
       delay: 2,
       overrides: {},
     })
+  })
+})
+
+describe('replaceEqualDeep', () => {
+  it('returns the previous value when the next one is deeply equal', () => {
+    const previous = { items: [{ id: 'a', tags: ['x'] }], total: 1 }
+    expect(replaceEqualDeep(previous, { items: [{ id: 'a', tags: ['x'] }], total: 1 })).toBe(previous)
+  })
+
+  it('keeps the unchanged parts of a changed value', () => {
+    const previous = { items: [{ id: 'a' }, { id: 'b' }], total: 2 }
+    const next = replaceEqualDeep(previous, { items: [{ id: 'a' }, { id: 'c' }], total: 2 })
+    expect(next).toEqual({ items: [{ id: 'a' }, { id: 'c' }], total: 2 })
+    expect(next).not.toBe(previous)
+    expect(next.items[0]).toBe(previous.items[0])
+    expect(next.items[1]).not.toBe(previous.items[1])
+  })
+
+  it('takes the next value when keys are added or removed', () => {
+    const previous: Record<string, unknown> = { a: 1, b: undefined }
+    expect(replaceEqualDeep(previous, { a: 1 })).not.toBe(previous)
+    expect(replaceEqualDeep({ a: 1 }, { a: 1, b: undefined })).toEqual({ a: 1, b: undefined })
+    expect(replaceEqualDeep([1, 2], [1, 2, 3])).toEqual([1, 2, 3])
+  })
+
+  it('takes the next value when there is nothing to share', () => {
+    const date = new Date(0)
+    expect(replaceEqualDeep(undefined, { a: 1 })).toEqual({ a: 1 })
+    expect(replaceEqualDeep({ a: 1 }, [1])).toEqual([1])
+    expect(replaceEqualDeep(new Date(0), date)).toBe(date)
   })
 })

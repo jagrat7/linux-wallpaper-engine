@@ -1,10 +1,11 @@
 import { StrictMode } from 'react'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { RegistryContext, scheduleTask } from '@effect/atom-react'
+import { AtomRegistry } from 'effect/reactivity'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter, createHashHistory } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
-import { queryClient } from './lib/rpc'
 import { useInvalidation } from './hooks/use-invalidation'
+import { isElectronRenderer } from './lib/platform'
 import './styles/global.css'
 
 const hashHistory = createHashHistory()
@@ -23,6 +24,13 @@ declare module '@tanstack/react-router' {
   }
 }
 
+// Every atom's state; disposing it closes the RPC connection and stops every call and stream on it
+const registry = AtomRegistry.make({ scheduleTask, defaultIdleTTL: 400 })
+if (import.meta.hot) import.meta.hot.dispose(() => registry.dispose())
+if (!isElectronRenderer()) {
+  window.addEventListener('pagehide', () => registry.dispose(), { once: true })
+}
+
 function App() {
   useInvalidation()
   return <RouterProvider router={router} />
@@ -33,9 +41,9 @@ if (rootElement && !rootElement.innerHTML) {
   const root = createRoot(rootElement)
   root.render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
+      <RegistryContext.Provider value={registry}>
         <App />
-      </QueryClientProvider>
+      </RegistryContext.Provider>
     </StrictMode>,
   )
 }
