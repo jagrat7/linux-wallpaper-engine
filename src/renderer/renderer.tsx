@@ -1,11 +1,10 @@
 import { StrictMode } from 'react'
-import { RegistryContext, scheduleTask } from '@effect/atom-react'
-import { AtomRegistry } from 'effect/reactivity'
+import { RegistryContext } from '@effect/atom-react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter, createHashHistory } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 import { useInvalidation } from './hooks/use-invalidation'
-import { isElectronRenderer } from './lib/platform'
+import { registry } from './lib/rpc'
 import './styles/global.css'
 
 const hashHistory = createHashHistory()
@@ -22,13 +21,6 @@ declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router
   }
-}
-
-// Every atom's state; disposing it closes the RPC connection and stops every call and stream on it
-const registry = AtomRegistry.make({ scheduleTask, defaultIdleTTL: 400 })
-if (import.meta.hot) import.meta.hot.dispose(() => registry.dispose())
-if (!isElectronRenderer()) {
-  window.addEventListener('pagehide', () => registry.dispose(), { once: true })
 }
 
 function App() {

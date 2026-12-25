@@ -13,6 +13,7 @@ import {
 import { AsyncResult, Atom, AtomRegistry } from 'effect/reactivity'
 import { type Rpc, RpcClient, type RpcClientError, RpcSerialization } from 'effect/rpc'
 import { Socket } from 'effect/socket'
+import { scheduleTask } from '@effect/atom-react'
 import { AppRpcs, type AppRpc, type RpcInput, type RpcInputArgs, type RpcOutput } from '../../shared/rpc'
 import { portAsWebSocket, RPC_PORT_CHANNEL } from '../../shared/rpc/port'
 import { DEV_API_PATH } from '@wallpaperx/contracts/development'
@@ -164,7 +165,7 @@ const ConnectionHooksLive = Layer.effect(RpcClient.ConnectionHooks)(
 
 /**
  * The renderer's one Effect runtime: the RPC client over the app's connection. Query and
- * mutation atoms run on it; the connection closes when the atom registry is disposed.
+ * mutation atoms run on it; the connection closes when `registry` is disposed.
  */
 export const runtime = Atom.runtime(
   Layer.effect(AppClient)(RpcClient.make(AppRpcs, { flatten: true })).pipe(
@@ -174,6 +175,17 @@ export const runtime = Atom.runtime(
     Layer.provide(ConnectionHooksLive),
   ),
 )
+
+/** Every atom's state, which the app provides to the atom hooks. */
+export const registry = AtomRegistry.make({ scheduleTask, defaultIdleTTL: 400 })
+
+/** Closes the connection and stops every call and stream still running on it. */
+const disposeRpcClient = () => registry.dispose()
+
+if (import.meta.hot) import.meta.hot.dispose(disposeRpcClient)
+if (!isElectronRenderer()) {
+  window.addEventListener('pagehide', disposeRpcClient, { once: true })
+}
 
 // Window actions in a browser tab belong to the tab, never a native window
 const inBrowserTab = (tag: RpcTag, input: unknown): unknown => {
@@ -228,7 +240,13 @@ const CACHE_TIME = Duration.minutes(5)
 // Three more tries, waiting 1, 2 and 4 seconds
 const RETRY = { times: 3, schedule: Schedule.exponential('1 second') }
 
-const idleQuery = Atom.make(AsyncResult.initial()).pipe(Atom.keepAlive)
+/** A query's atom: reads its result, and a written `Some` shows that data until `None` is written. */
+export type QueryAtom<A, E = unknown> = Atom.Writable<AsyncResult.AsyncResult<A, E>, Option.Option<A>>
+
+const idleQuery = Atom.writable(
+  () => AsyncResult.initial<never, never>(),
+  () => undefined,
+).pipe(Atom.keepAlive)
 
 const cacheAtom = Atom.family((key: QueryKey & { readonly retry: boolean }) => {
   const fetch = runtime.atom((get) => {
@@ -243,16 +261,17 @@ const cacheAtom = Atom.family((key: QueryKey & { readonly retry: boolean }) => {
       Effect.map((value) => replaceEqualDeep(previous, value)),
     )
   })
-  // Holds its data while it refetches, or an optimistic value written to it until the refetch settles
-  const cache = Atom.writable(
+  // Data shown in place of the fetched result, such as a change not saved yet; refetches cannot replace it
+  const shown = Atom.make(Option.none<unknown>())
+  const cache: QueryAtom<unknown> = Atom.writable(
     (get) => {
-      const result = get(fetch)
-      const shown = get.self<AsyncResult.AsyncResult<unknown, unknown>>()
-      return result.waiting && Option.isSome(shown) && AsyncResult.isSuccess(shown.value)
-        ? AsyncResult.waiting(shown.value)
-        : result
+      const fetched = get(fetch)
+      return Option.match(get(shown), {
+        onNone: () => fetched,
+        onSome: (value) => AsyncResult.success(value, { waiting: fetched.waiting }),
+      })
     },
-    (ctx, value: AsyncResult.AsyncResult<unknown, unknown>) => ctx.setSelf(value),
+    (ctx, value: Option.Option<unknown>) => ctx.set(shown, value),
     (refresh) => refresh(fetch),
   ).pipe(Atom.setIdleTTL(CACHE_TIME))
   queryKeys.set(cache, key)
@@ -291,16 +310,12 @@ const queryAtom = Atom.family(
 
 /**
  * A procedure's result as an atom, shared by every reader of the same input. It refetches
- * when stale on focus, when main announces it changed, and when `refetch` names it; writing
- * a result shows it until the next refetch settles.
+ * when stale on focus, when main announces it changed, and when `refetch` names it.
  */
 export const rpcQuery = <T extends CallTag>(
   tag: T,
   ...args: [...RpcInputArgs<AppRpc, T>, options?: QueryOptions]
-): Atom.Writable<
-  AsyncResult.AsyncResult<Output<T>, RpcError<T>>,
-  AsyncResult.AsyncResult<Output<T>, RpcError<T>>
-> => {
+): QueryAtom<Output<T>, RpcError<T>> => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const [input, options] = args as unknown as [unknown, QueryOptions | undefined]
   const atom =
@@ -317,27 +332,58 @@ export const rpcQuery = <T extends CallTag>(
   return atom as unknown as ReturnType<typeof rpcQuery<T>>
 }
 
+// Shows `update`'s data in `query` while `effect` runs, puts back the fetched result if it
+// fails, and refetches the query once it settles
+const withOptimistic =
+  <A>(
+    registry: AtomRegistry.AtomRegistry,
+    [query, update]: readonly [QueryAtom<A>, (current: A | undefined) => A | undefined],
+  ) =>
+  <B, E, R>(effect: Effect.Effect<B, E, R>): Effect.Effect<B, E, R> =>
+    Effect.suspend(() => {
+      const next = update(dataOf(registry.get(query)))
+      if (next !== undefined) registry.set(query, Option.some(next))
+      const showFetched = Effect.sync(() => registry.set(query, Option.none()))
+      const refetchQuery = Effect.suspend(() => {
+        registry.refresh(query)
+        return Effect.ignore(AtomRegistry.getResult(registry, query, { suspendOnWaiting: true }))
+      })
+      return effect.pipe(
+        Effect.onError(() => showFetched),
+        Effect.ensuring(Effect.andThen(refetchQuery, showFetched)),
+      )
+    })
+
 /**
  * A procedure as a function atom: writing its input calls it, and the atom reads as the last
  * call's result. A call keeps running when a newer one starts or its reader unmounts.
- * `invalidates` refetches those procedures' queries once the call settles.
+ * `invalidates` refetches those procedures' queries once the call settles. `optimistic`
+ * shows the data a call will leave in a query while it runs, as `update` makes it from the
+ * query's data; a failure puts back what was fetched, and the query refetches once it settles.
  */
-export const rpcMutation = <T extends CallTag>(
+export const rpcMutation = <T extends CallTag, A = never>(
   tag: T,
-  options?: { readonly invalidates?: ReadonlyArray<RpcTag> },
+  options?: {
+    readonly invalidates?: ReadonlyArray<RpcTag>
+    readonly optimistic?: (
+      input: RpcInput<AppRpc, T>,
+    ) => readonly [query: QueryAtom<A>, update: (current: A | undefined) => A | undefined]
+  },
 ) =>
-  runtime.fn((input: RpcInput<AppRpc, T>, get) =>
-    Effect.forkDetach(
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-      call(tag, ...([input] as RpcInputArgs<AppRpc, T>)).pipe(
+  runtime.fn((input: RpcInput<AppRpc, T>, get) => {
+    const optimistic = options?.optimistic?.(input)
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const sent = call(tag, ...([input] as RpcInputArgs<AppRpc, T>))
+    return Effect.forkDetach(
+      (optimistic ? withOptimistic(get.registry, optimistic)(sent) : sent).pipe(
         Effect.ensuring(
           options?.invalidates
             ? Effect.asVoid(Effect.forkDetach(refetch(get.registry, options.invalidates)))
             : Effect.void,
         ),
       ),
-    ).pipe(Effect.flatMap(Fiber.join)),
-  )
+    ).pipe(Effect.flatMap(Fiber.join))
+  })
 
 /**
  * Refetches the queries of these procedures, as `refetch` does; with

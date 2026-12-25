@@ -1,6 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { useAtom } from 'jotai'
+import { useAtom as useEffectAtom } from '@effect/atom-react'
+import { Effect } from 'effect'
 import { PageHeader } from '@/components/page-header'
 import { WorkshopToolbar } from '@/components/workshop/workshop-toolbar'
 import { WorkshopBrowseView } from '@/components/workshop/workshop-browse-view'
@@ -15,7 +17,7 @@ import {
 } from '@/contexts/workshop-search-context'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
-import { invalidate, rpcCall } from '@/lib/rpc'
+import { call, refetch, runtime } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 import { z } from 'zod'
 import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
@@ -32,6 +34,14 @@ export const Route = createFileRoute('/workshop')({
   validateSearch: browseSearchSchema,
 })
 
+// Rescans the library, then reads the remote's status, its pages and the library again
+const refreshAtom = runtime.fn((_: void, get) =>
+  Effect.andThen(
+    call('wallpaper.invalidateCache'),
+    refetch(get.registry, ['remote.status', 'remote.browse', 'wallpaper.getWallpapers']),
+  ),
+)
+
 function WorkshopPage() {
   const remote = Route.useSearch().remote ?? 'steam'
   const selection = useWallpaperSelection()
@@ -43,7 +53,7 @@ function WorkshopPage() {
   const { sort: workshopSortBy, filters } = useBrowseControls(remote)
   const { debouncedSearchQuery } = useDebouncedWorkshopSearchQuery(remote)
   const { setSelectedUrl } = useWallpaperBackground()
-  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [refreshing, refresh] = useEffectAtom(refreshAtom)
   const [refreshCount, setRefreshCount] = useState(0)
 
   const hasSearchQuery = (debouncedSearchQuery?.trim().length ?? 0) > 0
@@ -56,19 +66,9 @@ function WorkshopPage() {
 
   const viewKey = [remote, debouncedSearchQuery, JSON.stringify(filters), workshopSortBy].join('|')
 
-  const handleRefresh = async () => {
-    setIsRefreshing(true)
-    try {
-      setRefreshCount((count) => count + 1)
-      await rpcCall('wallpaper.invalidateCache')
-      await Promise.all([
-        invalidate('remote.status'),
-        invalidate('remote.browse'),
-        invalidate('wallpaper.getWallpapers'),
-      ])
-    } finally {
-      setIsRefreshing(false)
-    }
+  const handleRefresh = () => {
+    setRefreshCount((count) => count + 1)
+    refresh()
   }
 
   return (
@@ -76,7 +76,7 @@ function WorkshopPage() {
       <PageHeader
         title="Browse"
         titleAddon={<BrowseProviderDropdown remote={remote} />}
-        action={<RefreshButton onClick={handleRefresh} isLoading={isRefreshing} />}
+        action={<RefreshButton onClick={handleRefresh} isLoading={refreshing.waiting} />}
       >
         <WorkshopToolbar
           remote={remote}
