@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { Effect, Result } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { createTestEnv, type TestEnv } from '#test/helpers/test-env'
@@ -51,29 +52,34 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
         windowGeometry: windowed ? `${windowed.width}x${windowed.height}` : null,
       }),
     )
-    return wallpaperEngineRenderer.start({
-      screens,
-      item: { kind: 'wallpaper-engine', wallpaperId: `steam:${PLAYS}` },
-      onExit: () => {},
-    })
+    return app.run(
+      Effect.result(
+        wallpaperEngineRenderer.start({
+          screens,
+          item: { kind: 'wallpaper-engine', wallpaperId: `steam:${PLAYS}` },
+          onExit: () => {},
+        }),
+      ),
+    )
   }
 
   /** Plays the video wallpaper, then pauses, resumes and stops it, checking the process each time. */
   const playPauseResumeStop = async (started: Awaited<ReturnType<typeof start>>) => {
-    expect(started).toMatchObject({ ok: true })
-    if (!started.ok) return
-    const [session] = started.sessions
+    expect(started).toMatchObject({ _tag: 'Success' })
+    if (Result.isFailure(started)) return
+    const [session] = started.success
+    const cannot = Effect.succeed(false)
 
     // Still playing a moment later: it loaded the wallpaper and opened its window
     await settle(2000)
     expect(env.liveBackends()).toMatchObject([{ stopped: false }])
 
-    expect(await session.pause?.()).toBe(true)
+    expect(await app.run(session.pause ?? cannot)).toBe(true)
     expect(env.liveBackends()).toMatchObject([{ stopped: true }])
-    expect(await session.resume?.()).toBe(true)
+    expect(await app.run(session.resume ?? cannot)).toBe(true)
     expect(env.liveBackends()).toMatchObject([{ stopped: false }])
 
-    await session.stop()
+    await app.run(session.stop)
     expect(env.liveBackends()).toEqual([])
   }
 

@@ -1,6 +1,6 @@
 # 3. The supervisor takes commands and picks the renderer
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77. Amended 2026-11-30 by ADR 0008: the supervisor gains `restart`, works out which screens a command means, and announces every change; the wallpaper service is gone.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77. Amended 2026-11-30 by ADR 0008: the supervisor gains `restart`, works out which screens a command means, and announces every change; the wallpaper service is gone. Amended 2026-12-24, after ADR 0015: `dispatch` returns an Effect. The queue is a one-permit semaphore, and each command runs in a fiber of the supervisor's own, so a caller that stops waiting does not cut it short; `shutdown` interrupts the running and waiting commands, which fail with `SupervisorQuitting`. One fiber writes the saves, in the order they were asked for.
 
 ## Context
 

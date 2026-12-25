@@ -1,13 +1,18 @@
 import { KIND_RENDERERS, type RendererId } from '@wallpaperx/contracts/provider'
-import type { IRenderer, StartFailureReason } from '@wallpaperx/contracts/renderer'
-import type { Placement, ScreenState } from '@wallpaperx/contracts/supervisor'
+import type { IRenderer, StartError, StartFailureReason } from '@wallpaperx/contracts/renderer'
+import type { Placement, ScreenState, ShowResult } from '@wallpaperx/contracts/supervisor'
 import { WINDOW_SCREEN, type ScreenItem, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
-import { Effect } from 'effect'
+import { Cause, Data, Effect } from 'effect'
 import type { RendererService } from '../renderers/renderer'
 import type { PlacedItem } from './supervisor.types'
 
 /** Why a command is refused once the app is quitting. */
 export const QUITTING = 'The app is quitting'
+
+/** A command refused, or cut short, because the app is quitting. */
+export class SupervisorQuitting extends Data.TaggedError('SupervisorQuitting') {
+  override readonly message = QUITTING
+}
 
 /** The screen an apply falls back to when the connected screens cannot be read. */
 export const FALLBACK_SCREEN = 'eDP-1'
@@ -82,6 +87,17 @@ export const restartPlacements = (
 export const keepsScreens = (reason: StartFailureReason): boolean =>
   reason === 'missing-backend' || reason === 'unusable-backend'
 
+/** A start of `screens` that failed with `error`, as a show reports it. */
+export const startFailure = (
+  screens: string[],
+  error: StartError,
+): ShowResult['failed'][number] => ({
+  screens,
+  reason: error.reason,
+  // An error made without a message has an empty one
+  message: error.message || undefined,
+})
+
 // ── Picking a renderer ─────────────────────────────────────────────────────
 
 /**
@@ -108,19 +124,24 @@ export const renderersFor = (
  * active, and why it is not the chosen one. A kind with one renderer gets it
  * without asking; the first renderer for the kind when detection fails.
  */
-export const chooseRenderer = async (
+export const chooseRenderer = (
   renderer: RendererService['Service'],
   kind: WallpaperKind,
-): Promise<{ id: RendererId | undefined; fallback?: string }> => {
+): Effect.Effect<{ id: RendererId | undefined; fallback?: string }> => {
   const [first, ...others] = KIND_RENDERERS[kind]
-  if (others.length === 0) return { id: first }
-  try {
-    const found = (await Effect.runPromise(renderer.detect())).find((entry) => entry.kind === kind)
-    return found
-      ? { id: found.active, ...(found.fallback && { fallback: found.fallback }) }
-      : { id: first }
-  } catch (error) {
-    console.error(`Picking the renderer for ${kind} failed, using ${first}:`, error)
-    return { id: first }
-  }
+  if (others.length === 0) return Effect.succeed({ id: first })
+  return renderer.detect().pipe(
+    Effect.map((detected) => {
+      const found = detected.find((entry) => entry.kind === kind)
+      return found
+        ? { id: found.active, ...(found.fallback && { fallback: found.fallback }) }
+        : { id: first }
+    }),
+    Effect.catchCause((cause) =>
+      Effect.logError(
+        `Picking the renderer for ${kind} failed, using ${first}:`,
+        Cause.squash(cause),
+      ).pipe(Effect.as({ id: first })),
+    ),
+  )
 }

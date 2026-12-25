@@ -1,8 +1,10 @@
 import * as fs from 'node:fs'
 import fc from 'fast-check'
+import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import type { PlaylistDraft, PlaylistSettings } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { RenderSession, StartError } from '@wallpaperx/contracts/renderer'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
@@ -16,6 +18,17 @@ import { PlaylistService } from './playlist'
 
 const env = createTestEnv()
 let app: TestApp
+
+/** A renderer's start, run: its sessions, or why it failed and the message, if it has one. */
+const startResult = (start: Effect.Effect<RenderSession[], StartError>) =>
+  app.run(
+    start.pipe(
+      Effect.map((sessions) => ({ ok: true as const, sessions })),
+      Effect.catch(({ reason, message }) =>
+        Effect.succeed({ ok: false as const, reason, ...(message && { message }) }),
+      ),
+    ),
+  )
 
 beforeAll(async () => {
   app = await bootApp(env)
@@ -262,15 +275,17 @@ describe('the playlist runner', () => {
             }
             env.steam.writeConfig(JSON.stringify(config, null, 2))
 
-            const started = await wallpaperEngineRenderer.start({
-              screens,
-              item: {
-                kind: 'wallpaper-engine',
-                wallpaperId: playlist.items[0] ?? LIBRARY[0].key,
-                playlistId: created.id,
-              },
-              onExit: () => {},
-            })
+            const started = await startResult(
+              wallpaperEngineRenderer.start({
+                screens,
+                item: {
+                  kind: 'wallpaper-engine',
+                  wallpaperId: playlist.items[0] ?? LIBRARY[0].key,
+                  playlistId: created.id,
+                },
+                onExit: () => {},
+              }),
+            )
 
             const folders = playlist.items.flatMap((key) =>
               LIBRARY.filter((wallpaper) => wallpaper.key === key && wallpaper.onDisk).map(
@@ -349,18 +364,20 @@ describe('the playlist runner', () => {
 
             // Starting it again with nothing changed leaves the file alone
             const mtime = fs.statSync(env.steam.configPath).mtimeMs
-            for (const session of started.sessions) await session.stop()
-            const again = await wallpaperEngineRenderer.start({
-              screens,
-              item: {
-                kind: 'wallpaper-engine',
-                wallpaperId: LIBRARY[0].key,
-                playlistId: created.id,
-              },
-              onExit: () => {},
-            })
+            for (const session of started.sessions) await app.run(session.stop)
+            const again = await startResult(
+              wallpaperEngineRenderer.start({
+                screens,
+                item: {
+                  kind: 'wallpaper-engine',
+                  wallpaperId: LIBRARY[0].key,
+                  playlistId: created.id,
+                },
+                onExit: () => {},
+              }),
+            )
             expect(fs.statSync(env.steam.configPath).mtimeMs).toBe(mtime)
-            if (again.ok) for (const session of again.sessions) await session.stop()
+            if (again.ok) for (const session of again.sessions) await app.run(session.stop)
             expect(env.liveBackends()).toEqual([])
           },
         ),

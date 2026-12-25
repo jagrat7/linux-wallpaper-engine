@@ -1,4 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
+import type { Scope } from 'effect'
 import type { BackendService } from '../backends/backend'
 import type { CompatibilityService } from '../compatibility'
 import type { PlaylistService } from '../playlists/playlist'
@@ -36,6 +37,9 @@ export interface WallpaperTool {
   label: string
 }
 
+/** What a start calls when a backend it handed out dies by itself, with the screens it drew. */
+export type OnExit = (screens: readonly string[]) => void
+
 /** A backend that has been spawned but not yet handed out in a session. */
 export interface Launch {
   proc: ChildProcess
@@ -54,4 +58,6 @@ export interface RendererDeps {
   provider: ProviderService['Service']
   settings: SettingsService['Service']
   debugLog: DebugLog
+  /** The renderer service's scope: a fiber forked into it, such as a timer, ends with the app. */
+  scope: Scope.Scope
 }
