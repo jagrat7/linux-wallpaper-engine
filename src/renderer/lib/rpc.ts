@@ -106,24 +106,25 @@ const queryNodes = (registry: AtomRegistry.AtomRegistry, match: (key: QueryKey) 
   })
 
 /**
- * Refetches the matching queries now. Only shown ones run now unless `inactive`; the others
- * refetch when next shown. Answers once those that ran have settled.
+ * Refetches the matching queries when run. Only shown ones run then unless `inactive`; the
+ * others refetch when next shown. Answers once those that ran have settled.
  */
 const refreshQueries = (
   registry: AtomRegistry.AtomRegistry,
   match: (key: QueryKey) => boolean,
   inactive = false,
-) => {
-  const nodes = queryNodes(registry, match)
-  const running = nodes.filter((node) => inactive || !node.canBeRemoved)
-  nodes.forEach((node) => registry.refresh(node.atom))
-  return Effect.forEach(
-    running,
-    (node) =>
-      Effect.ignore(AtomRegistry.getResult(registry, node.atom, { suspendOnWaiting: true })),
-    { concurrency: 'unbounded', discard: true },
-  )
-}
+): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    const nodes = queryNodes(registry, match)
+    const running = nodes.filter((node) => inactive || !node.canBeRemoved)
+    nodes.forEach((node) => registry.refresh(node.atom))
+    return Effect.forEach(
+      running,
+      (node) =>
+        Effect.ignore(AtomRegistry.getResult(registry, node.atom, { suspendOnWaiting: true })),
+      { concurrency: 'unbounded', discard: true },
+    )
+  })
 
 const matchTags =
   (tags: ReadonlyArray<RpcTag>, input?: unknown) =>
