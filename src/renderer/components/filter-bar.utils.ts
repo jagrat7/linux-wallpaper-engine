@@ -1,0 +1,71 @@
+import type { FilterField, Option } from '@wallpaperx/contracts/remote'
+
+/** One option of one filter, such as Anime in Tags. */
+export interface FilterOption {
+  field: FilterField
+  option: Option
+}
+
+// The filter pinned until the user pins their own: the first of these with few enough options
+const STARTING_FILTERS = ['type', 'category', 'tone']
+const MAX_STARTING_PINS = 6
+// Rare enough to leave off the bar until it is pinned
+const NOT_PINNED_AT_START = 'type:application'
+
+/** An option's name in a list of pins. */
+export const pinId = (field: FilterField, option: Option) => `${field.key}:${option.value}`
+
+/** Whether `field` is drawn as a strip of colours instead of a list of names. */
+export const isColorField = (field: FilterField) =>
+  field.options.length > 0 && field.options.every((option) => option.swatch)
+
+/** Whether `field` has too many options to stand beside the others. */
+export const isLongList = (field: FilterField) => field.options.length > 15
+
+/** The pins of a bar the user has not changed. */
+export function startingPins(fields: readonly FilterField[]): string[] {
+  const field = STARTING_FILTERS.flatMap((key) =>
+    fields.filter((candidate) => candidate.key === key),
+  ).find((candidate) => candidate.options.length <= MAX_STARTING_PINS)
+  if (!field) return []
+  return field.options
+    .map((option) => pinId(field, option))
+    .filter((id) => id !== NOT_PINNED_AT_START)
+}
+
+/** The options `pins` names, in pin order. One the filters no longer offer is skipped. */
+export function pinnedOptions(
+  fields: readonly FilterField[],
+  pins: readonly string[],
+): FilterOption[] {
+  const byId = new Map(
+    fields.flatMap((field) =>
+      field.options.map((option) => [pinId(field, option), { field, option }] as const),
+    ),
+  )
+  return pins.flatMap((id) => byId.get(id) ?? [])
+}
+
+/** The picked options the bar does not already show, as a pin or a colour. */
+export function unpinnedPicks(
+  fields: readonly FilterField[],
+  selected: Record<string, string[]>,
+  pins: readonly string[],
+): FilterOption[] {
+  return fields
+    .filter((field) => !isColorField(field))
+    .flatMap((field) =>
+      (selected[field.key] ?? []).map((value) => ({
+        field,
+        // A picked value the filter no longer lists still filters, so it still shows
+        option: field.options.find((option) => option.value === value) ?? { label: value, value },
+      })),
+    )
+    .filter(({ field, option }) => !pins.includes(pinId(field, option)))
+}
+
+/** An option's name away from its filter's heading, where "G" or "Unknown" alone would say nothing. */
+export const standaloneLabel = ({ field, option }: FilterOption) =>
+  field.key === 'ageRating' || option.value.toLowerCase() === 'unknown'
+    ? `${field.label}: ${option.label}`
+    : option.label

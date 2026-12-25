@@ -1,9 +1,8 @@
 import { Compass, LayoutGrid } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
-import { SearchInput } from '@/components/search-input'
-import { useWorkshopSearchQuery } from '@/contexts/workshop-search-context'
-import { WorkshopFiltersDropdown } from '@/components/workshop/workshop-filters-dropdown'
-import { WorkshopSortDropdown } from '@/components/workshop/workshop-sort-dropdown'
+import { FilterBar } from '@/components/filter-bar'
+import { SortMenu } from '@/components/sort-menu'
+import { useBrowseControls, useWorkshopSearchQuery } from '@/contexts/workshop-search-context'
 import { providerDescriptor } from '@wallpaperx/contracts/provider'
 import type { RemoteId } from '@wallpaperx/contracts/remote'
 
@@ -21,9 +20,10 @@ export function WorkshopToolbar({
   onSelectBrowse,
 }: WorkshopToolbarProps) {
   const { searchQuery, setSearchQuery } = useWorkshopSearchQuery(remote)
+  const { controls, sort, setSort, filters, toggleFilter, clearFilters } = useBrowseControls(remote)
 
   return (
-    <div className="mx-auto flex max-w-2xl items-center gap-3 pt-1.5">
+    <div className="flex items-center gap-3">
       <div className="flex shrink-0 items-center gap-1">
         <IconButton
           icon={Compass}
@@ -46,24 +46,22 @@ export function WorkshopToolbar({
           title="Browse"
         />
       </div>
-      <SearchInput
+      <FilterBar
+        className="flex-1"
+        scope={remote}
         placeholder={
           remote === 'steam'
             ? 'Search workshop...'
             : `Search ${providerDescriptor(remote).label}...`
         }
-        className="flex-1"
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
+        fields={controls?.filters ?? []}
+        selected={filters}
+        onToggle={toggleFilter}
+        onClear={clearFilters}
+        sort={<SortMenu options={controls?.sorts ?? []} value={sort} onChange={setSort} />}
       />
-      <div className="flex items-center gap-1.5">
-        <div className="ring-foreground/10 hover:ring-foreground/30 rounded-lg ring-1">
-          <WorkshopFiltersDropdown remote={remote} />
-        </div>
-        <div className="ring-foreground/10 hover:ring-foreground/30 rounded-lg ring-1">
-          <WorkshopSortDropdown remote={remote} />
-        </div>
-      </div>
     </div>
   )
 }
