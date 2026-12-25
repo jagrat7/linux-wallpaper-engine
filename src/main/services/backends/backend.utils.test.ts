@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
+import { Effect } from 'effect'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   AWWW_BACKEND,
@@ -873,6 +874,8 @@ describe('programFacts', () => {
   })
 })
 
+const nixEnv = (env: NodeJS.ProcessEnv) => Effect.runPromise(isNixEnvProfile(env))
+
 describe('isNixEnvProfile', () => {
   const root = fs.mkdtempSync(path.join(tmpdir(), 'lwe-nix-profile-'))
   afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -888,12 +891,12 @@ describe('isNixEnvProfile', () => {
   }
 
   it('is true only for a profile with a manifest.nix and no manifest.json', async () => {
-    expect(await isNixEnvProfile(home(['manifest.nix']))).toBe(true)
-    expect(await isNixEnvProfile(home(['manifest.nix'], 'xdg'))).toBe(true)
-    expect(await isNixEnvProfile(home(['manifest.json']))).toBe(false)
-    expect(await isNixEnvProfile(home(['manifest.json', 'manifest.nix']))).toBe(false)
-    expect(await isNixEnvProfile(home([]))).toBe(false)
-    expect(await isNixEnvProfile({ HOME: path.join(root, 'nobody') })).toBe(false)
-    expect(await isNixEnvProfile({})).toBe(false)
+    expect(await nixEnv(home(['manifest.nix']))).toBe(true)
+    expect(await nixEnv(home(['manifest.nix'], 'xdg'))).toBe(true)
+    expect(await nixEnv(home(['manifest.json']))).toBe(false)
+    expect(await nixEnv(home(['manifest.json', 'manifest.nix']))).toBe(false)
+    expect(await nixEnv(home([]))).toBe(false)
+    expect(await nixEnv({ HOME: path.join(root, 'nobody') })).toBe(false)
+    expect(await nixEnv({})).toBe(false)
   })
 })

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { Effect } from 'effect'
+import { Effect, Exit, Scope } from 'effect'
+import { TestClock } from 'effect/testing'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
@@ -108,9 +109,13 @@ const READ_ONLY_PACMAN = new Set(['-Si', '-Qo', '-Qmq', '-Qq', '-T'])
 const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
 
 type Backends = BackendService['Service']
+// The services' scope lasts the file, so an install still running at the end is stopped with it
+const scope = Scope.makeUnsafe()
+afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)))
 const service = (announce: () => void = () => {}): Backends =>
   Effect.runSync(
     BackendService.make({ osReleaseFile: OS_RELEASE, announce }).pipe(
+      Scope.provide(scope),
       Effect.provide(InvalidationService.layer),
     ),
   )
@@ -435,6 +440,67 @@ describe('building from the AUR', () => {
   )
 })
 
+// ── Announcing progress ────────────────────────────────────────────────────
+
+describe('announcing progress', () => {
+  it('announces a new phase at once, and other lines at most once a second by the clock', async () => {
+    // The helper writes a new phase and progress in it, then builds until the test opens the gate
+    const gate = path.join(env.root, 'announce-gate')
+    fs.rmSync(gate, { force: true })
+    const lines = [
+      '==> Making package: linux-wallpaperengine-git',
+      '[ 10%] Building CXX object',
+      '[ 20%] Building CXX object',
+      '[ 30%] Building CXX object',
+    ]
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: `${lines.join('\n')}\n`,
+          script: `until [ -e ${quote(gate)} ]; do sleep 0.05; done`,
+          exitCode: 1,
+        },
+      ],
+      pkexec: [],
+    })
+    let announced = 0
+    const backends = service(() => {
+      announced += 1
+    })
+
+    // The install runs on this test's clock, which moves only when the test moves it
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND })
+        const read = yield* Effect.promise(() =>
+          waitFor(
+            () => stateOf(backends),
+            (state) => state.install?.output.length === lines.length,
+          ),
+        )
+        expect(read.install).toMatchObject({ phase: 'building', progress: 0.3 })
+        // Its start and the building phase at once; the progress after it waits out the second
+        expect(announced).toBe(2)
+        yield* TestClock.adjust('999 millis')
+        expect(announced).toBe(2)
+        // Well before a second of real time, so only the test clock can have moved it
+        yield* TestClock.adjust('1 millis')
+        yield* Effect.promise(() =>
+          waitFor(
+            () => announced,
+            (count) => count === 3,
+            { timeoutMs: 300 },
+          ),
+        )
+      }).pipe(Effect.provide(TestClock.layer())),
+    )
+
+    fs.writeFileSync(gate, '')
+    expect((await settled(backends)).install).toMatchObject({ state: 'failed' })
+  })
+})
+
 // ── Cancel, one at a time, and refusals ────────────────────────────────────
 
 describe('cancel', () => {
@@ -626,6 +692,42 @@ const isHelper = (pid: number): boolean => {
     return false
   }
 }
+
+describe('closing the service', () => {
+  it('stops the install running in it, and every process of its step', async () => {
+    // The helper builds in the background too, in its own process group
+    setTools({
+      pacman: [{ exitCode: 1 }],
+      yay: [
+        {
+          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          script: '( exec sleep 600 ) &\nexec sleep 600',
+        },
+      ],
+      pkexec: [],
+    })
+    // Its own scope, closed as the app's runtime is when it is disposed
+    const own = Scope.makeUnsafe()
+    const backends = Effect.runSync(
+      BackendService.make({ osReleaseFile: OS_RELEASE }).pipe(
+        Scope.provide(own),
+        Effect.provide(InvalidationService.layer),
+      ),
+    )
+
+    await Effect.runPromise(backends.mutate({ kind: 'install', backend: WALLPAPER_ENGINE_BACKEND }))
+    const helpers = await waitFor(
+      () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
+      (pids) => pids.length === 2,
+    )
+    await Effect.runPromise(Scope.close(own, Exit.void))
+
+    await waitFor(
+      () => helpers.filter((pid) => processAlive(Number(pid))),
+      (alive) => alive.length === 0,
+    )
+  })
+})
 
 // ── Broken, and reinstall ──────────────────────────────────────────────────
 
