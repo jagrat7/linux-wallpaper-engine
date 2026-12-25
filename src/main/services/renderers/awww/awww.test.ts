@@ -775,6 +775,8 @@ describe('awww', () => {
       expect(call).toEqual(['clear', '--namespace', NAMESPACE, '--outputs', call[4], '00000000'])
       expect(call[4].split(',')).not.toContain(third)
     }
+    // The fake logs a call before it carries it out
+    await waitFor(awwwScreens, (shown) => [first, second].every((screen) => shown[screen] === '-'))
     expect(awwwScreens()).toEqual({ [first]: '-', [second]: '-', [third]: targetOf(5) })
     expect(daemons().map(({ pid }) => pid)).toEqual([daemon.pid])
 
