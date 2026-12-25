@@ -4,6 +4,7 @@ import {
   type FolderAction,
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { ProviderRejected, type IProvider } from '../provider.interface'
 import {
   makeLibraryScan,
@@ -32,12 +33,14 @@ export class SteamProvider implements IProvider {
   readonly descriptor = providerDescriptor('steam')
 
   /**
-   * `roots` finds the Steam libraries to read, `remote` is the Steam remote that
-   * unsubscribes, and `announce` tells the UI the library changed. Its watches
-   * close with the scope it is made in.
+   * `roots` finds the Steam libraries to read, `saved` is the library as last
+   * saved, so a scan only measures what changed since, `remote` is the Steam
+   * remote that unsubscribes, and `announce` tells the UI the library changed.
+   * Its watches close with the scope it is made in.
    */
   static readonly make = (deps: {
     roots: Effect.Effect<string[], Error>
+    saved: Effect.Effect<Wallpaper[]>
     remote: RemoteOf
     announce: () => void
   }) =>
@@ -46,7 +49,7 @@ export class SteamProvider implements IProvider {
       makeLibraryScan(
         Effect.gen(function* () {
           const folders = yield* findWallpaperFolders(yield* deps.roots)
-          const wallpapers = yield* readWallpapers(folders)
+          const wallpapers = yield* readWallpapers(folders, yield* deps.saved)
           return { wallpapers, folders: folders.map((folder) => folder.path), found: folders }
         }),
         deps.announce,

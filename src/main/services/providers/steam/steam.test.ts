@@ -29,6 +29,7 @@ const steamProviderOf = (of: TestApp) => {
   return of.run(
     SteamProvider.make({
       roots: playlist.resolveSteamLibraryPaths(),
+      saved: Effect.succeed([]),
       remote: () => remotes.remoteFor('steam'),
       announce: () => invalidation.emit('wallpaper.getWallpapers'),
     }).pipe(Scope.provide(scope)),

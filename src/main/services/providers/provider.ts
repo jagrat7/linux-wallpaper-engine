@@ -145,6 +145,7 @@ export class ProviderService extends Context.Service<
       const providers: readonly IProvider[] = [
         yield* SteamProvider.make({
           roots: playlist.resolveSteamLibraryPaths(),
+          saved: database.run(tables.libraryOnDisk).pipe(Effect.orElseSucceed(() => [])),
           remote: () => remotes.remoteFor('steam'),
           announce,
         }),
@@ -196,9 +197,7 @@ export class ProviderService extends Context.Service<
         Effect.gen(function* () {
           const scans = yield* scanProviders(options)
           const unsaved = scans.filter((scan) => savedScans.get(scan.provider) !== scan.wallpapers)
-          const now = yield* Clock.currentTimeMillis
-          const changed =
-            unsaved.length > 0 ? yield* database.run(tables.saveScans(unsaved, now)) : 0
+          const changed = unsaved.length > 0 ? yield* database.run(tables.saveScans(unsaved)) : 0
           for (const scan of unsaved) savedScans.set(scan.provider, scan.wallpapers)
           // A provider's status can change with no row changing, such as its library folder going
           const next = new Map(providers.map((p) => [p.descriptor.id, p.status()] as const))

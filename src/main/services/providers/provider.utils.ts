@@ -45,11 +45,14 @@ export function expandPath(p: string): string {
   return p
 }
 
-/** Size on disk of a file or folder in bytes, or 0 when it cannot be read. */
+/** Bytes in a file, or in every file under a folder, counting a link as itself; 0 when it cannot be read. */
 export async function diskUsage(target: string): Promise<number> {
   try {
-    const { stdout } = await hostExecFileAsync('du', ['-sb', target])
-    return parseInt(stdout.split('\t')[0], 10) || 0
+    const stat = await fs.lstat(target)
+    if (!stat.isDirectory()) return stat.size
+    let total = 0
+    for (const entry of await fs.readdir(target)) total += await diskUsage(path.join(target, entry))
+    return total
   } catch {
     return 0
   }
@@ -244,7 +247,8 @@ export const providerStatusChanged = (
 
 /** The remote a provider's downloads came from, as the remote service gives it. */
 export type RemoteOf = () =>
-  { mutate(action: RemoteAction): Effect.Effect<MutationResult> } | undefined
+  | { mutate(action: RemoteAction): Effect.Effect<MutationResult> }
+  | undefined
 
 /**
  * Takes download `id` back through provider `provider`'s remote, which is looked

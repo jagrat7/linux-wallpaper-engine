@@ -54,9 +54,15 @@ export const findWallpaperFolders = (roots: readonly string[]): Effect.Effect<Wa
 /**
  * Every wallpaper in `folders`, in folder order. A wallpaper in two folders is
  * read from the first. Folders without a readable `project.json` are skipped.
+ * A folder with the date and size it has in `saved` keeps its saved resolution,
+ * unless it is or holds a link, whose target can change without either changing.
  */
-export const readWallpapers = (folders: readonly WallpaperFolder[]): Effect.Effect<Wallpaper[]> =>
+export const readWallpapers = (
+  folders: readonly WallpaperFolder[],
+  saved: readonly Wallpaper[],
+): Effect.Effect<Wallpaper[]> =>
   Effect.gen(function* () {
+    const savedByPath = new Map(saved.map((wallpaper) => [wallpaper.path, wallpaper]))
     const wallpapers: Wallpaper[] = []
     const seen = new Set<string>()
 
@@ -65,11 +71,9 @@ export const readWallpapers = (folders: readonly WallpaperFolder[]): Effect.Effe
       if (!itemIds) continue
       for (const itemId of itemIds) {
         if (seen.has(itemId)) continue
-        const wallpaper = yield* readWallpaper(
-          path.join(folder.path, itemId),
-          itemId,
-          folder.preset,
-        )
+        const wallpaperPath = path.join(folder.path, itemId)
+        const before = savedByPath.get(wallpaperPath)
+        const wallpaper = yield* readWallpaper(wallpaperPath, itemId, folder.preset, before)
         if (!wallpaper) continue
         wallpapers.push(wallpaper)
         seen.add(itemId)
@@ -87,6 +91,7 @@ const readWallpaper = (
   wallpaperPath: string,
   itemId: string,
   preset: boolean,
+  before: Wallpaper | undefined,
 ): Effect.Effect<Wallpaper | null> =>
   Effect.gen(function* () {
     const project = yield* readProject(wallpaperPath)
@@ -97,6 +102,13 @@ const readWallpaper = (
         () => 0,
       ),
     )
+    const keepResolution =
+      before &&
+      before.resolution.width > 0 &&
+      before.resolution.height > 0 &&
+      before.fileSize === fileSize &&
+      before.dateAdded === Math.round(dateAdded) &&
+      !(yield* isOrHoldsLink(wallpaperPath))
     const preview = project.preview ? path.join(wallpaperPath, project.preview) : undefined
 
     return {
@@ -110,7 +122,9 @@ const readWallpaper = (
       type: parseWallpaperType(project.type),
       thumbnail: preview ?? '',
       previewUrl: preview,
-      resolution: yield* Effect.promise(() => detectResolution(wallpaperPath)),
+      resolution: keepResolution
+        ? before.resolution
+        : yield* Effect.promise(() => detectResolution(wallpaperPath)),
       fileSize,
       dateAdded,
       tags: (project.tags ?? []).filter(Predicate.isString),
@@ -118,6 +132,13 @@ const readWallpaper = (
       path: wallpaperPath,
     }
   }).pipe(Effect.orElseSucceed(() => null))
+
+const isOrHoldsLink = (folder: string) =>
+  Effect.tryPromise(
+    async () =>
+      (await fs.lstat(folder)).isSymbolicLink() ||
+      (await fs.readdir(folder, { withFileTypes: true })).some((entry) => entry.isSymbolicLink()),
+  )
 
 export function parseWallpaperType(rawType?: string): WallpaperType {
   if (!rawType) return 'scene'
