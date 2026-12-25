@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
-import { useAtom, useSetAtom } from 'jotai'
 import { useDebounce } from '@uidotdev/usehooks'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
   browseChoicesAtom,
   workshopFilterAgeRatingAtom,
@@ -23,6 +22,8 @@ import type { FilterField, RemoteId } from '@wallpaperx/contracts/remote'
 import { searchOn } from '@/components/workshop/browse-source.utils'
 
 export type { AgeRating, WallpaperFilterType, WorkshopSortBy }
+
+const updateSettingsAtom = rpcMutation('settings.update')
 
 interface WorkshopSearchQueryContextType {
   searchQuery: string
@@ -50,13 +51,13 @@ interface WorkshopFilterContextType {
 }
 
 export function WorkshopSearchProvider({ children }: { children: ReactNode }) {
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
-  const setFilterType = useSetAtom(workshopFilterTypeAtom)
-  const setFilterAgeRating = useSetAtom(workshopFilterAgeRatingAtom)
-  const setFilterTags = useSetAtom(workshopFilterTagsAtom)
-  const setFilterResolution = useSetAtom(workshopFilterResolutionAtom)
-  const setWorkshopSortBy = useSetAtom(workshopSortByAtom)
+  const setFilterType = useAtomSet(workshopFilterTypeAtom)
+  const setFilterAgeRating = useAtomSet(workshopFilterAgeRatingAtom)
+  const setFilterTags = useAtomSet(workshopFilterTagsAtom)
+  const setFilterResolution = useAtomSet(workshopFilterResolutionAtom)
+  const setWorkshopSortBy = useAtomSet(workshopSortByAtom)
 
   useEffect(() => {
     if (settings) {
@@ -93,12 +94,12 @@ export function useWorkshopSearchQuery(remote: RemoteId) {
 
 export function useWorkshopSort() {
   const [sortBy, setSortByValue] = useAtom(workshopSortByAtom)
-  const updateSettings = useMutation(rpcMutation('settings.update'))
+  const updateSettings = useAtomSet(updateSettingsAtom)
 
   const setSortBy = useCallback(
     (sort: WorkshopSortBy) => {
       setSortByValue(sort)
-      updateSettings.mutate({ workshopSortBy: sort })
+      updateSettings({ workshopSortBy: sort })
     },
     [setSortByValue, updateSettings],
   )
@@ -117,11 +118,11 @@ export function useWorkshopFilter() {
   const [filterAgeRating, setFilterAgeRatingValue] = useAtom(workshopFilterAgeRatingAtom)
   const [filterTags, setFilterTagsValue] = useAtom(workshopFilterTagsAtom)
   const [filterResolution, setFilterResolutionValue] = useAtom(workshopFilterResolutionAtom)
-  const updateSettings = useMutation(rpcMutation('settings.update'))
+  const updateSettings = useAtomSet(updateSettingsAtom)
 
   const persistWorkshopFilterSettings = useCallback(
-    (input: Parameters<typeof updateSettings.mutate>[0]) => {
-      updateSettings.mutate(input)
+    (input: Parameters<typeof updateSettings>[0]) => {
+      updateSettings(input)
     },
     [updateSettings],
   )
@@ -277,7 +278,7 @@ const isWorkshopSort = (value: string): value is WorkshopSortBy =>
  * keys, which are its filter keys; every other remote's last for the session.
  */
 export function useBrowseControls(remote: RemoteId) {
-  const { data: controls } = useQuery(rpcQuery('remote.controls', { remote }))
+  const controls = useAtomValue(rpcQuery('remote.controls', { remote }), dataOf)
   const { sortBy, setSortBy } = useWorkshopSort()
   const steamFilters = useWorkshopRemoteFilters()
   const { setFilterType, setFilterAgeRating, setFilterTags, setFilterResolution } =

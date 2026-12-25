@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useAtom, useAtomValue } from '@effect/atom-react'
 import { AlertTriangle, Check } from 'lucide-react'
 import {
   WALLPAPER_ENGINE_BACKEND,
@@ -26,7 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 
 interface BackendNotInstalledDialogProps {
   open: boolean
@@ -72,17 +72,19 @@ const backendFor = (
   }
 }
 
+const installAtom = rpcMutation('provider.mutate', { invalidates: ['wallpaper.getWallpapers'] })
+
 /** Apply found the backend missing: say which, and install it from here when the app can. */
 export function BackendNotInstalledDialog({
   open,
   onOpenChange,
   kind,
 }: BackendNotInstalledDialogProps) {
-  const { data: catalog } = useQuery({ ...rpcQuery('wallpaper.getWallpapers'), enabled: open })
-  const mutation = useMutation({
-    ...rpcMutation('provider.mutate'),
-    onSettled: () => void invalidate('wallpaper.getWallpapers'),
-  })
+  const catalog = useAtomValue(
+    rpcQuery('wallpaper.getWallpapers', undefined, { enabled: open }),
+    dataOf,
+  )
+  const [install, startInstall] = useAtom(installAtom)
   const target = backendFor(catalog, kind)
   const setup = target?.setup
   const ready = setup?.kind === 'configure' || setup?.kind === 'ready'
@@ -129,9 +131,9 @@ export function BackendNotInstalledDialog({
             setup.kind !== 'blocked' && (
               <ProviderSetupAction
                 setup={setup}
-                pending={mutation.isPending}
+                pending={install.waiting}
                 onAction={(action) =>
-                  mutation.mutate({
+                  startInstall({
                     provider: target.provider,
                     action: { kind: action, ...(target.renderer && { renderer: target.renderer }) },
                   })

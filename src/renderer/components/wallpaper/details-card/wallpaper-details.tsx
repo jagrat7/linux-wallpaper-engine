@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { type Wallpaper } from '../wallpaper-card'
 import { WallpaperSettings } from './wallpaper-settings'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, queryClient, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, invalidateAtom, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ApplyButton } from '../apply-button'
 import { DebugLogDialog } from '../debug-log-dialog'
 import { WallpaperDetailsShell } from './wallpaper-details-shell'
@@ -10,7 +10,6 @@ import { CompatibilitySection } from './compatibility-section'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
 import { UnsubscribeButton } from '@/components/workshop/unsubscribe-button'
-import { useSetAtom } from 'jotai'
 import { addUnsubscribedWorkshopIdAtom } from '@/contexts/atoms/workshop-atoms'
 import { BackendNotInstalledDialog } from '../backend-not-installed-dialog'
 import {
@@ -22,6 +21,10 @@ import {
 export { WallpaperDetailsShell } from './wallpaper-details-shell'
 export { WallpaperMetadata } from './wallpaper-metadata'
 export { WallpaperTags } from './wallpaper-tags'
+
+const applyAtom = rpcMutation('wallpaper.setWallpaper')
+const stopAtom = rpcMutation('wallpaper.stopWalpaper')
+const removeAtom = rpcMutation('wallpaper.remove')
 
 interface WallpaperDetailsProps {
   wallpaper: Wallpaper
@@ -37,19 +40,22 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
   const [showBackendDialog, setShowBackendDialog] = useState(false)
   const workshopId = wallpaper.workshopId ?? wallpaper.id
   const canUnsubscribe = !!wallpaper.workshopId
-  const addUnsubscribedWorkshopId = useSetAtom(addUnsubscribedWorkshopIdAtom)
-  const applyMutation = useMutation(rpcMutation('wallpaper.setWallpaper'))
-  const stopMutation = useMutation(rpcMutation('wallpaper.stopWalpaper'))
-  const removeMutation = useMutation(rpcMutation('wallpaper.remove'))
+  const addUnsubscribedWorkshopId = useAtomSet(addUnsubscribedWorkshopIdAtom)
+  const apply = useAtomSet(applyAtom, { mode: 'promise' })
+  const stop = useAtomSet(stopAtom, { mode: 'promise' })
+  const remove = useAtomSet(removeAtom, { mode: 'promise' })
+  const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
 
   const backgroundId = wallpaper.path ?? wallpaper.id
   const capabilities = KIND_CAPABILITIES[wallpaper.kind]
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const displays = useAtomValue(rpcQuery('display.list'), dataOf)
 
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
+  const activeWallpapers =
+    useAtomValue(
+      rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
+      dataOf,
+    ) ?? []
 
   const activeScreens = activeWallpapers
     .filter((w) => w.wallpaper.backgroundId === backgroundId)
@@ -61,7 +67,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
     setIsApplying(true)
     setErrorMessage(null)
     try {
-      const result = await applyMutation.mutateAsync({
+      const result = await apply({
         backgroundId,
         screen,
       })
@@ -81,11 +87,9 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
         )
       }
 
-      await invalidate('wallpaper.getActiveWallpaper')
-      await invalidate('playlist.active')
+      await invalidate(['wallpaper.getActiveWallpaper', 'playlist.active'])
 
       if (settings?.debugMode && result.success) {
-        const displays = queryClient.getQueryData(rpcQuery('display.list').queryKey)
         const primary = displays?.find((d) => d.primary) ?? displays?.[0]
         setDebugScreen(screen ?? primary?.name ?? 'default')
       }
@@ -96,9 +100,8 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
   }
 
   const handleStop = async (screen?: string | string[]) => {
-    await stopMutation.mutateAsync({ screen })
-    await invalidate('wallpaper.getActiveWallpaper')
-    await invalidate('playlist.active')
+    await stop({ screen })
+    await invalidate(['wallpaper.getActiveWallpaper', 'playlist.active'])
   }
 
   const handleUnsubscribe = async () => {
@@ -106,7 +109,7 @@ export function WallpaperDetails({ wallpaper, onClose, onUnsubscribe }: Wallpape
     setIsUnsubscribing(true)
     setErrorMessage(null)
     try {
-      const result = await removeMutation.mutateAsync({
+      const result = await remove({
         id: wallpaperKey(wallpaper.provider, wallpaper.id),
       })
 

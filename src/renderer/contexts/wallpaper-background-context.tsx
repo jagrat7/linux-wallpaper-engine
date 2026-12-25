@@ -1,8 +1,7 @@
 import { mediaUrl } from '@/lib/platform'
 import { useMemo, type ReactNode } from 'react'
-import { useAtom } from 'jotai'
-import { useQuery } from '@tanstack/react-query'
-import { rpcQuery } from '@/lib/rpc'
+import { useAtom, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { selectedWallpaperBackgroundUrlAtom } from '@/contexts/atoms/wallpaper-background-atoms'
 
 interface WallpaperBackgroundState {
@@ -17,10 +16,10 @@ export function WallpaperBackgroundProvider({ children }: { children: ReactNode 
 export function useWallpaperBackground(): WallpaperBackgroundState {
   const [selectedUrl, setSelectedUrl] = useAtom(selectedWallpaperBackgroundUrlAtom)
 
-  const { data: activeWallpapers } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
+  const activeWallpapers = useAtomValue(
+    rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
+    dataOf,
+  )
 
   const activeUrl = useMemo(() => {
     const active = activeWallpapers?.[0]

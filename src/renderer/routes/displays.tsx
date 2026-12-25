@@ -4,11 +4,12 @@ import { Monitor, Plus, Loader2, AlertCircle, Info } from 'lucide-react'
 import { WallpaperThumbnail } from '@/components/wallpaper/wallpaper-thumbnail'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
-import { useQuery } from '@tanstack/react-query'
-import { rpcQuery } from '@/lib/rpc'
+import { useAtomValue } from '@effect/atom-react'
+import { dataOf, errorOf, isLoading, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import { useMemo } from 'react'
+import type { ActiveWallpaperEntry } from '@wallpaperx/contracts/wallpaper'
 
 export const Route = createFileRoute('/displays')({
   component: DisplaysPage,
@@ -23,16 +24,21 @@ interface DisplayMonitor {
   scaling: 'fill' | 'stretch' | 'fit' | 'default'
 }
 
+const NO_ACTIVE_WALLPAPERS: ActiveWallpaperEntry[] = []
+
 function DisplaysPage() {
   const glass = useGlass()
 
   // Fetch displays from backend
-  const { data: displays, isLoading, error } = useQuery(rpcQuery('display.list'))
-  const { data: session } = useQuery(rpcQuery('display.session'))
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
+  const displaysResult = useAtomValue(rpcQuery('display.list'))
+  const displays = dataOf(displaysResult)
+  const error = errorOf(displaysResult)
+  const session = useAtomValue(rpcQuery('display.session'), dataOf)
+  const activeWallpapers =
+    useAtomValue(
+      rpcQuery('wallpaper.getActiveWallpaper', undefined, { refetchInterval: 5000 }),
+      dataOf,
+    ) ?? NO_ACTIVE_WALLPAPERS
 
   // Transform backend displays to our monitor format
   const monitors: DisplayMonitor[] = useMemo(() => {
@@ -56,7 +62,7 @@ function DisplaysPage() {
     })
   }, [displays, activeWallpapers])
 
-  if (isLoading) {
+  if (isLoading(displaysResult)) {
     return (
       <div
         className={cn(

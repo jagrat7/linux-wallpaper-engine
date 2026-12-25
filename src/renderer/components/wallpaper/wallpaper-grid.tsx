@@ -1,3 +1,4 @@
+import { useAtomValue } from '@effect/atom-react'
 import { motion } from 'framer-motion'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { type Wallpaper } from './wallpaper-card'
@@ -11,7 +12,6 @@ import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
 import { useWallpapers, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useMemo, useEffect } from 'react'
-import { useAtomValue } from 'jotai'
 import { unsubscribedWorkshopIdsAtom } from '@/contexts/atoms/workshop-atoms'
 import { WallpaperDetails } from './details-card/wallpaper-details'
 

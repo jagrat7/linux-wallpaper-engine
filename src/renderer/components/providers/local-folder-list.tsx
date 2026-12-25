@@ -1,20 +1,22 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useAtom, useAtomValue } from '@effect/atom-react'
 import { FolderPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { rpcMutation, rpcQuery } from '@/lib/rpc'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { ProviderEntryList } from './provider-entry-list'
 import { useProviderListMutation } from '@/hooks/use-provider-list-mutation'
 
+const chooseFolderAtom = rpcMutation('window.chooseFolder')
+
 /** The folders the local provider reads in place; adding one opens the system folder picker. */
 export function LocalFolderList({ problem }: { problem?: string }) {
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
-  const chooseFolder = useMutation(rpcMutation('window.chooseFolder'))
-  const { mutation, error } = useProviderListMutation()
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const [choosing, chooseFolder] = useAtom(chooseFolderAtom, { mode: 'promise' })
+  const { mutate, pending, error } = useProviderListMutation()
   const folders = settings?.localFolders ?? []
 
   const add = async () => {
-    const { path } = await chooseFolder.mutateAsync()
-    if (path) mutation.mutate({ provider: 'local', action: { kind: 'add-folder', path } })
+    const { path } = await chooseFolder()
+    if (path) mutate({ provider: 'local', action: { kind: 'add-folder', path } })
   }
 
   return (
@@ -22,16 +24,14 @@ export function LocalFolderList({ problem }: { problem?: string }) {
       label="Folders"
       entries={folders}
       empty="No folders yet"
-      pending={mutation.isPending}
-      onRemove={(path) =>
-        mutation.mutate({ provider: 'local', action: { kind: 'remove-folder', path } })
-      }
+      pending={pending}
+      onRemove={(path) => mutate({ provider: 'local', action: { kind: 'remove-folder', path } })}
       add={
         <Button
           variant="outline"
           size="sm"
           className="bg-transparent"
-          disabled={mutation.isPending || chooseFolder.isPending}
+          disabled={pending || choosing.waiting}
           onClick={() => void add()}
         >
           <FolderPlus />

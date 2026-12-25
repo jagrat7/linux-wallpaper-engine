@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from '@effect/atom-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { AlertTriangle, Check, Settings2 } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { rpcQuery } from '@/lib/rpc'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { ImageRendererRow } from './image-renderer-row'
 import { LocalFolderList } from './local-folder-list'
 import { ProviderIcon } from './provider-icon'
@@ -26,7 +26,7 @@ import { ProviderIcon } from './provider-icon'
 export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapshot }) {
   const { configure } = useSearch({ from: '/settings' })
   const navigate = useNavigate({ from: '/settings' })
-  const { data } = useQuery(rpcQuery('wallpaper.getWallpapers'))
+  const data = useAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
   const image = data?.renderers.find((renderers) => renderers.kind === 'image')
   const descriptor = providerDescriptor(snapshot.id)
   const status = snapshot.built?.status
