@@ -142,12 +142,16 @@ export const refetch = (
 ): Effect.Effect<void> =>
   refreshQueries(registry, matchTags(tags, options?.input), options?.inactive)
 
-/** The data each cached query of a procedure holds, shown or not, without fetching. */
+/**
+ * The data each cached query of a procedure holds, shown or not, without fetching; for one
+ * input, or every input when it is left out.
+ */
 export const cachedData = <T extends CallTag>(
   registry: AtomRegistry.AtomRegistry,
   tag: T,
+  input?: RpcInput<AppRpc, T>,
 ): Array<Output<T>> =>
-  queryNodes(registry, (key) => key.tag === tag).flatMap((node) => {
+  queryNodes(registry, matchTags([tag], input)).flatMap((node) => {
     const data = Option.flatMap(node.valueOption(), (result) =>
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       AsyncResult.value(result as AsyncResult.AsyncResult<Output<T>, unknown>),
