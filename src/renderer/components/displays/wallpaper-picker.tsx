@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
+import { Search } from 'lucide-react'
 import { KIND_CAPABILITIES, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { SearchInput } from '@/components/search-input'
+import { Input } from '@/components/ui/input'
 import { VirtualizedWallpaperGrid } from '@/components/wallpaper/virtualized-wallpaper-grid'
 import { filterAndSortWallpapers, useWallpapers } from '@/hooks/use-wallpapers'
 
@@ -12,7 +13,7 @@ interface WallpaperPickerProps {
 
 /**
  * The library with a search, for a dialog of a set height. The search and sort
- * are its own, so the library page's stay as they were. In window mode it lists
+ * are its own: the filter bar's are saved, and shared with the library page. In window mode it lists
  * only what can open in the window.
  */
 export function WallpaperPicker({ currentPath, onPick }: WallpaperPickerProps) {
@@ -31,6 +32,7 @@ export function WallpaperPicker({ currentPath, onPick }: WallpaperPickerProps) {
           filterTags: [],
           filterResolution: [],
           filterCompatibility: [],
+          filterColor: [],
           sortBy: 'recent',
           sortOrder: 'desc',
         },
@@ -40,11 +42,16 @@ export function WallpaperPicker({ currentPath, onPick }: WallpaperPickerProps) {
 
   return (
     <>
-      <SearchInput
-        placeholder="Search wallpapers..."
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-      />
+      <div className="relative">
+        <Search className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+        <Input
+          placeholder="Search wallpapers..."
+          aria-label="Search wallpapers"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          className="pl-9"
+        />
+      </div>
       <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto p-1">
         <VirtualizedWallpaperGrid
           wallpapers={shown}
@@ -56,15 +63,6 @@ export function WallpaperPicker({ currentPath, onPick }: WallpaperPickerProps) {
           onCardClick={onPick}
           emptyMessage="No wallpapers found"
           emptySubMessage={searchQuery ? 'Try a different search term' : 'Install wallpapers first'}
-          // The card takes the pointer; this makes it reachable from the keyboard
-          renderCardOverlay={(wallpaper) => (
-            <button
-              type="button"
-              aria-label={`Show ${wallpaper.title}`}
-              onClick={() => onPick(wallpaper)}
-              className="focus-visible:ring-ring pointer-events-none absolute inset-0 rounded-xl outline-none focus-visible:ring-[3px]"
-            />
-          )}
         />
       </div>
     </>

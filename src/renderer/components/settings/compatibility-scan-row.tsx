@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtom, useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,37 +34,34 @@ const STATUS_ICONS: Record<CompatibilityStatus, typeof CheckCircle2> = {
   unknown: HelpCircle,
 }
 
+const scanAtom = rpcMutation('wallpaper.scanAll', { invalidates: ['wallpaper.getScanReport'] })
+const abortAtom = rpcMutation('wallpaper.abortScan')
+
 export function CompatibilityScanRow() {
-  const [isScanning, setIsScanning] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
 
-  const scanMutation = useMutation({
-    ...rpcMutation('wallpaper.scanAll'),
-    onMutate: () => setIsScanning(true),
-    onSettled: () => {
-      setIsScanning(false)
-      void invalidate('wallpaper.getScanReport')
-    },
-  })
+  const [scan, startScan] = useAtom(scanAtom)
+  const isScanning = scan.waiting
+  const abort = useAtomSet(abortAtom)
 
-  const abortMutation = useMutation(rpcMutation('wallpaper.abortScan'))
+  const progress = useAtomValue(
+    rpcQuery('wallpaper.getScanProgress', undefined, {
+      enabled: isScanning,
+      refetchInterval: isScanning ? 1000 : 0,
+    }),
+    dataOf,
+  )
 
-  const { data: progress } = useQuery({
-    ...rpcQuery('wallpaper.getScanProgress'),
-    enabled: isScanning,
-    refetchInterval: isScanning ? 1000 : false,
-  })
-
-  const { data: report } = useQuery(rpcQuery('wallpaper.getScanReport'))
+  const report = useAtomValue(rpcQuery('wallpaper.getScanReport'), dataOf)
 
   const handleStartScan = () => {
     setDialogOpen(false)
-    scanMutation.mutate()
+    startScan()
   }
 
   const handleAbort = () => {
-    abortMutation.mutate()
+    abort()
   }
 
   const progressPercent = progress?.total
@@ -114,7 +111,7 @@ export function CompatibilityScanRow() {
             </div>
             <AlertDialog open={dialogOpen} onOpenChange={setDialogOpen}>
               <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" disabled={scanMutation.isPending}>
+                <Button variant="outline" size="sm" disabled={isScanning}>
                   <ScanSearch className="mr-2 size-4" />
                   {report && report.length > 0 ? 'Rescan' : 'Scan'}
                 </Button>

@@ -8,16 +8,17 @@ import {
 } from 'react'
 import { FolderOpen, type LucideIcon } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/empty-state'
 import { WallpaperCard } from './wallpaper-card'
+import { WallpaperGridSkeleton } from './wallpaper-grid-skeleton'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { WallpaperGridDensity } from '@wallpaperx/contracts/grid'
-import { WALLPAPER_GRID_GAP, WALLPAPER_GRID_SKELETON_COUNT } from '@wallpaperx/contracts/grid'
+import { WALLPAPER_GRID_GAP, WALLPAPER_GRID_SKELETON_ROWS } from '@wallpaperx/contracts/grid'
 import { findScrollParent, columnsForWidth } from '@/lib/utils'
-import { useGlass } from '@/hooks/use-glass'
+import type { WallpaperActions } from '@/hooks/use-wallpaper-actions'
 
 const OVERSCAN = 3 // rows rendered beyond the viewport to smooth scrolling
 
@@ -31,9 +32,11 @@ interface VirtualizedWallpaperGridProps {
   isLoading: boolean
   compatibilityMap?: Record<string, CompatibilityStatus>
   showCompatibilityDot?: boolean
-  selectedId?: string
+  selectedKey?: WallpaperKey
   isSelected?: (wallpaper: Wallpaper) => boolean
   onCardClick: (wallpaper: Wallpaper) => void
+  /** Puts an Apply button on each tile; without it a tile only opens or selects. */
+  actions?: WallpaperActions
   emptyIcon?: LucideIcon
   emptyMessage?: string
   emptySubMessage?: string
@@ -51,9 +54,10 @@ export function VirtualizedWallpaperGrid({
   isLoading,
   compatibilityMap,
   showCompatibilityDot = true,
-  selectedId,
+  selectedKey,
   isSelected,
   onCardClick,
+  actions,
   emptyIcon: EmptyIcon = FolderOpen,
   emptyMessage = 'No wallpapers found',
   emptySubMessage,
@@ -65,8 +69,6 @@ export function VirtualizedWallpaperGrid({
   ref,
 }: VirtualizedWallpaperGridProps) {
   const parentRef = useRef<HTMLDivElement>(null)
-  // Resolved once for the whole grid — cards must not subscribe individually.
-  const glass = useGlass()
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null)
   const [measuredWidth, setWidth] = useState(0)
   const [scrollMargin, setScrollMargin] = useState(0)
@@ -135,17 +137,6 @@ export function VirtualizedWallpaperGrid({
     [virtualizer, wallpapers, columns],
   )
 
-  const skeleton = (
-    <div
-      className="grid gap-4"
-      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-    >
-      {Array.from({ length: WALLPAPER_GRID_SKELETON_COUNT }).map((_, i) => (
-        <Skeleton key={i} className="aspect-square rounded-xl" />
-      ))}
-    </div>
-  )
-
   const rows = (
     <div style={{ height: virtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
       {virtualizer.getVirtualItems().flatMap((virtualRow) => {
@@ -153,31 +144,34 @@ export function VirtualizedWallpaperGrid({
         const rowItems = wallpapers.slice(start, start + columns)
         // Keep cards in one keyed sibling list. Nesting them under row keys
         // remounts thumbnails whenever a column change moves a card to a new row.
-        return rowItems.map((wallpaper, column) => (
-          <div
-            key={wallpaper.id}
-            data-wallpaper-path={wallpaper.path}
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: column * (cardWidth + WALLPAPER_GRID_GAP),
-              width: cardWidth,
-              transform: `translateY(${virtualRow.start - scrollMargin}px)`,
-            }}
-          >
-            <WallpaperCard
-              wallpaper={wallpaper}
-              selected={isSelected?.(wallpaper) ?? selectedId === wallpaper.id}
-              onClick={onCardClick}
-              compatibilityStatus={
-                compatibilityMap?.[wallpaperKey(wallpaper.provider, wallpaper.id)]
-              }
-              showCompatibilityDot={showCompatibilityDot}
-              glassClassName={glass}
-            />
-            {renderCardOverlay?.(wallpaper)}
-          </div>
-        ))
+        return rowItems.map((wallpaper, column) => {
+          const key = wallpaperKey(wallpaper.provider, wallpaper.id)
+          return (
+            <div
+              key={key}
+              data-wallpaper-path={wallpaper.path}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: column * (cardWidth + WALLPAPER_GRID_GAP),
+                width: cardWidth,
+                transform: `translateY(${virtualRow.start - scrollMargin}px)`,
+              }}
+            >
+              <WallpaperCard
+                wallpaper={wallpaper}
+                selected={isSelected?.(wallpaper) ?? selectedKey === key}
+                onClick={onCardClick}
+                compatibilityStatus={compatibilityMap?.[key]}
+                showCompatibilityDot={showCompatibilityDot}
+                {...actions?.tileProps(wallpaper)}
+                onAction={actions?.onTileAction}
+                onClearError={actions?.clearError}
+              />
+              {renderCardOverlay?.(wallpaper)}
+            </div>
+          )
+        })
       })}
     </div>
   )
@@ -187,7 +181,7 @@ export function VirtualizedWallpaperGrid({
   return (
     <div ref={parentRef}>
       {isLoading ? (
-        skeleton
+        <WallpaperGridSkeleton columns={columns} rows={WALLPAPER_GRID_SKELETON_ROWS} />
       ) : wallpapers.length === 0 ? (
         <EmptyState
           icon={EmptyIcon}

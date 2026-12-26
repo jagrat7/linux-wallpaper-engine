@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import type { RemoteControls, RemoteItem } from '@wallpaperx/contracts/remote'
 import {
@@ -42,17 +43,22 @@ export const STEAM_NOT_RUNNING_MESSAGE = 'Start Steam app to browse Workshop ite
 export const STEAM_DISCONNECTED_MESSAGE =
   'Steam disconnected. Start Steam and reopen the app to browse Workshop items.'
 
-/** Whether a Steam process (`steam` or `steamwebhelper`) is running, by `pgrep`. */
+let steamPid = 0
+
+/**
+ * Whether a Steam process (`steam` or `steamwebhelper`) is running. Runs `pgrep` only when the
+ * pid it last found is gone or belongs to another program.
+ */
 export async function defaultIsSteamRunning(): Promise<boolean> {
-  for (const name of ['steam', 'steamwebhelper']) {
-    try {
-      const { stdout } = await execFileAsync('pgrep', ['-x', name])
-      if (stdout.trim().length > 0) return true
-    } catch {
-      continue
-    }
+  const name = await readFile(`/proc/${steamPid}/comm`, 'utf8').catch(() => '')
+  if (/^steam(webhelper)?$/.test(name.trim())) return true
+  try {
+    const { stdout } = await execFileAsync('pgrep', ['-x', 'steam|steamwebhelper'])
+    steamPid = Number.parseInt(stdout, 10)
+    return steamPid > 0
+  } catch {
+    return false
   }
-  return false
 }
 
 export const STEAM_REMOTE_CONTROLS: RemoteControls = {

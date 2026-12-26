@@ -1,35 +1,60 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, Star, Store } from 'lucide-react'
-import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { Atom } from 'effect/reactivity'
 import { WallpaperGridLayout } from '@/components/wallpaper/wallpaper-grid-layout'
+import { WallpaperGridSkeleton } from '@/components/wallpaper/wallpaper-grid-skeleton'
 import { WorkshopConnectionPrompt } from '@/components/workshop/workshop-connection-prompt'
 import { WorkshopDiscoverSection } from '@/components/workshop/workshop-discover-section'
 import { WorkshopPagination } from '@/components/workshop/workshop-pagination'
 import { IconButton } from '@/components/ui/icon-button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { invalidate, queryClient, rpcKey, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { dataOf, errorOf, isLoading, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn, toWallpaper } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
 import type { BrowseQuery, RemoteId, RemoteSection } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { AppSettings } from '@wallpaperx/contracts/app'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperActions } from '@/hooks/use-wallpaper-actions'
 import {
   DEFAULT_FAVORITE_DISCOVER_SECTION_IDS,
   DISCOVER_SECTION_LIMIT,
 } from '@wallpaperx/contracts/workshop'
 import {
   DISCOVER_SECTION_BATCH_SIZE,
-  SKELETON_CARDS_PER_SECTION,
+  DISCOVER_SECTION_ROWS,
   SKELETON_SECTION_COUNT,
 } from '@wallpaperx/contracts/grid'
+
+const updateSettingsAtom = rpcMutation('settings.update', {
+  optimistic: (input) => [
+    rpcQuery('settings.get'),
+    (current: AppSettings | undefined) => current && { ...current, ...input },
+  ],
+})
+
+// The overview's sections, read together; equal inputs share one atom
+const sectionsAtom = Atom.family(
+  ({ remote, queries, enabled }: { remote: RemoteId; queries: BrowseQuery[]; enabled: boolean }) =>
+    Atom.make((get) =>
+      queries.map((query) =>
+        get(rpcQuery('remote.browse', { remote, query }, { enabled, retry: false })),
+      ),
+    ),
+)
 
 interface WorkshopDiscoverViewProps {
   remote: RemoteId
   sortBy: string | undefined
   filters: Record<string, string[]>
-  selectedId: string | undefined
+  selectedKey: WallpaperKey | undefined
   onCardClick: (w: Wallpaper) => void
+  actions: WallpaperActions
   columns: number
+  /** The columns without the details panel. A section fills its rows with this many. */
+  fullColumns: number
 }
 
 function shuffleSections(sections: readonly RemoteSection[]): RemoteSection[] {
@@ -62,49 +87,32 @@ export function WorkshopDiscoverView({
   remote,
   sortBy,
   filters,
-  selectedId,
+  selectedKey,
   onCardClick,
+  actions,
   columns,
+  fullColumns,
 }: WorkshopDiscoverViewProps) {
   const glass = useGlass()
   const [visibleSectionCount, setVisibleSectionCount] = useState(DISCOVER_SECTION_BATCH_SIZE)
   const [focusedSectionId, setFocusedSectionId] = useState<string | null>(null)
   const [focusedPage, setFocusedPage] = useState(1)
 
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
   const favoriteSectionIds =
     settings?.favoriteDiscoverSectionIds ?? DEFAULT_FAVORITE_DISCOVER_SECTION_IDS
 
-  const { data: controls } = useQuery(rpcQuery('remote.controls', { remote }))
-  const { data: remoteStatus } = useQuery(rpcQuery('remote.status', { remote }))
+  const controls = useAtomValue(rpcQuery('remote.controls', { remote }), dataOf)
+  const remoteStatus = useAtomValue(rpcQuery('remote.status', { remote }), dataOf)
   const isUnavailable = remoteStatus?.state === 'unavailable'
 
-  const updateSettings = useMutation({
-    ...rpcMutation('settings.update'),
-    onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: rpcKey('settings.get') })
-      const previousSettings = queryClient.getQueryData(rpcQuery('settings.get').queryKey)
-      queryClient.setQueryData(rpcQuery('settings.get').queryKey, (currentSettings) => {
-        if (!currentSettings) return currentSettings
-        return { ...currentSettings, ...input }
-      })
-      return { previousSettings }
-    },
-    onError: (_error, _input, context) => {
-      if (context?.previousSettings) {
-        queryClient.setQueryData(rpcQuery('settings.get').queryKey, context.previousSettings)
-      }
-    },
-    onSettled: () => {
-      void invalidate('settings.get')
-    },
-  })
+  const updateSettings = useAtomSet(updateSettingsAtom)
 
   const onToggleFavoriteSection = (sectionId: string) => {
     const next = favoriteSectionIds.includes(sectionId)
       ? favoriteSectionIds.filter((id: string) => id !== sectionId)
       : [...favoriteSectionIds, sectionId]
-    updateSettings.mutate({ favoriteDiscoverSectionIds: next })
+    updateSettings({ favoriteDiscoverSectionIds: next })
   }
 
   const shuffledSections = useMemo(() => {
@@ -135,16 +143,15 @@ export function WorkshopDiscoverView({
     [isFocused, orderedSections, visibleSectionCount],
   )
 
-  const sectionQueries = useQueries({
-    queries: visibleDefs.map((section) => ({
-      ...rpcQuery('remote.browse', {
-        remote,
-        query: buildSectionQuery(section, sortBy, filters, { limit: DISCOVER_SECTION_LIMIT }),
-      }),
+  const sectionQueries = useAtomValue(
+    sectionsAtom({
+      remote,
+      queries: visibleDefs.map((section) =>
+        buildSectionQuery(section, sortBy, filters, { limit: DISCOVER_SECTION_LIMIT }),
+      ),
       enabled: !isUnavailable && !isFocused,
-      retry: false,
-    })),
-  })
+    }),
+  )
 
   const focusedQuery = useMemo(
     () =>
@@ -156,29 +163,35 @@ export function WorkshopDiscoverView({
     [focusedSection, sortBy, filters, focusedPage],
   )
 
-  const {
-    data: focusedData,
-    error: focusedError,
-    isFetching: isFocusedFetching,
-  } = useQuery({
-    ...rpcQuery('remote.browse', { remote, query: focusedQuery }),
-    enabled: !isUnavailable && isFocused,
-    retry: false,
-  })
+  const focusedResult = useAtomValue(
+    rpcQuery(
+      'remote.browse',
+      { remote, query: focusedQuery },
+      { enabled: !isUnavailable && isFocused, retry: false },
+    ),
+  )
+  const focusedData = dataOf(focusedResult)
+  const focusedError = errorOf(focusedResult)
+  const isFocusedFetching = focusedResult.waiting
+
+  const focusedWallpapers = useMemo(
+    () => focusedData?.items.map((item) => toWallpaper(item, remote)) ?? [],
+    [focusedData, remote],
+  )
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null)
 
   const hasMore = visibleSectionCount < orderedSections.length
-  const anyLoading = sectionQueries.some((query) => query.isLoading)
-  const firstOverviewError = sectionQueries.find((query) => query.error)?.error ?? null
+  const anyLoading = sectionQueries.some(isLoading)
+  const firstOverviewError = sectionQueries.map(errorOf).find(Boolean) ?? null
   const loadedSections = visibleDefs.flatMap((section, index) => {
-    const result = sectionQueries[index]?.data
+    const result = sectionQueries[index] && dataOf(sectionQueries[index])
     if (!result || result.items.length === 0) return []
     return [
       {
         id: section.id,
         title: section.title,
-        wallpapers: result.items.map((item) => toWallpaper(item, remote)),
+        items: result.items,
         totalResults: result.total ?? result.items.length,
       },
     ]
@@ -230,8 +243,7 @@ export function WorkshopDiscoverView({
   }
 
   const isInitialLoading =
-    !isFocused &&
-    (!controls || (sectionQueries.length > 0 && sectionQueries.every((query) => query.isLoading)))
+    !isFocused && (!controls || (sectionQueries.length > 0 && sectionQueries.every(isLoading)))
 
   if (isInitialLoading) {
     return (
@@ -241,7 +253,7 @@ export function WorkshopDiscoverView({
             <div className="space-y-2">
               <div className="border-border flex items-center justify-between gap-3 border-b pb-2">
                 <div className="flex items-baseline gap-3">
-                  <Skeleton className="h-7 w-40" />
+                  <Skeleton className="h-6 w-40" />
                   <span className="text-muted-foreground text-xs">
                     See more <ArrowDown className="inline-block size-3" />
                   </span>
@@ -255,14 +267,7 @@ export function WorkshopDiscoverView({
                 />
               </div>
             </div>
-            <div
-              className="grid gap-4"
-              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-            >
-              {Array.from({ length: SKELETON_CARDS_PER_SECTION }).map((__, skeletonIndex) => (
-                <Skeleton key={skeletonIndex} className="aspect-[4/3] rounded-xl" />
-              ))}
-            </div>
+            <WallpaperGridSkeleton columns={columns} rows={DISCOVER_SECTION_ROWS} />
           </div>
         ))}
       </div>
@@ -270,7 +275,6 @@ export function WorkshopDiscoverView({
   }
 
   if (isFocused) {
-    const focusedWallpapers = focusedData?.items.map((item) => toWallpaper(item, remote)) ?? []
     return (
       <div className="space-y-4">
         <div className="border-border flex items-center justify-between gap-3 border-b pb-2">
@@ -290,8 +294,9 @@ export function WorkshopDiscoverView({
           wallpapers={focusedWallpapers}
           isLoading={isFocusedFetching}
           showCompatibilityDot={false}
-          selectedId={selectedId}
+          selectedKey={selectedKey}
           onCardClick={onCardClick}
+          actions={actions}
           columns={columns}
           emptyIcon={Store}
           emptyMessage="No wallpapers in this category"
@@ -317,8 +322,9 @@ export function WorkshopDiscoverView({
         wallpapers={[]}
         isLoading={false}
         showCompatibilityDot={false}
-        selectedId={selectedId}
+        selectedKey={selectedKey}
         onCardClick={onCardClick}
+        actions={actions}
         columns={columns}
         emptyIcon={Store}
         emptyMessage="No discover categories found"
@@ -334,11 +340,14 @@ export function WorkshopDiscoverView({
           key={section.id}
           id={section.id}
           title={section.title}
-          wallpapers={section.wallpapers}
+          remote={remote}
+          items={section.items}
+          limit={fullColumns * DISCOVER_SECTION_ROWS}
           totalResults={section.totalResults}
           isFavorite={favoriteSectionIds.includes(section.id)}
-          selectedId={selectedId}
+          selectedKey={selectedKey}
           onCardClick={onCardClick}
+          actions={actions}
           onFavoriteToggle={onToggleFavoriteSection}
           onSeeMore={onSeeMore}
           columns={columns}

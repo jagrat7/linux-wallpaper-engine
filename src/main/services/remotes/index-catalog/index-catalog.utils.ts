@@ -1,5 +1,6 @@
 import { join as joinPath } from 'node:path'
 import * as fs from 'node:fs/promises'
+import { Schema } from 'effect'
 import {
   GITHUB_RAW_URL,
   INDEX_CATALOG_PAGE_SIZE,
@@ -99,43 +100,8 @@ export const fileExists = (file: string): Promise<boolean> =>
 
 // ── Requests ────────────────────────────────────────────────────────────
 
-/**
- * A request's watchdog: `signal` aborts once `ms` pass without `touch()`, and
- * whenever `cancel` aborts. `idle` says which of the two it was. `stop()` ends
- * it once the answer is whole.
- */
-export function idleWatch(ms: number, cancel?: AbortSignal) {
-  const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const touch = () => {
-    clearTimeout(timer)
-    timer = setTimeout(() => controller.abort(), ms)
-  }
-  touch()
-  return {
-    signal: cancel ? AbortSignal.any([cancel, controller.signal]) : controller.signal,
-    touch,
-    stop: () => clearTimeout(timer),
-    get idle() {
-      return controller.signal.aborted
-    },
-  }
-}
-
-/** `body` read whole as UTF-8 text, calling `onChunk` as each part arrives. */
-export async function readText(
-  body: ReadableStream<Uint8Array> | null,
-  onChunk: () => void,
-): Promise<string> {
-  if (!body) return ''
-  const decoder = new TextDecoder()
-  let read = ''
-  for await (const chunk of body) {
-    onChunk()
-    read += decoder.decode(chunk, { stream: true })
-  }
-  return read + decoder.decode()
-}
+/** An index file's text as JSON, or none when it is not JSON. What it holds is each catalog's parser's to read. */
+export const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
 // ── URLs ────────────────────────────────────────────────────────────────
 
@@ -362,9 +328,6 @@ export const OUTAGE_MAX_MS = 5 * 60_000
 
 // At most one progress announcement this often while a download runs
 export const PROGRESS_INTERVAL_MS = 250
-
-export const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error)
 
 // Where saved indexes are kept. Electron loads on first use, so modules that read the remotes load without it
 export const savedIndexFolder = async (): Promise<string> =>

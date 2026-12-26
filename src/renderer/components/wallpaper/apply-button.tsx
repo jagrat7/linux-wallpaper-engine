@@ -8,31 +8,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useAtom } from 'jotai'
-import { lastAppliedTargetAtom, type LastAppliedTarget } from '@/contexts/atoms/display-atoms'
-import { useQuery } from '@tanstack/react-query'
-import { rpcQuery } from '@/lib/rpc'
+import { lastAppliedTargetAtom } from '@/contexts/atoms/display-atoms'
+import { useAtom, useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
-
-// Decide which screen the main apply button should target.
-// lastApplied is the user's remembered pick (null = all displays),
-// which only counts for the wallpaper/playlist it was applied to.
-// Returns a screen name to target one display, or null for all.
-function resolveTargetScreen(
-  displays: { name: string }[] | undefined,
-  lastApplied: LastAppliedTarget | null,
-  itemId: string,
-): string | null {
-  // The remembered screen belongs to a different wallpaper/playlist
-  if (!lastApplied || lastApplied.itemId !== itemId) return null
-  // Trust the stored pick while displays are still loading so the
-  // button label stays stable across app restarts
-  if (!displays) return lastApplied.screen
-  // Single display: targeting is meaningless, use the all-displays default
-  if (displays.length <= 1) return null
-  // Stored screen may have been unplugged — fall back to all displays
-  return displays.some((d) => d.name === lastApplied.screen) ? lastApplied.screen : null
-}
+import { resolveTargetScreen } from './wallpaper-actions.utils'
 
 interface ApplyButtonProps {
   itemId: string
@@ -57,7 +37,7 @@ export function ApplyButton({
   size = 'default',
   className,
 }: ApplyButtonProps) {
-  const { data: displays } = useQuery(rpcQuery('display.list'))
+  const displays = useAtomValue(rpcQuery('display.list'), dataOf)
   const [lastApplied, setLastApplied] = useAtom(lastAppliedTargetAtom)
   const activeScreenSet = React.useMemo(() => new Set(activeScreens), [activeScreens])
   const isActive = activeScreenSet.size > 0

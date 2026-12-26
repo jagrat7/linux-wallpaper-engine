@@ -1,9 +1,10 @@
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vite-plus/test'
-import { parseHyprlandDisplays } from './display.utils'
+import { parseHyprland } from './display.utils'
 
-const monitors = (...list: unknown[]) => parseHyprlandDisplays(JSON.stringify(list))
+const monitors = (...list: unknown[]) => Effect.runSync(parseHyprland(JSON.stringify(list)))
 
-describe('parseHyprlandDisplays', () => {
+describe('parseHyprland', () => {
   it('sizes a scaled monitor in the units of its position', () => {
     const [left, right] = monitors(
       { name: 'DP-1', width: 3840, height: 2160, x: 0, y: 0, scale: 1.5 },

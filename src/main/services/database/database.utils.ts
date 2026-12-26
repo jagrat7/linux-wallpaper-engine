@@ -145,6 +145,7 @@ export async function openDatabase(options: DatabaseOptions): Promise<Database> 
   }
   return {
     run: (program) => runtime.runPromise(program),
+    runExit: (program) => runtime.runPromiseExit(program),
     close: () => runtime.dispose(),
   }
 }

@@ -73,6 +73,15 @@ tester.run('service-file-shape', serviceFileShape, {
     },
     { filename: steam, code: 'export class SteamRemote { private client = null }' },
     {
+      filename: settings,
+      code: [
+        'import { Context, Effect, Layer } from "effect"',
+        'export class SettingsService extends Context.Service<SettingsService, { get(): number }>()("wallpaperx/SettingsService") {',
+        '  static readonly layer = Layer.effect(SettingsService, Effect.sync(() => SettingsService.of({ get: () => 1 })))',
+        '}',
+      ].join('\n'),
+    },
+    {
       filename: steam,
       code: 'class SupervisorService { static getInstance() { return new SupervisorService() } } export const supervisorService = SupervisorService.getInstance()',
     },

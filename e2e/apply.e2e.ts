@@ -76,3 +76,23 @@ test('applies a wallpaper to one screen with its override', async ({
   // Nothing was started on the other monitor
   expect(machine.backendsOn(machine.screenB)).toEqual([])
 })
+
+test('applies and stops a wallpaper from its tile', async ({ screen, electron, machine }) => {
+  const apply = screen.getByRole('button', `Apply ${aurora.title}`)
+  const stop = screen.getByRole('button', `Stop ${aurora.title}`)
+
+  await screen.getByRole('heading', aurora.title, { level: 3 }).hover()
+  await apply.tap()
+  await expect(stop).toBeVisible()
+  const [backend] = machine.backends()
+  // No screen was ever picked for it, so it goes on every one
+  expect(backend?.args).toEqual(
+    expect.arrayContaining([machine.screenA, machine.screenB, machine.folderOf(aurora)]),
+  )
+  // The button is not the tile: the details stay closed
+  await expect(detailsPanel({ electron })).toBeHidden()
+
+  await stop.press('Enter')
+  await expect(apply).toBeVisible()
+  await expect.poll(() => machine.backends()).toHaveLength(0)
+})

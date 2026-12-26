@@ -1,14 +1,16 @@
 import { useLayoutEffect, useRef, useState, type Key, type ReactNode } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { cn, columnsForWidth } from '@/lib/utils'
-import { useQuery } from '@tanstack/react-query'
-import { rpcQuery } from '@/lib/rpc'
-import { DEFAULT_WALLPAPER_GRID_DENSITY, WALLPAPER_GRID_GAP } from '@wallpaperx/contracts/grid'
+import { useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcQuery } from '@/lib/rpc'
+import { DEFAULT_WALLPAPER_GRID_DENSITY } from '@wallpaperx/contracts/grid'
 
 const WALLPAPER_DETAILS_MIN_WIDTH = 320 // matches the original Installed w-80 panel
+const WALLPAPER_DETAILS_GAP = 16
 
 interface WallpaperGridShellProps {
-  children: (columns: number, gridWidth: number) => ReactNode
+  /** `fullColumns` is the count without the details panel, so what is shown need not change when it opens. */
+  children: (columns: number, gridWidth: number, fullColumns: number) => ReactNode
   details: ReactNode | null
   detailsKey?: Key
 }
@@ -25,7 +27,7 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
   const shellRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const hasDetails = details !== null
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
   useLayoutEffect(() => {
     const node = shellRef.current
@@ -41,13 +43,15 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
 
   const density = settings?.wallpaperGridDensity ?? DEFAULT_WALLPAPER_GRID_DENSITY
   const gridWidth = hasDetails
-    ? Math.max(0, width - WALLPAPER_DETAILS_MIN_WIDTH - WALLPAPER_GRID_GAP)
+    ? Math.max(0, width - WALLPAPER_DETAILS_MIN_WIDTH - WALLPAPER_DETAILS_GAP)
     : width
   const gridColumns = columnsForWidth(gridWidth, density)
 
   return (
     <div ref={shellRef} className="flex flex-1 items-start">
-      <div className="h-fit min-w-0 flex-1">{children(gridColumns, gridWidth)}</div>
+      <div className="h-fit min-w-0 flex-1">
+        {children(gridColumns, gridWidth, columnsForWidth(width, density))}
+      </div>
 
       <aside
         className={cn(
@@ -58,7 +62,7 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
         )}
         style={{
           width: hasDetails ? WALLPAPER_DETAILS_MIN_WIDTH : 0,
-          marginLeft: hasDetails ? WALLPAPER_GRID_GAP : 0,
+          marginLeft: hasDetails ? WALLPAPER_DETAILS_GAP : 0,
           pointerEvents: hasDetails ? 'auto' : 'none',
         }}
       >

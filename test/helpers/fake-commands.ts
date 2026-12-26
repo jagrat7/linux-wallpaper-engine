@@ -416,6 +416,13 @@ const stateOf = (pid: number): string | null => {
 const carriesMarker = (pid: number, runId: string) =>
   readProc(pid, 'environ')?.split('\0').includes(`${RUN_MARKER_VAR}=${runId}`) ?? false
 
+// Whether a fake has become the program it stands for. Until its `exec` is done it is
+// still bash, and /proc shows no environment for a moment while it changes over
+const isBackend = (pid: number) => {
+  const commandLine = readProc(pid, 'cmdline')
+  return Boolean(commandLine) && !/^\S*bash\0/.test(commandLine ?? '')
+}
+
 const isAlive = (pid: number) => {
   const state = stateOf(pid)
   return state !== null && state !== 'Z' && state !== 'X'
@@ -432,8 +439,8 @@ const recordedArgs = (bin: FakeBin, pid: number): string[] | null => {
 }
 
 /**
- * Every fake backend of this run still alive that has finished recording its argv,
- * by the pids it recorded. A pid the system reused for another process is left
+ * Every fake backend of this run still alive that has finished recording its argv
+ * and runs under its own command line, by the pids it recorded. A pid the system reused for another process is left
  * out, as it no longer carries the marker.
  */
 export const liveBackends = (bin: FakeBin): RunProcess[] =>
@@ -441,7 +448,7 @@ export const liveBackends = (bin: FakeBin): RunProcess[] =>
     .readdirSync(bin.logDir)
     .flatMap((file) => /^backend\.(\d+)\.args$/.exec(file)?.[1] ?? [])
     .map(Number)
-    .filter((pid) => isAlive(pid) && carriesMarker(pid, bin.runId))
+    .filter((pid) => isAlive(pid) && isBackend(pid) && carriesMarker(pid, bin.runId))
     .flatMap((pid) => {
       const args = recordedArgs(bin, pid)
       if (args === null) return []

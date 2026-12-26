@@ -1,5 +1,14 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { expect } from 'e2e'
-import { SAMPLE_WALLPAPERS, detailsPanel, openDetails, settingRow, test } from './fixture.ts'
+import {
+  SAMPLE_WALLPAPERS,
+  detailsPanel,
+  machineTest,
+  openDetails,
+  settingRow,
+  test,
+} from './fixture.ts'
 
 const [aurora, neon, lanterns] = SAMPLE_WALLPAPERS
 
@@ -9,6 +18,13 @@ test('lists, searches and opens the installed wallpapers', async ({ screen, elec
   }
 
   const search = screen.getByRole('textbox', 'Search wallpapers...')
+  // The click opens the filters and typing closes them, which must leave the search focused
+  await search.tap()
+  const filters = screen.getByRole('dialog', 'Filters')
+  await expect(filters).toBeVisible()
+  await electron.keyboard.type('h')
+  await expect(filters).toHaveCount(0)
+  await expect(search).toBeFocused()
   await search.fill('harbor')
   await expect(screen.getByRole('heading', neon.title, { level: 3 })).toBeVisible()
   await expect(screen.getByRole('heading', aurora.title, { level: 3 })).toBeHidden()
@@ -27,3 +43,52 @@ test('lists, searches and opens the installed wallpapers', async ({ screen, elec
   ).toBeChecked()
   await expect(settingRow({ electron }, 'Snow speed', '#wallpaper-details')).toBeVisible()
 })
+
+const BLINKING_GIF = Buffer.from(
+  'R0lGODlhCAAIAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAACAAIAAACB4SPqcvtXQAAIfkEAAoAAAAsAAAAAAgACACAAAD/AAAAAgeEj6nL7V0AADs=',
+  'base64',
+)
+
+const previewTest = machineTest({}, (env) => {
+  const setPreview = (wallpaper: (typeof SAMPLE_WALLPAPERS)[number], bytes: Buffer) => {
+    const folder = env.steam.folderOf(wallpaper)
+    const projectFile = path.join(folder, 'project.json')
+    const project = JSON.parse(fs.readFileSync(projectFile, 'utf8'))
+    fs.writeFileSync(path.join(folder, 'preview.gif'), bytes)
+    fs.writeFileSync(projectFile, JSON.stringify({ ...project, preview: 'preview.gif' }))
+  }
+  setPreview(aurora, BLINKING_GIF)
+  setPreview(neon, Buffer.from('not an image'))
+})
+
+previewTest(
+  'keeps an animated preview still until its card is hovered or focused',
+  async ({ screen, electron }) => {
+    const preview = (title: string) => electron.locator(`main img[alt="${title}"]`)
+    const card = screen.getByRole('button', aurora.title, { exact: true })
+    const still = /^data:image\/webp/
+    const original = /^local-file:.*preview\.gif$/
+
+    await expect(preview(aurora.title)).toHaveAttribute('src', still)
+    // A picture that does not load gives way to the wallpaper's name
+    await expect(
+      electron.locator(`main .cv-auto:has(button[aria-label="${neon.title}"]) span[dir="auto"]`),
+    ).toHaveText(neon.title)
+    await expect(preview(neon.title)).toHaveCount(0)
+
+    await card.hover()
+    await expect(preview(aurora.title)).toHaveAttribute('src', original)
+    await screen.getByRole('heading', 'Installed').hover()
+    await expect(preview(aurora.title)).toHaveAttribute('src', still)
+
+    await card.press('Enter')
+    await expect(detailsPanel({ electron })).toBeFocused()
+    await expect(detailsPanel({ electron }).getByRole('img', aurora.title)).toHaveAttribute(
+      'src',
+      original,
+    )
+    await electron.locator('#wallpaper-details button').first().press('Enter')
+    await expect(card).toBeFocused()
+    await expect(preview(aurora.title)).toHaveAttribute('src', original)
+  },
+)

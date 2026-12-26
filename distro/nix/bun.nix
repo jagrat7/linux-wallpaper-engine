@@ -149,6 +149,10 @@
     url = "https://registry.npmjs.org/@e2e-dev/electron/-/electron-0.1.0.tgz";
     hash = "sha512-YxcsyboGFcXuyktsV+oz5f/96SB9MUWh25D8p5dLriML3dV3MpADMvcoA1Dq1S1C7lhS9hAjIqD5lzLUhzGjsQ==";
   };
+  "@effect/atom-react@4.1.7" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/atom-react/-/atom-react-4.1.7.tgz";
+    hash = "sha512-DDyKohcd4NsdHygwNW2BPzqoR4axSocMOhwQN2rEHfMYKo6EqpRcAsoFRs+rkyHp7YasFcYI8KyasW2sQhvQDQ==";
+  };
   "@effect/sql-sqlite-node@4.1.7" = fetchurl {
     url = "https://registry.npmjs.org/@effect/sql-sqlite-node/-/sql-sqlite-node-4.1.7.tgz";
     hash = "sha512-xefsa1OXteTe4zJBFt0ze0B0lE7kHq6OYtyqqgACv8CzwEhuGw/0HDLrms3FbEr2ZDJn8t+HGtUQAjO5dvfcpA==";
@@ -1281,17 +1285,9 @@
     url = "https://registry.npmjs.org/@tanstack/pacer-lite/-/pacer-lite-0.1.1.tgz";
     hash = "sha512-y/xtNPNt/YeyoVxE/JCx+T7yjEzpezmbb+toK8DDD1P4m7Kzs5YR956+7OKexG3f8aXgC3rLZl7b1V+yNUSy5w==";
   };
-  "@tanstack/query-core@5.90.17" = fetchurl {
-    url = "https://registry.npmjs.org/@tanstack/query-core/-/query-core-5.90.17.tgz";
-    hash = "sha512-hDww+RyyYhjhUfoYQ4es6pbgxY7LNiPWxt4l1nJqhByjndxJ7HIjDxTBtfvMr5HwjYavMrd+ids5g4Rfev3lVQ==";
-  };
   "@tanstack/react-form@1.28.3" = fetchurl {
     url = "https://registry.npmjs.org/@tanstack/react-form/-/react-form-1.28.3.tgz";
     hash = "sha512-84yd0swZRcyC3Q46dYBH6bHf1tlIY1flchbdG3VwArg/wLVW5RdBenIrJhleHjk2OxXuF+9HoKQbHglJyWIXQA==";
-  };
-  "@tanstack/react-query@5.90.17" = fetchurl {
-    url = "https://registry.npmjs.org/@tanstack/react-query/-/react-query-5.90.17.tgz";
-    hash = "sha512-PGc2u9KLwohDUSchjW9MZqeDQJfJDON7y4W7REdNBgiFKxQy+Pf7eGjiFWEj5xPqKzAeHYdAb62IWI1a9UJyGQ==";
   };
   "@tanstack/react-router@1.147.2" = fetchurl {
     url = "https://registry.npmjs.org/@tanstack/react-router/-/react-router-1.147.2.tgz";
@@ -2577,10 +2573,6 @@
   "jiti@2.6.1" = fetchurl {
     url = "https://registry.npmjs.org/jiti/-/jiti-2.6.1.tgz";
     hash = "sha512-ekilCSN1jwRvIbgeg/57YFh8qQDNbwDb9xT/qu2DAHbFFZUicIl4ygVaAvzveMhMVr3LnpSKTNnwt8PoOfmKhQ==";
-  };
-  "jotai@2.19.1" = fetchurl {
-    url = "https://registry.npmjs.org/jotai/-/jotai-2.19.1.tgz";
-    hash = "sha512-sqm9lVZiqBHZH8aSRk32DSiZDHY3yUIlulXYn9GQj7/LvoUdYXSMti7ZPJGo+6zjzKFt5a25k/I6iBCi43PJcw==";
   };
   "js-tokens@4.0.0" = fetchurl {
     url = "https://registry.npmjs.org/js-tokens/-/js-tokens-4.0.0.tgz";

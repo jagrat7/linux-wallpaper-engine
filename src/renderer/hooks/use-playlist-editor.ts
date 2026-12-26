@@ -18,8 +18,11 @@ import {
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { appendMissing, delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
-import { useMutation } from '@tanstack/react-query'
-import { invalidate, rpcMutation } from '@/lib/rpc'
+import { useAtomSet } from '@effect/atom-react'
+import { invalidateAtom, rpcMutation } from '@/lib/rpc'
+
+const createAtom = rpcMutation('playlist.create')
+const updateAtom = rpcMutation('playlist.update')
 
 const playlistFormSchema = Schema.Struct({
   name: Schema.String.check(
@@ -66,8 +69,9 @@ function buildDefaults(playlist?: Playlist | null) {
 
 export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   const navigate = useNavigate()
-  const createMutation = useMutation(rpcMutation('playlist.create'))
-  const updateMutation = useMutation(rpcMutation('playlist.update'))
+  const create = useAtomSet(createAtom, { mode: 'promise' })
+  const update = useAtomSet(updateAtom, { mode: 'promise' })
+  const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
 
   const isEditing = !!editPlaylist
   const [serverError, setServerError] = useState<string | null>(null)
@@ -88,15 +92,11 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
 
       const result =
         isEditing && editPlaylist
-          ? await updateMutation.mutateAsync({ id: editPlaylist.id, playlist })
-          : await createMutation.mutateAsync(playlist)
+          ? await update({ id: editPlaylist.id, playlist })
+          : await create(playlist)
 
       if (result.success) {
-        await Promise.all([
-          invalidate('playlist.list'),
-          invalidate('playlist.get'),
-          invalidate('playlist.active'),
-        ])
+        await invalidate(['playlist.list', 'playlist.get', 'playlist.active'])
         void navigate({ to: '/playlists' })
       } else {
         setServerError(result.error ?? 'Failed to save playlist')

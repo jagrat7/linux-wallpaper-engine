@@ -1,5 +1,7 @@
 import type { BrowserWindow } from 'electron'
+import { Effect } from 'effect'
 import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
+import { fromPromise, logFailures } from './effect'
 
 const isAppPage = (value: unknown): value is AppPage =>
   typeof value === 'string' && Object.hasOwn(APP_PAGE_ROUTES, value)
@@ -26,16 +28,27 @@ export const pageFromLaunchData = (data: unknown): AppPage | undefined =>
     ? data.page
     : undefined
 
-/** Bring the window to the front, out of the tray or a minimized state, optionally on `page`. */
-export const revealWindow = (window: BrowserWindow, page?: AppPage): void => {
-  if (page) {
+/**
+ * Bring the window to the front, out of the tray or a minimized state, optionally on
+ * `page`. The window shows at once; the effect ends once the page has changed, and
+ * logs a page that could not be opened.
+ */
+export const revealWindow = (window: BrowserWindow, page?: AppPage): Effect.Effect<void> =>
+  Effect.suspend(() => {
     // Only the hash changes, so the renderer keeps its state. The route comes from
     // the allowlist above, never straight from the command line
-    void window.webContents
-      .executeJavaScript(`location.hash = ${JSON.stringify(APP_PAGE_ROUTES[page])}`)
-      .catch((error: unknown) => console.error(`Opening the ${page} page failed:`, error))
-  }
-  if (window.isMinimized()) window.restore()
-  window.show()
-  window.focus()
-}
+    const opening = page
+      ? window.webContents.executeJavaScript(
+          `location.hash = ${JSON.stringify(APP_PAGE_ROUTES[page])}`,
+        )
+      : undefined
+    if (window.isMinimized()) window.restore()
+    window.show()
+    window.focus()
+    return opening === undefined
+      ? Effect.void
+      : fromPromise(() => opening).pipe(
+          Effect.asVoid,
+          logFailures(`Opening the ${page} page failed:`),
+        )
+  })

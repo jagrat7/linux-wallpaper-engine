@@ -1,29 +1,23 @@
 import { Button } from '@/components/ui/button'
 import { Download } from 'lucide-react'
 import { LoadingButton } from '@/components/loading-button'
-import type { RemoteDownload } from '@wallpaperx/contracts/remote'
 import { ApplyButton } from '../wallpaper/apply-button'
+import type { WallpaperState } from '../wallpaper/wallpaper-actions.utils'
 import { UnsubscribeButton } from './unsubscribe-button'
 
-interface WorkshopActionButtonsProps {
-  wallpaperPath: string | null
-  downloadProgress: Pick<RemoteDownload, 'current' | 'total'> | null
-  isDownloading: boolean
+interface WorkshopActionButtonsProps extends WallpaperState {
   onDownload: () => void
   onUnsubscribe: () => void
   onApply: (screen?: string) => Promise<void>
   onStop: (screen?: string | string[]) => Promise<void>
-  isApplying: boolean
   isUnsubscribing?: boolean
   /** The remove button's label, which depends on the remote. */
   removeLabel?: string
-  activeScreens?: string[]
 }
 
 export function WorkshopActionButtons({
-  wallpaperPath,
-  downloadProgress,
-  isDownloading,
+  path,
+  downloadPercent,
   onDownload,
   onUnsubscribe,
   onApply,
@@ -33,26 +27,20 @@ export function WorkshopActionButtons({
   removeLabel,
   activeScreens,
 }: WorkshopActionButtonsProps) {
-  const isSubscribed = wallpaperPath != null
-
-  if (isDownloading) {
-    const percent = downloadProgress?.total
-      ? Math.round((downloadProgress.current / downloadProgress.total) * 100)
-      : 0
-
+  if (downloadPercent !== null) {
     return (
       <LoadingButton
         isLoading
         variant="default"
         className="w-full"
-        loadingText={`Downloading ${percent}%`}
+        loadingText={`Downloading ${downloadPercent}%`}
       >
         Download
       </LoadingButton>
     )
   }
 
-  if (!isSubscribed) {
+  if (path === null) {
     return (
       <Button className="w-full gap-2" onClick={onDownload}>
         <Download className="size-4" />
@@ -64,7 +52,7 @@ export function WorkshopActionButtons({
   return (
     <div className="flex items-center gap-2">
       <ApplyButton
-        itemId={wallpaperPath}
+        itemId={path}
         onApply={onApply}
         onStop={onStop}
         isApplying={isApplying}

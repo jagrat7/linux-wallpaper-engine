@@ -1,24 +1,30 @@
-import { setTimeout as sleep } from 'node:timers/promises'
 import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
-import type { IRenderer, RenderSession, StartResult } from '@wallpaperx/contracts/renderer'
+import {
+  ExitedEarly,
+  StartFailed,
+  type IRenderer,
+  type RenderSession,
+  type StartError,
+} from '@wallpaperx/contracts/renderer'
+import { Effect, Exit, type Scope } from 'effect'
 import type { ImageLaunch } from './image.types'
 import {
   BackendProcesses,
+  QUITTING_MESSAGE,
   REPLACE_GRACE_MS,
   checkBackend,
-  debugLog,
   exitedEarly,
-  imageFileOf,
   imageScalingOf,
   killMatching,
   pipeOutput,
-  savedImageFile,
-  waitForExit,
+  quitting,
+  savedPathOf,
+  wallpaperPathOf,
 } from '../renderer.utils'
+import type { OnExit, RendererDeps } from '../renderer.types'
 import {
   IMAGE_COMMAND,
-  IMAGE_QUITTING_MESSAGE,
   IMAGE_START_GRACE_MS,
   IMAGE_WEBP_MESSAGE,
   IMAGE_WINDOW_MODE_MESSAGE,
@@ -37,86 +43,77 @@ import {
  * pause, so pausing always succeeds and changes nothing. See
  * docs/adr/0010-swaybg-draws-images.md.
  */
-class ImageRenderer implements IRenderer {
-  private static instance: ImageRenderer | null = null
-
+export class ImageRenderer implements IRenderer {
   readonly kinds = ['image'] as const
 
   private processes = new BackendProcesses(IMAGE_COMMAND)
   private closed = false
 
-  private constructor() {}
-
-  /** The one renderer for still images. */
-  static getInstance(): ImageRenderer {
-    if (!ImageRenderer.instance) ImageRenderer.instance = new ImageRenderer()
-    return ImageRenderer.instance
-  }
+  /** `deps` holds the services it reads, from the renderer service's layer. */
+  constructor(private readonly deps: RendererDeps) {}
 
   /**
    * Start one swaybg for each screen in `screens`, all or none. An image swaybg
    * cannot read, or a compositor without a layer shell, makes it die at once,
-   * which counts as `exited-early`; for a WebP image, the message says which
-   * loader is missing. Window mode is refused: swaybg has no window.
+   * which is `ExitedEarly`; for a WebP image, the message says which loader is
+   * missing. Window mode is refused: swaybg has no window.
    */
-  async start(request: Parameters<IRenderer['start']>[0]): Promise<StartResult> {
+  readonly start = Effect.fnUntraced(function* (
+    this: ImageRenderer,
+    request: Parameters<IRenderer['start']>[0],
+  ): Effect.fn.Return<RenderSession[], StartError, Scope.Scope> {
     const { screens, item } = request
-    if (this.closed) return this.quitting()
-    if (screens.length === 0) return { ok: false, reason: 'failed', message: 'No screens given' }
+    if (this.closed) return yield* quitting()
+    if (screens.length === 0) return yield* new StartFailed({ message: 'No screens given' })
     if (screens.includes(WINDOW_SCREEN)) {
-      return { ok: false, reason: 'failed', message: IMAGE_WINDOW_MODE_MESSAGE }
+      return yield* new StartFailed({ message: IMAGE_WINDOW_MODE_MESSAGE })
     }
     // Not on PATH, or a swaybg whose help lacks a flag the renderer passes
-    const { refusal } = await checkBackend(IMAGE_BACKEND)
-    if (refusal) return refusal
+    yield* checkBackend(this.deps, IMAGE_BACKEND)
 
-    const file = await imageFileOf(item.wallpaperId)
+    const file = yield* wallpaperPathOf(this.deps, item.wallpaperId)
     if (file === null) {
-      return { ok: false, reason: 'failed', message: 'This image is not in the library' }
+      return yield* new StartFailed({ message: 'This image is not in the library' })
     }
-    const mode = swaybgMode(await imageScalingOf(item.wallpaperId))
+    const mode = swaybgMode(yield* imageScalingOf(this.deps, item.wallpaperId))
 
     const onExit = (lost: readonly string[]) => request.onExit(lost)
-    let launches: ImageLaunch[]
-    try {
-      launches = screens.map((screen) => this.spawn(screen, file, mode, onExit))
-    } catch (error) {
-      return {
-        ok: false,
-        reason: 'failed',
-        message: error instanceof Error ? error.message : 'Failed to start swaybg',
-      }
-    }
-
-    const died = await Promise.all(
-      launches.map((launch) => exitedEarly(launch.proc, IMAGE_START_GRACE_MS)),
+    const launches = yield* Effect.forEach(screens, (screen) =>
+      this.spawn(screen, file, mode, onExit),
     )
-    if (this.closed) return this.quitting()
+
+    const died = yield* Effect.forEach(
+      launches,
+      (launch) => exitedEarly(launch.proc, IMAGE_START_GRACE_MS),
+      { concurrency: 'unbounded' },
+    )
+    if (this.closed) return yield* quitting()
+    // The start fails, so every swaybg it spawned is killed
     if (died.some(Boolean)) {
-      for (const launch of launches) this.processes.kill(launch.proc)
-      return isWebpFile(file)
-        ? { ok: false, reason: 'exited-early', message: IMAGE_WEBP_MESSAGE }
-        : { ok: false, reason: 'exited-early' }
+      return yield* new ExitedEarly(isWebpFile(file) ? { message: IMAGE_WEBP_MESSAGE } : {})
     }
 
     for (const launch of launches) launch.handOut()
-    return { ok: true, sessions: launches.map((launch) => this.session(launch)) }
-  }
+    return launches.map((launch) => this.session(launch))
+  }, Effect.scoped)
 
   /**
    * Kill a swaybg an earlier run left showing `item` on `screens`, found by its
    * screen and image. Does nothing when the library cannot name the image, so
    * a swaybg the compositor runs for its own background is never killed.
    */
-  async clear({ screens, item }: Parameters<IRenderer['clear']>[0]): Promise<void> {
-    const file = await savedImageFile(item.wallpaperId)
+  readonly clear = Effect.fnUntraced(function* (
+    this: ImageRenderer,
+    { screens, item }: Parameters<IRenderer['clear']>[0],
+  ) {
+    const file = yield* savedPathOf(this.deps, item.wallpaperId)
     if (file === null) return
     const patterns = screens
       .filter((screen) => screen !== WINDOW_SCREEN)
       .map((screen) => imageScreenPattern(screen, file))
     // Give the compositor a moment to drop the killed surface
-    if (await killMatching(patterns)) await sleep(REPLACE_GRACE_MS)
-  }
+    if (yield* killMatching(patterns)) yield* Effect.sleep(REPLACE_GRACE_MS)
+  })
 
   /** Kill every swaybg this renderer started, and refuse new ones. */
   shutdown(): void {
@@ -126,49 +123,55 @@ class ImageRenderer implements IRenderer {
 
   // ── Private ────────────────────────────────────────────────────────────
 
-  /** Spawn swaybg drawing `file` on `screen`, and hold back `onExit` until `start` hands it out. */
+  /**
+   * Spawn swaybg drawing `file` on `screen`, as a resource of the current
+   * scope, killed when the start fails, and hold back `onExit` until `start`
+   * hands it out.
+   */
   private spawn(
     screen: string,
     file: string,
     mode: string,
-    onExit: (screens: readonly string[]) => void,
-  ): ImageLaunch {
-    if (this.closed) throw new Error(IMAGE_QUITTING_MESSAGE)
-    const args = swaybgArgs(screen, file, mode)
-    const addLine = debugLog.open(screen, `${IMAGE_COMMAND} ${args.join(' ')}`)
-    let handedOut = false
-    const proc = this.processes.spawn(args, {
-      stdio: addLine ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'],
-      onExit: ({ killed }) => {
-        if (handedOut && !killed && !this.closed) onExit([screen])
+    onExit: OnExit,
+  ): Effect.Effect<ImageLaunch, StartFailed, Scope.Scope> {
+    const launch = Effect.try({
+      try: (): ImageLaunch => {
+        if (this.closed) throw new Error(QUITTING_MESSAGE)
+        const args = swaybgArgs(screen, file, mode)
+        const addLine = this.deps.debugLog.open(screen, `${IMAGE_COMMAND} ${args.join(' ')}`)
+        let handedOut = false
+        const proc = this.processes.spawn(args, {
+          stdio: addLine ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'ignore', 'pipe'],
+          onExit: ({ killed }) => {
+            if (handedOut && !killed && !this.closed) onExit([screen])
+          },
+        })
+        pipeOutput(proc, addLine)
+        return {
+          screen,
+          proc,
+          handOut: () => {
+            handedOut = true
+          },
+        }
       },
+      catch: (error) =>
+        new StartFailed({
+          message: error instanceof Error ? error.message : 'Failed to start swaybg',
+        }),
     })
-    pipeOutput(proc, addLine)
-    return {
-      screen,
-      proc,
-      handOut: () => {
-        handedOut = true
-      },
-    }
-  }
-
-  private quitting(): StartResult {
-    return { ok: false, reason: 'failed', message: IMAGE_QUITTING_MESSAGE }
+    return Effect.acquireRelease(launch, ({ proc }, exit) =>
+      Exit.isSuccess(exit) ? Effect.void : this.processes.stop(proc),
+    )
   }
 
   /** The session that stops the swaybg drawing one screen. A still image has nothing to pause. */
   private session({ screen, proc }: ImageLaunch): RenderSession {
     return {
       screens: [screen],
-      stop: async () => {
-        this.processes.kill(proc)
-        await waitForExit(proc)
-      },
-      pause: async () => true,
-      resume: async () => true,
+      stop: this.processes.stop(proc),
+      pause: Effect.succeed(true),
+      resume: Effect.succeed(true),
     }
   }
 }
-
-export const imageRenderer = ImageRenderer.getInstance()

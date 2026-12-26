@@ -1,18 +1,19 @@
+import { Data, type Effect } from 'effect'
 import type {
   FolderAction,
-  LibraryAction,
   ProviderDescriptor,
   ProviderStatus,
-  WallpaperKey,
 } from '@wallpaperx/contracts/provider'
-import type {
-  Catalog,
-  MutationResult,
-  Wallpaper,
-  WallpaperKind,
-  WallpaperOverrides,
-} from '@wallpaperx/contracts/wallpaper'
-import type { SavedWallpaper } from './provider.sql'
+import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
+
+/**
+ * Why the library refused an action, in words the UI shows, such as a preset
+ * Steam cannot remove or a folder that is not there. The RPC handlers answer it
+ * as a failed `MutationResult`.
+ */
+export class ProviderRejected extends Data.TaggedError('ProviderRejected')<{
+  readonly message: string
+}> {}
 
 /**
  * Where the wallpapers in the library come from, such as Steam Workshop folders,
@@ -32,51 +33,16 @@ export interface IProvider {
   status(): ProviderStatus
 
   /** The wallpapers on disk, which is the library. Remembered after the first scan; `fresh` rescans. */
-  query(options?: { fresh?: boolean }): Promise<Wallpaper[]>
+  query(options?: { fresh?: boolean }): Effect.Effect<Wallpaper[], Error>
 
   /**
-   * Change the library on disk.
+   * Change the library on disk. Fails with `ProviderRejected` when it cannot.
    * - `remove`: take a wallpaper out of it. `id` is the provider's own id, `Wallpaper.id`, not
    *   the key. The local provider moves the file to the trash; Steam asks the Steam remote to unsubscribe.
    * - `add-folder`, `remove-folder`: change the folders it reads. Only the local provider has
    *   any; the others refuse.
    */
-  mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult>
-}
-
-/**
- * The library: what every provider has on disk, kept in the database, and what
- * the library holds on each wallpaper. Each read and write on one wallpaper
- * rejects when the database cannot be reached.
- */
-export interface IProviderService {
-  /** The library by title. See `ProviderService.readLibrary`. */
-  readLibrary(options?: { settled?: boolean }): Promise<Wallpaper[]>
-
-  /** Every provider starts a fresh scan; the next `readLibrary` waits for it. */
-  refreshLibrary(): void
-
-  /** The library, and every provider with its status, wallpaper count and where its backends stand. */
-  readCatalog(): Promise<Catalog>
-
-  /** What the library holds on the wallpapers with these ids, in the order given. */
-  findWallpapers(ids: readonly WallpaperKey[]): Promise<SavedWallpaper[]>
-
-  /** The wallpaper in `folder`, by id and kind; null when no provider names the folder. */
-  claimWallpaper(folder: string): Promise<{ id: WallpaperKey; kind: WallpaperKind } | null>
-
-  /** Records that wallpaper `id` was applied now. */
-  stampApplied(id: WallpaperKey): Promise<void>
-
-  /** The user's overrides of wallpaper `id`; empty when it has none. */
-  readOverrides(id: WallpaperKey): Promise<WallpaperOverrides>
-
-  /** Replaces the user's overrides of wallpaper `id`; saving none clears them. */
-  saveOverrides(id: WallpaperKey, overrides: WallpaperOverrides): Promise<void>
-
-  /**
-   * `remove` takes a wallpaper out of its provider's library; any other kind
-   * acts on provider `provider` as a whole: its backends or folders.
-   */
-  mutate(action: LibraryAction): Promise<MutationResult>
+  mutate(
+    action: { kind: 'remove'; id: string } | FolderAction,
+  ): Effect.Effect<MutationResult, ProviderRejected>
 }

@@ -1,8 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { Effect, Result } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { createTestEnv, type TestEnv } from '#test/helpers/test-env'
+import { SettingsService } from '../../settings'
+import { RendererService } from '../renderer'
 
 // The Wallpaper Engine renderer with the real linux-wallpaperengine, on a virtual
 // display with software OpenGL. The release workflow runs these through
@@ -42,37 +45,41 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
   })
 
   const start = async (screens: string[], windowed?: { width: number; height: number }) => {
-    const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
-      'linux-wallpaperengine'
-    ]
-    const { settingsService } = await app.load('settings')
-    await settingsService.saveSettings({
-      silent: true,
-      windowGeometry: windowed ? `${windowed.width}x${windowed.height}` : null,
-    })
-    return wallpaperEngineRenderer.start({
-      screens,
-      item: { kind: 'wallpaper-engine', wallpaperId: `steam:${PLAYS}` },
-      onExit: () => {},
-    })
+    const wallpaperEngineRenderer = app.service(RendererService).renderers['linux-wallpaperengine']
+    await app.run(
+      app.service(SettingsService).saveSettings({
+        silent: true,
+        windowGeometry: windowed ? `${windowed.width}x${windowed.height}` : null,
+      }),
+    )
+    return app.run(
+      Effect.result(
+        wallpaperEngineRenderer.start({
+          screens,
+          item: { kind: 'wallpaper-engine', wallpaperId: `steam:${PLAYS}` },
+          onExit: () => {},
+        }),
+      ),
+    )
   }
 
   /** Plays the video wallpaper, then pauses, resumes and stops it, checking the process each time. */
   const playPauseResumeStop = async (started: Awaited<ReturnType<typeof start>>) => {
-    expect(started).toMatchObject({ ok: true })
-    if (!started.ok) return
-    const [session] = started.sessions
+    expect(started).toMatchObject({ _tag: 'Success' })
+    if (Result.isFailure(started)) return
+    const [session] = started.success
+    const cannot = Effect.succeed(false)
 
     // Still playing a moment later: it loaded the wallpaper and opened its window
     await settle(2000)
     expect(env.liveBackends()).toMatchObject([{ stopped: false }])
 
-    expect(await session.pause?.()).toBe(true)
+    expect(await app.run(session.pause ?? cannot)).toBe(true)
     expect(env.liveBackends()).toMatchObject([{ stopped: true }])
-    expect(await session.resume?.()).toBe(true)
+    expect(await app.run(session.resume ?? cannot)).toBe(true)
     expect(env.liveBackends()).toMatchObject([{ stopped: false }])
 
-    await session.stop()
+    await app.run(session.stop)
     expect(env.liveBackends()).toEqual([])
   }
 
@@ -89,12 +96,11 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
   )
 
   it('probes a wallpaper that plays as running, and one it cannot load as dead', async () => {
-    const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
-      'linux-wallpaperengine'
-    ]
+    // The renderer service's probe is the Wallpaper Engine renderer's
+    const renderer = app.service(RendererService)
     const [plays, broken] = await Promise.all([
-      wallpaperEngineRenderer.probe(folder(PLAYS)),
-      wallpaperEngineRenderer.probe(folder(BROKEN)),
+      app.run(renderer.probe(folder(PLAYS))),
+      app.run(renderer.probe(folder(BROKEN))),
     ])
     // On failure, show what the backend wrote, as the scan report would
     expect(plays, plays?.stderr).toMatchObject({ exitedEarly: false })

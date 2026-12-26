@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from '@effect/atom-react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { z } from 'zod'
@@ -11,7 +11,7 @@ import { PageHeader } from '@/components/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useGlass } from '@/hooks/use-glass'
-import { rpcQuery } from '@/lib/rpc'
+import { dataOf, errorOf, isLoading, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 const ALL = 'all'
@@ -31,19 +31,15 @@ function DisplaysPage() {
   const { screen: requested } = Route.useSearch()
   const navigate = Route.useNavigate()
 
-  const { data: displays, isLoading, error } = useQuery(rpcQuery('display.list'))
-  const { data: session } = useQuery(rpcQuery('display.session'))
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
-  const { data: activeWallpapers = [] } = useQuery({
-    ...rpcQuery('wallpaper.getActiveWallpaper'),
-    refetchInterval: 5000,
-  })
-  const { data: activePlaylists = [] } = useQuery({
-    ...rpcQuery('playlist.active'),
-    refetchInterval: 5000,
-  })
+  const displaysResult = useAtomValue(rpcQuery('display.list'))
+  const displays = dataOf(displaysResult)
+  const error = errorOf(displaysResult)
+  const session = useAtomValue(rpcQuery('display.session'), dataOf)
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const activeWallpapers = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
+  const activePlaylists = useAtomValue(rpcQuery('playlist.active'), dataOf) ?? []
 
-  if (isLoading) {
+  if (isLoading(displaysResult)) {
     return (
       <div className="text-muted-foreground flex flex-col items-center justify-center py-20">
         <Loader2 className="mb-4 size-8 animate-spin" />

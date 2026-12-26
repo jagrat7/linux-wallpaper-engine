@@ -1,5 +1,8 @@
 import * as fs from 'node:fs/promises'
+import { watch, type FSWatcher } from 'node:fs'
 import * as path from 'node:path'
+import { Effect, Exit, FiberHandle, type Scope } from 'effect'
+import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import {
   KIND_BACKENDS,
   PROVIDER_DESCRIPTORS,
@@ -12,10 +15,10 @@ import {
   type ProviderSnapshot,
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
-import type { RemoteAction, RemoteId } from '@wallpaperx/contracts/remote'
+import type { RemoteAction } from '@wallpaperx/contracts/remote'
 import type { MutationResult, Wallpaper, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import { hostExecFileAsync } from '../../utils/host'
-import { remoteService } from '../remotes/remote'
+import { ProviderRejected } from './provider.interface'
 
 // ── The library ────────────────────────────────────────────────────────────
 
@@ -42,11 +45,14 @@ export function expandPath(p: string): string {
   return p
 }
 
-/** Size on disk of a file or folder in bytes, or 0 when it cannot be read. */
+/** Bytes in a file, or in every file under a folder, counting a link as itself; 0 when it cannot be read. */
 export async function diskUsage(target: string): Promise<number> {
   try {
-    const { stdout } = await hostExecFileAsync('du', ['-sb', target])
-    return parseInt(stdout.split('\t')[0], 10) || 0
+    const stat = await fs.lstat(target)
+    if (!stat.isDirectory()) return stat.size
+    let total = 0
+    for (const entry of await fs.readdir(target)) total += await diskUsage(path.join(target, entry))
+    return total
   } catch {
     return 0
   }
@@ -239,34 +245,121 @@ export const providerStatusChanged = (
     return previous?.state !== status.state || previous?.message !== status.message
   })
 
-/** The answer when provider `id` acts through its remote and this version has none. */
-export const noRemote = (id: ProviderId): MutationResult => ({
-  success: false,
-  error: `${providerDescriptor(id).label} has no remote in this version`,
-})
+/** The remote a provider's downloads came from, as the remote service gives it. */
+export type RemoteOf = () =>
+  | { mutate(action: RemoteAction): Effect.Effect<MutationResult> }
+  | undefined
 
 /**
- * The remote that provider `id`'s downloads came from, looked up when it is
- * used, so a provider can be built before the remotes are. Answers `noRemote`
- * when this version has none.
+ * Takes download `id` back through provider `provider`'s remote, which is looked
+ * up when it is used, so a provider can be built before the remotes are. Steam
+ * unsubscribes; the others delete the file. Rejected when this version has no
+ * remote for it.
  */
-export const remoteOf = (id: RemoteId) => ({
-  mutate: (action: RemoteAction): Promise<MutationResult> =>
-    remoteService.remoteFor(id)?.mutate(action) ?? Promise.resolve(noRemote(id)),
-})
+export const removeThroughRemote = (
+  provider: ProviderId,
+  remote: RemoteOf,
+  id: string,
+): Effect.Effect<MutationResult, ProviderRejected> =>
+  Effect.suspend(() => {
+    const found = remote()
+    return found
+      ? found.mutate({ kind: 'remove', id })
+      : Effect.fail(
+          new ProviderRejected({
+            message: `${providerDescriptor(provider).label} has no remote in this version`,
+          }),
+        )
+  })
 
 // How long the folders may stay quiet before a change counts as finished
 export const CHANGE_DEBOUNCE_MS = 500
 
-/**
- * The renderer and supervisor services, loaded on first use: the renderers read
- * the library through the provider service, so a static import of either from
- * the providers would be an import cycle that breaks whichever module loads first.
- */
-export const screenServices = async () => {
-  const [{ rendererService }, { supervisorService }] = await Promise.all([
-    import('../renderers/renderer'),
-    import('../supervisor/supervisor'),
-  ])
-  return { rendererService, supervisorService }
+/** What one scan of a provider's folders found. */
+export interface Scan<F> {
+  readonly wallpapers: Wallpaper[]
+  /** Every folder it read, each watched on its own for a change. */
+  readonly folders: readonly string[]
+  /** What the provider's status answers from, such as the folders it could not read. */
+  readonly found: F
 }
+
+/** A provider's library on disk, as `makeLibraryScan` keeps it. */
+export interface LibraryScan<F, E> {
+  /**
+   * The remembered scan, or a new one when there is none, it is older than
+   * `CACHE_TTL`, or `fresh` is set. A fresh read leaves the scan in progress to
+   * the callers already waiting on it; later callers share the new one.
+   */
+  query(options?: { fresh?: boolean }): Effect.Effect<Wallpaper[], E>
+  /** What the last scan that finished found; null before the first. */
+  found(): F | null
+  /** Drops the scan and announces `wallpaper.getWallpapers` now, after a change the app made itself. */
+  readonly changed: Effect.Effect<void>
+}
+
+/**
+ * A provider's library on disk, kept the same way for every provider: its last
+ * scan by `read`, remembered for `CACHE_TTL` and shared by the callers that
+ * arrive while it runs, and a watch on each folder that scan read. Node's
+ * recursive watch is not used: on Linux it also watches every file, and throws
+ * past the watcher's `error` handler on one the user cannot read. When a folder
+ * changes and the folders then stay quiet for `CHANGE_DEBOUNCE_MS`, the scan is
+ * dropped and `announce` runs. A scan that fails is not remembered.
+ *
+ * The wait is a fiber, and it and the watches close with the scope the scan is
+ * made in, the provider service's layer.
+ */
+export const makeLibraryScan = <F, E>(
+  read: Effect.Effect<Scan<F>, E>,
+  announce: () => void,
+): Effect.Effect<LibraryScan<F, E>, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    let found: F | null = null
+    let watchers: FSWatcher[] = []
+    const unwatch = () => {
+      for (const watcher of watchers) watcher.close()
+      watchers = []
+    }
+    yield* Effect.addFinalizer(() => Effect.sync(unwatch))
+
+    // The change waiting for the folders to go quiet; a new change starts the wait again
+    const waiting = yield* FiberHandle.make<void, never>()
+    const wait = yield* FiberHandle.runtime(waiting)()
+
+    const watchAll = (folders: readonly string[]) => {
+      unwatch()
+      for (const folder of folders) {
+        try {
+          const watcher = watch(folder, () => {
+            wait(Effect.andThen(Effect.sleep(CHANGE_DEBOUNCE_MS), drop))
+          })
+          watcher.on('error', () => watcher.close())
+          watchers.push(watcher)
+        } catch {
+          /* the folder may have gone since the scan */
+        }
+      }
+    }
+
+    const [remembered, forget] = yield* Effect.cachedInvalidateWithTTL(
+      Effect.tap(read, (scan) =>
+        Effect.sync(() => {
+          found = scan.found
+          watchAll(scan.folders)
+        }),
+      ),
+      (exit) => (Exit.isSuccess(exit) ? CACHE_TTL : 0),
+    )
+    const drop = Effect.andThen(forget, Effect.sync(announce))
+
+    return {
+      query: (options = {}) =>
+        Effect.map(
+          options.fresh ? Effect.andThen(forget, remembered) : remembered,
+          (scan) => scan.wallpapers,
+        ),
+      found: () => found,
+      changed: Effect.andThen(FiberHandle.clear(waiting), drop),
+    }
+  })

@@ -1,10 +1,13 @@
 import { mediaUrl } from '@/lib/platform'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { Effect } from 'effect'
+import { call, dataOf, errorOf, isLoading, refetch, rpcQuery, runtime } from '@/lib/rpc'
 import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperColor } from '@wallpaperx/contracts/color'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperColorKey } from '@/hooks/use-wallpaper-colors'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 
 export interface FilterSortOptions {
@@ -14,9 +17,12 @@ export interface FilterSortOptions {
   filterTags: string[]
   filterResolution: string[]
   filterCompatibility: CompatibilityStatus[]
+  filterColor: WallpaperColor[]
   sortBy: SortBy
   sortOrder: SortOrder
   compatibilityMap?: Record<string, CompatibilityStatus>
+  /** Each wallpaper's main colour, by `wallpaperColorKey`. */
+  colors?: Record<string, WallpaperColor>
 }
 
 /**
@@ -34,6 +40,8 @@ export function filterAndSortWallpapers(
     filterTags,
     filterResolution,
     filterCompatibility,
+    filterColor,
+    colors,
     sortBy,
     sortOrder,
     compatibilityMap,
@@ -57,6 +65,7 @@ export function filterAndSortWallpapers(
     hasAgeRatingFilter ||
     hasTagFilter ||
     hasCompatFilter ||
+    filterColor.length > 0 ||
     hasResolutionFilter
   ) {
     result = result.filter((w) => {
@@ -85,6 +94,10 @@ export function filterAndSortWallpapers(
       if (compatSet && compatibilityMap) {
         const status = compatibilityMap[wallpaperKey(w.provider, w.id)] ?? 'unknown'
         if (!compatSet.has(status)) return false
+      }
+      if (filterColor.length > 0) {
+        const color = colors?.[wallpaperColorKey(w)]
+        if (!color || !filterColor.includes(color)) return false
       }
       return true
     })
@@ -117,20 +130,37 @@ export function filterAndSortWallpapers(
   return result
 }
 
+/** How many wallpapers each tag has once every filter but the tags is applied. */
+export function countTags(
+  wallpapers: Wallpaper[],
+  options: FilterSortOptions,
+): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const wallpaper of filterAndSortWallpapers(wallpapers, { ...options, filterTags: [] })) {
+    for (const tag of new Set(wallpaper.tags)) counts[tag] = (counts[tag] ?? 0) + 1
+  }
+  return counts
+}
+
+// Rescans every provider, then reads the library again
+const hardRefreshAtom = runtime.fn((_: void, get) =>
+  Effect.andThen(
+    call('wallpaper.invalidateCache'),
+    refetch(get.registry, ['wallpaper.getWallpapers']),
+  ),
+)
+
 /**
  * Shared hook that fetches wallpapers, compatibility map, and app settings.
  * Handles the raw-to-Wallpaper transformation with platform-compatible media URLs.
  * Fetches installed wallpapers and related metadata.
  */
 export function useWallpapers() {
-  const { data, isLoading, isFetching, error, refetch } = useQuery(
-    rpcQuery('wallpaper.getWallpapers'),
-  )
-
-  const invalidateCache = useMutation(rpcMutation('wallpaper.invalidateCache'))
-  const { data: compatibilityMap } = useQuery(rpcQuery('wallpaper.getCompatibilityMap'))
-  const { data: appSettings } = useQuery(rpcQuery('settings.get'))
-  const rawWallpapers = data?.wallpapers
+  const result = useAtomValue(rpcQuery('wallpaper.getWallpapers'))
+  const hardRefresh = useAtomSet(hardRefreshAtom, { mode: 'promise' })
+  const compatibilityMap = useAtomValue(rpcQuery('wallpaper.getCompatibilityMap'), dataOf)
+  const appSettings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const rawWallpapers = dataOf(result)?.wallpapers
 
   const wallpapers: Wallpaper[] = useMemo(() => {
     if (!rawWallpapers) return []
@@ -156,19 +186,14 @@ export function useWallpapers() {
     }))
   }, [rawWallpapers])
 
-  const hardRefresh = async () => {
-    await invalidateCache.mutateAsync()
-    return refetch()
-  }
-
   return {
     /** Raw data from the backend (before transformation), useful for extracting tags/resolutions */
     rawWallpapers,
     /** Transformed wallpapers with platform-compatible media URLs */
     wallpapers,
-    isLoading,
-    isFetching,
-    error,
+    isLoading: isLoading(result),
+    isFetching: result.waiting,
+    error: errorOf(result),
     refetch: hardRefresh,
     compatibilityMap,
     appSettings,

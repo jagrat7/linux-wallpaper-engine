@@ -1,3 +1,4 @@
+import { useAtomValue } from '@effect/atom-react'
 import { motion } from 'framer-motion'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { type Wallpaper } from './wallpaper-card'
@@ -8,15 +9,22 @@ import { AlertCircle, Blocks, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
-import { useWallpapers, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
+import { useWallpaperColors } from '@/hooks/use-wallpaper-colors'
+import { useWallpapers, countTags, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
+import { useWallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { useMemo, useEffect } from 'react'
-import { useAtomValue } from 'jotai'
 import { unsubscribedWorkshopIdsAtom } from '@/contexts/atoms/workshop-atoms'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { WallpaperActionDialogs } from './wallpaper-action-dialogs'
 import { WallpaperDetails } from './details-card/wallpaper-details'
 
 export function WallpaperGrid() {
   const { selectedWallpaper, setSelectedWallpaper, toggleWallpaper } = useWallpaperSelection()
+  const selectedKey = selectedWallpaper
+    ? wallpaperKey(selectedWallpaper.provider, selectedWallpaper.id)
+    : undefined
+  const actions = useWallpaperActions()
   const unsubscribedWorkshopIds = useAtomValue(unsubscribedWorkshopIdsAtom)
   const {
     searchQuery,
@@ -29,6 +37,7 @@ export function WallpaperGrid() {
     setAvailableTags,
     setAvailableResolutions,
     filterCompatibility,
+    filterColor,
   } = useWallpaperSearch()
   const { setSelectedUrl } = useWallpaperBackground()
 
@@ -43,36 +52,55 @@ export function WallpaperGrid() {
     appSettings,
   } = useWallpapers()
 
-  // Filter and sort wallpapers
-  const wallpapers: Wallpaper[] = useMemo(() => {
-    const visibleWallpapers = transformedWallpapers.filter(
-      (wallpaper) => !unsubscribedWorkshopIds.has(wallpaper.workshopId ?? wallpaper.id),
-    )
+  const { colors, isReadingColors } = useWallpaperColors(
+    transformedWallpapers,
+    filterColor.length > 0,
+  )
 
-    return filterAndSortWallpapers(visibleWallpapers, {
+  // Filter and sort wallpapers
+  const filterOptions = useMemo(
+    () => ({
       searchQuery,
       filterType,
       filterAgeRating,
       filterTags,
       filterResolution,
       filterCompatibility,
+      filterColor,
       sortBy,
       sortOrder,
       compatibilityMap,
-    })
-  }, [
-    transformedWallpapers,
-    unsubscribedWorkshopIds,
-    searchQuery,
-    filterType,
-    filterAgeRating,
-    filterTags,
-    filterResolution,
-    sortBy,
-    sortOrder,
-    filterCompatibility,
-    compatibilityMap,
-  ])
+      colors,
+    }),
+    [
+      searchQuery,
+      filterType,
+      filterAgeRating,
+      filterTags,
+      filterResolution,
+      filterCompatibility,
+      filterColor,
+      sortBy,
+      sortOrder,
+      compatibilityMap,
+      colors,
+    ],
+  )
+  const visibleWallpapers = useMemo(
+    () =>
+      transformedWallpapers.filter(
+        (wallpaper) => !unsubscribedWorkshopIds.has(wallpaper.workshopId ?? wallpaper.id),
+      ),
+    [transformedWallpapers, unsubscribedWorkshopIds],
+  )
+  const wallpapers: Wallpaper[] = useMemo(
+    () => filterAndSortWallpapers(visibleWallpapers, filterOptions),
+    [visibleWallpapers, filterOptions],
+  )
+  const tagCounts = useMemo(
+    () => countTags(visibleWallpapers, filterOptions),
+    [visibleWallpapers, filterOptions],
+  )
 
   // Sync selected wallpaper thumbnail as blurred page background
   useEffect(() => {
@@ -160,15 +188,21 @@ export function WallpaperGrid() {
 
   return (
     <div className="flex h-full flex-col">
-      <GridHeader onRefresh={handleRefresh} isLoading={isFetching} />
+      <GridHeader
+        onRefresh={handleRefresh}
+        isLoading={isFetching}
+        count={isLoading ? undefined : wallpapers.length}
+        tagCounts={tagCounts}
+      />
 
       <WallpaperGridShell
-        detailsKey={selectedWallpaper?.id}
+        detailsKey={selectedKey}
         details={
           selectedWallpaper ? (
             <WallpaperDetails
-              key={selectedWallpaper.id}
+              key={selectedKey}
               wallpaper={selectedWallpaper}
+              actions={actions}
               onClose={() => setSelectedWallpaper(null)}
               onUnsubscribe={handleUnsubscribe}
             />
@@ -178,11 +212,12 @@ export function WallpaperGrid() {
         {(columns, width) => (
           <VirtualizedWallpaperGrid
             wallpapers={wallpapers}
-            isLoading={isLoading}
+            isLoading={isLoading || (isReadingColors && wallpapers.length === 0)}
             compatibilityMap={compatibilityMap}
             showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
-            selectedId={selectedWallpaper?.id}
+            selectedKey={selectedKey}
             onCardClick={toggleWallpaper}
+            actions={actions}
             columns={columns}
             width={width}
             emptyIcon={FolderOpen}
@@ -204,6 +239,7 @@ export function WallpaperGrid() {
           />
         )}
       </WallpaperGridShell>
+      <WallpaperActionDialogs actions={actions} />
     </div>
   )
 }

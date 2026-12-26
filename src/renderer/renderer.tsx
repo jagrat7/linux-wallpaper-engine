@@ -1,10 +1,10 @@
 import { StrictMode } from 'react'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { RegistryContext } from '@effect/atom-react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createRouter, createHashHistory } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
-import { queryClient } from './lib/rpc'
 import { useInvalidation } from './hooks/use-invalidation'
+import { registry } from './lib/rpc'
 import './styles/global.css'
 
 const hashHistory = createHashHistory()
@@ -33,9 +33,9 @@ if (rootElement && !rootElement.innerHTML) {
   const root = createRoot(rootElement)
   root.render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
+      <RegistryContext.Provider value={registry}>
         <App />
-      </QueryClientProvider>
+      </RegistryContext.Provider>
     </StrictMode>,
   )
 }

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { ChevronDown, ExternalLink, Loader2, Scale } from 'lucide-react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { Effect } from 'effect'
+import { AsyncResult, Atom } from 'effect/reactivity'
 import {
   Dialog,
   DialogContent,
@@ -11,22 +13,22 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { rpcMutation } from '@/lib/rpc'
+import { dataOf, rpcMutation } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
+
+const openExternalAtom = rpcMutation('window.openExternal')
+// Its own chunk, loaded the first time the dialog opens
+const licensesAtom = Atom.make(
+  Effect.promise(() => import('virtual:licenses').then((module) => module.default)),
+).pipe(Atom.keepAlive)
+const closedAtom = Atom.make(AsyncResult.initial<Atom.Success<typeof licensesAtom>>())
 
 export function LicensesDialog() {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
-  const openExternal = useMutation(rpcMutation('window.openExternal'))
-
-  // Its own chunk, loaded the first time the dialog opens
-  const { data: licenses } = useQuery({
-    queryKey: ['licenses'],
-    queryFn: () => import('virtual:licenses').then((module) => module.default),
-    enabled: open,
-    staleTime: Infinity,
-  })
+  const openExternal = useAtomSet(openExternalAtom)
+  const licenses = useAtomValue(open ? licensesAtom : closedAtom, dataOf)
 
   const query = search.trim().toLowerCase()
   const shown = licenses?.filter(
@@ -96,7 +98,7 @@ export function LicensesDialog() {
                         <Button
                           variant="link"
                           size="xs"
-                          onClick={() => openExternal.mutate({ url })}
+                          onClick={() => openExternal({ url })}
                           className="h-auto px-0"
                         >
                           <ExternalLink />

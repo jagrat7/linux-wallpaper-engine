@@ -1,16 +1,19 @@
-import * as fs from 'node:fs'
-import { CACHE_TTL } from '@wallpaperx/contracts/app'
+import * as fs from 'node:fs/promises'
+import { Effect } from 'effect'
 import {
   providerDescriptor,
   type FolderAction,
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
-import type { MutationResult, Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { downloadFolder } from '../../../utils/downloads'
-import { invalidationService } from '../../invalidation'
-import { remoteService } from '../../remotes/remote'
-import type { IProvider } from '../provider.interface'
-import { CHANGE_DEBOUNCE_MS, noRemote } from '../provider.utils'
+import { toError } from '../../../utils/effect'
+import { ProviderRejected, type IProvider } from '../provider.interface'
+import {
+  makeLibraryScan,
+  removeThroughRemote,
+  type LibraryScan,
+  type RemoteOf,
+} from '../provider.utils'
 import { readDownloads, FOLDERS_MESSAGE } from './wallhaven.utils'
 
 /**
@@ -25,22 +28,46 @@ import { readDownloads, FOLDERS_MESSAGE } from './wallhaven.utils'
 export class WallhavenProvider implements IProvider {
   readonly descriptor = providerDescriptor('wallhaven')
 
-  private remembered: { wallpapers: Wallpaper[]; at: number } | null = null
-  // The scan in progress, shared by every caller until it settles
-  private scan: Promise<Wallpaper[]> | null = null
-  // Why the last scan could not make the folder; null when it could
-  private problem: string | null = null
-  private watcher: fs.FSWatcher | null = null
-  private changeTimer: ReturnType<typeof setTimeout> | undefined
+  /**
+   * `remote` is the Wallhaven remote that deletes downloads, and `announce`
+   * tells the UI the library changed. Its watch closes with the scope it is made in.
+   */
+  static readonly make = (remote: RemoteOf, announce: () => void) =>
+    Effect.map(
+      // Make the folder when it is not there yet, so it can be watched, then read it
+      makeLibraryScan<string | null, never>(
+        Effect.gen(function* () {
+          const folder = yield* Effect.promise(() => downloadFolder('wallhaven'))
+          return yield* Effect.tryPromise({
+            try: () => fs.mkdir(folder, { recursive: true }),
+            catch: toError,
+          }).pipe(
+            Effect.andThen(Effect.promise(() => readDownloads(folder))),
+            Effect.map((wallpapers) => ({ wallpapers, folders: [folder], found: null })),
+            Effect.catch((error) =>
+              Effect.succeed({
+                wallpapers: [],
+                folders: [],
+                found: `Cannot make the download folder ${folder}: ${error.message}`,
+              }),
+            ),
+          )
+        }),
+        announce,
+      ),
+      (library) => new WallhavenProvider(remote, library),
+    )
 
-  /** `folder` is where downloads land; tests pass their own. */
-  constructor(
-    private readonly folder: () => string | Promise<string> = () => downloadFolder('wallhaven'),
+  private constructor(
+    private readonly remote: RemoteOf,
+    // Why the last scan could not make the folder; null when it could
+    private readonly library: LibraryScan<string | null, never>,
   ) {}
 
   /** Ready, unless the last scan could not make the download folder. */
   status(): ProviderStatus {
-    return this.problem ? { state: 'unavailable', message: this.problem } : { state: 'ready' }
+    const problem = this.library.found()
+    return problem ? { state: 'unavailable', message: problem } : { state: 'ready' }
   }
 
   /**
@@ -48,81 +75,17 @@ export class WallhavenProvider implements IProvider {
    * `CACHE_TTL`, or `fresh` is set. A fresh read drops the scan in progress, and
    * later callers share the new one.
    */
-  query(options: { fresh?: boolean } = {}): Promise<Wallpaper[]> {
-    if (options.fresh) this.forget()
-    if (this.scan) return this.scan
-    if (this.remembered && Date.now() - this.remembered.at <= CACHE_TTL) {
-      return Promise.resolve(this.remembered.wallpapers)
-    }
-
-    const scan = this.read()
-      .then((wallpapers) => {
-        // A scan forgotten while it ran still answers its callers, but isn't remembered
-        if (this.scan === scan) this.remembered = { wallpapers, at: Date.now() }
-        return wallpapers
-      })
-      .finally(() => {
-        if (this.scan === scan) this.scan = null
-      })
-    this.scan = scan
-    return scan
+  query(options?: { fresh?: boolean }) {
+    return this.library.query(options)
   }
 
   /**
    * Deletes the download through the Wallhaven remote (ADR 0004); the watcher
    * sees it go. The app manages the folder, so folder actions are refused.
    */
-  async mutate(action: { kind: 'remove'; id: string } | FolderAction): Promise<MutationResult> {
-    if (action.kind !== 'remove') return { success: false, error: FOLDERS_MESSAGE }
-    const remote = remoteService.remoteFor('wallhaven')
-    return remote ? remote.mutate({ kind: 'remove', id: action.id }) : noRemote('wallhaven')
-  }
-
-  /** Make the folder when it is not there yet, so it can be watched, then read it. */
-  private async read(): Promise<Wallpaper[]> {
-    const folder = await this.folder()
-    try {
-      await fs.promises.mkdir(folder, { recursive: true })
-      this.problem = null
-    } catch (error) {
-      this.problem = `Cannot make the download folder ${folder}: ${
-        error instanceof Error ? error.message : String(error)
-      }`
-      return []
-    }
-    const wallpapers = await readDownloads(folder)
-    this.watch(folder)
-    return wallpapers
-  }
-
-  /** Drop the remembered scan and the one in progress; the next query scans again. */
-  private forget(): void {
-    this.remembered = null
-    this.scan = null
-  }
-
-  private watch(folder: string): void {
-    if (this.watcher) return
-    try {
-      const watcher = fs.watch(folder, { recursive: false }, () => this.changed())
-      watcher.on('error', () => {
-        watcher.close()
-        if (this.watcher === watcher) this.watcher = null
-      })
-      this.watcher = watcher
-    } catch {
-      /* the folder may have gone since the scan; the next scan watches again */
-    }
-  }
-
-  /** Once the folder is quiet, drop the scan and announce `wallpaper.getWallpapers`. */
-  private changed(): void {
-    clearTimeout(this.changeTimer)
-    this.changeTimer = setTimeout(() => {
-      this.forget()
-      invalidationService.emit('wallpaper.getWallpapers')
-    }, CHANGE_DEBOUNCE_MS)
+  mutate(action: { kind: 'remove'; id: string } | FolderAction) {
+    return action.kind === 'remove'
+      ? removeThroughRemote('wallhaven', this.remote, action.id)
+      : Effect.fail(new ProviderRejected({ message: FOLDERS_MESSAGE }))
   }
 }
-
-export const wallhavenProvider = new WallhavenProvider()

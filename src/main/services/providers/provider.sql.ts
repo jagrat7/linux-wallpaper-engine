@@ -20,7 +20,7 @@ import { steamWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wal
 // Rows per statement, well under SQLite's limit on bound values in one statement
 const BATCH = 500
 
-// The columns a scan writes. The rest belong to the app: on_disk, last_seen_at, last_applied_at
+// The columns a scan writes. The rest belong to the app: on_disk, last_applied_at
 const SCANNED_COLUMNS = [
   'kind',
   'workshop_id',
@@ -191,18 +191,15 @@ export const savedWallpapers = (ids: readonly WallpaperKey[]) =>
  * its own provider's wallpapers only and leaves out any other. A wallpaper is
  * added or updated with `on_disk` 1; one of that provider's that the scan no
  * longer finds turns `on_disk` 0 and keeps its row. History stays as it was.
- * Resolves to how many rows changed, not counting `last_seen_at`.
+ * Resolves to how many rows changed.
  */
 export const saveScans = (
   scans: ReadonlyArray<{ provider: ProviderId; wallpapers: readonly Wallpaper[] }>,
-  now: number,
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const updateScanned = sql.literal(
-      [...SCANNED_COLUMNS, 'last_seen_at']
-        .map((column) => `${column} = excluded.${column}`)
-        .join(', '),
+      SCANNED_COLUMNS.map((column) => `${column} = excluded.${column}`).join(', '),
     )
 
     const save = Effect.gen(function* () {
@@ -229,7 +226,7 @@ export const saveScans = (
           )
         })
         for (const batch of Arr.chunksOf(updated, BATCH)) {
-          const rows = Arr.map(batch, (row) => ({ ...row, on_disk: 1, last_seen_at: now }))
+          const rows = Arr.map(batch, (row) => ({ ...row, on_disk: 1 }))
           yield* sql`INSERT INTO wallpapers ${sql.insert(rows)}
             ON CONFLICT (id) DO UPDATE SET on_disk = 1, ${updateScanned}`
         }
@@ -241,7 +238,6 @@ export const saveScans = (
           yield* sql`UPDATE wallpapers SET on_disk = 0 WHERE id IN ${sql.in(batch)}`
         }
 
-        yield* sql`UPDATE wallpapers SET last_seen_at = ${now} WHERE provider = ${provider} AND on_disk = 1`
         changed += updated.length + gone.length
       }
       return changed

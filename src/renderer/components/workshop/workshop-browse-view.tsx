@@ -1,22 +1,25 @@
 import { useMemo, useState } from 'react'
 import { Store } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import { useAtomValue } from '@effect/atom-react'
 import { WallpaperGridLayout } from '@/components/wallpaper/wallpaper-grid-layout'
 import { WorkshopConnectionPrompt } from '@/components/workshop/workshop-connection-prompt'
 import { WorkshopPagination } from '@/components/workshop/workshop-pagination'
-import { rpcQuery } from '@/lib/rpc'
+import { dataOf, errorOf, isLoading, rpcQuery } from '@/lib/rpc'
 import { toWallpaper } from '@/lib/utils'
 import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
 import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperActions } from '@/hooks/use-wallpaper-actions'
 
 interface WorkshopBrowseViewProps {
   remote: RemoteId
   searchQuery: string
   sortBy: string | undefined
   filters: Record<string, string[]>
-  selectedId: string | undefined
+  selectedKey: WallpaperKey | undefined
   onCardClick: (w: Wallpaper) => void
+  actions: WallpaperActions
   columns: number
 }
 
@@ -25,12 +28,13 @@ export function WorkshopBrowseView({
   searchQuery,
   sortBy,
   filters,
-  selectedId,
+  selectedKey,
   onCardClick,
+  actions,
   columns,
 }: WorkshopBrowseViewProps) {
   const [page, setPage] = useState(1)
-  const { data: remoteStatus } = useQuery(rpcQuery('remote.status', { remote }))
+  const remoteStatus = useAtomValue(rpcQuery('remote.status', { remote }), dataOf)
   const isUnavailable = remoteStatus?.state === 'unavailable'
 
   const query: BrowseQuery = useMemo(
@@ -43,11 +47,11 @@ export function WorkshopBrowseView({
     [searchQuery, sortBy, filters, page],
   )
 
-  const { data, error, isLoading, isFetching } = useQuery({
-    ...rpcQuery('remote.browse', { remote, query }),
-    enabled: !isUnavailable,
-    retry: false,
-  })
+  const result = useAtomValue(
+    rpcQuery('remote.browse', { remote, query }, { enabled: !isUnavailable, retry: false }),
+  )
+  const data = dataOf(result)
+  const error = errorOf(result)
 
   const wallpapers = useMemo(
     () => data?.items.map((item) => toWallpaper(item, remote)) ?? [],
@@ -69,10 +73,11 @@ export function WorkshopBrowseView({
     <>
       <WallpaperGridLayout
         wallpapers={wallpapers}
-        isLoading={isLoading}
+        isLoading={isLoading(result)}
         showCompatibilityDot={false}
-        selectedId={selectedId}
+        selectedKey={selectedKey}
         onCardClick={onCardClick}
+        actions={actions}
         columns={columns}
         emptyIcon={Store}
         emptyMessage="No workshop items found"
@@ -85,7 +90,7 @@ export function WorkshopBrowseView({
           totalResults={data.total ?? data.items.length}
           resultsPerPage={data.pageSize ?? data.items.length}
           hasNextPage={Boolean(data.nextCursor)}
-          isFetching={isFetching}
+          isFetching={result.waiting}
           onPageChange={setPage}
         />
       )}

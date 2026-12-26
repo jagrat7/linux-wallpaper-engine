@@ -1,4 +1,5 @@
-import { useMutation } from '@tanstack/react-query'
+import { useAtom } from '@effect/atom-react'
+import { AsyncResult } from 'effect/reactivity'
 import {
   IMAGE_RENDERER_IDS,
   type KindRenderers,
@@ -14,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { invalidate, rpcMutation } from '@/lib/rpc'
+import { rpcMutation } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { ProviderSetupAction } from './provider-setup-action'
 
@@ -29,6 +30,12 @@ const optionState = (option: RendererOption) => {
   return 'not installed'
 }
 
+const chooseAtom = rpcMutation('settings.update', {
+  invalidates: ['settings.get', 'wallpaper.getWallpapers'],
+})
+// Any image provider installs a renderer's backend; local is always there
+const installAtom = rpcMutation('provider.mutate', { invalidates: ['wallpaper.getWallpapers'] })
+
 /**
  * The renderer row in the Configure dialog of Wallhaven, dharmx, bjarneo and Local
  * folders, which share it: which renderer draws their wallpapers (Automatic, swaybg
@@ -37,23 +44,16 @@ const optionState = (option: RendererOption) => {
  */
 export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
   const { options, chosen, active, fallback } = renderers
-  const choose = useMutation({
-    ...rpcMutation('settings.update'),
-    onSettled: () => {
-      void invalidate('settings.get')
-      void invalidate('wallpaper.getWallpapers')
-    },
-  })
-  // Any image provider installs a renderer's backend; local is always there
-  const install = useMutation({
-    ...rpcMutation('provider.mutate'),
-    onSettled: () => void invalidate('wallpaper.getWallpapers'),
-  })
+  const [choice, choose] = useAtom(chooseAtom)
+  const [install, startInstall] = useAtom(installAtom)
 
   const label = (id: string) => options.find((option) => option.id === id)?.backend.label ?? id
   const shown = options.find((option) => option.id === (chosen ?? active))
   const setup = shown && rendererSetup(shown)
-  const refused = install.data && !install.data.success ? install.data.error : undefined
+  const refused =
+    AsyncResult.isSuccess(install) && !install.waiting && !install.value.success
+      ? install.value.error
+      : undefined
   const problem =
     refused ?? (setup?.kind === 'installing' ? undefined : shown && rendererProblem(shown))
   const line = fallback ?? problem
@@ -79,17 +79,17 @@ export function ImageRendererRow({ renderers }: { renderers: KindRenderers }) {
       {shown && setup && setup.kind !== 'ready' && setup.kind !== 'blocked' && (
         <ProviderSetupAction
           setup={setup}
-          pending={install.isPending}
+          pending={install.waiting}
           onAction={(kind) =>
-            install.mutate({ provider: 'local', action: { kind, renderer: shown.id } })
+            startInstall({ provider: 'local', action: { kind, renderer: shown.id } })
           }
         />
       )}
       <Select
         value={chosen ?? AUTOMATIC}
-        disabled={choose.isPending}
+        disabled={choice.waiting}
         onValueChange={(value) =>
-          choose.mutate({ imageRenderer: IMAGE_RENDERER_IDS.find((id) => id === value) ?? null })
+          choose({ imageRenderer: IMAGE_RENDERER_IDS.find((id) => id === value) ?? null })
         }
       >
         <SelectTrigger size="sm" aria-label="Image renderer" className="max-w-48">

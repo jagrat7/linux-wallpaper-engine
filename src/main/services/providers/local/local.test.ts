@@ -3,11 +3,12 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { trashFolder } from '#test/helpers/electron'
 import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
+import { ProviderService } from '../provider'
 
 // The local provider (JAG-228, ADR 0011) through the RPC routes a user's clicks
 // reach: `provider.mutate` adds and removes folders, `wallpaper.getWallpapers`
@@ -54,10 +55,10 @@ const boot = async () => {
   const { SettingsHandlers } = await import('../../../rpc/routes/settings')
   return {
     app,
-    providers: (await app.load('providers')).providerService,
-    provider: inProcessCaller(ProviderRpcs, ProviderHandlers),
-    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers),
-    settings: inProcessCaller(SettingsRpcs, SettingsHandlers),
+    providers: app.service(ProviderService),
+    provider: inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime),
+    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime),
+    settings: inProcessCaller(SettingsRpcs, SettingsHandlers, app.runtime),
   }
 }
 let s: Awaited<ReturnType<typeof boot>>
@@ -75,7 +76,7 @@ afterAll(async () => {
 /** The local images in the library: a fresh scan, as Refresh starts, or what the provider remembers. */
 const localLibrary = async (fresh = true): Promise<Wallpaper[]> => {
   if (fresh) s.providers.refreshLibrary()
-  const library = await s.providers.readLibrary({ settled: true })
+  const library = await app.run(s.providers.readLibrary({ settled: true }))
   return library.filter((wallpaper) => wallpaper.provider === 'local')
 }
 const addFolder = (folderOrFile: string) =>
@@ -89,9 +90,13 @@ const removeFolder = (folder: string) =>
     action: { kind: 'remove-folder', path: folder },
   })
 const localFolders = async () => (await s.settings('settings.get')).localFolders
-const localStatus = async () =>
-  (await s.wallpaper('wallpaper.getWallpapers')).providers.find(({ id }) => id === 'local')?.built
-    ?.status
+const localStatus = async () => {
+  const { providers } = await waitFor(
+    () => s.wallpaper('wallpaper.getWallpapers'),
+    (read) => read.providers.length > 0,
+  )
+  return providers.find(({ id }) => id === 'local')?.built?.status
+}
 
 /** Empties the folders and the folder list, so each run starts from nothing added. */
 const reset = async () => {
@@ -579,9 +584,8 @@ describe('the local provider, by example', () => {
   })
 
   it('says which folder it cannot read, and is unavailable when it can read none', async () => {
-    const { invalidationService } = await app.load('invalidation')
     const announced: string[] = []
-    const unsubscribe = invalidationService.subscribe((key) => announced.push(key))
+    const unsubscribe = onInvalidate(app.runtime, (key) => announced.push(key))
     // The folders hold no images, so only the status changes, and Settings still hears of it
     const scanAnnounces = async (announces: boolean) => {
       announced.length = 0

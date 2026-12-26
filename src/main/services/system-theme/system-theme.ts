@@ -1,93 +1,110 @@
-import type { FSWatcher } from 'node:fs'
-import { invalidationService } from '../invalidation'
-import type { ISystemThemeService, SystemThemePlatform } from './system-theme.interface'
+import { Context, Effect, Layer, Stream, SubscriptionRef, SynchronizedRef } from 'effect'
+import type { SystemTheme } from '@wallpaperx/contracts/theme'
+import { currentDesktop } from '../../utils/config'
+import { fromPromise } from '../../utils/effect'
+import { InvalidationService } from '../invalidation'
+import type { SystemThemePlatform } from './system-theme.interface'
 import {
   detectSystemTheme,
   electronTheme,
-  themeRefresh,
+  platformChanges,
+  sameTheme,
+  themeFileChanges,
   WATCH_DEBOUNCE_MS,
-  watchThemeFiles,
 } from './system-theme.utils'
 import { desktopThemeProviders } from './providers'
 
 /**
  * The desktop's light or dark scheme and palette, read from the platform (Electron
- * or the desktop portal) and the current desktop's theme files. While watching, a
- * change announces `settings.systemTheme` on the invalidation service.
+ * or the desktop portal) and the current desktop's theme files. From the first
+ * read on, it watches them and announces `settings.systemTheme` on the
+ * invalidation service when the theme changes. The watch is a fiber in the
+ * layer's scope, so it stops when the layer is released.
  */
-class SystemThemeService implements ISystemThemeService {
-  private static instance: SystemThemeService | null = null
+export class SystemThemeService extends Context.Service<
+  SystemThemeService,
+  {
+    /** Reads the scheme from Electron's native theme and system preferences. */
+    configureElectronPlatform(
+      nativeTheme: typeof import('electron').nativeTheme,
+      systemPreferences: typeof import('electron').systemPreferences,
+    ): void
 
-  // The theme provider of the current desktop, picked once from XDG_CURRENT_DESKTOP
-  private provider = desktopThemeProviders.find((candidate) =>
-    candidate.matches(process.env.XDG_CURRENT_DESKTOP?.toLowerCase() ?? ''),
+    /** Reads the scheme from `platform` from now on, moving the watch over to it when watching. */
+    configurePlatform(platform: SystemThemePlatform): void
+
+    /**
+     * The current system theme, read again. The first read starts the watch. A read
+     * that fails logs a warning and gives the last theme read; with none, it dies.
+     */
+    readonly getTheme: Effect.Effect<SystemTheme>
+  }
+>()('wallpaperx/SystemThemeService') {
+  static readonly layer = Layer.effect(
+    SystemThemeService,
+    Effect.gen(function* () {
+      const invalidation = yield* InvalidationService
+      const desktop = yield* currentDesktop
+      const services = yield* Effect.context()
+      const scope = yield* Effect.scope
+
+      // The theme provider of the current desktop, picked once from XDG_CURRENT_DESKTOP
+      const provider = desktopThemeProviders.find((candidate) => candidate.matches(desktop))
+      const platform = yield* SubscriptionRef.make<SystemThemePlatform | null>(null)
+      const lastTheme = yield* SynchronizedRef.make<SystemTheme | null>(null)
+
+      const refresh = SynchronizedRef.modifyEffect(lastTheme, (previous) =>
+        SubscriptionRef.get(platform).pipe(
+          Effect.flatMap((current) =>
+            fromPromise(() => detectSystemTheme(provider, current?.readScheme() ?? null)),
+          ),
+          Effect.tap((theme) =>
+            previous !== null && !sameTheme(previous, theme)
+              ? Effect.sync(() => invalidation.emit('settings.systemTheme'))
+              : Effect.void,
+          ),
+          Effect.map((theme) => [theme, theme] as const),
+          Effect.catch((error) =>
+            Effect.logWarning('Failed to refresh system theme:', error).pipe(
+              Effect.andThen(
+                previous === null
+                  ? Effect.fail(error)
+                  : Effect.succeed([previous, previous] as const),
+              ),
+            ),
+          ),
+        ),
+      )
+
+      const watch = Stream.merge(
+        SubscriptionRef.changes(platform).pipe(
+          Stream.switchMap((current) =>
+            current === null ? Stream.empty : platformChanges(current),
+          ),
+        ),
+        themeFileChanges(provider?.watchPaths ?? []).pipe(Stream.debounce(WATCH_DEBOUNCE_MS)),
+      ).pipe(
+        Stream.buffer({ capacity: 1, strategy: 'sliding' }),
+        Stream.runForEach(() => Effect.ignore(refresh)),
+        Effect.provideContext(services),
+      )
+
+      let watching = false
+      const startWatching = Effect.suspend(() => {
+        if (watching) return Effect.void
+        watching = true
+        return Effect.asVoid(Effect.forkIn(watch, scope))
+      })
+
+      const configurePlatform = (next: SystemThemePlatform): void =>
+        Effect.runSync(SubscriptionRef.set(platform, next))
+
+      return SystemThemeService.of({
+        configureElectronPlatform: (nativeTheme, systemPreferences) =>
+          configurePlatform(electronTheme.createPlatform(nativeTheme, systemPreferences)),
+        configurePlatform,
+        getTheme: startWatching.pipe(Effect.andThen(refresh), Effect.orDie),
+      })
+    }),
   )
-  private platform: SystemThemePlatform | null = null
-  private watching = false
-  private fileWatchers: FSWatcher[] = []
-  private stopPlatformWatching: (() => void) | null = null
-  private refreshCoordinator = themeRefresh.createCoordinator({
-    detect: () => detectSystemTheme(this.provider, this.platform?.readScheme() ?? null),
-    debounceMs: WATCH_DEBOUNCE_MS,
-    onChange: () => invalidationService.emit('settings.systemTheme'),
-    onError: (error) => console.warn('Failed to refresh system theme:', error),
-  })
-
-  private constructor() {}
-
-  static getInstance(): SystemThemeService {
-    if (!SystemThemeService.instance) {
-      SystemThemeService.instance = new SystemThemeService()
-    }
-    return SystemThemeService.instance
-  }
-
-  /** Reads the scheme from Electron's native theme and system preferences. */
-  configureElectronPlatform(
-    nativeTheme: typeof import('electron').nativeTheme,
-    systemPreferences: typeof import('electron').systemPreferences,
-  ): void {
-    this.configurePlatform(electronTheme.createPlatform(nativeTheme, systemPreferences))
-  }
-
-  /** Reads the scheme from `nextPlatform` from now on, moving the watch over to it when watching. */
-  configurePlatform(nextPlatform: SystemThemePlatform): void {
-    this.stopPlatformWatching?.()
-    this.platform = nextPlatform
-    this.stopPlatformWatching = this.watching
-      ? this.platform.subscribe(this.refreshCoordinator.requestRefresh)
-      : null
-  }
-
-  /** The current system theme. Starts watching for changes on the first call. */
-  getTheme() {
-    if (!this.watching) this.startWatching()
-    return this.refreshCoordinator.refresh()
-  }
-
-  /** Watches the platform and the desktop's theme files; does nothing when already watching. */
-  startWatching(): void {
-    if (this.watching) return
-    this.watching = true
-    this.stopPlatformWatching =
-      this.platform?.subscribe(this.refreshCoordinator.requestRefresh) ?? null
-    this.fileWatchers = watchThemeFiles(
-      this.provider?.watchPaths ?? [],
-      this.refreshCoordinator.requestDebouncedRefresh,
-      (error) => console.warn('Failed to watch system theme:', error),
-    )
-  }
-
-  /** Stops every watch and drops a pending debounced refresh. */
-  stopWatching(): void {
-    if (!this.watching) return
-    this.watching = false
-    this.stopPlatformWatching?.()
-    this.stopPlatformWatching = null
-    this.fileWatchers.forEach((watcher) => watcher.close())
-    this.fileWatchers = []
-    this.refreshCoordinator.cancelDebouncedRefresh()
-  }
 }
-
-export const systemThemeService = SystemThemeService.getInstance()

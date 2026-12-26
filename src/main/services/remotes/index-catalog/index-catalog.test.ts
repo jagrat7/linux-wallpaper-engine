@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { Effect } from 'effect'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test'
 import {
@@ -10,10 +11,15 @@ import {
   INDEX_CATALOG_TTL_MS,
   type IndexCatalogId,
 } from '@wallpaperx/contracts/index-catalog'
-import type { BrowseQuery, RemoteControls, RemoteItem } from '@wallpaperx/contracts/remote'
+import type {
+  BrowseQuery,
+  RemoteAction,
+  RemoteControls,
+  RemoteItem,
+} from '@wallpaperx/contracts/remote'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { encodeWorkshopCursor } from '../../../../shared/utils/workshop-cursor'
-import { bootApp, type TestApp } from '#test/helpers/app'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import {
@@ -25,7 +31,10 @@ import {
   type FakeImageFailure,
   type FakeTrouble,
 } from '#test/helpers/index-catalogs'
+import { clockedRuntime } from '#test/helpers/test-clock'
 import { createTestEnv } from '#test/helpers/test-env'
+import type { IndexCatalogRemote } from './index-catalog'
+import { ProviderService } from '../../providers/provider'
 
 // The index catalogs, dharmx and bjarneo (JAG-231, ADR 0012), against the fake
 // catalogs in test/helpers/index-catalogs.ts: a server on 127.0.0.1 that `fetch`
@@ -33,7 +42,8 @@ import { createTestEnv } from '#test/helpers/test-env'
 // and that refuses every other host. Browsing and downloads go through the RPC
 // routes the Browse page calls; the library through the providers, on the test
 // machine's database and userData folder. What hangs on time (the saved index's
-// age, outages) runs the remote on a clock the test moves.
+// age, outages) runs the remote on Effect's TestClock, which the test moves
+// (test/helpers/test-clock.ts).
 
 const env = createTestEnv()
 writeFakeSwaybg(env.bin)
@@ -80,15 +90,16 @@ const catalogId = fc.constantFrom(...INDEX_CATALOG_IDS)
 const launchRemotes = async () => {
   await quitPrevious()
   vi.resetModules()
+  const { makeAppRuntime } = await import('../../../runtime')
   const { inProcessCaller } = await import('../../../rpc/client')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
-  const { remoteService } = await import('../remote')
-  const { invalidationService } = await import('../../invalidation')
+  const runtime = makeAppRuntime()
   const announced: string[] = []
-  invalidationService.subscribe((key) => announced.push(key))
-  disposers.push(() => remoteService.disposeRemotes())
-  return { remote: inProcessCaller(RemoteRpcs, RemoteHandlers), announced }
+  onInvalidate(runtime, (key) => announced.push(key))
+  // Disposing the runtime disposes the remotes, as quitting does
+  disposers.push(() => runtime.dispose())
+  return { remote: inProcessCaller(RemoteRpcs, RemoteHandlers, runtime), announced }
 }
 
 /** A fresh launch of the whole app on the test machine's database. */
@@ -103,25 +114,22 @@ const launchApp = async () => {
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
   const { ProviderHandlers } = await import('../../../rpc/routes/provider')
   const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
-  const { remoteService } = await import('../remote')
-  disposers.push(() => remoteService.disposeRemotes())
-  const { invalidationService } = await app.load('invalidation')
   const announced: string[] = []
-  invalidationService.subscribe((key) => announced.push(key))
-  const { providerService: providers } = await app.load('providers')
+  onInvalidate(app.runtime, (key) => announced.push(key))
+  const providers = app.service(ProviderService)
   return {
     app,
     announced,
-    remote: inProcessCaller(RemoteRpcs, RemoteHandlers),
-    provider: inProcessCaller(ProviderRpcs, ProviderHandlers),
-    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers),
+    remote: inProcessCaller(RemoteRpcs, RemoteHandlers, app.runtime),
+    provider: inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime),
+    wallpaper: inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime),
     /**
      * `id`'s downloads in the library, from a fresh scan or what the provider
      * remembers, each checked to say when it was added, then without it.
      */
     library: async (id: IndexCatalogId, fresh = true): Promise<Omit<Wallpaper, 'dateAdded'>[]> => {
       if (fresh) providers.refreshLibrary()
-      const library = await providers.readLibrary({ settled: true })
+      const library = await app.run(providers.readLibrary({ settled: true }))
       return library
         .filter((wallpaper) => wallpaper.provider === id)
         .toSorted(byId)
@@ -133,30 +141,57 @@ const launchApp = async () => {
   }
 }
 
-/** A catalog's remote on a clock the test moves, keeping its index in `indexes`. */
+/**
+ * A catalog's remote on a clock the test moves, keeping its index in
+ * `indexes`. A request times out after `timeoutMs` only in a call that
+ * `expire`s it, once it has hung that long.
+ */
 const clockedRemote = async (
   id: IndexCatalogId,
   { timeoutMs = 5000, indexes = path.join(env.root, 'clocked-indexes'), now = 1_000_000 } = {},
 ) => {
   const { DharmxRemote } = await import('./dharmx/dharmx')
   const { BjarneoRemote } = await import('./bjarneo/bjarneo')
-  const clock = { now, statusAnnounced: 0, controlsAnnounced: 0 }
-  const Remote = id === 'dharmx' ? DharmxRemote : BjarneoRemote
-  const remote = new Remote({
-    now: () => clock.now,
+  const clock = await clockedRuntime({ start: now, timeoutMs })
+  disposers.push(() => clock.dispose())
+  const events = { statusAnnounced: 0, controlsAnnounced: 0 }
+  const options = {
     emitStatusChange: () => {
-      clock.statusAnnounced++
+      events.statusAnnounced++
     },
     emitControlsChange: () => {
-      clock.controlsAnnounced++
+      events.controlsAnnounced++
     },
     folder: async () => path.join(env.root, 'clocked-downloads', id),
     indexFolder: async () => indexes,
     timeoutMs,
-  })
-  disposers.push(() => remote.dispose())
-  return { remote, clock }
+  }
+  const made: IndexCatalogRemote = await clock.make<IndexCatalogRemote>(
+    id === 'dharmx' ? DharmxRemote.make(options) : BjarneoRemote.make(options),
+  )
+  const remote = {
+    browse: (query: BrowseQuery, driving?: { expire?: boolean }) =>
+      clock.run(made.browse(query), driving),
+    /** Browses each of `queries` at once. */
+    browseAll: (queries: BrowseQuery[]) =>
+      clock.run(
+        Effect.all(
+          queries.map((query) => made.browse(query)),
+          { concurrency: 'unbounded' },
+        ),
+      ),
+    mutate: (action: RemoteAction, driving?: { expire?: boolean }) =>
+      clock.run(made.mutate(action), driving),
+    status: () => made.status(),
+    get controls() {
+      return made.controls
+    },
+  }
+  return { remote, clock, events }
 }
+
+/** Whether `trouble` leaves a request waiting, so only its timeout ends it. */
+const hangs = (trouble: FakeTrouble) => trouble.kind === 'hang' || trouble.kind === 'stall'
 
 // ── What the index says: a model of ADR 0012's rules ───────────────────────
 
@@ -721,7 +756,7 @@ describe('the index over time', () => {
             fs.rmSync(indexes, { recursive: true, force: true })
             let version = 0
             fake.catalog(id).files = simpleFiles(count, version)
-            let { remote, clock } = await clockedRemote(id, { indexes })
+            let { remote, clock, events } = await clockedRemote(id, { indexes })
 
             // The model: the copy the remote has (memory, else disk), and the version it holds
             let held: { checkedAt: number; version: number } | null = null
@@ -732,14 +767,14 @@ describe('the index over time', () => {
 
             for (const next of steps) {
               if (next.kind === 'wait') {
-                clock.now += next.ms
+                await clock.advance(next.ms)
               } else if (next.kind === 'change') {
                 version++
                 fake.catalog(id).files = simpleFiles(count, version)
               } else if (next.kind === 'relaunch') {
                 const now = clock.now
                 await quitPrevious()
-                ;({ remote, clock } = await clockedRemote(id, { indexes, now }))
+                ;({ remote, clock, events } = await clockedRemote(id, { indexes, now }))
                 loaded = false
                 announced = 0
               } else {
@@ -753,12 +788,12 @@ describe('the index over time', () => {
                 }
                 loaded = true
                 if (changed) announced++
-                const pages = await Promise.all(
-                  Array.from({ length: next.together }, () => remote.browse({ limit: 1 })),
+                const pages = await remote.browseAll(
+                  Array.from({ length: next.together }, () => ({ limit: 1 })),
                 )
                 for (const page of pages) expect(page.total).toBe(count + held.version)
                 expect(fake.catalog(id).indexCalls).toEqual(calls)
-                expect(clock.controlsAnnounced).toBe(announced)
+                expect(events.controlsAnnounced).toBe(announced)
                 expect(remote.status()).toEqual({ state: 'ready', downloads: [] })
               }
             }
@@ -783,32 +818,32 @@ describe('the index over time', () => {
             const indexes = path.join(env.root, 'clocked-indexes')
             fs.rmSync(indexes, { recursive: true, force: true })
             fake.catalog(id).files = simpleFiles(3, 0)
-            const { remote, clock } = await clockedRemote(id, { timeoutMs: 150, indexes })
+            const { remote, clock, events } = await clockedRemote(id, { timeoutMs: 150, indexes })
 
             for (const [strike, [trouble, message]] of failures.entries()) {
               fake.catalog(id).troubles.push(trouble)
-              const announced = clock.statusAnnounced
+              const announced = events.statusAnnounced
               const calls = fake.catalog(id).indexCalls.length
-              await expect(remote.browse({})).rejects.toThrow(message)
+              await expect(remote.browse({}, { expire: hangs(trouble) })).rejects.toThrow(message)
               expect(fake.catalog(id).indexCalls).toHaveLength(calls + 1)
               expect(remote.status()).toEqual({ state: 'unavailable', message, downloads: [] })
-              expect(clock.statusAnnounced).toBeGreaterThan(announced)
+              expect(events.statusAnnounced).toBeGreaterThan(announced)
 
               // While it lasts, nothing is asked: neither a browse nor the controls
               const lasts = Math.min(30_000 * 2 ** strike, 300_000)
-              clock.now += lasts - 1
+              await clock.advance(lasts - 1)
               await expect(remote.browse({ search: 'x' })).rejects.toThrow(message)
               expect(remote.controls.sections.map((section) => section.id)).toEqual(['all'])
               expect(fake.catalog(id).indexCalls).toHaveLength(calls + 1)
               expect(remote.status().state).toBe('unavailable')
-              clock.now += 1
+              await clock.advance(1)
               expect(remote.status().state).toBe('ready')
             }
 
             // A readable index ends the outage and is browsed
             expect((await remote.browse({})).total).toBe(3)
             expect(remote.status()).toEqual({ state: 'ready', downloads: [] })
-            expect(clock.controlsAnnounced).toBe(1)
+            expect(events.controlsAnnounced).toBe(1)
           },
         ),
         params(12),
@@ -835,7 +870,7 @@ describe('the index over time', () => {
             expect((await remote.browse({})).total).toBe(5)
 
             for (const [strike, [trouble]] of failures.entries()) {
-              clock.now += INDEX_CATALOG_TTL_MS
+              await clock.advance(INDEX_CATALOG_TTL_MS)
               if (relaunch) {
                 const now = clock.now
                 await quitPrevious()
@@ -844,15 +879,15 @@ describe('the index over time', () => {
               fake.catalog(id).troubles.push(trouble)
               const calls = fake.catalog(id).indexCalls.length
               // The saved copy answers, and the catalog stays usable
-              expect((await remote.browse({})).total).toBe(5)
+              expect((await remote.browse({}, { expire: hangs(trouble) })).total).toBe(5)
               expect(fake.catalog(id).indexCalls).toHaveLength(calls + 1)
               expect(remote.status()).toEqual({ state: 'ready', downloads: [] })
               // A relaunch forgets the failures before
               const lasts = Math.min(30_000 * 2 ** (relaunch ? 0 : strike), 300_000)
-              clock.now += lasts - 1
+              await clock.advance(lasts - 1)
               expect((await remote.browse({ search: 'image' })).total).toBe(5)
               expect(fake.catalog(id).indexCalls).toHaveLength(calls + 1)
-              clock.now += 1
+              await clock.advance(1)
               if (strike < failures.length - 1) continue
               // Over: the next browse checks with the ETag, and nothing changed
               expect((await remote.browse({})).total).toBe(5)
@@ -1155,7 +1190,10 @@ describe('downloads', () => {
             const { remote } = await clockedRemote(id, { timeoutMs: 200 })
             await remote.browse({})
 
-            const result = await remote.mutate({ kind: 'download', id: file.path })
+            const result = await remote.mutate(
+              { kind: 'download', id: file.path },
+              { expire: breaks === 'stall' },
+            )
             const error = {
               // A server error starts an outage; the saved index still browses
               status: serverDown(id, 503),
@@ -1252,7 +1290,10 @@ describe('downloads', () => {
       const announcements = () =>
         s.announced.filter((key) => key === 'wallpaper.getWallpapers').length
       const status = async (id: IndexCatalogId) => {
-        const { providers } = await s.wallpaper('wallpaper.getWallpapers')
+        const { providers } = await waitFor(
+          () => s.wallpaper('wallpaper.getWallpapers'),
+          (read) => read.providers.length > 0,
+        )
         return providers.find((provider) => provider.id === id)?.built?.status
       }
 
@@ -1336,7 +1377,6 @@ describe('downloads', () => {
       }
       fake.bjarneo.files = [file]
       const s = await launchApp()
-      await s.app.load('supervisor')
       const screen = env.screen('CAT-1')
       expect(
         await s.remote('remote.mutate', {

@@ -52,9 +52,6 @@ export const awwwEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
   XDG_CACHE_HOME: awwwCacheHome(env),
 })
 
-/** What a start answers once the app is quitting. */
-export const AWWW_QUITTING_MESSAGE = 'The app is quitting'
-
 /** What a start answers in window mode: awww draws on screens only. */
 export const AWWW_WINDOW_MODE_MESSAGE = 'Still images cannot be shown in window mode'
 

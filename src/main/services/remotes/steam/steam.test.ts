@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import fc from 'fast-check'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
@@ -8,6 +10,7 @@ import {
 import { WORKSHOP_RESOLUTION_OPTIONS, WORKSHOP_TAG_OPTIONS } from '@wallpaperx/contracts/workshop'
 import { PROVIDER_DESCRIPTORS } from '@wallpaperx/contracts/provider'
 import { REMOTE_IDS, type BrowseQuery, type RemoteItem } from '@wallpaperx/contracts/remote'
+import { onInvalidate } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor } from '#test/helpers/fake-commands'
 import { fakeSteam, resetFakeSteam, type FakeWorkshopItem } from '#test/helpers/steamworks'
@@ -21,29 +24,34 @@ import { createTestEnv } from '#test/helpers/test-env'
 const env = createTestEnv()
 afterAll(() => env.dispose())
 
-const steamRuns = (running: boolean) => {
+// The default pid is above Linux's highest, so it is never a process of this machine
+const steamRuns = (running: boolean, pid = 9_999_999) => {
   fakeSteam().running = running
-  env.stub('pgrep', running ? [{ args: '-x steam', stdout: '4242\n' }] : [{ exitCode: 1 }])
+  env.stub(
+    'pgrep',
+    running ? [{ args: '-x steam|steamwebhelper', stdout: `${pid}\n` }] : [{ exitCode: 1 }],
+  )
 }
 
 /** A fresh app process: the remote, its routes and the invalidation service, none connected yet. */
 const launch = async () => {
   vi.resetModules()
+  const { makeAppRuntime } = await import('../../../runtime')
   const { inProcessCaller } = await import('../../../rpc/client')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
-  const { remoteService } = await import('../remote')
-  const { invalidationService } = await import('../../invalidation')
+  const runtime = makeAppRuntime()
   const announced = { status: 0 }
-  invalidationService.subscribe((key) => {
+  onInvalidate(runtime, (key) => {
     if (key === 'remote.status') announced.status++
   })
-  disposers.push(() => remoteService.disposeRemotes())
-  return { call: inProcessCaller(RemoteRpcs, RemoteHandlers), announced }
+  // Disposing the runtime disposes the remotes, as quitting does
+  disposers.push(() => runtime.dispose())
+  return { call: inProcessCaller(RemoteRpcs, RemoteHandlers, runtime), announced }
 }
-const disposers: (() => void)[] = []
-afterEach(() => {
-  for (const dispose of disposers.splice(0)) dispose()
+const disposers: (() => Promise<void>)[] = []
+afterEach(async () => {
+  for (const dispose of disposers.splice(0)) await dispose()
   resetFakeSteam()
 })
 
@@ -261,6 +269,28 @@ describe('Steam', () => {
     },
     timeout(20_000),
   )
+
+  it('is looked up again only when the process found is gone or has become another program', async () => {
+    vi.resetModules()
+    const { defaultIsSteamRunning } = await import('./steam.utils')
+    for (const end of ['exit', 'exec sleep 60']) {
+      const steam = spawn('bash', [
+        '-c',
+        `printf steam > /proc/$$/comm; echo named; read -r; ${end}`,
+      ])
+      disposers.push(async () => {
+        steam.kill()
+      })
+      await once(steam.stdout, 'data')
+      steamRuns(true, steam.pid)
+      expect(await defaultIsSteamRunning()).toBe(true)
+
+      steamRuns(false)
+      expect(await defaultIsSteamRunning()).toBe(true)
+      steam.stdin.write('\n')
+      await waitFor(defaultIsSteamRunning, (running) => !running)
+    }
+  })
 
   it('answers only for a remote this version has, which every provider that says it has one does (ADR 0004)', async () => {
     const { call } = await launch()

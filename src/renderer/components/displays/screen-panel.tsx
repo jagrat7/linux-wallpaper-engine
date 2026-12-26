@@ -1,6 +1,8 @@
-import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useCallback, useState } from 'react'
+import { useAtom, useAtomValue } from '@effect/atom-react'
 import { Link } from '@tanstack/react-router'
+import { Effect, Fiber } from 'effect'
+import { Atom } from 'effect/reactivity'
 import { Check, ImageIcon, ListVideo, Pause, Play, Shuffle, Square } from 'lucide-react'
 import {
   WALLPAPER_APPLY_FAILED_MESSAGE,
@@ -29,7 +31,7 @@ import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
 import { WallpaperSettings } from '@/components/wallpaper/details-card/wallpaper-settings'
 import { useGlass } from '@/hooks/use-glass'
 import { useWallpapers } from '@/hooks/use-wallpapers'
-import { rpcCall, rpcQuery } from '@/lib/rpc'
+import { call, dataOf, errorOf, rpcQuery, runtime } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { screenTitle, type ScreenView } from './display-map'
 import { WallpaperPicker } from './wallpaper-picker'
@@ -41,22 +43,32 @@ type ScreenAction =
   | { kind: 'pause' | 'resume' | 'stop'; screens: string[] }
 
 // `screen` left out means every screen
-const runAction = (action: ScreenAction, screen?: string): Promise<ApplyResult> => {
+const runAction = (action: ScreenAction, screen?: string) => {
   switch (action.kind) {
     case 'show':
-      return rpcCall('wallpaper.setWallpaper', { backgroundId: action.backgroundId, screen })
+      return call('wallpaper.setWallpaper', { backgroundId: action.backgroundId, screen })
     case 'random':
-      return rpcCall('wallpaper.random', { screen })
+      return call('wallpaper.random', { screen })
     case 'playlist':
-      return rpcCall('playlist.start', { playlistId: action.playlistId, screen })
+      return call('playlist.start', { playlistId: action.playlistId, screen })
     case 'pause':
-      return rpcCall('wallpaper.pause', { screen: action.screens })
+      return call('wallpaper.pause', { screen: action.screens })
     case 'resume':
-      return rpcCall('wallpaper.resume', { screen: action.screens })
+      return call('wallpaper.resume', { screen: action.screens })
     default:
-      return rpcCall('wallpaper.stopWalpaper', { screen: action.screens })
+      return call('wallpaper.stopWalpaper', { screen: action.screens })
   }
 }
+
+// Each target's own action, so one target's result never shows on another. A started one runs on
+// after its panel closes. The answer keeps the action, for what the panel says about it
+const actionAtom = Atom.family((screen: string | undefined) =>
+  runtime.fn((action: ScreenAction) =>
+    Effect.forkDetach(
+      Effect.map(runAction(action, screen), (result: ApplyResult) => ({ ran: action, result })),
+    ).pipe(Effect.flatMap(Fiber.join)),
+  ),
+)
 
 const names = (views: ScreenView[]) => views.map(({ display }) => display.name)
 
@@ -67,17 +79,18 @@ interface ScreenPanelProps {
   all: boolean
 }
 
-/** Controls for one screen, or for all of them. Give it a `key` per target, so a result never outlives it. */
+/** Controls for one screen, or for all of them. Give it a `key` per target, so an open dialog never outlives it. */
 export function ScreenPanel({ screens, all }: ScreenPanelProps) {
   const glass = useGlass()
   const [picking, setPicking] = useState(false)
   const { wallpapers } = useWallpapers()
-  const { data: playlists = [] } = useQuery(rpcQuery('playlist.list'))
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
+  const playlists = useAtomValue(rpcQuery('playlist.list'), dataOf) ?? []
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
   const [first] = screens
   const screen = all ? undefined : first.display.name
-  const action = useMutation({ mutationFn: (next: ScreenAction) => runAction(next, screen) })
+  const [action, act] = useAtom(actionAtom(screen))
+  const reset = useCallback(() => act(Atom.Reset), [act])
 
   const wallpaperOn = ({ active }: ScreenView) =>
     wallpapers.find(({ path }) => path === active?.wallpaper.backgroundId)
@@ -90,10 +103,12 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
   // A deleted playlist keeps playing without its details in `playlist`, so its id decides
   const wallpaper = single && !single.active?.playlistId ? wallpaperOn(single) : undefined
 
-  const { data: result, variables: ran } = action
+  // While the next action runs, or once it could not be sent, the last one's result is out of date
+  const callError = action.waiting ? undefined : errorOf(action)
+  const { ran, result } = (action.waiting || callError ? undefined : dataOf(action)) ?? {}
   const failed = result?.success === false && !result.missingBackend
   const error =
-    action.error?.message ?? (failed ? (result.error ?? WALLPAPER_APPLY_FAILED_MESSAGE) : null)
+    callError?.message ?? (failed ? (result.error ?? WALLPAPER_APPLY_FAILED_MESSAGE) : null)
   // Only a random pick says what it was; a playlist always needs Wallpaper Engine's backend
   const missingKind = ran?.kind === 'show' ? ran.wallpaperKind : result?.wallpaperKind
   // Screens started together share a process, which pauses as a whole
@@ -131,13 +146,13 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => setPicking(true)} disabled={action.isPending}>
+          <Button size="sm" onClick={() => setPicking(true)} disabled={action.waiting}>
             <ImageIcon />
             Choose wallpaper
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm" variant="outline" disabled={action.isPending}>
+              <Button size="sm" variant="outline" disabled={action.waiting}>
                 <ListVideo />
                 Playlist
               </Button>
@@ -150,7 +165,7 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
                 <DropdownMenuItem
                   key={id}
                   disabled={items.length === 0}
-                  onClick={() => action.mutate({ kind: 'playlist', playlistId: id })}
+                  onClick={() => act({ kind: 'playlist', playlistId: id })}
                 >
                   <span className="truncate">{name}</span>
                   {screens.every(({ playlist }) => playlist?.id === id) ? (
@@ -169,8 +184,8 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => action.mutate({ kind: 'random' })}
-            disabled={action.isPending}
+            onClick={() => act({ kind: 'random' })}
+            disabled={action.waiting}
           >
             <Shuffle />
             Random
@@ -178,10 +193,8 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
           <Button
             size="sm"
             variant="outline"
-            onClick={() =>
-              action.mutate({ kind: paused ? 'resume' : 'pause', screens: names(pausable) })
-            }
-            disabled={action.isPending || pausable.length === 0}
+            onClick={() => act({ kind: paused ? 'resume' : 'pause', screens: names(pausable) })}
+            disabled={action.waiting || pausable.length === 0}
           >
             {paused ? <Play /> : <Pause />}
             {paused ? 'Resume' : 'Pause'}
@@ -189,8 +202,8 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => action.mutate({ kind: 'stop', screens: names(active) })}
-            disabled={action.isPending || active.length === 0}
+            onClick={() => act({ kind: 'stop', screens: names(active) })}
+            disabled={action.waiting || active.length === 0}
           >
             <Square />
             Stop
@@ -198,11 +211,7 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
         </div>
       </div>
 
-      <ErrorMessage
-        message={error}
-        setMessage={action.reset}
-        className="bg-destructive/10 mt-3 mb-0"
-      />
+      <ErrorMessage message={error} setMessage={reset} className="bg-destructive/10 mt-3 mb-0" />
       {alsoChanged.length > 0 && (
         <p role="status" className="text-muted-foreground mt-3 text-sm">
           {alsoChanged.join(', ')} {ran?.kind === 'pause' ? 'paused' : 'resumed'} too, because these
@@ -233,18 +242,18 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
             currentPath={wallpaper?.path}
             onPick={({ path, kind }) => {
               setPicking(false)
-              action.mutate({ kind: 'show', backgroundId: path, wallpaperKind: kind })
+              act({ kind: 'show', backgroundId: path, wallpaperKind: kind })
             }}
           />
         </DialogContent>
       </Dialog>
       <BackendNotInstalledDialog
         open={result?.missingBackend === true}
-        onOpenChange={action.reset}
+        onOpenChange={reset}
         kind={missingKind ?? 'wallpaper-engine'}
       />
       {settings?.debugMode && started && result?.success && (
-        <DebugLogDialog open onClose={action.reset} screen={first.display.name} />
+        <DebugLogDialog open onClose={reset} screen={first.display.name} />
       )}
     </section>
   )

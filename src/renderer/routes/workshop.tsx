@@ -1,11 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { useAtom } from 'jotai'
+import { useAtom } from '@effect/atom-react'
+import { Effect } from 'effect'
 import { PageHeader } from '@/components/page-header'
 import { WorkshopToolbar } from '@/components/workshop/workshop-toolbar'
 import { WorkshopBrowseView } from '@/components/workshop/workshop-browse-view'
 import { WorkshopDiscoverView } from '@/components/workshop/workshop-discover-view'
 import { WorkshopDetailsPanel } from '@/components/workshop/workshop-details-panel'
+import { WallpaperActionDialogs } from '@/components/wallpaper/wallpaper-action-dialogs'
 import { WallpaperGridShell } from '@/components/wallpaper/wallpaper-grid-shell'
 import { ScrollToTopButton } from '@/components/scroll-to-top-button'
 import { RefreshButton } from '@/components/wallpaper/refresh-button'
@@ -13,12 +15,14 @@ import {
   useBrowseControls,
   useDebouncedWorkshopSearchQuery,
 } from '@/contexts/workshop-search-context'
+import { useWallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
-import { invalidate, rpcCall } from '@/lib/rpc'
+import { call, refetch, runtime } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 import { z } from 'zod'
 import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { BrowseProviderDropdown } from '@/components/workshop/browse-provider-dropdown'
 import { selectionOn } from '@/components/workshop/browse-source.utils'
 
@@ -32,6 +36,14 @@ export const Route = createFileRoute('/workshop')({
   validateSearch: browseSearchSchema,
 })
 
+// Rescans the library, then reads the remote's status, its pages and the library again
+const refreshAtom = runtime.fn((_: void, get) =>
+  Effect.andThen(
+    call('wallpaper.invalidateCache'),
+    refetch(get.registry, ['remote.status', 'remote.browse', 'wallpaper.getWallpapers']),
+  ),
+)
+
 function WorkshopPage() {
   const remote = Route.useSearch().remote ?? 'steam'
   const selection = useWallpaperSelection()
@@ -39,11 +51,15 @@ function WorkshopPage() {
   // A wallpaper picked on another source does not carry over to this one, nor come back with it
   const selectedWallpaper = selectionOn(selection.selectedWallpaper, remote)
   if (selection.selectedWallpaper && !selectedWallpaper) setSelectedWallpaper(null)
+  const selectedKey = selectedWallpaper
+    ? wallpaperKey(selectedWallpaper.provider, selectedWallpaper.id)
+    : undefined
+  const actions = useWallpaperActions(remote)
   const [mode, setMode] = useAtom(workshopModeAtom)
   const { sort: workshopSortBy, filters } = useBrowseControls(remote)
   const { debouncedSearchQuery } = useDebouncedWorkshopSearchQuery(remote)
   const { setSelectedUrl } = useWallpaperBackground()
-  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [refreshing, refresh] = useAtom(refreshAtom)
   const [refreshCount, setRefreshCount] = useState(0)
 
   const hasSearchQuery = (debouncedSearchQuery?.trim().length ?? 0) > 0
@@ -56,19 +72,9 @@ function WorkshopPage() {
 
   const viewKey = [remote, debouncedSearchQuery, JSON.stringify(filters), workshopSortBy].join('|')
 
-  const handleRefresh = async () => {
-    setIsRefreshing(true)
-    try {
-      setRefreshCount((count) => count + 1)
-      await rpcCall('wallpaper.invalidateCache')
-      await Promise.all([
-        invalidate('remote.status'),
-        invalidate('remote.browse'),
-        invalidate('wallpaper.getWallpapers'),
-      ])
-    } finally {
-      setIsRefreshing(false)
-    }
+  const handleRefresh = () => {
+    setRefreshCount((count) => count + 1)
+    refresh()
   }
 
   return (
@@ -76,7 +82,7 @@ function WorkshopPage() {
       <PageHeader
         title="Browse"
         titleAddon={<BrowseProviderDropdown remote={remote} />}
-        action={<RefreshButton onClick={handleRefresh} isLoading={isRefreshing} />}
+        action={<RefreshButton onClick={handleRefresh} isLoading={refreshing.waiting} />}
       >
         <WorkshopToolbar
           remote={remote}
@@ -87,18 +93,19 @@ function WorkshopPage() {
       </PageHeader>
 
       <WallpaperGridShell
-        detailsKey={selectedWallpaper?.id}
+        detailsKey={selectedKey}
         details={
           selectedWallpaper ? (
             <WorkshopDetailsPanel
               remote={remote}
               wallpaper={selectedWallpaper}
+              actions={actions}
               onClose={() => setSelectedWallpaper(null)}
             />
           ) : null
         }
       >
-        {(columns) => (
+        {(columns, _width, fullColumns) => (
           <div className="space-y-4">
             {showBrowse ? (
               <WorkshopBrowseView
@@ -107,8 +114,9 @@ function WorkshopPage() {
                 searchQuery={debouncedSearchQuery}
                 sortBy={workshopSortBy}
                 filters={filters}
-                selectedId={selectedWallpaper?.id}
+                selectedKey={selectedKey}
                 onCardClick={toggleWallpaper}
+                actions={actions}
                 columns={columns}
               />
             ) : (
@@ -117,14 +125,17 @@ function WorkshopPage() {
                 remote={remote}
                 sortBy={workshopSortBy}
                 filters={filters}
-                selectedId={selectedWallpaper?.id}
+                selectedKey={selectedKey}
                 onCardClick={toggleWallpaper}
+                actions={actions}
                 columns={columns}
+                fullColumns={fullColumns}
               />
             )}
           </div>
         )}
       </WallpaperGridShell>
+      <WallpaperActionDialogs actions={actions} />
       <ScrollToTopButton />
     </div>
   )

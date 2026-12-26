@@ -1,29 +1,17 @@
-import { Effect } from 'effect'
+import { Effect, Stream, type Context, type Layer } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { vi } from 'vite-plus/test'
+import type { InvalidationKey } from '@wallpaperx/contracts/app'
+import type { AppRuntime, AppServices } from '../../src/main/runtime'
+import { DatabaseService } from '../../src/main/services/database/database'
+import { InvalidationService } from '../../src/main/services/invalidation'
+import { SupervisorService } from '../../src/main/services/supervisor/supervisor'
 import type { TestEnv } from './test-env'
 
-// The app's real main-process services on a test machine. Services are module
-// singletons, so each `bootApp` loads fresh copies of every module and opens the
-// database file again, as a new launch of the app would. Nothing is mocked: the
-// renderer starts the fake backend, the supervisor saves to SQLite, the Steam
-// provider reads the library on disk.
-
-const modules = {
-  database: () => import('../../src/main/services/database/database'),
-  supervisor: () => import('../../src/main/services/supervisor/supervisor'),
-  renderer: () => import('../../src/main/services/renderers/renderer'),
-  playlists: () => import('../../src/main/services/playlists/playlist'),
-  providers: () => import('../../src/main/services/providers/provider'),
-  compatibility: () => import('../../src/main/services/compatibility'),
-  settings: () => import('../../src/main/services/settings'),
-  invalidation: () => import('../../src/main/services/invalidation'),
-  systemTheme: () => import('../../src/main/services/system-theme/system-theme'),
-  display: () => import('../../src/main/services/display'),
-}
-
-type Modules = typeof modules
-type Loaded<K extends keyof Modules> = Awaited<ReturnType<Modules[K]>>
+// The app's real main-process services on a test machine. Each `bootApp` builds a
+// new runtime from fresh copies of every module and opens the database file again,
+// as a new launch of the app would. Nothing is mocked: the renderer starts the fake
+// backend, the supervisor saves to SQLite, the Steam provider reads the library on disk.
 
 /** A row of the `wallpapers` table, as a scan of the library saves it. */
 export interface LibraryRow {
@@ -34,7 +22,12 @@ export interface LibraryRow {
 }
 
 export interface TestApp {
-  load<K extends keyof Modules>(name: K): Promise<Loaded<K>>
+  /** The runtime every service of this launch runs on, for code that takes one, such as `inProcessCaller`. */
+  readonly runtime: AppRuntime
+  /** Service `tag` of this launch, such as `app.service(SupervisorService)`. */
+  service<I extends AppServices, S>(tag: Context.Key<I, S>): S
+  /** Runs `effect` on this launch's services. */
+  run<A, E>(effect: Effect.Effect<A, E, AppServices>): Promise<A>
   /** Runs raw SQL on the app's database. */
   sql<A extends object = Record<string, unknown>>(
     statement: string,
@@ -46,34 +39,46 @@ export interface TestApp {
   quit(): Promise<void>
 }
 
+export interface BootOptions {
+  /**
+   * What the services run with in place of the app's own, such as
+   * `TestClock.layer()` for a clock the test moves (`app.run(TestClock.adjust(...))`),
+   * or `ConfigProvider.layer(...)` for environment variables the machine does not set.
+   */
+  layer?: Layer.Layer<never>
+}
+
 /**
- * Load fresh app modules and open the database at `env.dbPath`, migrating it and
- * importing the old JSON files from `env.userData`, as main does at launch.
+ * Builds a runtime from fresh app modules and opens the database at `env.dbPath`,
+ * migrating it and importing the old JSON files from `env.userData`, as main does at launch.
  */
-export const bootApp = async (env: TestEnv): Promise<TestApp> => {
+export const bootApp = async (env: TestEnv, options: BootOptions = {}): Promise<TestApp> => {
   vi.resetModules()
-  const loaded = new Map<keyof Modules, Promise<unknown>>()
-  const load = <K extends keyof Modules>(name: K): Promise<Loaded<K>> => {
-    if (!loaded.has(name)) loaded.set(name, modules[name]())
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return loaded.get(name) as Promise<Loaded<K>>
-  }
-  const { databaseService } = await load('database')
-  await databaseService.open({ filename: env.dbPath, oldFilesFolder: env.userData })
+  const { makeAppRuntime } = await import('../../src/main/runtime')
+  const runtime = makeAppRuntime(options.layer)
+  // Tags are found by their key, so the ones a test imports find this runtime's services
+  const service = <I extends AppServices, S>(tag: Context.Key<I, S>): S =>
+    runtime.runSync(Effect.service(tag))
+  const database = service(DatabaseService)
+  await runtime.runPromise(database.open({ filename: env.dbPath, oldFilesFolder: env.userData }))
 
   const sql = <A extends object = Record<string, unknown>>(
     statement: string,
     params: unknown[] = [],
   ) =>
-    databaseService.run(
-      Effect.gen(function* () {
-        const client = yield* SqlClient.SqlClient
-        return yield* client.unsafe<A>(statement, params)
-      }),
+    runtime.runPromise(
+      database.run(
+        Effect.gen(function* () {
+          const client = yield* SqlClient.SqlClient
+          return yield* client.unsafe<A>(statement, params)
+        }),
+      ),
     )
 
   return {
-    load,
+    runtime,
+    service,
+    run: (effect) => runtime.runPromise(effect),
     sql,
     async seedLibrary(rows) {
       for (const row of rows) {
@@ -93,11 +98,27 @@ export const bootApp = async (env: TestEnv): Promise<TestApp> => {
       }
     },
     async quit() {
-      if (loaded.has('supervisor')) (await load('supervisor')).supervisorService.shutdown()
-      else if (loaded.has('renderer')) {
-        ;(await load('renderer')).rendererService.renderers['linux-wallpaperengine'].shutdown()
-      }
-      await databaseService.close()
+      service(SupervisorService).shutdown()
+      await runtime.runPromise(database.close)
+      await runtime.dispose()
     },
   }
+}
+
+/**
+ * Calls `onKey` with each key `runtime`'s services announce from now on, until the
+ * returned function is called or the runtime is disposed. It subscribes before it
+ * returns, and a key reaches `onKey` as it is emitted.
+ */
+export const onInvalidate = (
+  runtime: AppRuntime,
+  onKey: (key: InvalidationKey) => void,
+): (() => void) => {
+  const listening = runtime.runFork(
+    Effect.gen(function* () {
+      const invalidation = yield* InvalidationService
+      yield* Stream.runForEach(invalidation.subscribe, (key) => Effect.sync(() => onKey(key)))
+    }),
+  )
+  return () => listening.interruptUnsafe()
 }
