@@ -58,6 +58,25 @@ describe('runtime', () => {
     expect(AsyncResult.isSuccess(registry.get(runtime))).toBe(true)
     expect(registry.get(localStorageAtom('probe', Schema.String, 'default'))).toBe('saved')
   })
+
+  it('still starts when the browser blocks site storage, keeping preferences in memory', async () => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get: () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError')
+      },
+    })
+    try {
+      const { localStorageAtom, runtime } = await import('./rpc')
+      expect(AsyncResult.isSuccess(registry.get(runtime))).toBe(true)
+      const atom = localStorageAtom('blocked', Schema.String, 'default')
+      expect(registry.get(atom)).toBe('default')
+      registry.set(atom, 'changed')
+      expect(registry.get(atom)).toBe('changed')
+    } finally {
+      vi.stubGlobal('localStorage', storage)
+    }
+  })
 })
 
 describe('useAtomCall', () => {

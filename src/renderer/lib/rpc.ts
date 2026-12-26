@@ -180,6 +180,19 @@ const ConnectionHooksLive = Layer.effect(RpcClient.ConnectionHooks)(
   }),
 )
 
+// A browser that blocks site storage throws on reading `localStorage`. Saved preferences then
+// last only for the page, so the RPC client on the same runtime still starts
+const StorageLive = Layer.unwrap(
+  Effect.sync(() => {
+    try {
+      const storage = localStorage
+      return KeyValueStore.layerStorage(() => storage)
+    } catch {
+      return KeyValueStore.layerMemory
+    }
+  }),
+)
+
 /**
  * The renderer's one Effect runtime: the RPC client over the app's connection, and the window's
  * localStorage. Every atom that runs an effect runs on it; the connection closes when `registry`
@@ -197,7 +210,7 @@ export const runtime = Atom.runtime(
     Layer.provide(SocketLive),
     Layer.provide(RpcSerialization.layerJson),
     Layer.provide(ConnectionHooksLive),
-    Layer.provideMerge(KeyValueStore.layerStorage(() => localStorage)),
+    Layer.provideMerge(StorageLive),
   ),
 )
 
