@@ -597,11 +597,15 @@ describe('a playlist', () => {
     await shows({ [A]: 1, [B]: 3 })
   })
 
-  it('takes what a failing playlist replaced along into the window', async () => {
+  it.each([
+    ['', false],
+    [', also when paused', true],
+  ])('takes what a failing playlist replaced along into the window%s', async (_, paused) => {
     const id = await createFailing()
     await playing([0, 1])
     await real.playlist('playlist.start', { playlistId: id, screen: A })
     await settledRows(([row]) => row.failures === 1)
+    if (paused) await real.wallpaper('wallpaper.pause', { screen: A })
     await real.settings('settings.update', { windowMode: true })
     await real.advance(2_000)
     await shows({ [WINDOW_SCREEN]: 0 })
