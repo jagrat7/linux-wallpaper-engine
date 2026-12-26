@@ -33,6 +33,7 @@ export function channels(layer: MakerLayer | null) {
     value: MakerValue | readonly number[],
     range: Pick<Channel, 'min' | 'max' | 'step'> = {},
     offset = 0,
+    color = property === 'color',
   ) {
     const parts =
       typeof value === 'string'
@@ -43,7 +44,7 @@ export function channels(layer: MakerLayer | null) {
     const effect = 'effect' in owner ? owner.id : undefined
     parts.forEach((base, index) => {
       const field = property + '.' + (offset + index)
-      const axes = property === 'color' ? 'RGBA' : 'XYZW'
+      const axes = color ? 'RGBA' : 'XYZW'
       result.push({
         field,
         id: (effect ?? 'layer') + '.' + field,
@@ -80,7 +81,15 @@ export function channels(layer: MakerLayer | null) {
             : property.control === 'color'
               ? unit
               : {}
-        add(effect, property.key, label, makerEffectValue(effect, property), range)
+        add(
+          effect,
+          property.key,
+          label,
+          makerEffectValue(effect, property),
+          range,
+          0,
+          property.control === 'color',
+        )
       }
     })
   return result
@@ -103,7 +112,7 @@ export function editKeys(
     if (key) keys.push(key)
     if (keys.length) tracks[channel.field] = keys.toSorted((a, b) => a.frame - b.frame)
     else delete tracks[channel.field]
-    return { ...owner, tracks }
+    return { ...owner, tracks: Object.keys(tracks).length ? tracks : undefined }
   }
   return channel.effect === undefined
     ? changeLayer(document, layerId, (layer) =>

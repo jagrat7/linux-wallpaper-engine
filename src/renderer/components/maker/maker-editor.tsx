@@ -49,6 +49,7 @@ import {
   addGroupLayer,
   addSolidLayer,
   addTextLayer,
+  firstPose,
   layerParts,
   partReplacing,
   partTitle,
@@ -121,8 +122,8 @@ export function MakerEditor({
   const [addingImage, setAddingImage] = useState(false)
   // The picture whose effect palette replaces its settings in the side panel, while it is open
   const [browsing, setBrowsing] = useState<number | null>(null)
-  // Follows the side panel, which the toggle or its handle can fold away
   const [timeline, setTimeline] = useState(false)
+  // Follows the side panel, which the toggle or its handle can fold away
   const [panelOpen, setPanelOpen] = useState(true)
   const sidePanel = usePanelRef()
   // The side panel keeps its width, and its sections their heights, across projects and restarts
@@ -427,8 +428,8 @@ export function MakerEditor({
                 panelOpen &&
                 !timeline && (
                   <LayerOverlay
-                    document={document}
-                    selected={selected}
+                    document={{ ...document, layers: document.layers.map(firstPose) }}
+                    selected={selected && firstPose(selected)}
                     onSelect={select}
                     change={change}
                     catchingUp={busy}
@@ -559,7 +560,11 @@ export function MakerEditor({
                       defaultSize: '15%',
                       minSize: '6rem',
                       children: (
-                        <PositionPane document={document} layer={selected} change={change} />
+                        <PositionPane
+                          document={document}
+                          layer={selected && firstPose(selected)}
+                          change={change}
+                        />
                       ),
                     },
                     {

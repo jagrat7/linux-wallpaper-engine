@@ -35,7 +35,9 @@ Fixes made along the way: layer Y positions now match the renderer (#240), and t
 
 Open **Timeline** in Create and choose a channel. Add a diamond or edit Value to key the current frame. The first edit after frame zero also keys the original value at zero. Select a diamond to move or remove it or adjust its incoming and outgoing easing. The desktop live preview supports scrubbing and playback. All channels use one scene clock, initially 60 frames at 30 fps with looping. Mirror and Once are available.
 
-Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth and active effect values. Solids support position, tint, visibility and parallax depth. A user property binding takes precedence. Cursor Ripple depends on frame history, and brightness has no renderer animation channel. Relative tracks, shared parent animations and events from [Wallpaper Engine’s curve editor](editor-ui.md#scenescript-and-property-animations) remain outside this implementation.
+Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth and active effect values. Solids support position, tint, visibility and parallax depth. Moving a layer or group offsets its whole path. The eye hides a layer even when it has visibility keys. A user property binding takes precedence. Group and text tracks are not exposed here. Cursor Ripple depends on frame history, and brightness has no renderer animation channel. Relative tracks, shared parent animations and events from [Wallpaper Engine’s curve editor](editor-ui.md#scenescript-and-property-animations) remain outside this implementation.
+
+[Before](img/keyframe-before.png) · [Timeline with position keys](img/keyframe-after.png)
 
 ## Painting masks
 

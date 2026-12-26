@@ -13,6 +13,7 @@ interface InspectorRowProps {
   trailing?: ReactNode
   /** The control on its own line under the label, for controls wider than the row. */
   stacked?: boolean
+  animated?: boolean
 }
 
 /**
@@ -20,8 +21,22 @@ interface InspectorRowProps {
  * readers and carries the reset button, so the control keeps the rest of the row and controls
  * line up row to row.
  */
-export function InspectorRow({ label, children, onReset, trailing, stacked }: InspectorRowProps) {
+export function InspectorRow({
+  label,
+  children,
+  onReset,
+  trailing,
+  stacked,
+  animated,
+}: InspectorRowProps) {
   const labelId = useId()
+  if (animated)
+    return (
+      <div className="flex min-h-8 items-center justify-between gap-2 px-1 text-xs">
+        <span>{label}</span>
+        <span className="text-muted-foreground">◆ Edit in Timeline</span>
+      </div>
+    )
 
   return (
     <div

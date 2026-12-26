@@ -1,6 +1,6 @@
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeLayer, layerKind, moveLayer } from '@/lib/maker'
+import { keyed, changeLayer, layerKind, moveLayer } from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
 import { NumberField } from './number-field'
 import { ValueSlider } from './value-slider'
@@ -87,6 +87,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
       {layer.kind === 'image' && (
         <InspectorRow
           label="Scale"
+          animated={keyed(layer, 'scale')}
           onReset={layer.scale[0] === 1 && layer.scale[1] === 1 ? undefined : () => setScale(1)}
         >
           {(labelId) => (
@@ -134,6 +135,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
       {depth && (
         <InspectorRow
           label="Parallax depth"
+          animated={'tracks' in layer && keyed(layer, 'parallaxDepth')}
           onReset={
             depth[0] === 1 && depth[1] === 1
               ? undefined

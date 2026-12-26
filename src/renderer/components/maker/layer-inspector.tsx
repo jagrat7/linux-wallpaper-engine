@@ -14,6 +14,7 @@ import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
   changeLayer,
+  keyed,
   layerLabel,
   particleNote,
   setCaption,
@@ -120,6 +121,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             return (
               <InspectorRow
                 key={field}
+                animated={keyed(layer, field === 'rotation' ? 'angles' : field)}
                 label={label}
                 onReset={value === initial ? undefined : () => set(undefined)}
               >
@@ -129,7 +131,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          <InspectorRow label="Tint">
+          <InspectorRow label="Tint" animated={keyed(layer, 'color')}>
             {(labelId) => (
               <ColorControl
                 value={propertyColorToHex(layer.color ?? '1 1 1')}
@@ -234,7 +236,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       )}
 
       {(layer.kind === 'text' || layer.kind === 'solid') && (
-        <InspectorRow label="Color">
+        <InspectorRow label="Color" animated={layer.kind === 'solid' && keyed(layer, 'color')}>
           {(labelId) => (
             <ColorControl
               value={propertyColorToHex(layer.color)}

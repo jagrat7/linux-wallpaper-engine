@@ -1,3 +1,5 @@
+import { SelectControl } from '@/components/settings/controls/select-control'
+import { Switch } from '@/components/ui/switch'
 import { Curve } from './timeline-curve'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
@@ -14,7 +16,11 @@ import type { MakerChange } from '@/hooks/use-maker-editor'
 import { channels, editKeys, lastKey, playbackFrame } from '@/lib/maker-timeline'
 import { NumberField } from './number-field'
 
-const selectStyle = 'bg-muted text-foreground h-7 rounded-md border px-2 text-xs'
+const modes = [
+  { value: 'loop', label: 'Loop' },
+  { value: 'mirror', label: 'Mirror' },
+  { value: 'single', label: 'Once' },
+] as const
 
 export function Timeline({
   document,
@@ -134,43 +140,34 @@ export function Timeline({
           onChange={(n) => configure({ fps: Math.round(n) })}
         />
         fps
-        <select
-          className={selectStyle}
-          aria-label="Playback mode"
+        <span id="timeline-mode" className="sr-only">
+          Playback mode
+        </span>
+        <SelectControl
+          labelledBy="timeline-mode"
+          options={modes}
           value={mode}
-          onChange={(e) =>
-            configure({
-              mode:
-                e.target.value === 'single'
-                  ? 'single'
-                  : e.target.value === 'mirror'
-                    ? 'mirror'
-                    : 'loop',
-            })
-          }
-        >
-          <option value="loop">Loop</option>
-          <option value="mirror">Mirror</option>
-          <option value="single">Once</option>
-        </select>
+          onChange={(next) => configure({ mode: next })}
+          triggerClassName="data-[size=default]:h-7 text-xs"
+        />
       </div>
       {!live && <p>Live playback needs the desktop app and a renderer with live editing.</p>}
       <Curve discrete={discrete} keys={keys} length={length} frame={frame} seek={jump} />
       {channel ? (
         <div className="mt-2 flex flex-wrap items-center gap-2" onFocus={() => setPlaying(false)}>
-          <select
-            className={selectStyle + ' max-w-60 min-w-28 flex-1'}
-            aria-label="Channel"
+          <span id="timeline-channel" className="sr-only">
+            Channel
+          </span>
+          <SelectControl
+            labelledBy="timeline-channel"
+            options={options.map((option) => ({
+              value: option.id,
+              label: (option.keys.length ? '◆ ' : '') + option.label,
+            }))}
             value={channel.id}
-            onChange={(e) => setSelected(e.target.value)}
-          >
-            {options.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.keys.length ? '◆ ' : ''}
-                {option.label}
-              </option>
-            ))}
-          </select>
+            onChange={setSelected}
+            triggerClassName="data-[size=default]:h-7 text-xs max-w-60 min-w-28 flex-1"
+          />
           {channel.bound ? (
             <span>Remove the user property binding to animate this channel.</span>
           ) : (
@@ -182,21 +179,25 @@ export function Timeline({
                 pressed={!!current}
                 onClick={() => write(current ? undefined : { frame, value })}
               />
-              Value{' '}
-              <NumberField
-                label="Keyframe value"
-                value={value}
-                min={channel.min}
-                max={channel.max}
-                step={channel.step}
-                onChange={(n) =>
-                  write({
-                    ...current,
-                    frame,
-                    value: discrete ? Math.round(n) : n,
-                  })
-                }
-              />
+              {discrete ? (
+                <Switch
+                  aria-label="Visible at frame"
+                  checked={Boolean(value)}
+                  onCheckedChange={(checked) => write({ frame, value: Number(checked) })}
+                />
+              ) : (
+                <>
+                  Value{' '}
+                  <NumberField
+                    label="Keyframe value"
+                    value={value}
+                    min={channel.min}
+                    max={channel.max}
+                    step={channel.step}
+                    onChange={(next) => write({ ...current, frame, value: next })}
+                  />
+                </>
+              )}
               {current ? (
                 <>
                   <span>At</span>

@@ -202,6 +202,48 @@ export function layerReplacing(document: MakerDocument, id: number): MakerLayer 
 export const defaultTextSize = (document: MakerDocument): number =>
   Math.max(16, Math.round(document.height / 12))
 
+export function keyed(owner: Pick<MakerEffectInstance, 'tracks' | 'bindings'>, field: string) {
+  return (
+    !owner.bindings?.[field] &&
+    Object.entries(owner.tracks ?? {}).some(
+      ([name, keys]) => name.startsWith(field + '.') && keys.length > 0,
+    )
+  )
+}
+
+/** The overlay and its hit testing follow the paused preview when the timeline is closed. */
+export function firstPose(layer: MakerLayer): MakerLayer {
+  if ((layer.kind !== 'image' && layer.kind !== 'solid') || !layer.tracks) return layer
+  const first = (field: string, base: number) => layer.tracks?.[field]?.[0]?.value ?? base
+  const origin: [number, number] = [
+    first('origin.0', layer.origin[0]),
+    first('origin.1', layer.origin[1]),
+  ]
+  const visible = layer.visible && (!keyed(layer, 'visible') || Boolean(first('visible.0', 1)))
+  if (layer.kind === 'solid') return { ...layer, origin, visible }
+  return {
+    ...layer,
+    origin,
+    visible,
+    scale: [first('scale.0', layer.scale[0]), first('scale.1', layer.scale[1])],
+    rotation: first('angles.2', layer.rotation ?? 0),
+  }
+}
+
+/** Tracks use absolute canvas coordinates, including on members of a group. */
+function translateLayer(layer: MakerLayer, dx: number, dy: number): MakerLayer {
+  const origin: [number, number] = [layer.origin[0] + dx, layer.origin[1] + dy]
+  if ((layer.kind !== 'image' && layer.kind !== 'solid') || !layer.tracks)
+    return { ...layer, origin }
+  const tracks = { ...layer.tracks }
+  ;[dx, dy].forEach((delta, axis) => {
+    const field = 'origin.' + axis
+    if (delta && tracks[field])
+      tracks[field] = tracks[field].map((key) => ({ ...key, value: key.value + delta }))
+  })
+  return { ...layer, origin, tracks }
+}
+
 // One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
 const placeOnAxis = (value: number, current: number, size: number) =>
   value === current || value === size / 2 ? value : Math.round(Math.min(size, Math.max(0, value)))
@@ -218,17 +260,15 @@ export function moveLayer(
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
   if (!layer) return document
-  const x = placeOnAxis(origin[0], layer.origin[0], document.width)
-  const y = placeOnAxis(origin[1], layer.origin[1], document.height)
-  if (x === layer.origin[0] && y === layer.origin[1]) return document
-  // A group's layers move by as much as it does
-  const [dx, dy] = [x - layer.origin[0], y - layer.origin[1]]
+  const [startX, startY] = firstPose(layer).origin
+  const dx = placeOnAxis(origin[0], startX, document.width) - startX
+  const dy = placeOnAxis(origin[1], startY, document.height) - startY
+  if (!dx && !dy) return document
   return {
     ...document,
     layers: document.layers.map((current) => {
-      if (current.id === id) return { ...current, origin: [x, y] }
-      if (!isMakerGroup(layer) || layerGroup(current) !== id) return current
-      return { ...current, origin: [current.origin[0] + dx, current.origin[1] + dy] }
+      if (current.id !== id && (!isMakerGroup(layer) || layerGroup(current) !== id)) return current
+      return translateLayer(current, dx, dy)
     }),
   }
 }
