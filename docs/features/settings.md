@@ -4,7 +4,7 @@ The Settings page holds the global preferences that apply to every wallpaper (pe
 
 ## Sub-features
 
-- `settings-toggle`: switches such as `Pause on fullscreen apps`, `Mute audio`, `Disable mouse interaction` and `Show status bar` save at once.
+- `settings-toggle`: switches such as `Pause on fullscreen apps`, `Mute audio`, `Disable mouse interaction` and `Show displays in bottom bar` save at once. With `Show displays in bottom bar` off, the bottom bar keeps only its page buttons. `Auto-hide bars` (`None`, `Top`, `Bottom`, `Both`) picks which bars stay out of sight until the pointer is within 16px of their edge of the window: the filter bar at the top, the bottom bar at the bottom.
 - `settings-select`: comboboxes such as `Maximum FPS`, `Default scaling` and `Theme` save at once.
 - `settings-slider`: the `Volume` slider saves.
 - `settings-grid-size`: the `Grid size` radiogroup (`Compact`/`Medium`/`Large`) changes the Installed grid density.
@@ -14,7 +14,7 @@ The Settings page holds the global preferences that apply to every wallpaper (pe
 
 ## How to get to it (user POV)
 
-- Sidebar `Settings` (`/settings`).
+- Bottom bar `Settings` (`/settings`).
 - The scan reminder banner's `Go to Settings` link.
 - The status bar `Mute` button, for `silent` only.
 

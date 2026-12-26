@@ -28,7 +28,7 @@ import { THEME_OPTIONS } from '@wallpaperx/contracts/theme'
 import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import { WALLPAPER_GRID_DENSITY_OPTIONS } from '@wallpaperx/contracts/grid'
 import type { WallpaperGridDensity } from '@wallpaperx/contracts/grid'
-import type { AppSettings } from '@wallpaperx/contracts/app'
+import { AUTO_HIDE_BARS_OPTIONS, type AppSettings } from '@wallpaperx/contracts/app'
 import { PROVIDER_IDS } from '@wallpaperx/contracts/provider'
 import { getFpsOptions, cn } from '@/lib/utils'
 import { CompatibilityScanRow } from '@/components/settings/compatibility-scan-row'
@@ -134,7 +134,7 @@ function SettingsPage() {
   }
 
   return (
-    <div className="max-h-[100vh] p-6">
+    <div className="p-6">
       <PageHeader
         title="Settings"
         action={
@@ -435,10 +435,19 @@ function SettingsPage() {
               })}
             </div>
           </SettingRow>
-          <SettingRow label="Show status bar">
+          <SettingRow label="Show displays in bottom bar">
             <Switch
               checked={settings.showStatusBar}
               onCheckedChange={(checked) => updateSetting('showStatusBar', checked)}
+            />
+          </SettingRow>
+          <SettingRow label={<span id="auto-hide-bars">Auto-hide bars</span>}>
+            <SelectControl
+              options={AUTO_HIDE_BARS_OPTIONS}
+              value={settings.autoHideBars}
+              onChange={(bars) => updateSetting('autoHideBars', bars)}
+              triggerClassName="w-28"
+              labelledBy="auto-hide-bars"
             />
           </SettingRow>
           <SettingRow label="Dynamic background" className="border-b-0">
