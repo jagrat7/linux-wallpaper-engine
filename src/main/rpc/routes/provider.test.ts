@@ -4,6 +4,7 @@ import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   IMAGE_BACKEND,
+  PROVIDER_IDS,
   RENDERER_BACKENDS,
   WALLPAPER_ENGINE_BACKEND,
   type ImageRendererId,
@@ -117,6 +118,7 @@ describe('provider.mutate and the catalog', () => {
           'dharmx',
           'bjarneo',
           'local',
+          'theme',
         ])
         expect(providers.filter((entry) => entry.built === undefined)).toEqual([])
       } finally {
@@ -216,7 +218,7 @@ describe('the catalog while the first backend checks of a launch run', () => {
         const next = app.run(providers.readCatalog())
         fs.writeFileSync(checksEnd, '')
         const checked = await next
-        expect(checked.providers).toHaveLength(5)
+        expect(checked.providers).toHaveLength(PROVIDER_IDS.length)
         expect(checked.renderers).toEqual(await app.run(app.service(RendererService).detect()))
         await waitFor(
           () => announced.length,
@@ -271,6 +273,7 @@ describe('the catalog for the image providers', () => {
               'dharmx',
               'bjarneo',
               'local',
+              'theme',
             ])
             expect(providers[0].backends.map(({ backend }) => backend)).toEqual([
               WALLPAPER_ENGINE_BACKEND,

@@ -92,7 +92,7 @@ export function useWallpaperActions(remote?: RemoteId) {
     return {
       path,
       activeScreens: activeWallpapers
-        .filter((active) => path !== null && active.wallpaper.backgroundId === path)
+        .filter((active) => path !== null && active.wallpaperId === key)
         .map(({ screen }) => screen),
       isApplying: applying.has(key),
       downloadPercent:
@@ -119,7 +119,7 @@ export function useWallpaperActions(remote?: RemoteId) {
     try {
       const result = await run(
         Effect.tap(
-          call('wallpaper.setWallpaper', { backgroundId: path, screen }),
+          call('wallpaper.setWallpaper', { backgroundId: path, id: key, screen }),
           () => refreshScreens,
         ),
       )

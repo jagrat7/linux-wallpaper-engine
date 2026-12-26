@@ -172,9 +172,23 @@ Then simply consume the package:
 
 <br />
 
-- **Playlists** — You can create and apply playlists to group wallpapers together and apply them to your monitors.
+- **Playlists** — You can create and apply playlists to group wallpapers together and apply them to your monitors. Mix Wallpaper Engine wallpapers and images, and step to the next or previous one from the status bar or the tray.
 
 ![Playlist Support](playlists.png)
+
+- **Playlists that follow your desktop theme** — Press **Add desktop theme** in the playlist editor to play the wallpapers of whichever theme your desktop has, along with your own. When you switch theme, the playlist switches with it. You can also keep a wallpaper for dark themes, light themes or one theme only.
+  - **Omarchy** works as it is.
+  - **Any other setup:** tell the app where your themes are in `~/.config/wallpaperx/theme.json`. `name` is a file whose first line is the current theme's name, and `{name}` stands for a theme's name in the folders its wallpapers are in:
+
+    ```json
+    {
+      "name": { "file": "~/.config/my-themes/current" },
+      "wallpapers": ["~/.config/my-themes/{name}/wallpapers"]
+    }
+    ```
+
+    A script can also write the theme out in full each time it switches: `{ "name": "dawn", "wallpapers": ["~/walls/dawn"] }`. **Settings → Providers → Desktop themes** says if something is wrong with the file.
+  - Without named themes, dark and light still work: they come from your desktop's color scheme.
 
 <br />
 

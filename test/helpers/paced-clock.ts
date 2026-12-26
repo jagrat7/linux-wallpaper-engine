@@ -12,15 +12,20 @@ const REAL_BELOW_MS = 1000
  * interval needs, while a wait under a second passes in real time, as the
  * backends' grace periods need. `suspend(ms)` moves the time read and no wait,
  * as a suspended machine does.
+ *
+ * `currentTimeMillisUnsafe`, which Effect's own operators measure with, counts the
+ * real time that passed too, so a debounce ends. Services read
+ * `Clock.currentTimeMillis`, which is exact.
  */
 export const pacedClock = (start: number) => {
   // The TestClock starts at 0; the time read is ahead of it by this
   let ahead = start
   const paced = TestClock.testClockWith((testClock) => {
     const now = () => testClock.currentTimeMillisUnsafe() + ahead
+    const booted = performance.now()
     return Effect.succeed({
       ...testClock,
-      currentTimeMillisUnsafe: now,
+      currentTimeMillisUnsafe: () => now() + performance.now() - booted,
       currentTimeMillis: Effect.sync(now),
       sleep: (duration: Duration.Duration) => {
         const ms = Duration.toMillis(duration)

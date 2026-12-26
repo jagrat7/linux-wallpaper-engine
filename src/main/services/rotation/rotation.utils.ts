@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import type { PlaylistSettings, Rotation } from '@wallpaperx/contracts/playlist'
+import type { Playlist, PlaylistSettings, Rotation } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ShowResult } from '@wallpaperx/contracts/supervisor'
 import { Clock, Effect } from 'effect'
@@ -31,6 +31,9 @@ export const delayMs = ({ delay }: Pick<PlaylistSettings, 'delay' | 'timeunit'>)
   Number.isFinite(delay) && delay > 0
     ? Math.max(MIN_DELAY_MS, Math.round(delay * MS_PER_MINUTE))
     : MIN_DELAY_MS
+
+/** How long the library and the theme may keep changing before playlists follow. */
+export const FOLLOW_DEBOUNCE_MS = 300
 
 const RETRY_BASE_MS = 2_000
 const RETRY_MAX_MS = 60_000
@@ -110,29 +113,111 @@ export const skip = (
   position: stepPosition(position, by, sequence.length),
 })
 
+/** Whether `sequence` is a play order of exactly `wallpapers`: the same ones as often, and in order unless random. */
+export const isOrderOf = (
+  sequence: readonly WallpaperKey[],
+  wallpapers: readonly WallpaperKey[],
+  order: PlaylistSettings['order'],
+): boolean => {
+  const [a, b] =
+    order === 'random' ? [sequence.toSorted(), wallpapers.toSorted()] : [sequence, wallpapers]
+  return a.length === b.length && a.every((id, index) => id === b[index])
+}
+
+/** Whether `ids` come in the order they have in `wallpapers`, with or without others between. */
+const isInOrder = (ids: readonly WallpaperKey[], wallpapers: readonly WallpaperKey[]): boolean => {
+  let at = 0
+  for (const id of wallpapers) if (id === ids[at]) at++
+  return at === ids.length
+}
+
 /**
- * The play order after the playlist was edited, keeping the item shown. When
- * it is still in the playlist, its position is where it now is (the same place
- * when an item repeats). When it was removed, the position is the item that
- * took its place, which the rotation then switches to: `kept` says which.
+ * The play order once the playlist plays `wallpapers`, after an edit or a change
+ * of the desktop's theme, keeping the item shown while it is still there, at its
+ * place (the same one when it repeats). `kept` says whether it is. When it is
+ * gone, the position is the first wallpaper that is new, so a new theme starts on
+ * its own, or else the one that took the place.
+ *
+ * A random cycle goes on: what played stays played, so previous still steps back
+ * through it, and what is new is shuffled into the rest. A rest in the playlist's
+ * own order is shuffled too, as it is when a sequential playlist was made random.
  */
 export const reorder = (
   { sequence, position }: Pick<RotationState, 'sequence' | 'position'>,
-  items: readonly WallpaperKey[],
+  wallpapers: readonly WallpaperKey[],
   order: PlaylistSettings['order'],
   randomIndex: RandomIndex = randomInt,
 ): Pick<RotationState, 'sequence' | 'position'> & { kept: boolean } => {
   const shown = sequence[position]
-  if (order === 'random') {
-    if (items.includes(shown)) {
-      return { sequence: playOrder(items, order, shown, randomIndex), position: 0, kept: true }
+  if (order !== 'random') {
+    const next = [...wallpapers]
+    if (next[position] === shown) return { sequence: next, position, kept: true }
+    const found = next.indexOf(shown)
+    if (found !== -1) return { sequence: next, position: found, kept: true }
+    const fresh = next.findIndex((id) => !sequence.includes(id))
+    return {
+      sequence: next,
+      position: fresh === -1 ? Math.min(position, next.length - 1) : fresh,
+      kept: false,
     }
-    return { sequence: playOrder(items, order, undefined, randomIndex), position: 0, kept: false }
   }
-  if (items[position] === shown) return { sequence: [...items], position, kept: true }
-  const found = items.indexOf(shown)
-  if (found !== -1) return { sequence: [...items], position: found, kept: true }
-  return { sequence: [...items], position: Math.min(position, items.length - 1), kept: false }
+
+  // Each place of the old cycle goes on only while the playlist still holds the wallpaper
+  const left = [...wallpapers]
+  const take = (id: WallpaperKey): boolean => {
+    const index = left.indexOf(id)
+    if (index !== -1) left.splice(index, 1)
+    return index !== -1
+  }
+  const kept = take(shown)
+  const played = sequence.slice(0, position).filter(take)
+  const upcoming = sequence.slice(position + 1).filter(take)
+  const fresh = shuffle(left, randomIndex)
+  // A repeat of a wallpaper that was there before is less new than one that was not
+  const newest = Math.max(
+    0,
+    fresh.findIndex((id) => !sequence.includes(id)),
+  )
+  const lead = kept ? [shown] : fresh.splice(newest, 1)
+  const shuffled = fresh.length === 0 && !isInOrder(upcoming, wallpapers)
+  const rest = shuffled ? upcoming : shuffle([...upcoming, ...fresh], randomIndex)
+  const next = [...played, ...lead, ...rest]
+  return { sequence: next, position: stepPosition(played.length, 0, next.length), kept }
+}
+
+/** A rotation about to show its item from the start of its interval. */
+export const APPLYING = {
+  phase: 'applying',
+  dueAt: null,
+  remainingMs: null,
+  failures: 0,
+} as const
+
+/** `state` about to show its item, or staying paused on it with a full interval left. */
+export const startOver = (state: RotationState, settings: PlaylistSettings): RotationState =>
+  state.phase === 'paused'
+    ? { ...state, ...APPLYING, phase: 'paused', remainingMs: delayMs(settings) }
+    : { ...state, ...APPLYING }
+
+/**
+ * `state` with `playlist` as it plays at `now`: on the item it shows, with the
+ * time left but never more than an interval, or about to show the one that
+ * replaces it.
+ */
+export const takeUp = (
+  state: RotationState,
+  { wallpapers, settings }: Pick<Playlist, 'wallpapers' | 'settings'>,
+  now: number,
+): RotationState => {
+  const { sequence, position, kept } = reorder(state, wallpapers, settings.order)
+  const placed = { ...state, sequence, position }
+  if (!kept || state.phase === 'applying') return startOver(placed, settings)
+  const delay = delayMs(settings)
+  return {
+    ...placed,
+    dueAt: state.dueAt === null ? null : Math.min(state.dueAt, now + delay),
+    remainingMs: state.remainingMs === null ? null : Math.min(state.remainingMs, delay),
+  }
 }
 
 // ── Recovery ───────────────────────────────────────────────────────────────

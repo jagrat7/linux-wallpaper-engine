@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { Cache, Clock, Context, Effect, Exit, Layer } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
-import type { Playlist, PlaylistDraft, PlaylistRef } from '@wallpaperx/contracts/playlist'
+import {
+  followsTheme,
+  type Playlist,
+  type PlaylistDraft,
+  type PlaylistRef,
+} from '@wallpaperx/contracts/playlist'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { DatabaseService } from '../database/database'
-import { findAssetsDir, readSteamLibraries, steamRoots } from './playlist.utils'
+import { SystemThemeService } from '../system-theme/system-theme'
+import { findAssetsDir, readSteamLibraries, resolveItems, steamRoots } from './playlist.utils'
 import {
   PlaylistRejected,
   allPlaylists,
@@ -12,12 +18,16 @@ import {
   findPlaylist,
   savePlaylist,
   stampStarted,
+  themeWallpapers,
+  type SavedPlaylist,
 } from './playlist.sql'
 
 /**
  * The user's playlists, saved in the `playlists` and `playlist_items` tables by
- * id, their items by wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md).
- * The rotation service plays them. When the database cannot be opened, reads
+ * id, their items as wallpapers or rules (docs/adr/0016-every-playlist-is-smart.md).
+ * Each read works out what the items stand for with the desktop's theme and the
+ * library as they are then, which is what the rotation service plays. When the
+ * database cannot be opened, reads
  * find no playlists and writes fail; each failure is logged.
  */
 export class PlaylistService extends Context.Service<
@@ -72,6 +82,7 @@ export class PlaylistService extends Context.Service<
     PlaylistService,
     Effect.gen(function* () {
       const database = yield* DatabaseService
+      const systemTheme = yield* SystemThemeService
 
       // The libraries under each set of roots, by the roots joined with NUL,
       // which no path holds. A lookup that fails is not remembered
@@ -87,27 +98,40 @@ export class PlaylistService extends Context.Service<
       const resolveWallpaperEngineAssetsDir = (basePaths?: string[]) =>
         resolveSteamLibraryPaths(basePaths).pipe(Effect.flatMap(findAssetsDir), Effect.orDie)
 
+      /** `saved` with what their items stand for now. Asks for the theme only when one of them follows it. */
+      const resolved = (saved: readonly SavedPlaylist[]) =>
+        Effect.gen(function* () {
+          const follows = saved.some(({ items }) => followsTheme(items))
+          const theme = follows
+            ? yield* systemTheme.getTheme()
+            : { scheme: 'dark' as const, name: null }
+          const found = follows ? yield* database.run(themeWallpapers) : []
+          return saved.map((playlist): Playlist => ({
+            ...playlist,
+            wallpapers: resolveItems(playlist.items, theme, found),
+          }))
+        })
+
       const getPlaylist = (ref: PlaylistRef) =>
-        database
-          .run(findPlaylist(ref))
-          .pipe(
-            Effect.catch((error) =>
-              Effect.as(Effect.logError('Reading a playlist failed:', error), null),
-            ),
-          )
+        database.run(findPlaylist(ref)).pipe(
+          Effect.flatMap((saved) => resolved(saved ? [saved] : [])),
+          Effect.map(([playlist]) => playlist ?? null),
+          Effect.catch((error) =>
+            Effect.as(Effect.logError('Reading a playlist failed:', error), null),
+          ),
+        )
 
       return PlaylistService.of({
         resolveSteamLibraryPaths,
 
         resolveWallpaperEngineAssetsDir,
 
-        getPlaylists: database
-          .run(allPlaylists)
-          .pipe(
-            Effect.catch((error) =>
-              Effect.as(Effect.logError('Reading the playlists failed:', error), []),
-            ),
+        getPlaylists: database.run(allPlaylists).pipe(
+          Effect.flatMap(resolved),
+          Effect.catch((error) =>
+            Effect.as(Effect.logError('Reading the playlists failed:', error), []),
           ),
+        ),
 
         getPlaylist,
 

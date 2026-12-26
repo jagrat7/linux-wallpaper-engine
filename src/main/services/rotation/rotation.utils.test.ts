@@ -1,9 +1,12 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
 import { PLAYLIST_TIME_UNIT_VALUES, type PlaylistSettings } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { params } from '#test/helpers/arbitraries'
 import {
   MIN_DELAY_MS,
   delayMs,
+  isOrderOf,
   planRecovery,
   playOrder,
   reorder,
@@ -133,14 +136,80 @@ describe('reorder', () => {
     })
   })
 
-  it('leads a random cycle with the item showing', () => {
+  it('starts on the first new item when the one showing is gone, as a new theme’s own', () => {
     expect(
-      reorder({ sequence: keys('a', 'b'), position: 1 }, keys('a', 'b', 'c'), 'random', first),
-    ).toEqual({
-      sequence: keys('b', 'c', 'a'),
-      position: 0,
+      reorder(
+        { sequence: keys('pick', 'old1', 'old2'), position: 2 },
+        keys('pick', 'new1', 'new2', 'new3'),
+        'sequential',
+      ),
+    ).toEqual({ sequence: keys('pick', 'new1', 'new2', 'new3'), position: 1, kept: false })
+  })
+
+  const wallpapers = fc.array(fc.constantFrom(...keys('a', 'b', 'c', 'd', 'e')), {
+    minLength: 1,
+    maxLength: 8,
+  })
+
+  it('plays exactly the new wallpapers, on the one showing while it is still among them', () => {
+    fc.assert(
+      fc.property(
+        wallpapers,
+        fc.nat(),
+        wallpapers,
+        fc.constantFrom('sequential', 'random'),
+        (sequence, at, next, order) => {
+          const position = at % sequence.length
+          const result = reorder({ sequence, position }, next, order)
+          expect(isOrderOf(result.sequence, next, order)).toBe(true)
+          expect(result.kept).toBe(next.includes(sequence[position]))
+          const shown = result.sequence[result.position]
+          if (result.kept) expect(shown).toBe(sequence[position])
+          // Something new shows at once, when there is any
+          else if (next.some((id) => !sequence.includes(id))) expect(sequence).not.toContain(shown)
+          else expect(next).toContain(shown)
+        },
+      ),
+      params(500),
+    )
+  })
+
+  it('shuffles what is left of a sequential cycle once the playlist is random', () => {
+    const sequence = keys('a', 'b', 'c', 'd')
+    expect(reorder({ sequence, position: 1 }, sequence, 'random', first)).toEqual({
+      sequence: keys('a', 'b', 'd', 'c'),
+      position: 1,
       kept: true,
     })
+  })
+
+  it('goes on with a random cycle: what played stays behind it, and nothing moves when nothing changed', () => {
+    fc.assert(
+      fc.property(
+        fc.shuffledSubarray(keys('a', 'b', 'c', 'd', 'e', 'f'), { minLength: 1 }),
+        fc.nat(),
+        fc.subarray(keys('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'), { minLength: 1 }),
+        (sequence, at, next) => {
+          const position = at % sequence.length
+          const state = { sequence, position }
+          expect(reorder(state, sequence.toReversed(), 'random')).toEqual({ ...state, kept: true })
+
+          const result = reorder(state, next, 'random')
+          const played = sequence.slice(0, position).filter((id) => next.includes(id))
+          expect(result.sequence.slice(0, played.length)).toEqual(played)
+          if (result.kept) expect(result.position).toBe(played.length)
+        },
+      ),
+      params(500),
+    )
+  })
+})
+
+describe('isOrderOf', () => {
+  it('tells apart repeats and, unless random, the order', () => {
+    expect(isOrderOf(keys('a', 'b'), keys('b', 'a'), 'random')).toBe(true)
+    expect(isOrderOf(keys('a', 'b'), keys('b', 'a'), 'sequential')).toBe(false)
+    expect(isOrderOf(keys('a', 'a', 'b'), keys('a', 'b', 'b'), 'random')).toBe(false)
   })
 })
 

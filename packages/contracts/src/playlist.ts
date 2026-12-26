@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { WallpaperKey } from './provider'
+import { THEME_SCHEMES } from './theme'
 import { EngineOverrides } from './wallpaper'
 
 // Playlist settings
@@ -45,14 +46,42 @@ export const DEFAULT_PLAYLIST_SETTINGS: PlaylistSettings = {
   videosequence: false,
 }
 
+/** The desktop themes an item plays with. It plays while every part that is set matches. */
+export const PlaylistWhen = Schema.Struct({
+  scheme: Schema.optionalKey(Schema.Literals(THEME_SCHEMES)),
+  /** One of these, by name (`SystemTheme.name`). */
+  themes: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+})
+export type PlaylistWhen = typeof PlaylistWhen.Type
+
+/**
+ * One line of a playlist: a wallpaper, or a rule that stands for whichever
+ * wallpapers it finds now. See docs/adr/0016-every-playlist-is-smart.md.
+ */
+export const PlaylistItem = Schema.Union([
+  /** One wallpaper. While its files are gone it keeps its place, so the user can reinstall it. */
+  Schema.Struct({
+    kind: Schema.Literal('wallpaper'),
+    id: WallpaperKey,
+    when: Schema.optionalKey(PlaylistWhen),
+  }),
+  /** The wallpapers the desktop's current theme comes with, by file name, less those the playlist names itself. */
+  Schema.Struct({
+    kind: Schema.Literal('theme'),
+    when: Schema.optionalKey(PlaylistWhen),
+  }),
+])
+export type PlaylistItem = typeof PlaylistItem.Type
+
+/** Whether what `items` stand for changes with the desktop's theme. */
+export const followsTheme = (items: readonly PlaylistItem[]): boolean =>
+  items.some((item) => item.kind === 'theme' || item.when !== undefined)
+
 /** A playlist as the editor saves it; the database gives it its id. */
 export const PlaylistDraft = Schema.Struct({
   name: Schema.NonEmptyString,
-  /**
-   * The wallpapers in play order, by id. One whose files are gone keeps its
-   * place, so the user can reinstall it or remove it.
-   */
-  items: Schema.mutable(Schema.Array(WallpaperKey)),
+  /** In play order. */
+  items: Schema.mutable(Schema.Array(PlaylistItem)),
   settings: PlaylistSettings,
 })
 export type PlaylistDraft = typeof PlaylistDraft.Type
@@ -61,6 +90,8 @@ export type PlaylistDraft = typeof PlaylistDraft.Type
 export interface Playlist extends PlaylistDraft {
   /** Stable across renames; names a playlist in RPC and the UI */
   id: string
+  /** What its items stand for with the library and the desktop's theme as they are now, in play order. */
+  wallpapers: WallpaperKey[]
   updatedAt?: number // epoch ms — set on create/update
   lastAppliedAt?: number // epoch ms — set when playlist is started
 }

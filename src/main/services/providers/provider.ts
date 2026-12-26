@@ -17,7 +17,7 @@ import type {
   WallpaperKind,
   WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { Cause, Clock, Context, Effect, Fiber, Layer } from 'effect'
+import { Cause, Clock, Context, Effect, Fiber, Layer, Stream } from 'effect'
 import { BackendService } from '../backends/backend'
 import { DatabaseService } from '../database/database'
 import { InvalidationService } from '../invalidation'
@@ -38,6 +38,7 @@ import { IndexCatalogProvider } from './index-catalog/index-catalog'
 import { LocalProvider } from './local/local'
 import { settingsFolders } from './local/local.utils'
 import { SteamProvider } from './steam/steam'
+import { ThemeProvider } from './theme/theme'
 import { WallhavenProvider } from './wallhaven/wallhaven'
 
 /**
@@ -145,10 +146,12 @@ export class ProviderService extends Context.Service<
         RendererService.detectWith({ backend, settings }, options)
       const announce = () => invalidation.emit('wallpaper.getWallpapers')
 
+      const lastSaved = database.run(tables.libraryOnDisk).pipe(Effect.orElseSucceed(() => []))
+
       const providers: readonly IProvider[] = [
         yield* SteamProvider.make({
           roots: playlist.resolveSteamLibraryPaths(),
-          saved: database.run(tables.libraryOnDisk).pipe(Effect.orElseSucceed(() => [])),
+          saved: lastSaved,
           remote: () => remotes.remoteFor('steam'),
           announce,
         }),
@@ -156,6 +159,14 @@ export class ProviderService extends Context.Service<
         yield* IndexCatalogProvider.make('dharmx', () => remotes.remoteFor('dharmx'), announce),
         yield* IndexCatalogProvider.make('bjarneo', () => remotes.remoteFor('bjarneo'), announce),
         yield* LocalProvider.make(settingsFolders(settings), announce),
+        yield* ThemeProvider.make({
+          themeChanges: Stream.filter(
+            invalidation.subscribe,
+            (key) => key === 'settings.systemTheme',
+          ),
+          saved: lastSaved,
+          announce,
+        }),
       ]
 
       // The reconcile in progress, shared by every read until it settles

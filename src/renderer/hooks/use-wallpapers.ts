@@ -6,7 +6,7 @@ import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperColor } from '@wallpaperx/contracts/color'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { isOffered, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { wallpaperColorKey } from '@/hooks/use-wallpaper-colors'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 
@@ -160,6 +160,7 @@ export function useWallpapers() {
   const hardRefresh = useAtomSet(hardRefreshAtom, { mode: 'promise' })
   const compatibilityMap = useAtomValue(rpcQuery('wallpaper.getCompatibilityMap'), dataOf)
   const appSettings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const theme = useAtomValue(rpcQuery('settings.systemTheme'), dataOf)?.name ?? null
   const rawWallpapers = dataOf(result)?.wallpapers
 
   const wallpapers: Wallpaper[] = useMemo(() => {
@@ -185,12 +186,18 @@ export function useWallpapers() {
       lastAppliedAt: w.lastAppliedAt,
     }))
   }, [rawWallpapers])
+  const offered = useMemo(
+    () => wallpapers.filter((wallpaper) => isOffered(wallpaper, theme)),
+    [wallpapers, theme],
+  )
 
   return {
-    /** Raw data from the backend (before transformation), useful for extracting tags/resolutions */
-    rawWallpapers,
-    /** Transformed wallpapers with platform-compatible media URLs */
+    /** Transformed wallpapers with platform-compatible media URLs, every desktop theme's among them */
     wallpapers,
+    /** The ones to browse and pick from: of the desktop themes' wallpapers, only the current theme's */
+    offered,
+    /** The desktop's theme by name, when it has one */
+    theme,
     isLoading: isLoading(result),
     isFetching: result.waiting,
     error: errorOf(result),

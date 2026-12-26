@@ -148,6 +148,8 @@ export type ApplyResult = MutationResult & {
 /** One screen that is showing something, as the UI lists it. */
 export interface ActiveWallpaperEntry {
   screen: string
+  /** Which wallpaper it is, as two can share a folder */
+  wallpaperId: WallpaperKey
   /** The wallpaper's folder, and the scaling it is shown with */
   wallpaper: Pick<ApplyWallpaperOptions, 'backgroundId' | 'screen' | 'scaling'>
   title: string

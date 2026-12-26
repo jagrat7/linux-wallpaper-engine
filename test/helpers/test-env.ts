@@ -115,6 +115,7 @@ const ENV_KEYS = [
   'XDG_STATE_HOME',
   'XDG_CACHE_HOME',
   'XDG_CURRENT_DESKTOP',
+  'OMARCHY_PATH',
   'DBUS_SESSION_BUS_ADDRESS',
   RUN_MARKER_VAR,
 ] as const
@@ -156,6 +157,8 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
     XDG_STATE_HOME: path.join(home, '.local/state'),
     XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_CURRENT_DESKTOP: options.desktop ?? 'test',
+    // Never the themes of an Omarchy this machine runs on
+    OMARCHY_PATH: path.join(home, '.local/share/omarchy'),
     // No real session bus: the portal is the fake one or none
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(root, 'no-bus')}`,
     [RUN_MARKER_VAR]: runId,

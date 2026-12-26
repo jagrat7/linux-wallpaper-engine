@@ -49,6 +49,8 @@ export const WallpaperRpcs = RpcGroup.make(
   Rpc.make('wallpaper.setWallpaper', {
     payload: {
       backgroundId: Schema.String,
+      // Which one it is, when two share a folder or a file, as two themes can
+      id: Schema.optional(WallpaperKey),
       screen: Schema.optional(Schema.String),
     },
     success: contract<ApplyResult>(),

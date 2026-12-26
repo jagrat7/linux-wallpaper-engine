@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_PLAYLIST_SETTINGS } from '@wallpaperx/contracts/playlist'
-import { appendMissing, columnsForWidth, editedPlaylistSettings, replaceEqualDeep } from './utils'
+import { columnsForWidth, editedPlaylistSettings, replaceEqualDeep } from './utils'
 
 describe('columnsForWidth', () => {
   it.each([
@@ -19,12 +19,6 @@ describe('columnsForWidth', () => {
 
   it('keeps two medium cards beside the details panel at the workshop width', () => {
     expect(columnsForWidth(464, 'medium')).toBe(2)
-  })
-})
-
-describe('appendMissing', () => {
-  it('keeps every item, repeats too, and adds only what is not there yet', () => {
-    expect(appendMissing(['a', 'b', 'a'], ['c', 'a', 'c'])).toEqual(['a', 'b', 'a', 'c'])
   })
 })
 

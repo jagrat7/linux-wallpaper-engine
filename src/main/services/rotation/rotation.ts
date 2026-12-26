@@ -2,6 +2,7 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Effect,
   Fiber,
   FiberMap,
@@ -9,8 +10,9 @@ import {
   Option,
   Result,
   Semaphore,
+  Stream,
 } from 'effect'
-import type { Playlist, Rotation } from '@wallpaperx/contracts/playlist'
+import { followsTheme, type Rotation } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { PlacementsFrom, ScreenState } from '@wallpaperx/contracts/supervisor'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
@@ -21,6 +23,7 @@ import { PlaylistService } from '../playlists/playlist'
 import { ProviderService } from '../providers/provider'
 import { SettingsService } from '../settings'
 import { SupervisorService } from '../supervisor/supervisor'
+import { logFailures } from '../../utils/effect'
 import { fileExists } from '../../utils/host'
 import { connectedScreens } from '../../utils/supervisor'
 import {
@@ -39,17 +42,21 @@ import type {
   Step,
 } from './rotation.types'
 import {
+  APPLYING,
+  FOLLOW_DEBOUNCE_MS,
   delayMs,
   emptyResult,
+  isOrderOf,
   outcomeOf,
   placementOf,
   planRecovery,
   playOrder,
-  reorder,
   retryDelayMs,
   skip,
   sleepUntil,
+  startOver,
   step,
+  takeUp,
   toRotation,
   unsaved,
 } from './rotation.utils'
@@ -60,8 +67,9 @@ import {
  * restart. One fiber per rotating screen sleeps until the deadline saved in
  * `playlist_rotations`. Every write raises the row's revision; scheduled work
  * writes only while the row still has the revision it was scheduled under, and a
- * command replaces the screen's fiber, which ends its wait at once. The fibers
- * live in the layer's scope, so they stop with the app and the rows stay for the
+ * command replaces the screen's fiber, which ends its wait at once. One more fiber
+ * follows the desktop's theme and the library, and reloads a playlist whose rules
+ * stand for other wallpapers since. The fibers live in the layer's scope, so they stop with the app and the rows stay for the
  * next launch. See docs/adr/0006-playlist-rotation-on-effect-fibers.md.
  */
 export class RotationService extends Context.Service<
@@ -99,6 +107,8 @@ export class RotationService extends Context.Service<
       const startedWith = new Map<string, string>()
       // Whether the launch restore has read the saved rows
       let recovered = false
+      // Done once the first restore has shown the screens
+      const restored = yield* Deferred.make<void>()
 
       const announce = Effect.sync(() => invalidation.emit('wallpaper.applied'))
       const playlistOf = (state: Pick<RotationState, 'playlistId'>) =>
@@ -309,10 +319,20 @@ export class RotationService extends Context.Service<
                 yield* end(screen)
                 return undefined
               }
+              if (playlist.wallpapers.length === 0) {
+                // Its rules find nothing now: the screen keeps its item for another interval
+                const dueAt = (yield* Clock.currentTimeMillis) + delayMs(playlist.settings)
+                const waiting = yield* commit(
+                  screen,
+                  (row) => (row ? { ...row, dueAt } : 'keep'),
+                  current.state.revision,
+                )
+                return waiting && ({ kind: 'wait', state: waiting } satisfies Step)
+              }
               const switched = yield* commit(
                 screen,
                 (row) =>
-                  row ? { ...row, ...step(row, 1, playlist.settings.order), ...applying } : 'keep',
+                  row ? { ...row, ...step(row, 1, playlist.settings.order), ...APPLYING } : 'keep',
                 current.state.revision,
               )
               return switched && ({ kind: 'apply', state: switched, by: 1 } satisfies Step)
@@ -349,15 +369,6 @@ export class RotationService extends Context.Service<
       const stopFiber = (screen: string) => FiberMap.remove(fibers, screen)
 
       // ── Commands ─────────────────────────────────────────────────────────
-
-      // A row about to show its item from the start of its interval
-      const applying = { phase: 'applying', dueAt: null, remainingMs: null, failures: 0 } as const
-
-      // The same, on a screen that stays paused with a full interval left
-      const moved = (row: RotationState, playlist: Playlist) =>
-        row.phase === 'paused'
-          ? { ...applying, phase: 'paused' as const, remainingMs: delayMs(playlist.settings) }
-          : applying
 
       /**
        * Shows each saved rotation in `states` in one `show`, then starts its fiber.
@@ -406,9 +417,15 @@ export class RotationService extends Context.Service<
           const targets = windowMode
             ? [WINDOW_SCREEN]
             : [...new Set(screens ?? (yield* connectedScreens(display)))]
-          const playlist = yield* playlists.getPlaylist({ id: playlistId })
-          if (!playlist || playlist.items.length === 0) {
-            const reason = playlist ? 'empty-playlist' : 'no-playlist'
+          let playlist = yield* playlists.getPlaylist({ id: playlistId })
+          if (playlist && followsTheme(playlist.items)) {
+            // What its rules stand for is only known once the themes have been scanned
+            yield* provider.readLibrary({ settled: true })
+            playlist = yield* playlists.getPlaylist({ id: playlistId })
+          }
+          if (!playlist || playlist.wallpapers.length === 0) {
+            const empty = playlist?.items.length === 0 ? 'empty-playlist' : 'nothing-now'
+            const reason = playlist ? empty : 'no-playlist'
             into.failed.push(...targets.map((screen) => ({ screen, reason }) as const))
             return into
           }
@@ -417,9 +434,9 @@ export class RotationService extends Context.Service<
             yield* stopFiber(screen)
             const saved = yield* commit(screen, () => ({
               playlistId,
-              sequence: playOrder(playlist.items, playlist.settings.order),
+              sequence: playOrder(playlist.wallpapers, playlist.settings.order),
               position: 0,
-              ...applying,
+              ...APPLYING,
             }))
             if (saved) states.push(saved)
           }
@@ -442,6 +459,10 @@ export class RotationService extends Context.Service<
           for (const state of rotating(screens, into)) {
             const { screen } = state
             const playlist = yield* playlistOf(state)
+            if (playlist && playlist.wallpapers.length === 0) {
+              into.failed.push({ screen, reason: 'nothing-now' })
+              continue
+            }
             yield* stopFiber(screen)
             if (!playlist) {
               yield* end(screen)
@@ -450,7 +471,10 @@ export class RotationService extends Context.Service<
             }
             const saved = yield* commit(screen, (row) =>
               row
-                ? { ...row, ...step(row, by, playlist.settings.order), ...moved(row, playlist) }
+                ? startOver(
+                    { ...row, ...step(row, by, playlist.settings.order) },
+                    playlist.settings,
+                  )
                 : 'keep',
             )
             if (saved) states.push(saved)
@@ -563,31 +587,23 @@ export class RotationService extends Context.Service<
           if (states.length === 0) return into
           const playlist = yield* playlists.getPlaylist({ id: playlistId })
           const reshow: RotationState[] = []
-          for (const { screen } of states) {
-            yield* stopFiber(screen)
+          for (const { screen, sequence, position } of states) {
             if (!playlist || playlist.items.length === 0) {
+              yield* stopFiber(screen)
               yield* end(screen)
               into.changed.push(screen)
               continue
             }
-            const delay = delayMs(playlist.settings)
+            // Its rules find nothing now: the screen keeps its item, and its wait goes on
+            if (playlist.wallpapers.length === 0) continue
+            yield* stopFiber(screen)
             const now = yield* Clock.currentTimeMillis
-            let kept = true
-            const saved = yield* commit(screen, (row) => {
-              if (!row) return 'keep'
-              const order = reorder(row, playlist.items, playlist.settings.order)
-              const placed = { sequence: order.sequence, position: order.position }
-              kept = order.kept && row.phase !== 'applying'
-              if (!kept) return { ...row, ...placed, ...moved(row, playlist) }
-              return {
-                ...row,
-                ...placed,
-                dueAt: row.dueAt === null ? null : Math.min(row.dueAt, now + delay),
-                remainingMs: row.remainingMs === null ? null : Math.min(row.remainingMs, delay),
-              }
-            })
+            const saved = yield* commit(screen, (row) =>
+              row ? takeUp(row, playlist, now) : 'keep',
+            )
             if (!saved) continue
-            if (!kept) {
+            const kept = saved.sequence[saved.position] === sequence[position]
+            if (!kept || saved.phase === 'applying') {
               reshow.push(saved)
               continue
             }
@@ -603,37 +619,48 @@ export class RotationService extends Context.Service<
       // ── Restoring ────────────────────────────────────────────────────────
 
       /**
-       * Reads every saved rotation, at launch, and plans it from its row alone. A
-       * screen saved with a playlist and no rotation, as releases before native
-       * playlists left it, starts rotating on the item it shows.
+       * Reads every saved rotation, at launch, and plans it from its row and what its
+       * playlist plays now, which a theme changed since can have changed. A screen
+       * saved with a playlist and no rotation, as releases before native playlists
+       * left it, starts rotating on the item it shows.
        */
       const recover = (current: ReadonlyMap<string, ScreenState>) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis
           for (const [screen, state] of yield* database.run(savedRotations)) {
             running.set(screen, state)
-            if (planRecovery(state, now).kind !== 'switch-now') continue
-            // Missed switches are not replayed: one step on from where it was
             const playlist = yield* playlistOf(state)
             if (!playlist) {
               yield* end(screen)
               continue
             }
-            yield* commit(screen, (row) =>
-              row ? { ...row, ...step(row, 1, playlist.settings.order), ...applying } : 'keep',
-            )
+            const { wallpapers } = playlist
+            const { order } = playlist.settings
+            // Its rules find nothing now: the screen comes back with the item it had
+            if (wallpapers.length === 0) continue
+            const due = planRecovery(state, now).kind === 'switch-now'
+            const same = isOrderOf(state.sequence, wallpapers, order)
+            if (same && !due) continue
+            yield* commit(screen, (row) => {
+              if (!row) return 'keep'
+              const placed = same ? row : takeUp(row, playlist, now)
+              // Missed switches are not replayed: one step on from where it was
+              return due && placed.phase === 'waiting'
+                ? { ...placed, ...step(placed, 1, order), ...APPLYING }
+                : placed
+            })
           }
           for (const [screen, { item, paused }] of current) {
             const { playlistId, wallpaperId } = item
             if (!playlistId || running.has(screen)) continue
             const playlist = yield* playlists.getPlaylist({ id: playlistId })
-            if (!playlist || playlist.items.length === 0) continue
-            const sequence = playOrder(playlist.items, playlist.settings.order, wallpaperId)
+            if (!playlist || playlist.wallpapers.length === 0) continue
+            const sequence = playOrder(playlist.wallpapers, playlist.settings.order, wallpaperId)
             yield* commit(screen, () => ({
               playlistId,
               sequence,
               position: Math.max(0, sequence.indexOf(wallpaperId)),
-              ...applying,
+              ...APPLYING,
               ...(paused && { phase: 'paused', remainingMs: delayMs(playlist.settings) }),
             }))
           }
@@ -710,6 +737,7 @@ export class RotationService extends Context.Service<
           )
         const shown = yield* Effect.option(supervisor.dispatch({ kind: 'restart', instead }))
         if (Option.isNone(shown)) return into
+        yield* Deferred.succeed(restored, undefined)
 
         for (const state of retrying) yield* run(state.screen, { kind: 'retry', state, by: 1 })
         for (const resolved of placed) {
@@ -757,15 +785,56 @@ export class RotationService extends Context.Service<
         throw new Error('Unsupported rotation command', { cause: command satisfies never })
       }
 
-      return RotationService.of({
-        dispatch: (command) =>
-          lock.withPermit(handle(command)).pipe(
+      const perform = (command: RotationCommand) =>
+        lock
+          .withPermit(handle(command))
+          .pipe(
             Effect.catch((error) =>
               Effect.as(
                 Effect.logError(`Rotation command ${command.kind} failed:`, error),
                 unsaved(command),
               ),
             ),
+          )
+
+      // ── Following the desktop's theme and the library ────────────────────
+
+      /**
+       * Reloads the running playlists whose rules stand for other wallpapers since.
+       * Asks once the library holds what the providers found, so a folder that is
+       * being replaced does not empty a playlist for a moment. Runs after the launch
+       * restore too, which shows the screens from the library as last saved: the
+       * theme can be one no scan has seen.
+       */
+      const follow = Effect.gen(function* () {
+        const playing = new Set([...running.values()].map(({ playlistId }) => playlistId))
+        const found = yield* Effect.forEach(playing, (id) => playlists.getPlaylist({ id }))
+        const rules = found.filter((playlist) => playlist && followsTheme(playlist.items))
+        if (rules.length === 0) return
+        yield* provider.readLibrary({ settled: true })
+        for (const playlistId of rules.flatMap((playlist) => playlist?.id ?? [])) {
+          const playlist = yield* playlists.getPlaylist({ id: playlistId })
+          const same = [...running.values()].every(
+            (state) =>
+              !playlist ||
+              state.playlistId !== playlistId ||
+              isOrderOf(state.sequence, playlist.wallpapers, playlist.settings.order),
+          )
+          if (!same) yield* perform({ kind: 'reload', playlistId })
+        }
+      })
+      yield* invalidation.subscribe.pipe(
+        Stream.filter((key) => key === 'settings.systemTheme' || key === 'wallpaper.getWallpapers'),
+        Stream.merge(Stream.fromEffect(Deferred.await(restored))),
+        Stream.debounce(FOLLOW_DEBOUNCE_MS),
+        Stream.runForEach(() => logFailures('Following the theme and the library failed:')(follow)),
+        Effect.forkScoped,
+      )
+
+      return RotationService.of({
+        // In this service's scope, so a caller that goes away cannot cut a switch short
+        dispatch: (command) =>
+          perform(command).pipe(
             Effect.forkIn(scope, { startImmediately: true }),
             Effect.flatMap(Fiber.join),
           ),

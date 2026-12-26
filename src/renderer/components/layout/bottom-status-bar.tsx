@@ -102,7 +102,7 @@ export function StatusBar({ className }: StatusBarProps) {
 
   const handleOpenDetails = () => {
     if (!activeWallpaper) return
-    void navigate({ to: '/', search: { wallpaper: activeWallpaper.wallpaper.backgroundId } })
+    void navigate({ to: '/', search: { wallpaper: activeWallpaper.wallpaperId } })
   }
 
   const handleStop = async () => {

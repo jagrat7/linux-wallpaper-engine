@@ -17,9 +17,10 @@ export type RotationCommand =
    */
   | { kind: 'next' | 'previous' | 'pause' | 'resume' | 'stop'; screens?: string[] }
   /**
-   * Playlist `playlistId` was saved or deleted. Each of its rotations rebuilds
-   * its play order and keeps the item it shows, or switches now when that item
-   * was removed. Ends them when the playlist is gone or empty.
+   * Playlist `playlistId` was saved or deleted, or its rules stand for other
+   * wallpapers now. Each of its rotations takes the new play order and keeps the
+   * item it shows, or switches now when that item is gone from it. Ends them when
+   * the playlist is gone or empty. While its rules find nothing, each keeps its item.
    */
   | { kind: 'reload'; playlistId: string }
   /**
@@ -39,6 +40,8 @@ export type RotationFailure =
   | 'no-playlist'
   /** The playlist has no items. */
   | 'empty-playlist'
+  /** The playlist's items stand for no wallpaper with the desktop's theme as it is. */
+  | 'nothing-now'
   /** No item of the playlist is installed, so the rotation ended. */
   | 'nothing-playable'
   /** The backend is missing, or a version the app cannot drive. The rotation is kept for a later launch. */

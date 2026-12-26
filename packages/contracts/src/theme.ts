@@ -37,11 +37,17 @@ export type SystemThemePalette = Partial<{
   sidebarRing: string
 }>
 
+export const THEME_SCHEMES = ['light', 'dark'] as const satisfies readonly ThemeOption[]
 /** The desktop's light or dark scheme. */
-export type ThemeScheme = Extract<ThemeOption, 'light' | 'dark'>
+export type ThemeScheme = (typeof THEME_SCHEMES)[number]
 
-/** The desktop's scheme and palette, read by the system theme service. */
+/** The desktop's theme, read by the system theme service. */
 export type SystemTheme = {
   scheme: ThemeScheme
   palette: SystemThemePalette | null
+  /**
+   * What the desktop calls it, such as `everforest`. Null on a desktop without
+   * named themes, or one no theme source describes (docs/adr/0016-every-playlist-is-smart.md).
+   */
+  name: string | null
 }

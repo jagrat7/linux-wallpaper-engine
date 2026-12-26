@@ -162,7 +162,7 @@ it(
         fc.boolean(),
         async ({ colors, toml }, old) => {
           writeThemeFiles({ [old ? 'omarchyColorsOld' : 'omarchyColors']: toml })
-          const theme = await app.run(service.getTheme)
+          const theme = await app.run(service.getTheme({ fresh: true }))
           const expected = omarchyPalette(colors)
           expect(lower(pick(theme.palette, Object.keys(expected ?? { background: '' })))).toEqual(
             lower(definedOnly(expected)),
@@ -225,7 +225,7 @@ it(
     await fc.assert(
       fc.asyncProperty(hyprConfig, async ({ colors, files }) => {
         writeThemeFiles(files)
-        const theme = await app.run(service.getTheme)
+        const theme = await app.run(service.getTheme({ fresh: true }))
         const named = Object.values(colors).some((value) => value !== undefined)
 
         expect(
@@ -298,7 +298,7 @@ it(
           )
           const background = winner < 0 ? undefined : `#${backgrounds[winner]}`
 
-          const theme = await app.run(service.getTheme)
+          const theme = await app.run(service.getTheme({ fresh: true }))
           expect(theme.palette?.background).toBe(background)
           expect(theme.scheme).toBe(
             portal?.scheme ?? (background === undefined ? 'dark' : schemeOf(background)),
@@ -343,7 +343,7 @@ it('announces a scheme the platform switches to, and watches only the platform i
   const first = testPlatform('dark')
   const second = testPlatform('dark')
   service.configurePlatform(first.platform)
-  expect((await app.run(service.getTheme)).scheme).toBe('dark')
+  expect((await app.run(service.getTheme({ fresh: true }))).scheme).toBe('dark')
 
   const announced: string[] = []
   const stop = onInvalidate(app.runtime, (key) => announced.push(key))
@@ -351,7 +351,7 @@ it('announces a scheme the platform switches to, and watches only the platform i
   try {
     first.switchTo('light')
     await waitFor(announcements, (count) => count === 1)
-    expect((await app.run(service.getTheme)).scheme).toBe('light')
+    expect((await app.run(service.getTheme({ fresh: true }))).scheme).toBe('light')
 
     service.configurePlatform(second.platform)
     await waitFor(
@@ -360,7 +360,7 @@ it('announces a scheme the platform switches to, and watches only the platform i
     )
     second.switchTo('dark')
     await waitFor(announcements, (count) => count === 2)
-    expect((await app.run(service.getTheme)).scheme).toBe('dark')
+    expect((await app.run(service.getTheme({ fresh: true }))).scheme).toBe('dark')
   } finally {
     stop()
   }
@@ -375,7 +375,9 @@ it(
     const stop = onInvalidate(clocked.runtime, (key) => announced.push(key))
     try {
       const theme = clocked.service(SystemThemeService)
-      expect((await clocked.run(theme.getTheme)).palette?.background).toBe('#101010')
+      expect((await clocked.run(theme.getTheme({ fresh: true }))).palette?.background).toBe(
+        '#101010',
+      )
 
       fs.writeFileSync(FILES.get('omarchyColors')!, colors('#f0f0f0'))
       await new Promise((resolve) => setTimeout(resolve, 200))
@@ -389,7 +391,9 @@ it(
         (keys) => keys.length > 0,
       )
       expect(announced).toEqual(['settings.systemTheme'])
-      expect((await clocked.run(theme.getTheme)).palette?.background).toBe('#f0f0f0')
+      expect((await clocked.run(theme.getTheme({ fresh: true }))).palette?.background).toBe(
+        '#f0f0f0',
+      )
     } finally {
       stop()
       await clocked.quit()

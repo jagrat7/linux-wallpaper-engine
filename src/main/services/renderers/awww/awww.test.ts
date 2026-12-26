@@ -1130,6 +1130,7 @@ describe('which image renderer works on this machine', () => {
                 'dharmx',
                 'bjarneo',
                 'local',
+                'theme',
               ])
               const activeOption = image?.options.find(({ id }) => id === expected.active)
               const activeState = stateOf(expected.active)

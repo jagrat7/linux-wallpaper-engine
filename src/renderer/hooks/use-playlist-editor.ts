@@ -6,18 +6,20 @@ import {
   PLAYLIST_ORDER_VALUES,
   PLAYLIST_TIME_UNIT_VALUES,
   DEFAULT_PLAYLIST_SETTINGS,
+  PlaylistItem,
   type Playlist,
   type PlaylistDraft,
   type PlaylistTimeUnit,
+  type PlaylistWhen,
 } from '@wallpaperx/contracts/playlist'
-import { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   EngineOverrides,
   type Wallpaper,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { appendMissing, delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
+import { delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
 import { useAtomSet } from '@effect/atom-react'
 import { invalidateAtom, rpcMutation } from '@/lib/rpc'
 
@@ -38,11 +40,16 @@ const playlistFormSchema = Schema.Struct({
 const fullSchema = Schema.toStandardSchemaV1(
   Schema.Struct({
     ...playlistFormSchema.fields,
-    wallpapers: Schema.mutable(Schema.Array(WallpaperKey)).check(
+    items: Schema.mutable(Schema.Array(PlaylistItem)).check(
       Schema.isMinLength(1, { message: 'Select at least 1 wallpaper' }),
     ),
   }),
 )
+
+/** The item a wallpaper's id names, or the rule for the desktop's current theme. */
+export type PlaylistItemRef = WallpaperKey | 'theme'
+export const itemRef = (item: PlaylistItem): PlaylistItemRef =>
+  item.kind === 'wallpaper' ? item.id : item.kind
 
 /** Build form defaults from a playlist, or fall back to factory defaults. */
 function buildDefaults(playlist?: Playlist | null) {
@@ -54,7 +61,7 @@ function buildDefaults(playlist?: Playlist | null) {
       timeUnit: parsed.unit,
       order: playlist.settings.order,
       overrides: (playlist.settings.overrides ?? {}) as WallpaperOverrides,
-      wallpapers: playlist.items,
+      items: playlist.items,
     }
   }
   return {
@@ -63,7 +70,7 @@ function buildDefaults(playlist?: Playlist | null) {
     timeUnit: 'minutes' as PlaylistTimeUnit,
     order: DEFAULT_PLAYLIST_SETTINGS.order,
     overrides: {} as WallpaperOverrides,
-    wallpapers: [] as WallpaperKey[],
+    items: [] as PlaylistItem[],
   }
 }
 
@@ -82,7 +89,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     onSubmit: async ({ value }) => {
       const playlist: PlaylistDraft = {
         name: value.name.trim(),
-        items: value.wallpapers,
+        items: value.items,
         settings: editedPlaylistSettings(editPlaylist?.settings, {
           delay: delayToMinutes(value.delay, value.timeUnit),
           order: value.order,
@@ -104,43 +111,52 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     },
   })
 
-  // The playlist's items by wallpaper id, in play order; one not installed keeps its place
-  const selectedIds = useStore(form.store, (state) => state.values.wallpapers)
+  // The playlist's items, in play order; a wallpaper not installed keeps its place
+  const items = useStore(form.store, (state) => state.values.items)
 
   // O(1) lookup for selection checks
-  const selectedSet = useMemo(() => new Set<string>(selectedIds), [selectedIds])
+  const selectedSet = useMemo(() => new Set<string>(items.map(itemRef)), [items])
+
+  const addWallpapers = useCallback(
+    (ids: WallpaperKey[]) => {
+      form.setFieldValue('items', (prev) => {
+        const present = new Set<string>(prev.map(itemRef))
+        const added = [...new Set(ids)].filter((id) => !present.has(id))
+        return [...prev, ...added.map((id): PlaylistItem => ({ kind: 'wallpaper', id }))]
+      })
+    },
+    [form],
+  )
+
+  const removeItems = useCallback(
+    (refs: PlaylistItemRef[]) => {
+      const gone = new Set<string>(refs)
+      form.setFieldValue('items', (prev) => prev.filter((item) => !gone.has(itemRef(item))))
+    },
+    [form],
+  )
 
   const handleToggleWallpaper = useCallback(
     (wallpaper: Wallpaper) => {
       const id = wallpaperKey(wallpaper.provider, wallpaper.id)
-      form.setFieldValue('wallpapers', (prev) =>
-        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-      )
+      if (selectedSet.has(id)) removeItems([id])
+      else addWallpapers([id])
     },
-    [form],
+    [selectedSet, addWallpapers, removeItems],
   )
 
-  const handleRemoveWallpaper = useCallback(
-    (id: WallpaperKey) => {
-      form.setFieldValue('wallpapers', (prev) => prev.filter((item) => item !== id))
-    },
-    [form],
-  )
+  const addTheme = () =>
+    form.setFieldValue('items', (prev) => [...prev, { kind: 'theme' } satisfies PlaylistItem])
 
-  const handleSelectAll = useCallback(
-    (ids: WallpaperKey[]) => {
-      form.setFieldValue('wallpapers', (prev) => appendMissing(prev, ids))
-    },
-    [form],
-  )
-
-  const handleDeselectAll = useCallback(
-    (ids: WallpaperKey[]) => {
-      const idSet = new Set(ids)
-      form.setFieldValue('wallpapers', (prev) => prev.filter((item) => !idSet.has(item)))
-    },
-    [form],
-  )
+  /** Which desktop themes the item plays with; every one when `when` is undefined. */
+  const setWhen = (ref: PlaylistItemRef, when: PlaylistWhen | undefined) =>
+    form.setFieldValue('items', (prev) =>
+      prev.map((item): PlaylistItem => {
+        if (itemRef(item) !== ref) return item
+        const { when: _before, ...rest } = item
+        return when ? { ...rest, when } : rest
+      }),
+    )
 
   const handleBack = useCallback(() => {
     void navigate({ to: '/playlists' })
@@ -153,15 +169,16 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   return {
     form,
     isEditing,
-    selectedIds,
+    items,
     selectedSet,
     serverError,
     clearServerError,
     isSaving: form.state.isSubmitting,
     handleToggleWallpaper,
-    handleRemoveWallpaper,
-    handleSelectAll,
-    handleDeselectAll,
+    addWallpapers,
+    addTheme,
+    removeItems,
+    setWhen,
     handleBack,
   }
 }

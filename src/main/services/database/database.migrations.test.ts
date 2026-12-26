@@ -633,7 +633,13 @@ const expectedTables = (files: LegacyFiles) => {
       .toSorted((a, b) => byKey(String(a.name), String(b.name))),
     items: [...playlists.values()]
       .flatMap(({ row, items }) =>
-        items.map((key, position) => ({ playlist: row.name, position, wallpaper_id: key })),
+        items.map((key, position) => ({
+          playlist: row.name,
+          position,
+          kind: 'wallpaper',
+          wallpaper_id: key,
+          plays_when: null,
+        })),
       )
       .toSorted((a, b) =>
         `${String(a.playlist)}\0${String(a.position).padStart(6)}` <
@@ -754,6 +760,46 @@ describe('the database file', () => {
     const again = await openDatabase({ filename: machine.filename, migrations: all })
     await again.close()
     expect(fs.readdirSync(machine.dir).filter((file) => file.endsWith('.bak'))).toEqual(backups)
+  })
+
+  it('keeps every playlist item, in order, when playlists learn rules', async () => {
+    const machine = newMachine()
+    const all = appMigrations(machine.dir)
+    const before = Object.fromEntries(Object.entries(all).filter(([name]) => name < '0006'))
+    const old = await openDatabase({ filename: machine.filename, migrations: before })
+    for (const id of ['1', '2']) {
+      await query(
+        old,
+        `INSERT INTO wallpapers (id, provider, provider_item_id, kind)
+         VALUES ('steam:${id}', 'steam', '${id}', 'wallpaper-engine')`,
+      )
+    }
+    await query(
+      old,
+      `INSERT INTO playlists (id, name, delay, time_unit, mode, play_order, updated_at)
+       VALUES ('mix', 'Mix', 1, 'minutes', 'timer', 'sequential', 0)`,
+    )
+    await query(
+      old,
+      `INSERT INTO playlist_items (playlist_id, position, wallpaper_id)
+       VALUES ('mix', 0, 'steam:2'), ('mix', 1, 'steam:1'), ('mix', 2, 'steam:2')`,
+    )
+    await old.close()
+
+    const upgraded = await openDatabase({ filename: machine.filename, migrations: all })
+    expect(await query(upgraded, 'SELECT * FROM playlist_items ORDER BY position')).toEqual(
+      ['steam:2', 'steam:1', 'steam:2'].map((wallpaper_id, position) => ({
+        playlist_id: 'mix',
+        position,
+        kind: 'wallpaper',
+        wallpaper_id,
+        plays_when: null,
+      })),
+    )
+    // Deleting the playlist still takes its items along
+    await query(upgraded, `DELETE FROM playlists WHERE id = 'mix'`)
+    expect(await query(upgraded, 'SELECT * FROM playlist_items')).toEqual([])
+    await upgraded.close()
   })
 
   it('refuses a file that is not SQLite with a message the user can act on', async () => {

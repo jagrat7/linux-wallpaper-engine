@@ -79,6 +79,7 @@ describe('for any provider and Workshop id', () => {
       ['dharmx', 'dharmx'],
       ['bjarneo', 'bjarneo'],
       ['local', 'Local folders'],
+      ['theme', 'Desktop themes'],
     ])
     expect(PROVIDER_DESCRIPTORS.filter(({ hasRemote }) => hasRemote).map(({ id }) => id)).toEqual([
       ...REMOTE_IDS,

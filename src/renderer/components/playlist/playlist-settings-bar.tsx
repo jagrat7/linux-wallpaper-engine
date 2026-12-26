@@ -218,7 +218,7 @@ export function PlaylistSettingsBar({
       </form.Field>
 
       {/* Selected count badge */}
-      <form.Field name="wallpapers">
+      <form.Field name="items">
         {(field) => {
           const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
           return (
