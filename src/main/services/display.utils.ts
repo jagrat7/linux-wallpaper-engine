@@ -114,7 +114,8 @@ const HyprlandMonitor = Schema.Struct({
   x: Schema.optionalKey(Schema.Finite),
   y: Schema.optionalKey(Schema.Finite),
   refreshRate: Schema.optionalKey(Schema.Finite),
-  focused: Schema.optionalKey(Schema.Boolean),
+  scale: Schema.optionalKey(Schema.Finite),
+  transform: Schema.optionalKey(Schema.Finite),
 })
 const decodeMonitor = Schema.decodeUnknownOption(HyprlandMonitor)
 
@@ -122,8 +123,13 @@ const decodeMonitor = Schema.decodeUnknownOption(HyprlandMonitor)
  * The monitors `hyprctl monitors -j` lists, as displays. Fails with
  * `InvalidJson` when it prints something other than a list. A monitor not
  * shaped as one, or without a name or size, is left out.
+ *
+ * Hyprland gives a position in the scaled layout but the size of the unrotated
+ * mode, so the size is scaled and turned here to match the position;
+ * `resolution` stays the mode's. It has no primary monitor, so the first one
+ * stands in: the focused one would change with the pointer.
  */
-const hyprlandDisplays = (stdout: string) =>
+export const parseHyprland = (stdout: string) =>
   decodeJson(
     Schema.Array(Schema.Unknown),
     DISPLAY_COMMANDS.hyprlandMonitors,
@@ -133,16 +139,19 @@ const hyprlandDisplays = (stdout: string) =>
       for (const entry of entries) {
         const monitor = Option.getOrUndefined(decodeMonitor(entry))
         if (!monitor?.name || !monitor.width || !monitor.height) continue
+        const { name, width, height } = monitor
+        const [across, down] =
+          (monitor.transform ?? 0) % 2 === 1 ? [height, width] : [width, height]
         displays.push({
-          id: monitor.name,
-          name: monitor.name,
-          resolution: `${monitor.width}x${monitor.height}`,
-          width: monitor.width,
-          height: monitor.height,
+          id: name,
+          name,
+          resolution: `${width}x${height}`,
+          width: Math.round(across / (monitor.scale || 1)),
+          height: Math.round(down / (monitor.scale || 1)),
           x: monitor.x ?? 0,
           y: monitor.y ?? 0,
           refreshRate: Math.round(monitor.refreshRate ?? DEFAULT_REFRESH_RATE),
-          primary: monitor.focused ?? displays.length === 0,
+          primary: displays.length === 0,
           connected: true,
           degraded: false,
         })
@@ -234,17 +243,19 @@ const drmDisplays = (fallbackRefreshRate: () => number) =>
   )
 
 /**
- * The connected displays, from the first source that names one: xrandr,
- * wlr-randr, hyprctl, gnome-randr, then /sys/class/drm. A source that cannot
- * run or names none passes to the next; with none, one stand-in display.
+ * The connected displays, from the first source that names one: hyprctl, xrandr,
+ * wlr-randr, gnome-randr, then /sys/class/drm. A source that cannot run or names
+ * none passes to the next; with none, one stand-in display. Hyprland is asked
+ * first because its XWayland answers xrandr too, with sizes and positions that
+ * need not match the real layout.
  * `readFallbackRefreshRate` fills in the refresh rate where the source has none.
  */
 export const detectDisplays = (readFallbackRefreshRate: () => number): Effect.Effect<Display[]> =>
   Effect.firstSuccessOf(
     [
+      Effect.flatMap(output(DISPLAY_COMMANDS.hyprlandMonitors), parseHyprland),
       Effect.map(output(DISPLAY_COMMANDS.xrandrQuery), parseXrandr),
       Effect.map(output(DISPLAY_COMMANDS.wlrRandr), parseWlrRandr),
-      Effect.flatMap(output(DISPLAY_COMMANDS.hyprlandMonitors), hyprlandDisplays),
       Effect.map(output(DISPLAY_COMMANDS.gnomeRandrQuery), parseGnomeRandr),
       drmDisplays(readFallbackRefreshRate),
     ].map(Effect.filterOrFail((displays: Display[]) => displays.length > 0)),
