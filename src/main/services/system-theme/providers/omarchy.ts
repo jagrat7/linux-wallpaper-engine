@@ -1,7 +1,9 @@
 import path from 'node:path'
-import type { SystemThemePalette } from '@wallpaperx/contracts/theme'
-import { subtleSidebarColor } from '../system-theme.utils'
+import type { SystemThemePalette, ThemeScheme } from '@wallpaperx/contracts/theme'
+import { readText, subtleSidebarColor } from '../system-theme.utils'
 
+// Half of what the three channels add up to
+const MIDDLE_BRIGHTNESS = 382
 const HEX_COLOR_PATTERN = /^#[\da-f]{6}(?:[\da-f]{2})?$/i
 
 export const getOmarchyThemePaths = (homeDirectory: string): string[] => [
@@ -22,6 +24,29 @@ export const getOmarchyWatchPaths = (homeDirectory: string): string[] => [
   // marker in its stable parent directory.
   path.join(homeDirectory, '.local/state/omarchy/current/theme.name'),
 ]
+
+/**
+ * Whether the theme in one of `themePaths` is light or dark, by Omarchy's own rule:
+ * what its `colors.toml` says, a `light.mode` file beside it, or how bright its
+ * background is. Omarchy tells the desktop portal seconds after it switches the
+ * theme, so the portal still gives the last theme's meanwhile.
+ */
+export const readOmarchyScheme = (themePaths: readonly string[]): ThemeScheme | null => {
+  for (const file of themePaths) {
+    const source = readText(file)
+    if (source === null) continue
+    const valueOf = (key: string) =>
+      source.match(new RegExp(`^\\s*${key}\\s*=\\s*["']([^"']+)["']`, 'm'))?.[1]
+    const mode = valueOf('mode') ?? valueOf('theme_type')
+    if (mode !== undefined) return mode === 'light' ? 'light' : 'dark'
+    if (readText(path.join(path.dirname(file), 'light.mode')) !== null) return 'light'
+    const channels = valueOf('background')?.match(/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i)
+    if (!channels) return null
+    const brightness = channels.slice(1).reduce((sum, hex) => sum + Number.parseInt(hex, 16), 0)
+    return brightness > MIDDLE_BRIGHTNESS ? 'light' : 'dark'
+  }
+  return null
+}
 
 export const parseOmarchyTheme = (source: string): SystemThemePalette | null => {
   const colors = Object.fromEntries(

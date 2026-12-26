@@ -8,6 +8,7 @@ import {
   getOmarchyThemePaths,
   getOmarchyWatchPaths,
   parseOmarchyTheme,
+  readOmarchyScheme,
 } from './omarchy'
 
 const MAX_SOURCE_DEPTH = 8
@@ -206,4 +207,5 @@ export const hyprlandThemeProvider = {
     readFirstPalette(OMARCHY_THEME_PATHS, parseOmarchyTheme) ??
     readFirstPalette(OMARCHY_HYPRLAND_PATHS, parseHyprlandTheme) ??
     readHyprlandConfigPalette(),
+  readScheme: () => readOmarchyScheme(OMARCHY_THEME_PATHS),
 } satisfies DesktopThemeProvider

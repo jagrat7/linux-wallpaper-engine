@@ -52,6 +52,12 @@ const writeThemeFiles = (files: Partial<Record<string, string>>) => {
   }
 }
 
+/** How Omarchy tells light from dark by a background: light over half of all it could add up to. */
+const omarchySchemeOf = (hex: string) =>
+  [1, 3, 5].reduce((sum, i) => sum + Number.parseInt(hex.slice(i, i + 2), 16), 0) > 382
+    ? 'light'
+    : 'dark'
+
 /** Dark when the color's relative luminance is under one half. */
 const schemeOf = (hex: string) => {
   const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(hex.slice(i + 1, i + 3), 16) / 255)
@@ -167,11 +173,48 @@ it(
           expect(lower(pick(theme.palette, Object.keys(expected ?? { background: '' })))).toEqual(
             lower(definedOnly(expected)),
           )
-          expect(theme.scheme).toBe(expected ? schemeOf(expected.background) : 'dark')
+          expect(theme.scheme).toBe(colors.background ? omarchySchemeOf(colors.background) : 'dark')
         },
       ),
       params(30),
     )
+  },
+  timeout(20_000),
+)
+
+it(
+  'reads light or dark as Omarchy does, while the portal still gives the last theme’s',
+  async () => {
+    const lightMode = path.join(path.dirname(FILES.get('omarchyColors')!), 'light.mode')
+    await fc.assert(
+      fc.asyncProperty(
+        fc.record({
+          mode: fc.option(fc.constantFrom('light', 'dark')),
+          themeType: fc.option(fc.constantFrom('light', 'dark')),
+          lightMode: fc.boolean(),
+          background: hex6,
+        }),
+        fc.constantFrom('light' as const, 'dark' as const),
+        async (theme, scheme) => {
+          env.setPortal({ scheme })
+          writeThemeFiles({
+            omarchyColors: [
+              ...(theme.mode ? [`mode = "${theme.mode}"`] : []),
+              ...(theme.themeType ? [`theme_type = "${theme.themeType}"`] : []),
+              `background = "#${theme.background}"`,
+              'foreground = "#808080"',
+            ].join('\n'),
+          })
+          if (theme.lightMode) fs.writeFileSync(lightMode, '')
+          const byFiles = theme.lightMode ? 'light' : omarchySchemeOf(`#${theme.background}`)
+          expect((await app.run(service.getTheme({ fresh: true }))).scheme).toBe(
+            theme.mode ?? theme.themeType ?? byFiles,
+          )
+        },
+      ),
+      params(30),
+    )
+    env.setPortal()
   },
   timeout(20_000),
 )
@@ -253,7 +296,7 @@ it(
 const SOURCES = ['omarchyColors', 'omarchyLua', 'hyprlandLua', 'hyprlandConf'] as const
 
 it(
-  'takes the palette from the first theme source that has one, and the scheme from the portal first',
+  'takes the palette from the first theme source that has one, and the scheme from Omarchy’s colors, then the portal',
   async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -301,7 +344,9 @@ it(
           const theme = await app.run(service.getTheme({ fresh: true }))
           expect(theme.palette?.background).toBe(background)
           expect(theme.scheme).toBe(
-            portal?.scheme ?? (background === undefined ? 'dark' : schemeOf(background)),
+            sources[0] === 'colored'
+              ? omarchySchemeOf(`#${backgrounds[0]}`)
+              : (portal?.scheme ?? (background === undefined ? 'dark' : schemeOf(background))),
           )
           if (portal?.accent) {
             const accent = `color(srgb ${portal.accent.join(' ')})`

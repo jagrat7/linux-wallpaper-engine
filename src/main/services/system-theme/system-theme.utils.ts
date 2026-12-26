@@ -192,7 +192,12 @@ export const detectSystemTheme = async (
         : { ...portalPalette, ...palette }
 
   return {
-    scheme: portalScheme ?? platformScheme ?? inferScheme(palette?.background) ?? 'dark',
+    scheme:
+      provider?.readScheme?.() ??
+      portalScheme ??
+      platformScheme ??
+      inferScheme(palette?.background) ??
+      'dark',
     palette: mergedPalette,
   }
 }
