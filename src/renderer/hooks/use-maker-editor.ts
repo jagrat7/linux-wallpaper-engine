@@ -65,7 +65,7 @@ export function useMakerEditor(project: MakerProject) {
   const save = () => {
     timer.current = null
     const next = latest.current
-    saves.current = saves.current
+    const saved = saves.current
       .then(() => run(call('maker.mutate', { kind: 'save', id: project.id, document: next })))
       .then(
         async (result) => {
@@ -85,13 +85,15 @@ export function useMakerEditor(project: MakerProject) {
         },
       )
       .finally(() => {
-        // Only the save of the newest edit settles the editor; an older one has a successor
-        if (timer.current !== null || latest.current !== next) return
+        // Only the last save settles the editor; an older one has a successor, even one that saves
+        // the same document again, as an undo does
+        if (timer.current !== null || saves.current !== saved) return
         unsaved.current = false
         setSaving(false)
         setShownLive(true)
       })
-    return saves.current
+    saves.current = saved
+    return saved
   }
 
   const showLatestLive = async () => {
