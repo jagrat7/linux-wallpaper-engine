@@ -365,6 +365,26 @@ it(
 
 const colors = (background: string) => `background = "${background}"\nforeground = "#eeeeee"`
 
+const schemeIn = async (of: TestApp) =>
+  (await of.run(of.service(SystemThemeService).getTheme({ fresh: true }))).scheme
+
+// Regression: #272 review, leftover Omarchy files overrode the portal on a plain Hyprland
+it('goes by the portal outside an Omarchy session, whatever Omarchy’s files left behind say', async () => {
+  writeThemeFiles({ omarchyColors: `mode = "dark"\n${colors('#101010')}` })
+  env.setPortal({ scheme: 'light' })
+  expect(await schemeIn(app)).toBe('dark')
+
+  delete process.env.OMARCHY_PATH
+  const plain = await bootApp(env)
+  try {
+    expect(await schemeIn(plain)).toBe('light')
+  } finally {
+    await plain.quit()
+    process.env.OMARCHY_PATH = env.vars.OMARCHY_PATH
+    env.setPortal()
+  }
+})
+
 const testPlatform = (initial: ThemeScheme) => {
   let scheme = initial
   const listeners = new Set<() => void>()

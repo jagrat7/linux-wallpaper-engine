@@ -1,8 +1,9 @@
-import { Context, Effect, Layer, Stream, SubscriptionRef, SynchronizedRef } from 'effect'
+import { homedir } from 'node:os'
+import { Context, Effect, Layer, Option, Stream, SubscriptionRef, SynchronizedRef } from 'effect'
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
-import { currentDesktop } from '../../utils/config'
+import { currentDesktop, omarchyPath } from '../../utils/config'
 import { fromPromise } from '../../utils/effect'
-import { readDesktopTheme } from '../../utils/theme-source'
+import { readDesktopTheme, themeFolders } from '../../utils/theme-source'
 import { InvalidationService } from '../invalidation'
 import type { SystemThemePlatform } from './system-theme.interface'
 import {
@@ -14,9 +15,11 @@ import {
   WATCH_DEBOUNCE_MS,
 } from './system-theme.utils'
 import { desktopThemeProviders } from './providers'
+import { hyprlandThemeProvider } from './providers/hyprland'
+import { getOmarchyThemePaths, readOmarchyScheme } from './providers/omarchy'
 
 /**
- * The desktop's light or dark scheme, palette and theme name, read from the
+ * The desktop's light or dark scheme, palette, theme name and themes, read from the
  * platform (Electron or the desktop portal), the current desktop's theme files and
  * its theme source (utils/theme-source.ts). From the first
  * read on, it watches them and announces `settings.systemTheme` on the
@@ -53,17 +56,28 @@ export class SystemThemeService extends Context.Service<
 
       // The theme provider of the current desktop, picked once from XDG_CURRENT_DESKTOP
       const provider = desktopThemeProviders.find((candidate) => candidate.matches(desktop))
+      // Files left by an Omarchy the user moved away from say nothing of this session
+      const inOmarchy = provider === hyprlandThemeProvider && Option.isSome(yield* omarchyPath)
       const platform = yield* SubscriptionRef.make<SystemThemePlatform | null>(null)
       const lastTheme = yield* SynchronizedRef.make<SystemTheme | null>(null)
-      // The theme source's files, which the user's file can change
+      // The theme source's files and the folders its themes are in, which the user's file can change
       const sourceFiles = yield* SubscriptionRef.make<readonly string[]>([])
 
       const refresh = SynchronizedRef.modifyEffect(lastTheme, (previous) =>
         Effect.gen(function* () {
           const scheme = (yield* SubscriptionRef.get(platform))?.readScheme() ?? null
-          const { name, watch: files } = yield* readDesktopTheme
-          yield* SubscriptionRef.set(sourceFiles, files)
-          return { ...(yield* fromPromise(() => detectSystemTheme(provider, scheme))), name }
+          const desktopTheme = yield* readDesktopTheme
+          const { name, watch: files } = desktopTheme
+          const { folders, parents } = yield* themeFolders(desktopTheme)
+          yield* SubscriptionRef.set(sourceFiles, [...files, ...parents])
+          const detected = yield* fromPromise(() => detectSystemTheme(provider, scheme))
+          const own = inOmarchy ? readOmarchyScheme(getOmarchyThemePaths(homedir())) : null
+          return {
+            ...detected,
+            scheme: own ?? detected.scheme,
+            name,
+            themes: [...new Set([name ?? [], folders.map(({ theme }) => theme)].flat())].toSorted(),
+          }
         }).pipe(
           Effect.tap((theme) =>
             previous !== null && !sameTheme(previous, theme)

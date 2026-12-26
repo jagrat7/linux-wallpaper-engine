@@ -142,6 +142,8 @@ export function countTags(
   return counts
 }
 
+const NO_THEMES: string[] = []
+
 // Rescans every provider, then reads the library again
 const hardRefreshAtom = runtime.fn((_: void, get) =>
   Effect.andThen(
@@ -160,7 +162,8 @@ export function useWallpapers() {
   const hardRefresh = useAtomSet(hardRefreshAtom, { mode: 'promise' })
   const compatibilityMap = useAtomValue(rpcQuery('wallpaper.getCompatibilityMap'), dataOf)
   const appSettings = useAtomValue(rpcQuery('settings.get'), dataOf)
-  const theme = useAtomValue(rpcQuery('settings.systemTheme'), dataOf)?.name ?? null
+  const systemTheme = useAtomValue(rpcQuery('settings.systemTheme'), dataOf)
+  const theme = systemTheme?.name ?? null
   const rawWallpapers = dataOf(result)?.wallpapers
 
   const wallpapers: Wallpaper[] = useMemo(() => {
@@ -191,13 +194,6 @@ export function useWallpapers() {
     [wallpapers, theme],
   )
 
-  // An id starts with its theme's name, `<theme>/<file name>`
-  const themes = useMemo(() => {
-    const ids = wallpapers.flatMap(({ provider, id }) => (provider === 'theme' ? id : []))
-    const names = ids.map((id) => id.slice(0, id.lastIndexOf('/')))
-    return [...new Set(theme === null ? names : [theme, ...names])]
-  }, [wallpapers, theme])
-
   return {
     /** Transformed wallpapers with platform-compatible media URLs, every desktop theme's among them */
     wallpapers,
@@ -205,8 +201,8 @@ export function useWallpapers() {
     offered,
     /** The desktop's theme by name, when it has one */
     theme,
-    /** Every theme the desktop has, by name: the current one, and those that come with wallpapers */
-    themes,
+    /** Every theme the desktop has, by name */
+    themes: systemTheme?.themes ?? NO_THEMES,
     isLoading: isLoading(result),
     isFetching: result.waiting,
     error: errorOf(result),

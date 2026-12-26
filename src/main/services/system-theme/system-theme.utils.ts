@@ -166,7 +166,7 @@ export const normalizeSystemThemePalette = (
 export const detectSystemTheme = async (
   provider: DesktopThemeProvider | undefined,
   platformScheme: ThemeScheme | null = null,
-): Promise<Omit<SystemTheme, 'name'>> => {
+): Promise<Pick<SystemTheme, 'scheme' | 'palette'>> => {
   const [schemeSource, accentSource] = await Promise.all([
     portal.readSetting('color-scheme'),
     portal.readSetting('accent-color'),
@@ -192,12 +192,7 @@ export const detectSystemTheme = async (
         : { ...portalPalette, ...palette }
 
   return {
-    scheme:
-      provider?.readScheme?.() ??
-      portalScheme ??
-      platformScheme ??
-      inferScheme(palette?.background) ??
-      'dark',
+    scheme: portalScheme ?? platformScheme ?? inferScheme(palette?.background) ?? 'dark',
     palette: mergedPalette,
   }
 }

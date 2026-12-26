@@ -93,13 +93,21 @@ describe('on Omarchy', () => {
 
     addOmarchyTheme(env, 'gruvbox', ['1-dunes.png'])
     await waitFor(themeWallpapers, (found) => 'gruvbox/1-dunes.png' in found)
+    // One that brings no wallpaper is a theme to choose too
+    addOmarchyTheme(env, 'nord', ['1-aurora.mp4'])
+    const readTheme = () => app.run(app.service(SystemThemeService).getTheme())
+    await waitFor(readTheme, ({ themes }) => themes.length === 3)
+    expect(await readTheme()).toMatchObject({
+      name: 'everforest',
+      themes: ['everforest', 'gruvbox', 'nord'],
+    })
+    announced.length = 0
     setOmarchyTheme(env, 'gruvbox')
     await waitFor(
       () => announced,
       (keys) => keys.includes('settings.systemTheme'),
     )
-    const theme = await app.run(app.service(SystemThemeService).getTheme())
-    expect(theme.name).toBe('gruvbox')
+    expect((await readTheme()).name).toBe('gruvbox')
     // The other themes' wallpapers are still there
     expect(Object.keys(await themeWallpapers()).toSorted()).toEqual([
       'everforest/1-tree-tops.webp',

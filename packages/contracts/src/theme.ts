@@ -50,4 +50,6 @@ export type SystemTheme = {
    * named themes, or one no theme source describes (docs/adr/0016-every-playlist-is-smart.md).
    */
   name: string | null
+  /** Every theme the desktop has, by name, whether or not it comes with wallpapers. */
+  themes: string[]
 }
