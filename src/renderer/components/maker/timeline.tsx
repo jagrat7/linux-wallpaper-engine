@@ -45,7 +45,11 @@ export function Timeline({
   const reverse = useRef(false)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState('')
-  const options = channels(layer)
+  // As in the inspector, depth has nothing to act on while camera parallax is off
+  const parallax = document.scene?.values.cameraparallax === true
+  const options = channels(layer).filter(
+    ({ field }) => parallax || !field.startsWith('parallaxDepth.'),
+  )
   const channel =
     options.find((option) => option.id === selected) ??
     options.find((option) => option.keys.length) ??
