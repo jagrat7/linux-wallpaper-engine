@@ -31,15 +31,17 @@ export const filterCompatibilityAtom = Atom.make<CompatibilityStatus[]>([
   ...DEFAULT_SETTINGS.filterCompatibility,
 ]).pipe(keep)
 
-// Each wallpaper's main colour, read from its preview the first time a colour is picked
+// Each wallpaper's main colours, strongest first, read from its preview the first time a colour is picked
 export const wallpaperColorsAtom = localStorageAtom(
   'wallpaper-colors',
   Schema.Record(
     Schema.String,
-    Schema.Struct({
-      name: Schema.Literals(WALLPAPER_COLORS.map(({ value }) => value)),
-      hex: Schema.TemplateLiteral(['#', Schema.String]),
-    }),
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.Literals(WALLPAPER_COLORS.map(({ value }) => value)),
+        hex: Schema.TemplateLiteral(['#', Schema.String]),
+      }),
+    ),
   ),
   {},
 )

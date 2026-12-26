@@ -22,8 +22,8 @@ export interface FilterSortOptions {
   sortBy: SortBy
   sortOrder: SortOrder
   compatibilityMap?: Record<string, CompatibilityStatus>
-  /** Each wallpaper's main colour, by `wallpaperColorKey`. */
-  colors?: Record<string, MainColor>
+  /** Each wallpaper's main colours, by `wallpaperColorKey`. */
+  colors?: Record<string, readonly MainColor[]>
 }
 
 /**
@@ -97,8 +97,8 @@ export function filterAndSortWallpapers(
         if (!compatSet.has(status)) return false
       }
       if (filterColor.length > 0) {
-        const color = colors?.[wallpaperColorKey(w)]
-        if (!color || !filterColor.some((wanted) => matchesColor(color, wanted))) return false
+        const main = colors?.[wallpaperColorKey(w)]
+        if (!main || !filterColor.some((wanted) => matchesColor(main, wanted))) return false
       }
       return true
     })

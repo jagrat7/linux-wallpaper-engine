@@ -2,19 +2,19 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAtom } from '@effect/atom-react'
 import { wallpaperColorsAtom } from '@/contexts/atoms/search-atoms'
 import type { MainColor } from '@wallpaperx/contracts/color'
-import { mainColor } from '@wallpaperx/contracts/utils/main-color'
+import { mainColors } from '@wallpaperx/contracts/utils/main-color'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 const SAMPLE_SIZE = 24
 // Few enough to keep the page smooth while a library of large previews is decoded
 const BATCH_SIZE = 8
 
-/** Where a wallpaper's colour is remembered. The file size is in it so an updated wallpaper is read again. */
+/** Where a wallpaper's colours are remembered. The file size is in it so an updated wallpaper is read again. */
 export const wallpaperColorKey = (wallpaper: Pick<Wallpaper, 'thumbnail' | 'fileSize'>) =>
   `${wallpaper.thumbnail}|${wallpaper.fileSize}`
 
-/** The main colour of the picture at `src`; undefined when it cannot be read. */
-async function readColor(src: string): Promise<MainColor | undefined> {
+/** The main colours of the picture at `src`; undefined when it cannot be read. */
+async function readColors(src: string): Promise<MainColor[] | undefined> {
   try {
     const img = new Image()
     img.crossOrigin = 'anonymous'
@@ -27,14 +27,14 @@ async function readColor(src: string): Promise<MainColor | undefined> {
     if (!context) return undefined
     context.imageSmoothingQuality = 'high'
     context.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE)
-    return mainColor(context.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data)
+    return mainColors(context.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data)
   } catch {
     return undefined
   }
 }
 
 /**
- * Each wallpaper's main colour, by `wallpaperColorKey`. Nothing is read until
+ * Each wallpaper's main colours, by `wallpaperColorKey`. Nothing is read until
  * `enabled`; then the colours arrive in batches, and are kept for the next launch.
  */
 export function useWallpaperColors(wallpapers: Wallpaper[], enabled: boolean) {
@@ -57,10 +57,10 @@ export function useWallpaperColors(wallpapers: Wallpaper[], enabled: boolean) {
       )
       for (const batch of batches) {
         const read = await Promise.all(
-          batch.map(async (w) => [wallpaperColorKey(w), await readColor(w.thumbnail)] as const),
+          batch.map(async (w) => [wallpaperColorKey(w), await readColors(w.thumbnail)] as const),
         )
         if (cancelled) return
-        const found = read.flatMap(([key, color]) => (color ? [[key, color] as const] : []))
+        const found = read.flatMap(([key, main]) => (main ? [[key, main] as const] : []))
         if (found.length > 0) {
           setColors((previous) => ({ ...previous, ...Object.fromEntries(found) }))
           return

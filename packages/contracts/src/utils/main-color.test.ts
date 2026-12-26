@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { WALLPAPER_COLORS, type CustomColor } from '../color'
-import { mainColor, matchesColor } from './main-color'
+import { mainColors, matchesColor } from './main-color'
 
 const pixels = (hex: string, count = 1) =>
   Array.from({ length: count }, () => [
@@ -8,36 +8,57 @@ const pixels = (hex: string, count = 1) =>
     255,
   ]).flat()
 
-describe('mainColor', () => {
+describe('mainColors', () => {
   it.each(WALLPAPER_COLORS.map(({ value, swatch }) => [value, swatch]))(
     'reads the %s swatch as itself',
     (value, swatch) => {
-      expect(mainColor(pixels(swatch))).toEqual({ name: value, hex: swatch })
+      expect(mainColors(pixels(swatch))).toEqual([{ name: value, hex: swatch }])
     },
   )
 
   it('lets a vivid subject win over a larger dull background', () => {
-    expect(mainColor([...pixels('#808080', 3), ...pixels('#e01020', 1)])).toEqual({
-      name: 'red',
-      hex: '#e01020',
-    })
+    expect(mainColors([...pixels('#808080', 3), ...pixels('#e01020', 1)])).toEqual([
+      { name: 'red', hex: '#e01020' },
+    ])
+  })
+
+  it('lists the three strongest colours, strongest first', () => {
+    const picture = mainColors([
+      ...pixels('#2f7fd6', 5),
+      ...pixels('#d9762b', 4),
+      ...pixels('#3fc93a', 3),
+      ...pixels('#b52fc4', 2),
+    ])
+    expect(picture.map(({ name }) => name)).toEqual(['blue', 'orange', 'green'])
+    expect(matchesColor(picture, 'orange')).toBe(true)
+    expect(matchesColor(picture, 'pink')).toBe(false)
+  })
+
+  it('leaves out a speck of colour', () => {
+    const picture = mainColors([...pixels('#2f7fd6', 30), ...pixels('#d9762b', 1)])
+    expect(picture.map(({ name }) => name)).toEqual(['blue'])
+  })
+
+  it('counts a grey picture with some colour as both', () => {
+    const picture = mainColors([...pixels('#808080', 9), ...pixels('#e01020', 1)])
+    expect(picture.map(({ name }) => name)).toEqual(['grey', 'red'])
   })
 
   it('reads black, white and a transparent picture as grey', () => {
     for (const picture of [pixels('#000000'), pixels('#ffffff'), [0, 0, 0, 0]])
-      expect(mainColor(picture).name).toBe('grey')
+      expect(mainColors(picture).map(({ name }) => name)).toEqual(['grey'])
   })
 
   it('names the colour its pixels voted for, where their average rounds into the next one', () => {
-    const picture = mainColor([...pixels('#228aad'), ...pixels('#2d383d')])
-    expect(picture.name).toBe('blue')
-    expect(mainColor(pixels(picture.hex)).name).toBe('cyan')
+    const picture = mainColors([...pixels('#228aad'), ...pixels('#2d383d')])
+    expect(picture[0].name).toBe('blue')
+    expect(mainColors(pixels(picture[0].hex))[0].name).toBe('cyan')
     expect(matchesColor(picture, 'blue')).toBe(true)
   })
 })
 
 const matching = (color: CustomColor, pictures: CustomColor[]) =>
-  pictures.filter((picture) => matchesColor(mainColor(pixels(picture)), color))
+  pictures.filter((picture) => matchesColor(mainColors(pixels(picture)), color))
 
 describe('matchesColor with a colour of the user', () => {
   it('takes pictures near it in hue and brightness, across the end of the wheel too', () => {

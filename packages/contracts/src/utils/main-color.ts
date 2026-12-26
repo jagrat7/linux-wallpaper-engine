@@ -6,6 +6,9 @@ const GREY = HUES
 const MIN_SATURATION = 0.18
 const MIN_VALUE = 0.12
 const GREY_WEIGHT = 0.25
+// A picture counts as at most this many colours, each with at least this part of the picture's weight
+const MAX_COLORS = 3
+const MIN_SHARE = 0.1
 // Under this much colour, a hex near black has a hue only by rounding
 const MIN_CHROMA = 0.04
 // How far a picture may be from a custom colour: in hue, as a part of the wheel, and in brightness
@@ -30,8 +33,14 @@ const readHex = (hex: string) => {
   return { value, hue: isGrey ? undefined : hue }
 }
 
-/** The colour that stands out most in `rgba`, a canvas's pixels. Vivid pixels count more than dull ones. */
-export function mainColor(rgba: ArrayLike<number>): MainColor {
+const toHex = (channels: number[]): MainColor['hex'] =>
+  `#${channels.map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join('')}`
+
+/**
+ * The up to three colours that stand out most in `rgba`, a canvas's pixels, strongest first. Vivid pixels count
+ * more than dull ones, and a colour too small to notice is left out.
+ */
+export function mainColors(rgba: ArrayLike<number>): MainColor[] {
   // For each of the library's colours: its weight, and the weighted sum of its pixels
   const sums = WALLPAPER_COLORS.map(() => [0, 0, 0, 0])
   for (let i = 0; i + 3 < rgba.length; i += 4) {
@@ -47,19 +56,33 @@ export function mainColor(rgba: ArrayLike<number>): MainColor {
     sum[0] += weight
     for (let channel = 0; channel < 3; channel++) sum[channel + 1] += weight * rgba[i + channel]
   }
-  const heaviest = Math.max(...sums.map(([weight]) => weight))
-  const index = heaviest > 0 ? sums.findIndex(([weight]) => weight === heaviest) : GREY
-  const [weight, ...channels] = sums[index]
-  const hex = channels.map((sum) =>
-    Math.round(weight > 0 ? sum / weight : 0)
-      .toString(16)
-      .padStart(2, '0'),
-  )
-  return { name: WALLPAPER_COLORS[index].value, hex: `#${hex.join('')}` }
+  const total = sums.reduce((all, [weight]) => all + weight, 0)
+  // Nothing to see, as in a transparent picture
+  if (total === 0) return [{ name: 'grey', hex: '#000000' }]
+  return sums
+    .map(([weight, ...channels], index) => ({
+      weight,
+      channels,
+      name: WALLPAPER_COLORS[index].value,
+    }))
+    .toSorted((a, b) => b.weight - a.weight)
+    .filter(
+      ({ weight, name }, place) =>
+        // Most pictures have dark or washed-out parts, so grey counts only when nothing else is stronger
+        place === 0 || (name !== 'grey' && weight / total >= MIN_SHARE),
+    )
+    .slice(0, MAX_COLORS)
+    .map(({ weight, channels, name }) => ({
+      name,
+      hex: toHex(channels.map((sum) => sum / weight)),
+    }))
 }
 
-/** Whether a picture whose main colour is `main` counts as `color`. */
-export function matchesColor(main: MainColor, color: WallpaperColor): boolean {
+/** Whether one of a picture's main colours counts as `color`. */
+export const matchesColor = (colors: readonly MainColor[], color: WallpaperColor) =>
+  colors.some((main) => isNear(main, color))
+
+function isNear(main: MainColor, color: WallpaperColor): boolean {
   if (!isCustomColor(color)) return main.name === color
   const picture = readHex(main.hex)
   const wanted = readHex(color)
