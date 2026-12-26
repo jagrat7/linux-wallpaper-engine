@@ -1,5 +1,5 @@
 import { always, eventually, next } from '@antithesishq/bombadil'
-import { isAction } from '@antithesishq/bombadil/actions'
+import { actions, isAction } from '@antithesishq/bombadil/actions'
 import { extract, type ActionTemplate } from '@antithesishq/bombadil/browser'
 import { defaultActions } from '@antithesishq/bombadil/browser/defaults'
 
@@ -141,3 +141,9 @@ const label = (action: ActionTemplate): string => {
  * clickable: the runner refuses every request off the machine, so they can't be reached.
  */
 export const explore = defaultActions.filter((action) => !LEAVES_THE_MACHINE.test(label(action)))
+
+/**
+ * The defaults wait only once in a row, so a page still blank after a reload would leave
+ * nothing to do and end the run. `shellRendersAfterEveryAction` bounds how long it may stay so.
+ */
+export const waitWhileBlank = actions<ActionTemplate>(() => (ui.current.mounted ? [] : ['Wait']))
