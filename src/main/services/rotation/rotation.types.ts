@@ -115,5 +115,12 @@ export interface Resolved {
   overrides: string
 }
 
+/** Why a rotation has no item to show, and what its screen does next, when that is something. */
+export interface Unresolved {
+  reason: 'no-playlist' | 'nothing-playable'
+  message?: string
+  next?: Step
+}
+
 /** How a show went for one screen. */
 export type Outcome = 'shown' | { reason: RotationFailure; message?: string }

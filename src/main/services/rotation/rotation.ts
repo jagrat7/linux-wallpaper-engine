@@ -14,8 +14,8 @@ import {
 } from 'effect'
 import { followsTheme, type Rotation } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { Placement, PlacementsFrom, ScreenState } from '@wallpaperx/contracts/supervisor'
-import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import type { PlacementsFrom, ScreenState } from '@wallpaperx/contracts/supervisor'
+import { IMAGE_WINDOW_MODE_MESSAGE, WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { DatabaseService } from '../database/database'
 import { DisplayService } from '../display'
 import { InvalidationService } from '../invalidation'
@@ -43,10 +43,12 @@ import type {
   RotationResult,
   RotationState,
   Step,
+  Unresolved,
 } from './rotation.types'
 import {
   APPLYING,
   FOLLOW_DEBOUNCE_MS,
+  canShow,
   delayMs,
   emptyResult,
   isOrderOf,
@@ -112,6 +114,8 @@ export class RotationService extends Context.Service<
       const running = new Map<string, RotationState>()
       // The playlist overrides each screen's wallpaper last started with
       const startedWith = new Map<string, string>()
+      // What each screen had before a playlist that has shown nothing on it yet
+      const replaced = new Map<string, { rotation?: RotationState; wallpaper?: ScreenState }>()
       // Whether the launch restore has read the saved rows
       let recovered = false
       // Done once the first restore has shown the screens
@@ -145,6 +149,7 @@ export class RotationService extends Context.Service<
       const end = (screen: string) =>
         Effect.gen(function* () {
           const ran = running.delete(screen)
+          replaced.delete(screen)
           yield* database.run(deleteRotations([screen]))
           if (ran) yield* announce
         })
@@ -160,21 +165,24 @@ export class RotationService extends Context.Service<
         })
 
       /**
-       * The item `state` shows. An item that is not installed is skipped, as a
-       * failure: the next one is saved and tried, after one library scan in case
-       * it moved. After a full cycle of failures the rotation ends. Answers the
-       * reason when there is nothing to show, or undefined when the row moved on.
+       * The item `state` shows. One that is not installed, or an image in window
+       * mode, which has no renderer for it, is skipped, as a failure: the next one is
+       * saved and tried, after one library scan in case it moved. After a full cycle
+       * of failures the rotation ends. Answers the reason when there is nothing to
+       * show, with what the screen does next, or undefined when the row moved on.
        */
       const resolve = (first: RotationState, by: Direction = 1) =>
         Effect.gen(function* () {
           const playlist = yield* playlistOf(first)
           if (!playlist) {
             yield* end(first.screen)
-            return 'no-playlist' as const
+            const gone: Unresolved = { reason: 'no-playlist' }
+            return gone
           }
           const delay = delayMs(playlist.settings)
           let state = first
           let rescanned = false
+          let message: string | undefined
           while (true) {
             const id = state.sequence[state.position]
             let found = yield* locate(id)
@@ -183,22 +191,25 @@ export class RotationService extends Context.Service<
               yield* provider.readLibrary({ settled: true })
               found = yield* locate(id)
             }
-            if (found !== null) {
-              return {
+            if (found !== null && canShow(found.kind, state.screen)) {
+              const resolved: Resolved = {
                 state,
                 item: { kind: found.kind, wallpaperId: id, playlistId: playlist.id },
                 delay,
                 overrides: JSON.stringify(playlist.settings.overrides ?? {}),
-              } satisfies Resolved
+              }
+              return resolved
             }
 
             const failures = state.failures + 1
+            if (found !== null) message = IMAGE_WINDOW_MODE_MESSAGE
             yield* Effect.logWarning(
-              `Rotation on ${state.screen}: ${id} is not installed, skipping it`,
+              `Rotation on ${state.screen}: skipping ${id}: ${found === null ? 'not installed' : IMAGE_WINDOW_MODE_MESSAGE}`,
             )
             if (failures >= state.sequence.length) {
-              yield* endUnplayable(state.screen)
-              return 'nothing-playable' as const
+              const next = yield* giveUp(state.screen)
+              const nothing: Unresolved = { reason: 'nothing-playable', message, next }
+              return nothing
             }
             const from = state
             const paused = from.phase === 'paused'
@@ -219,13 +230,36 @@ export class RotationService extends Context.Service<
           }
         })
 
-      const endUnplayable = (screen: string) =>
-        Effect.andThen(
-          Effect.logWarning(
+      /**
+       * Ends the rotation on `screen`, which could show no item of its playlist. When
+       * it never showed one, the screen gets back what the start replaced: the
+       * wallpaper at once, or the rotation, as the step to go on with. A show stops
+       * the old backend before it knows whether the new one starts.
+       */
+      const giveUp = (screen: string) =>
+        Effect.gen(function* () {
+          yield* Effect.logWarning(
             `Rotation on ${screen}: no item of its playlist could be shown, so it ends`,
-          ),
-          end(screen),
-        )
+          )
+          const { rotation, wallpaper } = replaced.get(screen) ?? {}
+          yield* end(screen)
+          if (rotation) {
+            const state = yield* commit(screen, () => rotation)
+            yield* announce
+            if (!state || (state.phase === 'paused' && stillShows(state))) return undefined
+            return { kind: 'apply', state, by: 1 } satisfies Step
+          }
+          if (wallpaper?.live && !supervisor.screens().get(screen)?.live) {
+            const { item, paused } = wallpaper
+            yield* Effect.ignore(
+              supervisor.dispatch({
+                kind: 'show',
+                placements: [{ screens: [screen], item, paused }],
+              }),
+            )
+          }
+          return undefined
+        })
 
       // ── Showing ──────────────────────────────────────────────────────────
 
@@ -257,8 +291,8 @@ export class RotationService extends Context.Service<
        * What follows a show of `resolved`. Shown: an applying rotation starts its
        * wait, a waiting one waits for the rest, a paused one waits for resume. A
        * failure counts, saves the next item and retries after a pause. After a full
-       * cycle of failures the rotation ends, or keeps its row for a later launch
-       * when it is the backend that is missing or unusable.
+       * cycle of failures the rotation gives up, or keeps its row for a later launch
+       * when it is the backend that is missing or unusable and it had shown an item.
        */
       const settle = ({ state, delay, overrides }: Resolved, outcome: Outcome, by: Direction = 1) =>
         Effect.gen(function* () {
@@ -266,6 +300,7 @@ export class RotationService extends Context.Service<
           const now = yield* Clock.currentTimeMillis
           if (outcome === 'shown') {
             startedWith.set(screen, overrides)
+            replaced.delete(screen)
             if (state.phase === 'waiting') return { kind: 'wait', state } satisfies Step
             if (state.phase === 'paused') {
               if (state.failures > 0) {
@@ -292,10 +327,11 @@ export class RotationService extends Context.Service<
             `Rotation on ${screen}: ${state.sequence[state.position]} did not start${outcome.message ? ` (${outcome.message})` : ''}`,
           )
           if (failures >= state.sequence.length) {
-            if (outcome.reason === 'missing-backend' || outcome.reason === 'unusable-backend') {
-              running.delete(screen)
-              yield* announce
-            } else yield* endUnplayable(screen)
+            const missing =
+              outcome.reason === 'missing-backend' || outcome.reason === 'unusable-backend'
+            if (!missing || replaced.has(screen)) return yield* giveUp(screen)
+            running.delete(screen)
+            yield* announce
             return undefined
           }
           // The next try is saved with its time, so a restart waits for it too
@@ -352,7 +388,7 @@ export class RotationService extends Context.Service<
             }
             case 'apply': {
               const resolved = yield* resolve(current.state, current.by)
-              if (!resolved || typeof resolved === 'string') return undefined
+              if (!resolved || 'reason' in resolved) return resolved?.next
               if (alreadyShowing(resolved)) {
                 yield* announce
                 return yield* settle(resolved, 'shown', current.by)
@@ -397,8 +433,10 @@ export class RotationService extends Context.Service<
           const ready: Resolved[] = []
           for (const state of states) {
             const resolved = yield* resolve(state, by)
-            if (typeof resolved === 'string') {
-              into.failed.push({ screen: state.screen, reason: resolved })
+            if (resolved && 'reason' in resolved) {
+              const { reason, message, next } = resolved
+              into.failed.push({ screen: state.screen, reason, message })
+              if (next) yield* run(state.screen, next)
             } else if (resolved) ready.push(resolved)
           }
           if (ready.length === 0) return
@@ -413,55 +451,11 @@ export class RotationService extends Context.Service<
             if (outcome === 'shown') into.changed.push(screen)
             else {
               into.failed.push({ screen, ...outcome, kind: resolved.item.kind })
-              if (starting && outcome.reason !== 'failed') {
-                yield* end(screen)
-                continue
-              }
             }
-            const next = yield* settle(resolved, outcome, by)
+            const undone = starting && outcome !== 'shown' && outcome.reason !== 'failed'
+            const next = yield* undone ? giveUp(screen) : settle(resolved, outcome, by)
             if (next) yield* run(screen, next)
           }
-        })
-
-      /**
-       * Gives `screens`, where a playlist did not start, what they had before:
-       * their rotation in `played`, or the wallpaper in `shown`. A show stops the
-       * old backend before it knows whether the new one starts.
-       */
-      const putBack = (
-        screens: readonly string[],
-        {
-          played,
-          shown,
-        }: {
-          played: ReadonlyMap<string, RotationState>
-          shown: ReadonlyMap<string, ScreenState>
-        },
-      ) =>
-        Effect.gen(function* () {
-          const rotations: RotationState[] = []
-          const placements: Placement[] = []
-          for (const screen of screens) {
-            if (running.has(screen)) continue
-            const rotation = played.get(screen)
-            const wallpaper = shown.get(screen)
-            if (rotation) {
-              const state = yield* commit(screen, () => rotation)
-              if (!state) continue
-              if (!stillShows(state)) rotations.push(state)
-              else if (state.phase !== 'paused') {
-                yield* run(screen, { kind: 'apply', state, by: 1 })
-              }
-            } else if (wallpaper?.live && !supervisor.screens().get(screen)?.live) {
-              const { item, paused } = wallpaper
-              placements.push({ screens: [screen], item, paused })
-            }
-          }
-          yield* apply(rotations, emptyResult())
-          if (placements.length > 0) {
-            yield* Effect.ignore(supervisor.dispatch({ kind: 'show', placements }))
-          }
-          yield* announce
         })
 
       const start = (screens: string[] | undefined, playlistId: string) =>
@@ -484,10 +478,13 @@ export class RotationService extends Context.Service<
             return into
           }
           const states: RotationState[] = []
-          const played = new Map(running)
           const shown = supervisor.screens()
           for (const screen of targets) {
             yield* stopFiber(screen)
+            const rotation = running.get(screen)
+            // A start over one that never showed anything replaces what that one did
+            const earlier = rotation && replaced.get(screen)
+            replaced.set(screen, earlier ?? { rotation, wallpaper: shown.get(screen) })
             const saved = yield* commit(screen, () => ({
               playlistId,
               sequence: playOrder(playlist.wallpapers, playlist.settings.order),
@@ -497,10 +494,6 @@ export class RotationService extends Context.Service<
             if (saved) states.push(saved)
           }
           yield* apply(states, into, { starting: true })
-          yield* putBack(
-            into.failed.map(({ screen }) => screen),
-            { played, shown },
-          )
           return into
         })
 
@@ -571,7 +564,8 @@ export class RotationService extends Context.Service<
             // Paused while its item was still being applied: show that item, paused
             if (phase === 'applying') {
               const resolved = yield* resolve(saved)
-              if (resolved && typeof resolved !== 'string') unshown.push(resolved)
+              if (resolved && 'item' in resolved) unshown.push(resolved)
+              else if (resolved?.next) yield* run(screen, resolved.next)
             } else live.push(screen)
           }
           if (live.length > 0) {
@@ -761,6 +755,7 @@ export class RotationService extends Context.Service<
         // No scheduled switch runs while every screen is planned and shown again;
         // each rotation waits again from its row afterwards
         yield* FiberMap.clear(fibers)
+        replaced.clear()
         const into = emptyResult()
         const placed: Resolved[] = []
         const retrying: RotationState[] = []
@@ -778,7 +773,7 @@ export class RotationService extends Context.Service<
                 continue
               }
               const resolved = yield* resolve(state)
-              if (resolved && typeof resolved !== 'string') placed.push(resolved)
+              if (resolved && 'item' in resolved) placed.push(resolved)
             }
             return placed.map(placementOf)
           }).pipe(
@@ -859,9 +854,10 @@ export class RotationService extends Context.Service<
 
       /**
        * Starts the playlist whose trigger the desktop's switch of theme pulls, on
-       * every screen: the first in line that has a wallpaper on disk. One that plays
-       * already, on whichever screens, is left to `follow`. The theme is recorded once it has been seen to, so a switch the app
-       * did not live to finish, or was closed for, counts at the next launch.
+       * every screen: the first in line that has a wallpaper to show. One that plays
+       * already, on whichever screens, is left to `follow`. The theme is recorded once
+       * it has been seen to, so a switch the app did not live to finish, or was closed
+       * for, counts at the next launch.
        */
       const pullTrigger = Effect.gen(function* () {
         const theme = yield* systemTheme.getTheme()
@@ -870,11 +866,14 @@ export class RotationService extends Context.Service<
         if (before && (yield* playlists.getPlaylists).some(({ startWhen }) => startWhen)) {
           yield* provider.readLibrary({ settled: true })
           const inLine = triggeredBy(theme, yield* playlists.getPlaylists)
-          const triggered = yield* Effect.findFirst(inLine, ({ wallpapers }) =>
+          const { windowMode } = yield* settings.loadSettings
+          const shows = (id: WallpaperKey) =>
             Effect.map(
-              Effect.findFirst(wallpapers, (id) => Effect.map(locate(id), (at) => at !== null)),
-              Option.isSome,
-            ),
+              locate(id),
+              (found) => found !== null && canShow(found.kind, windowMode ? WINDOW_SCREEN : null),
+            )
+          const triggered = yield* Effect.findFirst(inLine, ({ wallpapers }) =>
+            Effect.map(Effect.findFirst(wallpapers, shows), Option.isSome),
           )
           const playing = new Set([...running.values()].map(({ playlistId }) => playlistId))
           if (Option.isSome(triggered) && !playing.has(triggered.value.id)) {

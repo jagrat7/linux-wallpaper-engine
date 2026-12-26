@@ -29,6 +29,8 @@ export const isPlaybackInvalidationKey = (key: string): key is PlaybackInvalidat
 
 export const BACKEND_NOT_INSTALLED_ERROR_MESSAGE =
   'linux-wallpaperengine is not installed or is not available on PATH'
+/** What applying an image answers in window mode: images are drawn on screens only. */
+export const IMAGE_WINDOW_MODE_MESSAGE = 'Still images cannot be shown in window mode'
 export const WALLPAPER_APPLY_FAILED_MESSAGE = 'Wallpaper failed to apply. It may not be compatible.'
 
 export const AGE_RATING_VALUES = ['g', 'pg13', 'r'] as const

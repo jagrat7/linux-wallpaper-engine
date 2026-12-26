@@ -566,6 +566,52 @@ describe('a playlist', () => {
     ])
   })
 
+  // Regression: #272 review, only a start whose first try was its last gave the screen back
+  it('goes on with what each screen had once every item of a playlist has failed', async () => {
+    writeFakeSwaybg(env.bin)
+    const images = [await addImage('exit-early-1'), await addImage('exit-early-2')]
+    const id = await create(
+      images.map((image): WallpaperKey => `local:${image}`),
+      {},
+      'Images',
+    )
+    await playing([0, 1])
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: B })
+    await shows({ [A]: 0, [B]: 3 })
+    await real.playlist('playlist.start', { playlistId: id })
+    await settledRows((found) => found.every(({ failures }) => failures === 1))
+    await real.advance(2_000)
+    await shows({ [A]: 0, [B]: 3 })
+    expect(await settledRows(waiting)).toMatchObject([{ screen: A, position: 0 }])
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: 1, [B]: 3 })
+  })
+
+  it('leaves the window alone for a playlist of images, and skips the images of a mixed one', async () => {
+    writeFakeSwaybg(env.bin)
+    const dunes: WallpaperKey = `local:${await addImage('Dunes')}`
+    const mesa: WallpaperKey = `local:${await addImage('Mesa')}`
+    await real.settings('settings.update', { windowMode: true })
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3) })
+    await shows({ [WINDOW_SCREEN]: 3 })
+    const [{ pid }] = backends()
+    const images = await create([dunes, mesa], {}, 'Images')
+    expect(await real.playlist('playlist.start', { playlistId: images })).toEqual({
+      success: false,
+      error: 'Still images cannot be shown in window mode',
+    })
+    expect(backends()[0].pid).toBe(pid)
+
+    const mixed = await create([dunes, keyOf(0), mesa, keyOf(1)], {}, 'Mixed')
+    expect(await real.playlist('playlist.start', { playlistId: mixed })).toMatchObject({
+      success: true,
+    })
+    await shows({ [WINDOW_SCREEN]: 0 })
+    await settledRows(waiting)
+    await real.advance(10 * MINUTE)
+    await shows({ [WINDOW_SCREEN]: 1 })
+  })
+
   it('says which kind of wallpaper has no backend, so the right one is offered', async () => {
     for (const program of ['swaybg', 'awww', 'awww-daemon']) {
       fs.rmSync(path.join(env.bin.binDir, program), { force: true })
@@ -1123,6 +1169,17 @@ describe('a playlist that follows the desktop’s theme', () => {
     await settledRows(waiting)
     await real.advance(10 * MINUTE)
     await shows({ [A]: 1, [B]: 3 })
+  })
+
+  it('passes over a playlist of images in window mode', async () => {
+    await real.settings('settings.update', { windowMode: true })
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3) })
+    await triggered({ themes: ['gruvbox', 'nord'] }, [THEME], {}, 'Images')
+    await switchTheme('gruvbox')
+    await shows({ [WINDOW_SCREEN]: 3 })
+    await triggered({}, [keyOf(0)], {}, 'Any')
+    await switchTheme('nord')
+    await shows({ [WINDOW_SCREEN]: 0 })
   })
 
   it('leaves a playlist that plays already on the screens it plays on, and paused', async () => {

@@ -12,9 +12,6 @@ export const IMAGE_WEBP_MESSAGE =
 /** Whether `file` is a WebP image, which swaybg reads only with an extra loader. */
 export const isWebpFile = (file: string): boolean => file.toLowerCase().endsWith('.webp')
 
-/** What a start answers in window mode: swaybg draws on screens only, never in a window. */
-export const IMAGE_WINDOW_MODE_MESSAGE = 'Still images cannot be shown in window mode'
-
 /**
  * How long swaybg may take to die before it counts as started. It exits when it
  * cannot read the image or the compositor has no layer shell (GNOME), which

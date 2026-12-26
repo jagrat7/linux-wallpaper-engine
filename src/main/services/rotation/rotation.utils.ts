@@ -9,6 +9,7 @@ import {
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ShowResult } from '@wallpaperx/contracts/supervisor'
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
+import { WINDOW_SCREEN, type WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import { Clock, Effect } from 'effect'
 import type {
   Outcome,
@@ -273,6 +274,10 @@ export const planRecovery = (
 }
 
 // ── Showing ────────────────────────────────────────────────────────────────
+
+/** Whether a wallpaper of `kind` can go on `screen`: no renderer draws an image in the window. */
+export const canShow = (kind: WallpaperKind, screen: string | null): boolean =>
+  kind !== 'image' || screen !== WINDOW_SCREEN
 
 /** Where `resolved` goes: its own screen alone, so a switch on one restarts no other. */
 export const placementOf = ({ state, item }: Resolved): Placement => ({

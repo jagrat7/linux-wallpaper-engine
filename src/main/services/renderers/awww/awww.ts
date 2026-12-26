@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises'
-import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import { IMAGE_WINDOW_MODE_MESSAGE, WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { AWWW_BACKEND } from '@wallpaperx/contracts/provider'
 import {
   ExitedEarly,
@@ -33,7 +33,6 @@ import {
   AWWW_READY_POLL_MS,
   AWWW_READY_TIMEOUT_MS,
   AWWW_RELEASE_GRACE_MS,
-  AWWW_WINDOW_MODE_MESSAGE,
   awwwCacheDir,
   awwwClearArgs,
   awwwDaemonArgs,
@@ -95,7 +94,7 @@ export class AwwwRenderer implements IRenderer {
     if (this.closed) return yield* quitting()
     if (screens.length === 0) return yield* new StartFailed({ message: 'No screens given' })
     if (screens.includes(WINDOW_SCREEN)) {
-      return yield* new StartFailed({ message: AWWW_WINDOW_MODE_MESSAGE })
+      return yield* new StartFailed({ message: IMAGE_WINDOW_MODE_MESSAGE })
     }
     // Not on PATH, or an awww whose `img --help` lacks a flag the renderer passes
     const state = yield* checkBackend(this.deps, AWWW_BACKEND)

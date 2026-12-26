@@ -1,5 +1,5 @@
 import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
-import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import { IMAGE_WINDOW_MODE_MESSAGE, WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import {
   ExitedEarly,
   StartFailed,
@@ -27,7 +27,6 @@ import {
   IMAGE_COMMAND,
   IMAGE_START_GRACE_MS,
   IMAGE_WEBP_MESSAGE,
-  IMAGE_WINDOW_MODE_MESSAGE,
   imageScreenPattern,
   isWebpFile,
   swaybgArgs,
