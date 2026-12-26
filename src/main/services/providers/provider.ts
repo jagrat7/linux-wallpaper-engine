@@ -68,7 +68,7 @@ export class ProviderService extends Context.Service<
      * `readLibrary` does, so the UI shows it is fetching while the scans run. A
      * failed one is logged.
      */
-    refreshLibrary(): void
+    refreshLibrary(): Effect.Effect<void>
 
     /**
      * The library, and every provider in `PROVIDER_DESCRIPTORS` as the Providers
@@ -138,8 +138,6 @@ export class ProviderService extends Context.Service<
       const settings = yield* SettingsService
       // Where reconcile passes run, so a pass outlives the read that asked for it
       const scope = yield* Effect.scope
-      // For `refreshLibrary`, which starts a pass and returns at once
-      const runSync = Effect.runSyncWith(yield* Effect.context())
 
       const detect = (options?: { wallpaperEngineShowing?: boolean }) =>
         RendererService.detectWith({ backend, settings }, options)
@@ -377,9 +375,12 @@ export class ProviderService extends Context.Service<
       return ProviderService.of({
         readLibrary,
 
-        refreshLibrary: () => {
-          refreshing = runSync(reconcileLibrary({ fresh: true }))
-        },
+        refreshLibrary: () =>
+          reconcileLibrary({ fresh: true }).pipe(
+            Effect.map((pass) => {
+              refreshing = pass
+            }),
+          ),
 
         readCatalog,
 

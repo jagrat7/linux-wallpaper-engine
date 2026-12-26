@@ -8,8 +8,8 @@ import {
   Tray,
   type NativeImage,
 } from 'electron'
-import { Effect, Stream, type Fiber } from 'effect'
-import { serviceOf, type AppRuntime } from '../runtime'
+import { Cause, Effect, FiberSet, Stream, type Fiber, type Scope } from 'effect'
+import type { AppServices } from '../runtime'
 import { InvalidationService } from '../services/invalidation'
 import { SupervisorService } from '../services/supervisor/supervisor'
 import { APP_NAME } from '@wallpaperx/contracts/app'
@@ -25,16 +25,12 @@ export interface AppTray {
   ensure: () => void
   /** Rebuild the context menu from current playback state / theme. No-op without a tray. */
   refreshMenu: () => void
-  /** Stop any pending startup retry and destroy the tray. */
-  dispose: () => void
 }
 
 interface AppTrayOptions {
   mainWindow: BrowserWindow
   appIcon: NativeImage
   isQuitting: () => boolean
-  /** The app's runtime, whose services the tray reads and acts through. */
-  runtime: AppRuntime
 }
 
 // Standard tray icon size (22x22 ensures pixmap data is sent via SNI on Wayland)
@@ -47,39 +43,50 @@ const trayMenuIcon = (name: string) =>
   )
 
 // Tray actions have no other feedback surface — report failed results and
-// thrown errors as a desktop notification so they aren't silent no-ops
-const runTrayAction = async (
-  action: () => Promise<{ success: boolean; error?: string }>,
+// failures as a desktop notification so they aren't silent no-ops
+const trayAction = <R>(
+  action: Effect.Effect<{ success: boolean; error?: string }, unknown, R>,
   fallback: string,
-): Promise<void> => {
-  let error: string | undefined
-  try {
-    const result = await action()
-    if (result.success) return
-    error = result.error
-  } catch (err) {
-    error = err instanceof Error ? err.message : undefined
-  }
-  new Notification({ title: APP_NAME, body: error ?? fallback }).show()
-}
+): Effect.Effect<void, never, R> =>
+  action.pipe(
+    Effect.map((result) => (result.success ? null : result.error)),
+    Effect.catchCause((cause) => {
+      const error = Cause.squash(cause)
+      return Effect.succeed(error instanceof Error ? error.message : undefined)
+    }),
+    Effect.flatMap((error) =>
+      error === null
+        ? Effect.void
+        : Effect.sync(() => new Notification({ title: APP_NAME, body: error ?? fallback }).show()),
+    ),
+  )
 
 /**
  * Owns the system tray: the tray icon, the live context menu
  * (pause/resume/random/stop), the StatusNotifier startup retry, and the
- * theme- and playback-state-driven menu refreshes.
+ * theme- and playback-state-driven menu refreshes. Lives as long as the scope
+ * it is made in: closing it stops the startup retry, the refreshes and any
+ * menu action still running, and destroys the tray.
  */
-export const createAppTray = ({
+export const makeAppTray = Effect.fnUntraced(function* ({
   mainWindow,
   appIcon,
   isQuitting,
-  runtime,
-}: AppTrayOptions): AppTray => {
-  const supervisor = serviceOf(runtime, SupervisorService)
-  const invalidation = serviceOf(runtime, InvalidationService)
+}: AppTrayOptions): Effect.fn.Return<AppTray, never, AppServices | Scope.Scope> {
+  const supervisor = yield* SupervisorService
+  const invalidation = yield* InvalidationService
+  // The menu's clicks and the startup retry run in this scope, on the app's services
+  const runFork = yield* FiberSet.makeRuntime<AppServices>()
   // The tray asks for what the UI asks for, through the same handlers (ADR 0007)
-  const call = inProcessCaller(WallpaperRpcs, WallpaperHandlers, runtime)
+  const call = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+  const runTrayAction = (
+    action: Effect.Effect<{ success: boolean; error?: string }, unknown, AppServices>,
+    fallback: string,
+  ) => {
+    runFork(trayAction(action, fallback))
+  }
   // Stops playlists too, since they run as the same tracked backend processes
-  const stopAllWallpapers = () => call('wallpaper.stopWalpaper', {})
+  const stopAllWallpapers = call('wallpaper.stopWalpaper', {})
   let tray: Tray | null = null
   let startup: Fiber.Fiber<void> | null = null
   const trayIcon = appIcon.resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE })
@@ -113,20 +120,19 @@ export const createAppTray = ({
         label: 'Pause Wallpaper',
         icon: trayMenuIcon('pause'),
         enabled: hasUnpaused,
-        click: () => runTrayAction(() => call('wallpaper.pause', {}), 'Failed to pause wallpapers'),
+        click: () => runTrayAction(call('wallpaper.pause', {}), 'Failed to pause wallpapers'),
       },
       {
         label: 'Resume Wallpaper',
         icon: trayMenuIcon('play'),
         enabled: hasPaused,
-        click: () =>
-          runTrayAction(() => call('wallpaper.resume', {}), 'Failed to resume wallpapers'),
+        click: () => runTrayAction(call('wallpaper.resume', {}), 'Failed to resume wallpapers'),
       },
       {
         label: 'Random Wallpaper',
         icon: trayMenuIcon('shuffle'),
         click: () =>
-          runTrayAction(() => call('wallpaper.random', {}), 'Failed to apply a random wallpaper'),
+          runTrayAction(call('wallpaper.random', {}), 'Failed to apply a random wallpaper'),
       },
       {
         label: 'Stop Wallpaper',
@@ -164,7 +170,7 @@ export const createAppTray = ({
   const ensure = (): void => {
     if (isQuitting() || tray !== null) return
     if (startup !== null && startup.pollUnsafe() === undefined) return
-    startup = runtime.runFork(
+    startup = runFork(
       startTray({
         createTray: initializeTray,
         hasTray: () => tray !== null,
@@ -174,7 +180,7 @@ export const createAppTray = ({
   }
 
   // Keep the tray menu in sync with playback state (apply/stop/pause/resume)
-  const menuRefresh = runtime.runFork(
+  yield* Effect.forkScoped(
     invalidation.subscribe.pipe(
       Stream.filter(isPlaybackInvalidationKey),
       Stream.runForEach(() => Effect.sync(refreshMenu)),
@@ -183,18 +189,18 @@ export const createAppTray = ({
 
   // Swap menu icon variants when the system theme flips between dark and light
   const handleThemeUpdated = () => refreshMenu()
-  nativeTheme.on('updated', handleThemeUpdated)
+  yield* Effect.acquireRelease(
+    Effect.sync(() => nativeTheme.on('updated', handleThemeUpdated)),
+    () => Effect.sync(() => nativeTheme.off('updated', handleThemeUpdated)),
+  )
 
-  const dispose = (): void => {
-    menuRefresh.interruptUnsafe()
-    nativeTheme.off('updated', handleThemeUpdated)
-    startup?.interruptUnsafe()
-    startup = null
-    if (tray) {
-      tray.destroy()
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      startup = null
+      tray?.destroy()
       tray = null
-    }
-  }
+    }),
+  )
 
-  return { ensure, refreshMenu, dispose }
-}
+  return { ensure, refreshMenu }
+})

@@ -142,7 +142,7 @@ afterAll(() => {
 
 const boot = async () => {
   const app = await bootApp(env)
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { SettingsRpcs } = await import('../../../../shared/rpc/settings')
   const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
   const { SettingsHandlers } = await import('../../../rpc/routes/settings')
