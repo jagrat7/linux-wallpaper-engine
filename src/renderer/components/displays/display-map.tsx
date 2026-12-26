@@ -33,7 +33,11 @@ export function DisplayMap({ screens, isSelected, onSelect }: DisplayMapProps) {
       role="group"
       aria-label="Monitor layout"
       className="relative mx-auto max-w-full"
-      style={{ aspectRatio: layout.aspectRatio, width: `calc(18rem * ${layout.aspectRatio})` }}
+      // Taller in a taller window: cqh is the room the page has over the bottom bar
+      style={{
+        aspectRatio: layout.aspectRatio,
+        width: `calc(max(18rem, 40cqh) * ${layout.aspectRatio})`,
+      }}
     >
       {layout.screens.map(({ name, left, top, width, height }) => {
         const view = screens.find(({ display }) => display.name === name)

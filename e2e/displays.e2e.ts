@@ -45,6 +45,39 @@ test('picks, pauses and stops wallpapers per display and on all of them', async 
   await expect(map.getByRole('button', `${machine.screenA}, No wallpaper`)).toBeVisible()
 })
 
+test('agrees with the bottom bar about displays that pause together', async ({
+  screen,
+  electron,
+  machine,
+}) => {
+  const map = screen.getByRole('group', 'Monitor layout')
+  const main = electron.locator('main')
+  const onBar = (name: string) => screen.getByRole('contentinfo').getByRole('group', name)
+  const expectBoth = async (state: string, button: string) => {
+    for (const name of [machine.screenA, machine.screenB]) {
+      await expect(map.getByRole('button', `${name}, ${aurora.title}${state}`)).toBeVisible()
+      await expect(onBar(name).getByRole('button', button)).toBeVisible()
+    }
+  }
+
+  await screen.getByRole('button', 'Displays').tap()
+  await main.getByRole('button', 'All displays').tap()
+  await main.getByRole('button', 'Choose wallpaper').tap()
+  await screen.getByRole('dialog').getByRole('heading', aurora.title, { level: 3 }).tap()
+  await expectBoth('', 'Pause wallpaper')
+
+  await map.getByRole('button', new RegExp(`^${machine.screenA}`)).tap()
+  await main.getByRole('button', 'Pause').tap()
+  await expectBoth(', paused', 'Resume wallpaper')
+  await expect(main.getByRole('status')).toContainText(`${machine.screenB} paused too`)
+
+  // The page must not go on saying they are paused
+  await onBar(machine.screenB).getByRole('button', 'Resume wallpaper').tap()
+  await expectBoth('', 'Pause wallpaper')
+  await expect(main.getByRole('status')).toBeHidden()
+  await expect(main.getByRole('button', 'Pause')).toBeVisible()
+})
+
 test('keeps a deleted playlist playing, without settings that would stop it', async ({
   screen,
   electron,

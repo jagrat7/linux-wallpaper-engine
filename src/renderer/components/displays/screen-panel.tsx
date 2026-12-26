@@ -111,9 +111,10 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
     callError?.message ?? (failed ? (result.error ?? WALLPAPER_APPLY_FAILED_MESSAGE) : null)
   // Only a random pick says what it was; a playlist always needs Wallpaper Engine's backend
   const missingKind = ran?.kind === 'show' ? ran.wallpaperKind : result?.wallpaperKind
-  // Screens started together share a process, which pauses as a whole
+  // Screens started together share a process, which pauses as a whole. The bottom bar can pause,
+  // resume or stop them after that, which makes it old news
   const alsoChanged =
-    result?.success && ran && (ran.kind === 'pause' || ran.kind === 'resume')
+    result?.success && ran?.kind === (paused ? 'pause' : 'resume') && pausable.length > 0
       ? (result.screens ?? []).filter((name) => !ran.screens.includes(name))
       : []
   const started = ran?.kind === 'show' || ran?.kind === 'random' || ran?.kind === 'playlist'
@@ -229,7 +230,7 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
       {wallpaper && <WallpaperSettings key={wallpaper.path} wallpaper={wallpaper} />}
 
       <Dialog open={picking} onOpenChange={setPicking}>
-        <DialogContent className="flex h-[80vh] max-w-[min(56rem,calc(100vw_-_2rem))] flex-col">
+        <DialogContent className="flex h-[80vh] max-w-[min(72rem,calc(100vw_-_2rem))] flex-col">
           <DialogHeader>
             <DialogTitle>Choose a wallpaper</DialogTitle>
             <DialogDescription>
