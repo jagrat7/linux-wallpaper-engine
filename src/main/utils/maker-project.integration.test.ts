@@ -187,7 +187,8 @@ describe('scene project generator', () => {
           {
             ...effect,
             scripts: {
-              ripplestrength: 'export function update(){ throw new Error("bad ripple") }',
+              ripplestrength:
+                'localStorage.set("draft", true); export function update(){ throw new Error("bad ripple") }',
             },
           },
         ],
@@ -215,6 +216,9 @@ describe('scene project generator', () => {
             expect.stringContaining('bad ripple'),
         })
         expect(await saved()).toEqual(before)
+        const [copy] = await copies()
+        const storage = path.join(scratch, copy, '.local/share/lwe/storage')
+        expect(await fs.readdir(storage)).toHaveLength(1)
       } finally {
         await reader.cancel()
       }

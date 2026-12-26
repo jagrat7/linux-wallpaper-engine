@@ -940,6 +940,8 @@ export function streamProject({
   ]
   const proc = hostSpawn('linux-wallpaperengine', args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+    // QuickJS persists localStorage under HOME, separately from scene.json.
+    ...(testSession && { env: { ...process.env, HOME: projectDir } }),
   })
   const { exited, detail } = watchRenderer(proc)
   if (live || testSession) void exited.then(() => removeLiveCopy(projectDir))
