@@ -164,6 +164,47 @@ const sound = (loop: boolean, visible = true): MakerLayer => ({
   volume: 0.5,
 })
 
+const caption = (
+  id: number,
+  scripts?: Record<string, string>,
+  text = 'big blue sky',
+): MakerLayer => ({
+  kind: 'text',
+  id,
+  name: 'Caption',
+  visible: true,
+  origin: [WIDTH / 2, HEIGHT / 2],
+  color: '1 1 1',
+  font: 'fonts/RobotoMono-Regular.ttf',
+  pointSize: 48,
+  text,
+  scripts,
+})
+
+/** Plays a draft as the script editor does, up to its second frame. */
+async function testScripts(id: string, document: MakerDocument) {
+  const url = `maker-preview://project/${id}?v=1&test=${id}`
+  const snapshot = async () => ({
+    install: { root: projects, assetsDir },
+    canRender: true,
+    canStream: true,
+    canEditLive: true,
+    projects: [],
+  })
+  const response = await makerPreviewResponse(
+    new Request(`${url}&session=1&draft`, { method: 'POST', body: JSON.stringify(document) }),
+    snapshot,
+  )
+  const reader = response.body!.getReader()
+  await reader.read()
+  await reader.read()
+  return {
+    errors: async () =>
+      (await makerPreviewResponse(new Request(`${url}&console`), snapshot)).json(),
+    close: () => reader.cancel(),
+  }
+}
+
 describe('scene project generator', () => {
   it.skipIf(!canStream)(
     'isolates a SceneScript test and reports the failing property',
@@ -208,25 +249,9 @@ describe('scene project generator', () => {
           },
         })
       }
-      const url = 'maker-preview://project/wpx-scripts?v=1&session=test'
-      const snapshot = async () => ({
-        install: { root: path.dirname(dir), assetsDir },
-        canRender: true,
-        canStream: true,
-        canEditLive: true,
-        projects: [],
-      })
-      const response = await makerPreviewResponse(
-        new Request(url + '&draft', { method: 'POST', body: JSON.stringify(document) }),
-        snapshot,
-      )
-      const reader = response.body!.getReader()
+      const { errors, close } = await testScripts('wpx-scripts', document)
       try {
-        expect(response.status).toBe(200)
-        await reader.read()
-        await reader.read()
-        const errors = await makerPreviewResponse(new Request(url + '&console'), snapshot)
-        expect(await errors.json()).toEqual({
+        expect(await errors()).toEqual({
           [`alpha_${layer.id}`]: expect.stringContaining('SyntaxError'),
           [`effect_${effect.id}_0_ripplestrength_${layer.id}`]:
             expect.stringContaining('bad ripple'),
@@ -236,9 +261,106 @@ describe('scene project generator', () => {
         const storage = path.join(scratch, copy, '.local/share/lwe/storage')
         expect(await fs.readdir(storage)).toHaveLength(1)
       } finally {
-        await reader.cancel()
+        await close()
       }
       await expect.poll(copies).toHaveLength(0)
+    },
+    30000,
+  )
+
+  it.skipIf(!canStream)(
+    'reports timer, caption and return type errors on their own property',
+    async () => {
+      const document = newDocument('script errors', WIDTH, HEIGHT)
+      const [picture] = document.layers
+      const scripted = (id: number, scripts: Record<string, string>): MakerLayer => ({
+        ...picture,
+        id,
+        scripts,
+      })
+      const later = (id: number) => `
+        export function init() {
+          engine.setTimeout(() => {
+            if (thisLayer.origin.x !== ${id}) throw new Error('wrong layer')
+            throw new Error('late ${id}')
+          }, 1)
+        }`
+      document.layers.splice(
+        0,
+        1,
+        { ...scripted(40, { visible: later(40) }), origin: [40, 100] },
+        { ...scripted(41, { visible: later(41) }), origin: [41, 100] },
+        scripted(42, { alpha: 'export function update() { return "abc" }' }),
+        scripted(43, { alpha: 'export function update() { return {} }' }),
+        scripted(44, { scale: 'export function update() { return 1 }' }),
+        caption(45, {
+          text: 'export function update() { throw new Error("bad caption") }',
+          color: 'export const update = () => new Vec3(1, 0, 0)',
+        }),
+      )
+      await write('wpx-script-errors', document)
+      const { errors, close } = await testScripts('wpx-script-errors', document)
+      try {
+        await expect.poll(errors).toEqual({
+          visible_40: expect.stringContaining('late 40'),
+          visible_41: expect.stringContaining('late 41'),
+          alpha_42: expect.stringContaining('wrong type'),
+          alpha_43: expect.stringContaining('left unchanged'),
+          text_45: expect.stringContaining('bad caption'),
+        })
+      } finally {
+        await close()
+      }
+    },
+    30000,
+  )
+
+  it.skipIf(!canStream)(
+    'draws what a caption script writes, with the whole script API',
+    async () => {
+      const draw = async (
+        name: string,
+        scripts?: Record<string, string>,
+        text = 'big blue sky',
+      ) => {
+        const document = newDocument('caption', WIDTH, HEIGHT)
+        Object.assign(document.layers[0], { visible: false })
+        document.layers.push(caption(nextMakerId(document), scripts, text))
+        return (await render(name, document, true)).pixels
+      }
+      const [plain, returned, assigned, red] = await Promise.all([
+        draw('caption-plain'),
+        draw(
+          'caption-returned',
+          {
+            text: `
+              import * as WEMath from 'WEMath'
+              export const scriptProperties = createScriptProperties()
+                .addText({ name: 'word', label: 'Word', value: 'blue' })
+                .finish()
+              export function init(value) {
+                if (engine.runtime === undefined || !WEMath) return 'broken'
+                const [first, last] = value.split(' ')
+                return [first, scriptProperties.word, last].join(' ')
+              }`,
+          },
+          'big sky',
+        ),
+        draw(
+          'caption-assigned',
+          { text: 'export function update() { thisLayer.text = "big blue sky" }' },
+          'other',
+        ),
+        draw('caption-red', {
+          color: 'export const update = () => new Vec3(1, 0, 0)',
+        }),
+      ])
+      expect(distinctColors(plain)).toBeGreaterThan(4)
+      expect(differingShare(plain, returned)).toBe(0)
+      expect(differingShare(plain, assigned)).toBe(0)
+      const isRed = (_: number, index: number) =>
+        index % 4 === 0 && red.rgba[index] > 200 && red.rgba[index + 1] < 50
+      expect(red.rgba.some(isRed)).toBe(true)
     },
     30000,
   )
@@ -289,6 +411,15 @@ describe('scene project generator', () => {
       document.layers[0] = { ...layer, scripts: { alpha: zero } }
       const hidden = await render('script-hidden', document, true)
       expect(distinctColors(hidden.pixels)).toBeLessThan(4)
+      // The renderer also takes opacity and scale on captions and solid colors
+      const [scripts] = document.layers.map((entry) => entry.scripts)
+      document.layers.push(
+        caption(50, scripts),
+        { ...composed(0).layers[1], id: 51, scripts },
+        { ...caption(52), scripts: { scale: 'export const update = () => new Vec3(0, 0, 0)' } },
+      )
+      const all = await render('script-all-hidden', document, true)
+      expect(differingShare(hidden.pixels, all.pixels)).toBe(0)
     },
     30000,
   )

@@ -33,6 +33,14 @@ import {
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
 import { Duplex } from 'node:stream'
+import {
+  attachScripts,
+  scripted,
+  LIVE_LAYER,
+  vector,
+  scriptErrors,
+  collectScriptErrors,
+} from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
@@ -82,9 +90,6 @@ const sorted = (value: unknown): unknown => {
 
 export const makerJson = (value: unknown) => `${JSON.stringify(sorted(value), null, '\t')}\n`
 
-const vector = (...components: number[]) =>
-  components.map((component) => component.toFixed(5)).join(' ')
-
 /**
  * A unit-range colour as the editor writes one, every channel with decimals. The installed
  * renderer reads a colour without a decimal point, such as `1 1 1`, as 0-255 channels, so
@@ -121,12 +126,6 @@ function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<
       return [option.key, bound(written, settings.bindings?.[option.key], known)]
     }),
   )
-}
-
-// Wrap the scene value after unit conversion and user binding, keeping both intact.
-function scripted(value: unknown, script?: string) {
-  if (!script?.trim()) return value
-  return typeof value === 'object' && value !== null ? { ...value, script } : { value, script }
 }
 
 function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>) {
@@ -174,30 +173,6 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
     passes,
     visible: bound(instance.visible, instance.bindings?.visible, known),
   }
-}
-
-// The editor normally omits defaults. A scripted field always needs its initial value.
-const scriptDefaults: Record<string, MakerValue> = {
-  visible: true,
-  alpha: 1,
-  brightness: 1,
-  color: WHITE,
-  scale: vector(1, 1, 1),
-  angles: vector(0, 0, 0),
-  parallaxDepth: vector(1, 1),
-}
-
-function attachScripts(object: Record<string, unknown>, layer: MakerLayer) {
-  for (const [key, source] of Object.entries(layer.scripts ?? {})) {
-    if (
-      !source.trim() ||
-      !(key === 'origin' || key === 'text' || Object.hasOwn(scriptDefaults, key))
-    )
-      continue
-    const value = object[key] ?? scriptDefaults[key]
-    if (value !== undefined) object[key] = scripted(value, source)
-  }
-  return object
 }
 
 function layerObject(
@@ -293,7 +268,11 @@ function layerObject(
       padding: 32,
       pointsize: layer.pointSize,
       spacing: vector(0, 0),
-      text: bound(captionText(layer.text), layer.bindings?.text, known),
+      text: bound(
+        layer.scripts?.text?.trim() ? layer.text : captionText(layer.text),
+        layer.bindings?.text,
+        known,
+      ),
       verticalalign: 'center',
     }
   }
@@ -753,16 +732,6 @@ const removeLiveCopies = () => {
 }
 
 const LIVE_VALUES = 'values.json'
-// The layer values a live edit draws just as a fresh start would, at the defaults scene.json omits.
-// Not `visible`: a layer hidden at the start stays hidden
-const LIVE_LAYER = {
-  alpha: 1,
-  angles: vector(0, 0, 0),
-  brightness: 1,
-  color: WHITE,
-  scale: vector(1, 1, 1),
-}
-
 /**
  * A document's scene with the values that can change live moved to hidden user properties, which
  * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
@@ -851,10 +820,9 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument, 
     const folders = entries.flatMap((entry) =>
       entry.isDirectory() ? path.join(root, id, entry.name) : [],
     )
-    if (folders.length) await hostExecFileAsync('cp', ['-al', ...folders, copy])
+    if (folders.length) await hostExecFileAsync('cp', [test ? '-a' : '-al', ...folders, copy])
     if (test) {
-      // Never write through hard links into the source project. Only the two root files
-      // are fresh, and a test uses the same literal values as the applied wallpaper.
+      // Test the same literal values as the applied wallpaper, without live bindings.
       for (const { path: name, data } of buildProject(document).files) {
         if (name === 'project.json' || name === 'scene.json')
           await fs.writeFile(path.join(copy, name), data)
@@ -892,17 +860,6 @@ export interface StreamOptions {
   testSession?: string
   /** The preview that takes edits while this stream plays its copy, deleted when it ends. */
   live?: LivePreview
-}
-
-// Each test owns a bounded console until its renderer exits.
-const scriptErrors = new Map<string, Map<string, string>>()
-
-function collectScriptErrors(errors: Map<string, string>, line: string) {
-  const match =
-    /ScriptEngine \[([^\]]+)\]: (.+)|Script module '([^']+)' evaluation rejected: (.+)/.exec(line)
-  if (!match || errors.size >= 50) return
-  const key = match[1] ?? match[3]
-  if (/_[0-9]+$/.test(key)) errors.set(key, (match[2] ?? match[4]).slice(0, 1000))
 }
 
 const pointerStreams = new Map<string, Duplex>()
@@ -954,7 +911,10 @@ export function streamProject({
       partial = lines.pop()!.slice(-4000)
       for (const line of lines) collectScriptErrors(errors, line)
     })
-    void exited.then(() => scriptErrors.delete(testSession))
+    // The console can still read why a renderer stopped on its own
+    void exited.then(() => {
+      setTimeout(() => scriptErrors.delete(testSession), 30_000).unref()
+    })
   }
   const frames = proc.stdio[3]
   if (!(frames instanceof Duplex)) {
@@ -1040,9 +1000,10 @@ export async function makerPreviewResponse(
 ): Promise<Response> {
   const headers = { 'access-control-allow-origin': '*' }
   const url = new URL(request.url)
-  const session = url.searchParams.get('session')
+  const testSession = url.searchParams.get('test')
   if (url.searchParams.has('console')) {
-    return Response.json(Object.fromEntries(scriptErrors.get(session ?? '') ?? []), { headers })
+    const errors = scriptErrors.get(testSession ?? '') ?? []
+    return Response.json(Object.fromEntries(errors), { headers })
   }
   const test = request.method === 'POST' && url.searchParams.has('draft')
   if (!test && request.method === 'POST') {
@@ -1070,7 +1031,7 @@ export async function makerPreviewResponse(
   if (!project) return new Response('No such project', { status: 404, headers })
   if (test) {
     const draft: unknown = await request.json().catch(() => null)
-    if (!session || !Schema.is(MakerDocument)(draft))
+    if (!testSession || !Schema.is(MakerDocument)(draft))
       return new Response('Invalid test document', { status: 400, headers })
     const copy = await writeLiveCopy(install.root, id, draft, true).catch(() => null)
     if (!copy)
@@ -1082,7 +1043,7 @@ export async function makerPreviewResponse(
         assetsDir: install.assetsDir,
         ...previewSize(draft.width, draft.height),
         fps: MAKER_PREVIEW_FPS,
-        testSession: session,
+        testSession,
         pointerSession: url.href,
       }),
       {
