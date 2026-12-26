@@ -46,6 +46,15 @@ export const hostExecFileAsync = (
   args: string[],
 ): Promise<{ stdout: string; stderr: string }> => execFilePromise(file, args)
 
+/** Whether something is at `target` on disk. */
+export const fileExists = (target: string): Effect.Effect<boolean> =>
+  Effect.promise(() =>
+    fs.access(target).then(
+      () => true,
+      () => false,
+    ),
+  )
+
 /**
  * Where `command` is, found the way `spawn` finds it: a path is checked as it
  * is, a bare name in each `PATH` folder in turn. A copy without execute

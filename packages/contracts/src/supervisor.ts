@@ -1,3 +1,4 @@
+import type { Effect } from 'effect'
 import type { StartFailureReason } from './renderer'
 import type { ScreenItem, WallpaperKind } from './wallpaper'
 
@@ -22,10 +23,10 @@ export interface ScreenState {
   live: boolean
 }
 
-/** A list, or a function that builds the list inside the queue from the screens as they are then. */
-export type Placements =
-  | Placement[]
-  | ((current: ReadonlyMap<string, ScreenState>) => Promise<Placement[]>)
+/** Builds placements inside the queue, from the screens as they are then. */
+export type PlacementsFrom = (
+  current: ReadonlyMap<string, ScreenState>,
+) => Effect.Effect<Placement[], Error>
 
 export type SupervisorCommand =
   /**
@@ -33,25 +34,28 @@ export type SupervisorCommand =
    * The rest of a stopped session restarts together, as one start, with its own item.
    * A new session on a screen marked paused is paused again.
    * A screen whose start fails is forgotten, except on `missing-backend` or `unusable-backend`, where it keeps what it showed before, saved and not live.
-   * With `replace`, every screen that was not placed is cleared and forgotten.
-   * If a start in the same command finds the backend missing or unusable, those screens stay saved and not live.
    * Announces `wallpaper.applied`.
    */
-  | { kind: 'show'; placements: Placements; replace?: boolean }
+  | { kind: 'show'; placements: Placement[] }
   /**
-   * Start every screen again with what it shows, as a `show` with `replace`.
+   * Start every screen again with what it shows, in one `show`. A screen that is
+   * not placed again is cleared and forgotten, or stays saved and not live when a
+   * start finds the backend missing or unusable.
    * The launch uses it to bring back the last run's screens, and a change of
    * settings or of a wallpaper's overrides to apply it: the renderer reads both
-   * when it starts. Screens showing the same thing with the same paused mark
-   * share one start. A paused screen stays paused. In window mode everything goes into the one window:
+   * when it starts. Screens showing the same wallpaper with the same paused mark
+   * share one start; a screen playing a playlist gets its own, since it switches
+   * on its own. A paused screen stays paused. In window mode everything goes into the one window:
    * what the window showed, or else the first screen's item; out of it, the
    * window is cleared.
    *
+   * `instead` places some screens itself, as the rotation service does for the
+   * screens whose playlist moved on while the app was closed.
+   *
    * With `kinds`, only the screens showing those kinds start again, and the
-   * rest are left alone, as a change of the image renderer needs: it is a
-   * `show` without `replace`.
+   * rest are left alone, as a change of the image renderer needs.
    */
-  | { kind: 'restart'; kinds?: WallpaperKind[] }
+  | { kind: 'restart'; kinds?: WallpaperKind[]; instead?: PlacementsFrom }
   /**
    * Clear screens. All screens when `screens` is left out; in window mode the
    * window goes with any screen named.

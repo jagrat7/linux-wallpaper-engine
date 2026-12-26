@@ -1,6 +1,6 @@
 # 2. The renderer starts the backend and returns a session
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which names a screen's wallpaper and playlist by id. Issues: JAG-72, JAG-199, JAG-73, JAG-77. Amended 2026-11-30 by ADR 0008: a screen item holds only ids, and the renderer finds the folder, settings and overrides when it starts. Amended 2026-12-24, after ADR 0015: `start`, `clear` and a session's `stop`, `pause` and `resume` are Effects, a failed start is one of four tagged errors (`MissingBackend`, `UnusableBackend`, `ExitedEarly`, `StartFailed`) that carry the `reason` below, and a backend a start spawns is a resource of the start, so it dies when the start fails or is interrupted.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which names a screen's wallpaper and playlist by id. Issues: JAG-72, JAG-199, JAG-73, JAG-77. Amended 2026-11-30 by ADR 0008: a screen item holds only ids, and the renderer finds the folder, settings and overrides when it starts. Amended 2026-12-24, after ADR 0015: `start`, `clear` and a session's `stop`, `pause` and `resume` are Effects, a failed start is one of four tagged errors (`MissingBackend`, `UnusableBackend`, `ExitedEarly`, `StartFailed`) that carry the `reason` below, and a backend a start spawns is a resource of the start, so it dies when the start fails or is interrupted. Amended by ADR 0006: every session shows one wallpaper.
 
 ## Context
 
@@ -128,7 +128,7 @@ Rules a caller can rely on:
 - **The process code moves.** Freezing, killing and crash clean-up leave the supervisor for one shared helper that every process-based renderer uses.
 - **A renderer can now leak a process.** Each renderer must stop its own in `shutdown()`.
 - **The compatibility scan is a second way in.** It calls `probe` on the Wallpaper Engine renderer, which is not on `IRenderer`, since only that backend can be scanned. The renderer imports the compatibility service to check running backends, so the scan cannot import the renderer back: the `wallpaper.scanAll` handler hands `probe` to `scanAll`. `probe` resolves nothing when the app quits mid-probe, so a quit marks nothing broken.
-- **A playlist's command line still comes from the playlist runner.** The renderer starts a playlist item through `playlistService.startProcess`, as the app does today, so it depends on the playlist service until app-owned playlists replace `--playlist`.
+- **A playlist's item is one wallpaper** (since native playlists, ADR 0006; until then its command line came from the playlist runner and `--playlist`). The renderer starts every item with `--bg`, and the rotation service switches items. `IRenderer` did not change: with one wallpaper per session, the item a restarted session is started with is the one it shows.
 - **The debug log is shared state in a utils file.**
 
 ## Rejected

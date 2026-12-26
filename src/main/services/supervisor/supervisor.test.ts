@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import { Effect } from 'effect'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
@@ -634,17 +635,18 @@ describe('quitting', () => {
     )
     await waitFor(env.liveBackends, (live) => live.length === 1)
 
-    // A show that waits inside the queue until the test lets it go, and a stop behind it
+    // A restart that waits inside the queue until the test lets it go, and a stop behind it
     const inside = Promise.withResolvers<void>()
     const gate = Promise.withResolvers<void>()
     const running = app.run(
       supervisor.dispatch({
-        kind: 'show',
-        placements: async () => {
-          inside.resolve()
-          await gate.promise
-          return [{ screens: [screen], item: item(1) }]
-        },
+        kind: 'restart',
+        instead: () =>
+          Effect.promise(async () => {
+            inside.resolve()
+            await gate.promise
+            return [{ screens: [screen], item: item(1) }]
+          }),
       }),
     )
     const waiting = app.run(supervisor.dispatch({ kind: 'stop' }))

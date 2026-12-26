@@ -1,5 +1,16 @@
 import { useState } from 'react'
-import { Square, Volume2, VolumeX, Monitor, ListVideo, Pause, Play } from 'lucide-react'
+import {
+  ChevronRight,
+  ListVideo,
+  Monitor,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Square,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -16,6 +27,7 @@ const stopAtom = rpcMutation('wallpaper.stopWalpaper', {
 const stopPlaylistAtom = rpcMutation('playlist.stop', {
   invalidates: ['wallpaper.getActiveWallpaper', 'playlist.active'],
 })
+const stepAtom = rpcMutation('playlist.step')
 const pauseAtom = rpcMutation('wallpaper.pause')
 const resumeAtom = rpcMutation('wallpaper.resume')
 const updateSettingsAtom = rpcMutation('settings.update', { invalidates: ['settings.get'] })
@@ -39,11 +51,10 @@ function buildScreensTooltip(
   activeWallpapers: ScreenWallpaper[],
   activePlaylists: ScreenPlaylist[],
 ): string {
-  // Playlist screens rotate internally, so the tracked wallpaper title is stale — show the playlist instead
   return activeWallpapers
     .map(({ screen, title }) => {
       const playlist = activePlaylists.find((entry) => entry.screen === screen)
-      return playlist ? `${screen}: playlist "${playlist.name}"` : `${screen}: ${title}`
+      return playlist ? `${screen}: ${playlist.name} › ${title}` : `${screen}: ${title}`
     })
     .join('\n')
 }
@@ -57,6 +68,7 @@ export function StatusBar({ className }: StatusBarProps) {
 
   const stopWallpaper = useAtomSet(stopAtom, { mode: 'promise' })
   const stopPlaylist = useAtomSet(stopPlaylistAtom, { mode: 'promise' })
+  const step = useAtomSet(stepAtom)
   const pause = useAtomSet(pauseAtom, { mode: 'promise' })
   const resume = useAtomSet(resumeAtom, { mode: 'promise' })
   const [pauseFailure, setPauseFailure] = useState<{ key: string; message: string } | null>(null)
@@ -90,10 +102,7 @@ export function StatusBar({ className }: StatusBarProps) {
 
   const handleOpenDetails = () => {
     if (!activeWallpaper) return
-    // backgroundId is the wallpaper's absolute path; the grid matches on the folder name id
-    const wallpaperId = activeWallpaper.wallpaper.backgroundId.split('/').filter(Boolean).pop()
-    if (!wallpaperId) return
-    void navigate({ to: '/', search: { wallpaper: wallpaperId } })
+    void navigate({ to: '/', search: { wallpaper: activeWallpaper.wallpaper.backgroundId } })
   }
 
   const handleStop = async () => {
@@ -106,6 +115,11 @@ export function StatusBar({ className }: StatusBarProps) {
     } else {
       await stopWallpaper({ screen: activeWallpaper.screen })
     }
+  }
+
+  // The queries refresh from the applied event the switch announces
+  const handleStep = (direction: 'next' | 'previous') => {
+    if (activePlaylist) step({ direction, screens: [activePlaylist.screen] })
   }
 
   const handleMuteToggle = async () => {
@@ -161,16 +175,24 @@ export function StatusBar({ className }: StatusBarProps) {
             <>
               <div className={cn('size-2 rounded-full', isPaused ? 'bg-warning' : 'bg-success')} />
               {activePlaylist ? (
-                // The backend rotates playlist wallpapers internally, so the
-                // current title is unknown — show the playlist itself instead
-                <button
-                  type="button"
-                  onClick={() => navigate({ to: '/playlists' })}
-                  className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-sm transition-colors hover:underline"
-                >
-                  <ListVideo className="size-3.5" />
-                  {activePlaylist.name}
-                </button>
+                <div className="text-muted-foreground flex items-center gap-1 text-sm">
+                  <button
+                    type="button"
+                    onClick={() => navigate({ to: '/playlists' })}
+                    className="hover:text-foreground flex items-center gap-1 transition-colors hover:underline"
+                  >
+                    <ListVideo className="size-3.5" />
+                    {activePlaylist.name}
+                  </button>
+                  <ChevronRight className="size-3 opacity-60" />
+                  <button
+                    type="button"
+                    onClick={handleOpenDetails}
+                    className="hover:text-foreground transition-colors hover:underline"
+                  >
+                    {activePlaylist.title ?? wallpaperTitle}
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -201,6 +223,17 @@ export function StatusBar({ className }: StatusBarProps) {
       </div>
 
       <div className="flex items-center gap-1">
+        {activePlaylist && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="size-7"
+            onClick={() => handleStep('previous')}
+            title="Previous wallpaper"
+          >
+            <SkipBack className="size-3.5" />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"
@@ -215,6 +248,17 @@ export function StatusBar({ className }: StatusBarProps) {
             <Pause className={cn('size-3.5', pauseError && 'text-destructive')} />
           )}
         </Button>
+        {activePlaylist && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="size-7"
+            onClick={() => handleStep('next')}
+            title="Next wallpaper"
+          >
+            <SkipForward className="size-3.5" />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon-sm"

@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
 import { SettingsRpcs } from '../../../shared/rpc/settings'
 import type { AppSettings } from '@wallpaperx/contracts/app'
-import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import { InvalidationService } from '../../services/invalidation'
 import { SettingsService } from '../../services/settings'
+import { RotationService } from '../../services/rotation/rotation'
 import { SupervisorService } from '../../services/supervisor/supervisor'
 import { setAutostart } from '../../utils/autostart'
 import { SystemThemeService } from '../../services/system-theme/system-theme'
@@ -29,11 +29,12 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
   Effect.gen(function* () {
     const invalidation = yield* InvalidationService
     const settings = yield* SettingsService
+    const rotation = yield* RotationService
     const supervisor = yield* SupervisorService
     const systemTheme = yield* SystemThemeService
 
-    const restart = (kinds?: WallpaperKind[]) =>
-      Effect.orDie(supervisor.dispatch({ kind: 'restart', ...(kinds && { kinds }) }))
+    // Every screen again, through the rotation service: window mode moves a playlist too
+    const restart = rotation.dispatch({ kind: 'restore' })
 
     const updateSettings = (input: Partial<AppSettings>) =>
       Effect.gen(function* () {
@@ -47,10 +48,10 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
         // Only restart the screens if backend-relevant settings changed
         const needsRestart = Object.keys(input).some((key) => BACKEND_KEYS.has(key))
         if (needsRestart) {
-          yield* restart()
+          yield* restart
         } else if (input.imageRenderer !== undefined) {
           // Only the screens showing images change renderer; Wallpaper Engine screens are left alone
-          yield* restart(['image'])
+          yield* Effect.orDie(supervisor.dispatch({ kind: 'restart', kinds: ['image'] }))
         }
         // The catalog's renderers say which one draws, so the UI reads them again
         if (input.imageRenderer !== undefined) invalidation.emit('wallpaper.getWallpapers')
@@ -70,7 +71,7 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
       })
 
       // Start the screens again with the default settings
-      yield* restart()
+      yield* restart
 
       return reset
     })

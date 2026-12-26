@@ -43,7 +43,7 @@ const refusal = (state: Parameters<typeof tools.backendRefusal>[1]) => {
 
 describe('backendRefusal', () => {
   it('refuses a missing backend and a version the app cannot drive, and lets a broken one run', () => {
-    const unusable = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no --playlist. linux-wallpaperengine ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/wallpaperengine is needed.`
+    const unusable = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no --disable-particles. linux-wallpaperengine ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/wallpaperengine is needed.`
     expect(refusal(undefined)).toEqual({
       reason: 'missing-backend',
       message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,

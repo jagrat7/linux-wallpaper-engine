@@ -13,7 +13,7 @@ import {
   Result,
   Semaphore,
 } from 'effect'
-import { fromPromise } from '../../utils/effect'
+import { connectedScreens } from '../../utils/supervisor'
 import { DatabaseService } from '../database/database'
 import { DisplayService } from '../display'
 import { InvalidationService } from '../invalidation'
@@ -21,7 +21,8 @@ import type { RenderSession } from '@wallpaperx/contracts/renderer'
 import { RendererService } from '../renderers/renderer'
 import { SettingsService } from '../settings'
 import type {
-  Placements,
+  Placement,
+  PlacementsFrom,
   ScreenState,
   ShowResult,
   SupervisorCommand,
@@ -29,9 +30,9 @@ import type {
 } from '@wallpaperx/contracts/supervisor'
 import type { SavedScreen, ScreenEntry, Start } from './supervisor.types'
 import {
-  FALLBACK_SCREEN,
   SupervisorQuitting,
   chooseRenderer,
+  distinctItems,
   distinctPlacements,
   keepsScreens,
   onScreens,
@@ -62,7 +63,7 @@ export class SupervisorService extends Context.Service<
     /**
      * Commands run one at a time, in order. Fails with `SupervisorQuitting`
      * once the app is quitting, as does a command `shutdown` cut short; a
-     * `show` whose placements function rejects fails with its error.
+     * `restart` whose `instead` fails, fails with its error.
      * A start refused because the app is quitting never forgets a screen.
      * When a backend dies by itself, its screens are forgotten and `wallpaper.stopped` is announced.
      */
@@ -116,8 +117,8 @@ export class SupervisorService extends Context.Service<
           command: Extract<SupervisorCommand, { kind: K }>,
         ) => Effect.Effect<SupervisorResults[K], Error>
       } = {
-        show: ({ placements, replace }) => show(placements, replace ?? false),
-        restart: ({ kinds }) => restart(kinds),
+        show: ({ placements }) => show(() => Effect.succeed(placements)),
+        restart: ({ kinds, instead }) => restart(kinds, instead),
         stop: ({ screens }) => stop(screens),
         pause: ({ screens }) => setPaused(screens, true),
         resume: ({ screens }) => setPaused(screens, false),
@@ -161,24 +162,22 @@ export class SupervisorService extends Context.Service<
 
       // ── Commands ───────────────────────────────────────────────────────────
 
+      // With `replace`, a screen that is not placed is cleared and forgotten
       const show = Effect.fnUntraced(function* (
-        placements: Placements,
-        replace: boolean,
+        placements: PlacementsFrom,
+        replace = false,
       ): Effect.fn.Return<ShowResult, Error> {
-        const asked =
-          typeof placements === 'function'
-            ? yield* fromPromise(() => placements(snapshot()))
-            : placements
+        const asked = yield* placements(snapshot())
         const windowMode = yield* readWindowMode
         const connected =
           !windowMode && asked.some((placement) => !placement.screens)
-            ? yield* connectedScreens
+            ? yield* connectedScreens(display)
             : []
         const list = distinctPlacements(onScreens(asked, { windowMode, connected }))
         const placed = new Set(list.flatMap((placement) => placement.screens))
         const cleared = replace ? [...entries.keys()].filter((screen) => !placed.has(screen)) : []
 
-        // A placed screen nothing was on is cleared with its new item, for a backend a crash left there
+        // A placed screen with no session is cleared by its new item too, for a backend a crash left there
         const fallback = new Map(
           list.flatMap((placement) => placement.screens.map((screen) => [screen, placement.item])),
         )
@@ -197,11 +196,19 @@ export class SupervisorService extends Context.Service<
         return result
       })
 
-      const restart = Effect.fnUntraced(function* (kinds?: readonly WallpaperKind[]) {
+      const restart = Effect.fnUntraced(function* (
+        kinds?: readonly WallpaperKind[],
+        instead?: PlacementsFrom,
+      ) {
         const windowMode = yield* readWindowMode
-        const placements = async (current: ReadonlyMap<string, ScreenState>) =>
-          restartPlacements(current, windowMode).filter(
-            (placement) => !kinds || kinds.includes(placement.item.kind),
+        const placements: PlacementsFrom = (current) =>
+          Effect.map(
+            instead ? instead(current) : Effect.succeed<Placement[]>([]),
+            // The later placement wins, so `instead` replaces what its screens showed
+            (placed) =>
+              [...restartPlacements(current, windowMode), ...placed].filter(
+                (placement) => !kinds || kinds.includes(placement.item.kind),
+              ),
           )
         return yield* show(placements, !kinds)
       })
@@ -267,7 +274,8 @@ export class SupervisorService extends Context.Service<
 
       /**
        * Free `screens`: stop the sessions that draw on them and clear, through
-       * their renderer, the ones no session draws. Returns the starts that bring
+       * their renderer, the ones no session draws, by the item each saved and the
+       * one `fallback` places there. Returns the starts that bring
        * back the rest of each stopped session, one per session, with its own item.
        * The screens keep their entries, no longer live.
        */
@@ -290,11 +298,13 @@ export class SupervisorService extends Context.Service<
         }
 
         for (const screen of idle) {
-          const item = entries.get(screen)?.item ?? fallback.get(screen)
-          if (!item) continue
-          // Whichever renderer drew it, as the choice may have changed since
-          for (const each of renderersFor(renderer.renderers, item.kind)) {
-            yield* each.clear({ screens: [screen], item })
+          // What the screen saved, and what is being placed: a crash after a start but
+          // before its save leaves the second running, which the window finds only by it
+          for (const item of distinctItems([entries.get(screen)?.item, fallback.get(screen)])) {
+            // Whichever renderer drew it, as the choice may have changed since
+            for (const each of renderersFor(renderer.renderers, item.kind)) {
+              yield* each.clear({ screens: [screen], item })
+            }
           }
         }
         return rest
@@ -381,12 +391,6 @@ export class SupervisorService extends Context.Service<
             Effect.as(false),
           ),
         ),
-      )
-
-      // Every connected screen, by name
-      const connectedScreens = display.detectDisplays.pipe(
-        Effect.map((displays) => displays.map(({ name }) => name)),
-        Effect.catchCause(() => Effect.succeed([FALLBACK_SCREEN])),
       )
 
       // The named screens the supervisor knows, each once; every screen when none are named

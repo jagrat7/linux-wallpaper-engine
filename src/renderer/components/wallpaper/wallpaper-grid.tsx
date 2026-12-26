@@ -107,13 +107,13 @@ export function WallpaperGrid() {
     setSelectedUrl(selectedWallpaper?.thumbnail ?? null)
   }, [selectedWallpaper, setSelectedUrl])
 
-  // Open details card when navigated here with ?wallpaper=<id> (e.g. from the status bar)
-  const { wallpaper: requestedWallpaperId } = useSearch({ from: '/' })
+  // Open details card when navigated here with ?wallpaper=<path> (e.g. from the status bar)
+  const { wallpaper: requestedPath } = useSearch({ from: '/' })
   const navigate = useNavigate()
 
   const requestedWallpaper = useMemo(
-    () => transformedWallpapers.find((w) => w.id === requestedWallpaperId) ?? null,
-    [requestedWallpaperId, transformedWallpapers],
+    () => transformedWallpapers.find((w) => w.path === requestedPath) ?? null,
+    [requestedPath, transformedWallpapers],
   )
 
   useEffect(() => {

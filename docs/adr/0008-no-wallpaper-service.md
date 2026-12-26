@@ -107,7 +107,7 @@ The tray calls the same handlers in process (ADR 0007), so it has no code of its
 ## Still open
 
 - **The UI still names a wallpaper by its folder** in `wallpaper.setWallpaper` and reads `backgroundId` from the active list. It should pass and read ids, which removes `claimWallpaper` from the apply path for everything but a Workshop folder no scan has saved.
-- **Native playlists (ADR 0006, JAG-74)** were written against the wallpaper service, which stopped a screen's rotation on a manual apply and paused the clock with the backend. With no go-between, the rotation service has to follow the supervisor's announcements, or the handlers have to tell it. Decided when that work is rebased onto this.
+- **Native playlists (ADR 0006, JAG-74)** were written against the wallpaper service, which stopped a screen's rotation on a manual apply and paused the clock with the backend. Settled when that work moved onto this: the handlers tell the rotation service.
 - **`show` has seven rules now.** ADR 0003 already says it may need splitting.
 
 ## Build order

@@ -742,7 +742,8 @@ describe('the database file', () => {
     const upgraded = await openDatabase({ filename: machine.filename, migrations: all })
     await upgraded.close()
     const backups = fs.readdirSync(machine.dir).filter((file) => file.endsWith('.bak'))
-    expect(backups).toEqual(['library.db.before-0004.bak'])
+    const latest = Object.keys(all).at(-1)?.slice(0, 4)
+    expect(backups).toEqual([`library.db.before-${latest}.bak`])
     const backup = await openDatabase({
       filename: path.join(machine.dir, backups[0]),
       migrations: Object.fromEntries(Object.entries(all).slice(0, 2)),

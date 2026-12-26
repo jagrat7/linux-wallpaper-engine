@@ -33,8 +33,6 @@ const current = fc
       ),
   )
 
-const startKey = (shown: ScreenItem) => shown.playlistId ?? shown.wallpaperId
-
 describe('distinctPlacements', () => {
   it('gives each screen to the last placement naming it and drops empty ones', () => {
     const one: ScreenItem = { kind: 'wallpaper-engine', wallpaperId: 'steam:1' }
@@ -105,7 +103,7 @@ describe('onScreens', () => {
 })
 
 describe('restartPlacements', () => {
-  it('starts screens together only when they show the same thing with the same pause', () => {
+  it('starts screens together only when they show the same wallpaper with the same pause, and a playlist screen alone', () => {
     fc.assert(
       fc.property(current, (screens) => {
         const placed = restartPlacements(screens, false)
@@ -119,12 +117,17 @@ describe('restartPlacements', () => {
         const groups = placed.map((placement) => {
           const states = placement.screens.map((screen) => screens.get(screen))
           for (const state of states) {
-            expect(state && startKey(state.item)).toBe(startKey(placement.item))
+            expect(state?.item.wallpaperId).toBe(placement.item.wallpaperId)
+            expect(state?.item.playlistId).toBe(placement.item.playlistId)
             expect(state?.paused).toBe(states[0]?.paused)
           }
           // Left out, so each screen keeps its own pause mark
           expect(placement.paused).toBeUndefined()
-          return `${startKey(placement.item)}/${states[0]?.paused}`
+          if (placement.item.playlistId) {
+            expect(placement.screens).toHaveLength(1)
+            return placement.screens[0]
+          }
+          return `${placement.item.wallpaperId}/${states[0]?.paused}`
         })
         expect(new Set(groups).size).toBe(groups.length)
       }),

@@ -1,7 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
-import type { SteamConfig } from '@wallpaperx/contracts/playlist'
 
 // A Steam library on disk, laid out as Steam and Wallpaper Engine leave it:
 // Workshop downloads, the presets and assets Wallpaper Engine ships, and its
@@ -41,9 +40,8 @@ export interface SteamLibrary {
   folderOf(wallpaper: Pick<FakeWallpaper, 'id' | 'preset'>): string
   add(wallpaper: FakeWallpaper): string
   remove(wallpaper: Pick<FakeWallpaper, 'id' | 'preset'>): void
-  /** Writes Wallpaper Engine's `config.json`; a string is written as is, to test broken ones. */
-  writeConfig(config: SteamConfig | string): void
-  readConfig(): SteamConfig
+  /** Writes Wallpaper Engine's `config.json`, which the app imports its playlists from once. */
+  writeConfig(config: object): void
   /** Lists `library` in this root's `libraryfolders.vdf`, as Steam does for a second library. */
   linkLibrary(library: string): void
 }
@@ -108,12 +106,8 @@ export const createSteamLibrary = (
     },
     writeConfig(config) {
       fs.mkdirSync(path.dirname(configPath), { recursive: true })
-      fs.writeFileSync(
-        configPath,
-        typeof config === 'string' ? config : JSON.stringify(config, null, 2),
-      )
+      fs.writeFileSync(configPath, JSON.stringify(config, null, 2))
     },
-    readConfig: () => JSON.parse(fs.readFileSync(configPath, 'utf8')),
     linkLibrary(other) {
       linked.push(other)
       fs.mkdirSync(path.join(root, 'steamapps'), { recursive: true })

@@ -716,9 +716,9 @@ const ENGINE_HELP = fixture('linux-wallpaperengine-help.txt')
 const UPSTREAM_ENGINE_HELP = fixture('linux-wallpaperengine-help-upstream.txt')
 const AWWW_IMG_HELP = fixture('awww-img-help.txt')
 
-// The same, from a build before --playlist and --disable-particles
+// The same, from a build before --disable-particles
 const OLD_ENGINE_HELP = ENGINE_HELP.split('\n')
-  .filter((line) => !/--playlist |--disable-particles /.test(line))
+  .filter((line) => !line.includes('--disable-particles '))
   .join('\n')
 
 const ran = (stdout: string, extra: Partial<HealthRun> = {}): HealthRun => ({
@@ -749,7 +749,7 @@ describe('missingFlags', () => {
   it('lists every required flag the help leaves out, in order', () => {
     const { flags } = PACKAGED_ENGINE.requires!
     expect(missingFlags(ENGINE_HELP, flags)).toEqual([])
-    expect(missingFlags(OLD_ENGINE_HELP, flags)).toEqual(['--playlist', '--disable-particles'])
+    expect(missingFlags(OLD_ENGINE_HELP, flags)).toEqual(['--disable-particles'])
   })
 })
 
@@ -760,7 +760,7 @@ describe('unusableReason', () => {
 
   it('names the missing flags and the release that has them', () => {
     expect(unusableReason(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP))).toBe(
-      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist, --disable-particles. linux-wallpaperengine 1.2.0 or later is needed.',
+      'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --disable-particles. linux-wallpaperengine 1.2.0 or later is needed.',
     )
     expect(
       unusableReason(AWWW_BACKEND, ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>')),
@@ -981,7 +981,7 @@ describe('programFacts', () => {
     }
     expect(programFacts(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP), origin)).toEqual({
       ...origin,
-      unusable: expect.stringContaining('has no --playlist, --disable-particles'),
+      unusable: expect.stringContaining('has no --disable-particles'),
       accepts: ['--headless', '--frame-stream', '--properties-file'],
     })
     expect(

@@ -14,9 +14,6 @@ export class SupervisorQuitting extends Data.TaggedError('SupervisorQuitting') {
   override readonly message = QUITTING
 }
 
-/** The screen an apply falls back to when the connected screens cannot be read. */
-export const FALLBACK_SCREEN = 'eDP-1'
-
 // ── Placements ─────────────────────────────────────────────────────────────
 
 /**
@@ -45,10 +42,20 @@ export const distinctPlacements = (placements: readonly PlacedItem[]): PlacedIte
   return result
 }
 
+/** The items in `items`, those showing the same wallpaper left out after the first. */
+export const distinctItems = (items: readonly (ScreenItem | undefined)[]): ScreenItem[] => {
+  const byWallpaper = new Map<string, ScreenItem>()
+  for (const item of items) {
+    if (item && !byWallpaper.has(item.wallpaperId)) byWallpaper.set(item.wallpaperId, item)
+  }
+  return [...byWallpaper.values()]
+}
+
 /**
  * What a restart puts back: every screen again with its own item. Screens
- * playing the same playlist, or showing the same wallpaper, with the same
- * paused mark share one placement and so one start; each keeps its paused mark.
+ * showing the same wallpaper with the same paused mark share one placement and
+ * so one start; each keeps its paused mark. A screen playing a playlist gets a
+ * placement of its own, so its next switch restarts no other screen.
  *
  * In window mode everything goes into the one window: what the window showed,
  * or else the first screen's item, paused if that was. Out of window mode the
@@ -64,17 +71,15 @@ export const restartPlacements = (
     return shown ? [{ screens: [WINDOW_SCREEN], item: shown.item, paused: shown.paused }] : []
   }
 
-  const playlists = new Map<string, PlacedItem>()
-  const wallpapers = new Map<string, PlacedItem>()
+  const groups = new Map<string, PlacedItem>()
   for (const [screen, { item, paused }] of current) {
     if (screen === WINDOW_SCREEN) continue
-    const groups = item.playlistId ? playlists : wallpapers
-    const key = `${item.playlistId ?? item.wallpaperId}/${paused}`
+    const key = item.playlistId ? `playlist/${screen}` : `${item.wallpaperId}/${paused}`
     const group = groups.get(key)
     if (group) group.screens.push(screen)
     else groups.set(key, { screens: [screen], item })
   }
-  return [...playlists.values(), ...wallpapers.values()]
+  return [...groups.values()]
 }
 
 // ── Results ─────────────────────────────────────────────────────────────────

@@ -12,7 +12,8 @@ import { PageHeader } from '@/components/page-header'
 import { Input } from '@/components/ui/input'
 import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
-import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
+import { ErrorMessage } from '@/components/error-message'
+import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 
 export const Route = createFileRoute('/playlists/')({
   component: PlaylistsPage,
@@ -23,6 +24,7 @@ const deleteAtom = rpcMutation('playlist.delete', {
 })
 const startAtom = rpcMutation('playlist.start')
 const stopAtom = rpcMutation('playlist.stop')
+const stepAtom = rpcMutation('playlist.step')
 const NO_PLAYLISTS: Playlist[] = []
 
 function PlaylistsPage() {
@@ -32,7 +34,11 @@ function PlaylistsPage() {
   const [debugScreen, setDebugScreen] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isSearchOpen, setIsSearchOpen] = useState(false)
-  const [showBackendDialog, setShowBackendDialog] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
+  const [backendDialog, setBackendDialog] = useState<{ open: boolean; kind: WallpaperKind }>({
+    open: false,
+    kind: 'wallpaper-engine',
+  })
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   const handleSearchOpen = () => {
@@ -67,18 +73,18 @@ function PlaylistsPage() {
   const deletePlaylist = useAtomSet(deleteAtom, { mode: 'promise' })
   const start = useAtomSet(startAtom, { mode: 'promise' })
   const stop = useAtomSet(stopAtom, { mode: 'promise' })
+  const step = useAtomSet(stepAtom)
   const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
 
   const handleApply = async (playlistId: string, screen?: string) => {
     setApplyingPlaylist(playlistId)
+    setStartError(null)
     try {
       const result = await start({ playlistId, screen })
       if (!result.success) {
-        const error = 'error' in result ? result.error : undefined
-        const missing = 'missingBackend' in result && result.missingBackend
-        if (missing || error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
-          setShowBackendDialog(true)
-        }
+        if (result.missingBackend && result.wallpaperKind)
+          setBackendDialog({ open: true, kind: result.wallpaperKind })
+        else setStartError(result.error ?? 'The playlist could not be started')
         return
       }
 
@@ -154,6 +160,8 @@ function PlaylistsPage() {
         }
       />
 
+      <ErrorMessage message={startError} setMessage={setStartError} className="bg-destructive/10" />
+
       {playlists.length > 0 && (
         <div className="mb-4 flex justify-start">
           <div
@@ -204,10 +212,7 @@ function PlaylistsPage() {
         <div className="flex flex-col gap-4">
           {filteredPlaylists.map((playlist) => {
             const isApplying = applyingPlaylist === playlist.id
-            const activeScreens =
-              activePlaylist
-                ?.filter((entry) => entry.id === playlist.id)
-                .map((entry) => entry.screen) ?? []
+            const playing = activePlaylist?.filter((entry) => entry.id === playlist.id) ?? []
 
             return (
               <PlaylistRow
@@ -215,9 +220,12 @@ function PlaylistsPage() {
                 playlist={playlist}
                 wallpapers={wallpapers}
                 isApplying={isApplying}
-                activeScreens={activeScreens}
+                playing={playing}
                 onApply={(screen) => handleApply(playlist.id, screen)}
                 onStop={(screen) => handleStop(playlist.id, screen)}
+                onStep={(direction) =>
+                  step({ direction, screens: playing.map(({ screen }) => screen) })
+                }
                 onEdit={() => handleEdit(playlist)}
                 onDelete={() => handleDelete(playlist.id)}
                 glassClassName={glass}
@@ -235,9 +243,9 @@ function PlaylistsPage() {
         />
       )}
       <BackendNotInstalledDialog
-        open={showBackendDialog}
-        onOpenChange={setShowBackendDialog}
-        kind={'wallpaper-engine'}
+        open={backendDialog.open}
+        onOpenChange={(open) => setBackendDialog((dialog) => ({ ...dialog, open }))}
+        kind={backendDialog.kind}
       />
     </div>
   )

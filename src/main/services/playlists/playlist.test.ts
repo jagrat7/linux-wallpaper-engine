@@ -1,34 +1,18 @@
 import * as fs from 'node:fs'
 import fc from 'fast-check'
-import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import type { PlaylistDraft, PlaylistSettings } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { RenderSession, StartError } from '@wallpaperx/contracts/renderer'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
-import { waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
-import { engineFlags } from '#test/helpers/engine-flags'
-import { RendererService } from '../renderers/renderer'
 import { PlaylistService } from './playlist'
 
-// The playlist service on real SQLite, and the playlist runner starting the fake
-// backend through the Wallpaper Engine renderer, writing Wallpaper Engine's config.json.
+// The playlist service on real SQLite, through the playlist routes. What a playlist
+// plays is in services/rotation/rotation.test.ts.
 
 const env = createTestEnv()
 let app: TestApp
-
-/** A renderer's start, run: its sessions, or why it failed and the message, if it has one. */
-const startResult = (start: Effect.Effect<RenderSession[], StartError>) =>
-  app.run(
-    start.pipe(
-      Effect.map((sessions) => ({ ok: true as const, sessions })),
-      Effect.catch(({ reason, message }) =>
-        Effect.succeed({ ok: false as const, reason, ...(message && { message }) }),
-      ),
-    ),
-  )
 
 beforeAll(async () => {
   app = await bootApp(env)
@@ -232,181 +216,6 @@ describe('playlists', () => {
           },
         ),
         params(10),
-      )
-    },
-    timeout(20_000),
-  )
-})
-
-// ── The playlist runner ────────────────────────────────────────────────────
-
-/** `value` with each object as its list of entries, so comparing two also compares their key order. */
-const keyOrder = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(keyOrder)
-    : typeof value === 'object' && value !== null
-      ? Object.entries(value).map(([key, entry]) => [key, keyOrder(entry)])
-      : value
-
-const steamEntry = fc.oneof(
-  {
-    weight: 4,
-    arbitrary: fc.record({
-      name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
-      items: fc.array(fc.string({ maxLength: 10 }), { maxLength: 2 }),
-      settings: fc.record(
-        { delay: fc.integer({ min: 1, max: 9 }), transition: fc.string() },
-        {
-          requiredKeys: [],
-        },
-      ),
-      // A field only Wallpaper Engine writes, which must be kept
-      wallpaperEngineOnly: fc.string({ maxLength: 4 }),
-    }),
-  },
-  { weight: 1, arbitrary: fc.constantFrom<unknown>(42, 'not a playlist', null) },
-)
-
-describe('the playlist runner', () => {
-  it(
-    "starts the backend on the playlist and writes it into Steam's config, keeping everything else",
-    async () => {
-      await seedLibrary()
-      const playlistService = app.service(PlaylistService)
-      const wallpaperEngineRenderer =
-        app.service(RendererService).renderers['linux-wallpaperengine']
-      const screens = [env.screen('DP-1'), env.screen('HDMI-A-1')]
-
-      await fc.assert(
-        fc.asyncProperty(
-          playlistDraft(knownKey),
-          fc.array(steamEntry, { maxLength: 4 }),
-          async (playlist, others) => {
-            // A failed run leaves its backend; the next one starts without it
-            for (const { pid } of env.liveBackends()) process.kill(pid, 'SIGKILL')
-            await waitFor(env.liveBackends, (live) => live.length === 0)
-            await app.sql('DELETE FROM playlists')
-            const created = await app.run(playlistService.createPlaylist(playlist))
-            expect(created.success).toBe(true)
-            const config = {
-              '?installdirectory': 'Z:\\steam',
-              steamuser: {
-                general: { browser: { filter: 'all' }, playlists: others },
-                wallpaperconfig: { selectedwallpapers: {} },
-              },
-            }
-            env.steam.writeConfig(JSON.stringify(config, null, 2))
-
-            const started = await startResult(
-              wallpaperEngineRenderer.start({
-                screens,
-                item: {
-                  kind: 'wallpaper-engine',
-                  wallpaperId: playlist.items[0] ?? LIBRARY[0].key,
-                  playlistId: created.id,
-                },
-                onExit: () => {},
-              }),
-            )
-
-            const folders = playlist.items.flatMap((key) =>
-              LIBRARY.filter((wallpaper) => wallpaper.key === key && wallpaper.onDisk).map(
-                (w) => w.folder,
-              ),
-            )
-            if (playlist.items.length === 0 || folders.length === 0) {
-              expect(started).toEqual({
-                ok: false,
-                reason: 'failed',
-                message:
-                  playlist.items.length === 0
-                    ? 'Playlist has no wallpapers'
-                    : 'None of the playlist’s wallpapers are installed',
-              })
-              expect(env.steam.readConfig()).toEqual(config)
-              return
-            }
-            expect(started).toEqual({ ok: true, sessions: expect.anything() })
-            if (!started.ok) return
-
-            // The command line: the screens, the playlist by name, the global settings with its overrides
-            // A playlist start does not wait out the early-exit check, so the fake may still be starting
-            const live = await waitFor(env.liveBackends, (backends) => backends.length > 0)
-            expect(live).toHaveLength(1)
-            expect(live[0].args).toEqual([
-              ...screens.flatMap((screen) => ['--screen-root', screen]),
-              '--playlist',
-              playlist.name,
-              ...engineFlags(playlist.settings.overrides),
-              '--assets-dir',
-              env.steam.assetsDir,
-            ])
-
-            // Steam's config: this playlist by name, every other entry and field as it was
-            const ours = {
-              items: folders,
-              settings: {
-                delay: playlist.settings.delay,
-                timeunit: playlist.settings.timeunit,
-                mode: playlist.settings.mode,
-                order: playlist.settings.order,
-                updateonpause: playlist.settings.updateonpause,
-                videosequence: playlist.settings.videosequence,
-              },
-            }
-            const index = others.findIndex(
-              (entry) =>
-                typeof entry === 'object' &&
-                entry !== null &&
-                'name' in entry &&
-                entry.name === playlist.name,
-            )
-            const before: unknown = others[index]
-            const playlists =
-              typeof before === 'object' && before !== null
-                ? others.with(index, {
-                    ...before,
-                    ...ours,
-                    settings: {
-                      ...('settings' in before && typeof before.settings === 'object'
-                        ? before.settings
-                        : {}),
-                      ...ours.settings,
-                    },
-                  })
-                : [...others, { name: playlist.name, ...ours }]
-            const written = env.steam.readConfig()
-            const expected = {
-              ...config,
-              steamuser: {
-                ...config.steamuser,
-                general: { ...config.steamuser.general, playlists },
-              },
-            }
-            expect(written).toEqual(expected)
-            // Each key stays where Wallpaper Engine wrote it
-            expect(keyOrder(written)).toEqual(keyOrder(expected))
-
-            // Starting it again with nothing changed leaves the file alone
-            const mtime = fs.statSync(env.steam.configPath).mtimeMs
-            for (const session of started.sessions) await app.run(session.stop)
-            const again = await startResult(
-              wallpaperEngineRenderer.start({
-                screens,
-                item: {
-                  kind: 'wallpaper-engine',
-                  wallpaperId: LIBRARY[0].key,
-                  playlistId: created.id,
-                },
-                onExit: () => {},
-              }),
-            )
-            expect(fs.statSync(env.steam.configPath).mtimeMs).toBe(mtime)
-            if (again.ok) for (const session of again.sessions) await app.run(session.stop)
-            expect(env.liveBackends()).toEqual([])
-          },
-        ),
-        params(15),
       )
     },
     timeout(20_000),

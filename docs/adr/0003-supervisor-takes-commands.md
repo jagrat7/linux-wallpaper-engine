@@ -1,6 +1,6 @@
 # 3. The supervisor takes commands and picks the renderer
 
-Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77. Amended 2026-11-30 by ADR 0008: the supervisor gains `restart`, works out which screens a command means, and announces every change; the wallpaper service is gone. Amended 2026-12-24, after ADR 0015: `dispatch` returns an Effect. The queue is a one-permit semaphore, and each command runs in a fiber of the supervisor's own, so a caller that stops waiting does not cut it short; `shutdown` interrupts the running and waiting commands, which fail with `SupervisorQuitting`. One fiber writes the saves, in the order they were asked for.
+Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77. Amended 2026-11-30 by ADR 0008: the supervisor gains `restart`, works out which screens a command means, and announces every change; the wallpaper service is gone. Amended 2026-12-24, after ADR 0015: `dispatch` returns an Effect. The queue is a one-permit semaphore, and each command runs in a fiber of the supervisor's own, so a caller that stops waiting does not cut it short; `shutdown` interrupts the running and waiting commands, which fail with `SupervisorQuitting`. One fiber writes the saves, in the order they were asked for. Amended by ADR 0006: `restart` takes placements of its own (`instead`), which the rotation service sends at launch, and `show` lost `replace`, which only `restart` needs.
 
 ## Context
 
@@ -101,12 +101,12 @@ export const pickRenderer = (item: ScreenItem, id: RendererId | undefined): IRen
 Rules:
 
 - The supervisor saves the screens in `screen_state` (ADR 0005), one row per screen, after every command that changed them, and when a backend dies by itself. Saves run one after another, and a command answers once its save has landed.
-- The saved screens are read inside the queue, before the first command runs, because the database answers only once it is open. Restore is a `show` with `replace` whose placements are built from the screens as the queue sees them, so it brings them back even though `screens()` was empty when it was sent.
+- The saved screens are read inside the queue, before the first command runs, because the database answers only once it is open. A `restart` places the screens as the queue sees them, so it brings them back even though `screens()` was empty when it was sent. At launch the rotation service sends it (ADR 0006), with each rotating screen's item in `instead`.
 - A screen names its wallpaper and its playlist by id. A screen whose wallpaper has no row in `wallpapers` cannot be saved and is left out, logged; the supervisor writes no `wallpapers` row itself. A playlist that is gone is saved as none.
 - When the saved screens cannot be read, as when the database cannot be opened, screens still show, and nothing is saved for the rest of the run, so a save cannot replace what the next launch would restore.
 - If no renderer can show an item, `show` reports its screens in `failed`.
 - A screen named in two placements goes to the later one.
-- A placed screen nothing was on is cleared with its new item before it starts, for a backend a crash left there. Today's `stop` did the same by command line.
+- A placed screen with no session is cleared before it starts, for a backend a crash left there, by the item it saved and by its new item (since ADR 0006). A crash after a start but before its save leaves the new item running, and the window-mode screen finds a backend only by the wallpaper it shows. Today's `stop` did the same by command line.
 - Screens that share a session pause as one. A new session is paused again if any of its screens is marked paused.
 - Nothing is saved once the app is quitting.
 

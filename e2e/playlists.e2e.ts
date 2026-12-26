@@ -25,9 +25,6 @@ test('creates, applies and deletes a playlist', async ({ app, screen, electron, 
   await expect
     .poll(() => items().map(({ wallpaper_id }) => String(wallpaper_id).split(':').at(-1)))
     .toEqual([aurora.id, neon.id])
-  // Saving never writes Steam's config; only starting the playlist does
-  expect(fs.existsSync(machine.env.steam.configPath)).toBe(false)
-
   // It survives a relaunch
   await app.restart()
   await screen.getByRole('button', 'Playlists').tap()
@@ -38,22 +35,35 @@ test('creates, applies and deletes a playlist', async ({ app, screen, electron, 
   await menus.nth(0).tap()
   await screen.getByRole('menuitem', new RegExp(`^${machine.screenA}`)).tap()
   await expect.poll(() => machine.backendsOn(machine.screenA)).toHaveLength(1)
-  const [backend] = machine.backendsOn(machine.screenA)
-  expect(flagValue(backend?.args ?? [], '--playlist')).toBe(NAME)
-  const written = machine.env.steam
-    .readConfig()
-    .steamuser.general.playlists?.find((playlist) => playlist.name === NAME)
-  expect(written?.items).toEqual([machine.folderOf(aurora), machine.folderOf(neon)])
+  const shown = () => flagValue(machine.backendsOn(machine.screenA)[0]?.args ?? [], '--bg')
+  expect(shown()).toBe(machine.folderOf(aurora))
 
   const footer = screen.getByRole('contentinfo')
   await expect(footer.getByRole('button', NAME)).toBeVisible()
+  await expect(footer.getByRole('button', aurora.title)).toBeVisible()
   await expect
     .poll(() => machine.sql('SELECT playlist_id FROM screen_state'))
     .toEqual([{ playlist_id: expect.any(String) }])
 
+  // Next shows the next wallpaper at once, with one backend, and pausing holds it
+  await footer.getByRole('button', 'Next wallpaper').tap()
+  await expect.poll(shown).toBe(machine.folderOf(neon))
+  await expect(footer.getByRole('button', neon.title)).toBeVisible()
+  expect(machine.backendsOn(machine.screenA)).toHaveLength(1)
+  const rotation = () => machine.sql('SELECT phase, position FROM playlist_rotations')
+  await expect.poll(rotation).toEqual([{ phase: 'waiting', position: 1 }])
+  await footer.getByRole('button', 'Pause wallpaper').tap()
+  await expect.poll(rotation).toEqual([{ phase: 'paused', position: 1 }])
+  await footer.getByRole('button', 'Resume wallpaper').tap()
+  await expect.poll(rotation).toEqual([{ phase: 'waiting', position: 1 }])
+  // The app plays it itself, so Wallpaper Engine's config is never written
+  expect(fs.existsSync(machine.env.steam.configPath)).toBe(false)
+
+  const [backend] = machine.backendsOn(machine.screenA)
   await footer.getByRole('button', 'Stop wallpaper').tap()
   await expect.poll(() => isAlive(backend?.pid ?? 0)).toBe(false)
   await expect(footer).toContainText('No active wallpaper')
+  await expect.poll(rotation).toEqual([])
 
   await menus.nth(1).tap()
   await screen.getByRole('menuitem', 'Delete').tap()

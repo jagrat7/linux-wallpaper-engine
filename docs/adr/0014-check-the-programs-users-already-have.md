@@ -29,7 +29,7 @@ interface BackendRequirements {
 
 A flag counts when the help lists it as an option, on its own or after its short form (`-v, --volume`). It must start after a line start, space, comma or bracket, and end before a space, comma, `=`, `<`, bracket or line end. So `--screen` is not found inside `--screen-root`. Help on stdout and on stderr both count.
 
-The Wallpaper Engine backend requires all 16 flags that the renderer, the playlist runner and the settings pass. The newest are `--playlist` (upstream on 2025-12-09) and `--disable-particles` (2025-12-10), so `since` is "built on 2025-12-10". Read from upstream's `ApplicationContext.cpp` on 2026-12-01. ADR 0017 added `--headless` and `--frame-stream`, which only our fork lists, and made `since` the fork release the app ships with.
+The Wallpaper Engine backend requires all 15 flags that the renderer and the settings pass. The newest is `--disable-particles` (upstream on 2025-12-10), so `since` is "built on 2025-12-10". Read from upstream's `ApplicationContext.cpp` on 2026-12-01. ADR 0017 added `--headless` and `--frame-stream`, which only our fork lists, and made `since` the fork release the app ships with.
 
 ### `backendService.query()` reports it, from the run it already made
 
@@ -82,7 +82,7 @@ The route's own package being installed is not a conflict. A Nix route is refuse
 
 The supervisor treats `unusable-backend` like `missing-backend` (`keepsScreens`). The screens keep what they showed, saved and not live, so the wallpaper comes back once the program is updated.
 
-The Wallpaper Engine renderer uses it now. Its playlist starts go through the same check, since it runs before the playlist runner.
+The Wallpaper Engine renderer uses it now, for each item of a playlist too.
 
 ### Wallpaper tools that are already running
 
@@ -108,7 +108,7 @@ The app only reads the process list. It never stops these programs.
 - **Data, not methods.** A new renderer only fills in `requires`. No interface grows, and the UI reads fields it already receives.
 - **One run.** The help run that tells whether a program starts also shows its flags. A program that has not changed is never run twice.
 - **Flags, not version numbers.** awww's later builds still say 0.12.1, and `linux-wallpaperengine` has no version at all (its argparse says `0.0`). Only the help shows what a build takes. The package version is shown, but nothing depends on it.
-- **A start refuses with a reason.** "This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist" tells the user what to do. "Unknown argument" does not. The screens are kept, as for a missing backend, so updating brings them back.
+- **A start refuses with a reason.** "This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --disable-particles" tells the user what to do. "Unknown argument" does not. The screens are kept, as for a missing backend, so updating brings them back.
 
 ## What we gave up
 

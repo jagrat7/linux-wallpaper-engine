@@ -1,4 +1,3 @@
-import * as fs from 'node:fs/promises'
 import type { ChildProcess, StdioOptions } from 'node:child_process'
 import * as path from 'node:path'
 import type { AppSettings } from '@wallpaperx/contracts/app'
@@ -16,14 +15,16 @@ import { MissingBackend, StartFailed, UnusableBackend } from '@wallpaperx/contra
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import {
   WALLPAPER_KINDS,
+  applyOverridesToSettings,
   type DebugInfo,
+  type ScreenItem,
   type WallpaperKind,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { Cause, Effect } from 'effect'
 import type { BackendService } from '../backends/backend'
 import type { SettingsService } from '../settings'
-import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
+import { fileExists, hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
 import { awwwNamespace } from './awww/awww.utils'
 import type {
   ProcessEntry,
@@ -435,15 +436,6 @@ const orLogged =
       ),
     )
 
-/** Whether `folder` is there on disk. */
-const folderExists = (folder: string): Effect.Effect<boolean> =>
-  Effect.promise(() =>
-    fs.access(folder).then(
-      () => true,
-      () => false,
-    ),
-  )
-
 /**
  * The path the library saved for `wallpaperId`: a project's folder, or an
  * image's file. Null when it has none or cannot be read.
@@ -468,7 +460,7 @@ export const wallpaperPathOf = Effect.fnUntraced(function* (
   wallpaperId: WallpaperKey,
 ) {
   const saved = yield* savedPathOf(deps, wallpaperId)
-  if (saved !== null && (yield* folderExists(saved))) return saved
+  if (saved !== null && (yield* fileExists(saved))) return saved
   // Answers from the scans when the database cannot be read, so a wallpaper still shows then
   const library = yield* deps.provider
     .readLibrary({ settled: true })
@@ -486,13 +478,27 @@ export const overridesOf = (
     .readOverrides(wallpaperId)
     .pipe(orLogged(`Reading the overrides of ${wallpaperId} failed, showing it without:`, {}))
 
-/** The scaling `wallpaperId` shows with: its override, else the setting. */
-export const imageScalingOf = Effect.fnUntraced(function* (
-  deps: Pick<RendererDeps, 'provider' | 'settings'>,
-  wallpaperId: WallpaperKey,
+/**
+ * The settings `item` starts with as they are now: its playlist's overrides over
+ * the user's settings. The wallpaper's own overrides still win over both.
+ */
+export const settingsFor = Effect.fnUntraced(function* (
+  deps: Pick<RendererDeps, 'playlist' | 'settings'>,
+  item: ScreenItem,
 ) {
   const settings = yield* deps.settings.loadSettings
-  return (yield* overridesOf(deps, wallpaperId)).scaling ?? settings.defaultScaling
+  if (!item.playlistId) return settings
+  const playlist = yield* deps.playlist.getPlaylist({ id: item.playlistId })
+  return applyOverridesToSettings(settings, playlist?.settings.overrides)
+})
+
+/** The scaling the image `item` names shows with: its override, else its playlist's or the setting. */
+export const imageScalingOf = Effect.fnUntraced(function* (
+  deps: Pick<RendererDeps, 'playlist' | 'provider' | 'settings'>,
+  item: ScreenItem,
+) {
+  const { defaultScaling } = yield* settingsFor(deps, item)
+  return (yield* overridesOf(deps, item.wallpaperId)).scaling ?? defaultScaling
 })
 
 // ── Picking the renderer for a kind ────────────────────────────────────────

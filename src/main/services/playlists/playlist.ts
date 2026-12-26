@@ -4,14 +4,7 @@ import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import type { Playlist, PlaylistDraft, PlaylistRef } from '@wallpaperx/contracts/playlist'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { DatabaseService } from '../database/database'
-import { SettingsService } from '../settings'
-import { startPlaylistProcess, type LaunchBackendFn } from './playlist-runner'
-import {
-  experimentalRandomizeStartItem,
-  findAssetsDir,
-  readSteamLibraries,
-  steamRoots,
-} from './playlist.utils'
+import { findAssetsDir, readSteamLibraries, steamRoots } from './playlist.utils'
 import {
   PlaylistRejected,
   allPlaylists,
@@ -24,25 +17,12 @@ import {
 /**
  * The user's playlists, saved in the `playlists` and `playlist_items` tables by
  * id, their items by wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md).
- * Until native playlists, `linux-wallpaperengine --playlist` plays them: the
- * runner writes the one playlist into Steam's `config.json` just before it
- * starts the backend. When the database cannot be opened, reads find no
- * playlists and writes fail; each failure is logged.
+ * The rotation service plays them. When the database cannot be opened, reads
+ * find no playlists and writes fail; each failure is logged.
  */
 export class PlaylistService extends Context.Service<
   PlaylistService,
   {
-    /**
-     * Start a backend playing playlist `id` on `screens`. It writes the
-     * playlist's installed wallpapers into Steam's config first, as the backend
-     * reads it from there. Answers why it could not, in words the UI shows.
-     */
-    startProcess(
-      id: string,
-      screens: string[],
-      launch: LaunchBackendFn,
-    ): Effect.Effect<{ success: boolean; error?: string }>
-
     /**
      * Every Steam library under `basePaths`, or by default under Steam's usual roots
      * and Snap installs: each root, and the libraries its `libraryfolders.vdf` lists.
@@ -79,16 +59,12 @@ export class PlaylistService extends Context.Service<
     ): Effect.Effect<MutationResult, PlaylistRejected | Error>
 
     /**
-     * Deletes playlist `id`. A screen playing it keeps playing until it stops.
+     * Deletes playlist `id` and its saved rotations.
      * Fails with `PlaylistRejected` when there is no playlist `id`.
      */
     deletePlaylist(id: string): Effect.Effect<MutationResult, PlaylistRejected | Error>
 
-    /**
-     * Records that playlist `id` started now, and shuffles a random one's saved
-     * order first, so the backend that reads it next starts on a random item (see
-     * `experimentalRandomizeStartItem`). Best effort: a failure is logged.
-     */
+    /** Records that playlist `id` started now. Best effort: a failure is logged. */
     stampLastApplied(id: string): Effect.Effect<void>
   }
 >()('wallpaperx/PlaylistService') {
@@ -96,7 +72,6 @@ export class PlaylistService extends Context.Service<
     PlaylistService,
     Effect.gen(function* () {
       const database = yield* DatabaseService
-      const settings = yield* SettingsService
 
       // The libraries under each set of roots, by the roots joined with NUL,
       // which no path holds. A lookup that fails is not remembered
@@ -122,20 +97,6 @@ export class PlaylistService extends Context.Service<
           )
 
       return PlaylistService.of({
-        startProcess: (id, screens, launch) =>
-          startPlaylistProcess(
-            {
-              database,
-              settings,
-              getPlaylist,
-              steamLibraries: resolveSteamLibraryPaths(),
-              assetsDir: resolveWallpaperEngineAssetsDir(),
-            },
-            id,
-            screens,
-            launch,
-          ),
-
         resolveSteamLibraryPaths,
 
         resolveWallpaperEngineAssetsDir,
@@ -176,11 +137,7 @@ export class PlaylistService extends Context.Service<
         stampLastApplied: (id) =>
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis
-            yield* database.run(
-              stampStarted(id, now, (items, playlistSettings) =>
-                experimentalRandomizeStartItem(items, playlistSettings.order),
-              ),
-            )
+            yield* database.run(stampStarted(id, now))
           }).pipe(
             Effect.catch((error) =>
               Effect.logError('Recording when a playlist started failed:', error),

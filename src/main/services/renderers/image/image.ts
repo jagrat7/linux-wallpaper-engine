@@ -75,7 +75,7 @@ export class ImageRenderer implements IRenderer {
     if (file === null) {
       return yield* new StartFailed({ message: 'This image is not in the library' })
     }
-    const mode = swaybgMode(yield* imageScalingOf(this.deps, item.wallpaperId))
+    const mode = swaybgMode(yield* imageScalingOf(this.deps, item))
 
     const onExit = (lost: readonly string[]) => request.onExit(lost)
     const launches = yield* Effect.forEach(screens, (screen) =>

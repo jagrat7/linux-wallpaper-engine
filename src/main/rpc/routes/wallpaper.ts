@@ -17,6 +17,7 @@ import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
 import { CompatibilityService } from '../../services/compatibility'
 import { ProviderService } from '../../services/providers/provider'
 import { RendererService } from '../../services/renderers/renderer'
+import { RotationService } from '../../services/rotation/rotation'
 import { SettingsService } from '../../services/settings'
 import { SupervisorService } from '../../services/supervisor/supervisor'
 import { showOutcome } from '../../utils/supervisor'
@@ -31,6 +32,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     const compatibility = yield* CompatibilityService
     const provider = yield* ProviderService
     const renderer = yield* RendererService
+    const rotation = yield* RotationService
     const settings = yield* SettingsService
     const supervisor = yield* SupervisorService
 
@@ -57,6 +59,8 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     // the screens showed and plays, even on a paused screen. Stamps it on success
     const showWallpaper = (wallpaperId: WallpaperKey, kind: WallpaperKind, screen?: string) =>
       Effect.gen(function* () {
+        // A wallpaper applied by hand ends the playlist there, before any switch can land
+        yield* rotation.dispatch({ kind: 'stop', screens: screen ? [screen] : undefined })
         const result = yield* Effect.orDie(
           supervisor.dispatch({
             kind: 'show',
@@ -112,23 +116,28 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     const stop = (screen?: string | string[]) =>
       Effect.gen(function* () {
         const requested = screen === undefined ? [] : [screen].flat()
-        const { stopped } = yield* Effect.orDie(
-          supervisor.dispatch({
-            kind: 'stop',
-            screens: requested.length > 0 ? requested : undefined,
-          }),
-        )
+        const screens = requested.length > 0 ? requested : undefined
+        yield* rotation.dispatch({ kind: 'stop', screens })
+        const { stopped } = yield* Effect.orDie(supervisor.dispatch({ kind: 'stop', screens }))
         return { success: true, screens: stopped.length > 0 ? stopped : requested }
       })
 
+    // A screen playing a playlist pauses through its rotation, which stops its clock too
     const setPaused = (paused: boolean, screen?: string | string[]) =>
       Effect.gen(function* () {
-        const { changed, failed } = yield* Effect.orDie(
-          supervisor.dispatch({
-            kind: paused ? 'pause' : 'resume',
-            screens: screen === undefined ? undefined : [screen].flat(),
-          }),
+        const kind = paused ? 'pause' : 'resume'
+        const targets =
+          screen === undefined ? [...supervisor.screens().keys()] : [...new Set([screen].flat())]
+        const rotating = rotation.rotations()
+        const rotated = yield* rotation.dispatch({
+          kind,
+          screens: targets.filter((key) => rotating.has(key)),
+        })
+        const supervised = yield* Effect.orDie(
+          supervisor.dispatch({ kind, screens: targets.filter((key) => !rotating.has(key)) }),
         )
+        const changed = [...rotated.changed, ...supervised.changed]
+        const failed = [...rotated.failed.map((failure) => failure.screen), ...supervised.failed]
         const reason = paused ? 'process is not running' : 'failed to resume frozen process'
         return {
           success: failed.length === 0,
