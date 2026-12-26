@@ -965,8 +965,8 @@ describe('a playlist that follows the desktop’s theme', () => {
     for (const { id, scaling } of choices) {
       await real.wallpaper('wallpaper.setWallpaper', { backgroundId: shared, id, screen: A })
       await waitFor(backends, ([backend]) => backend?.args.includes(scaling) ?? false)
-      expect(await real.app.sql('SELECT wallpaper_id FROM screen_state')).toEqual([
-        { wallpaper_id: id },
+      expect(await real.wallpaper('wallpaper.getActiveWallpaper', undefined)).toEqual([
+        expect.objectContaining({ wallpaperId: id }),
       ])
     }
   })

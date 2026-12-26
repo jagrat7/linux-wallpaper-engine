@@ -180,6 +180,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
           wallpaper?.title == null && folder !== '' ? yield* readProjectSummary(folder) : null
         result.push({
           screen,
+          wallpaperId: item.wallpaperId,
           wallpaper: { backgroundId: folder, screen, scaling: defaultScaling },
           ...(item.playlistId && { playlistId: item.playlistId }),
           title:

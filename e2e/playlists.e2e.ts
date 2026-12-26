@@ -1,7 +1,9 @@
 import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { expect } from 'e2e'
 import { writeFakeSwaybg } from '../test/helpers/fake-commands.ts'
-import { addOmarchyTheme, setOmarchyTheme } from '../test/helpers/omarchy.ts'
+import { addOmarchyTheme, setOmarchyTheme, writeImage } from '../test/helpers/omarchy.ts'
+import type { TestEnv } from '../test/helpers/test-env.ts'
 import { SAMPLE_WALLPAPERS, flagValue, isAlive, machineTest, test } from './fixture.ts'
 
 const [aurora, neon] = SAMPLE_WALLPAPERS
@@ -119,5 +121,33 @@ themedTest(
     await expect(screen.getByRole('heading', 'Dunes', { level: 2 })).toBeVisible()
     await footer.getByRole('button', 'Stop wallpaper').tap()
     await expect(footer).toContainText('No active wallpaper')
+  },
+)
+
+// A system that describes its themes itself, with one image whatever the theme is
+const describeTheme = (env: TestEnv, name: string) => {
+  const file = path.join(env.configDir, 'wallpaperx', 'theme.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ name, wallpapers: ['~/walls/lake.png'] }))
+}
+const sharedImageTest = machineTest({}, (env) => {
+  writeFakeSwaybg(env.bin)
+  writeImage(path.join(env.home, 'walls', 'lake.png'))
+  describeTheme(env, 'dawn')
+})
+
+sharedImageTest(
+  'tells the wallpaper on screen from another theme’s with the same image',
+  async ({ screen, electron, machine }) => {
+    await screen.getByRole('button', /^Apply Lake/).tap()
+    const showing = () => machine.sql('SELECT DISTINCT wallpaper_id FROM screen_state')
+    await expect.poll(showing).toEqual([{ wallpaper_id: 'theme:dawn/lake.png' }])
+    await expect(screen.getByRole('button', /^Stop Lake/)).toBeVisible()
+
+    describeTheme(machine.env, 'dusk')
+    // The library offers Dusk's now, which is not the one on screen
+    await expect(screen.getByRole('button', /^Apply Lake/)).toBeVisible()
+    await screen.getByRole('contentinfo').getByRole('button', 'Lake').tap()
+    await expect(electron.locator('aside')).toContainText('by dawn')
   },
 )
