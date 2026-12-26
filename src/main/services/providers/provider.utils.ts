@@ -1,5 +1,4 @@
 import * as fs from 'node:fs/promises'
-import { watch, type FSWatcher } from 'node:fs'
 import * as path from 'node:path'
 import { Effect, Exit, FiberHandle, type Scope } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
@@ -23,6 +22,7 @@ import {
   type WallpaperKind,
 } from '@wallpaperx/contracts/wallpaper'
 import { hostExecFileAsync } from '../../utils/host'
+import { watchPaths } from '../../utils/watch'
 import { ProviderRejected } from './provider.interface'
 
 // ── The library ────────────────────────────────────────────────────────────
@@ -327,7 +327,7 @@ export const CHANGE_DEBOUNCE_MS = 500
 /** What one scan of a provider's folders found. */
 export interface Scan<F> {
   readonly wallpapers: Wallpaper[]
-  /** Every folder it read, each watched on its own for a change. */
+  /** Every folder it read, or would have, each watched on its own for a change. A file is watched too. */
   readonly folders: readonly string[]
   /** What the provider's status answers from, such as the folders it could not read. */
   readonly found: F
@@ -365,30 +365,18 @@ export const makeLibraryScan = <F, E>(
 ): Effect.Effect<LibraryScan<F, E>, never, Scope.Scope> =>
   Effect.gen(function* () {
     let found: F | null = null
-    let watchers: FSWatcher[] = []
-    const unwatch = () => {
-      for (const watcher of watchers) watcher.close()
-      watchers = []
-    }
-    yield* Effect.addFinalizer(() => Effect.sync(unwatch))
+    let unwatch: (() => void) | undefined
+    yield* Effect.addFinalizer(() => Effect.sync(() => unwatch?.()))
 
     // The change waiting for the folders to go quiet; a new change starts the wait again
     const waiting = yield* FiberHandle.make<void, never>()
     const wait = yield* FiberHandle.runtime(waiting)()
 
     const watchAll = (folders: readonly string[]) => {
-      unwatch()
-      for (const folder of folders) {
-        try {
-          const watcher = watch(folder, () => {
-            wait(Effect.andThen(Effect.sleep(CHANGE_DEBOUNCE_MS), drop))
-          })
-          watcher.on('error', () => watcher.close())
-          watchers.push(watcher)
-        } catch {
-          /* the folder may have gone since the scan */
-        }
-      }
+      unwatch?.()
+      unwatch = watchPaths(folders, () => {
+        wait(Effect.andThen(Effect.sleep(CHANGE_DEBOUNCE_MS), drop))
+      })
     }
 
     const [remembered, forget] = yield* Effect.cachedInvalidateWithTTL(

@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, watch } from 'node:fs'
-import path from 'node:path'
+import { readFileSync } from 'node:fs'
 import { Effect, Queue, Stream } from 'effect'
 import { hostExecAsync } from '../../utils/host'
+import { watchPaths } from '../../utils/watch'
 import type { SystemThemePlatform } from './system-theme.interface'
 import type { SystemTheme, SystemThemePalette, ThemeScheme } from '@wallpaperx/contracts/theme'
 import type { DesktopThemeProvider } from './system-theme.types'
@@ -108,40 +108,24 @@ const warnWatchFailed = (error: unknown) =>
   Effect.logWarning('Failed to watch system theme:', error)
 
 /**
- * Each change to one of `filePaths`, while the stream runs. Their folders are
- * watched, so a file replaced by a rename counts too; a folder that does not
- * exist is left out. A folder that cannot be watched, or a watch that fails
- * later, logs a warning and the other watches go on. They close when the stream ends.
+ * Each change to one of `filePaths`, while the stream runs, also when the folders
+ * they are in do not exist yet. A folder that cannot be watched, or a watch that
+ * fails later, logs a warning and the other watches go on. They close when the stream ends.
  */
 export const themeFileChanges = (filePaths: readonly string[]): Stream.Stream<void> =>
   Stream.callback<void>((queue) =>
     Effect.gen(function* () {
       const runWarning = Effect.runForkWith(yield* Effect.context())
-      const filesByDirectory = new Map<string, Set<string>>()
-      filePaths.forEach((filePath) => {
-        const directory = path.dirname(filePath)
-        if (!existsSync(directory)) return
-        const fileNames = filesByDirectory.get(directory) ?? new Set<string>()
-        fileNames.add(path.basename(filePath))
-        filesByDirectory.set(directory, fileNames)
-      })
-
-      for (const [directory, fileNames] of filesByDirectory) {
-        yield* Effect.acquireRelease(
-          Effect.try({
-            try: () => {
-              const watcher = watch(directory, (_, fileName) => {
-                if (fileName === null || fileNames.has(fileName))
-                  Queue.offerUnsafe(queue, undefined)
-              })
-              watcher.on('error', (error) => runWarning(warnWatchFailed(error)))
-              return watcher
-            },
-            catch: (error) => error,
-          }),
-          (watcher) => Effect.sync(() => watcher.close()),
-        ).pipe(Effect.catch(warnWatchFailed))
-      }
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          watchPaths(
+            filePaths,
+            () => Queue.offerUnsafe(queue, undefined),
+            (error) => runWarning(warnWatchFailed(error)),
+          ),
+        ),
+        (close) => Effect.sync(close),
+      )
     }),
   )
 
