@@ -1,0 +1,1033 @@
+import { existsSync, rmSync } from 'node:fs'
+import * as fs from 'node:fs/promises'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import {
+  MAKER_DOCUMENT_FILE,
+  MAKER_DOCUMENT_VERSION,
+  MAKER_FRAME_HEADER_BYTES,
+  MAKER_POINTER_SAMPLE_BYTES,
+  MAKER_PREVIEW_FPS,
+  MAKER_PREVIEW_SIDE,
+  MAKER_ZOOMED_PREVIEW_SIDE,
+  MAKER_PARTICLE_PRESETS,
+  MAKER_PROJECT_PREFIX,
+  MAKER_SCENE_OPTIONS,
+  findMakerEffect,
+  isMakerGroup,
+  isMakerPropertyActive,
+  makerBindingName,
+  makerEffectValue,
+  nextMakerId,
+  MakerDocument,
+  MakerProjectId,
+  type MakerBinding,
+  type MakerEffectInstance,
+  type MakerLayer,
+  type MakerProject,
+  type MakerSceneSettings,
+  type MakerSnapshot,
+  type MakerUserProperty,
+  type MakerValue,
+} from '@wallpaperx/contracts/maker'
+import { Schema } from 'effect'
+import type { ChildProcess } from 'node:child_process'
+import { Duplex } from 'node:stream'
+import { hostExecFileAsync, hostSpawn } from './host'
+
+// ── Scene generation (pure) ────────────────────────────────────────────────
+//
+// The shapes below follow what the Wallpaper Engine 2.8.52 editor wrote for the same actions
+// (docs/re/live-editor.md): file names, the model and material per image, ids, key order and
+// value encodings. Where the installed renderer needs something else, a comment says so.
+
+/** A file the maker writes itself, relative to the project folder. */
+export interface MakerFile {
+  path: string
+  data: string
+}
+
+/** A file copied as is from the Wallpaper Engine assets directory. */
+export interface MakerCopy {
+  from: string
+  to: string
+}
+
+export interface MakerBuild {
+  files: MakerFile[]
+  copies: MakerCopy[]
+}
+
+export const MAKER_PREVIEW_FILE = 'preview.jpg'
+
+/** What the editor writes next to an imported picture; its compiler reads it to rebuild the .tex. */
+export const MAKER_TEXTURE_SETTINGS = {
+  bleedtransparentcolors: true,
+  clampuvs: true,
+  format: 'rgba8888',
+  halfmip: true,
+  nonpoweroftwo: true,
+}
+
+// Keys in alphabetical order at every level, as the editor saves them
+const sorted = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sorted)
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(
+    Object.entries(value)
+      .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, entry]) => [key, sorted(entry)]),
+  )
+}
+
+export const makerJson = (value: unknown) => `${JSON.stringify(sorted(value), null, '\t')}\n`
+
+const vector = (...components: number[]) =>
+  components.map((component) => component.toFixed(5)).join(' ')
+
+/**
+ * A unit-range colour as the editor writes one, every channel with decimals. The installed
+ * renderer reads a colour without a decimal point, such as `1 1 1`, as 0-255 channels, so
+ * white text drew black.
+ */
+const unitColor = (color: string) =>
+  vector(
+    ...color
+      .trim()
+      .split(/\s+/)
+      .map((channel) => Number(channel) || 0),
+  )
+
+const WHITE = unitColor('1 1 1')
+
+/**
+ * The installed renderer splits a text value on ASCII spaces and reads it as a vector, so a
+ * caption with a space draws nothing. It draws a tab as a blank of the same width, and reads
+ * text byte by byte, so a no-break space or any other non-ASCII stand-in comes out as garbage.
+ */
+const captionText = (text: string) => text.replaceAll(' ', '\t')
+
+// A literal, or the `{ user, value }` wrapper when a user property drives the field
+const bound = (value: MakerValue, binding: MakerBinding | undefined, known: ReadonlySet<string>) =>
+  binding && known.has(makerBindingName(binding)) ? { user: binding, value } : value
+
+/** Every scene option as scene.json's `general` block writes it, defaults included. */
+function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<string>) {
+  const settings = scene ?? { values: {} }
+  return Object.fromEntries(
+    MAKER_SCENE_OPTIONS.map((option) => {
+      const value = makerEffectValue(settings, option)
+      const written = option.control === 'color' ? unitColor(String(value)) : value
+      return [option.key, bound(written, settings.bindings?.[option.key], known)]
+    }),
+  )
+}
+
+function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>) {
+  const definition = findMakerEffect(instance.effect)
+  if (!definition) return null
+
+  // One override block per material pass, in pass order. The editor writes every value of
+  // the branch the combos select, not only the changed ones, and combos only once changed
+  const passes = definition.passes.map((pass, passIndex) => {
+    const combos: Record<string, number> = {}
+    const constantshadervalues: Record<string, unknown> = {}
+    const textures: Array<string | null> = [...(pass.textures ?? [])]
+    for (const property of definition.properties) {
+      if (!property.passes.includes(passIndex)) continue
+      if (property.target === 'combo') {
+        const value = instance.values[property.key]
+        if (value !== undefined) combos[property.key] = Number(value)
+      } else if (property.control === 'texture') {
+        if (!isMakerPropertyActive(instance, definition, property)) continue
+        const value = instance.values[property.key]
+        if (typeof value !== 'string' || value.length === 0) continue
+        while (textures.length <= property.slot) textures.push(null)
+        textures[property.slot] = value
+        if (property.combo) combos[property.combo] = 1
+      } else if (isMakerPropertyActive(instance, definition, property)) {
+        constantshadervalues[property.key] = bound(
+          makerEffectValue(instance, property),
+          instance.bindings?.[property.key],
+          known,
+        )
+      }
+    }
+    return {
+      ...(Object.keys(combos).length > 0 && { combos }),
+      ...(Object.keys(constantshadervalues).length > 0 && { constantshadervalues }),
+      // Pass ids follow the effect's own
+      id: instance.id + 1 + passIndex,
+      ...(textures.some((texture) => texture !== null) && { textures }),
+    }
+  })
+
+  return {
+    file: `effects/${definition.id}/effect.json`,
+    id: instance.id,
+    name: '',
+    passes,
+    visible: bound(instance.visible, instance.bindings?.visible, known),
+  }
+}
+
+function layerObject(
+  layer: MakerLayer,
+  known: ReadonlySet<string>,
+  groups: ReadonlyMap<number, readonly [number, number]>,
+  height: number,
+): Record<string, unknown> | null {
+  // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
+  // layer hidden in the editor stays hidden whichever dropdown choice is picked
+  const shownWhen = layer.bindings?.visible
+  const visible = bound(
+    layer.visible,
+    typeof shownWhen === 'object' && !layer.visible ? undefined : shownWhen,
+    known,
+  )
+  const depth = 'parallaxDepth' in layer ? layer.parallaxDepth : undefined
+  // The editor counts Y down from the top of the canvas and scene.json counts it up from the
+  // bottom. A layer in a group sits relative to it, and the renderer adds the group's origin back
+  const parent = 'parent' in layer ? layer.parent : undefined
+  const group = parent === undefined ? undefined : groups.get(parent)
+  const [x, y] = group ?? [0, height]
+  const base = {
+    disablepropagation: false,
+    id: layer.id,
+    name: layer.name,
+    origin: vector(layer.origin[0] - x, y - layer.origin[1], 0),
+    ...(group && { parent }),
+    ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
+    ...(visible !== true && { visible }),
+  }
+
+  if (layer.kind === 'image') {
+    const effects = layer.effects.flatMap((instance) => effectObject(instance, known) ?? [])
+    const scaled = layer.scale[0] !== 1 || layer.scale[1] !== 1
+    const alpha = bound(layer.alpha ?? 1, layer.bindings?.alpha, known)
+    const color = layer.color === undefined ? WHITE : unitColor(layer.color)
+    return {
+      ...base,
+      ...(alpha !== 1 && { alpha }),
+      ...(layer.rotation && { angles: vector(0, 0, (-layer.rotation * Math.PI) / 180) }),
+      ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
+      ...(color !== WHITE && { color }),
+      ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
+      ...(effects.length > 0 && { effects }),
+      image:
+        layer.texture === undefined
+          ? 'models/util/composelayer.json'
+          : `models/${layer.texture}.json`,
+      ...(scaled && { scale: vector(layer.scale[0], layer.scale[1], 1) }),
+      size: vector(layer.size[0], layer.size[1]),
+    }
+  }
+
+  if (layer.kind === 'solid') {
+    return {
+      ...base,
+      image: 'models/util/solidlayer.json',
+      size: vector(...layer.size),
+      color: unitColor(layer.color),
+    }
+  }
+
+  if (layer.kind === 'group') return base
+
+  if (layer.kind === 'sound') {
+    // The renderer plays a sound whatever its `visible` says, so a muted one is left out. It
+    // plays `loop` over and over and anything else once, and reads the volume once
+    if (!layer.visible) return null
+    return {
+      ...base,
+      playbackmode: layer.loop ? 'loop' : 'single',
+      sound: [layer.sound],
+      volume: layer.volume,
+    }
+  }
+
+  if (layer.kind === 'text') {
+    return {
+      ...base,
+      color: bound(unitColor(layer.color), layer.bindings?.color, known),
+      // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
+      // from the assets directory draws in both
+      font: layer.font,
+      horizontalalign: 'center',
+      limitrows: false,
+      limituseellipsis: false,
+      limitwidth: false,
+      maxrows: 1,
+      maxwidth: 500,
+      // The editor writes a two-component string here ("32.00000 32.00000"); the installed
+      // renderer aborts on anything but a number, and older editor projects use one too
+      padding: 32,
+      pointsize: layer.pointSize,
+      spacing: vector(0, 0),
+      text: bound(captionText(layer.text), layer.bindings?.text, known),
+      verticalalign: 'center',
+    }
+  }
+
+  const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
+  if (!preset) return null
+  const { color, ...numbers } = layer.overrides ?? {}
+  const tint = color === undefined ? WHITE : unitColor(color)
+  const instanceoverride = {
+    ...Object.fromEntries(
+      Object.entries(numbers).filter(([, value]) => value !== undefined && value !== 1),
+    ),
+    ...(tint !== WHITE && { colorn: tint }),
+  }
+  return {
+    ...base,
+    particle: preset.particle,
+    solid: true,
+    ...(Object.keys(instanceoverride).length > 0 && { instanceoverride }),
+  }
+}
+
+function propertyEntry(property: MakerUserProperty, index: number) {
+  const base = { index, order: 100 + index, text: property.text, type: property.type }
+  if (property.type === 'bool') return { ...base, value: property.value === '1' }
+  if (property.type === 'combo')
+    return { ...base, options: property.options ?? [], value: property.value }
+  if (property.type !== 'slider') return { ...base, value: property.value }
+  return {
+    ...base,
+    fraction: true,
+    max: property.max ?? 1,
+    min: property.min ?? 0,
+    precision: 2,
+    step: property.step ?? 0.1,
+    value: Number(property.value),
+  }
+}
+
+/**
+ * Everything a scene project consists of besides its textures: project.json, scene.json, a
+ * model and material per image layer, the maker's own document, and the list of effect and
+ * particle files to bring over from the Wallpaper Engine assets directory.
+ */
+export function buildProject(document: MakerDocument): MakerBuild {
+  const known = new Set(document.properties.map((property) => property.name))
+  const groups = new Map(
+    document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer.origin]] : [])),
+  )
+  const files: MakerFile[] = []
+  const copies = new Map<string, MakerCopy>()
+
+  for (const layer of document.layers) {
+    if (layer.kind === 'image') {
+      for (const instance of layer.effects) {
+        for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
+      }
+    }
+    if (layer.kind === 'image' && layer.texture !== undefined) {
+      files.push({
+        path: `models/${layer.texture}.json`,
+        data: makerJson({ autosize: true, material: `materials/${layer.texture}.json` }),
+      })
+      files.push({
+        path: `materials/${layer.texture}.json`,
+        data: makerJson({
+          passes: [
+            {
+              blending: 'translucent',
+              combos: {},
+              cullmode: 'nocull',
+              depthtest: 'disabled',
+              depthwrite: 'disabled',
+              shader: 'genericimage4',
+              textures: [layer.texture],
+            },
+          ],
+        }),
+      })
+    }
+    if (layer.kind === 'particle') {
+      const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
+      for (const file of preset?.files ?? []) copies.set(file.to, file)
+    }
+  }
+
+  const properties: Record<string, unknown> = {
+    schemecolor: {
+      order: 0,
+      text: 'ui_browse_properties_scheme_color',
+      type: 'color',
+      value: '0 0 0',
+    },
+  }
+  document.properties.forEach((property, index) => {
+    properties[property.name] = propertyEntry(property, index)
+  })
+  const audioReactive = document.layers.some(
+    (layer) =>
+      layer.kind === 'image' &&
+      layer.effects.some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
+  )
+
+  files.push({
+    path: 'project.json',
+    data: makerJson({
+      file: 'scene.json',
+      general: { properties, ...(audioReactive && { supportsaudioprocessing: true }) },
+      // Not written by the editor until a wallpaper is shared; this app's library shows it
+      preview: MAKER_PREVIEW_FILE,
+      tags: ['Unspecified'],
+      title: document.title,
+      type: 'scene',
+      version: 0,
+    }),
+  })
+
+  files.push({
+    path: 'scene.json',
+    data: makerJson({
+      camera: { center: vector(0, 0, 0), eye: vector(0, 0, 1), up: vector(0, 1, 0) },
+      general: {
+        camerafade: true,
+        camerapreview: true,
+        clearenabled: true,
+        farz: 10000,
+        fov: 50,
+        gravitydirection: vector(0, -1, 0),
+        gravitystrength: 1,
+        nearz: 0.01,
+        orthogonalprojection: { height: document.height, width: document.width },
+        skylightcolor: vector(0.3, 0.3, 0.3),
+        winddirection: '0.70700 0.70700 0.00000',
+        windenabled: false,
+        windstrength: 1,
+        ...sceneOptions(document.scene, known),
+      },
+      objects: document.layers.flatMap(
+        (layer) => layerObject(layer, known, groups, document.height) ?? [],
+      ),
+      version: 5,
+    }),
+  })
+
+  files.push({ path: MAKER_DOCUMENT_FILE, data: `${JSON.stringify(document, null, 2)}\n` })
+
+  return { files, copies: [...copies.values()] }
+}
+
+/** An image layer for a picture, centred on the canvas at its own size. */
+export function imageLayer(
+  document: Pick<MakerDocument, 'width' | 'height'>,
+  id: number,
+  texture: string,
+  width: number,
+  height: number,
+): MakerLayer {
+  return {
+    kind: 'image',
+    id,
+    name: texture,
+    visible: true,
+    origin: [document.width / 2, document.height / 2],
+    texture,
+    size: [width, height],
+    scale: [1, 1],
+    effects: [],
+  }
+}
+
+/** The document of a brand-new project: the picture as one image layer, the canvas its size. */
+export function newDocument(
+  title: string,
+  width: number,
+  height: number,
+  texture = 'background',
+): MakerDocument {
+  const document: MakerDocument = {
+    version: MAKER_DOCUMENT_VERSION,
+    title,
+    width,
+    height,
+    layers: [],
+    properties: [],
+  }
+  document.layers.push(imageLayer(document, nextMakerId(document), texture, width, height))
+  return document
+}
+
+// ── Files ──────────────────────────────────────────────────────────────────
+
+/** Where projects go when no Wallpaper Engine install is found. */
+export const fallbackProjectsDir = () =>
+  path.join(
+    process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local/share'),
+    'linux-wallpaper-engine/projects',
+  )
+
+/** The editor's own project folder next to an assets directory, so both apps list the result. */
+export const installProjectsDir = (assetsDir: string) =>
+  path.join(path.dirname(assetsDir), 'projects/myprojects')
+
+/** Writes a build into a project folder and brings over the assets it references. */
+export async function writeProject(
+  projectDir: string,
+  build: MakerBuild,
+  assetsDir: string | null,
+): Promise<void> {
+  for (const file of build.files) {
+    const target = path.join(projectDir, file.path)
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.writeFile(target, file.data)
+  }
+  if (!assetsDir) return
+  for (const copy of build.copies) {
+    const target = path.join(projectDir, copy.to)
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.copyFile(path.join(assetsDir, copy.from), target)
+  }
+}
+
+const modified = (file: string) =>
+  fs.stat(file).then(
+    (stat) => stat.mtimeMs,
+    () => null,
+  )
+
+/** A maker document decoded from disk, using the same schema as save requests. */
+export async function readProject(id: string, dir: string): Promise<MakerProject> {
+  Schema.decodeUnknownSync(MakerProjectId)(id)
+  const document = Schema.decodeUnknownSync(MakerDocument)(
+    JSON.parse(await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')),
+  )
+  const thumbnail = path.join(dir, MAKER_PREVIEW_FILE)
+  const [saved, previewed] = await Promise.all([
+    modified(path.join(dir, MAKER_DOCUMENT_FILE)),
+    modified(thumbnail),
+  ])
+  return {
+    id,
+    path: dir,
+    document,
+    ...(previewed !== null && { thumbnail }),
+    updatedAt: Math.max(saved ?? 0, previewed ?? 0),
+    thumbnailStale: previewed === null || previewed < (saved ?? 0),
+  }
+}
+
+/** Projects the maker wrote under a root: folders with its prefix that hold a readable document. */
+export async function readProjects(root: string): Promise<MakerProject[]> {
+  const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => [])
+  const projects: MakerProject[] = []
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith(MAKER_PROJECT_PREFIX)) continue
+    const projectPath = path.join(root, entry.name)
+    try {
+      projects.push(await readProject(entry.name, projectPath))
+    } catch {
+      continue
+    }
+  }
+  return projects.toSorted((a, b) => a.document.title.localeCompare(b.document.title))
+}
+
+// ── Preview render ─────────────────────────────────────────────────────────
+
+export interface RenderOptions {
+  projectDir: string
+  assetsDir: string | null
+  /** Size of the capture in pixels. */
+  width: number
+  height: number
+  /** How long the scene plays before the capture; particles need a few seconds to show. */
+  settleMs?: number
+  timeoutMs?: number
+  /**
+   * The renderer takes `--headless`: it draws off screen, with no window on any desktop, and
+   * exits once the capture is written. Without it the capture is drawn in a window.
+   */
+  headless?: boolean
+}
+
+// The renderer captures its fifth frame at the latest, whatever --screenshot-delay asks for
+// beyond that, so the frame rate is what decides how much time passes before the capture
+const CAPTURE_FRAME = 5
+
+/** The largest size with the canvas's aspect ratio that fits the preview bounds. */
+export function previewSize(width: number, height: number, longestSide = MAKER_PREVIEW_SIDE) {
+  const scale = Math.min(1, longestSide / Math.max(width, height))
+  return {
+    width: Math.max(2, Math.round(width * scale)),
+    height: Math.max(2, Math.round(height * scale)),
+  }
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const HYPRLAND_PREVIEW_RULE = {
+  on: 'hl.window_rule({ name = "lwe-maker-preview", enabled = true, match = { title = "^wallpaperengine$", class = "^$" }, workspace = "special:lwe-maker-preview silent", no_focus = true, no_initial_focus = true, render_unfocused = true, no_anim = true })',
+  off: 'hl.window_rule({ name = "lwe-maker-preview", enabled = false })',
+}
+let previewsRendering = 0
+let previewRuleChange: Promise<unknown> = Promise.resolve()
+
+const setHyprlandPreviewRule = (state: keyof typeof HYPRLAND_PREVIEW_RULE) => {
+  previewRuleChange = previewRuleChange
+    .then(() => hostExecFileAsync('hyprctl', ['eval', HYPRLAND_PREVIEW_RULE[state]]))
+    .catch(() => undefined)
+  return previewRuleChange
+}
+
+/**
+ * A renderer without `--headless` can only draw in a real window, so on Hyprland its preview
+ * windows are sent to a hidden special workspace without focus while any preview renders. The
+ * window shares its title with window-mode wallpapers, which is why the rule is only on for that
+ * time. Other desktops still show the window briefly.
+ */
+async function keepPreviewsOffScreen(): Promise<() => Promise<void>> {
+  if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return async () => undefined
+  previewsRendering += 1
+  if (previewsRendering === 1) await setHyprlandPreviewRule('on')
+  else await previewRuleChange
+  return async () => {
+    previewsRendering -= 1
+    if (previewsRendering === 0) await setHyprlandPreviewRule('off')
+  }
+}
+
+/** The renderer arguments every preview shares: its size, frame rate, and nothing audible. */
+const previewArgs = (options: {
+  assetsDir: string | null
+  width: number
+  height: number
+  fps: number
+  mouse?: boolean
+}): string[] => [
+  '--window',
+  `0x0x${options.width}x${options.height}`,
+  '--silent',
+  '--no-fullscreen-pause',
+  ...(options.mouse ? [] : ['--disable-mouse']),
+  ...(options.assetsDir ? ['--assets-dir', options.assetsDir] : []),
+  '--fps',
+  String(options.fps),
+]
+
+/** Stops a renderer that is still running: SIGTERM, then SIGKILL if it ignores that. */
+async function stopRenderer(proc: ChildProcess, exited: Promise<unknown>) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return
+  proc.kill('SIGTERM')
+  const forced = setTimeout(() => proc.kill('SIGKILL'), 2000)
+  await exited
+  clearTimeout(forced)
+}
+
+/** Follows a renderer's exit, and keeps the end of its stderr for the error it ends with. */
+function watchRenderer(proc: ChildProcess) {
+  let stderr = ''
+  proc.stderr?.on('data', (chunk: Buffer) => {
+    stderr = (stderr + chunk.toString()).slice(-4000)
+  })
+  const exited = new Promise<{ code: number | null; error: Error | null }>((resolve) => {
+    proc.once('error', (error) => resolve({ code: null, error }))
+    proc.once('exit', (code) => resolve({ code, error: null }))
+  })
+  const detail = (error: Error | null) =>
+    error?.message ?? stderr.trim().split('\n').slice(-3).join('\n')
+  return { exited, detail }
+}
+
+/**
+ * Renders a project off the desktop and returns one frame as PNG bytes, never on a screen's
+ * background. With `headless` the renderer draws it off screen and exits once the file is
+ * written. Otherwise it draws in a window of its own and is stopped as soon as the capture is
+ * on disk, as it keeps running after writing it.
+ */
+export async function renderProject({
+  projectDir,
+  assetsDir,
+  width,
+  height,
+  settleMs = 250,
+  timeoutMs = 20_000,
+  headless = false,
+}: RenderOptions): Promise<Buffer> {
+  const fps = Math.min(60, Math.max(1, Math.round((CAPTURE_FRAME * 1000) / settleMs)))
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-'))
+  const screenshot = path.join(scratch, 'frame.png')
+  const args = [
+    ...(headless ? ['--headless'] : []),
+    ...previewArgs({ assetsDir, width, height, fps }),
+    '--screenshot',
+    screenshot,
+    '--screenshot-delay',
+    String(CAPTURE_FRAME),
+    projectDir,
+  ]
+
+  const showPreviewsAgain = headless ? async () => undefined : await keepPreviewsOffScreen()
+  const proc = hostSpawn('linux-wallpaperengine', args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  const { exited, detail } = watchRenderer(proc)
+  let done = false
+  void exited.then(() => (done = true))
+  const timeout = wait(timeoutMs).then(() => 'timeout' as const)
+
+  try {
+    if (headless) {
+      const result = await Promise.race([exited, timeout])
+      if (result === 'timeout') throw new Error('The renderer did not draw a frame in time')
+      const png = await fs.readFile(screenshot).catch(() => null)
+      if (result.code === 0 && png && png.length > 0) return png
+      throw new Error(`The renderer stopped before it drew a frame. ${detail(result.error)}`.trim())
+    }
+
+    const deadline = Date.now() + timeoutMs
+    let lastSize = -1
+    while (Date.now() < deadline) {
+      // The file appears before it is complete; two equal sizes in a row mean it is written
+      const size = await fs.stat(screenshot).then(
+        (stat) => stat.size,
+        () => 0,
+      )
+      if (size > 0 && size === lastSize) return await fs.readFile(screenshot)
+      lastSize = size
+      if (done) {
+        const { error } = await exited
+        throw new Error(`The renderer stopped before it drew a frame. ${detail(error)}`.trim())
+      }
+      await wait(100)
+    }
+    throw new Error('The renderer did not draw a frame in time')
+  } finally {
+    await stopRenderer(proc, exited)
+    await showPreviewsAgain()
+    await fs.rm(scratch, { recursive: true, force: true })
+  }
+}
+
+// ── Live edits ─────────────────────────────────────────────────────────────
+
+/** The preview now in the editor. */
+interface LivePreview {
+  id: string
+  /** The folder it plays from, a copy of the project whose values can change (`bindDocument`). */
+  dir?: string
+  shape?: string
+  /** Set once the renderer has drawn a frame and listens for SIGUSR1. */
+  renderer?: ChildProcess
+}
+
+// The newest request for a preview takes this, so an older one still starting knows to give up
+let livePreview: LivePreview | null = null
+
+// Every folder made for a preview and not removed yet
+const liveCopies = new Set<string>()
+const removeLiveCopy = (dir: string) =>
+  fs.rm(dir, { recursive: true, force: true }).then(
+    () => void liveCopies.delete(dir),
+    () => undefined,
+  )
+const removeLiveCopies = () => {
+  for (const dir of liveCopies) rmSync(dir, { recursive: true, force: true })
+}
+
+const LIVE_VALUES = 'values.json'
+// The layer values a live edit draws just as a fresh start would, at the defaults scene.json omits.
+// Not `visible`: a layer hidden at the start stays hidden
+const LIVE_LAYER = {
+  alpha: 1,
+  angles: vector(0, 0, 0),
+  brightness: 1,
+  color: WHITE,
+  scale: vector(1, 1, 1),
+}
+
+/**
+ * A document's scene with the values that can change live moved to hidden user properties, which
+ * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
+ * anything not bound here, needs a fresh start.
+ */
+export function bindDocument(document: MakerDocument) {
+  const { files } = buildProject(document)
+  const [project, scene] = ['project.json', 'scene.json'].map((name) =>
+    JSON.parse(files.find((file) => file.path === name)?.data ?? ''),
+  )
+  const values: Record<string, string> = {}
+  const properties: Record<string, unknown> = {}
+  const bind = (owner: Record<string, unknown>, id: number | string, keys: string[]) => {
+    for (const key of keys) {
+      let value = owner[key]
+      if (typeof value === 'string') {
+        const parts = value.trim().split(/\s+/).map(Number)
+        if (![2, 3, 4].includes(parts.length) || parts.some(Number.isNaN)) continue
+        // The renderer takes a vector as a colour, which has three or four parts
+        value = vector(...parts, ...(parts.length === 2 ? [0] : []))
+      } else if (typeof value !== 'number') continue
+      const name = `WPX_${id}_${key}`
+      values[name] = String(value)
+      properties[name] = { type: typeof value === 'number' ? 'slider' : 'color', value }
+      owner[key] = { user: name, value: null }
+    }
+  }
+  bind(scene.general, 'scene', ['clearcolor'])
+  for (const object of scene.objects) {
+    // Particles start at random, so nothing tells whether a live edit draws them right
+    if (object.font || object.particle) continue
+    if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
+    bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    for (const effect of object.effects ?? []) {
+      // Its ripples build on the frames before
+      if (effect.file.includes('/cursorripple/')) continue
+      for (const { id, constantshadervalues = {} } of effect.passes) {
+        bind(constantshadervalues, id, Object.keys(constantshadervalues))
+      }
+    }
+  }
+  const shape = makerJson([scene, project.general])
+  Object.assign(project.general.properties, properties)
+  return {
+    shape,
+    values: JSON.stringify({ default: values }),
+    files: { 'project.json': makerJson(project), 'scene.json': makerJson(scene) },
+  }
+}
+
+/** Shows an edited document in the project's running preview; false when it needs a new one. */
+export async function showInPreview(id: string, document: MakerDocument): Promise<boolean> {
+  if (livePreview?.id !== id) return false
+  const { dir, renderer, shape } = livePreview
+  if (!dir || !renderer) return false
+  const next = bindDocument(document)
+  if (next.shape !== shape) return false
+  const file = path.join(dir, LIVE_VALUES)
+  try {
+    // Moved into place whole, as the renderer may be reading the one before
+    await fs.writeFile(`${file}.new`, next.values)
+    await fs.rename(`${file}.new`, file)
+    return renderer.kill('SIGUSR1')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Writes the folder a live preview plays from: the bound scene, and hard links to the project's
+ * own files, as the renderer opens nothing outside the folder it plays. It goes beside the folder
+ * of projects, as a change inside a project would make it look newly added to the library. Folders
+ * left by an app that was killed go.
+ */
+async function writeLiveCopy(root: string, id: string, document: MakerDocument) {
+  const beside = path.dirname(root)
+  for (const name of await fs.readdir(beside)) {
+    const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
+    if (pid && !existsSync(`/proc/${pid}`)) await removeLiveCopy(path.join(beside, name))
+  }
+  const copy = await fs.mkdtemp(path.join(beside, `.wallpaperx-preview-${process.pid}-`))
+  if (!process.listeners('exit').includes(removeLiveCopies)) process.on('exit', removeLiveCopies)
+  liveCopies.add(copy)
+  try {
+    const entries = await fs.readdir(path.join(root, id), { withFileTypes: true })
+    const folders = entries.flatMap((entry) =>
+      entry.isDirectory() ? path.join(root, id, entry.name) : [],
+    )
+    await hostExecFileAsync('cp', ['-al', ...folders, copy])
+    const { shape, values, files } = bindDocument(document)
+    for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
+      await fs.writeFile(path.join(copy, name), data)
+    }
+    return { dir: copy, shape }
+  } catch (error) {
+    await removeLiveCopy(copy)
+    throw error
+  }
+}
+
+/** Whether a process handles SIGUSR1, which ends one that does not, such as a wrapper script. */
+async function handlesReload(pid: number | undefined) {
+  const status = await fs.readFile(`/proc/${pid}/status`, 'utf8').catch(() => '')
+  const caught = BigInt(`0x${/^SigCgt:\s*(\w+)/m.exec(status)?.[1] ?? '0'}`)
+  return (caught & (1n << BigInt(os.constants.signals.SIGUSR1 - 1))) !== 0n
+}
+
+export interface StreamOptions {
+  projectDir: string
+  assetsDir: string | null
+  /** Size of each frame in pixels. */
+  width: number
+  height: number
+  fps: number
+  /** The preview URL which owns the socket and can send pointer samples to it. */
+  pointerSession?: string
+  /** The preview that takes edits while this stream plays its copy, deleted when it ends. */
+  live?: LivePreview
+}
+
+const pointerStreams = new Map<string, Duplex>()
+
+/**
+ * Plays a project off screen and streams the frames it draws, for a live preview. The bytes
+ * are the renderer's `--frame-stream`: per frame a 16-byte header (`LWEF`, then width, height
+ * and frame number as little-endian uint32) and the RGBA pixels, top row first. The renderer
+ * must take `--headless`.
+ *
+ * A frame equal to the last one sent is skipped, except three a second: a page that gets no
+ * frames has nothing to paint, so it cannot tell that its window is hidden and stop reading.
+ *
+ * The stream holds about one frame. A reader that stops reading leaves the renderer waiting
+ * without drawing, so a paused preview costs no frames; cancelling the stream stops it.
+ */
+export function streamProject({
+  projectDir,
+  assetsDir,
+  width,
+  height,
+  fps,
+  pointerSession,
+  live,
+}: StreamOptions): ReadableStream<Uint8Array> {
+  const args = [
+    '--headless',
+    ...previewArgs({ assetsDir, width, height, fps, mouse: Boolean(pointerSession) }),
+    // Node hands the child a socket as its fourth descriptor; the renderer writes to it as is
+    '--frame-stream',
+    '/dev/fd/3',
+    ...(live ? ['--properties-file', path.join(projectDir, LIVE_VALUES)] : []),
+    projectDir,
+  ]
+  const proc = hostSpawn('linux-wallpaperengine', args, {
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+  })
+  const { exited, detail } = watchRenderer(proc)
+  if (live) void exited.then(() => removeLiveCopy(projectDir))
+  const frames = proc.stdio[3]
+  if (!(frames instanceof Duplex)) {
+    void stopRenderer(proc, exited)
+    throw new Error('The renderer was started without a frame stream')
+  }
+  const frameBytes = MAKER_FRAME_HEADER_BYTES + width * height * 4
+  const maxSkipped = fps / 3 - 1
+  let finished = false
+  if (pointerSession) pointerStreams.set(pointerSession, frames)
+  const forgetPointer = () => {
+    if (pointerSession && pointerStreams.get(pointerSession) === frames) {
+      pointerStreams.delete(pointerSession)
+    }
+  }
+  frames.on('error', () => void stopRenderer(proc, exited))
+  if (live) {
+    // The renderer sets up its signals before it draws
+    frames.once('data', async () => {
+      if (await handlesReload(proc.pid)) live.renderer = proc
+    })
+  }
+
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        // The socket reads about 64 KiB at a time; handing on whole frames instead costs one
+        // copy, and spares the page hundreds of small chunks a second
+        let frame = Buffer.allocUnsafeSlow(frameBytes)
+        let filled = 0
+        let sentPixels: Buffer | null = null
+        let skipped = 0
+        frames.on('data', (chunk: Buffer) => {
+          if (finished) return
+          let offset = 0
+          while (offset < chunk.length) {
+            const taken = chunk.copy(frame, filled, offset)
+            filled += taken
+            offset += taken
+            if (filled < frameBytes) continue
+            filled = 0
+            const pixels = frame.subarray(MAKER_FRAME_HEADER_BYTES)
+            if (skipped < maxSkipped && sentPixels?.equals(pixels)) {
+              skipped += 1
+              continue
+            }
+            controller.enqueue(frame)
+            sentPixels = pixels
+            skipped = 0
+            frame = Buffer.allocUnsafeSlow(frameBytes)
+          }
+          if ((controller.desiredSize ?? 0) <= 0) frames.pause()
+        })
+        void exited.then(({ code, error }) => {
+          forgetPointer()
+          if (finished) return
+          finished = true
+          if (code === 0) controller.close()
+          else controller.error(new Error(`The renderer stopped. ${detail(error)}`.trim()))
+        })
+      },
+      pull() {
+        frames.resume()
+      },
+      async cancel() {
+        finished = true
+        forgetPointer()
+        frames.destroy()
+        await stopRenderer(proc, exited)
+      },
+    },
+    { highWaterMark: frameBytes, size: (chunk) => chunk.byteLength },
+  )
+}
+
+/**
+ * Streams frames from `maker-preview://project/<id>` until the page stops fetching it.
+ * Pointer samples go back to the same stream with POSTs to its session URL.
+ */
+export async function makerPreviewResponse(
+  request: Request,
+  snapshot: () => Promise<MakerSnapshot>,
+): Promise<Response> {
+  const headers = { 'access-control-allow-origin': '*' }
+  if (request.method === 'POST') {
+    const frames = pointerStreams.get(request.url)
+    if (!frames) return new Response(null, { status: 404, headers })
+    const sample = Buffer.from(await request.arrayBuffer())
+    if (sample.length !== MAKER_POINTER_SAMPLE_BYTES || sample[4] > 7) {
+      return new Response(null, { status: 400, headers })
+    }
+    if (!frames.destroyed && !frames.writableNeedDrain) frames.write(sample)
+    return new Response(null, { status: 204, headers })
+  }
+  const url = new URL(request.url)
+  const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
+  if (!Schema.is(MakerProjectId)(id))
+    return new Response('Not a maker project', { status: 400, headers })
+  // Before the project is read, so an edit saved since is not taken by the preview this replaces
+  const live: LivePreview = { id }
+  livePreview = live
+  const { root, assetsDir, canStream, canEditLive } = await snapshot()
+  if (!canStream) {
+    return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
+  }
+  const dir = path.join(root, id)
+  const project = await readProject(id, dir).catch(() => null)
+  if (!project) return new Response('No such project', { status: 404, headers })
+  const { width, height } = project.document
+  const zoomed = url.searchParams.get('detail') === 'high'
+  // Without a copy, as on a disk that is full or has no hard links, the project itself plays and
+  // every edit restarts it
+  if (canEditLive) {
+    Object.assign(live, await writeLiveCopy(root, id, project.document).catch(() => undefined))
+  }
+  if (livePreview !== live) {
+    if (live.dir) await removeLiveCopy(live.dir)
+    return new Response('A newer preview replaced this one', { status: 409, headers })
+  }
+  const body = streamProject({
+    projectDir: live.dir ?? dir,
+    live: live.dir ? live : undefined,
+    assetsDir,
+    ...previewSize(width, height, zoomed ? MAKER_ZOOMED_PREVIEW_SIDE : MAKER_PREVIEW_SIDE),
+    fps: zoomed ? MAKER_PREVIEW_FPS / 2 : MAKER_PREVIEW_FPS,
+    pointerSession: url.searchParams.has('session') ? request.url : undefined,
+  })
+  return new Response(body, {
+    headers: {
+      ...headers,
+      'content-type': 'application/octet-stream',
+      'cache-control': 'no-store',
+    },
+  })
+}

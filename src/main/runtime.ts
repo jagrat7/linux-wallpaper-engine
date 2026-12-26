@@ -4,6 +4,7 @@ import { CompatibilityService } from './services/compatibility'
 import { DatabaseService } from './services/database/database'
 import { DisplayService } from './services/display'
 import { InvalidationService } from './services/invalidation'
+import { MakerService } from './services/maker/maker'
 import { PlaylistService } from './services/playlists/playlist'
 import { ProviderService } from './services/providers/provider'
 import { RemoteService } from './services/remotes/remote'
@@ -41,6 +42,7 @@ const Screens = RotationService.layer.pipe(
   Layer.provideMerge(SupervisorService.layer),
   Layer.provideMerge(RendererService.layer),
   Layer.provideMerge(ProviderService.layer),
+  Layer.provideMerge(MakerService.layer),
   Layer.provideMerge(Library),
 )
 

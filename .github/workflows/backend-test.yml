@@ -1,7 +1,7 @@
 name: Backend tests
 
 # Runs the Wallpaper Engine renderer's tests against the real linux-wallpaperengine,
-# from the Nixpkgs flake.lock pins, on a virtual X display with software OpenGL.
+# our fork's release as the flake packages it, on a virtual X display with software OpenGL.
 # They are slow, so pull requests skip them: the release workflow calls this before
 # publishing, and it can be run on a branch by hand.
 on:
@@ -48,7 +48,7 @@ jobs:
 
       - name: Install linux-wallpaperengine and software OpenGL
         run: |
-          lwe=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#linux-wallpaperengine)
+          lwe=$(nix build --no-link --print-out-paths .#linux-wallpaperengine)
           echo "LWE_REAL_BACKEND=$lwe/bin/linux-wallpaperengine" >>"$GITHUB_ENV"
           nix build --no-link --impure github:nix-community/nixGL#nixGLIntel
 

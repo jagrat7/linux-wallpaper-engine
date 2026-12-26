@@ -1,0 +1,776 @@
+diff --git i/CMakeLists.txt w/CMakeLists.txt
+index 3de95de..a313b25 100644
+--- i/CMakeLists.txt
++++ w/CMakeLists.txt
+@@ -249,6 +249,19 @@ if(DEMOMODE)
+         src/recording.h)
+     message(WARNING "Enabling demo mode will automatically record 5 seconds and stop the software. This is used internally to produce the video seen on the website as a sort of status report")
+ endif()
++# off-screen rendering (--headless) needs only EGL, not a window system
++if(OpenGL_EGL_FOUND)
++    message(STATUS "EGL found, enabling --headless")
++    set(HEADLESS_SUPPORT_FOUND TRUE)
++    set(HEADLESS_LIBRARIES ${OPENGL_egl_LIBRARY})
++    set(HEADLESS_SOURCES
++        src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.h
++        src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.cpp
++        src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h
++        src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.cpp
++        src/WallpaperEngine/Input/Drivers/HeadlessMouseInput.h)
++endif()
++
+ if(NOT WAYLAND_SUPPORT_FOUND AND NOT X11_SUPPORT_FOUND)
+     message(WARNING "No window server detected at build time. You will only be able to preview backgrounds")
+ endif()
+@@ -574,6 +587,7 @@ add_library(
+     ${COMMON_SOURCES}
+     ${WAYLAND_SOURCES}
+     ${X11_SOURCES}
++    ${HEADLESS_SOURCES}
+     ${DEMOMODE_SOURCES})
+ 
+ target_link_libraries (linux-wallpaperengine-lib PUBLIC
+@@ -589,6 +603,7 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
+     Freetype::Freetype
+     ${WAYLAND_LIBRARIES}
+     ${X11_LIBRARIES}
++    ${HEADLESS_LIBRARIES}
+     ${DBUS_LIBRARIES}
+     kissfft
+     glslang
+@@ -651,6 +666,10 @@ if(WAYLAND_SUPPORT_FOUND)
+     target_compile_definitions(linux-wallpaperengine-lib PUBLIC ENABLE_WAYLAND)
+ endif()
+ 
++if(HEADLESS_SUPPORT_FOUND)
++    target_compile_definitions(linux-wallpaperengine-lib PUBLIC ENABLE_HEADLESS)
++endif()
++
+ if(WAYLAND_SUPPORT_FOUND AND NOT X11_SUPPORT_FOUND)
+     target_compile_definitions(linux-wallpaperengine-lib PUBLIC GLEW_EGL)
+ endif()
+diff --git i/README.md w/README.md
+index 42066c4..c6876c1 100644
+--- i/README.md
++++ w/README.md
+@@ -187,6 +187,8 @@ If you're one of those developers, feel free to open an issue to get your projec
+ | `--clamping <mode>` | Set texture clamping: `clamp`, `border`, `repeat` |
+ | `--assets-dir <path>` | Set custom path for assets |
+ | `--screenshot <file>` | Save screenshot (PNG, JPEG, BMP) |
++| `--headless` | Render off screen at the `--window` size, with no window or display server; exits after `--screenshot` |
++| `--frame-stream <file>` | With `--headless`, write every frame as raw RGBA to a file or pipe |
+ | `--list-properties` | Show customizable properties of a wallpaper |
+ | `--set-property name=value` | Override a specific property |
+ | `--disable-mouse` | Disable mouse interaction |
+@@ -240,6 +242,17 @@ linux-wallpaperengine --screenshot ~/wallpaper.png 1845706469
+ This can be useful as output for pywal or other color systems that use images as basis to generate a set of colors
+ to apply to your system.
+ 
++Add `--headless` to take the screenshot without opening a window, on any desktop or with no display server at all
++(it needs an EGL driver). The `--window` size sets the image size, and the engine exits once the file is written:
++```bash
++linux-wallpaperengine --headless --window 0x0x1280x720 --screenshot ~/wallpaper.png 1845706469
++```
++
++`--frame-stream <file>` keeps a headless engine running and writes every frame to a file or pipe (`/dev/fd/N` uses an
++inherited descriptor as is): a 16-byte header (`LWEF`, then width, height and frame number as little-endian
++uint32) followed by the RGBA pixels, top row first. Rendering waits while the reader is behind, and the engine stops
++once the reader closes the pipe.
++
+ #### View and change properties
+ ```bash
+ linux-wallpaperengine --list-properties 2370927443
+diff --git i/src/WallpaperEngine/Application/ApplicationContext.cpp w/src/WallpaperEngine/Application/ApplicationContext.cpp
+index e86f750..5e8a0fc 100644
+--- i/src/WallpaperEngine/Application/ApplicationContext.cpp
++++ w/src/WallpaperEngine/Application/ApplicationContext.cpp
+@@ -557,6 +557,16 @@ void ApplicationContext::loadSettingsFromArgv () {
+ 	.default_value<uint32_t> (5)
+ 	.store_into (this->settings.screenshot.delay);
+ 
++    screenshotGroup.add_argument ("--headless")
++	.help ("Renders off screen at the --window size, without a window; exits after --screenshot")
++	.flag ()
++	.action ([this] (const std::string& value) -> void { this->settings.render.headless = true; });
++
++    screenshotGroup.add_argument ("--frame-stream")
++	.help ("With --headless, writes every frame as raw RGBA with a 16-byte header to this file or pipe")
++	.default_value ("")
++	.action ([this] (const std::string& value) -> void { this->settings.render.frameStream = value; });
++
+     auto& contentGroup = program.add_group ("Content options");
+ 
+     contentGroup.add_argument ("--assets-dir")
+@@ -686,6 +696,7 @@ void ApplicationContext::loadSettingsFromArgv () {
+ 	// perform some extra validation on the inputs
+ 	this->validateAssets ();
+ 	this->validateScreenshot ();
++	this->validateHeadless ();
+ 
+ 	// setup application state
+ 	this->state.general.keepRunning = true;
+@@ -735,6 +746,27 @@ void ApplicationContext::validateAssets () {
+     }
+ }
+ 
++void ApplicationContext::validateHeadless () {
++    if (!this->settings.render.frameStream.empty () && !this->settings.render.headless) {
++	sLog.exception ("--frame-stream needs --headless");
++    }
++
++    if (!this->settings.render.headless) {
++	return;
++    }
++
++    if (this->settings.render.mode == DESKTOP_BACKGROUND) {
++	sLog.exception ("--headless renders off screen and cannot draw on a screen's background");
++    }
++
++    if (!this->settings.screenshot.take && this->settings.render.frameStream.empty ()) {
++	sLog.exception ("--headless needs --screenshot or --frame-stream, or nothing would see its frames");
++    }
++
++    // nothing off screen can be covered by a fullscreen app
++    this->settings.render.pauseOnFullscreen = false;
++}
++
+ void ApplicationContext::validateScreenshot () const {
+     if (!this->settings.screenshot.take) {
+ 	return;
+diff --git i/src/WallpaperEngine/Application/ApplicationContext.h w/src/WallpaperEngine/Application/ApplicationContext.h
+index 6a73fe9..077f449 100644
+--- i/src/WallpaperEngine/Application/ApplicationContext.h
++++ w/src/WallpaperEngine/Application/ApplicationContext.h
+@@ -148,6 +148,11 @@ public:
+ 		/** Which wlr-layer-shell layer to use for desktop backgrounds */
+ 		WAYLAND_LAYER layer;
+ 	    } wayland;
++
++	    /** Render off screen, without a window or a display server, at the --window size */
++	    bool headless;
++	    /** Where an off-screen run writes every frame it renders; empty for none */
++	    std::filesystem::path frameStream;
+ 	} render;
+ 
+ 	/**
+@@ -222,6 +227,8 @@ public:
+             .wayland = {
+                 .layer = WAYLAND_LAYER_BOTTOM,
+             },
++            .headless = false,
++            .frameStream = "",
+         },
+         .audio = {
+             .enabled = true,
+@@ -261,6 +268,11 @@ private:
+      */
+     void validateScreenshot () const;
+ 
++    /**
++     * Validates the off-screen settings
++     */
++    void validateHeadless ();
++
+     /**
+      * Validates a background parameter and returns the real bgIdOrPath to it
+      *
+diff --git i/src/WallpaperEngine/Application/WallpaperApplication.cpp w/src/WallpaperEngine/Application/WallpaperApplication.cpp
+index c9107af..e28757a 100644
+--- i/src/WallpaperEngine/Application/WallpaperApplication.cpp
++++ w/src/WallpaperEngine/Application/WallpaperApplication.cpp
+@@ -7,6 +7,9 @@
+ #include "WallpaperEngine/FileSystem/Container.h"
+ #include "WallpaperEngine/Logging/Log.h"
+ #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
++#ifdef ENABLE_HEADLESS
++#include "WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.h"
++#endif /* ENABLE_HEADLESS */
+ #include "WallpaperEngine/Render/RenderContext.h"
+ 
+ #include "WallpaperEngine/Data/Dumpers/StringPrinter.h"
+@@ -618,8 +621,7 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
+     const auto extension = filename.extension ();
+     const std::string extStr = extension.string ();
+ 
+-    // Offload pixel processing and saving to a background thread to avoid hitches
+-    std::thread ([captures, width, height, vflip, extStr, filename] () {
++    const auto save = [captures, width, height, vflip, extStr, filename] () {
+ 	auto* bitmap = new uint8_t[width * height * 3] { 0 };
+ 
+ 	for (const auto& capture : captures) {
+@@ -660,10 +662,28 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
+ 	}
+ 
+ 	delete[] bitmap;
+-    }).detach ();
++    };
++
++    // an off-screen run exits right after the screenshot, so the file must be complete by then
++    if (this->m_context.settings.render.headless) {
++	save ();
++    } else {
++	// Offload pixel processing and saving to a background thread to avoid hitches
++	std::thread (save).detach ();
++    }
+ }
+ 
+ void WallpaperApplication::setupOutput () {
++    if (this->m_context.settings.render.headless) {
++#ifdef ENABLE_HEADLESS
++	this->m_videoDriver = std::make_unique<Render::Drivers::HeadlessOpenGLDriver> (this->m_context, *this);
++	this->m_fullScreenDetector = std::make_unique<Render::Drivers::Detectors::FullScreenDetector> (this->m_context);
++	return;
++#else
++	sLog.exception ("--headless needs EGL, which this build was compiled without");
++#endif /* ENABLE_HEADLESS */
++    }
++
+     const char* XDG_SESSION_TYPE = getenv ("XDG_SESSION_TYPE");
+ 
+     if (!XDG_SESSION_TYPE) {
+@@ -949,6 +969,11 @@ void WallpaperApplication::render () {
+ 
+     this->takeScreenshot (this->m_context.settings.screenshot.path);
+     this->m_screenShotTaken = true;
++
++    if (this->m_context.settings.render.headless && this->m_context.settings.render.frameStream.empty ()) {
++	sLog.out ("Screenshot saved, stopping");
++	this->m_context.state.general.keepRunning = false;
++    }
+ }
+ 
+ void WallpaperApplication::cleanup () {
+diff --git i/src/WallpaperEngine/Input/Drivers/HeadlessMouseInput.h w/src/WallpaperEngine/Input/Drivers/HeadlessMouseInput.h
+new file mode 100644
+index 0000000..f35e5eb
+--- /dev/null
++++ w/src/WallpaperEngine/Input/Drivers/HeadlessMouseInput.h
+@@ -0,0 +1,17 @@
++#pragma once
++
++#include "WallpaperEngine/Input/MouseInput.h"
++
++namespace WallpaperEngine::Input::Drivers {
++/**
++ * Mouse input for off-screen rendering: there is no pointer, so it rests at the origin with no
++ * buttons held
++ */
++class HeadlessMouseInput final : public MouseInput {
++public:
++    void update () override { }
++    [[nodiscard]] glm::dvec2 position () const override { return { 0.0, 0.0 }; }
++    [[nodiscard]] MouseClickStatus leftClick () const override { return Released; }
++    [[nodiscard]] MouseClickStatus rightClick () const override { return Released; }
++};
++} // namespace WallpaperEngine::Input::Drivers
+diff --git i/src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.cpp w/src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.cpp
+new file mode 100644
+index 0000000..e9e6246
+--- /dev/null
++++ w/src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.cpp
+@@ -0,0 +1,361 @@
++#include "HeadlessOpenGLDriver.h"
++#include "WallpaperEngine/Logging/Log.h"
++#include "WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h"
++
++#include <EGL/eglext.h>
++#include <GL/glew.h>
++
++#include <algorithm>
++#include <cerrno>
++#include <csignal>
++#include <cstring>
++#include <fcntl.h>
++#include <poll.h>
++#include <ranges>
++#include <string>
++#include <sys/socket.h>
++#include <unistd.h>
++
++using namespace WallpaperEngine::Render::Drivers;
++
++namespace {
++constexpr glm::ivec2 DEFAULT_SIZE = { 1920, 1080 };
++constexpr size_t FRAME_HEADER_SIZE = 16;
++// how long one pass waits for a slow reader before giving the main loop a turn (signals, API)
++constexpr int READER_WAIT_MS = 100;
++
++bool hasExtension (const char* extensions, const char* name) {
++    if (extensions == nullptr) {
++	return false;
++    }
++
++    const std::string list = std::string (" ") + extensions + " ";
++    return list.find (std::string (" ") + name + " ") != std::string::npos;
++}
++
++/**
++ * Picks an EGL display that needs no window system: a GPU through EGL_EXT_platform_device
++ * (preferring hardware over Mesa's software device), else Mesa's surfaceless platform, else
++ * the default display
++ */
++EGLDisplay openHeadlessDisplay () {
++    const char* clientExtensions = eglQueryString (EGL_NO_DISPLAY, EGL_EXTENSIONS);
++    const auto getPlatformDisplay
++	= reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC> (eglGetProcAddress ("eglGetPlatformDisplayEXT"));
++
++    const auto tryInitialize = [] (EGLDisplay display) -> bool {
++	return display != EGL_NO_DISPLAY && eglInitialize (display, nullptr, nullptr) == EGL_TRUE;
++    };
++
++    if (getPlatformDisplay != nullptr && hasExtension (clientExtensions, "EGL_EXT_platform_device")) {
++	const auto queryDevices = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC> (eglGetProcAddress ("eglQueryDevicesEXT"));
++	const auto queryDeviceString
++	    = reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC> (eglGetProcAddress ("eglQueryDeviceStringEXT"));
++	EGLDeviceEXT devices[16];
++	EGLint count = 0;
++
++	if (queryDevices != nullptr && queryDevices (16, devices, &count) == EGL_TRUE) {
++	    for (const bool software : { false, true }) {
++		for (EGLint i = 0; i < count; i++) {
++		    const char* deviceExtensions
++			= queryDeviceString != nullptr ? queryDeviceString (devices[i], EGL_EXTENSIONS) : nullptr;
++
++		    if (hasExtension (deviceExtensions, "EGL_MESA_device_software") != software) {
++			continue;
++		    }
++
++		    if (EGLDisplay display = getPlatformDisplay (EGL_PLATFORM_DEVICE_EXT, devices[i], nullptr);
++			tryInitialize (display)) {
++			return display;
++		    }
++		}
++	    }
++	}
++    }
++
++    if (getPlatformDisplay != nullptr && hasExtension (clientExtensions, "EGL_MESA_platform_surfaceless")) {
++	if (EGLDisplay display = getPlatformDisplay (EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
++	    tryInitialize (display)) {
++	    return display;
++	}
++    }
++
++    if (EGLDisplay display = eglGetDisplay (EGL_DEFAULT_DISPLAY); tryInitialize (display)) {
++	return display;
++    }
++
++    return EGL_NO_DISPLAY;
++}
++
++void writeUint32 (uint8_t* destination, const uint32_t value) {
++    destination[0] = value & 0xFF;
++    destination[1] = (value >> 8) & 0xFF;
++    destination[2] = (value >> 16) & 0xFF;
++    destination[3] = (value >> 24) & 0xFF;
++}
++} // namespace
++
++HeadlessOpenGLDriver::HeadlessOpenGLDriver (ApplicationContext& context, WallpaperApplication& app) :
++    VideoDriver (app, m_mouseInput), m_context (context), m_startTime (std::chrono::steady_clock::now ()) {
++    const auto& geometry = context.settings.render.window.geometry;
++    this->m_size = context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW && geometry.z > 0
++	    && geometry.w > 0
++	? glm::ivec2 { geometry.z, geometry.w }
++	: DEFAULT_SIZE;
++
++    this->initEGL ();
++
++    glewExperimental = GL_TRUE;
++    // a GLX build of GLEW loads its GL entry points and then reports that there is no GLX display
++    if (const GLenum result = glewInit (); result != GLEW_OK && result != GLEW_ERROR_NO_GLX_DISPLAY) {
++	const char* error = reinterpret_cast<const char*> (glewGetErrorString (result));
++	sLog.exception ("Failed to initialize GLEW: ", error != nullptr ? error : "unknown error");
++    }
++
++    sLog.out (
++	"Rendering off screen at ", this->m_size.x, "x", this->m_size.y, " on ",
++	reinterpret_cast<const char*> (glGetString (GL_RENDERER))
++    );
++
++    this->m_output = new Output::HeadlessOutput (context, *this, this->m_size);
++    this->openFrameStream ();
++}
++
++HeadlessOpenGLDriver::~HeadlessOpenGLDriver () {
++    delete this->m_output;
++
++    if (this->m_streamFd >= 0) {
++	close (this->m_streamFd);
++    }
++
++    if (this->m_display != EGL_NO_DISPLAY) {
++	eglMakeCurrent (this->m_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++
++	if (this->m_surface != EGL_NO_SURFACE) {
++	    eglDestroySurface (this->m_display, this->m_surface);
++	}
++
++	if (this->m_eglContext != EGL_NO_CONTEXT) {
++	    eglDestroyContext (this->m_display, this->m_eglContext);
++	}
++
++	eglTerminate (this->m_display);
++    }
++
++    eglReleaseThread ();
++}
++
++void HeadlessOpenGLDriver::initEGL () {
++    this->m_display = openHeadlessDisplay ();
++
++    if (this->m_display == EGL_NO_DISPLAY) {
++	sLog.exception ("Cannot find an EGL display to render off screen with");
++    }
++
++    if (eglBindAPI (EGL_OPENGL_API) != EGL_TRUE) {
++	sLog.exception ("The EGL display cannot create desktop OpenGL contexts");
++    }
++
++    // match the window drivers' default framebuffer: 8-bit RGBA with depth and stencil
++    const EGLint configAttributes[] = {
++	EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8,
++	EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8, EGL_SAMPLES, 0, EGL_NONE,
++    };
++    EGLConfig config = nullptr;
++    EGLint matched = 0;
++
++    if (eglChooseConfig (this->m_display, configAttributes, &config, 1, &matched) != EGL_TRUE || matched == 0) {
++	sLog.exception ("The EGL display has no pbuffer configuration for OpenGL");
++    }
++
++    const EGLint contextAttributes[] = {
++	EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 3,
++	EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
++#if !NDEBUG
++	EGL_CONTEXT_OPENGL_DEBUG, EGL_TRUE,
++#endif /* DEBUG */
++	EGL_NONE,
++    };
++    this->m_eglContext = eglCreateContext (this->m_display, config, EGL_NO_CONTEXT, contextAttributes);
++
++    if (this->m_eglContext == EGL_NO_CONTEXT) {
++	sLog.exception ("Cannot create an OpenGL 3.3 context off screen, EGL error ", eglGetError ());
++    }
++
++    const EGLint surfaceAttributes[] = { EGL_WIDTH, this->m_size.x, EGL_HEIGHT, this->m_size.y, EGL_NONE };
++    this->m_surface = eglCreatePbufferSurface (this->m_display, config, surfaceAttributes);
++
++    if (this->m_surface == EGL_NO_SURFACE) {
++	sLog.exception (
++	    "Cannot create a ", this->m_size.x, "x", this->m_size.y, " off-screen surface, EGL error ", eglGetError ()
++	);
++    }
++
++    if (eglMakeCurrent (this->m_display, this->m_surface, this->m_surface, this->m_eglContext) != EGL_TRUE) {
++	sLog.exception ("Cannot make the off-screen context current, EGL error ", eglGetError ());
++    }
++}
++
++void HeadlessOpenGLDriver::openFrameStream () {
++    const auto& path = this->m_context.settings.render.frameStream;
++
++    if (path.empty ()) {
++	return;
++    }
++
++    // an inherited descriptor is used as it is: reopening /dev/fd/N fails for sockets, which is
++    // what Node and others hand a child for its extra stdio
++    if (const std::string text = path.string (); text.starts_with ("/dev/fd/")) {
++	const std::string number = text.substr (8);
++	char* end = nullptr;
++	const long fd = strtol (number.c_str (), &end, 10);
++
++	if (number.empty () || *end != '\0' || fd < 0) {
++	    sLog.exception ("Cannot use the frame stream ", path, ": not a file descriptor");
++	}
++
++	this->m_streamFd = fcntl (static_cast<int> (fd), F_DUPFD_CLOEXEC, 3);
++    } else {
++	this->m_streamFd = open (path.c_str (), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
++    }
++
++    if (this->m_streamFd < 0) {
++	sLog.exception ("Cannot open the frame stream ", path, ": ", strerror (errno));
++    }
++
++    // non-blocking, so a reader that stops reading never keeps the main loop from signals
++    fcntl (this->m_streamFd, F_SETFL, fcntl (this->m_streamFd, F_GETFL) | O_NONBLOCK);
++
++    // a reader that goes away shows up as EPIPE on write, not a signal that kills the engine
++    std::signal (SIGPIPE, SIG_IGN);
++
++    const size_t frameSize = FRAME_HEADER_SIZE + static_cast<size_t> (this->m_size.x) * this->m_size.y * 4;
++    this->m_frame.resize (frameSize);
++    this->m_row.resize (static_cast<size_t> (this->m_size.x) * 4);
++    this->m_frameWritten = frameSize;
++    // a buffer big enough for a whole frame lets it be handed over in one write; best effort,
++    // and only one of the two applies (pipe or socket)
++    const int bufferSize = static_cast<int> (std::min<size_t> (frameSize, 1 << 20));
++    fcntl (this->m_streamFd, F_SETPIPE_SZ, bufferSize);
++    setsockopt (this->m_streamFd, SOL_SOCKET, SO_SNDBUF, &bufferSize, sizeof (bufferSize));
++
++    sLog.out ("Streaming frames to ", path);
++}
++
++void HeadlessOpenGLDriver::captureFrame () {
++    const int width = this->m_size.x;
++    const int height = this->m_size.y;
++    const size_t stride = static_cast<size_t> (width) * 4;
++    uint8_t* pixels = this->m_frame.data () + FRAME_HEADER_SIZE;
++
++    memcpy (this->m_frame.data (), "LWEF", 4);
++    writeUint32 (this->m_frame.data () + 4, width);
++    writeUint32 (this->m_frame.data () + 8, height);
++    writeUint32 (this->m_frame.data () + 12, this->m_frameCounter);
++
++    glBindFramebuffer (GL_READ_FRAMEBUFFER, 0);
++    glPixelStorei (GL_PACK_ALIGNMENT, 1);
++    glReadPixels (0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
++
++    // OpenGL reads the bottom row first; the stream is top row first
++    for (int y = 0; y < height / 2; y++) {
++	uint8_t* top = pixels + y * stride;
++	uint8_t* bottom = pixels + (height - y - 1) * stride;
++	memcpy (this->m_row.data (), top, stride);
++	memcpy (top, bottom, stride);
++	memcpy (bottom, this->m_row.data (), stride);
++    }
++
++    this->m_frameWritten = 0;
++}
++
++bool HeadlessOpenGLDriver::flushFrame (const int timeoutMs) {
++    while (this->m_frameWritten < this->m_frame.size ()) {
++	const ssize_t written = write (
++	    this->m_streamFd, this->m_frame.data () + this->m_frameWritten, this->m_frame.size () - this->m_frameWritten
++	);
++
++	if (written > 0) {
++	    this->m_frameWritten += written;
++	    continue;
++	}
++
++	if (written < 0 && errno == EINTR) {
++	    continue;
++	}
++
++	if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
++	    pollfd pending = { .fd = this->m_streamFd, .events = POLLOUT, .revents = 0 };
++
++	    if (poll (&pending, 1, timeoutMs) <= 0) {
++		return false;
++	    }
++
++	    if ((pending.revents & POLLOUT) != 0) {
++		continue;
++	    }
++	}
++
++	sLog.out ("The frame stream reader went away, stopping");
++	this->m_streamClosed = true;
++	return false;
++    }
++
++    return true;
++}
++
++Output::Output& HeadlessOpenGLDriver::getOutput () { return *this->m_output; }
++
++float HeadlessOpenGLDriver::getRenderTime () const {
++    return std::chrono::duration<float> (std::chrono::steady_clock::now () - this->m_startTime).count ();
++}
++
++bool HeadlessOpenGLDriver::closeRequested () { return this->m_streamClosed; }
++
++// the off-screen surface keeps the size it was started with
++void HeadlessOpenGLDriver::resizeWindow (glm::ivec2 size) { }
++
++void HeadlessOpenGLDriver::resizeWindow (glm::ivec4 sizeandpos) { }
++
++void HeadlessOpenGLDriver::showWindow () { }
++
++void HeadlessOpenGLDriver::hideWindow () { }
++
++glm::ivec2 HeadlessOpenGLDriver::getFramebufferSize () const { return this->m_size; }
++
++uint32_t HeadlessOpenGLDriver::getFrameCounter () const { return this->m_frameCounter; }
++
++void HeadlessOpenGLDriver::dispatchEventQueue () {
++    // the reader is still busy with the last frame: drawing another would only be thrown away
++    if (this->m_streamFd >= 0 && !this->flushFrame (READER_WAIT_MS)) {
++	return;
++    }
++
++    const float minimumTime = 1.0f / static_cast<float> (std::max (1, this->m_context.settings.render.maximumFPS));
++    const float startTime = this->getRenderTime ();
++
++    glBindFramebuffer (GL_FRAMEBUFFER, 0);
++    glClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
++
++    for (const auto& viewport : this->m_output->getViewports () | std::views::values) {
++	this->getApp ().update (viewport);
++    }
++
++    if (this->m_streamFd >= 0) {
++	this->captureFrame ();
++	this->flushFrame (0);
++    } else {
++	// nothing presents the frame, so wait for it here to keep the frame pacing honest
++	glFinish ();
++    }
++
++    this->m_frameCounter++;
++
++    if (const float elapsed = this->getRenderTime () - startTime; elapsed < minimumTime) {
++	usleep (static_cast<useconds_t> ((minimumTime - elapsed) * 1000000.0f));
++    }
++}
++
++void* HeadlessOpenGLDriver::getProcAddress (const char* name) const {
++    return reinterpret_cast<void*> (eglGetProcAddress (name));
++}
+diff --git i/src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.h w/src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.h
+new file mode 100644
+index 0000000..eaadbfa
+--- /dev/null
++++ w/src/WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.h
+@@ -0,0 +1,68 @@
++#pragma once
++
++#include "WallpaperEngine/Application/ApplicationContext.h"
++#include "WallpaperEngine/Application/WallpaperApplication.h"
++#include "WallpaperEngine/Input/Drivers/HeadlessMouseInput.h"
++#include "WallpaperEngine/Render/Drivers/VideoDriver.h"
++
++#include <EGL/egl.h>
++#include <chrono>
++#include <cstdint>
++#include <vector>
++
++namespace WallpaperEngine::Render::Drivers {
++using namespace WallpaperEngine::Application;
++
++/**
++ * Renders without a window or a display server: an EGL pbuffer the size of --window stands in
++ * for the window's back buffer. Nothing is ever presented, so no frame waits on a compositor.
++ *
++ * With --frame-stream each rendered frame is also written to a file or pipe as a 16-byte header
++ * (the ASCII magic "LWEF", then width, height and frame number as little-endian uint32) and the
++ * RGBA pixels, top row first. A frame is only rendered once the previous one is fully written,
++ * so a reader that stops reading pauses rendering; a reader that closes the pipe stops the engine
++ */
++class HeadlessOpenGLDriver final : public VideoDriver {
++public:
++    HeadlessOpenGLDriver (ApplicationContext& context, WallpaperApplication& app);
++    ~HeadlessOpenGLDriver () override;
++
++    [[nodiscard]] Output::Output& getOutput () override;
++    [[nodiscard]] float getRenderTime () const override;
++    bool closeRequested () override;
++    void resizeWindow (glm::ivec2 size) override;
++    void resizeWindow (glm::ivec4 sizeandpos) override;
++    void showWindow () override;
++    void hideWindow () override;
++    [[nodiscard]] glm::ivec2 getFramebufferSize () const override;
++    [[nodiscard]] uint32_t getFrameCounter () const override;
++    void dispatchEventQueue () override;
++    [[nodiscard]] void* getProcAddress (const char* name) const override;
++
++private:
++    void initEGL ();
++    void openFrameStream ();
++    /** Reads the frame just drawn into the stream buffer, header first */
++    void captureFrame ();
++    /**
++     * Writes what is left of the current frame, waiting up to timeoutMs whenever the reader is
++     * behind. @return If the whole frame has been written
++     */
++    bool flushFrame (int timeoutMs);
++
++    ApplicationContext& m_context;
++    Input::Drivers::HeadlessMouseInput m_mouseInput;
++    Output::Output* m_output = nullptr;
++    glm::ivec2 m_size;
++    EGLDisplay m_display = EGL_NO_DISPLAY;
++    EGLContext m_eglContext = EGL_NO_CONTEXT;
++    EGLSurface m_surface = EGL_NO_SURFACE;
++    std::chrono::steady_clock::time_point m_startTime;
++    uint32_t m_frameCounter = 0;
++    int m_streamFd = -1;
++    bool m_streamClosed = false;
++    std::vector<uint8_t> m_frame;
++    std::vector<uint8_t> m_row;
++    size_t m_frameWritten = 0;
++};
++} // namespace WallpaperEngine::Render::Drivers
+diff --git i/src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.cpp w/src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.cpp
+new file mode 100644
+index 0000000..d322c01
+--- /dev/null
++++ w/src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.cpp
+@@ -0,0 +1,35 @@
++#include "HeadlessOutput.h"
++#include "GLFWOutputViewport.h"
++
++#include <ranges>
++
++using namespace WallpaperEngine::Render::Drivers::Output;
++
++HeadlessOutput::HeadlessOutput (ApplicationContext& context, VideoDriver& driver, const glm::ivec2 size) :
++    Output (context, driver) {
++    this->m_fullWidth = size.x;
++    this->m_fullHeight = size.y;
++    // the viewport only records the area to draw in; making it current and swapping are no-ops
++    this->m_viewports["default"] = new GLFWOutputViewport { { 0, 0, size.x, size.y }, "default" };
++}
++
++HeadlessOutput::~HeadlessOutput () {
++    for (const auto& viewport : this->m_viewports | std::views::values) {
++	delete viewport;
++    }
++}
++
++void HeadlessOutput::reset () { }
++
++// the pbuffer is read like a window's back buffer, bottom row first
++bool HeadlessOutput::renderVFlip () const { return true; }
++
++bool HeadlessOutput::renderMultiple () const { return false; }
++
++bool HeadlessOutput::haveImageBuffer () const { return false; }
++
++void* HeadlessOutput::getImageBuffer () const { return nullptr; }
++
++uint32_t HeadlessOutput::getImageBufferSize () const { return 0; }
++
++void HeadlessOutput::updateRender () const { }
+diff --git i/src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h w/src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h
+new file mode 100644
+index 0000000..af58e21
+--- /dev/null
++++ w/src/WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h
+@@ -0,0 +1,23 @@
++#pragma once
++
++#include "Output.h"
++#include "WallpaperEngine/Render/Drivers/VideoDriver.h"
++
++namespace WallpaperEngine::Render::Drivers::Output {
++/**
++ * A single off-screen viewport the size of the requested window, drawn into the driver's pbuffer
++ */
++class HeadlessOutput final : public Output {
++public:
++    HeadlessOutput (ApplicationContext& context, VideoDriver& driver, glm::ivec2 size);
++    ~HeadlessOutput () override;
++
++    void reset () override;
++    bool renderVFlip () const override;
++    bool renderMultiple () const override;
++    bool haveImageBuffer () const override;
++    void* getImageBuffer () const override;
++    uint32_t getImageBufferSize () const override;
++    void updateRender () const override;
++};
++} // namespace WallpaperEngine::Render::Drivers::Output
