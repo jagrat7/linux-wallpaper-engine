@@ -114,6 +114,9 @@ themedTest(
     expect(sequence()).toBe(
       JSON.stringify(['theme:gruvbox/1-dunes.png', 'theme:gruvbox/2-canyon.png']),
     )
+    // The status bar opens the wallpaper showing, whatever its id looks like
+    await footer.getByRole('button', 'Dunes').tap()
+    await expect(screen.getByRole('heading', 'Dunes', { level: 2 })).toBeVisible()
     await footer.getByRole('button', 'Stop wallpaper').tap()
     await expect(footer).toContainText('No active wallpaper')
   },
