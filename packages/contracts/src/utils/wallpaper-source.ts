@@ -1,5 +1,6 @@
 import { providerDescriptor } from '../provider'
 import type { Wallpaper } from '../wallpaper'
+import { isSteamProject } from './wallpaper-key'
 
 /** The Steam Workshop page of item `workshopId`. */
 export const workshopItemUrl = (workshopId: string): string =>
@@ -9,15 +10,21 @@ export const workshopItemUrl = (workshopId: string): string =>
 export interface WallpaperSource {
   /** The provider's label, the same as on the Providers page. */
   label: string
-  /** What it is within its provider, such as a Workshop item or a preset. */
-  detail?: { kind: 'workshop-item'; workshopId: string; url: string } | { kind: 'preset' }
+  /** What it is within its provider: a Workshop item, a preset, or a project the user saved. */
+  detail?:
+    | { kind: 'workshop-item'; workshopId: string; url: string }
+    | { kind: 'preset' }
+    | { kind: 'project' }
 }
 
 export const wallpaperSource = (
-  wallpaper: Pick<Wallpaper, 'provider' | 'workshopId'>,
+  wallpaper: Pick<Wallpaper, 'provider' | 'workshopId'> & { path?: string },
 ): WallpaperSource => {
   const { label } = providerDescriptor(wallpaper.provider)
   if (wallpaper.provider !== 'steam') return { label }
+  if (!wallpaper.workshopId && isSteamProject(wallpaper.path)) {
+    return { label, detail: { kind: 'project' } }
+  }
   // Only a Workshop download has a Workshop id; a Steam wallpaper without one ships with Wallpaper Engine
   return wallpaper.workshopId
     ? {

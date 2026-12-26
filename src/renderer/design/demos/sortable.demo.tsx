@@ -9,6 +9,7 @@ export const meta: DemoMeta = { title: 'Sortable', components: ['sortable'] }
 export default function SortableDemo() {
   const [rows, setRows] = useState(['Aurora Borealis', 'Rainy Tokyo', 'Clock Tower', 'Deep Space'])
   const [chips, setChips] = useState(['DP-1', 'HDMI-A-1', 'eDP-1'])
+  const [tiles, setTiles] = useState(['A', 'B', 'C', 'D', 'E', 'F', 'G'])
   return (
     <Rows>
       <Row label="vertical" className="block">
@@ -40,6 +41,25 @@ export default function SortableDemo() {
                 aria-label={`Move ${chip}`}
               >
                 {chip}
+              </SortableHandle>
+            </SortableItem>
+          ))}
+        </Sortable>
+      </Row>
+      <Row label="grid" className="block">
+        <Sortable
+          orientation="grid"
+          value={tiles}
+          onValueChange={setTiles}
+          className="grid w-64 grid-cols-4 gap-2"
+        >
+          {tiles.map((tile) => (
+            <SortableItem key={tile} value={tile}>
+              <SortableHandle
+                className="bg-card text-foreground aspect-square size-auto w-full rounded-md border text-xs"
+                aria-label={`Move ${tile}`}
+              >
+                {tile}
               </SortableHandle>
             </SortableItem>
           ))}

@@ -4,6 +4,7 @@ import {
   type FolderAction,
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
+import { isSteamProject } from '@wallpaperx/contracts/utils/wallpaper-key'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { ProviderRejected, type IProvider } from '../provider.interface'
 import {
@@ -16,14 +17,16 @@ import {
   FOLDERS_MESSAGE,
   NO_LIBRARY_MESSAGE,
   PRESET_REMOVE_MESSAGE,
+  PROJECT_REMOVE_MESSAGE,
   findWallpaperFolders,
   readWallpapers,
   type WallpaperFolder,
 } from './steam.utils'
 
 /**
- * The wallpapers Steam Workshop downloaded, and the presets Wallpaper Engine
- * ships, in every Steam library on this machine. See docs/adr/0001-one-provider-interface.md.
+ * The wallpapers Steam Workshop downloaded, the presets Wallpaper Engine ships,
+ * and the scene projects its editor and the Create page save, in every Steam
+ * library on this machine. See docs/adr/0001-one-provider-interface.md.
  *
  * It remembers its last scan for `CACHE_TTL`, and callers that arrive during a
  * scan share it. It watches the folders it read: when one changes, it drops the
@@ -81,7 +84,7 @@ export class SteamProvider implements IProvider {
 
   /**
    * Unsubscribes through the Steam remote (ADR 0004). Steam then deletes the
-   * folder and the watcher sees it go. A preset in the library has no Workshop
+   * folder and the watcher sees it go. A preset or saved project has no Workshop
    * item, so it is refused without asking Steam. Steam finds its own folders, so
    * folder actions are refused.
    */
@@ -93,7 +96,9 @@ export class SteamProvider implements IProvider {
       }
       const wallpaper = (yield* Effect.orDie(library.query())).find(({ id }) => id === action.id)
       if (wallpaper && !wallpaper.workshopId) {
-        return yield* new ProviderRejected({ message: PRESET_REMOVE_MESSAGE })
+        return yield* new ProviderRejected({
+          message: isSteamProject(wallpaper.path) ? PROJECT_REMOVE_MESSAGE : PRESET_REMOVE_MESSAGE,
+        })
       }
       return yield* removeThroughRemote('steam', remote, action.id)
     })

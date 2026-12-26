@@ -12,8 +12,8 @@ export {
   noConsoleErrors,
 } from '@antithesishq/bombadil/browser/defaults'
 
-const STABLE_PAGES = ['Installed', 'Browse', 'Playlists', 'Displays', 'Settings']
-const SIDEBAR_PAGES = 5
+const STABLE_PAGES = ['Installed', 'Browse', 'Create', 'Playlists', 'Displays', 'Settings']
+const SIDEBAR_PAGES = 6
 
 // Browse's sources, in the order its menu lists them, and the providers in Settings
 const SOURCES = ['Steam Wallpaper Engine', 'Wallhaven', 'dharmx', 'bjarneo']
@@ -22,6 +22,9 @@ const PROVIDERS = 5
 const ROUTES = [
   '/',
   '/workshop',
+  '/create',
+  '/create/',
+  '/create/editor',
   '/playlists',
   '/playlists/',
   '/playlists/editor',
@@ -74,7 +77,7 @@ const ui = extract((state) => {
 const shellOk = () =>
   ui.current.menuButtons === SIDEBAR_PAGES && ui.current.stablePages && ui.current.hasMain
 
-/** After any action, the sidebar with its five pages and the page area are back within 10 s. */
+/** After any action, the sidebar with its six pages and the page area are back within 10 s. */
 export const shellRendersAfterEveryAction = always(eventually(shellOk).within(10, 'seconds'))
 
 /** The window only ever shows one of the app's own pages. */
@@ -83,6 +86,7 @@ export const routeIsKnown = always(() => !ui.current.mounted || ROUTES.includes(
 const PAGE_OF_ROUTE: Record<string, string> = {
   '/': 'Installed',
   '/workshop': 'Browse',
+  '/create': 'Create',
   '/playlists': 'Playlists',
   '/displays': 'Displays',
   '/settings': 'Settings',

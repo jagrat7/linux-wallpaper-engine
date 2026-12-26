@@ -9,11 +9,11 @@ import { rpcMutation } from '@/lib/rpc'
 
 const openExternalAtom = rpcMutation('window.openExternal')
 
-/** Where a wallpaper came from: its provider, opening the Workshop item when there is one, or marked as a preset. */
+/** Where a wallpaper came from: its provider, opening the Workshop item when there is one, or marked as a preset or the user's project. */
 export function WallpaperSourceRow({
   wallpaper,
 }: {
-  wallpaper: Pick<Wallpaper, 'provider' | 'workshopId'>
+  wallpaper: Pick<Wallpaper, 'provider' | 'workshopId' | 'path'>
 }) {
   const openExternal = useAtomSet(openExternalAtom)
   const { label, detail } = wallpaperSource(wallpaper)
@@ -45,6 +45,14 @@ export function WallpaperSourceRow({
           {detail?.kind === 'preset' && (
             <Badge variant="secondary" title="Ships with Wallpaper Engine">
               Preset
+            </Badge>
+          )}
+          {detail?.kind === 'project' && (
+            <Badge
+              variant="secondary"
+              title="Saved from the Create page or Wallpaper Engine's editor"
+            >
+              Your project
             </Badge>
           )}
         </span>

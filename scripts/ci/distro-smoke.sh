@@ -95,7 +95,7 @@ case "$distro" in
   arch)
     # Builds the AUR PKGBUILD from this run's zip instead of the published release.
     # pacman installs the package's declared dependencies itself, so a missing one
-    # fails here; only linux-wallpaperengine, itself an AUR package, is assumed.
+    # fails here. The app downloads linux-wallpaperengine itself, so it is not one.
     # pkgver can't hold a hyphen, so a pre-release like 0.5.0-beta.1 becomes 0.5.0_beta.1.
     pkgver="${version//-/_}"
     in_root "pacman -Syu --noconfirm --needed -q xorg-server-xvfb xorg-xauth procps-ng gcc-libs >/dev/null
@@ -108,7 +108,7 @@ case "$distro" in
       cp /LICENSE LICENSE-$pkgver
       chown -R builder /home/builder/pkg
       sudo -u builder makepkg -d --skipchecksums --noconfirm >/dev/null
-      pacman -U --noconfirm --assume-installed linux-wallpaperengine wallpaperx-bin-*.pkg.tar.zst >/dev/null"
+      pacman -U --noconfirm wallpaperx-bin-*.pkg.tar.zst >/dev/null"
     pkg_files="pacman -Qlq wallpaperx-bin"
     ;;
   appimage)

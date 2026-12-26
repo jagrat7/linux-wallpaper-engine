@@ -25,7 +25,7 @@ import {
   decodeWorkshopCursor,
   encodeWorkshopCursor,
 } from '../../../../shared/utils/workshop-cursor'
-import { DownloadFailed } from '../remote.utils'
+import { DownloadFailed } from '../../../utils/downloads'
 import type { WallhavenAnswer } from './wallhaven.types'
 
 // The pure Wallhaven API client: what to ask, and what the answers mean. It

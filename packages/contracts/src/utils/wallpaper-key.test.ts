@@ -39,6 +39,14 @@ describe('steamWallpaperKey', () => {
     ).toBe('steam:octagonal')
   })
 
+  it("keys a project saved by Wallpaper Engine's editor or the Create page by its folder name", () => {
+    expect(
+      steamWallpaperKey(
+        '/home/u/.local/share/Steam/steamapps/common/wallpaper_engine/projects/myprojects/wpx-dusk',
+      ),
+    ).toBe('steam:wpx-dusk')
+  })
+
   it('is null for any other path', () => {
     expect(steamWallpaperKey('/home/u/Pictures/forest')).toBeNull()
     expect(steamWallpaperKey('steamapps/workshop/content/431960/42')).toBeNull()
@@ -57,6 +65,7 @@ const segment = fc
 const STEAM_PARENTS = [
   `steamapps/workshop/content/${WALLPAPER_ENGINE_APP_ID}`,
   'steamapps/common/wallpaper_engine/assets/presets',
+  'steamapps/common/wallpaper_engine/projects/myprojects',
 ]
 
 describe('wallpaper keys', () => {
