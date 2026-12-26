@@ -413,6 +413,13 @@ export class RotationService extends Context.Service<
           (loop) => Effect.asVoid(FiberMap.run(fibers, screen, loop)),
         )
 
+      /**
+       * Goes on with `next` after a command. A wallpaper is put back before the
+       * command answers, so the screen is saved with it by then.
+       */
+      const goOn = (screen: string, next: Step) =>
+        next.kind === 'put-back' ? Effect.asVoid(advance(screen, next)) : run(screen, next)
+
       const stopFiber = (screen: string) => FiberMap.remove(fibers, screen)
 
       // ── Commands ─────────────────────────────────────────────────────────
@@ -434,7 +441,7 @@ export class RotationService extends Context.Service<
             if (resolved && 'reason' in resolved) {
               const { reason, message, next } = resolved
               into.failed.push({ screen: state.screen, reason, message })
-              if (next) yield* run(state.screen, next)
+              if (next) yield* goOn(state.screen, next)
             } else if (resolved) ready.push(resolved)
           }
           if (ready.length === 0) return
@@ -452,7 +459,7 @@ export class RotationService extends Context.Service<
             }
             const undone = starting && outcome !== 'shown' && outcome.reason !== 'failed'
             const next = yield* undone ? giveUp(screen) : settle(resolved, outcome, by)
-            if (next) yield* run(screen, next)
+            if (next) yield* goOn(screen, next)
           }
         })
 
@@ -563,7 +570,7 @@ export class RotationService extends Context.Service<
             if (phase === 'applying') {
               const resolved = yield* resolve(saved)
               if (resolved && 'item' in resolved) unshown.push(resolved)
-              else if (resolved?.next) yield* run(screen, resolved.next)
+              else if (resolved?.next) yield* goOn(screen, resolved.next)
             } else live.push(screen)
           }
           if (live.length > 0) {
@@ -798,7 +805,7 @@ export class RotationService extends Context.Service<
         if (Option.isNone(shown)) return into
         yield* Deferred.succeed(restored, undefined)
 
-        for (const [screen, next] of givenUp) yield* run(screen, next)
+        for (const [screen, next] of givenUp) yield* goOn(screen, next)
         for (const state of retrying) yield* run(state.screen, { kind: 'retry', state, by: 1 })
         for (const resolved of placed) {
           const { screen } = resolved.state
@@ -806,7 +813,7 @@ export class RotationService extends Context.Service<
           if (outcome === 'shown') into.changed.push(screen)
           else into.failed.push({ screen, ...outcome })
           const next = yield* settle(resolved, outcome)
-          if (next) yield* run(screen, next)
+          if (next) yield* goOn(screen, next)
         }
         return into
       })

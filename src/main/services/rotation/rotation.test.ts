@@ -597,6 +597,21 @@ describe('a playlist', () => {
     await shows({ [A]: 1, [B]: 3 })
   })
 
+  // Regression: #272 review, the wallpaper was put back only after the start had answered
+  it('has saved the wallpaper it put back by the time a start answers', async () => {
+    writeFakeSwaybg(env.bin)
+    const image: WallpaperKey = `local:${await addImage('exit-early')}`
+    const id = await create([image], {}, 'Image')
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: A })
+    expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toMatchObject({
+      success: false,
+    })
+    await quit()
+    real = await launch(START)
+    await real.restore()
+    await shows({ [A]: 3 })
+  })
+
   it.each([
     ['', false],
     [', also when paused', true],
