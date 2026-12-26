@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { WallpaperKey } from './provider'
-import { THEME_SCHEMES } from './theme'
+import { THEME_SCHEMES, type SystemTheme } from './theme'
 import { EngineOverrides } from './wallpaper'
 
 // Playlist settings
@@ -46,13 +46,21 @@ export const DEFAULT_PLAYLIST_SETTINGS: PlaylistSettings = {
   videosequence: false,
 }
 
-/** The desktop themes an item plays with. It plays while every part that is set matches. */
+/** Some of the desktop's themes: those that every part that is set matches, so every theme when none is. */
 export const PlaylistWhen = Schema.Struct({
   scheme: Schema.optionalKey(Schema.Literals(THEME_SCHEMES)),
   /** One of these, by name (`SystemTheme.name`). */
   themes: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
 })
 export type PlaylistWhen = typeof PlaylistWhen.Type
+
+/** Whether `theme` is one of the themes `when` names; left out, it names every one. */
+export const matchesTheme = (
+  when: PlaylistWhen | undefined,
+  theme: Pick<SystemTheme, 'scheme' | 'name'>,
+): boolean =>
+  (when?.scheme === undefined || when.scheme === theme.scheme) &&
+  (when?.themes === undefined || (theme.name !== null && when.themes.includes(theme.name)))
 
 /**
  * One line of a playlist: a wallpaper, or a rule that stands for whichever
@@ -83,6 +91,8 @@ export const PlaylistDraft = Schema.Struct({
   /** In play order. */
   items: Schema.mutable(Schema.Array(PlaylistItem)),
   settings: PlaylistSettings,
+  /** Its trigger: the playlist starts by itself when the desktop switches to one of these themes. */
+  startWhen: Schema.optionalKey(PlaylistWhen),
 })
 export type PlaylistDraft = typeof PlaylistDraft.Type
 

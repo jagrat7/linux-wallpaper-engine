@@ -95,11 +95,15 @@ const itemOf = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistItem> =>
     )
     .map(([item, when]) => (when ? { ...item, when } : item))
 const playlistDraft = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistDraft> =>
-  fc.record({
-    name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
-    items: fc.array(itemOf(keys), { maxLength: 6 }),
-    settings,
-  })
+  fc.record(
+    {
+      name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
+      items: fc.array(itemOf(keys), { maxLength: 6 }),
+      settings,
+      startWhen: anyWhen,
+    },
+    { requiredKeys: ['name', 'items', 'settings'] },
+  )
 const knownKey = fc.constantFrom(...LIBRARY.map(({ key }) => key))
 const anyKey = fc.oneof(
   { weight: 8, arbitrary: knownKey },
@@ -134,7 +138,13 @@ const refusal = (model: Model, id: string | null, next: PlaylistDraft) => {
 const checkPlaylists = async (model: Model, real: Real) => {
   const saved = await real.app.run(real.service.getPlaylists)
   expect(
-    saved.map(({ id, name, items, settings: s }) => ({ id, name, items, settings: s })),
+    saved.map(({ id, name, items, settings: s, startWhen }) => ({
+      id,
+      name,
+      items,
+      settings: s,
+      ...(startWhen && { startWhen }),
+    })),
   ).toEqual(
     [...model]
       .map(([id, playlist]) => ({ id, ...playlist }))

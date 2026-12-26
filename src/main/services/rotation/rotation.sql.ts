@@ -1,12 +1,14 @@
 import { Effect, Option, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { THEME_SCHEMES, type SystemTheme } from '@wallpaperx/contracts/theme'
 import type { RotationState } from './rotation.types'
 
-// ── The rotation service's table ───────────────────────────────────────────
+// ── The rotation service's tables ──────────────────────────────────────────
 // Each rotating screen has one row in `playlist_rotations`
 // (docs/adr/0006-playlist-rotation-on-effect-fibers.md). Rows become
-// `RotationState` here and never leave this file.
+// `RotationState` here and never leave this file. `seen_theme` holds one row, the
+// theme the triggers last looked at (docs/adr/0016-every-playlist-is-smart.md).
 
 const RotationRow = Schema.Struct({
   screen: Schema.String,
@@ -124,4 +126,26 @@ export const deleteRotations = (screens?: readonly string[]) =>
         }>`DELETE FROM playlist_rotations WHERE screen IN ${sql.in(screens)} RETURNING screen`
       : sql<{ screen: string }>`DELETE FROM playlist_rotations RETURNING screen`
     return rows.map((row) => row.screen)
+  })
+
+const SeenTheme = Schema.Struct({
+  name: Schema.NullOr(Schema.String),
+  scheme: Schema.Literals(THEME_SCHEMES),
+})
+const decodeSeenTheme = Schema.decodeUnknownOption(SeenTheme)
+
+/** The theme the desktop had when `saveSeenTheme` last ran; undefined before the first time. */
+export const seenTheme = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  const [row] = yield* sql`SELECT name, scheme FROM seen_theme`
+  return Option.getOrUndefined(decodeSeenTheme(row))
+})
+
+/** Records `theme` as the one the triggers have seen to. */
+export const saveSeenTheme = ({ name, scheme }: Pick<SystemTheme, 'name' | 'scheme'>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`
+      INSERT INTO seen_theme ${sql.insert({ id: 1, name, scheme })}
+      ON CONFLICT (id) DO UPDATE SET name = excluded.name, scheme = excluded.scheme`
   })

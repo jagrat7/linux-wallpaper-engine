@@ -577,6 +577,7 @@ const expectedTables = (files: LegacyFiles) => {
         play_order: settings.order,
         update_on_pause: settings.updateonpause ? 1 : 0,
         video_sequence: settings.videosequence ? 1 : 0,
+        start_when: null,
         overrides:
           playlist.settings?.overrides === undefined
             ? null

@@ -37,6 +37,7 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
   ),
   '0005_playlist_rotations': playlistRotations,
   '0006_playlist_rules': playlistRules,
+  '0007_playlist_triggers': playlistTriggers,
 })
 
 /**
@@ -195,6 +196,23 @@ const playlistRules = Effect.gen(function* () {
   yield* sql`DROP TABLE playlist_items`
   yield* sql`ALTER TABLE playlist_items_with_rules RENAME TO playlist_items`
   yield* sql`CREATE INDEX playlist_items_wallpaper ON playlist_items (wallpaper_id)`
+})
+
+/**
+ * The desktop themes a playlist starts with by itself, as JSON or null, and the
+ * theme the desktop had when the app last looked, so a switch made while the app
+ * was closed is seen at the next launch.
+ */
+const playlistTriggers = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`ALTER TABLE playlists ADD COLUMN start_when TEXT`
+  yield* sql`
+      CREATE TABLE seen_theme (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        name TEXT,
+        scheme TEXT NOT NULL
+      ) STRICT
+    `
 })
 
 /**

@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import { glob } from 'glob'
 import { Effect } from 'effect'
 import { STEAM_ROOT_PATHS } from '@wallpaperx/contracts/app'
-import type { PlaylistItem, PlaylistWhen } from '@wallpaperx/contracts/playlist'
+import { matchesTheme, type PlaylistItem } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { SystemTheme } from '@wallpaperx/contracts/theme'
 import { isOfTheme } from '@wallpaperx/contracts/utils/wallpaper-key'
@@ -61,13 +61,6 @@ export const findAssetsDir = (libraries: readonly string[]): Effect.Effect<strin
 
 // ── What a playlist's items stand for now ──────────────────────────────────
 
-/** The desktop's theme, as far as items ask about it. */
-type Theme = Pick<SystemTheme, 'scheme' | 'name'>
-
-const playsWith = (theme: Theme, when: PlaylistWhen | undefined): boolean =>
-  (when?.scheme === undefined || when.scheme === theme.scheme) &&
-  (when?.themes === undefined || (theme.name !== null && when.themes.includes(theme.name)))
-
 /**
  * The wallpapers `items` stand for while the desktop shows `theme`, in play
  * order. `themeWallpapers` is what every theme comes with. A wallpaper the
@@ -76,10 +69,10 @@ const playsWith = (theme: Theme, when: PlaylistWhen | undefined): boolean =>
  */
 export const resolveItems = (
   items: readonly PlaylistItem[],
-  theme: Theme,
+  theme: Pick<SystemTheme, 'scheme' | 'name'>,
   themeWallpapers: readonly WallpaperKey[],
 ): WallpaperKey[] => {
-  const playing = items.filter((item) => playsWith(theme, item.when))
+  const playing = items.filter((item) => matchesTheme(item.when, theme))
   const given = new Set(playing.flatMap((item) => (item.kind === 'wallpaper' ? item.id : [])))
   return playing.flatMap((item) => {
     if (item.kind === 'wallpaper') return item.id

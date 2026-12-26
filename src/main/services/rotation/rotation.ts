@@ -23,6 +23,7 @@ import { PlaylistService } from '../playlists/playlist'
 import { ProviderService } from '../providers/provider'
 import { SettingsService } from '../settings'
 import { SupervisorService } from '../supervisor/supervisor'
+import { SystemThemeService } from '../system-theme/system-theme'
 import { logFailures } from '../../utils/effect'
 import { fileExists } from '../../utils/host'
 import { connectedScreens } from '../../utils/supervisor'
@@ -30,6 +31,8 @@ import {
   changeRotation,
   deleteRotations,
   savedRotations,
+  saveSeenTheme,
+  seenTheme,
   type RotationChange,
 } from './rotation.sql'
 import type {
@@ -58,6 +61,7 @@ import {
   step,
   takeUp,
   toRotation,
+  triggeredBy,
   unsaved,
 } from './rotation.utils'
 
@@ -68,9 +72,11 @@ import {
  * `playlist_rotations`. Every write raises the row's revision; scheduled work
  * writes only while the row still has the revision it was scheduled under, and a
  * command replaces the screen's fiber, which ends its wait at once. One more fiber
- * follows the desktop's theme and the library, and reloads a playlist whose rules
- * stand for other wallpapers since. The fibers live in the layer's scope, so they stop with the app and the rows stay for the
- * next launch. See docs/adr/0006-playlist-rotation-on-effect-fibers.md.
+ * follows the desktop's theme and the library: it starts the playlist a switch of
+ * theme triggers, and reloads one whose rules stand for other wallpapers since
+ * (docs/adr/0016-every-playlist-is-smart.md). The fibers live in the layer's scope,
+ * so they stop with the app and the rows stay for the next launch. See
+ * docs/adr/0006-playlist-rotation-on-effect-fibers.md.
  */
 export class RotationService extends Context.Service<
   RotationService,
@@ -97,6 +103,7 @@ export class RotationService extends Context.Service<
       const provider = yield* ProviderService
       const settings = yield* SettingsService
       const supervisor = yield* SupervisorService
+      const systemTheme = yield* SystemThemeService
 
       const scope = yield* Effect.scope
       const fibers = yield* FiberMap.make<string>()
@@ -800,6 +807,32 @@ export class RotationService extends Context.Service<
       // ── Following the desktop's theme and the library ────────────────────
 
       /**
+       * Starts the playlist whose trigger the desktop's switch of theme pulls, on
+       * every screen. One that plays already, on whichever screens, is left to
+       * `follow`. The theme is recorded once it has been seen to, so a switch the app
+       * did not live to finish, or was closed for, counts at the next launch.
+       */
+      const pullTrigger = Effect.gen(function* () {
+        const theme = yield* systemTheme.getTheme()
+        const before = yield* database.run(seenTheme)
+        if (before && before.name === theme.name && before.scheme === theme.scheme) return
+        if (before && (yield* playlists.getPlaylists).some(({ startWhen }) => startWhen)) {
+          yield* provider.readLibrary({ settled: true })
+          const triggered = triggeredBy(theme, yield* playlists.getPlaylists)
+          const plays = [...running.values()].some(({ playlistId }) => playlistId === triggered?.id)
+          if (triggered && !plays) {
+            const { id: playlistId } = triggered
+            const { changed, failed } = yield* perform({ kind: 'start', playlistId })
+            for (const { screen, reason } of failed) {
+              yield* Effect.logWarning(`${triggered.name} did not start on ${screen}: ${reason}`)
+            }
+            if (changed.length > 0) yield* playlists.stampLastApplied(playlistId)
+          }
+        }
+        yield* database.run(saveSeenTheme(theme))
+      })
+
+      /**
        * Reloads the running playlists whose rules stand for other wallpapers since.
        * Asks once the library holds what the providers found, so a folder that is
        * being replaced does not empty a playlist for a moment. Runs after the launch
@@ -823,11 +856,22 @@ export class RotationService extends Context.Service<
           if (!same) yield* perform({ kind: 'reload', playlistId })
         }
       })
-      yield* invalidation.subscribe.pipe(
-        Stream.filter((key) => key === 'settings.systemTheme' || key === 'wallpaper.getWallpapers'),
-        Stream.merge(Stream.fromEffect(Deferred.await(restored))),
+      // Not before the launch restore, which has to find the rows as they were saved
+      yield* Stream.fromEffect(Deferred.await(restored)).pipe(
+        Stream.concat(
+          invalidation.subscribe.pipe(
+            Stream.filter(
+              (key) => key === 'settings.systemTheme' || key === 'wallpaper.getWallpapers',
+            ),
+          ),
+        ),
         Stream.debounce(FOLLOW_DEBOUNCE_MS),
-        Stream.runForEach(() => logFailures('Following the theme and the library failed:')(follow)),
+        Stream.runForEach(() =>
+          Effect.andThen(
+            logFailures('Starting the playlist of a theme failed:')(pullTrigger),
+            logFailures('Following the theme and the library failed:')(follow),
+          ),
+        ),
         Effect.forkScoped,
       )
 

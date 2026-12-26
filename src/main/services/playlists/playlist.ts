@@ -59,7 +59,7 @@ export class PlaylistService extends Context.Service<
     ): Effect.Effect<MutationResult & { id?: string }, PlaylistRejected | Error>
 
     /**
-     * Replaces playlist `id`'s name, settings and items: rename, reorder, add and
+     * Replaces playlist `id`'s name, settings, trigger and items: rename, reorder, add and
      * remove alike. Fails as `createPlaylist` does, and with `PlaylistRejected`
      * when there is no playlist `id`.
      */

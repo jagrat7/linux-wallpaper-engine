@@ -1,7 +1,14 @@
 import { randomInt } from 'node:crypto'
-import type { Playlist, PlaylistSettings, Rotation } from '@wallpaperx/contracts/playlist'
+import {
+  matchesTheme,
+  type Playlist,
+  type PlaylistSettings,
+  type PlaylistWhen,
+  type Rotation,
+} from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ShowResult } from '@wallpaperx/contracts/supervisor'
+import type { SystemTheme } from '@wallpaperx/contracts/theme'
 import { Clock, Effect } from 'effect'
 import type {
   Outcome,
@@ -219,6 +226,28 @@ export const takeUp = (
     remainingMs: state.remainingMs === null ? null : Math.min(state.remainingMs, delay),
   }
 }
+
+// ── Triggers ───────────────────────────────────────────────────────────────
+
+/** How closely a trigger names a theme: by its name, by light or dark, or as any theme. */
+const closeness = ({ themes, scheme }: PlaylistWhen): number => (themes ? 2 : scheme ? 1 : 0)
+
+/**
+ * The playlist a switch to `theme` starts: of the ones whose trigger matches and
+ * that have something to play, the one that names the theme most closely, and of
+ * those the one edited last.
+ */
+export const triggeredBy = (
+  theme: Pick<SystemTheme, 'scheme' | 'name'>,
+  playlists: readonly Playlist[],
+): Playlist | undefined =>
+  playlists
+    .flatMap((playlist) => {
+      const { startWhen, wallpapers, updatedAt = 0 } = playlist
+      if (!startWhen || wallpapers.length === 0 || !matchesTheme(startWhen, theme)) return []
+      return { playlist, closeness: closeness(startWhen), updatedAt }
+    })
+    .toSorted((a, b) => b.closeness - a.closeness || b.updatedAt - a.updatedAt)[0]?.playlist
 
 // ── Recovery ───────────────────────────────────────────────────────────────
 

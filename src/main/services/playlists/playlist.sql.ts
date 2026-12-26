@@ -7,6 +7,7 @@ import {
   PLAYLIST_ORDER_VALUES,
   PLAYLIST_TIME_UNIT_VALUES,
   PlaylistItem,
+  PlaylistWhen,
   type Playlist,
   type PlaylistDraft,
   type PlaylistRef,
@@ -40,6 +41,7 @@ const PlaylistRow = Schema.Struct({
   overrides: Schema.NullOr(Schema.String),
   updated_at: Schema.Number,
   last_applied_at: Schema.NullOr(Schema.Number),
+  start_when: Schema.NullOr(Schema.String),
 })
 const decodeRow = Schema.decodeUnknownOption(PlaylistRow)
 
@@ -73,6 +75,12 @@ const oneOf = <T extends string>(known: readonly T[], value: string, fallback: T
 const decodeOverrides = Schema.decodeUnknownOption(Schema.fromJsonString(EngineOverrides))
 function overridesOf(json: string | null): PlaylistSettings['overrides'] {
   return json === null ? undefined : Option.getOrUndefined(decodeOverrides(json))
+}
+
+// The trigger, or none when it does not decode, so a playlist never starts with a theme nobody chose
+const decodeWhen = Schema.decodeUnknownOption(Schema.fromJsonString(PlaylistWhen))
+function startWhenOf(json: string | null): Playlist['startWhen'] {
+  return json === null ? undefined : Option.getOrUndefined(decodeWhen(json))
 }
 
 function toSettingsColumns(settings: PlaylistSettings) {
@@ -139,6 +147,7 @@ const toPlaylists = (rows: ReadonlyArray<unknown>) =>
         videosequence: row.video_sequence === 1,
         ...(overridesOf(row.overrides) && { overrides: overridesOf(row.overrides) }),
       },
+      ...(startWhenOf(row.start_when) && { startWhen: startWhenOf(row.start_when) }),
       updatedAt: row.updated_at,
       ...(row.last_applied_at !== null && { lastAppliedAt: row.last_applied_at }),
     }))
@@ -160,7 +169,7 @@ export const findPlaylist = (ref: PlaylistRef) =>
 
 /**
  * Saves `draft` as playlist `id`, adding it when `creating`, else replacing its
- * name, settings and items. Refuses a name another playlist has, an item that
+ * name, settings, trigger and items. Refuses a name another playlist has, an item that
  * names no wallpaper the library knows, and an update to a playlist that is gone.
  */
 export const savePlaylist = (id: string, draft: PlaylistDraft, at: number, creating: boolean) =>
@@ -193,7 +202,12 @@ export const savePlaylist = (id: string, draft: PlaylistDraft, at: number, creat
         return yield* new PlaylistRejected({ message: `Wallpaper not in the library: ${unknown}` })
       }
 
-      const columns = { name: draft.name, ...toSettingsColumns(draft.settings), updated_at: at }
+      const columns = {
+        name: draft.name,
+        ...toSettingsColumns(draft.settings),
+        start_when: draft.startWhen ? JSON.stringify(draft.startWhen) : null,
+        updated_at: at,
+      }
       if (creating) {
         yield* sql`INSERT INTO playlists ${sql.insert({ id, ...columns })}`
       } else {
