@@ -9,7 +9,6 @@ import { WorkshopDiscoverView } from '@/components/workshop/workshop-discover-vi
 import { WorkshopDetailsPanel } from '@/components/workshop/workshop-details-panel'
 import { WallpaperActionDialogs } from '@/components/wallpaper/wallpaper-action-dialogs'
 import { WallpaperGridShell } from '@/components/wallpaper/wallpaper-grid-shell'
-import { ScrollToTopButton } from '@/components/scroll-to-top-button'
 import { RefreshButton } from '@/components/wallpaper/refresh-button'
 import {
   useBrowseControls,
@@ -136,7 +135,6 @@ function WorkshopPage() {
         )}
       </WallpaperGridShell>
       <WallpaperActionDialogs actions={actions} />
-      <ScrollToTopButton />
     </div>
   )
 }
