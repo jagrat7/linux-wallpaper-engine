@@ -73,7 +73,10 @@ export interface Wallpaper {
   lastAppliedAt?: number
 }
 
-/** The library, every provider it could come from, and the renderers to pick from. */
+/**
+ * The library, every provider it could come from, and the renderers to pick from.
+ * `providers` and `renderers` are empty while a launch's first backend checks run.
+ */
 export interface Catalog {
   wallpapers: Wallpaper[]
   providers: ProviderSnapshot[]

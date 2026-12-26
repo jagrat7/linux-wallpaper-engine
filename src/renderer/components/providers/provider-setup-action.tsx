@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useAtomSet } from '@effect/atom-react'
 import { CircleArrowUp, Download, ExternalLink, RotateCw } from 'lucide-react'
 import type { BackendAction } from '@wallpaperx/contracts/provider'
 import type { ProviderSetup } from '@wallpaperx/contracts/utils/provider-state'
@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { rpcMutation } from '@/lib/rpc'
 import { ProviderInstallProgress } from './provider-install-progress'
+
+const openExternalAtom = rpcMutation('window.openExternal')
 
 /**
  * The provider's one button when its backend needs work: Install, Reinstall or Update,
@@ -20,7 +22,7 @@ export function ProviderSetupAction({
   pending: boolean
   onAction: (kind: BackendAction['kind']) => void
 }) {
-  const openExternal = useMutation(rpcMutation('window.openExternal'))
+  const openExternal = useAtomSet(openExternalAtom)
 
   if (setup.kind === 'installing') {
     return (
@@ -41,7 +43,7 @@ export function ProviderSetupAction({
         variant="outline"
         size="sm"
         className="bg-transparent"
-        onClick={() => openExternal.mutate({ url: setup.backend.docsUrl })}
+        onClick={() => openExternal({ url: setup.backend.docsUrl })}
       >
         How to install
         <ExternalLink />

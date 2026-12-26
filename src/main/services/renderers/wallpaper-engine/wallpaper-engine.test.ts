@@ -1,9 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
+import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_SETTINGS, type AppSettings } from '@wallpaperx/contracts/app'
 import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import type { RenderSession, StartError } from '@wallpaperx/contracts/renderer'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   type WallpaperOverrides,
@@ -12,6 +14,13 @@ import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
+import { WallpaperRpcs } from '../../../../shared/rpc/wallpaper'
+import { inProcessCaller } from '../../../rpc/client'
+import { WallpaperHandlers } from '../../../rpc/routes/wallpaper'
+import { CompatibilityService } from '../../compatibility'
+import { SettingsService } from '../../settings'
+import { SupervisorService } from '../../supervisor/supervisor'
+import { RendererService } from '../renderer'
 
 // The command lines the Wallpaper Engine renderer builds for linux-wallpaperengine,
 // read from the fake backend's argv, for generated settings and saved overrides,
@@ -35,6 +44,17 @@ afterAll(async () => {
 })
 
 const SCREENS = [env.screen('DP-1'), env.screen('HDMI-A-1'), 'default']
+
+/** A start, run: its sessions, or why it failed and the message, if it has one. */
+const startResult = (start: Effect.Effect<RenderSession[], StartError>) =>
+  app.run(
+    start.pipe(
+      Effect.map((sessions) => ({ ok: true as const, sessions })),
+      Effect.catch(({ reason, message }) =>
+        Effect.succeed({ ok: false as const, reason, ...(message && { message }) }),
+      ),
+    ),
+  )
 
 const backendSettings = fc.record(
   {
@@ -102,10 +122,10 @@ const expectedArgs = (
 it(
   'starts the backend with the command line the settings and saved overrides give',
   async () => {
-    const { rendererService } = await app.load('renderer')
+    const rendererService = app.service(RendererService)
     const wallpaperEngineRenderer = rendererService.renderers['linux-wallpaperengine']
     const { debugLog } = rendererService
-    const { settingsService } = await app.load('settings')
+    const settingsService = app.service(SettingsService)
 
     await fc.assert(
       fc.asyncProperty(
@@ -122,18 +142,22 @@ it(
               [KEY, JSON.stringify(overrides)],
             )
           }
-          const settings = await settingsService.saveSettings({
-            ...DEFAULT_SETTINGS,
-            ...changed,
-            assetsDir,
-            debugMode,
-          })
+          const settings = await app.run(
+            settingsService.saveSettings({
+              ...DEFAULT_SETTINGS,
+              ...changed,
+              assetsDir,
+              debugMode,
+            }),
+          )
 
-          const started = await wallpaperEngineRenderer.start({
-            screens,
-            item: { kind: 'wallpaper-engine', wallpaperId: KEY },
-            onExit: () => {},
-          })
+          const started = await startResult(
+            wallpaperEngineRenderer.start({
+              screens,
+              item: { kind: 'wallpaper-engine', wallpaperId: KEY },
+              onExit: () => {},
+            }),
+          )
           expect(started.ok).toBe(true)
 
           const args = expectedArgs(
@@ -149,35 +173,35 @@ it(
           )
 
           debugLog.clear(screens[0])
-          if (started.ok) for (const session of started.sessions) await session.stop()
+          if (started.ok) for (const session of started.sessions) await app.run(session.stop)
           expect(env.liveBackends()).toEqual([])
         },
       ),
       params(10),
     )
-    await settingsService.resetSettings()
+    await app.run(settingsService.resetSettings)
   },
   timeout(20_000),
 )
 
 it('reports a backend that dies at once, and records the wallpaper as broken', async () => {
-  const wallpaperEngineRenderer = (await app.load('renderer')).rendererService.renderers[
-    'linux-wallpaperengine'
-  ]
-  const { compatibilityService } = await app.load('compatibility')
+  const wallpaperEngineRenderer = app.service(RendererService).renderers['linux-wallpaperengine']
+  const compatibilityService = app.service(CompatibilityService)
 
-  const started = await wallpaperEngineRenderer.start({
-    screens: [env.screen('DP-1')],
-    item: { kind: 'wallpaper-engine', wallpaperId: 'steam:exit-early' },
-    onExit: () => {
-      throw new Error('onExit is never called for a start that failed')
-    },
-  })
+  const started = await startResult(
+    wallpaperEngineRenderer.start({
+      screens: [env.screen('DP-1')],
+      item: { kind: 'wallpaper-engine', wallpaperId: 'steam:exit-early' },
+      onExit: () => {
+        throw new Error('onExit is never called for a start that failed')
+      },
+    }),
+  )
 
   expect(started).toEqual({ ok: false, reason: 'exited-early' })
   expect(env.liveBackends()).toEqual([])
   const map = await waitFor(
-    () => compatibilityService.getCompatibilityMap(),
+    () => app.run(compatibilityService.getCompatibilityMap),
     (statuses) => statuses['steam:exit-early'] !== undefined,
   )
   expect(map['steam:exit-early']).toBe('broken')
@@ -215,12 +239,8 @@ const writeBackend = (text: string) => {
 }
 
 // The route the Apply button calls, which answers the dialog that offers an install
-const setWallpaper = async (payload: { backgroundId: string; screen?: string }) => {
-  const { inProcessCaller } = await import('../../../rpc/client')
-  const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
-  const { WallpaperHandlers } = await import('../../../rpc/routes/wallpaper')
-  return inProcessCaller(WallpaperRpcs, WallpaperHandlers)('wallpaper.setWallpaper', payload)
-}
+const setWallpaper = (payload: { backgroundId: string; screen?: string }) =>
+  inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)('wallpaper.setWallpaper', payload)
 
 const savedScreens = () =>
   app.sql<{ screen: string; wallpaper_id: string }>(
@@ -233,16 +253,20 @@ describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', ()
   it(
     'is refused at start with the flags it lacks, and the screen comes back once it is updated',
     async () => {
-      const { supervisorService } = await app.load('supervisor')
+      const supervisorService = app.service(SupervisorService)
       const show = () =>
-        supervisorService.dispatch({
-          kind: 'show',
-          placements: [{ screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } }],
-        })
+        app.run(
+          supervisorService.dispatch({
+            kind: 'show',
+            placements: [
+              { screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } },
+            ],
+          }),
+        )
 
       await fc.assert(
         fc.asyncProperty(fc.subarray([...FLAGS]), async (missing) => {
-          await supervisorService.dispatch({ kind: 'stop' })
+          await app.run(supervisorService.dispatch({ kind: 'stop' }))
           writeBackend(CURRENT)
           expect(await show()).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
           const before = await waitFor(
@@ -251,7 +275,7 @@ describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', ()
           )
 
           writeBackend(olderBuild(missing))
-          const restarted = await supervisorService.dispatch({ kind: 'restart' })
+          const restarted = await app.run(supervisorService.dispatch({ kind: 'restart' }))
 
           if (missing.length === 0) {
             expect(restarted).toEqual({ shown: [SCREEN], failed: [], pauseFailed: [] })
@@ -272,7 +296,7 @@ describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', ()
             expect(await savedScreens()).toEqual([{ screen: SCREEN, wallpaper_id: KEY }])
 
             writeBackend(CURRENT)
-            expect(await supervisorService.dispatch({ kind: 'restart' })).toEqual({
+            expect(await app.run(supervisorService.dispatch({ kind: 'restart' }))).toEqual({
               shown: [SCREEN],
               failed: [],
               pauseFailed: [],
@@ -286,25 +310,29 @@ describe('a version of linux-wallpaperengine the app cannot drive (JAG-269)', ()
         }),
         params(10),
       )
-      await supervisorService.dispatch({ kind: 'stop' })
+      await app.run(supervisorService.dispatch({ kind: 'stop' }))
     },
     timeout(30_000),
   )
 
   it('is told apart from a missing one, which keeps the install dialog message', async () => {
-    const { supervisorService } = await app.load('supervisor')
-    await supervisorService.dispatch({ kind: 'stop' })
+    const supervisorService = app.service(SupervisorService)
+    await app.run(supervisorService.dispatch({ kind: 'stop' }))
     fs.rmSync(BACKEND_FILE)
     // A relaunch, so the app looks PATH up again
     await app.quit()
     app = await bootApp(env)
     try {
-      const { supervisorService: supervisor } = await app.load('supervisor')
+      const supervisor = app.service(SupervisorService)
       expect(
-        await supervisor.dispatch({
-          kind: 'show',
-          placements: [{ screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } }],
-        }),
+        await app.run(
+          supervisor.dispatch({
+            kind: 'show',
+            placements: [
+              { screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } },
+            ],
+          }),
+        ),
       ).toEqual({
         shown: [],
         failed: [

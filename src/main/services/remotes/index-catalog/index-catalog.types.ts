@@ -1,3 +1,7 @@
+import type { Effect, Fiber, FiberHandle, FiberMap } from 'effect'
+import type { HttpClient } from 'effect/http'
+import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+
 /**
  * One image in a catalog's index, cut down to what browsing reads. Each index
  * format maps onto it, and only this is saved, so bjarneo's 35.7 MB index (93%
@@ -32,9 +36,8 @@ export interface SavedIndex {
   etag?: string
 }
 
-/** What an index catalog's remote talks to; tests pass their own. */
-export interface IndexCatalogDeps {
-  fetch: typeof fetch
+/** What an index catalog's remote is made with; tests pass their own. */
+export interface IndexCatalogOptions {
   /** The folder downloads land in, which the catalog's provider reads. */
   folder: () => Promise<string>
   /** The folder saved indexes are kept in. */
@@ -42,22 +45,37 @@ export interface IndexCatalogDeps {
   emitStatusChange: () => void
   /** Announces that `controls` changed, once the index brings categories. */
   emitControlsChange: () => void
-  now: () => number
   /** How long a request may go without receiving anything. */
   timeoutMs: number
 }
+
+/** What the remote runs on, made in the scope it is made in. */
+export interface IndexCatalogParts {
+  client: HttpClient.HttpClient
+  /** Forks into the remote's scope, with the context it was made in. */
+  fork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>
+  /** The timer that ends the current outage. */
+  outageTimer: FiberHandle.FiberHandle
+  /** The downloads in progress, by path, which `remove` interrupts. */
+  downloads: FiberMap.FiberMap<string, MutationResult>
+  /** Forks a download into `downloads`. */
+  runDownload: (file: string, effect: Effect.Effect<MutationResult>) => Fiber.Fiber<MutationResult>
+}
+
+/** Everything a catalog's remote is built with. */
+export type IndexCatalogDeps = IndexCatalogOptions & IndexCatalogParts
 
 /** A download in progress. */
 export interface CatalogDownload {
   current: number
   total: number
-  abort: AbortController
 }
 
-/** Why the catalog cannot be reached, until when. */
+/** Why the catalog cannot be reached, while `active`. */
 export interface CatalogOutage {
   message: string
-  until: number
-  /** Outages in a row, which lengthen the next one. */
+  /** Outages in a row, which lengthen the next one. An outage that ran out still counts. */
   strikes: number
+  /** Whether it lasts yet. Its timer ends it. */
+  active: boolean
 }

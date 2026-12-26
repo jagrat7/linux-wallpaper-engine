@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Data, Effect, Schedule, Schema } from 'effect'
 import type {
   BrowseQuery,
   RemoteControls,
@@ -20,11 +20,13 @@ import {
   type WallhavenDownloadMeta,
   type WallhavenSort,
 } from '@wallpaperx/contracts/wallhaven'
+import type { RemoteUnavailable } from '../../../../shared/rpc/schema'
 import {
   decodeWorkshopCursor,
   encodeWorkshopCursor,
 } from '../../../../shared/utils/workshop-cursor'
-import { RemoteUnavailableError } from '@wallpaperx/contracts/remote'
+import { DownloadFailed } from '../remote.utils'
+import type { WallhavenAnswer } from './wallhaven.types'
 
 // The pure Wallhaven API client: what to ask, and what the answers mean. It
 // keeps no state; the remote holds the cache, the rate limit and the downloads.
@@ -107,12 +109,14 @@ const InfoAnswer = Schema.Struct({
 })
 export type WallhavenInfo = (typeof InfoAnswer.Type)['data']
 
-/** A search answer, checked. Throws when Wallhaven answered something else. */
-export const decodeSearchAnswer = Schema.decodeUnknownSync(SearchAnswer)
+/** A search answer's body, read as JSON and checked. Fails when Wallhaven answered something else. */
+export const decodeSearchAnswer = Schema.decodeUnknownEffect(Schema.fromJsonString(SearchAnswer))
 
-/** A `/w/<id>` answer, checked. Throws when Wallhaven answered something else. */
-export const decodeInfoAnswer = (input: unknown): WallhavenInfo =>
-  Schema.decodeUnknownSync(InfoAnswer)(input).data
+/** A `/w/<id>` answer's body, read as JSON and checked. Fails when Wallhaven answered something else. */
+export const decodeInfoAnswer = (body: string) =>
+  Schema.decodeUnknownEffect(Schema.fromJsonString(InfoAnswer))(body).pipe(
+    Effect.map((answer): WallhavenInfo => answer.data),
+  )
 
 // ── Requests ──────────────────────────────────────────────────────────────
 
@@ -307,29 +311,39 @@ export const UNREADABLE_MESSAGE =
 export const serverDownMessage = (status: number) =>
   `Wallhaven is not answering right now (HTTP ${status}). Trying again shortly.`
 
+/**
+ * When to ask again after a 429: as `backoffDelay` says for each retry, and
+ * `MAX_RATE_LIMIT_RETRIES` times at most before giving up.
+ */
+export const rateLimitBackoff = Schedule.recurs(MAX_RATE_LIMIT_RETRIES).pipe(
+  Schedule.setInputType<WallhavenAnswer>(),
+  Schedule.modifyDelay(({ attempt, input }) =>
+    Effect.succeed(backoffDelay(attempt, input.retryAfter)),
+  ),
+)
+
 /** An answer Wallhaven gave that says nothing about whether it can be reached, such as a 404. */
-export class WallhavenRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message)
-    this.name = 'WallhavenRequestError'
-  }
-}
+export class WallhavenRequestError extends Data.TaggedError('WallhavenRequestError')<{
+  readonly message: string
+  readonly status: number
+}> {}
 
 /** What a 4xx answer means, other than 429. */
 export function requestError(status: number): WallhavenRequestError {
   if (status === 404)
-    return new WallhavenRequestError('Wallhaven has no wallpaper with this id', 404)
+    return new WallhavenRequestError({ message: 'Wallhaven has no wallpaper with this id', status })
   if (status === 401)
-    return new WallhavenRequestError('This wallpaper needs a Wallhaven API key', 401)
-  return new WallhavenRequestError(`Wallhaven answered HTTP ${status}`, status)
+    return new WallhavenRequestError({
+      message: 'This wallpaper needs a Wallhaven API key',
+      status,
+    })
+  return new WallhavenRequestError({ message: `Wallhaven answered HTTP ${status}`, status })
 }
 
-export function downloadError(error: unknown): string {
-  if (error instanceof RemoteUnavailableError || error instanceof WallhavenRequestError) {
-    return error.message
-  }
-  return `Downloading from Wallhaven failed: ${error instanceof Error ? error.message : String(error)}`
+/** Why a download failed, as the Browse page shows it. */
+export function downloadError(
+  error: RemoteUnavailable | WallhavenRequestError | DownloadFailed,
+): string {
+  if (error instanceof DownloadFailed) return `Downloading from Wallhaven failed: ${error.message}`
+  return error.message
 }

@@ -1,6 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
-import { useSetAtom } from 'jotai'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
 import { Check, ChevronDown } from 'lucide-react'
 import { providerDescriptor } from '@wallpaperx/contracts/provider'
 import { REMOTE_IDS, type RemoteId } from '@wallpaperx/contracts/remote'
@@ -15,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { workshopSearchQueryAtom } from '@/contexts/atoms/workshop-atoms'
-import { rpcQuery } from '@/lib/rpc'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 
 /**
  * Which provider's online catalog the Browse page shows, one at a time. Every
@@ -24,8 +23,8 @@ import { rpcQuery } from '@/lib/rpc'
  */
 export function BrowseProviderDropdown({ remote }: { remote: RemoteId }) {
   const navigate = useNavigate()
-  const setSearch = useSetAtom(workshopSearchQueryAtom)
-  const { data: available = [] } = useQuery(rpcQuery('remote.list'))
+  const setSearch = useAtomSet(workshopSearchQueryAtom)
+  const available = useAtomValue(rpcQuery('remote.list'), dataOf) ?? []
   const current = providerDescriptor(remote)
 
   return (

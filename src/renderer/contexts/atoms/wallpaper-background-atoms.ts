@@ -1,6 +1,8 @@
-import { atom } from 'jotai'
+import { Atom } from 'effect/reactivity'
 
-export const selectedWallpaperBackgroundUrlAtom = atom<string | null>(null)
+export const selectedWallpaperBackgroundUrlAtom = Atom.make<string | null>(null).pipe(
+  Atom.keepAlive,
+)
 
 /**
  * Whether a wallpaper background image is actually painted on screen. Owned by
@@ -8,4 +10,4 @@ export const selectedWallpaperBackgroundUrlAtom = atom<string | null>(null)
  * this instead of re-deriving the condition keeps dependent styling (see
  * `useGlass`) in step with what is really visible.
  */
-export const wallpaperBackgroundPaintedAtom = atom(false)
+export const wallpaperBackgroundPaintedAtom = Atom.make(false).pipe(Atom.keepAlive)

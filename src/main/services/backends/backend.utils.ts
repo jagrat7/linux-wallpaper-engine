@@ -1,5 +1,6 @@
 import * as fs from 'node:fs/promises'
 import * as nodePath from 'node:path'
+import { Data, Effect, Schedule, Stream } from 'effect'
 import type {
   Backend,
   BackendInstall,
@@ -7,13 +8,14 @@ import type {
   InstallPhase,
   InstallRoute,
 } from '@wallpaperx/contracts/provider'
-import { escapeRegExp, hostExecFileAsync, hostSpawn } from '../../utils/host'
+import { escapeRegExp, hostExecFile, hostProcess } from '../../utils/host'
 import type {
   HealthRun,
   HostFacts,
   InstallStep,
   OsRelease,
   ProgramFacts,
+  ProgramFile,
   RouteChoice,
   StepExit,
 } from './backend.types'
@@ -22,6 +24,8 @@ import type {
 export const LOOKUP_TTL_MS = 5000
 /** How long the install route picked for a backend is trusted. */
 export const ROUTE_TTL_MS = 60_000
+/** How many PATH lookups, routes and programs' facts the service keeps; far more than it ever meets. */
+export const CACHE_CAPACITY = 256
 /** How long a backend's `--help` may run before it counts as started. */
 export const HEALTH_TIMEOUT_MS = 5000
 /** At most one progress announcement per this long; a new phase or a finished install announces at once. */
@@ -52,6 +56,21 @@ export const ROUTE_TOOLS = [
 /** AUR helpers, the one the app prefers first. */
 const AUR_HELPERS = ['paru', 'yay'] as const
 
+// ── Why an install or a cancel did not happen ───────────────────────────────
+
+/** Why `mutate` turned an install or a cancel away, in words the UI shows. */
+export class BackendRefused extends Data.TaggedError('BackendRefused')<{
+  readonly message: string
+}> {}
+
+/** Cancel stopped the install before its package manager changed anything. */
+export class InstallCancelled extends Data.TaggedError('InstallCancelled') {}
+
+/** The install ended without a backend the app can use, for the reason in `message`. */
+export class InstallFailed extends Data.TaggedError('InstallFailed')<{
+  readonly message: string
+}> {}
+
 // ── Picking a route ─────────────────────────────────────────────────────────
 
 /** Reads `/etc/os-release` text. Values may be quoted; unknown keys are ignored. */
@@ -67,6 +86,16 @@ export const parseOsRelease = (text: string): OsRelease => {
     name: values.get('PRETTY_NAME') ?? values.get('NAME') ?? 'this distribution',
   }
 }
+
+/** The distribution as the first of `files` that says anything describes it (`parseOsRelease`). */
+export const readOsRelease = Effect.fnUntraced(function* (files: readonly string[]) {
+  let text = ''
+  for (const file of files) {
+    text = (yield* readText(file)) ?? ''
+    if (text) break
+  }
+  return parseOsRelease(text)
+})
 
 const isLike = (os: OsRelease, family: string): boolean =>
   os.id === family || os.like.includes(family)
@@ -100,11 +129,16 @@ export const inNixProfile = (path: string, env: NodeJS.ProcessEnv = process.env)
   )
 }
 
-const exists = (file: string): Promise<boolean> =>
-  fs.access(file).then(
-    () => true,
-    () => false,
+const exists = (file: string): Effect.Effect<boolean> =>
+  Effect.promise(() =>
+    fs.access(file).then(
+      () => true,
+      () => false,
+    ),
   )
+
+const readText = (file: string): Effect.Effect<string | undefined> =>
+  Effect.promise(() => fs.readFile(file, 'utf8').catch(() => undefined))
 
 /**
  * Whether the user's default Nix profile was made by `nix-env`: it has a
@@ -112,17 +146,19 @@ const exists = (file: string): Promise<boolean> =>
  * the first time it changes it, and `nix-env` then refuses to manage any package
  * in it, so the app installs there with `nix-env` instead.
  */
-export const isNixEnvProfile = async (env: NodeJS.ProcessEnv = process.env): Promise<boolean> => {
+export const isNixEnvProfile = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv = process.env) {
   const home = env.HOME
   if (!home) return false
   const state = env.XDG_STATE_HOME || `${home}/.local/state`
   // Nix uses ~/.nix-profile when it is there, and the XDG one otherwise
   for (const profile of [`${home}/.nix-profile`, `${state}/nix/profile`]) {
-    if (!(await exists(profile))) continue
-    return (await exists(`${profile}/manifest.nix`)) && !(await exists(`${profile}/manifest.json`))
+    if (!(yield* exists(profile))) continue
+    return (
+      (yield* exists(`${profile}/manifest.nix`)) && !(yield* exists(`${profile}/manifest.json`))
+    )
   }
   return false
-}
+})
 
 /** The route that installs Nix package `name` into the user's default profile, in the profile's own format. */
 const nixRoute = (name: string, facts: HostFacts): InstallRoute | undefined => {
@@ -298,30 +334,33 @@ const newInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
  * The packages in `names` installed here, from `pacman -Qq`, which lists those
  * it finds even when it fails for the rest. Empty without pacman.
  */
-export const readInstalledPackages = async (names: readonly string[]): Promise<string[]> => {
+export const readInstalledPackages = Effect.fnUntraced(function* (names: readonly string[]) {
   if (names.length === 0) return []
-  const stdout = await hostExecFileAsync('pacman', ['-Qq', ...names]).then(
-    (result) => result.stdout,
-    (error: { stdout?: string }) => error.stdout ?? '',
+  const { stdout } = yield* hostExecFile('pacman', ['-Qq', ...names]).pipe(
+    Effect.catchTag('HostCommandFailed', (failed) => Effect.succeed(failed)),
   )
   return stdout
     .split('\n')
     .map((line) => line.trim())
     .filter((name) => names.includes(name))
-}
+})
 
 /** The packages in `names` that some installed package provides, from `pacman -T`, which exits 0 when one does. */
-export const readProvidedPackages = async (names: readonly string[]): Promise<string[]> => {
-  const found = await Promise.all(
-    names.map((name) =>
-      hostExecFileAsync('pacman', ['-T', name]).then(
-        () => [name],
-        () => [],
-      ),
-    ),
+export const readProvidedPackages = (names: readonly string[]): Effect.Effect<string[]> =>
+  Effect.filter(names, (name) => succeeds(hostExecFile('pacman', ['-T', name])), {
+    concurrency: 'unbounded',
+  })
+
+/** Whether a configured pacman repository has package `name`, from `pacman -Si`, which reads its sync databases. */
+export const pacmanRepoHas = (name: string): Effect.Effect<boolean> =>
+  succeeds(hostExecFile('pacman', ['-Si', name]))
+
+/** Whether `run` succeeds, as for a lookup whose exit code is its answer. */
+const succeeds = <A, E>(run: Effect.Effect<A, E>): Effect.Effect<boolean> =>
+  run.pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
   )
-  return found.flat()
-}
 
 // The distribution's own package manager outside Arch: apt-get on Debian and Ubuntu, dnf on Fedora
 const nativeRoute = (backend: Backend, facts: HostFacts): InstallRoute | undefined => {
@@ -415,38 +454,62 @@ export interface GroupProcess {
   elevated: boolean
 }
 
-const readText = (file: string): Promise<string | undefined> =>
-  fs.readFile(file, 'utf8').catch(() => undefined)
-
 /**
  * The live processes in process group `pgid`, from `/proc`. A process is
  * elevated when its real or effective user is not the app's, as pacman under
  * pkexec is, or when it is pkexec itself, run directly or as a script.
  */
-export const groupProcesses = async (pgid: number): Promise<GroupProcess[]> => {
+export const groupProcesses = Effect.fnUntraced(function* (pgid: number) {
   const uid = process.getuid?.()
-  const pids = (await fs.readdir('/proc').catch(() => [])).filter((name) => /^\d+$/.test(name))
-  const found = await Promise.all(
-    pids.map(async (pid): Promise<GroupProcess[]> => {
-      const stat = await readText(`/proc/${pid}/stat`)
-      if (!stat) return []
-      // After the command name in parentheses: state, ppid, process group
-      const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
-      if (Number(group) !== pgid || state === 'Z') return []
-      const [status, cmdline] = await Promise.all([
-        readText(`/proc/${pid}/status`),
-        readText(`/proc/${pid}/cmdline`),
-      ])
-      const users = /^Uid:\s+(\d+)\s+(\d+)/m.exec(status ?? '')
-      const asOther =
-        users !== null && uid !== undefined && users.slice(1).some((id) => Number(id) !== uid)
-      const argv = (cmdline ?? '').split('\0').slice(0, 2)
-      const elevates = argv.some((arg) => nodePath.basename(arg) === ELEVATE)
-      return [{ pid: Number(pid), elevated: asOther || elevates }]
-    }),
+  const pids = (yield* Effect.promise(() => fs.readdir('/proc').catch(() => []))).filter((name) =>
+    /^\d+$/.test(name),
   )
+  const found = yield* Effect.forEach(pids, (pid) => groupProcess(pid, pgid, uid), {
+    concurrency: 'unbounded',
+  })
   return found.flat()
-}
+})
+
+// Process `pid` when it is live and in group `pgid`
+const groupProcess = Effect.fnUntraced(function* (
+  pid: string,
+  pgid: number,
+  uid: number | undefined,
+) {
+  const stat = yield* readText(`/proc/${pid}/stat`)
+  if (!stat) return []
+  // After the command name in parentheses: state, ppid, process group
+  const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+  if (Number(group) !== pgid || state === 'Z') return []
+  const [status, cmdline] = yield* Effect.all(
+    [readText(`/proc/${pid}/status`), readText(`/proc/${pid}/cmdline`)],
+    { concurrency: 'unbounded' },
+  )
+  const users = /^Uid:\s+(\d+)\s+(\d+)/m.exec(status ?? '')
+  const asOther =
+    users !== null && uid !== undefined && users.slice(1).some((id) => Number(id) !== uid)
+  const argv = (cmdline ?? '').split('\0').slice(0, 2)
+  const elevates = argv.some((arg) => nodePath.basename(arg) === ELEVATE)
+  return [{ pid: Number(pid), elevated: asOther || elevates } satisfies GroupProcess]
+})
+
+/**
+ * Waits until no process of the cancelled step's group `pgid` is left, looking
+ * again every `GROUP_POLL_MS`, and answers whether one outlived the signal, as
+ * pacman under pkexec does.
+ */
+export const waitForGroup = Effect.fnUntraced(function* (pgid: number) {
+  let outlived = false
+  yield* groupProcesses(pgid).pipe(
+    Effect.tap((left) =>
+      Effect.sync(() => {
+        if (left.length > 0) outlived = true
+      }),
+    ),
+    Effect.repeat({ schedule: Schedule.spaced(GROUP_POLL_MS), until: (left) => left.length === 0 }),
+  )
+  return outlived
+})
 
 // oxlint-disable-next-line no-control-regex
 const ANSI = /\u001B\[[0-9;?]*[ -/]*[@-~]/g
@@ -581,34 +644,32 @@ export const helpArgs = (backend: Backend): string[] => [
  * whether the backend starts (`brokenReason`) and which flags it takes
  * (`unusableReason`), so it is the only time the app runs it to look.
  */
-export const runHelp = (path: string, args: readonly string[] = ['--help']): Promise<HealthRun> =>
-  new Promise((resolve) => {
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-    let errorCode: string | undefined
-    const child = hostSpawn(path, [...args], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, LC_ALL: 'C', NO_COLOR: '1' },
-    })
-    const timer = setTimeout(() => {
-      timedOut = true
-      child.kill('SIGKILL')
-    }, HEALTH_TIMEOUT_MS)
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdout = (stdout + chunk.toString()).slice(-HELP_OUTPUT_LIMIT)
-    })
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-HELP_OUTPUT_LIMIT)
-    })
-    child.on('error', (error: NodeJS.ErrnoException) => {
-      errorCode = error.code ?? error.message
-    })
-    child.on('close', (code, signal) => {
-      clearTimeout(timer)
-      resolve({ code, signal, timedOut, stdout, stderr, ...(errorCode && { errorCode }) })
-    })
+export const runHelp = Effect.fnUntraced(function* (
+  path: string,
+  args: readonly string[] = ['--help'],
+) {
+  const help = yield* hostProcess(path, args, {
+    env: { ...process.env, LC_ALL: 'C', NO_COLOR: '1' },
   })
+  let timedOut = false
+  // Running too long means it started: it is stopped, and what it printed is kept
+  const stop = Effect.sync(() => {
+    timedOut = true
+  }).pipe(Effect.andThen(help.kill('SIGKILL')))
+  yield* Effect.forkScoped(Effect.delay(stop, HEALTH_TIMEOUT_MS))
+  const printed = yield* help.output.pipe(
+    Stream.runFold(
+      () => ({ stdout: '', stderr: '' }),
+      (kept, { from, text }) => ({
+        ...kept,
+        [from]: (kept[from] + text).slice(-HELP_OUTPUT_LIMIT),
+      }),
+    ),
+  )
+  const { code, signal, error } = yield* help.exit
+  const errorCode = error && (error.code ?? error.message)
+  return { code, signal, timedOut, ...printed, ...(errorCode && { errorCode }) } satisfies HealthRun
+}, Effect.scoped)
 
 // ── Versions ────────────────────────────────────────────────────────────────
 
@@ -688,10 +749,10 @@ export const parseNixStorePath = (
 }
 
 /** Where the program at `file`, with its links followed, came from, and its version when a package says. */
-export const readSource = async (
+export const readSource = Effect.fnUntraced(function* (
   file: string,
   backend: Backend,
-): Promise<{ source: BackendSource; version?: string }> => {
+): Effect.fn.Return<{ source: BackendSource; version?: string }> {
   const nix = parseNixStorePath(file)
   if (nix) {
     return {
@@ -700,21 +761,25 @@ export const readSource = async (
     }
   }
   // Reading pacman's local database needs no root; it fails where there is no pacman
-  const owner = await hostExecFileAsync('pacman', ['-Qo', file]).then(
-    ({ stdout }) => parsePacmanOwner(stdout),
-    () => undefined,
-  )
-  if (!owner) return readNativeSource(file, backend)
+  const owner = yield* answer(hostExecFile('pacman', ['-Qo', file]), parsePacmanOwner)
+  if (!owner) return yield* readNativeSource(file, backend)
   // -Qm lists the package only when no repository has it: built here, usually from the AUR
-  const foreign = await hostExecFileAsync('pacman', ['-Qmq', owner.package]).then(
-    () => true,
-    () => false,
-  )
+  const foreign = yield* succeeds(hostExecFile('pacman', ['-Qmq', owner.package]))
   return {
     source: { kind: foreign ? 'aur' : 'pacman', package: owner.package },
     version: owner.version,
   }
-}
+})
+
+/** What `read` makes of a lookup's stdout, or undefined when the lookup fails. */
+const answer = <A>(
+  lookup: Effect.Effect<{ stdout: string }, unknown>,
+  read: (stdout: string) => A | undefined,
+): Effect.Effect<A | undefined> =>
+  lookup.pipe(
+    Effect.map(({ stdout }) => read(stdout)),
+    Effect.orElseSucceed(() => undefined),
+  )
 
 /** The package and version in `rpm -qf --queryformat '%{NAME} %{VERSION}\n'` output. */
 export const parseRpmOwner = (stdout: string): { package: string; version: string } | undefined => {
@@ -728,36 +793,41 @@ export const parseRpmOwner = (stdout: string): { package: string; version: strin
  * (`dpkg-query -L`), as searching every package for a file (`dpkg-query -S`)
  * takes seconds on a large system.
  */
-const readNativeSource = async (
+const readNativeSource = Effect.fnUntraced(function* (
   file: string,
   backend: Backend,
-): Promise<{ source: BackendSource; version?: string }> => {
+): Effect.fn.Return<{ source: BackendSource; version?: string }> {
   const { apt } = backend.packages
   const owned = apt
-    ? await hostExecFileAsync('dpkg-query', ['-L', apt]).then(
-        ({ stdout }) => stdout.split('\n').some((line) => line.trim() === file),
-        () => false,
+    ? yield* answer(hostExecFile('dpkg-query', ['-L', apt]), (stdout) =>
+        stdout.split('\n').some((line) => line.trim() === file),
       )
     : false
   if (apt && owned) {
-    const version = await hostExecFileAsync('dpkg-query', ['-W', '-f=${Version}', apt]).then(
-      ({ stdout }) => stdout.trim() || undefined,
-      () => undefined,
+    const version = yield* answer(
+      hostExecFile('dpkg-query', ['-W', '-f=${Version}', apt]),
+      (stdout) => stdout.trim() || undefined,
     )
     return { source: { kind: 'apt', package: apt }, ...(version && { version }) }
   }
-  const rpm = await hostExecFileAsync('rpm', [
-    '-qf',
-    '--queryformat',
-    '%{NAME} %{VERSION}\n',
-    file,
-  ]).then(
-    ({ stdout }) => parseRpmOwner(stdout),
-    () => undefined,
+  const rpm = yield* answer(
+    hostExecFile('rpm', ['-qf', '--queryformat', '%{NAME} %{VERSION}\n', file]),
+    parseRpmOwner,
   )
   if (rpm) return { source: { kind: 'dnf', package: rpm.package }, version: rpm.version }
   return { source: { kind: 'path' } }
-}
+})
+
+/** `backend`'s program at `path`, as one build of it: the file its links lead to, its size and modification time. Undefined when it is gone. */
+export const programFile = (
+  backend: Backend,
+  path: string,
+): Effect.Effect<ProgramFile | undefined> =>
+  Effect.gen(function* () {
+    const file = yield* Effect.tryPromise(() => fs.realpath(path))
+    const { size, mtimeMs } = yield* Effect.tryPromise(() => fs.stat(file))
+    return { backend, path, file, size, mtimeMs }
+  }).pipe(Effect.orElseSucceed(() => undefined))
 
 /** What one help run and a look at its package say about the program at `file`. */
 export const programFacts = (

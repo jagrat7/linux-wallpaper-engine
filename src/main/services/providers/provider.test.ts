@@ -1,3 +1,4 @@
+import * as fs from 'node:fs'
 import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
@@ -6,6 +7,8 @@ import { pickRandomWallpaper } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
 import { createTestEnv } from '#test/helpers/test-env'
+import { CompatibilityService } from '../compatibility'
+import { ProviderService } from './provider'
 
 // The library the providers keep in SQLite: scans of a Steam library whose
 // folders come and go, the lookups a screen item's id leads to, and each
@@ -16,12 +19,11 @@ const keyOf = (id: string): WallpaperKey => `steam:${id}`
 const env = createTestEnv()
 let app: TestApp
 
-const loadProviders = async (of: TestApp) => (await of.load('providers')).providerService
-let providers: Awaited<ReturnType<typeof loadProviders>>
+let providers: ProviderService['Service']
 
 beforeAll(async () => {
   app = await bootApp(env)
-  providers = await loadProviders(app)
+  providers = app.service(ProviderService)
 })
 afterAll(async () => {
   await app.quit()
@@ -35,7 +37,7 @@ const scan = async (present: ReadonlySet<string>) => {
     else env.steam.remove({ id })
   }
   providers.refreshLibrary()
-  return providers.readLibrary({ settled: true })
+  return app.run(providers.readLibrary({ settled: true }))
 }
 
 describe('the library', () => {
@@ -64,7 +66,7 @@ describe('the library', () => {
 
               // Every wallpaper ever scanned is still found, in the order asked, off disk or not
               const asked = [...IDS, '404'].toReversed().map(keyOf)
-              const found = await providers.findWallpapers(asked)
+              const found = await app.run(providers.findWallpapers(asked))
               expect(found.map(({ id, onDisk }) => ({ id, onDisk }))).toEqual(
                 asked
                   .filter((key) => seen.has(key.slice('steam:'.length)))
@@ -76,7 +78,7 @@ describe('the library', () => {
                 expect(wallpaper.lastAppliedAt).toBe(applied.get(wallpaper.id))
               }
               for (const id of stamped.filter((one) => present.has(one))) {
-                await providers.stampApplied(keyOf(id))
+                await app.run(providers.stampApplied(keyOf(id)))
                 const [row] = await app.sql<{ last_applied_at: number }>(
                   'SELECT last_applied_at FROM wallpapers WHERE id = ?',
                   [keyOf(id)],
@@ -91,6 +93,78 @@ describe('the library', () => {
     },
     timeout(20_000),
   )
+
+  it('probes a video once, over relaunches too, and again when its files change or the probe failed', async () => {
+    fs.rmSync(path.join(env.bin.binDir, 'ffprobe'), { force: true })
+    env.stub('ffprobe', [{ script: 'read -r size < "${@: -1}"; echo "$size"' }])
+    const id = '700000009'
+    const folder = env.steam.add({ id, title: 'First', type: 'video' })
+    const video = path.join(folder, 'clip.mp4')
+    const read = async () => {
+      providers.refreshLibrary()
+      const library = await app.run(providers.readLibrary({ settled: true }))
+      const found = library.find((wallpaper) => wallpaper.id === id)
+      return { title: found?.title, resolution: found?.resolution, size: found?.fileSize }
+    }
+    const project = fs.statSync(path.join(folder, 'project.json')).size
+    const hd = { width: 1920, height: 1080 }
+
+    fs.writeFileSync(video, 'moov atom not found\n')
+    expect((await read()).resolution).toEqual({ width: 0, height: 0 })
+    fs.writeFileSync(video, '1920,1080\n'.padEnd(20))
+    expect(await read()).toEqual({ title: 'First', resolution: hd, size: project + 20 })
+
+    const probes = env.calls('ffprobe').length
+    await app.quit()
+    app = await bootApp(env)
+    providers = app.service(ProviderService)
+    expect((await read()).resolution).toEqual(hd)
+    env.steam.add({ id, title: 'Again', type: 'video' })
+    expect(await read()).toEqual({ title: 'Again', resolution: hd, size: project + 20 })
+    expect(env.calls('ffprobe')).toHaveLength(probes)
+
+    const { mtimeMs } = fs.statSync(folder)
+    fs.writeFileSync(video, '3840,2160\n'.padEnd(30))
+    expect(fs.statSync(folder).mtimeMs).toBe(mtimeMs)
+    expect(await read()).toEqual({
+      title: 'Again',
+      resolution: { width: 3840, height: 2160 },
+      size: project + 30,
+    })
+
+    const sameSize = path.join(env.root, 'same-size.mp4')
+    fs.writeFileSync(sameSize, '2560,1440\n'.padEnd(30))
+    fs.renameSync(sameSize, video)
+    expect(await read()).toEqual({
+      title: 'Again',
+      resolution: { width: 2560, height: 1440 },
+      size: project + 30,
+    })
+
+    fs.mkdirSync(path.join(folder, 'sounds'))
+    fs.writeFileSync(path.join(folder, 'sounds', 'rain.ogg'), 'rain')
+    expect((await read()).size).toBe(project + 34)
+
+    const outside = path.join(env.root, 'outside.mp4')
+    fs.writeFileSync(outside, '1280,720\n')
+    fs.rmSync(video)
+    fs.symlinkSync(outside, video)
+    expect((await read()).resolution).toEqual({ width: 1280, height: 720 })
+    fs.writeFileSync(outside, '1920,1080\n')
+    expect((await read()).resolution).toEqual(hd)
+
+    const moved = path.join(env.root, 'moved')
+    fs.renameSync(folder, moved)
+    fs.symlinkSync(moved, folder)
+    fs.rmSync(video)
+    fs.writeFileSync(video, '1280,720\n')
+    expect((await read()).resolution).toEqual({ width: 1280, height: 720 })
+    fs.writeFileSync(video, '1920,1080\n')
+    expect((await read()).resolution).toEqual(hd)
+
+    env.steam.remove({ id })
+    expect((await read()).title).toBeUndefined()
+  })
 
   it('picks a random wallpaper away from the ones the screens show, unless they show them all', async () => {
     await app.sql('DELETE FROM wallpapers')
@@ -119,7 +193,7 @@ describe('one wallpaper', () => {
             await app.sql('DELETE FROM wallpapers')
             await scan(new Set(present))
             for (const id of present) {
-              expect(await providers.claimWallpaper(env.steam.folderOf({ id }))).toEqual({
+              expect(await app.run(providers.claimWallpaper(env.steam.folderOf({ id })))).toEqual({
                 id: keyOf(id),
                 kind: 'wallpaper-engine',
               })
@@ -128,15 +202,15 @@ describe('one wallpaper', () => {
             // A folder applied right after it downloaded, before a scan, gets a row
             const fresh = IDS.includes(unsaved) ? `${unsaved}0` : unsaved
             const folder = path.join(env.steam.workshopDir, fresh)
-            expect(await providers.claimWallpaper(folder)).toEqual({
+            expect(await app.run(providers.claimWallpaper(folder))).toEqual({
               id: keyOf(fresh),
               kind: 'wallpaper-engine',
             })
-            expect(await providers.findWallpapers([keyOf(fresh)])).toEqual([
+            expect(await app.run(providers.findWallpapers([keyOf(fresh)]))).toEqual([
               expect.objectContaining({ id: keyOf(fresh), folder }),
             ])
 
-            expect(await providers.claimWallpaper(outside)).toBeNull()
+            expect(await app.run(providers.claimWallpaper(outside))).toBeNull()
           },
         ),
         params(10),
@@ -148,29 +222,29 @@ describe('one wallpaper', () => {
   it(
     'keeps the overrides saved last, clears them when none are saved, and leaves compatibility alone',
     async () => {
-      const { compatibilityService } = await app.load('compatibility')
+      const compatibilityService = app.service(CompatibilityService)
       await app.sql('DELETE FROM wallpapers')
       await scan(new Set(IDS))
       const key = keyOf(IDS[0])
-      await compatibilityService.setCompatibility(key, 'minor')
+      await app.run(compatibilityService.setCompatibility(key, 'minor'))
 
       await fc.assert(
         fc.asyncProperty(
           fc.array(wallpaperOverrides, { minLength: 1, maxLength: 4 }),
           async (saves) => {
-            for (const overrides of saves) await providers.saveOverrides(key, overrides)
-            expect(await providers.readOverrides(key)).toEqual(saves.at(-1))
+            for (const overrides of saves) await app.run(providers.saveOverrides(key, overrides))
+            expect(await app.run(providers.readOverrides(key))).toEqual(saves.at(-1))
 
-            await providers.saveOverrides(key, {})
-            expect(await providers.readOverrides(key)).toEqual({})
-            expect((await compatibilityService.getCompatibilityMap())[key]).toBe('minor')
+            await app.run(providers.saveOverrides(key, {}))
+            expect(await app.run(providers.readOverrides(key))).toEqual({})
+            expect((await app.run(compatibilityService.getCompatibilityMap))[key]).toBe('minor')
           },
         ),
         params(20),
       )
 
-      await expect(providers.saveOverrides(keyOf('404'), { volume: 5 })).rejects.toThrow()
-      expect(await providers.readOverrides(keyOf('404'))).toEqual({})
+      await expect(app.run(providers.saveOverrides(keyOf('404'), { volume: 5 }))).rejects.toThrow()
+      expect(await app.run(providers.readOverrides(keyOf('404')))).toEqual({})
     },
     timeout(20_000),
   )
@@ -193,7 +267,7 @@ describe('one wallpaper', () => {
              ON CONFLICT (wallpaper_id) DO UPDATE SET overrides = excluded.overrides`,
             [key, typeof bad === 'string' ? bad : JSON.stringify(bad)],
           )
-          expect(await providers.readOverrides(key)).toEqual({})
+          expect(await app.run(providers.readOverrides(key))).toEqual({})
         },
       ),
       params(20),

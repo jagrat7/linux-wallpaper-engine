@@ -1,34 +1,41 @@
-import { EventEmitter } from 'node:events'
+import { Context, Effect, Layer, PubSub, Stream } from 'effect'
 import type { InvalidationKey } from '@wallpaperx/contracts/app'
 
 /**
  * Announces that a query's data changed, so the renderer reads it again. Main
- * services emit; the invalidation RPC stream and the tray subscribe.
+ * services emit; the invalidation RPC stream and the tray subscribe. The keys go
+ * through a PubSub, which shuts down when the layer is released and ends every
+ * subscription with it.
  */
-class InvalidationService {
-  private static instance: InvalidationService | null = null
+export class InvalidationService extends Context.Service<
+  InvalidationService,
+  {
+    /**
+     * Tells every subscriber that `key`'s data changed. Synchronous, so code
+     * that is not written in Effect announces through it too. The PubSub is
+     * unbounded, so a key is never dropped and an emit never waits.
+     */
+    emit(key: InvalidationKey): void
 
-  private emitter = new EventEmitter()
-
-  static getInstance(): InvalidationService {
-    if (!InvalidationService.instance) {
-      InvalidationService.instance = new InvalidationService()
-    }
-    return InvalidationService.instance
+    /**
+     * Each key emitted while the stream runs, in order. Every run is its own
+     * subscription, made when the stream starts; a subscriber waiting for keys
+     * gets each one as it is emitted.
+     */
+    readonly subscribe: Stream.Stream<InvalidationKey>
   }
-
-  /** Tells every subscriber that `key`'s data changed. */
-  emit(key: InvalidationKey) {
-    this.emitter.emit('invalidate', key)
-  }
-
-  /** Calls `cb` with each key emitted from now on. Returns a function that stops it. */
-  subscribe(cb: (key: InvalidationKey) => void) {
-    this.emitter.on('invalidate', cb)
-    return () => {
-      this.emitter.off('invalidate', cb)
-    }
-  }
+>()('wallpaperx/InvalidationService') {
+  static readonly layer = Layer.effect(
+    InvalidationService,
+    Effect.gen(function* () {
+      const keys = yield* PubSub.unbounded<InvalidationKey>()
+      yield* Effect.addFinalizer(() => PubSub.shutdown(keys))
+      return InvalidationService.of({
+        emit: (key) => {
+          PubSub.publishUnsafe(keys, key)
+        },
+        subscribe: Stream.fromPubSub(keys),
+      })
+    }),
+  )
 }
-
-export const invalidationService = InvalidationService.getInstance()

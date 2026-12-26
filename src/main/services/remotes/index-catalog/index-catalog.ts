@@ -1,6 +1,20 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import {
+  Cause,
+  Clock,
+  Effect,
+  Exit,
+  Fiber,
+  FiberHandle,
+  FiberMap,
+  FiberSet,
+  Option,
+  type Scope,
+  Stream,
+} from 'effect'
+import { HttpClient, type HttpClientResponse } from 'effect/http'
+import {
   type IndexCatalogDownloadMeta,
   type IndexCatalogId,
   type IndexCatalogSource,
@@ -10,37 +24,38 @@ import {
   INDEX_CATALOG_TTL_MS,
 } from '@wallpaperx/contracts/index-catalog'
 import { providerDescriptor } from '@wallpaperx/contracts/provider'
-import {
-  type BrowseQuery,
-  type RemoteAction,
-  type RemoteControls,
-  type RemotePage,
-  type RemoteStatus,
-  RemoteUnavailableError,
+import type {
+  BrowseQuery,
+  RemoteAction,
+  RemoteControls,
+  RemotePage,
+  RemoteStatus,
 } from '@wallpaperx/contracts/remote'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import { RemoteUnavailable } from '../../../../shared/rpc/schema'
 import { downloadFolder } from '../../../utils/downloads'
-import { invalidationService } from '../../invalidation'
 import type { IRemote } from '../remote.interface'
+import { DownloadFailed, joinShared, messageOf, onDisk, writeStream } from '../remote.utils'
 import type {
   CatalogDownload,
   CatalogOutage,
   IndexCatalogDeps,
+  IndexCatalogOptions,
+  IndexCatalogParts,
   IndexEntry,
   SavedIndex,
 } from './index-catalog.types'
 import {
   catalogControls,
   decodeCursor,
+  decodeJson,
   encodeCursor,
   fileExists,
   fileUrl,
-  idleWatch,
   isListablePath,
   isSavedIndex,
   matchesQuery,
   rawUrl,
-  readText,
   sortEntries,
   toRemoteItem,
   uniqueEntries,
@@ -48,7 +63,6 @@ import {
   OUTAGE_FIRST_MS,
   OUTAGE_MAX_MS,
   PROGRESS_INTERVAL_MS,
-  errorMessage,
   savedIndexFolder,
 } from './index-catalog.utils'
 
@@ -65,14 +79,16 @@ import {
  * Search, filters, sorting and paging run on the saved index, and the cursor is
  * an offset into it. A request that receives nothing for
  * `INDEX_CATALOG_IDLE_TIMEOUT_MS` fails. When the catalog cannot be reached, or
- * its index cannot be read, it is in an outage for a while that grows with each
- * failure in a row; when that ends, `remote.status` is announced so the Browse
- * page tries again. A saved index is browsed through an outage, so `status()`
- * is unavailable only when there is none.
+ * its index cannot be read, it is in an outage until a timer ends it, for a
+ * while that grows with each failure in a row; then `remote.status` is
+ * announced so the Browse page tries again. A saved index is browsed through an
+ * outage, so `status()` is unavailable only when there is none. Waits and
+ * timeouts run on the context's `Clock`.
  *
  * A download fetches the one file into the catalog's download folder, with what
  * the index said about it beside it. The catalog's provider watches that
- * folder; the remote never touches the library.
+ * folder; the remote never touches the library. Taking a download back
+ * interrupts its fiber.
  */
 export abstract class IndexCatalogRemote implements IRemote {
   readonly id: IndexCatalogId
@@ -81,27 +97,46 @@ export abstract class IndexCatalogRemote implements IRemote {
   private readonly deps: IndexCatalogDeps
   // The index in memory, and the load in flight, which callers share
   private saved: SavedIndex | null = null
-  private loading: Promise<SavedIndex> | null = null
+  private loading = new Map<'index', Fiber.Fiber<SavedIndex, RemoteUnavailable>>()
   private outage: CatalogOutage | null = null
-  private outageTimer: ReturnType<typeof setTimeout> | undefined
   private downloads = new Map<string, CatalogDownload>()
 
   constructor(
     private readonly source: IndexCatalogSource,
-    deps: Partial<IndexCatalogDeps> = {},
+    deps: IndexCatalogParts & Partial<IndexCatalogOptions>,
   ) {
     this.id = source.id
     this.label = providerDescriptor(source.id).label
     this.deps = {
-      fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
+      ...deps,
       folder: deps.folder ?? (() => downloadFolder(source.id)),
       indexFolder: deps.indexFolder ?? savedIndexFolder,
-      emitStatusChange: deps.emitStatusChange ?? (() => invalidationService.emit('remote.status')),
-      emitControlsChange:
-        deps.emitControlsChange ?? (() => invalidationService.emit('remote.controls')),
-      now: deps.now ?? Date.now,
+      emitStatusChange: deps.emitStatusChange ?? (() => {}),
+      emitControlsChange: deps.emitControlsChange ?? (() => {}),
       timeoutMs: deps.timeoutMs ?? INDEX_CATALOG_IDLE_TIMEOUT_MS,
     }
+  }
+
+  /**
+   * A catalog's remote. Its loads, outage timer and downloads run in the
+   * current scope, with the context it is made in, and stop when the scope
+   * closes. Tests pass their own `options`.
+   */
+  static make<T extends IndexCatalogRemote>(
+    this: new (deps: IndexCatalogParts & Partial<IndexCatalogOptions>) => T,
+    options: Partial<IndexCatalogOptions> = {},
+  ): Effect.Effect<T, never, HttpClient.HttpClient | Scope.Scope> {
+    return Effect.gen({ self: this }, function* () {
+      const downloads = yield* FiberMap.make<string, MutationResult>()
+      return new this({
+        ...options,
+        client: yield* HttpClient.HttpClient,
+        fork: yield* FiberSet.makeRuntime(),
+        outageTimer: yield* FiberHandle.make(),
+        downloads,
+        runDownload: yield* FiberMap.runtime(downloads)(),
+      })
+    })
   }
 
   /** The images in the catalog's index file. Empty when it is not the expected shape. */
@@ -113,7 +148,7 @@ export abstract class IndexCatalogRemote implements IRemote {
    * arrives, so the Browse page draws its categories.
    */
   get controls(): RemoteControls {
-    if (!this.saved && !this.currentOutage()) void this.load().catch(() => {})
+    if (!this.saved && !this.outage?.active) this.deps.fork(Effect.ignore(this.load))
     return catalogControls(this.saved?.entries ?? [])
   }
 
@@ -124,38 +159,39 @@ export abstract class IndexCatalogRemote implements IRemote {
       current,
       total,
     }))
-    const outage = this.currentOutage()
-    if (outage && !this.saved) return { state: 'unavailable', message: outage.message, downloads }
+    if (this.outage?.active && !this.saved) {
+      return { state: 'unavailable', message: this.outage.message, downloads }
+    }
     return { state: 'ready', downloads }
   }
 
   /**
    * One page of the catalog's images matching `query`, searched and filtered on
-   * the saved index. A `limit` answers a preview with no next page. Rejects with
-   * `RemoteUnavailableError` when there is no saved index and the catalog cannot
-   * be reached or its index cannot be read.
+   * the saved index. A `limit` answers a preview with no next page. Fails with
+   * `RemoteUnavailable` when there is no saved index and the catalog cannot be
+   * reached or its index cannot be read.
    */
-  async browse(query: BrowseQuery): Promise<RemotePage> {
-    const { entries } = await this.load()
+  browse(query: BrowseQuery): Effect.Effect<RemotePage, RemoteUnavailable> {
+    return Effect.map(this.load, ({ entries }) => {
+      const matching = sortEntries(
+        entries.filter((entry) => matchesQuery(entry, query)),
+        query.sort,
+      )
+      const toItems = (slice: IndexEntry[]) =>
+        slice.map((entry) => toRemoteItem(this.source, this.label, entry))
 
-    const matching = sortEntries(
-      entries.filter((entry) => matchesQuery(entry, query)),
-      query.sort,
-    )
-    const toItems = (slice: IndexEntry[]) =>
-      slice.map((entry) => toRemoteItem(this.source, this.label, entry))
-
-    if (query.limit != null) {
-      return { items: toItems(matching.slice(0, query.limit)), total: matching.length }
-    }
-    const offset = decodeCursor(query.cursor)
-    const end = offset + INDEX_CATALOG_PAGE_SIZE
-    return {
-      items: toItems(matching.slice(offset, end)),
-      nextCursor: end < matching.length ? encodeCursor(end) : undefined,
-      total: matching.length,
-      pageSize: INDEX_CATALOG_PAGE_SIZE,
-    }
+      if (query.limit != null) {
+        return { items: toItems(matching.slice(0, query.limit)), total: matching.length }
+      }
+      const offset = decodeCursor(query.cursor)
+      const end = offset + INDEX_CATALOG_PAGE_SIZE
+      return {
+        items: toItems(matching.slice(offset, end)),
+        nextCursor: end < matching.length ? encodeCursor(end) : undefined,
+        total: matching.length,
+        pageSize: INDEX_CATALOG_PAGE_SIZE,
+      }
+    })
   }
 
   /**
@@ -163,18 +199,11 @@ export abstract class IndexCatalogRemote implements IRemote {
    * download folder, and answers once it is there. `remove` stops a download in
    * progress, or deletes a finished one; the provider's watcher sees it go.
    */
-  async mutate(action: RemoteAction): Promise<MutationResult> {
+  mutate(action: RemoteAction): Effect.Effect<MutationResult> {
     if (!isListablePath(action.id)) {
-      return { success: false, error: `Not an image in ${this.label}'s catalog` }
+      return Effect.succeed({ success: false, error: `Not an image in ${this.label}'s catalog` })
     }
     return action.kind === 'download' ? this.download(action.id) : this.remove(action.id)
-  }
-
-  /** Stops downloads and the outage timer. Called when the app quits, and in tests. */
-  dispose(): void {
-    clearTimeout(this.outageTimer)
-    for (const download of this.downloads.values()) download.abort.abort()
-    this.downloads.clear()
   }
 
   // ── The index ──────────────────────────────────────────────────────────
@@ -183,251 +212,287 @@ export abstract class IndexCatalogRemote implements IRemote {
    * The index: the one in memory or on disk while it is younger than
    * `INDEX_CATALOG_TTL_MS` or the catalog is in an outage, else fetched or
    * confirmed with its ETag. When the check fails, a saved one is used as it
-   * is. Callers share a load in flight. Rejects only with
-   * `RemoteUnavailableError`.
+   * is. Callers share a load in flight.
    */
-  private load(): Promise<SavedIndex> {
-    if (this.loading) return this.loading
-    const load = (async () => {
-      const known = this.saved ?? (await this.readSavedIndex())
-      const fresh = known && this.deps.now() - known.checkedAt < INDEX_CATALOG_TTL_MS
-      if (known && (fresh || this.currentOutage())) return known
-      try {
-        const index = await this.fetchIndex(known)
-        await this.saveIndex(index).catch((error: unknown) =>
-          console.error(`Saving the ${this.label} index failed:`, error),
-        )
-        return index
-      } catch (error) {
-        if (!known) throw error
-        console.error(`Checking the ${this.label} index failed, using the saved one:`, error)
-        return known
-      }
-    })()
-      .then(
-        (index) => {
-          const changed = index.entries !== this.saved?.entries
-          this.saved = index
-          // New categories for the home view and the filters
-          if (changed) this.deps.emitControlsChange()
-          return index
-        },
-        (error: unknown) => {
-          throw error instanceof RemoteUnavailableError
-            ? error
-            : new RemoteUnavailableError(errorMessage(error))
-        },
-      )
-      .finally(() => {
-        this.loading = null
-      })
-    this.loading = load
-    return load
-  }
+  private readonly load: Effect.Effect<SavedIndex, RemoteUnavailable> = Effect.suspend(() =>
+    joinShared(this.loading, 'index', this.deps.fork, this.loadIndex),
+  )
+
+  private readonly loadIndex: Effect.Effect<SavedIndex, RemoteUnavailable> = Effect.gen(
+    { self: this },
+    function* () {
+      const known = this.saved ?? (yield* this.readSavedIndex)
+      const now = yield* Clock.currentTimeMillis
+      const fresh = known !== null && now - known.checkedAt < INDEX_CATALOG_TTL_MS
+      const index =
+        known && (fresh || this.outage?.active)
+          ? known
+          : yield* this.fetchIndex(known).pipe(
+              Effect.tap((fetched) =>
+                this.saveIndex(fetched).pipe(
+                  Effect.catch((error) =>
+                    Effect.logError(`Saving the ${this.label} index failed:`, error.message),
+                  ),
+                ),
+              ),
+              Effect.catch((error) =>
+                known
+                  ? Effect.as(
+                      Effect.logError(
+                        `Checking the ${this.label} index failed, using the saved one:`,
+                        error.message,
+                      ),
+                      known,
+                    )
+                  : Effect.fail(error),
+              ),
+            )
+      const changed = index.entries !== this.saved?.entries
+      this.saved = index
+      // New categories for the home view and the filters
+      if (changed) this.deps.emitControlsChange()
+      return index
+    },
+  )
 
   /**
    * Fetches the index, or confirms `known` with its ETag. Anything but a
    * readable index, or a 304 for `known`, starts an outage, so a broken index
    * is not fetched again on every browse.
    */
-  private async fetchIndex(known: SavedIndex | null): Promise<SavedIndex> {
-    const watch = idleWatch(this.deps.timeoutMs)
-    try {
+  private fetchIndex(known: SavedIndex | null): Effect.Effect<SavedIndex, RemoteUnavailable> {
+    return Effect.gen({ self: this }, function* () {
       const headers: Record<string, string> = known?.etag ? { 'If-None-Match': known.etag } : {}
-      const response = await this.send(rawUrl(this.source, this.source.index), {
-        headers,
-        signal: watch.signal,
-      })
+      const response = yield* this.send(rawUrl(this.source, this.source.index), headers)
       if (response.status === 304 && known) {
-        this.recover()
-        return { ...known, checkedAt: this.deps.now() }
+        yield* this.recover
+        return { ...known, checkedAt: yield* Clock.currentTimeMillis }
       }
-      if (!response.ok) {
-        throw this.fail(`${this.label}'s wallpaper list answered HTTP ${response.status}.`)
+      if (response.status < 200 || response.status >= 300) {
+        return yield* this.fail(`${this.label}'s wallpaper list answered HTTP ${response.status}.`)
       }
-      let body: string
-      try {
-        body = await readText(response.body, watch.touch)
-      } catch {
-        throw this.fail(this.unreachableMessage())
-      }
-      let entries: IndexEntry[] = []
-      try {
-        entries = uniqueEntries(this.parse(JSON.parse(body)))
-      } catch {
-        /* not JSON: no images */
-      }
+      const body = yield* this.whileSending(response.stream, () => new Cause.TimeoutError()).pipe(
+        Stream.decodeText,
+        Stream.mkString,
+        Effect.catch(() => this.fail(this.unreachableMessage())),
+      )
+      const entries = Option.match(decodeJson(body), {
+        onNone: (): IndexEntry[] => [],
+        onSome: (raw) => uniqueEntries(this.parse(raw)),
+      })
       if (entries.length === 0) {
-        throw this.fail(`${this.label}'s wallpaper list has no images the app can read.`)
+        return yield* this.fail(`${this.label}'s wallpaper list has no images the app can read.`)
       }
-      this.recover()
+      yield* this.recover
       return {
         index: this.source.index,
         entries,
-        checkedAt: this.deps.now(),
-        etag: response.headers.get('etag') ?? undefined,
+        checkedAt: yield* Clock.currentTimeMillis,
+        etag: response.headers.etag,
       }
-    } finally {
-      watch.stop()
-    }
+    })
   }
 
-  private async savedIndexFile(): Promise<string> {
-    return path.join(await this.deps.indexFolder(), `${this.id}.json`)
-  }
+  private readonly savedIndexFile: Effect.Effect<string> = Effect.promise(async () =>
+    path.join(await this.deps.indexFolder(), `${this.id}.json`),
+  )
 
   /** The saved index, unless it was read from a file the catalog no longer publishes. */
-  private async readSavedIndex(): Promise<SavedIndex | null> {
-    const raw: unknown = await fs
-      .readFile(await this.savedIndexFile(), 'utf8')
-      .then((text) => JSON.parse(text))
-      .catch(() => null)
-    return isSavedIndex(raw) && raw.index === this.source.index ? raw : null
-  }
+  private readonly readSavedIndex: Effect.Effect<SavedIndex | null> = Effect.flatMap(
+    this.savedIndexFile,
+    (file) =>
+      Effect.promise(() => fs.readFile(file, 'utf8').catch(() => '')).pipe(
+        Effect.map((text) => {
+          const raw = Option.getOrNull(decodeJson(text))
+          return isSavedIndex(raw) && raw.index === this.source.index ? raw : null
+        }),
+      ),
+  )
 
   /** Saves `index` through a temporary file, so a crash never leaves half of one. */
-  private async saveIndex(index: SavedIndex): Promise<void> {
-    const file = await this.savedIndexFile()
-    await fs.mkdir(path.dirname(file), { recursive: true })
-    await fs.writeFile(`${file}.part`, JSON.stringify(index))
-    await fs.rename(`${file}.part`, file)
+  private saveIndex(index: SavedIndex): Effect.Effect<void, DownloadFailed> {
+    return Effect.flatMap(this.savedIndexFile, (file) =>
+      onDisk(async () => {
+        await fs.mkdir(path.dirname(file), { recursive: true })
+        await fs.writeFile(`${file}.part`, JSON.stringify(index))
+        await fs.rename(`${file}.part`, file)
+      }),
+    )
   }
 
   // ── Requests and outages ───────────────────────────────────────────────
 
   /**
-   * Fetches `url`. Rejects with `RemoteUnavailableError` during an outage, and
-   * starts one when the server cannot be reached or answers 429 or 5xx. A
-   * request `cancel`led by the app rejects with its own error. The caller ends
-   * an outage once the answer is readable.
+   * Asks for `url`. Fails with `RemoteUnavailable` during an outage, and
+   * starts one when the server cannot be reached, sends nothing for
+   * `timeoutMs`, or answers 429 or 5xx. The caller ends an outage once the
+   * answer is readable.
    */
-  private async send(url: string, init: RequestInit, cancel?: AbortSignal): Promise<Response> {
-    const outage = this.currentOutage()
-    if (outage) throw new RemoteUnavailableError(outage.message)
-    let response: Response
-    try {
-      response = await this.deps.fetch(url, init)
-    } catch (error) {
-      if (cancel?.aborted) throw error
-      throw this.fail(this.unreachableMessage())
-    }
-    if (response.status === 429 || response.status >= 500) {
-      throw this.fail(
-        `${this.label} is not answering right now (HTTP ${response.status}). Trying again shortly.`,
+  private send(
+    url: string,
+    headers: Record<string, string> = {},
+  ): Effect.Effect<HttpClientResponse.HttpClientResponse, RemoteUnavailable> {
+    return Effect.suspend(() => {
+      if (this.outage?.active) {
+        return Effect.fail(new RemoteUnavailable({ message: this.outage.message }))
+      }
+      return this.deps.client.get(url, { headers }).pipe(
+        Effect.timeout(this.deps.timeoutMs),
+        Effect.catch(() => this.fail(this.unreachableMessage())),
+        Effect.flatMap((response) =>
+          response.status === 429 || response.status >= 500
+            ? this.fail(
+                `${this.label} is not answering right now (HTTP ${response.status}). Trying again shortly.`,
+              )
+            : Effect.succeed(response),
+        ),
       )
-    }
-    return response
+    })
+  }
+
+  /** `body`, failing with `stopped()` once the server sends nothing of it for `timeoutMs`. */
+  private whileSending<E, E2>(
+    body: Stream.Stream<Uint8Array, E>,
+    stopped: () => E2,
+  ): Stream.Stream<Uint8Array, E | E2> {
+    return Stream.timeoutOrElse(body, {
+      duration: this.deps.timeoutMs,
+      orElse: () => Stream.fail(stopped()),
+    })
   }
 
   private unreachableMessage(): string {
     return `${this.label} can't be reached. Check your internet connection.`
   }
 
-  private currentOutage(): CatalogOutage | null {
-    // Over: the next request tries again, and counts as a strike if it fails
-    if (this.outage && this.deps.now() >= this.outage.until) return null
-    return this.outage
-  }
-
   /**
-   * Starts an outage and announces `remote.status`. It doubles with each one in
-   * a row; when it ends, `remote.status` is announced again so the Browse page
-   * tries once more.
+   * Starts an outage, announces `remote.status` and fails with why. It doubles
+   * with each one in a row; when its timer ends it, `remote.status` is
+   * announced again so the Browse page tries once more. An outage that ran out
+   * still counts as a strike if the next request fails.
    */
-  private fail(message: string): RemoteUnavailableError {
-    const strikes = (this.outage?.strikes ?? 0) + 1
-    const length = Math.min(OUTAGE_FIRST_MS * 2 ** (strikes - 1), OUTAGE_MAX_MS)
-    this.outage = { message, until: this.deps.now() + length, strikes }
-    clearTimeout(this.outageTimer)
-    this.outageTimer = setTimeout(() => this.deps.emitStatusChange(), length)
-    this.outageTimer.unref?.()
-    this.deps.emitStatusChange()
-    return new RemoteUnavailableError(message)
+  private fail(message: string): Effect.Effect<never, RemoteUnavailable> {
+    return Effect.suspend(() => {
+      const strikes = (this.outage?.strikes ?? 0) + 1
+      const length = Math.min(OUTAGE_FIRST_MS * 2 ** (strikes - 1), OUTAGE_MAX_MS)
+      const outage: CatalogOutage = { message, strikes, active: true }
+      this.outage = outage
+      this.deps.emitStatusChange()
+      const end = Effect.sync(() => {
+        outage.active = false
+        this.deps.emitStatusChange()
+      })
+      return FiberHandle.run(this.deps.outageTimer, Effect.delay(end, length))
+    }).pipe(Effect.andThen(Effect.fail(new RemoteUnavailable({ message }))))
   }
 
   /** The catalog answered something readable: any outage is over. */
-  private recover(): void {
-    if (!this.outage) return
+  private readonly recover: Effect.Effect<void> = Effect.suspend(() => {
+    if (!this.outage) return Effect.void
     this.outage = null
-    clearTimeout(this.outageTimer)
     this.deps.emitStatusChange()
-  }
+    return FiberHandle.clear(this.deps.outageTimer)
+  })
 
   // ── Downloads ──────────────────────────────────────────────────────────
 
   /** Where `file` lands, and what is saved beside it. */
-  private async filesOf(file: string): Promise<{ image: string; meta: string }> {
-    const folder = await this.deps.folder()
-    return {
-      image: path.join(folder, file),
-      meta: path.join(folder, INDEX_CATALOG_META_FOLDER, `${file}.json`),
-    }
+  private filesOf(file: string): Effect.Effect<{ image: string; meta: string }> {
+    return Effect.promise(async () => {
+      const folder = await this.deps.folder()
+      return {
+        image: path.join(folder, file),
+        meta: path.join(folder, INDEX_CATALOG_META_FOLDER, `${file}.json`),
+      }
+    })
   }
 
-  private async download(file: string): Promise<MutationResult> {
-    if (this.downloads.has(file)) return { success: true }
-    const target = await this.filesOf(file)
-    if (await fileExists(target.image)) return { success: true }
+  private download(file: string): Effect.Effect<MutationResult> {
+    return Effect.gen({ self: this }, function* () {
+      if (this.downloads.has(file)) return { success: true }
+      const target = yield* this.filesOf(file)
+      if (yield* Effect.promise(() => fileExists(target.image))) return { success: true }
 
-    const entry = this.saved?.entries.find((candidate) => candidate.path === file)
-    const download: CatalogDownload = {
-      current: 0,
-      total: entry?.bytes ?? 0,
-      abort: new AbortController(),
-    }
-    this.downloads.set(file, download)
-    this.deps.emitStatusChange()
-    try {
-      await this.saveImage(
+      const entry = this.saved?.entries.find((candidate) => candidate.path === file)
+      const download: CatalogDownload = { current: 0, total: entry?.bytes ?? 0 }
+      this.downloads.set(file, download)
+      this.deps.emitStatusChange()
+      const saving = this.saveImage(
         fileUrl(this.source, file),
         target,
         entry ?? untitledEntry(file),
         download,
+      ).pipe(
+        Effect.as<MutationResult>({ success: true }),
+        Effect.catch((error) =>
+          Effect.succeed({
+            success: false,
+            error:
+              error instanceof RemoteUnavailable
+                ? error.message
+                : `Downloading from ${this.label} failed: ${error.message}`,
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.downloads.delete(file)
+            this.deps.emitStatusChange()
+          }),
+        ),
       )
-      return { success: true }
-    } catch (error) {
-      if (download.abort.signal.aborted) return { success: true }
-      if (error instanceof RemoteUnavailableError) return { success: false, error: error.message }
+      const exit = yield* Fiber.await(this.deps.runDownload(file, saving))
+      if (Exit.isSuccess(exit)) return exit.value
+      // Taken back while it ran
+      if (Cause.hasInterruptsOnly(exit.cause)) return { success: true }
       return {
         success: false,
-        error: `Downloading from ${this.label} failed: ${errorMessage(error)}`,
+        error: `Downloading from ${this.label} failed: ${messageOf(Cause.squash(exit.cause))}`,
       }
-    } finally {
-      this.downloads.delete(file)
-      this.deps.emitStatusChange()
-    }
+    })
   }
 
   /**
    * Streams the image into a hidden part file beside it, saves what the index
    * says about it, then moves the image into place: the provider sees it only
    * once it is whole and its details are there. Fails when the server sends
-   * nothing for `timeoutMs`, before the answer or during it.
+   * nothing for `timeoutMs`, before the answer or during it. The part file goes
+   * however it ends.
    */
-  private async saveImage(
+  private saveImage(
     url: string,
     target: { image: string; meta: string },
     entry: IndexEntry,
     download: CatalogDownload,
-  ): Promise<void> {
+  ): Effect.Effect<void, RemoteUnavailable | DownloadFailed> {
     const partFile = path.join(path.dirname(target.image), `.${path.basename(target.image)}.part`)
-    const watch = idleWatch(this.deps.timeoutMs, download.abort.signal)
-    try {
-      await fs.mkdir(path.dirname(target.image), { recursive: true })
-      const response = await this.send(url, { signal: watch.signal }, download.abort.signal)
-      // Any answer for the image means the catalog is reachable
-      this.recover()
-      if (!response.ok || !response.body) {
-        throw new Error(`the server answered HTTP ${response.status}`)
-      }
-      download.total = Number(response.headers.get('content-length')) || download.total
-      try {
-        await this.streamTo(response.body, partFile, download, watch.touch)
-      } catch (error) {
-        throw watch.idle && !download.abort.signal.aborted
-          ? new Error('it stopped sending the image')
-          : error
-      }
+    return Effect.gen({ self: this }, function* () {
+      yield* onDisk(() => fs.mkdir(path.dirname(target.image), { recursive: true }))
+      const response = yield* this.send(url).pipe(
+        // Any answer for the image means the catalog is reachable
+        Effect.tap(() => this.recover),
+        Effect.filterOrFail(
+          (answer) => answer.status >= 200 && answer.status < 300,
+          (answer) => new DownloadFailed({ message: `the server answered HTTP ${answer.status}` }),
+        ),
+      )
+      download.total = Number(response.headers['content-length']) || download.total
+      const body = this.whileSending(
+        response.stream,
+        () => new DownloadFailed({ message: 'it stopped sending the image' }),
+      )
+      let announcedAt = 0
+      yield* writeStream(body, partFile, (bytes) =>
+        Clock.clockWith((clock) =>
+          Effect.sync(() => {
+            download.current += bytes
+            const now = clock.currentTimeMillisUnsafe()
+            if (now - announcedAt >= PROGRESS_INTERVAL_MS) {
+              announcedAt = now
+              this.deps.emitStatusChange()
+            }
+          }),
+        ),
+      )
 
       const meta: IndexCatalogDownloadMeta = {
         title: entry.title,
@@ -436,57 +501,38 @@ export abstract class IndexCatalogRemote implements IRemote {
         width: entry.width,
         height: entry.height,
       }
-      await fs.mkdir(path.dirname(target.meta), { recursive: true })
-      await fs.writeFile(target.meta, `${JSON.stringify(meta, null, 2)}\n`)
-      await fs.rename(partFile, target.image)
-    } catch (error) {
-      await fs.rm(partFile, { force: true })
-      throw error
-    } finally {
-      watch.stop()
-    }
+      yield* onDisk(async () => {
+        await fs.mkdir(path.dirname(target.meta), { recursive: true })
+        await fs.writeFile(target.meta, `${JSON.stringify(meta, null, 2)}\n`)
+        await fs.rename(partFile, target.image)
+      })
+    }).pipe(
+      Effect.catchTag('HttpClientError', (error) =>
+        Effect.fail(new DownloadFailed({ message: error.message })),
+      ),
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit) ? Effect.promise(() => fs.rm(partFile, { force: true })) : Effect.void,
+      ),
+    )
   }
 
-  private async streamTo(
-    body: ReadableStream<Uint8Array>,
-    file: string,
-    download: CatalogDownload,
-    onChunk: () => void,
-  ): Promise<void> {
-    const handle = await fs.open(file, 'w')
-    let announcedAt = 0
-    try {
-      for await (const chunk of body) {
-        onChunk()
-        await handle.write(chunk)
-        download.current += chunk.byteLength
-        const now = this.deps.now()
-        if (now - announcedAt >= PROGRESS_INTERVAL_MS) {
-          announcedAt = now
-          this.deps.emitStatusChange()
-        }
+  private remove(file: string): Effect.Effect<MutationResult> {
+    return Effect.gen({ self: this }, function* () {
+      if (this.downloads.has(file)) {
+        yield* FiberMap.remove(this.deps.downloads, file)
+        return { success: true }
       }
-    } finally {
-      await handle.close()
-    }
-  }
-
-  private async remove(file: string): Promise<MutationResult> {
-    const download = this.downloads.get(file)
-    if (download) {
-      download.abort.abort()
-      return { success: true }
-    }
-    const target = await this.filesOf(file)
-    if (!(await fileExists(target.image))) {
-      return { success: false, error: 'This wallpaper is not downloaded' }
-    }
-    try {
-      await fs.rm(target.image)
-      await fs.rm(target.meta, { force: true })
-      return { success: true }
-    } catch (error) {
-      return { success: false, error: errorMessage(error) }
-    }
+      const target = yield* this.filesOf(file)
+      if (!(yield* Effect.promise(() => fileExists(target.image)))) {
+        return { success: false, error: 'This wallpaper is not downloaded' }
+      }
+      return yield* onDisk(async () => {
+        await fs.rm(target.image)
+        await fs.rm(target.meta, { force: true })
+      }).pipe(
+        Effect.as<MutationResult>({ success: true }),
+        Effect.catch((error) => Effect.succeed({ success: false, error: error.message })),
+      )
+    })
   }
 }

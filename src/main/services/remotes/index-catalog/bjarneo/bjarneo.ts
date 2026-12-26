@@ -1,6 +1,6 @@
 import { BJARNEO_SOURCE } from '@wallpaperx/contracts/index-catalog'
 import { IndexCatalogRemote } from '../index-catalog'
-import type { IndexCatalogDeps, IndexEntry } from '../index-catalog.types'
+import type { IndexCatalogOptions, IndexCatalogParts, IndexEntry } from '../index-catalog.types'
 import { parseWallpapersJson } from './bjarneo.utils'
 
 /**
@@ -10,8 +10,8 @@ import { parseWallpapersJson } from './bjarneo.utils'
  * docs/adr/0012-index-catalogs-are-searched-in-the-app.md.
  */
 export class BjarneoRemote extends IndexCatalogRemote {
-  /** Tests pass their own `deps`. */
-  constructor(deps: Partial<IndexCatalogDeps> = {}) {
+  /** Built by `make`, in the scope its loads and downloads run in. */
+  constructor(deps: IndexCatalogParts & Partial<IndexCatalogOptions>) {
     super(BJARNEO_SOURCE, deps)
   }
 
@@ -19,6 +19,3 @@ export class BjarneoRemote extends IndexCatalogRemote {
     return parseWallpapersJson(raw)
   }
 }
-
-/** The one bjarneo remote. */
-export const bjarneoRemote = new BjarneoRemote()

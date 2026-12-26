@@ -1,3 +1,4 @@
+import type { Effect } from 'effect'
 import type {
   BrowseQuery,
   RemoteAction,
@@ -7,13 +8,15 @@ import type {
   RemoteStatus,
 } from '@wallpaperx/contracts/remote'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import type { RemoteUnavailable } from '../../../shared/rpc/schema'
 
 /**
  * One online catalog: search it, download from it, and take back what was
  * downloaded. See docs/adr/0004-remote-is-its-own-driver.md.
  *
  * A remote has no `subscribe`. When its status changes, it announces it on the
- * invalidation service, and the Browse page reads `status()` again.
+ * invalidation service, and the Browse page reads `status()` again. Its timers
+ * and downloads run in the scope it was made in, and stop when that closes.
  */
 export interface IRemote {
   readonly id: RemoteId
@@ -22,21 +25,9 @@ export interface IRemote {
   /** Can it be reached right now, and what is downloading. Answers at once. */
   status(): RemoteStatus
 
-  /** One page of results. Rejects when `status()` is unavailable; the status says why. */
-  browse(query: BrowseQuery): Promise<RemotePage>
+  /** One page of results. Fails with `RemoteUnavailable` when `status()` is unavailable; the status says why. */
+  browse(query: BrowseQuery): Effect.Effect<RemotePage, RemoteUnavailable>
 
   /** Download an item, or take back a download. Steam subscribes and unsubscribes. */
-  mutate(action: RemoteAction): Promise<MutationResult>
-}
-
-/** The remotes this version has. A static list, like providers and renderers; there is no registry. */
-export interface IRemoteService {
-  /** Every remote. */
-  readonly remotes: readonly IRemote[]
-
-  /** The remote for `id`, or undefined when this version does not have one. */
-  remoteFor(id: RemoteId): IRemote | undefined
-
-  /** Stops background timers held by remotes. Called when the app quits. */
-  disposeRemotes(): void
+  mutate(action: RemoteAction): Effect.Effect<MutationResult>
 }

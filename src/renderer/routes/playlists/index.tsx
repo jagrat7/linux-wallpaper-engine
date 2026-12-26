@@ -2,8 +2,8 @@ import { useState, useMemo, useRef, useEffect } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Plus, Shuffle, Loader2, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { invalidate, queryClient, rpcMutation, rpcQuery } from '@/lib/rpc'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
+import { dataOf, invalidateAtom, isLoading, rpcMutation, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import type { Playlist } from '@wallpaperx/contracts/playlist'
@@ -17,6 +17,13 @@ import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallp
 export const Route = createFileRoute('/playlists/')({
   component: PlaylistsPage,
 })
+
+const deleteAtom = rpcMutation('playlist.delete', {
+  invalidates: ['playlist.list', 'playlist.active'],
+})
+const startAtom = rpcMutation('playlist.start')
+const stopAtom = rpcMutation('playlist.stop')
+const NO_PLAYLISTS: Playlist[] = []
 
 function PlaylistsPage() {
   const navigate = useNavigate()
@@ -50,22 +57,22 @@ function PlaylistsPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const { data: settings } = useQuery(rpcQuery('settings.get'))
-  const { data: playlists = [], isLoading, refetch } = useQuery(rpcQuery('playlist.list'))
-  const { data: wallpaperData } = useQuery(rpcQuery('wallpaper.getWallpapers'))
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const displays = useAtomValue(rpcQuery('display.list'), dataOf)
+  const playlistsResult = useAtomValue(rpcQuery('playlist.list'))
+  const playlists = dataOf(playlistsResult) ?? NO_PLAYLISTS
+  const wallpaperData = useAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
   const wallpapers = wallpaperData?.wallpapers ?? []
-  const { data: activePlaylist } = useQuery({
-    ...rpcQuery('playlist.active'),
-    refetchInterval: 5000,
-  })
-  const deleteMutation = useMutation(rpcMutation('playlist.delete'))
-  const applyMutation = useMutation(rpcMutation('playlist.start'))
-  const stopMutation = useMutation(rpcMutation('playlist.stop'))
+  const activePlaylist = useAtomValue(rpcQuery('playlist.active'), dataOf)
+  const deletePlaylist = useAtomSet(deleteAtom, { mode: 'promise' })
+  const start = useAtomSet(startAtom, { mode: 'promise' })
+  const stop = useAtomSet(stopAtom, { mode: 'promise' })
+  const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
 
   const handleApply = async (playlistId: string, screen?: string) => {
     setApplyingPlaylist(playlistId)
     try {
-      const result = await applyMutation.mutateAsync({ playlistId, screen })
+      const result = await start({ playlistId, screen })
       if (!result.success) {
         const error = 'error' in result ? result.error : undefined
         const missing = 'missingBackend' in result && result.missingBackend
@@ -75,10 +82,9 @@ function PlaylistsPage() {
         return
       }
 
-      await Promise.all([invalidate('playlist.active'), invalidate('playlist.list')])
+      await invalidate(['playlist.active', 'playlist.list'])
 
       if (settings?.debugMode && result.success) {
-        const displays = queryClient.getQueryData(rpcQuery('display.list').queryKey)
         const primary = displays?.find((d) => d.primary) ?? displays?.[0]
         setDebugScreen(screen ?? primary?.name ?? 'default')
       }
@@ -89,19 +95,17 @@ function PlaylistsPage() {
 
   const handleStop = async (playlistId: string, screen?: string | string[]) => {
     if (Array.isArray(screen)) {
-      await stopMutation.mutateAsync({ playlistId })
+      await stop({ playlistId })
     } else if (screen) {
-      await stopMutation.mutateAsync({ playlistId, screen })
+      await stop({ playlistId, screen })
     } else {
-      await stopMutation.mutateAsync({ playlistId })
+      await stop({ playlistId })
     }
-    await invalidate('playlist.active')
-    await invalidate('wallpaper.getActiveWallpaper')
+    await invalidate(['playlist.active', 'wallpaper.getActiveWallpaper'])
   }
 
   const handleDelete = async (id: string) => {
-    await deleteMutation.mutateAsync({ id })
-    void refetch()
+    await deletePlaylist({ id })
   }
 
   const handleEdit = (playlist: Playlist) => {
@@ -126,7 +130,7 @@ function PlaylistsPage() {
     })
   }, [playlists, searchQuery])
 
-  if (isLoading) {
+  if (isLoading(playlistsResult)) {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="text-muted-foreground size-8 animate-spin" />

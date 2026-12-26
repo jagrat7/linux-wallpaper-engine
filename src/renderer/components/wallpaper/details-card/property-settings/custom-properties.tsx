@@ -1,7 +1,7 @@
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { cleanLabel, propertyColorToHex } from '@/lib/utils'
-import { useQuery } from '@tanstack/react-query'
-import { rpcQuery } from '@/lib/rpc'
+import { useAtomValue } from '@effect/atom-react'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { PropertyControl } from './custom-prop-variants'
 
 interface CustomPropertiesProps {
@@ -11,10 +11,14 @@ interface CustomPropertiesProps {
 }
 
 export function CustomProperties({ wallpaperPath, values, onChange }: CustomPropertiesProps) {
-  const { data: properties } = useQuery({
-    ...rpcQuery('wallpaper.listProperties', { path: wallpaperPath }),
-    enabled: Boolean(wallpaperPath),
-  })
+  const properties = useAtomValue(
+    rpcQuery(
+      'wallpaper.listProperties',
+      { path: wallpaperPath },
+      { enabled: Boolean(wallpaperPath) },
+    ),
+    dataOf,
+  )
 
   if (!properties || properties.length === 0) return null
 

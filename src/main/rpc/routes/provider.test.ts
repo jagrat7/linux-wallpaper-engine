@@ -9,11 +9,13 @@ import {
   type ImageRendererId,
 } from '@wallpaperx/contracts/provider'
 import { providerSetup } from '@wallpaperx/contracts/utils/provider-state'
-import { bootApp } from '#test/helpers/app'
+import { bootApp, onInvalidate } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
+import { ProviderService } from '../../services/providers/provider'
+import { RendererService } from '../../services/renderers/renderer'
 
 // provider.mutate and the catalog wallpaper.getWallpapers gives, on the real app, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs, so nothing
@@ -54,12 +56,17 @@ describe('provider.mutate and the catalog', () => {
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { ProviderHandlers } = await import('./provider')
       const { WallpaperHandlers } = await import('./wallpaper')
-      const { invalidationService } = await import('../../services/invalidation')
-      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
-      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime)
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
       const announced: string[] = []
-      invalidationService.subscribe((key) => announced.push(key))
-      const steam = async () => (await wallpaper('wallpaper.getWallpapers')).providers[0]
+      onInvalidate(app.runtime, (key) => announced.push(key))
+      const steam = async () => {
+        const { providers } = await waitFor(
+          () => wallpaper('wallpaper.getWallpapers'),
+          (read) => read.providers.length > 0,
+        )
+        return providers[0]
+      }
 
       try {
         const before = await steam()
@@ -128,8 +135,8 @@ describe('provider.mutate and the catalog', () => {
       const { SettingsRpcs } = await import('../../../shared/rpc/settings')
       const { ProviderHandlers } = await import('./provider')
       const { SettingsHandlers } = await import('./settings')
-      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
-      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers)
+      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime)
+      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers, app.runtime)
       const folderAction = fc.record({
         kind: fc.constantFrom('add-folder' as const, 'remove-folder' as const),
         path: fc.constantFrom(env.home, '~/Pictures', 'Pictures'),
@@ -179,6 +186,52 @@ const writeSwaybg = (body: string | null) => {
   if (body !== null) fs.writeFileSync(SWAYBG, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
 }
 
+describe('the catalog while the first backend checks of a launch run', () => {
+  it(
+    'gives the saved library alone, then announces it once and gives where the backends stand',
+    async () => {
+      const first = await bootApp(env)
+      const saved = await first.run(first.service(ProviderService).readLibrary({ settled: true }))
+      await first.quit()
+
+      const checksEnd = path.join(env.root, 'checks-end')
+      env.stub('ps', [{ script: `until [ -e '${checksEnd}' ]; do sleep 0.02; done` }])
+      const app = await bootApp(env)
+      const providers = app.service(ProviderService)
+      try {
+        await app.run(providers.readLibrary({ settled: true }))
+        const announced: string[] = []
+        onInvalidate(app.runtime, (key) => announced.push(key))
+
+        const early = await app.run(providers.readCatalog())
+        expect(early.wallpapers).toEqual(saved)
+        expect(saved).toHaveLength(SAMPLE_WALLPAPERS.length)
+        expect({ providers: early.providers, renderers: early.renderers }).toEqual({
+          providers: [],
+          renderers: [],
+        })
+        expect(announced).toEqual([])
+
+        const next = app.run(providers.readCatalog())
+        fs.writeFileSync(checksEnd, '')
+        const checked = await next
+        expect(checked.providers).toHaveLength(5)
+        expect(checked.renderers).toEqual(await app.run(app.service(RendererService).detect()))
+        await waitFor(
+          () => announced.length,
+          (count) => count > 0,
+        )
+        await app.run(providers.readCatalog())
+        expect(announced).toEqual(['wallpaper.getWallpapers'])
+      } finally {
+        await app.quit()
+        env.stub('ps', [])
+      }
+    },
+    timeout(20_000),
+  )
+})
+
 describe('the catalog for the image providers', () => {
   it(
     'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
@@ -187,7 +240,7 @@ describe('the catalog for the image providers', () => {
       const { inProcessCaller } = await import('../client')
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { WallpaperHandlers } = await import('./wallpaper')
-      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
       try {
         await fc.assert(
           fc.asyncProperty(fc.constantFrom('missing', 'healthy', 'broken'), async (swaybg) => {
@@ -201,6 +254,7 @@ describe('the catalog for the image providers', () => {
             const providers = await waitFor(
               async () => (await wallpaper('wallpaper.getWallpapers')).providers,
               (read) =>
+                read.length > 0 &&
                 read.every(({ backends }) =>
                   backends.every(
                     ({ backend, installed }) =>
@@ -269,9 +323,9 @@ describe('the image renderer the user picks', () => {
       const { ProviderHandlers } = await import('./provider')
       const { SettingsHandlers } = await import('./settings')
       const { WallpaperHandlers } = await import('./wallpaper')
-      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers)
-      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers)
-      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers)
+      const provider = inProcessCaller(ProviderRpcs, ProviderHandlers, app.runtime)
+      const settings = inProcessCaller(SettingsRpcs, SettingsHandlers, app.runtime)
+      const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
       try {
         await fc.assert(
           fc.asyncProperty(

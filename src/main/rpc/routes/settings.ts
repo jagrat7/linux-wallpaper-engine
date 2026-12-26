@@ -1,11 +1,12 @@
 import { Effect } from 'effect'
 import { SettingsRpcs } from '../../../shared/rpc/settings'
 import type { AppSettings } from '@wallpaperx/contracts/app'
-import { invalidationService } from '../../services/invalidation'
-import { settingsService } from '../../services/settings'
-import { supervisorService } from '../../services/supervisor/supervisor'
+import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
+import { InvalidationService } from '../../services/invalidation'
+import { SettingsService } from '../../services/settings'
+import { SupervisorService } from '../../services/supervisor/supervisor'
 import { setAutostart } from '../../utils/autostart'
-import { systemThemeService } from '../../services/system-theme/system-theme'
+import { SystemThemeService } from '../../services/system-theme/system-theme'
 
 // Keys a backend reads when it starts, so the screens start again when one changes
 const BACKEND_KEYS = new Set([
@@ -24,49 +25,62 @@ const BACKEND_KEYS = new Set([
   'windowGeometry',
 ])
 
-async function updateSettings(input: Partial<AppSettings>): Promise<AppSettings> {
-  const updated = await settingsService.saveSettings(input)
+export const SettingsHandlers = SettingsRpcs.toLayer(
+  Effect.gen(function* () {
+    const invalidation = yield* InvalidationService
+    const settings = yield* SettingsService
+    const supervisor = yield* SupervisorService
+    const systemTheme = yield* SystemThemeService
 
-  // Write / delete autostart file on update
-  if (input.launchOnLogin !== undefined) {
-    setAutostart(input.launchOnLogin)
-  }
+    const restart = (kinds?: WallpaperKind[]) =>
+      Effect.orDie(supervisor.dispatch({ kind: 'restart', ...(kinds && { kinds }) }))
 
-  // Only restart the screens if backend-relevant settings changed
-  const needsRestart = Object.keys(input).some((key) => BACKEND_KEYS.has(key))
-  if (needsRestart) {
-    await supervisorService.dispatch({ kind: 'restart' })
-  } else if (input.imageRenderer !== undefined) {
-    // Only the screens showing images change renderer; Wallpaper Engine screens are left alone
-    await supervisorService.dispatch({ kind: 'restart', kinds: ['image'] })
-  }
-  // The catalog's renderers say which one draws, so the UI reads them again
-  if (input.imageRenderer !== undefined) invalidationService.emit('wallpaper.getWallpapers')
+    const updateSettings = (input: Partial<AppSettings>) =>
+      Effect.gen(function* () {
+        const updated = yield* settings.saveSettings(input)
 
-  return updated
-}
+        // Write / delete autostart file on update
+        if (input.launchOnLogin !== undefined) {
+          yield* setAutostart(input.launchOnLogin)
+        }
 
-async function resetSettings(): Promise<AppSettings> {
-  const current = await settingsService.loadSettings()
-  await settingsService.resetSettings()
+        // Only restart the screens if backend-relevant settings changed
+        const needsRestart = Object.keys(input).some((key) => BACKEND_KEYS.has(key))
+        if (needsRestart) {
+          yield* restart()
+        } else if (input.imageRenderer !== undefined) {
+          // Only the screens showing images change renderer; Wallpaper Engine screens are left alone
+          yield* restart(['image'])
+        }
+        // The catalog's renderers say which one draws, so the UI reads them again
+        if (input.imageRenderer !== undefined) invalidation.emit('wallpaper.getWallpapers')
 
-  // What the user dismissed survives a reset, and so do the local folders: they are the library
-  const reset = await settingsService.saveSettings({
-    dismissedScanReminder: current.dismissedScanReminder,
-    dismissedUpdateVersion: current.dismissedUpdateVersion,
-    localFolders: current.localFolders,
-  })
+        return updated
+      })
 
-  // Start the screens again with the default settings
-  await supervisorService.dispatch({ kind: 'restart' })
+    const resetSettings = Effect.gen(function* () {
+      const current = yield* settings.loadSettings
+      yield* settings.resetSettings
 
-  return reset
-}
+      // What the user dismissed survives a reset, and so do the local folders: they are the library
+      const reset = yield* settings.saveSettings({
+        dismissedScanReminder: current.dismissedScanReminder,
+        dismissedUpdateVersion: current.dismissedUpdateVersion,
+        localFolders: current.localFolders,
+      })
 
-export const SettingsHandlers = SettingsRpcs.toLayer({
-  'settings.systemTheme': () => Effect.promise(() => systemThemeService.getTheme()),
-  'settings.get': () => Effect.promise(() => settingsService.loadSettings()),
-  'settings.update': (input) => Effect.promise(() => updateSettings(input)),
-  'settings.reset': () => Effect.promise(resetSettings),
-  'settings.defaults': () => Effect.sync(() => settingsService.getDefaultSettings()),
-})
+      // Start the screens again with the default settings
+      yield* restart()
+
+      return reset
+    })
+
+    return {
+      'settings.systemTheme': () => systemTheme.getTheme,
+      'settings.get': () => settings.loadSettings,
+      'settings.update': (input) => updateSettings(input),
+      'settings.reset': () => resetSettings,
+      'settings.defaults': () => Effect.sync(() => settings.getDefaultSettings()),
+    }
+  }),
+)

@@ -1,4 +1,4 @@
-import { useAtomValue } from 'jotai'
+import { useAtomValue } from '@effect/atom-react'
 import { wallpaperBackgroundPaintedAtom } from '@/contexts/atoms/wallpaper-background-atoms'
 
 /** Frosted-blur utility declared in styles/global.css. */

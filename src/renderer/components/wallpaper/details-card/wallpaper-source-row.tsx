@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useAtomSet } from '@effect/atom-react'
 import { ExternalLink, Store } from 'lucide-react'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { wallpaperSource } from '@wallpaperx/contracts/utils/wallpaper-source'
@@ -7,13 +7,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { rpcMutation } from '@/lib/rpc'
 
+const openExternalAtom = rpcMutation('window.openExternal')
+
 /** Where a wallpaper came from: its provider, opening the Workshop item when there is one, or marked as a preset. */
 export function WallpaperSourceRow({
   wallpaper,
 }: {
   wallpaper: Pick<Wallpaper, 'provider' | 'workshopId'>
 }) {
-  const openExternal = useMutation(rpcMutation('window.openExternal'))
+  const openExternal = useAtomSet(openExternalAtom)
   const { label, detail } = wallpaperSource(wallpaper)
 
   return (
@@ -30,7 +32,7 @@ export function WallpaperSourceRow({
           className="h-auto p-0 text-sm has-[>svg]:px-0"
           title={`Open Workshop item ${detail.workshopId}`}
           aria-label={`${label}, open Workshop item ${detail.workshopId}`}
-          onClick={() => openExternal.mutate({ url: detail.url })}
+          onClick={() => openExternal({ url: detail.url })}
         >
           <ProviderIcon id={wallpaper.provider} className="size-3.5" />
           {label}

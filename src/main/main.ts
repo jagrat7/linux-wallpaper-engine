@@ -11,17 +11,21 @@ import {
 import path from 'node:path'
 import { startRpcServer } from './rpc/server.ts'
 import { serveRpcToWindow } from './rpc/electron.ts'
-import { settingsService as settings } from './services/settings.ts'
+import { Effect, Option } from 'effect'
+import { makeAppRuntime, serviceOf } from './runtime.ts'
+import { SettingsService } from './services/settings.ts'
 import { setAutostart } from './utils/autostart.ts'
 import { resolveAssetPath } from './utils/assets.ts'
+import { devServer } from './utils/config.ts'
+import { fromPromise, logFailures } from './utils/effect.ts'
 import { createAppTray, type AppTray } from './utils/tray.ts'
-import { invalidationService } from './services/invalidation.ts'
-import { remoteService } from './services/remotes/remote.ts'
-import { supervisorService } from './services/supervisor/supervisor.ts'
-import { systemThemeService } from './services/system-theme/system-theme.ts'
-import { databaseService } from './services/database/database.ts'
-import { playlistService } from './services/playlists/playlist.ts'
-import { DEV_TARGETS, type DevTarget } from '@wallpaperx/contracts/development'
+import { InvalidationService } from './services/invalidation.ts'
+import { RemoteService } from './services/remotes/remote.ts'
+import { SupervisorService } from './services/supervisor/supervisor.ts'
+import { SystemThemeService } from './services/system-theme/system-theme.ts'
+import { DatabaseService } from './services/database/database.ts'
+import { PlaylistService } from './services/playlists/playlist.ts'
+import type { DevTarget } from '@wallpaperx/contracts/development'
 import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
 
@@ -35,19 +39,28 @@ const launchPage = pageFromArgv(process.argv)
 // One instance owns every wallpaper backend. A second launch (autostart plus the
 // launcher, say) hands its page to the first instead of restoring on top of it
 const isPrimaryInstance = app.requestSingleInstanceLock({ page: launchPage })
+
+// Every main-process service, built once. The RPC server, the tray and the app's
+// own events below all use these instances
+const runtime = makeAppRuntime()
+const settings = serviceOf(runtime, SettingsService)
+const supervisor = serviceOf(runtime, SupervisorService)
+const database = serviceOf(runtime, DatabaseService)
+
 if (!isPrimaryInstance) {
-  console.log('Linux Wallpaper Engine is already running, focusing that window instead')
+  runtime.runSync(
+    Effect.logInfo('Linux Wallpaper Engine is already running, focusing that window instead'),
+  )
   app.quit()
 }
 
-systemThemeService.configureElectronPlatform(nativeTheme, systemPreferences)
+serviceOf(runtime, SystemThemeService).configureElectronPlatform(nativeTheme, systemPreferences)
 
 // Set by `bun dev` (scripts/app.mjs); production builds compile this to undefined
-const devServerUrl = import.meta.env.DEV ? process.env.VITE_DEV_SERVER_URL : undefined
+const dev = import.meta.env.DEV ? runtime.runSync(devServer) : undefined
+const devServerUrl = dev ? Option.getOrUndefined(dev.url) : undefined
 // Packaged builds always open the desktop window; `bun dev` scripts pick a target through DEV_TARGET
-const devTarget: DevTarget = devServerUrl
-  ? (DEV_TARGETS.find((target) => target === process.env.DEV_TARGET) ?? 'desktop')
-  : 'desktop'
+const devTarget: DevTarget = devServerUrl && dev ? dev.target : 'desktop'
 const opensWindow = devTarget !== 'web'
 
 const appIcon = nativeImage.createFromPath(resolveAssetPath('transparent-logo.png'))
@@ -110,40 +123,49 @@ const createWindow = (page: AppPage = 'installed') => {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-const notifyDisplayChange = () => invalidationService.emit('display.list')
+const notifyDisplayChange = () => serviceOf(runtime, InvalidationService).emit('display.list')
 
 void app.whenReady().then(() => {
   if (!isPrimaryInstance) return
 
-  startRpcServer()
+  startRpcServer(runtime)
 
   // Write / delete autostart file from saved settings
-  setAutostart(settings.getSetting('launchOnLogin'))
+  runtime.runFork(
+    setAutostart(settings.getSetting('launchOnLogin')).pipe(
+      logFailures('Updating the autostart entry failed:'),
+    ),
+  )
 
   // Services wait for it, the supervisor's first command too, so it is opened
   // even when the Steam libraries cannot be found; the playlist import then
   // stays owed. The old JSON files beside it, and the playlists in Steam's
   // config, are imported once
   const userData = app.getPath('userData')
-  playlistService
-    .resolveSteamLibraryPaths()
-    .catch((error: unknown) => {
-      console.error('Finding the Steam libraries failed; playlists are imported later:', error)
-      return null
-    })
-    .then((steamLibraries) =>
-      databaseService.open({
-        filename: path.join(userData, 'library.db'),
-        steamLibraries,
-      }),
-    )
-    .catch((error: unknown) => console.error('Opening the database failed:', error))
+  runtime.runFork(
+    Effect.gen(function* () {
+      const playlists = yield* PlaylistService
+      const steamLibraries = yield* playlists
+        .resolveSteamLibraryPaths()
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logError(
+              'Finding the Steam libraries failed; playlists are imported later:',
+              error,
+            ).pipe(Effect.as(null)),
+          ),
+        )
+      yield* database.open({ filename: path.join(userData, 'library.db'), steamLibraries })
+    }).pipe(logFailures('Opening the database failed:')),
+  )
 
   // Bring back the last run's wallpapers. Only this instance holds the
   // single-instance lock, so a second launch never restores on top of the first
-  supervisorService
-    .dispatch({ kind: 'restart' })
-    .catch((error: unknown) => console.error('Restoring saved wallpapers failed:', error))
+  runtime.runFork(
+    supervisor
+      .dispatch({ kind: 'restart' })
+      .pipe(logFailures('Restoring saved wallpapers failed:')),
+  )
 
   // Register protocol handler for local files
   protocol.handle('local-file', (request) => {
@@ -155,14 +177,14 @@ void app.whenReady().then(() => {
   if (opensWindow) {
     const mainWindow = createWindow(launchPage)
 
-    appTray = createAppTray({ mainWindow, appIcon, isQuitting: () => isQuitting })
+    appTray = createAppTray({ mainWindow, appIcon, isQuitting: () => isQuitting, runtime })
 
     if (settings.getSetting('enableSystemTray')) appTray.ensure()
 
     app.on('second-instance', (_event, _argv, _workingDirectory, data) => {
       // The window is already gone while this instance is quitting
       if (mainWindow.isDestroyed()) return
-      revealWindow(mainWindow, pageFromLaunchData(data))
+      runtime.runFork(revealWindow(mainWindow, pageFromLaunchData(data)))
     })
 
     mainWindow.on('close', (e) => {
@@ -178,10 +200,15 @@ void app.whenReady().then(() => {
 
   // Dev only (undefined in packaged builds): serve the same RPC group to browser tabs
   if (devServerUrl && devTarget !== 'desktop') {
-    import('./development/gateway.ts')
-      .then(({ startDevGateway }) => startDevGateway(devServerUrl))
-      .then(() => console.log(`Web preview: ${devServerUrl}`))
-      .catch((error: unknown) => console.error('Browser dev backend failed to start:', error))
+    runtime.runFork(
+      fromPromise(async () => {
+        const { startDevGateway } = await import('./development/gateway.ts')
+        await startDevGateway(devServerUrl, runtime)
+      }).pipe(
+        Effect.andThen(Effect.logInfo(`Web preview: ${devServerUrl}`)),
+        logFailures('Browser dev backend failed to start:'),
+      ),
+    )
   }
 
   // Push a display.list invalidation to the renderer whenever monitors
@@ -193,8 +220,7 @@ void app.whenReady().then(() => {
 
 // Dispose tray before quitting
 app.on('before-quit', () => {
-  systemThemeService.stopWatching()
-  remoteService.disposeRemotes()
+  serviceOf(runtime, RemoteService).disposeRemotes()
   isQuitting = true
   appTray?.dispose()
   appTray = null
@@ -203,8 +229,8 @@ app.on('before-quit', () => {
 // Backends die with the app; the next launch restores them from saved state.
 // Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence
 app.on('will-quit', () => {
-  if (isPrimaryInstance) supervisorService.shutdown()
-  void databaseService.close()
+  if (isPrimaryInstance) supervisor.shutdown()
+  void runtime.runPromise(database.close).finally(() => runtime.dispose())
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common
