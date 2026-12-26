@@ -2,6 +2,7 @@ import { Effect, Predicate } from 'effect'
 import type { ActivePlaylist } from '@wallpaperx/contracts/playlist'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  type ApplyResult,
   type MutationResult,
 } from '@wallpaperx/contracts/wallpaper'
 import { PlaylistRpcs } from '../../../shared/rpc/playlist'
@@ -42,13 +43,16 @@ const FAILURES: Record<RotationFailure['reason'], string> = {
 }
 
 /** How a rotation command went: the screens it changed, or why it changed none. */
-const rotationOutcome = ({ changed, failed: [failure] }: RotationAnswer): MutationResult =>
+const rotationOutcome = ({ changed, failed: [failure] }: RotationAnswer): ApplyResult =>
   changed.length > 0 || !failure
     ? { success: true, screens: changed }
     : {
         success: false,
         error: failure.message ?? FAILURES[failure.reason],
-        ...(failure.reason === 'missing-backend' && { missingBackend: true }),
+        ...(failure.reason === 'missing-backend' && {
+          missingBackend: true,
+          wallpaperKind: failure.kind,
+        }),
       }
 
 export const PlaylistHandlers = PlaylistRpcs.toLayer(

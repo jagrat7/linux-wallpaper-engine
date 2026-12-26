@@ -1,5 +1,6 @@
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement } from '@wallpaperx/contracts/supervisor'
+import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 
 export type RotationCommand =
   /**
@@ -11,8 +12,8 @@ export type RotationCommand =
   /**
    * All rotating screens when `screens` is left out. `next` and `previous` keep a
    * paused screen paused, with a full interval left. `pause` and `resume` pause
-   * the backend and the clock together. `stop` ends rotation and leaves the
-   * current wallpaper showing; in window mode the window's goes with any screen named.
+   * the backend and the clock together. `stop` ends rotation, also one that only
+   * waits for a later launch, and leaves the current wallpaper showing; in window mode the window's goes with any screen named.
    */
   | { kind: 'next' | 'previous' | 'pause' | 'resume' | 'stop'; screens?: string[] }
   /**
@@ -50,7 +51,8 @@ export type RotationFailure =
 
 export interface RotationResult {
   changed: string[]
-  failed: { screen: string; reason: RotationFailure; message?: string }[]
+  /** With the `kind` of the wallpaper that did not start, when it got that far. */
+  failed: { screen: string; reason: RotationFailure; message?: string; kind?: WallpaperKind }[]
 }
 
 // ── Inside the rotation service ────────────────────────────────────────────

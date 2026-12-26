@@ -396,7 +396,7 @@ export class RotationService extends Context.Service<
             const outcome = outcomeOf(shown, screen)
             if (outcome === 'shown') into.changed.push(screen)
             else {
-              into.failed.push({ screen, ...outcome })
+              into.failed.push({ screen, ...outcome, kind: resolved.item.kind })
               if (starting && outcome.reason !== 'failed') {
                 yield* end(screen)
                 continue
@@ -572,6 +572,8 @@ export class RotationService extends Context.Service<
             yield* end(screen)
             into.changed.push(screen)
           }
+          // One that gave up on a missing backend runs no more, but its row would bring it back
+          yield* database.run(deleteRotations(targets))
           return into
         })
 

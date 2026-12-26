@@ -189,6 +189,19 @@ const create = async (...given: Parameters<typeof draft>) => {
   return String(id)
 }
 
+/** An image in the library, by its path. */
+const addImage = async (name: string) => {
+  const image = path.join(env.home, 'Pictures', `${name}.png`)
+  fs.mkdirSync(path.dirname(image), { recursive: true })
+  fs.writeFileSync(image, 'png')
+  await real.app.sql(
+    `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
+     VALUES (?, 'local', ?, 'image', ?, ?, 1)`,
+    [`local:${image}`, image, name, image],
+  )
+  return image
+}
+
 /** The key of the item the one rotation is on, once it waits. */
 const itemShown = async () => {
   const [{ sequence, position }] = await settledRows(waiting)
@@ -518,17 +531,46 @@ describe('a playlist', () => {
     }
   })
 
+  it('says which kind of wallpaper has no backend, so the right one is offered', async () => {
+    for (const program of ['swaybg', 'awww', 'awww-daemon']) {
+      fs.rmSync(path.join(env.bin.binDir, program), { force: true })
+    }
+    const image = await addImage('Dunes')
+    const id = await create([`local:${image}`])
+    expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toMatchObject({
+      success: false,
+      missingBackend: true,
+      wallpaperKind: 'image',
+    })
+  })
+
+  // Regression: #178 review, a rotation that gave up kept its row through a manual apply
+  it('stays ended once a wallpaper is applied over it, after it gave up on a missing backend', async () => {
+    const binary = path.join(env.bin.binDir, 'linux-wallpaperengine')
+    await playing([0])
+    await quit()
+    fs.renameSync(binary, `${binary}.away`)
+    real = await launch(START)
+    await real.restore()
+    fs.renameSync(`${binary}.away`, binary)
+    // It runs no more, and its row waits for a launch that finds the backend
+    expect(real.app.service(RotationService).rotations().size).toBe(0)
+    expect(await rows()).toMatchObject([{ screen: A }])
+
+    // The app looks for the program again after a few seconds
+    await real.advance(MINUTE)
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(4), screen: A })
+    await shows({ [A]: 4 })
+    await quit()
+    real = await launch(START + 2 * MINUTE)
+    await real.restore()
+    await shows({ [A]: 4 })
+    expect(await rows()).toEqual([])
+  })
+
   it('mixes Wallpaper Engine wallpapers and images, each drawn by its own renderer', async () => {
     writeFakeSwaybg(env.bin)
-    const folder = path.join(env.home, 'Pictures')
-    fs.mkdirSync(folder, { recursive: true })
-    const image = path.join(folder, 'dunes.png')
-    fs.writeFileSync(image, 'png')
-    await real.app.sql(
-      `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
-       VALUES (?, 'local', ?, 'image', 'Dunes', ?, 1)`,
-      [`local:${image}`, image, image],
-    )
+    const image = await addImage('Dunes')
     const id = await create([keyOf(0), `local:${image}`], { overrides: { scaling: 'fit' } })
     await real.playlist('playlist.start', { playlistId: id, screen: A })
     await shows({ [A]: 0 })

@@ -141,6 +141,8 @@ export interface MutationResult {
 export type ApplyResult = MutationResult & {
   /** The wallpaper a random apply picked */
   wallpaperTitle?: string
+  /** What the picked wallpaper is, so the UI names the right missing backend */
+  wallpaperKind?: WallpaperKind
 }
 
 /** One screen that is showing something, as the UI lists it. */
