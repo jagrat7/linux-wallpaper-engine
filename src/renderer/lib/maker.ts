@@ -701,20 +701,19 @@ export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDef
 /** A catalog group's name as a heading: `colorize` → `Colorize`. */
 export const groupLabel = (group: string): string => group.charAt(0).toUpperCase() + group.slice(1)
 
-// Sentences about painting a mask, which the editor has no tool for
-const MASK_SENTENCE =
-  /[^.]*\b(optional mask|draw a mask|masked areas|paint in the editor)\b[^.]*\.\s*/gi
+// Sentences about painting a flow map, which the editor has no tool for
+const FLOW_SENTENCE = /[^.]*\b(masked areas|paint in the editor)\b[^.]*\.\s*/gi
 
 /**
  * An effect's description as plain text, without the catalog's HTML tags or its sentences about
- * painting a mask.
+ * painting a flow map.
  */
 export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
   effect.description
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ')
-    .replace(MASK_SENTENCE, '')
+    .replace(FLOW_SENTENCE, '')
     .trim()
 
 /**
@@ -803,6 +802,9 @@ export function partReplacing(layer: MakerLayer, effectId: number): LayerPart | 
 export const toggleEffect = (document: MakerDocument, layerId: number, effectId: number) =>
   changeEffect(document, layerId, effectId, (effect) => ({ ...effect, visible: !effect.visible }))
 
+/** A picture, or a composition layer. */
+export type PictureLayer = Extract<MakerLayer, { kind: 'image' }>
+
 // ── Where layers sit on the canvas ─────────────────────────────────────────
 
 /** A rectangle on the canvas in pixels from the top left, the way the preview draws it. */
@@ -860,6 +862,39 @@ const textExtent = (text: string, pointSize: number): [number, number] => {
 /** The scene's zoom: the renderer magnifies the canvas this much about its centre. */
 export const sceneZoom = (document: MakerDocument): number =>
   Number(document.scene?.values.zoom ?? 1) || 1
+
+/**
+ * A picture where the preview draws it: one in a composition layer moves, scales and turns with
+ * it, and with any composition that one is in.
+ */
+export function placedPicture(document: MakerDocument, layer: PictureLayer): PictureLayer {
+  const parent = document.layers.find(({ id }) => id === layer.parent)
+  if (parent?.kind !== 'image') return layer
+  const group = placedPicture(document, parent)
+  const angle = toRadians(group.rotation ?? 0)
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
+  const x = (layer.origin[0] - parent.origin[0]) * group.scale[0]
+  const y = (layer.origin[1] - parent.origin[1]) * group.scale[1]
+  return {
+    ...layer,
+    origin: [group.origin[0] + x * cos - y * sin, group.origin[1] + x * sin + y * cos],
+    scale: [layer.scale[0] * group.scale[0], layer.scale[1] * group.scale[1]],
+    rotation: (layer.rotation ?? 0) + (group.rotation ?? 0),
+  }
+}
+
+/**
+ * A point on the canvas from a layer's centre, along the layer's own axes: turned back with a
+ * rotated layer, but still in canvas pixels.
+ */
+export function layerPoint(layer: MakerLayer, x: number, y: number): [number, number] {
+  const dx = x - layer.origin[0]
+  const dy = y - layer.origin[1]
+  const angle = toRadians((layer.kind === 'image' && layer.rotation) || 0)
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  return [dx * cos + dy * sin, dy * cos - dx * sin]
+}
 
 /** Where a box on the canvas shows in the zoomed preview, in canvas pixels. */
 export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
@@ -921,15 +956,8 @@ export function layerAt(
   const under = (layer: MakerLayer) => {
     if (!isLayerShown(document, layer) || layer.kind === 'sound') return false
     const box = layerBox(layer, document)
-    const dx = x - layer.origin[0]
-    const dy = y - layer.origin[1]
-    const angle = toRadians(box.rotation ?? 0)
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
-    return (
-      Math.abs(dx * cos + dy * sin) <= box.width / 2 &&
-      Math.abs(dy * cos - dx * sin) <= box.height / 2
-    )
+    const [dx, dy] = layerPoint(layer, x, y)
+    return Math.abs(dx) <= box.width / 2 && Math.abs(dy) <= box.height / 2
   }
   if (picked?.kind === 'group' && under(picked)) return picked
   return document.layers.findLast((layer) => layer.kind !== 'group' && under(layer)) ?? null

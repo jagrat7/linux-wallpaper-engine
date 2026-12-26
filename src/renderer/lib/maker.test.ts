@@ -4,6 +4,7 @@ import {
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
   isMakerPropertyActive,
+  type MakerLayer,
 } from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
@@ -20,12 +21,14 @@ import {
   layerAt,
   layerBox,
   layerParts,
+  layerPoint,
   layerReplacing,
   makerEffectSummary,
   makerPropertyLabel,
   moveLayer,
   partReplacing,
   partTitle,
+  placedPicture,
   particleNote,
   pickSound,
   changeLayer,
@@ -44,6 +47,7 @@ import {
   toggleSceneBinding,
   unzoomPoint,
   zoomBox,
+  type PictureLayer,
 } from './maker'
 
 const picture = {
@@ -138,8 +142,11 @@ describe('what the editor offers', () => {
     )
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
     expect(reflection && makerEffectSummary(reflection)).toBe(
-      'Adds a reflection effect to the image.',
+      'Adds a reflection effect to the image. Draw a mask to define where the reflection should appear.',
     )
+    // The editor has no brush for flow maps, so it does not promise one
+    const flow = MAKER_EFFECTS.find(({ id }) => id === 'waterflow')
+    expect(flow && makerEffectSummary(flow)).toBe('Adds a flow animation.')
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
   })
 
@@ -217,6 +224,39 @@ describe('layers on the canvas', () => {
       width: 1920,
       height: 1080,
     })
+  })
+
+  it('finds a point along the axes of a turned picture, from its middle', () => {
+    const [layer] = picture.layers
+    const turned = { ...layer, origin: [500, 300], rotation: 90 } satisfies MakerLayer
+    // Turned a quarter clockwise, the picture's right is down on the canvas
+    const [along, across] = layerPoint(turned, 500, 400)
+    expect(along).toBeCloseTo(100)
+    expect(across).toBeCloseTo(0)
+  })
+
+  it('places a picture in a turned, scaled composition where the renderer draws it', () => {
+    const child: PictureLayer = {
+      ...structuredClone(picture.layers[0]),
+      parent: 30,
+      origin: [800, 450],
+      rotation: 10,
+    }
+    const composition: PictureLayer = {
+      ...structuredClone(picture.layers[0]),
+      id: 30,
+      texture: undefined,
+      origin: [700, 450],
+      scale: [0.5, 0.5],
+      rotation: 90,
+    }
+    const placed = placedPicture(
+      { ...picture, layers: [child, composition], properties: [] },
+      child,
+    )
+    // 100 to its right, at half size and a quarter turn, is 50 under it
+    expect(placed.origin.map(Math.round)).toEqual([700, 500])
+    expect(placed).toMatchObject({ scale: [0.5, 0.5], rotation: 100 })
   })
 
   it('keeps a moved layer on the canvas, in whole pixels', () => {

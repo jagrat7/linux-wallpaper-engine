@@ -1,26 +1,29 @@
-import { createContext, use, useRef, useState } from 'react'
-import { Image } from 'lucide-react'
-import { MAKER_IMAGE_TYPES, type MakerValue } from '@wallpaperx/contracts/maker'
+import { use, useRef, useState } from 'react'
+import { Brush, Image } from 'lucide-react'
+import { MAKER_IMAGE_TYPES, MAKER_MASK_DIR, type MakerValue } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/ui/icon-button'
+import { TextureContext } from '@/hooks/use-mask-painting'
 import { cn } from '@/lib/utils'
 import { PANEL_FIELD } from './number-field'
 
-/** Imports a picture into the project as a texture, returning its stem, or null when it fails. */
-export const ImportTextureContext = createContext<(file: File) => Promise<string | null>>(
-  async () => null,
-)
-
-/** Picture picker for an effect's texture slot: imports a PNG or JPEG into the project. */
+/**
+ * Picture picker for an effect's texture slot: imports a PNG or JPEG into the project. A mask can
+ * be painted over the preview instead, starting from the picture picked, if any.
+ */
 export function TextureControl({
   value,
   onChange,
   labelledBy,
+  mask,
 }: {
   value: string
   onChange: (value: MakerValue) => void
   labelledBy: string
+  /** The slot's key, when it takes a mask. */
+  mask?: string
 }) {
-  const importTexture = use(ImportTextureContext)
+  const { importTexture, painting, toggle } = use(TextureContext)
   const input = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
 
@@ -34,6 +37,8 @@ export function TextureControl({
     }
   }
 
+  const name = value.startsWith(`${MAKER_MASK_DIR}/`) ? 'Painted mask' : value
+
   return (
     <>
       <Button
@@ -43,14 +48,24 @@ export function TextureControl({
         disabled={importing}
         aria-labelledby={labelledBy}
         onClick={() => input.current?.click()}
-        title={value || 'Choose a picture'}
-        className={cn(PANEL_FIELD, 'h-7 w-full justify-start gap-1.5 px-2 font-normal')}
+        title={name || 'Choose a picture'}
+        className={cn(PANEL_FIELD, 'h-7 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal')}
       >
         <Image className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
         <span className={cn('min-w-0 truncate', !value && 'text-muted-foreground')}>
-          {importing ? 'Adding…' : value || 'Choose picture'}
+          {importing ? 'Adding…' : name || 'Choose picture'}
         </span>
       </Button>
+      {mask && (
+        <IconButton
+          icon={Brush}
+          size="sm"
+          pressed={painting === mask}
+          aria-label="Paint mask"
+          title={painting === mask ? 'Stop painting' : 'Paint on the preview'}
+          onClick={() => toggle(mask)}
+        />
+      )}
       <input
         ref={input}
         type="file"

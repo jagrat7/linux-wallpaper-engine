@@ -33,6 +33,8 @@ interface MakerPreviewProps {
   pending: boolean
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
+  /** Keeps the pointer from the wallpaper, so nothing in it moves with the mouse. */
+  pointerHeld?: boolean
   /** Drawn over the frame, at its size: the layer outlines. Told whether the frame is behind. */
   children?: (busy: boolean) => ReactNode
 }
@@ -63,6 +65,7 @@ export function MakerPreview({
   version,
   pending,
   onDropImage,
+  pointerHeld,
   children,
 }: MakerPreviewProps) {
   // The live preview, fetched through the app's own protocol, so only in the app window
@@ -117,6 +120,10 @@ export function MakerPreview({
   )
   const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (!canStream || !event.isPrimary) return
+    if (pointerHeld) {
+      live.setPointer(0.5, 0.5, 0)
+      return
+    }
     const rect = event.currentTarget.getBoundingClientRect()
     const x = (event.clientX - rect.left) / rect.width
     const y = (event.clientY - rect.top) / rect.height

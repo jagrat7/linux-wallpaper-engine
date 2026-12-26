@@ -1,0 +1,142 @@
+import { createContext, useRef, useState } from 'react'
+import {
+  findMakerEffect,
+  isMakerPropertyActive,
+  type MakerDocument,
+  type MakerLayer,
+} from '@wallpaperx/contracts/maker'
+import type { MakerChange } from '@/hooks/use-maker-editor'
+import { placedPicture, setEffectValue, type LayerPart } from '@/lib/maker'
+import type { Brush } from '@/lib/mask-brush'
+import { call, run } from '@/lib/rpc'
+
+/** The brush as its settings show it. */
+export interface BrushSettings extends Brush {
+  /** Tints the picture where the mask lets the effect through. */
+  showMask: boolean
+}
+
+/** What the controls of an effect's texture slots do beyond setting a value. */
+interface TextureTools {
+  /** Imports a picture into the project as a texture, returning its stem, or null when it fails. */
+  importTexture: (file: File) => Promise<string | null>
+  /** The key of the picked effect's texture slot being painted. */
+  painting: string | null
+  /** Starts painting a slot of the picked effect, or stops when it is being painted. */
+  toggle: (key: string) => void
+  brush: BrushSettings
+  /** The largest brush: across half the canvas. */
+  maxSize: number
+  setBrush: (change: Partial<BrushSettings>) => void
+}
+
+export const TextureContext = createContext<TextureTools>({
+  importTexture: async () => null,
+  painting: null,
+  toggle: () => undefined,
+  brush: { mode: 'paint', size: 40, opacity: 1, hardness: 0.5, showMask: true },
+  maxSize: 40,
+  setBrush: () => undefined,
+})
+
+/**
+ * Painting the mask of the effect whose settings show: which of its slots is being painted, the
+ * brush, and saving strokes. Picking anything else stops it.
+ */
+export function useMaskPainting({
+  projectId,
+  document,
+  layer,
+  part,
+  change,
+  importTexture,
+}: {
+  projectId: string
+  document: MakerDocument
+  layer: MakerLayer | null
+  /** The row picked under the layer: an effect's id. */
+  part: LayerPart | null
+  change: MakerChange
+  importTexture: (file: File, target?: 'mask') => Promise<string | null>
+}) {
+  const [slot, setSlot] = useState<{ effect: number; key: string } | null>(null)
+  const maxSize = Math.round(Math.max(document.width, document.height) / 2)
+  const [brush, setBrush] = useState<BrushSettings>(() => ({
+    mode: 'paint',
+    size: Math.round(maxSize / 8),
+    opacity: 1,
+    hardness: 0.5,
+    showMask: true,
+  }))
+  const strokes = useRef(Promise.resolve())
+
+  const picture = layer?.kind === 'image' ? layer : null
+  const effect =
+    slot?.effect === part ? picture?.effects.find(({ id }) => id === slot?.effect) : undefined
+  const definition = effect && findMakerEffect(effect.effect)
+  const property =
+    effect &&
+    definition?.properties.find(
+      (candidate) =>
+        candidate.key === slot?.key && isMakerPropertyActive(effect, definition, candidate),
+    )
+
+  const readTexture = async (texture: string) => {
+    const result = await run(
+      call('maker.mutate', { kind: 'readTexture', id: projectId, texture }),
+    ).catch(() => null)
+    return result?.success ? (result.image ?? null) : null
+  }
+
+  const saveStroke = (png: Promise<Blob | null>, accept: (texture: string | null) => boolean) => {
+    if (!picture || !effect || !property) return
+    strokes.current = strokes.current.then(async () => {
+      const blob = await png
+      const file = blob && new File([blob], `${effect.effect}_mask.png`, { type: blob.type })
+      const texture = file && (await importTexture(file, 'mask'))
+      if (!accept(texture) || !texture) return
+      change((current) => {
+        // The effect as it is by now, or not at all once it is removed
+        const now = current.layers
+          .flatMap((candidate) => (candidate.kind === 'image' ? candidate.effects : []))
+          .find(({ id }) => id === effect.id)
+        // A stroke that changed nothing is the same mask, and no edit
+        if (!now || now.values[property.key] === texture) return current
+        return setEffectValue(current, picture.id, now, property, texture)
+      })
+    })
+  }
+
+  const context: TextureTools = {
+    importTexture,
+    painting: property?.key ?? null,
+    toggle: (key) =>
+      setSlot(typeof part === 'number' && property?.key !== key ? { effect: part, key } : null),
+    brush,
+    maxSize,
+    setBrush: (changes) =>
+      setBrush((current) => {
+        const next = { ...current, ...changes }
+        return { ...next, size: Math.min(maxSize, Math.max(1, Math.round(next.size))) }
+      }),
+  }
+
+  return {
+    context,
+    /** What the painter over the preview needs, while a mask is being painted. */
+    painter:
+      picture && effect && property
+        ? {
+            layer: placedPicture(document, picture),
+            texture: String(effect.values[property.key] ?? ''),
+            brush,
+            showMask: brush.showMask,
+            readTexture,
+            saveStroke,
+          }
+        : null,
+    stop: () => setSlot(null),
+    /** Ends once every stroke so far is in the document. */
+    settled: () => strokes.current,
+  }
+}
