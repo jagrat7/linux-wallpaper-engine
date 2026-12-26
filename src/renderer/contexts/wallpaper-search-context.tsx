@@ -6,6 +6,7 @@ import {
   availableResolutionsAtom,
   availableTagsAtom,
   filterAgeRatingAtom,
+  filterColorAtom,
   filterCompatibilityAtom,
   filterResolutionAtom,
   filterTagsAtom,
@@ -14,6 +15,7 @@ import {
   sortByAtom,
   sortOrderAtom,
 } from '@/contexts/atoms/search-atoms'
+import type { WallpaperColor } from '@wallpaperx/contracts/color'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
@@ -54,6 +56,8 @@ interface WallpaperFilterContextType {
   filterCompatibility: CompatibilityStatus[]
   setFilterCompatibility: (statuses: CompatibilityStatus[]) => void
   toggleFilterCompatibility: (status: CompatibilityStatus) => void
+  filterColor: WallpaperColor[]
+  setFilterColor: (colors: WallpaperColor[]) => void
   clearAllFilters: () => void
 }
 
@@ -64,6 +68,7 @@ export function WallpaperSearchProvider({ children }: { children: ReactNode }) {
   const setFilterAgeRating = useAtomSet(filterAgeRatingAtom)
   const setFilterTags = useAtomSet(filterTagsAtom)
   const setFilterResolution = useAtomSet(filterResolutionAtom)
+  const setFilterColor = useAtomSet(filterColorAtom)
   const setFilterCompatibility = useAtomSet(filterCompatibilityAtom)
   const setSortBy = useAtomSet(sortByAtom)
   const setSortOrder = useAtomSet(sortOrderAtom)
@@ -74,6 +79,7 @@ export function WallpaperSearchProvider({ children }: { children: ReactNode }) {
       setFilterAgeRating(settings.filterAgeRating ?? [])
       setFilterTags(settings.filterTags)
       setFilterResolution(settings.filterResolution)
+      setFilterColor(settings.filterColor)
       setFilterCompatibility(settings.filterCompatibility)
       setSortBy(settings.sortBy)
       setSortOrder(settings.sortOrder)
@@ -81,6 +87,7 @@ export function WallpaperSearchProvider({ children }: { children: ReactNode }) {
   }, [
     settings,
     setFilterAgeRating,
+    setFilterColor,
     setFilterCompatibility,
     setFilterResolution,
     setFilterTags,
@@ -143,6 +150,7 @@ export function useWallpaperFilter() {
   const [availableTags, setAvailableTags] = useAtom(availableTagsAtom)
   const [filterResolution, setFilterResolutionValue] = useAtom(filterResolutionAtom)
   const [availableResolutions, setAvailableResolutions] = useAtom(availableResolutionsAtom)
+  const [filterColor, setFilterColorValue] = useAtom(filterColorAtom)
   const [filterCompatibility, setFilterCompatibilityValue] = useAtom(filterCompatibilityAtom)
   const updateSettings = useAtomSet(updateSettingsAtom)
 
@@ -226,6 +234,14 @@ export function useWallpaperFilter() {
     [setFilterResolutionValue, updateSettings],
   )
 
+  const setFilterColor = useCallback(
+    (colors: WallpaperColor[]) => {
+      setFilterColorValue(colors)
+      updateSettings({ filterColor: colors })
+    },
+    [setFilterColorValue, updateSettings],
+  )
+
   const setFilterCompatibility = useCallback(
     (statuses: CompatibilityStatus[]) => {
       setFilterCompatibilityValue(statuses)
@@ -253,7 +269,9 @@ export function useWallpaperFilter() {
     setFilterResolution([])
     setFilterTags([])
     setFilterCompatibility([])
+    setFilterColor([])
   }, [
+    setFilterColor,
     setFilterType,
     setFilterAgeRating,
     setFilterResolution,
@@ -282,9 +300,13 @@ export function useWallpaperFilter() {
       filterCompatibility,
       setFilterCompatibility,
       toggleFilterCompatibility,
+      filterColor,
+      setFilterColor,
       clearAllFilters,
     }),
     [
+      filterColor,
+      setFilterColor,
       availableResolutions,
       availableTags,
       filterAgeRating,

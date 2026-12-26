@@ -7,12 +7,18 @@ const [aurora] = SAMPLE_WALLPAPERS
 const test = machineTest({ noBackend: true })
 
 test('explains how to install a missing backend', async ({ screen, electron, machine }) => {
+  const dialog = screen.getByRole('dialog')
+
+  // From the wallpaper's tile, and from its details
+  await screen.getByRole('button', `Apply ${aurora.title}`).tap()
+  await expect(dialog.getByRole('heading', 'linux-wallpaperengine is missing')).toBeVisible()
+  await dialog.getByRole('button', 'Dismiss').tap()
+  await expect(dialog).toBeHidden()
+
   await openDetails({ screen, electron }, aurora)
   await detailsPanel({ electron })
     .getByRole('button', /^Apply/)
     .tap()
-
-  const dialog = screen.getByRole('dialog')
   await expect(dialog.getByRole('heading', 'linux-wallpaperengine is missing')).toBeVisible()
   // Install where this host has a route (#186), else the install docs; never pressed here
   await expect(dialog.getByRole('button', /^(Install|How to install)$/)).toBeVisible()

@@ -4,22 +4,25 @@ import { Effect } from 'effect'
 import { call, dataOf, errorOf, isLoading, refetch, rpcQuery, runtime } from '@/lib/rpc'
 import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperColor } from '@wallpaperx/contracts/color'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import { isOffered, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperColorKey } from '@/hooks/use-wallpaper-colors'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 
 export interface FilterSortOptions {
-  /** The desktop's theme by name: of the themes' wallpapers, only its own are listed. */
-  theme: string | null
   searchQuery: string
   filterType: WallpaperFilterType[]
   filterAgeRating: AgeRating[]
   filterTags: string[]
   filterResolution: string[]
   filterCompatibility: CompatibilityStatus[]
+  filterColor: WallpaperColor[]
   sortBy: SortBy
   sortOrder: SortOrder
   compatibilityMap?: Record<string, CompatibilityStatus>
+  /** Each wallpaper's main colour, by `wallpaperColorKey`. */
+  colors?: Record<string, WallpaperColor>
 }
 
 /**
@@ -37,11 +40,13 @@ export function filterAndSortWallpapers(
     filterTags,
     filterResolution,
     filterCompatibility,
+    filterColor,
+    colors,
     sortBy,
     sortOrder,
     compatibilityMap,
   } = options
-  let result = wallpapers.filter((wallpaper) => isOffered(wallpaper, options.theme))
+  let result = [...wallpapers]
 
   const normalizedSearchQuery = searchQuery.trim().toLowerCase()
   const hasSearchQuery = normalizedSearchQuery.length > 0
@@ -60,6 +65,7 @@ export function filterAndSortWallpapers(
     hasAgeRatingFilter ||
     hasTagFilter ||
     hasCompatFilter ||
+    filterColor.length > 0 ||
     hasResolutionFilter
   ) {
     result = result.filter((w) => {
@@ -88,6 +94,10 @@ export function filterAndSortWallpapers(
       if (compatSet && compatibilityMap) {
         const status = compatibilityMap[wallpaperKey(w.provider, w.id)] ?? 'unknown'
         if (!compatSet.has(status)) return false
+      }
+      if (filterColor.length > 0) {
+        const color = colors?.[wallpaperColorKey(w)]
+        if (!color || !filterColor.includes(color)) return false
       }
       return true
     })
@@ -118,6 +128,18 @@ export function filterAndSortWallpapers(
   })
 
   return result
+}
+
+/** How many wallpapers each tag has once every filter but the tags is applied. */
+export function countTags(
+  wallpapers: Wallpaper[],
+  options: FilterSortOptions,
+): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const wallpaper of filterAndSortWallpapers(wallpapers, { ...options, filterTags: [] })) {
+    for (const tag of new Set(wallpaper.tags)) counts[tag] = (counts[tag] ?? 0) + 1
+  }
+  return counts
 }
 
 // Rescans every provider, then reads the library again
@@ -164,12 +186,16 @@ export function useWallpapers() {
       lastAppliedAt: w.lastAppliedAt,
     }))
   }, [rawWallpapers])
+  const offered = useMemo(
+    () => wallpapers.filter((wallpaper) => isOffered(wallpaper, theme)),
+    [wallpapers, theme],
+  )
 
   return {
-    /** Raw data from the backend (before transformation), useful for extracting tags/resolutions */
-    rawWallpapers,
     /** Transformed wallpapers with platform-compatible media URLs, every desktop theme's among them */
     wallpapers,
+    /** The ones to browse and pick from: of the desktop themes' wallpapers, only the current theme's */
+    offered,
     /** The desktop's theme by name, when it has one */
     theme,
     isLoading: isLoading(result),
