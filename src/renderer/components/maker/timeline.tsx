@@ -1,5 +1,6 @@
 import { Curve } from './timeline-curve'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
 import { ChevronLeft, ChevronRight, DiamondPlus, DiamondMinus, Play, Pause } from 'lucide-react'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import {
@@ -31,7 +32,11 @@ export function Timeline({
   const timing = document.timing ?? DEFAULT_TIMING
   const { length, fps, mode } = timing
   const [position, setPosition] = useState(0)
-  const frame = Math.min(position, length)
+  // The renderer samples continuously, even on a one-frame-per-second timeline.
+  // Snap to an editable whole frame when paused.
+  const sample = Math.min(position, length)
+  const frame = Math.round(sample)
+  const reverse = useRef(false)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState('')
   const options = channels(layer)
@@ -47,27 +52,32 @@ export function Timeline({
     : sampleKeys(keys, frame, channel?.base ?? 0)
   const jump = (at: number) => {
     setPlaying(false)
+    reverse.current = false
     setPosition(Math.round(at))
   }
   const preview = useEffectEvent(seek)
   useEffect(() => {
-    if (live) preview(frame)
-  }, [frame, live])
-  const startFrame = useEffectEvent(() => (frame === length ? 0 : frame))
+    if (live) preview(playing ? sample : frame)
+  }, [frame, sample, playing, live])
+  const startFrame = useEffectEvent(() => {
+    if (mode === 'mirror') return reverse.current ? 2 * length - frame : frame
+    return frame === length ? 0 : frame
+  })
   useEffect(() => {
     if (!playing) return undefined
     const start = performance.now()
     const from = startFrame()
     const tick = () => {
-      const elapsed = from + Math.floor(((performance.now() - start) * fps) / 1000)
+      const elapsed = from + ((performance.now() - start) * fps) / 1000
+      reverse.current = mode === 'mirror' && elapsed % (2 * length) >= length
       setPosition(playbackFrame(elapsed, { length, mode, fps }))
       if (mode === 'single' && elapsed >= length) setPlaying(false)
     }
-    const timer = setInterval(tick, 1000 / Math.min(fps, 30))
+    const timer = setInterval(tick, 1000 / MAKER_PREVIEW_FPS)
     return () => clearInterval(timer)
   }, [playing, length, mode, fps])
   function configure(patch: Partial<MakerTiming>) {
-    setPlaying(false)
+    jump(frame)
     change((doc) => ({ ...doc, timing: { ...timing, ...patch } }))
   }
   function write(key?: MakerKey) {
@@ -82,7 +92,12 @@ export function Timeline({
       aria-label="Timeline"
       className="bg-card scrollbar-styled mt-3 max-h-[55%] shrink-0 overflow-auto rounded-lg border p-2 text-xs"
     >
-      <div className="flex flex-wrap items-center gap-1">
+      <div
+        className="flex flex-wrap items-center gap-1"
+        onFocus={(event) => {
+          if (event.target instanceof HTMLInputElement) setPlaying(false)
+        }}
+      >
         <IconButton
           icon={playing ? Pause : Play}
           disabled={!live}
@@ -142,7 +157,7 @@ export function Timeline({
       {!live && <p>Live playback needs the desktop app and a renderer with live editing.</p>}
       <Curve discrete={discrete} keys={keys} length={length} frame={frame} seek={jump} />
       {channel ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2" onFocus={() => setPlaying(false)}>
           <select
             className={selectStyle + ' max-w-60 min-w-28 flex-1'}
             aria-label="Channel"
