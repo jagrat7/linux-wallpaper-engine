@@ -26,6 +26,7 @@ import {
   readProjects,
   readProject,
   renderProject,
+  showInPreview,
   writeProject,
 } from '../../utils/maker-project'
 import { invalidationService } from '../invalidation'
@@ -83,7 +84,15 @@ class MakerService implements IMakerService {
       readProjects(root),
     ])
     const canStream = accepts.includes('--headless') && accepts.includes('--frame-stream')
-    return { root, sharedWithEditor: assetsDir !== null, assetsDir, canRender, canStream, projects }
+    return {
+      root,
+      sharedWithEditor: assetsDir !== null,
+      assetsDir,
+      canRender,
+      canStream,
+      canEditLive: accepts.includes('--properties-file'),
+      projects,
+    }
   }
 
   /** Serializes edits and captures so file writes cannot overlap or race a preview. */
@@ -115,6 +124,10 @@ class MakerService implements IMakerService {
         )
         invalidationService.emit('wallpaper.getWallpapers')
         return { success: true, project: await readProject(id, dir) }
+      }
+
+      if (action.kind === 'preview') {
+        return { success: true, live: await showInPreview(action.id, action.document) }
       }
 
       const { root, assetsDir } = await this.snapshot()
@@ -158,6 +171,8 @@ class MakerService implements IMakerService {
         }))
       } else {
         await writeProject(dir, buildProject(action.document), assetsDir)
+        const live = await showInPreview(action.id, action.document)
+        return { success: true, project: await readProject(action.id, dir), live }
       }
       return { success: true, project: await readProject(action.id, dir) }
     } catch (error) {

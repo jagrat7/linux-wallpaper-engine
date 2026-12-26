@@ -22,7 +22,9 @@ interface MakerPreviewProps {
   height: number
   /** Whether linux-wallpaperengine is installed to draw frames. */
   canRender: boolean
-  /** An edit is waiting for its save, so the frame shown is about to change. */
+  /** A new number starts the stream again, from the project as saved. */
+  version: number
+  /** An edit the running preview cannot show is on its way, so the frame shown is out of date. */
   pending: boolean
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
@@ -44,15 +46,16 @@ function previewView(zoom: number, x: number, y: number) {
 
 /**
  * The project as linux-wallpaperengine draws it. Where the renderer can stream frames off
- * screen, the preview plays live and starts again after every save; otherwise it is one frame,
- * rendered again after every save. The last good frame stays up while the next renders, so the
- * preview never blanks or flickers.
+ * screen, the preview plays live, and starts again after an edit it cannot take while it plays;
+ * otherwise it is one frame, rendered again after every save. The last good frame stays up while
+ * the next renders, so the preview never blanks or flickers.
  */
 export function MakerPreview({
   project,
   width,
   height,
   canRender,
+  version,
   pending,
   onDropImage,
   children,
@@ -84,12 +87,6 @@ export function MakerPreview({
   const canvas = useRef<HTMLCanvasElement>(null)
   // Bumped by Retry: a new address starts the stream again
   const [attempt, setAttempt] = useState(0)
-  // The saved document the stream plays. A thumbnail written since makes the project newer too,
-  // but leaves its document the same object, so the stream plays on
-  const [streamed, setStreamed] = useState({ document: project.document, at: project.updatedAt })
-  if (project.document !== streamed.document) {
-    setStreamed({ document: project.document, at: project.updatedAt })
-  }
   // Leaving takes the still the project list shows, when it lacks edits saved since, even ones
   // from a session that ended without leaving the editor
   const leave = useEffectEvent(() => {
@@ -107,7 +104,7 @@ export function MakerPreview({
   const live = usePreviewStream(
     canvas,
     canStream
-      ? `${makerPreviewUrl(project.id, streamed.at)}&attempt=${attempt}&detail=${detail}`
+      ? `${makerPreviewUrl(project.id, version)}&attempt=${attempt}&detail=${detail}`
       : null,
   )
   const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {

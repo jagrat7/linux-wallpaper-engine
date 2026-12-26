@@ -1,3 +1,4 @@
+import { existsSync, rmSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -702,6 +703,149 @@ export async function renderProject({
   }
 }
 
+// ── Live edits ─────────────────────────────────────────────────────────────
+
+/** The preview now in the editor. */
+interface LivePreview {
+  id: string
+  /** The folder it plays from, a copy of the project whose values can change (`bindDocument`). */
+  dir?: string
+  shape?: string
+  /** Set once the renderer has drawn a frame and listens for SIGUSR1. */
+  renderer?: ChildProcess
+}
+
+// The newest request for a preview takes this, so an older one still starting knows to give up
+let livePreview: LivePreview | null = null
+
+// Every folder made for a preview and not removed yet
+const liveCopies = new Set<string>()
+const removeLiveCopy = (dir: string) =>
+  fs.rm(dir, { recursive: true, force: true }).then(
+    () => void liveCopies.delete(dir),
+    () => undefined,
+  )
+process.on('exit', () => {
+  for (const dir of liveCopies) rmSync(dir, { recursive: true, force: true })
+})
+
+const LIVE_VALUES = 'values.json'
+// The layer values a live edit draws just as a fresh start would, at the defaults scene.json omits.
+// Not `visible`: a layer hidden at the start stays hidden
+const LIVE_LAYER = {
+  alpha: 1,
+  angles: vector(0, 0, 0),
+  brightness: 1,
+  color: WHITE,
+  scale: vector(1, 1, 1),
+}
+
+/**
+ * A document's scene with the values that can change live moved to hidden user properties, which
+ * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
+ * anything not bound here, needs a fresh start.
+ */
+export function bindDocument(document: MakerDocument) {
+  const { files } = buildProject(document)
+  const [project, scene] = ['project.json', 'scene.json'].map((name) =>
+    JSON.parse(files.find((file) => file.path === name)?.data ?? ''),
+  )
+  const values: Record<string, string> = {}
+  const properties: Record<string, unknown> = {}
+  const bind = (owner: Record<string, unknown>, id: number | string, keys: string[]) => {
+    for (const key of keys) {
+      let value = owner[key]
+      if (typeof value === 'string') {
+        const parts = value.trim().split(/\s+/).map(Number)
+        if (![2, 3, 4].includes(parts.length) || parts.some(Number.isNaN)) continue
+        // The renderer takes a vector as a colour, which has three or four parts
+        value = vector(...parts, ...(parts.length === 2 ? [0] : []))
+      } else if (typeof value !== 'number') continue
+      const name = `WPX_${id}_${key}`
+      values[name] = String(value)
+      properties[name] = { type: typeof value === 'number' ? 'slider' : 'color', value }
+      owner[key] = { user: name, value: null }
+    }
+  }
+  bind(scene.general, 'scene', ['clearcolor'])
+  for (const object of scene.objects) {
+    // Particles start at random, so nothing tells whether a live edit draws them right
+    if (object.font || object.particle) continue
+    if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
+    bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    for (const effect of object.effects ?? []) {
+      // Its ripples build on the frames before
+      if (effect.file.includes('/cursorripple/')) continue
+      for (const { id, constantshadervalues = {} } of effect.passes) {
+        bind(constantshadervalues, id, Object.keys(constantshadervalues))
+      }
+    }
+  }
+  const shape = makerJson([scene, project.general])
+  Object.assign(project.general.properties, properties)
+  return {
+    shape,
+    values: JSON.stringify({ default: values }),
+    files: { 'project.json': makerJson(project), 'scene.json': makerJson(scene) },
+  }
+}
+
+/** Shows an edited document in the project's running preview; false when it needs a new one. */
+export async function showInPreview(id: string, document: MakerDocument): Promise<boolean> {
+  if (livePreview?.id !== id) return false
+  const { dir, renderer, shape } = livePreview
+  if (!dir || !renderer) return false
+  const next = bindDocument(document)
+  if (next.shape !== shape) return false
+  const file = path.join(dir, LIVE_VALUES)
+  try {
+    // Moved into place whole, as the renderer may be reading the one before
+    await fs.writeFile(`${file}.new`, next.values)
+    await fs.rename(`${file}.new`, file)
+    return renderer.kill('SIGUSR1')
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Writes the folder a live preview plays from: the bound scene, and hard links to the project's
+ * own files, as the renderer opens nothing outside the folder it plays. It goes beside the folder
+ * of projects, as a change inside a project would make it look newly added to the library. Folders
+ * left by an app that was killed go.
+ */
+async function writeLiveCopy(root: string, id: string, document: MakerDocument) {
+  const beside = path.dirname(root)
+  for (const name of await fs.readdir(beside)) {
+    const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
+    if (pid && !existsSync(`/proc/${pid}`)) await removeLiveCopy(path.join(beside, name))
+  }
+  const copy = await fs.mkdtemp(path.join(beside, `.wallpaperx-preview-${process.pid}-`))
+  liveCopies.add(copy)
+  try {
+    const entries = await fs.readdir(path.join(root, id), { withFileTypes: true })
+    const folders = entries.flatMap((entry) =>
+      entry.isDirectory() ? path.join(root, id, entry.name) : [],
+    )
+    await hostExecFileAsync('cp', ['-al', ...folders, copy])
+    const { shape, values, files } = bindDocument(document)
+    for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
+      await fs.writeFile(path.join(copy, name), data)
+    }
+    return { dir: copy, shape }
+  } catch (error) {
+    await removeLiveCopy(copy)
+    throw error
+  }
+}
+
+/** Whether a process handles SIGUSR1, which ends one that does not, such as a wrapper script. */
+async function handlesReload(pid: number | undefined) {
+  const status = await fs.readFile(`/proc/${pid}/status`, 'utf8').catch(() => '')
+  const caught = BigInt(`0x${/^SigCgt:\s*(\w+)/m.exec(status)?.[1] ?? '0'}`)
+  return (caught & (1n << BigInt(os.constants.signals.SIGUSR1 - 1))) !== 0n
+}
+
 export interface StreamOptions {
   projectDir: string
   assetsDir: string | null
@@ -711,6 +855,8 @@ export interface StreamOptions {
   fps: number
   /** The preview URL which owns the socket and can send pointer samples to it. */
   pointerSession?: string
+  /** The preview that takes edits while this stream plays its copy, deleted when it ends. */
+  live?: LivePreview
 }
 
 const pointerStreams = new Map<string, Duplex>()
@@ -734,6 +880,7 @@ export function streamProject({
   height,
   fps,
   pointerSession,
+  live,
 }: StreamOptions): ReadableStream<Uint8Array> {
   const args = [
     '--headless',
@@ -741,12 +888,14 @@ export function streamProject({
     // Node hands the child a socket as its fourth descriptor; the renderer writes to it as is
     '--frame-stream',
     '/dev/fd/3',
+    ...(live ? ['--properties-file', path.join(projectDir, LIVE_VALUES)] : []),
     projectDir,
   ]
   const proc = hostSpawn('linux-wallpaperengine', args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
   })
   const { exited, detail } = watchRenderer(proc)
+  if (live) void exited.then(() => removeLiveCopy(projectDir))
   const frames = proc.stdio[3]
   if (!(frames instanceof Duplex)) {
     void stopRenderer(proc, exited)
@@ -762,6 +911,12 @@ export function streamProject({
     }
   }
   frames.on('error', () => void stopRenderer(proc, exited))
+  if (live) {
+    // The renderer sets up its signals before it draws
+    frames.once('data', async () => {
+      if (await handlesReload(proc.pid)) live.renderer = proc
+    })
+  }
 
   return new ReadableStream<Uint8Array>(
     {
@@ -838,7 +993,10 @@ export async function makerPreviewResponse(
   const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
-  const { root, assetsDir, canStream } = await snapshot()
+  // Before the project is read, so an edit saved since is not taken by the preview this replaces
+  const live: LivePreview = { id }
+  livePreview = live
+  const { root, assetsDir, canStream, canEditLive } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
@@ -847,8 +1005,18 @@ export async function makerPreviewResponse(
   if (!project) return new Response('No such project', { status: 404, headers })
   const { width, height } = project.document
   const zoomed = url.searchParams.get('detail') === 'high'
+  // Without a copy, as on a disk that is full or has no hard links, the project itself plays and
+  // every edit restarts it
+  if (canEditLive) {
+    Object.assign(live, await writeLiveCopy(root, id, project.document).catch(() => undefined))
+  }
+  if (livePreview !== live) {
+    if (live.dir) await removeLiveCopy(live.dir)
+    return new Response('A newer preview replaced this one', { status: 409, headers })
+  }
   const body = streamProject({
-    projectDir: dir,
+    projectDir: live.dir ?? dir,
+    live: live.dir ? live : undefined,
     assetsDir,
     ...previewSize(width, height, zoomed ? MAKER_ZOOMED_PREVIEW_SIDE : MAKER_PREVIEW_SIDE),
     fps: zoomed ? MAKER_PREVIEW_FPS / 2 : MAKER_PREVIEW_FPS,

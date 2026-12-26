@@ -1,5 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import type { MakerDocument, MakerProject } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_PREVIEW_FPS,
+  type MakerDocument,
+  type MakerProject,
+} from '@wallpaperx/contracts/maker'
 import { invalidate, rpcCall } from '@/lib/rpc'
 
 const SAVE_DELAY_MS = 300
@@ -43,6 +47,10 @@ export function useMakerEditor(project: MakerProject) {
   const [saving, setSaving] = useState(false)
   // The last removal, so it can be undone from the notice that reports it
   const [removed, setRemoved] = useState<{ label: string; at: number } | null>(null)
+  const [version, setVersion] = useState(0)
+  // Whether the running preview took the newest edit sent to it
+  const [shownLive, setShownLive] = useState(true)
+  const sending = useRef(false)
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saves = useRef<Promise<boolean>>(Promise.resolve(true))
@@ -59,7 +67,10 @@ export function useMakerEditor(project: MakerProject) {
       .then(
         async (result) => {
           setError(result.success ? null : result.error)
-          if (result.success) void invalidate('maker.render', { id: project.id })
+          if (result.success) {
+            if (!result.live) setVersion((current) => current + 1)
+            void invalidate('maker.render', { id: project.id })
+          }
           // Saving lasts until the project's new version is known, so the preview's restart
           // follows straight on and the editor never looks caught up in between
           await invalidate('maker.snapshot').catch(() => undefined)
@@ -72,9 +83,24 @@ export function useMakerEditor(project: MakerProject) {
       )
       .finally(() => {
         // Only the save of the newest edit settles the editor; an older one has a successor
-        if (timer.current === null && latest.current === next) setSaving(false)
+        if (timer.current !== null || latest.current !== next) return
+        setSaving(false)
+        setShownLive(true)
       })
     return saves.current
+  }
+
+  const showLatestLive = async () => {
+    if (sending.current) return
+    sending.current = true
+    for (let sent: MakerDocument | null = null; sent !== latest.current;) {
+      sent = latest.current
+      const action = { kind: 'preview', id: project.id, document: sent } as const
+      const result = await rpcCall('maker.mutate', action).catch(() => null)
+      setShownLive(result?.success === true && result.live === true)
+      await new Promise((resolve) => setTimeout(resolve, 1000 / MAKER_PREVIEW_FPS))
+    }
+    sending.current = false
   }
 
   /** Saves whatever is still waiting; resolves to whether the project on disk is current. */
@@ -96,6 +122,7 @@ export function useMakerEditor(project: MakerProject) {
     latest.current = next
     setDocument(next)
     setSaving(true)
+    void showLatestLive()
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = setTimeout(save, SAVE_DELAY_MS)
   }
@@ -177,6 +204,7 @@ export function useMakerEditor(project: MakerProject) {
     setRemoved(null)
     latest.current = next
     setDocument(next)
+    setVersion((current) => current + 1)
     void invalidate('maker.render', { id: project.id })
     void invalidate('maker.snapshot')
   }
@@ -185,6 +213,10 @@ export function useMakerEditor(project: MakerProject) {
     document,
     error,
     saving,
+    /** Counts the preview's starts: an edit it cannot show while it plays adds one. */
+    version,
+    /** An edit is on its way that the running preview does not show. */
+    behind: saving && !shownLive,
     change,
     flush,
     retry,

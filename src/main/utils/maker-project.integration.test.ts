@@ -4,12 +4,17 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
+import { createTestEnv } from '#test/helpers/test-env'
+import { waitFor } from '#test/helpers/fake-commands'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
 import { hostCommandExists, hostExecFileAsync } from './host'
 import {
+  bindDocument,
   buildProject,
+  makerPreviewResponse,
   newDocument,
   renderProject,
+  showInPreview,
   streamProject,
   writeProject,
 } from './maker-project'
@@ -38,6 +43,7 @@ const canStream = /\s--headless\s/.test(help) && /\s--frame-stream\s/.test(help)
 const WIDTH = 640
 const HEIGHT = 360
 const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-test-'))
+const projects = path.join(scratch, 'projects')
 
 afterAll(async () => {
   await fs.rm(scratch, { recursive: true, force: true })
@@ -55,7 +61,7 @@ async function render(name: string, document: MakerDocument, headless = false) {
 }
 
 async function write(name: string, document: MakerDocument) {
-  const projectDir = path.join(scratch, name)
+  const projectDir = path.join(projects, name)
   await writeProject(projectDir, buildProject(document), assetsDir)
   await fs.writeFile(
     path.join(projectDir, 'materials/background.tex'),
@@ -125,6 +131,29 @@ const renderersOf = async (projectDir: string) => {
   )
   return lines.filter((line) => line.includes('--frame-stream') && line.includes(projectDir))
 }
+
+const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve()) =>
+  makerPreviewResponse(new Request(`maker-preview://project/${id}`), async () => {
+    await ready
+    return {
+      root: projects,
+      sharedWithEditor: false,
+      assetsDir,
+      canRender: true,
+      canStream: true,
+      canEditLive: true,
+      projects: [],
+    }
+  })
+
+async function openPreview(id: string) {
+  const reader = (await requestPreview(id)).body!.getReader()
+  const next = async () => Buffer.from((await reader.read()).value!).subarray(16)
+  return { next, close: () => reader.cancel() }
+}
+
+const copies = async () =>
+  (await fs.readdir(scratch)).filter((name) => name.startsWith('.wallpaperx-preview-'))
 
 const sound = (loop: boolean, visible = true): MakerLayer => ({
   kind: 'sound',
@@ -465,6 +494,79 @@ describe('scene project generator', () => {
     })
   })
 
+  it('gives edits that can be shown live the same shape, and any other a new one', () => {
+    const document = rippling()
+    document.layers.push(...composed(0).layers.slice(2))
+    const { shape, values } = bindDocument(document)
+    const edited = (edit: (layers: any[]) => void) => {
+      const copy = structuredClone(document)
+      edit(copy.layers)
+      return bindDocument(copy)
+    }
+    for (const edit of [
+      ([picture]: any[]) => (picture.rotation = 30),
+      ([picture]: any[]) => (picture.effects[0].values.ripplestrength = 0.1),
+      ([, solid]: any[]) => Object.assign(solid, { origin: [10, 20], color: '0 1 0' }),
+    ]) {
+      expect(edited(edit).shape).toBe(shape)
+      expect(edited(edit).values).not.toBe(values)
+    }
+    for (const edit of [
+      ([picture]: any[]) => (picture.visible = false),
+      ([picture]: any[]) => (picture.colorBlendMode = 2),
+      ([picture]: any[]) => (picture.effects = []),
+      ([, solid]: any[]) => (solid.size = [10, 10]),
+      (layers: any[]) => layers.push(layers.shift()),
+    ]) {
+      expect(edited(edit).shape).not.toBe(shape)
+    }
+  })
+
+  it('opens a preview without changing its project folder, whose time is its Date Added', async () => {
+    const env = createTestEnv()
+    try {
+      const project = await write('wpx-opened', newDocument('opened', WIDTH, HEIGHT))
+      const added = new Date('2024-01-01')
+      await fs.utimes(project, added, added)
+      const running = `.wallpaperx-preview-${process.ppid}-other-app`
+      await fs.mkdir(path.join(scratch, running))
+      await fs.mkdir(path.join(scratch, '.wallpaperx-preview-99999999-killed'))
+
+      const preview = await openPreview('wpx-opened')
+      const [renderer] = await waitFor(env.liveBackends, (backends) => backends.length > 0)
+      const folder = renderer.args.at(-1)!
+      expect(path.dirname(folder)).toBe(scratch)
+      expect(existsSync(path.join(folder, 'materials/background.tex'))).toBe(true)
+      expect(await copies()).toHaveLength(2)
+      expect((await fs.stat(project)).mtime).toEqual(added)
+
+      await preview.close()
+      await expect.poll(copies).toEqual([running])
+      expect((await fs.stat(project)).mtime).toEqual(added)
+      await fs.rmdir(path.join(scratch, running))
+    } finally {
+      env.dispose()
+    }
+  })
+
+  it('starts one renderer, for the newest request, when an older one is slower', async () => {
+    const env = createTestEnv()
+    try {
+      await write('wpx-raced', newDocument('raced', WIDTH, HEIGHT))
+      const slow = Promise.withResolvers<void>()
+      const older = requestPreview('wpx-raced', slow.promise)
+      const newer = await openPreview('wpx-raced')
+      slow.resolve()
+      expect((await older).status).toBe(409)
+      await waitFor(env.liveBackends, (backends) => backends.length === 1)
+      expect(await copies()).toHaveLength(1)
+      await newer.close()
+      await expect.poll(copies).toEqual([])
+    } finally {
+      env.dispose()
+    }
+  })
+
   it.skipIf(!canRender)(
     'renders a project with two effects to a frame that shows them',
     async () => {
@@ -602,6 +704,30 @@ describe('scene project generator', () => {
         0, 10, 20,
       ])
       expect(still[2].subarray(16).equals(still[0].subarray(16))).toBe(true)
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'shows an edit in the running preview as a fresh start would draw it',
+    async () => {
+      await write('wpx-live', composed(0))
+      const preview = await openPreview('wpx-live')
+      const before = await preview.next()
+      expect(await copies()).toHaveLength(1)
+      const [renderer] = await renderersOf(scratch)
+      const edited = composed(100)
+      await expect.poll(() => showInPreview('wpx-live', edited)).toBe(true)
+      let live = await preview.next()
+      while (live.equals(before)) live = await preview.next()
+      expect(await renderersOf(scratch)).toEqual([renderer])
+      await preview.close()
+      await expect.poll(copies).toEqual([])
+
+      await write('wpx-live', edited)
+      const fresh = await openPreview('wpx-live')
+      expect(live.equals(await fresh.next())).toBe(true)
+      await fresh.close()
     },
     60_000,
   )

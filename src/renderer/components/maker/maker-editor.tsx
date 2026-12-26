@@ -397,7 +397,8 @@ export function MakerEditor({
               width={document.width}
               height={document.height}
               canRender={snapshot.canRender}
-              pending={editor.saving}
+              version={editor.version}
+              pending={editor.behind}
               onDropImage={(file) => void addFile(file, 'image')}
             >
               {(busy) =>
@@ -409,6 +410,7 @@ export function MakerEditor({
                     onSelect={select}
                     change={change}
                     catchingUp={busy}
+                    saving={editor.saving}
                   />
                 )
               }
