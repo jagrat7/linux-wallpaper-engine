@@ -8,7 +8,7 @@ The full list from the December 2026 parity review: open items first, then partl
 
 | # | Gap | Status |
 |---|---|---|
-| 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
+| 1 | Animation over time (keyframes) | [x] Implemented for image and solid layers, see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
@@ -33,11 +33,9 @@ Fixes made along the way: layer Y positions now match the renderer (#240), and t
 
 ## Keyframe animation and a timeline
 
-The editor has no timeline or keyframe animation. Wallpaper Engine provides a curve editor for animating property channels ([editor-ui.md](editor-ui.md#scenescript-and-property-animations), "SceneScript and property animations").
+Open **Timeline** in Create and choose a channel. Add a diamond or edit Value to key the current frame. The first edit after frame zero also keys the original value at zero. Select a diamond to move or remove it or adjust its incoming and outgoing easing. The desktop live preview supports scrubbing and playback. All channels use one scene clock, initially 60 frames at 30 fps with looping. Mirror and Once are available.
 
-The renderer already plays keyframes on image `origin`, `scale`, `angles`, `visible`, `alpha`, `color`, `parallaxDepth`, and on effect values, but not on `brightness` (`Render/Wallpapers/CScene.cpp:381-500, 541-563`; `Render/Objects/CImage.cpp:150-156`).
-
-This is large because it needs a timeline and curve editor UI, per-channel keyframe editing and storage in the maker document, and playback/scrubbing controls in the preview.
+Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth and active effect values. Solids support position, tint, visibility and parallax depth. A user property binding takes precedence. Cursor Ripple depends on frame history, and brightness has no renderer animation channel. Relative tracks, shared parent animations and events from [Wallpaper Engine’s curve editor](editor-ui.md#scenescript-and-property-animations) remain outside this implementation.
 
 ## Painting masks
 

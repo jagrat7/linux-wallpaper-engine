@@ -31,6 +31,7 @@ interface MakerPreviewProps {
   version: number
   /** An edit the running preview cannot show is on its way, so the frame shown is out of date. */
   pending: boolean
+  onReady: () => void
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
   /** Drawn over the frame, at its size: the layer outlines. Told whether the frame is behind. */
@@ -62,6 +63,7 @@ export function MakerPreview({
   canRender,
   version,
   pending,
+  onReady,
   onDropImage,
   children,
 }: MakerPreviewProps) {
@@ -115,6 +117,10 @@ export function MakerPreview({
       ? `${makerPreviewUrl(project.id, version)}&attempt=${attempt}&detail=${detail}`
       : null,
   )
+  const restore = useEffectEvent(onReady)
+  useEffect(() => {
+    if (live.showing && !live.starting) restore()
+  }, [live.showing, live.starting])
   const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (!canStream || !event.isPrimary) return
     const rect = event.currentTarget.getBoundingClientRect()

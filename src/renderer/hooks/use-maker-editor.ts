@@ -52,6 +52,7 @@ export function useMakerEditor(project: MakerProject) {
   // Whether the running preview took the newest edit sent to it
   const [shownLive, setShownLive] = useState(true)
   const sending = useRef(false)
+  const frame = useRef(0)
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saves = useRef<Promise<boolean>>(Promise.resolve(true))
@@ -99,9 +100,12 @@ export function useMakerEditor(project: MakerProject) {
   const showLatestLive = async () => {
     if (sending.current) return
     sending.current = true
-    for (let sent: MakerDocument | null = null; sent !== latest.current;) {
+    let sent: MakerDocument | null = null
+    let position = 0
+    while (sent !== latest.current || position !== frame.current) {
       sent = latest.current
-      const action = { kind: 'preview', id: project.id, document: sent } as const
+      position = frame.current
+      const action = { kind: 'preview', frame: position, id: project.id, document: sent } as const
       const result = await run(call('maker.mutate', action)).catch(() => null)
       setShownLive(result?.success === true && result.live === true)
       await new Promise((resolve) => setTimeout(resolve, 1000 / MAKER_PREVIEW_FPS))
@@ -241,6 +245,13 @@ export function useMakerEditor(project: MakerProject) {
     /** An edit is on its way that the running preview does not show. */
     behind: saving && !shownLive,
     change,
+    seek: (position: number) => {
+      frame.current = position
+      void showLatestLive()
+    },
+    restoreFrame: () => {
+      if (frame.current !== 0) void showLatestLive()
+    },
     flush,
     retry,
     replace,

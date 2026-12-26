@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels'
 import {
   ArrowLeft,
+  KeySquare,
   MoreVertical,
   PanelRightClose,
   PanelRightOpen,
@@ -66,6 +67,8 @@ import { ImportTextureContext } from './texture-control'
 import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
+import { Timeline } from './timeline'
+import { isElectronRenderer } from '@/lib/platform'
 import { MakerPreview } from './maker-preview'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
@@ -119,6 +122,7 @@ export function MakerEditor({
   // The picture whose effect palette replaces its settings in the side panel, while it is open
   const [browsing, setBrowsing] = useState<number | null>(null)
   // Follows the side panel, which the toggle or its handle can fold away
+  const [timeline, setTimeline] = useState(false)
   const [panelOpen, setPanelOpen] = useState(true)
   const sidePanel = usePanelRef()
   // The side panel keeps its width, and its sections their heights, across projects and restarts
@@ -334,6 +338,17 @@ export function MakerEditor({
           <SaveStatus saving={editor.saving} error={editor.error} onRetry={editor.retry} />
 
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            <Button
+              size="sm"
+              variant={timeline ? 'secondary' : 'ghost'}
+              aria-pressed={timeline}
+              onClick={() => {
+                editor.seek(0)
+                setTimeline(!timeline)
+              }}
+            >
+              <KeySquare /> Timeline
+            </Button>
             <IconButton
               icon={Undo2}
               aria-label="Undo"
@@ -392,7 +407,11 @@ export function MakerEditor({
           onLayoutChanged={layout.onLayoutChanged}
           className="min-h-0 flex-1"
         >
-          <ResizablePanel id="preview" minSize="20rem" className="relative flex h-full min-w-0 p-4">
+          <ResizablePanel
+            id="preview"
+            minSize="20rem"
+            className="relative flex h-full min-w-0 flex-col p-4"
+          >
             <MakerPreview
               project={project}
               width={document.width}
@@ -400,11 +419,13 @@ export function MakerEditor({
               canRender={snapshot.canRender}
               version={editor.version}
               pending={editor.behind}
+              onReady={editor.restoreFrame}
               onDropImage={(file) => void addFile(file, 'image')}
             >
               {(busy) =>
                 // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
-                panelOpen && (
+                panelOpen &&
+                !timeline && (
                   <LayerOverlay
                     document={document}
                     selected={selected}
@@ -416,6 +437,15 @@ export function MakerEditor({
                 )
               }
             </MakerPreview>
+            {timeline && (
+              <Timeline
+                document={document}
+                layer={selected}
+                change={change}
+                seek={editor.seek}
+                live={isElectronRenderer() && snapshot.canEditLive && snapshot.canStream}
+              />
+            )}
 
             <AnimatePresence>
               {editor.removed && (
