@@ -64,9 +64,15 @@ const TEXT_VERTICAL = [
   { label: 'Bottom', value: 'bottom' },
 ] as const
 const TEXT_ANCHOR = [
-  ['Top left', 'top-left'], ['Top', 'top'], ['Top right', 'top-right'],
-  ['Left', 'left'], ['Center', 'center'], ['Right', 'right'],
-  ['Bottom left', 'bottom-left'], ['Bottom', 'bottom'], ['Bottom right', 'bottom-right'],
+  ['Top left', 'top-left'],
+  ['Top', 'top'],
+  ['Top right', 'top-right'],
+  ['Left', 'left'],
+  ['Center', 'center'],
+  ['Right', 'right'],
+  ['Bottom left', 'bottom-left'],
+  ['Bottom', 'bottom'],
+  ['Bottom right', 'bottom-right'],
 ] as const
 type TextAnchor = (typeof TEXT_ANCHOR)[number][1]
 
@@ -250,37 +256,109 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           </InspectorRow>
           <InspectorRow label="Horizontal align">
             {(labelId) => (
-              <SelectControl options={TEXT_HORIZONTAL} value={layer.horizontalAlign ?? 'center'} labelledBy={labelId}
-                onChange={(horizontalAlign) => update('horizontalAlign', (current) => current.kind === 'text' ? { ...current, horizontalAlign: horizontalAlign as 'left' | 'center' | 'right' } : current)}
-                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')} />
+              <SelectControl
+                options={TEXT_HORIZONTAL}
+                value={layer.horizontalAlign ?? 'center'}
+                labelledBy={labelId}
+                onChange={(horizontalAlign) =>
+                  update('horizontalAlign', (current) =>
+                    current.kind === 'text'
+                      ? {
+                          ...current,
+                          horizontalAlign: horizontalAlign as 'left' | 'center' | 'right',
+                        }
+                      : current,
+                  )
+                }
+                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+              />
             )}
           </InspectorRow>
           <InspectorRow label="Vertical align">
             {(labelId) => (
-              <SelectControl options={TEXT_VERTICAL} value={layer.verticalAlign ?? 'center'} labelledBy={labelId}
-                onChange={(verticalAlign) => update('verticalAlign', (current) => current.kind === 'text' ? { ...current, verticalAlign: verticalAlign as 'top' | 'center' | 'bottom' } : current)}
-                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')} />
+              <SelectControl
+                options={TEXT_VERTICAL}
+                value={layer.verticalAlign ?? 'center'}
+                labelledBy={labelId}
+                onChange={(verticalAlign) =>
+                  update('verticalAlign', (current) =>
+                    current.kind === 'text'
+                      ? { ...current, verticalAlign: verticalAlign as 'top' | 'center' | 'bottom' }
+                      : current,
+                  )
+                }
+                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+              />
             )}
           </InspectorRow>
           <InspectorRow label="Anchor">
             {(labelId) => (
-              <SelectControl options={TEXT_ANCHOR.map(([label, value]) => ({ label, value }))} value={layer.anchor ?? 'center'} labelledBy={labelId}
-                onChange={(anchor) => update('anchor', (current) => current.kind === 'text' ? { ...current, anchor: anchor as TextAnchor } : current)}
-                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')} />
+              <SelectControl
+                options={TEXT_ANCHOR.map(([label, value]) => ({ label, value }))}
+                value={layer.anchor ?? 'center'}
+                labelledBy={labelId}
+                onChange={(anchor) =>
+                  update('anchor', (current) =>
+                    current.kind === 'text'
+                      ? { ...current, anchor: anchor as TextAnchor }
+                      : current,
+                  )
+                }
+                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+              />
             )}
           </InspectorRow>
           <InspectorRow label="Padding">
-            {(labelId) => <ValueSlider min={0} max={128} step={1} floor={0} value={layer.padding ?? 32} labelledBy={labelId}
-              onChange={(padding) => update('padding', (current) => current.kind === 'text' ? { ...current, padding } : current)} />}
+            {(labelId) => (
+              <ValueSlider
+                min={0}
+                max={128}
+                step={1}
+                floor={0}
+                value={layer.padding ?? 32}
+                labelledBy={labelId}
+                onChange={(padding) =>
+                  update('padding', (current) =>
+                    current.kind === 'text' ? { ...current, padding } : current,
+                  )
+                }
+              />
+            )}
           </InspectorRow>
           <InspectorRow label="Limit rows">
-            {(labelId) => <div className="flex justify-end"><Switch checked={layer.limitRows ?? false} aria-labelledby={labelId}
-              onCheckedChange={(limitRows) => update('limitRows', (current) => current.kind === 'text' ? { ...current, limitRows } : current)} /></div>}
+            {(labelId) => (
+              <div className="flex justify-end">
+                <Switch
+                  checked={layer.limitRows ?? false}
+                  aria-labelledby={labelId}
+                  onCheckedChange={(limitRows) =>
+                    update('limitRows', (current) =>
+                      current.kind === 'text' ? { ...current, limitRows } : current,
+                    )
+                  }
+                />
+              </div>
+            )}
           </InspectorRow>
-          {(layer.limitRows ?? false) && <InspectorRow label="Maximum rows">
-            {(labelId) => <ValueSlider min={1} max={20} step={1} floor={1} value={layer.maxRows ?? 1} labelledBy={labelId}
-              onChange={(maxRows) => update('maxRows', (current) => current.kind === 'text' ? { ...current, maxRows } : current)} />}
-          </InspectorRow>}
+          {(layer.limitRows ?? false) && (
+            <InspectorRow label="Maximum rows">
+              {(labelId) => (
+                <ValueSlider
+                  min={1}
+                  max={20}
+                  step={1}
+                  floor={1}
+                  value={layer.maxRows ?? 1}
+                  labelledBy={labelId}
+                  onChange={(maxRows) =>
+                    update('maxRows', (current) =>
+                      current.kind === 'text' ? { ...current, maxRows } : current,
+                    )
+                  }
+                />
+              )}
+            </InspectorRow>
+          )}
         </>
       )}
 
@@ -305,12 +383,30 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       {layer.kind === 'text' && (
         <>
           <InspectorRow label="Background">
-            {(labelId) => <div className="flex items-center justify-end gap-2">
-              <ColorControl value={propertyColorToHex(layer.backgroundColor ?? '0 0 0')} labelledBy={labelId}
-                onChange={(hex) => update('backgroundColor', (current) => current.kind === 'text' ? { ...current, backgroundColor: hexToPropertyColor(hex) } : current)} />
-              <Switch checked={layer.opaqueBackground ?? false} aria-label="Opaque background"
-                onCheckedChange={(opaqueBackground) => update('opaqueBackground', (current) => current.kind === 'text' ? { ...current, opaqueBackground } : current)} />
-            </div>}
+            {(labelId) => (
+              <div className="flex items-center justify-end gap-2">
+                <ColorControl
+                  value={propertyColorToHex(layer.backgroundColor ?? '0 0 0')}
+                  labelledBy={labelId}
+                  onChange={(hex) =>
+                    update('backgroundColor', (current) =>
+                      current.kind === 'text'
+                        ? { ...current, backgroundColor: hexToPropertyColor(hex) }
+                        : current,
+                    )
+                  }
+                />
+                <Switch
+                  checked={layer.opaqueBackground ?? false}
+                  aria-label="Opaque background"
+                  onCheckedChange={(opaqueBackground) =>
+                    update('opaqueBackground', (current) =>
+                      current.kind === 'text' ? { ...current, opaqueBackground } : current,
+                    )
+                  }
+                />
+              </div>
+            )}
           </InspectorRow>
         </>
       )}

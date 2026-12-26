@@ -475,7 +475,7 @@ export const MakerLayer = Schema.Union([
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
     color: Schema.String,
     /** Text box size in canvas pixels. */
-    size: Pair,
+    size: Schema.optional(Pair),
     /** Padding inside the text box, in canvas pixels. */
     padding: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
     /** Whether rows are capped at maxRows. */
@@ -486,7 +486,19 @@ export const MakerLayer = Schema.Union([
     horizontalAlign: Schema.optional(Schema.Literals(['left', 'center', 'right'])),
     verticalAlign: Schema.optional(Schema.Literals(['top', 'center', 'bottom'])),
     /** The origin point within the text box. */
-    anchor: Schema.optional(Schema.Literals(['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'])),
+    anchor: Schema.optional(
+      Schema.Literals([
+        'top-left',
+        'top',
+        'top-right',
+        'left',
+        'center',
+        'right',
+        'bottom-left',
+        'bottom',
+        'bottom-right',
+      ]),
+    ),
     /** Optional opaque rectangle behind the text. */
     opaqueBackground: Schema.optional(Schema.Boolean),
     backgroundColor: Schema.optional(Schema.String),
