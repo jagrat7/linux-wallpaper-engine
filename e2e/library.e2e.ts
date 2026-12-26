@@ -78,7 +78,7 @@ previewTest(
 
     await card.hover()
     await expect(preview(aurora.title)).toHaveAttribute('src', original)
-    await screen.getByRole('heading', 'Installed').hover()
+    await screen.getByRole('textbox', 'Search wallpapers...').hover()
     await expect(preview(aurora.title)).toHaveAttribute('src', still)
 
     await card.press('Enter')

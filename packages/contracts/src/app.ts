@@ -65,6 +65,8 @@ export interface AppSettings {
   lastWallpaperScreen: string | null
   showCompatibilityDot: boolean
   showStatusBar: boolean
+  /** Hide the filter and bottom bars until the pointer is at the window's edge */
+  autoHideBars: boolean
   dynamicBackground: boolean
   wallpaperGridDensity: WallpaperGridDensity
   dismissedScanReminder: boolean
@@ -127,6 +129,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastWallpaperScreen: null,
   showCompatibilityDot: true,
   showStatusBar: true,
+  autoHideBars: false,
   dynamicBackground: true,
   wallpaperGridDensity: DEFAULT_WALLPAPER_GRID_DENSITY,
   dismissedScanReminder: false,

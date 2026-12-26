@@ -17,8 +17,8 @@ The Installed page lists every Wallpaper Engine wallpaper downloaded through Ste
 
 ## How to get to it (user POV)
 
-- Sidebar `Installed`. It is the default route `/`.
-- The status bar's active wallpaper title navigates to `/?wallpaper=<id>` and opens that wallpaper's details.
+- Bottom bar `Installed`. It is the default route `/`.
+- The status bar's active wallpaper title navigates to `/?wallpaper=<path>` and opens that wallpaper's details.
 - The scan reminder banner links to Settings, not here. Ignore it for this feature.
 
 ## Driving it with lwe
@@ -38,7 +38,7 @@ Preconditions:
 - **Preview.** Run `$LWE drive attr --css '[data-wallpaper-path] img' --attr src`, which prints a `data:image/webp` still. `$LWE drive hover --css '[data-wallpaper-path]' --nth 0` on an animated one turns it into the preview file's own URL.
 - **Tile.** Run `$LWE drive hover --role heading --name "$T" --exact`, then `$LWE drive screenshot`: the name and `Apply` are over the bottom of the picture. The button itself is in [Apply wallpaper](./wallpaper-apply.md) (`apply-tile`).
 - **Details.** Click a card. Run `$LWE drive click --role heading --name "$T" --exact`, then `$LWE drive wait --role heading --name "$T" --exact --within aside` and `$LWE drive snapshot --css aside --path $A/library-details.aria.txt`. The panel has `heading "$T" [level=2]`, an `Apply` button, `Type`/`Resolution`/`Size`, and a `Settings` section. If `--within aside` doesn't match, use `--css 'xpath=//*[@role="complementary" or local-name()="aside"]'` with `snapshot`.
-- **Proof.** Run `$LWE drive screenshot --path $A/library-details.png`. The screenshot shows the sidebar, the filtered or searched grid, and the open details panel.
+- **Proof.** Run `$LWE drive screenshot --path $A/library-details.png`. The screenshot shows the bottom bar, the filtered or searched grid, and the open details panel.
 
 ## Gotchas
 

@@ -30,9 +30,9 @@ The Configure dialog of Wallhaven, dharmx, bjarneo and Local folders has a **Ren
 
 ## How to get to it (user POV)
 
-- Sidebar → Settings → Providers (the first section).
+- Bottom bar → Settings → Providers (the first section).
 - The library's empty state → Providers.
-- Sidebar → Browse → the provider dropdown.
+- Bottom bar → Browse → the provider dropdown.
 
 ## Driving it with lwe
 
@@ -54,7 +54,7 @@ You also need a temporary `HOME` holding a fake Steam library. Under `$HOME/.loc
 
 Each needs a `project.json` with a `title`, and a `preview.jpg`. Launch with `HOME=... PATH=<fake bin>:$PATH $LWE launch web`.
 
-Scope every click with `--within "#providers"`, because the sidebar has an `Installed` button.
+Scope every click with `--within "#providers"`, because the bottom bar has an `Installed` button.
 
 - **Missing.** `$LWE drive snapshot --css "#providers"` shows `Steam Wallpaper Engine 3 linux-wallpaperengine is not installed` and `button "Install"`. Hovering it shows the tooltip `You'll be asked for your password`.
 - **Install.** Click `Install`. The snapshot shows `status "Downloading"`, then `status "Building 20%"` and onward, with `button "Cancel"`. `$LWE drive wait --role button --name Configure --within "#providers"` waits for the end. The helper's argv is `-S --noconfirm --sudo pkexec --skipreview --removemake linux-wallpaperengine-git`.
@@ -75,5 +75,5 @@ Scope every click with `--within "#providers"`, because the sidebar has an `Inst
 - Install tools and backends are looked up in the main process, with a short cache. After changing a fake, wait a few seconds and `reload`.
 - The real `pkexec` on the host still counts as present for route detection; only the fakes run, because they come first on `PATH`. So How to install (no route) cannot be reached on an Arch host this way. It is covered by `providerSetup`'s unit tests.
 - Steam reads `ready` until its first scan, so its row may flip to Unavailable a moment after launch. That is the status change being announced, not flicker.
-- The sidebar's `Browse` and the Browse page's Discover/Browse toggle share a name. Scope with `--within "[data-slot=sidebar]"` or `--within main`.
+- The bottom bar's `Browse` and the Browse page's Discover/Browse toggle share a name. Scope with `--within "footer"` or `--within main`.
 - The Source link and How to install open a tab in the headless browser. Close it (`/json/close/<id>`) before the next screenshot, or `drive` may attach to it.

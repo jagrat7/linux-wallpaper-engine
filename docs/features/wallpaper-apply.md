@@ -8,7 +8,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 - `apply-primary`: the details panel's main button applies to the remembered screen, or to all displays (label `Apply` or `Apply · <screen>`).
 - `apply-screen`: the split-button chevron lists each display (`DP-1`, ...) and `All displays`.
 - `apply-stop`: once the wallpaper is active, the same button reads Stop and the chevron offers `Stop on <screen>` / `Stop all`.
-- `statusbar-controls`: the footer shows `<screen>` and the active title, with `Pause wallpaper`/`Resume wallpaper`, `Mute`/`Unmute` and `Stop wallpaper`.
+- `statusbar-controls`: the footer has a `group` per screen with the active title or playlist, `Pause wallpaper`/`Resume wallpaper` and `Stop wallpaper`, and one `Mute`/`Unmute` for all of them.
 - `apply-overrides`: the details panel's Settings section (Scaling, Volume, mouse, parallax and particle switches, plus custom properties) saves to the `wallpaper_overrides` table in `library.db`, by wallpaper id, and changes the next spawn's argv.
 - `apply-window-mode`: with Settings → `Run in window mode` on, the wallpaper opens as a normal window (`--window WxHxXxY`) instead of `--screen-root`.
 - `displays-view`: `/displays` shows the monitor layout and each display's current wallpaper and scaling.
@@ -20,7 +20,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 - Installed or Browse → hover a tile, or reach it with Tab → `Apply`.
 - Installed → click a card → `Apply` in the details panel, or its chevron → a display.
 - The status bar at the bottom of every page, for an active wallpaper.
-- Sidebar `Displays` to inspect.
+- Bottom bar `Displays` to inspect.
 - The system tray menu, only when `Enable system tray` is on, in the desktop target.
 
 ## Driving it with lwe
@@ -37,7 +37,7 @@ Preconditions:
 - **Apply to one display.** Open the chevron and pick the display. The chevron is the unnamed button right after Apply: run `$LWE drive click --css 'xpath=//aside//button[starts-with(normalize-space(.),"Apply")]/following-sibling::button[@aria-haspopup="menu"]'`, then `$LWE drive snapshot --css '[role=menu]'` to read the display names, then `$LWE drive click --role menuitem --name DP-1 --exact`. The button shows `Applying...`, then switches to the stop state. Run `$LWE drive wait --role button --name "Stop wallpaper" --within footer`, and the footer text contains `$T`.
 - **From the tile.** Run `$LWE drive click --role button --name "Apply $T"`. The button spins, then reads `Stop $T`; the footer shows `$T` and `$LWE drive count --css '#wallpaper-details'` prints `0`. Clicking `Stop $T` ends it.
 - **Process side effect.** Run `pgrep -af linux-wallpaperengine`. Exactly one new process exists with `--screen-root DP-1 --bg <workshop id or path>` (or `--window ...` in window mode). `$LWE backends` lists it under "started by this run". `$LWE db "SELECT screen, wallpaper_id, paused FROM screen_state"` has a `DP-1` row naming the wallpaper's id, and its `wallpapers.last_applied_at` is stamped.
-- **Pause / resume.** Run `$LWE drive click --role button --name "Pause wallpaper"`. The button becomes `Resume wallpaper`, the status dot turns warning-colored, and `ps -o stat= -p <pid>` shows `T` (SIGSTOP). Click `Resume wallpaper` and the stat leaves `T`.
+- **Pause / resume.** Run `$LWE drive click --role button --name "Pause wallpaper"`. The button becomes `Resume wallpaper`, and `ps -o stat= -p <pid>` shows `T` (SIGSTOP). Click `Resume wallpaper` and the stat leaves `T`.
 - **Mute.** Run `$LWE drive click --role button --name Mute --exact`. The button becomes `Unmute` and `$LWE store settings | jq .silent` is `true`. The running process is respawned with `--silent` (check `pgrep -af`).
 - **Override.** In the open details panel, `$LWE drive click --row "Disable parallax effect"`. `$LWE db "SELECT * FROM wallpaper_overrides"` gets a row for the wallpaper id with `"disableParallax":true`. Re-apply, and the argv contains `--disable-parallax`.
 - **Displays.** Run `$LWE drive goto /displays`. The `DP-1` card shows `$T` instead of `No wallpaper`.

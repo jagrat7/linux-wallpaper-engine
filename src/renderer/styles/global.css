@@ -8,6 +8,10 @@
 :root {
   --radius: 0.625rem;
   --sidebar: var(--background);
+  /* The floating bottom bar with the gap under it, and the same gap over it */
+  --bottom-bar-space: calc(2.75rem + 2px + 2rem);
+  /* The same at the top. A page with a filter bar sets it to the bar's own height */
+  --filter-bar-space: 2rem;
 }
 
 /* Default light theme */
@@ -200,8 +204,9 @@
   --color-warning-foreground: var(--warning-foreground);
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Never more than the radius itself is added, so a radius of 0 stays square */
+  --radius-lg: calc(var(--radius) + min(var(--radius), 2px));
+  --radius-xl: calc(var(--radius) + min(var(--radius), 4px));
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -229,6 +234,82 @@
   box-shadow:
     inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.06),
     0 0 0 0.5px oklch(from var(--background) l c h / 0.3);
+}
+
+/* The bars that float over a page's wallpapers, see-through with or without a page background */
+@utility glass-bar {
+  background: color-mix(in oklch, var(--background) 74%, transparent);
+  backdrop-filter: blur(22px) saturate(1.3);
+  border: 1px solid var(--border);
+}
+
+/* Around a floating bar. With `Auto-hide bars` on, the bar slides past the window's edge until the
+   pointer is on that edge or the bar, or the keyboard or an open menu is in it. */
+.bar-zone {
+  pointer-events: none;
+
+  & > * {
+    pointer-events: auto;
+  }
+
+  & > .glass-bar {
+    transition:
+      translate 200ms ease-out,
+      border-color 150ms;
+  }
+
+  & > .bar-edge {
+    display: none;
+    position: absolute;
+    inset-inline: 0;
+    height: 1rem;
+  }
+}
+
+[data-auto-hide-bars] {
+  --bottom-bar-space: 1rem;
+
+  & .bar-edge {
+    display: block;
+  }
+
+  & main {
+    --filter-bar-space: 1rem;
+  }
+
+  /* Reminders sit between the filter bar and the window's edge, so pointing at them shows it too */
+  &
+    .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true']), .bar-reveal:hover + main *)
+    > .glass-bar {
+    transition-delay: 300ms;
+  }
+
+  & footer.glass-bar,
+  & [data-leads-page] > .glass-bar {
+    .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true']), .bar-reveal:hover + main *)
+      > & {
+      translate: 0 var(--bar-away);
+    }
+  }
+
+  /* Lower on a page, a filter bar hides only once it has scrolled up to the edge */
+  @container scroll-state(stuck: top) {
+    &
+      .bar-zone:not(
+        :hover,
+        :has(:focus-visible, [aria-expanded='true']),
+        .bar-reveal:hover + main *
+      )
+      > .glass-bar {
+      translate: 0 var(--bar-away);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-zone > .glass-bar {
+    transition-duration: 0ms;
+  }
 }
 
 @utility cv-auto {

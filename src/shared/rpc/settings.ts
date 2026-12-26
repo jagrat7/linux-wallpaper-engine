@@ -64,6 +64,7 @@ export const SettingsUpdate = Schema.Struct({
   lastWallpaperScreen: clearable(Schema.String),
   showCompatibilityDot: optional(Schema.Boolean),
   showStatusBar: optional(Schema.Boolean),
+  autoHideBars: optional(Schema.Boolean),
   dynamicBackground: optional(Schema.Boolean),
   wallpaperGridDensity: optional(values(WALLPAPER_GRID_DENSITY_OPTIONS)),
   dismissedScanReminder: optional(Schema.Boolean),

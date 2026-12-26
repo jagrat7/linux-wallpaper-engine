@@ -134,7 +134,7 @@ function SettingsPage() {
   }
 
   return (
-    <div className="max-h-[100vh] p-6">
+    <div className="p-6">
       <PageHeader
         title="Settings"
         action={
@@ -439,6 +439,13 @@ function SettingsPage() {
             <Switch
               checked={settings.showStatusBar}
               onCheckedChange={(checked) => updateSetting('showStatusBar', checked)}
+            />
+          </SettingRow>
+          <SettingRow label="Auto-hide bars">
+            <Switch
+              aria-label="Auto-hide bars"
+              checked={settings.autoHideBars}
+              onCheckedChange={(checked) => updateSetting('autoHideBars', checked)}
             />
           </SettingRow>
           <SettingRow label="Dynamic background" className="border-b-0">
