@@ -6,7 +6,7 @@ interface LoadingButtonProps extends React.ComponentPropsWithoutRef<typeof Butto
   isDisabled?: boolean
   loadingText?: string
   children: React.ReactNode
-  variant?: 'default' | 'secondary' | 'outline' | 'ghost'
+  variant?: 'default' | 'secondary' | 'outline' | 'ghost' | 'destructive'
   size?: 'default' | 'sm' | 'lg' | 'icon'
   type?: 'submit' | 'button'
   className?: string

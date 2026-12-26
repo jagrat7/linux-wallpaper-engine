@@ -1,0 +1,197 @@
+import { nativeImage } from 'electron'
+import * as fs from 'node:fs/promises'
+import * as path from 'node:path'
+import { Context, Effect, Fiber, FiberSet, Layer, Schema, Semaphore } from 'effect'
+import {
+  MakerAction,
+  MakerProjectId,
+  type MakerRender,
+  type MakerResult,
+  type MakerSnapshot,
+} from '@wallpaperx/contracts/maker'
+import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import { fromPromise } from '../../utils/effect'
+import {
+  fallbackProjectsDir,
+  installProjectsDir,
+  previewSize,
+  readProject,
+  readProjects,
+  renderProject,
+  showInPreview,
+} from '../../utils/maker-project'
+import { BackendService } from '../backends/backend'
+import { InvalidationService } from '../invalidation'
+import { PlaylistService } from '../playlists/playlist'
+import { SettingsService } from '../settings'
+import { PARTICLE_SETTLE_MS, message, writeAction, writeThumbnail } from './maker.utils'
+
+/**
+ * Scene wallpapers built in this app. Each project is a folder in Wallpaper Engine's own
+ * `projects/myprojects` (or the app's data folder without an install) holding the editable
+ * `maker.json` and the files the editor itself would write for it: project.json, scene.json,
+ * models, materials and compiled `.tex` textures (docs/re/). The library finds them like any
+ * other local scene. Previews are drawn by linux-wallpaperengine off screen (`--headless`) where
+ * it can, as single frames one at a time and as a live stream (`makerPreviewResponse` in
+ * utils/maker-project); an older renderer draws single frames in a window of its own.
+ */
+export class MakerService extends Context.Service<
+  MakerService,
+  {
+    /** Where projects are written, whether previews can render, and every project the maker wrote. */
+    readonly snapshot: Effect.Effect<MakerSnapshot>
+
+    /**
+     * Create a project from a picture, save an edited one, show an edit in its preview, or
+     * delete one. Edits and captures run one at a time, in the order they came, so file writes
+     * cannot overlap or race a preview, and one that started finishes when its caller goes away.
+     */
+    mutate(action: MakerAction): Effect.Effect<MakerResult>
+
+    /**
+     * One frame of a project as linux-wallpaperengine plays it. Drawn off screen where the
+     * renderer takes `--headless`, else in a window of its own, never on a screen's background.
+     * Callers that ask for the same project while its render waits share it. The frame also
+     * replaces the project's preview image.
+     */
+    render(id: string): Effect.Effect<MakerRender>
+  }
+>()('wallpaperx/MakerService') {
+  static readonly layer = Layer.effect(
+    MakerService,
+    Effect.gen(function* () {
+      const backends = yield* BackendService
+      const invalidation = yield* InvalidationService
+      const playlists = yield* PlaylistService
+      const settings = yield* SettingsService
+      // One permit, so edits and captures run in the order they came
+      const turn = yield* Semaphore.make(1)
+      // Each runs in a fiber of its own here, so leaving the editor never cuts a save short
+      const work = yield* FiberSet.make()
+      // The renders still waiting their turn, by project
+      const waitingRenders = new Map<string, Fiber.Fiber<MakerRender>>()
+
+      // Where projects go, and the Wallpaper Engine assets they copy from
+      const folders = Effect.gen(function* () {
+        const configured =
+          settings.getSetting('assetsDir') ?? (yield* playlists.resolveWallpaperEngineAssetsDir())
+        const assetsDir = configured
+          ? yield* Effect.promise(() =>
+              fs.access(configured).then(
+                () => configured,
+                () => null,
+              ),
+            )
+          : null
+        return {
+          assetsDir,
+          root: assetsDir ? installProjectsDir(assetsDir) : fallbackProjectsDir(),
+        }
+      })
+
+      // linux-wallpaperengine as installed: whether it is there, and the optional flags its help lists
+      const engine = Effect.map(backends.query([WALLPAPER_ENGINE_BACKEND]), (states) => {
+        const state = states.get(WALLPAPER_ENGINE_BACKEND.command)
+        return { installed: state?.installed ?? false, accepts: state?.accepts ?? [] }
+      })
+
+      const snapshot = Effect.gen(function* () {
+        const { root, assetsDir } = yield* folders
+        const [{ installed, accepts }, projects] = yield* Effect.all(
+          [engine, Effect.promise(() => readProjects(root))],
+          { concurrency: 'unbounded' },
+        )
+        return {
+          root,
+          sharedWithEditor: assetsDir !== null,
+          assetsDir,
+          canRender: installed,
+          canStream: accepts.includes('--headless') && accepts.includes('--frame-stream'),
+          canEditLive: accepts.includes('--properties-file'),
+          projects,
+        } satisfies MakerSnapshot
+      })
+
+      const mutate = Effect.fnUntraced(function* (action: MakerAction) {
+        const fiber = yield* FiberSet.run(
+          work,
+          turn.withPermit(Effect.uninterruptible(apply(action))),
+        )
+        return yield* Fiber.join(fiber)
+      })
+
+      const apply = (input: MakerAction): Effect.Effect<MakerResult> =>
+        Effect.gen(function* () {
+          const action = yield* Schema.decodeUnknownEffect(MakerAction)(input)
+          if (action.kind === 'preview') {
+            const live = yield* fromPromise(() => showInPreview(action.id, action.document))
+            return { success: true, live } satisfies MakerResult
+          }
+          const { root, assetsDir } = yield* folders
+          const result = yield* fromPromise(() => writeAction(action, root, assetsDir))
+          if (result.success && (action.kind === 'create' || action.kind === 'delete')) {
+            invalidation.emit('wallpaper.getWallpapers')
+          }
+          return result
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.succeed<MakerResult>({
+              success: false,
+              error: message(error, 'The project could not be written'),
+            }),
+          ),
+        )
+
+      const render = Effect.fnUntraced(function* (id: string) {
+        const waiting = waitingRenders.get(id)
+        if (waiting) return yield* Fiber.join(waiting)
+        const fiber = yield* FiberSet.run(
+          work,
+          turn.withPermit(
+            Effect.suspend(() => {
+              waitingRenders.delete(id)
+              return capture(id)
+            }),
+          ),
+        )
+        waitingRenders.set(id, fiber)
+        return yield* Fiber.join(fiber)
+      })
+
+      const capture = (input: string): Effect.Effect<MakerRender> =>
+        Effect.gen(function* () {
+          const id = yield* Schema.decodeUnknownEffect(MakerProjectId)(input)
+          const { root, assetsDir } = yield* folders
+          const { accepts } = yield* engine
+          const dir = path.join(root, id)
+          const png = yield* fromPromise(async () => {
+            const { document } = await readProject(id, dir)
+            const hasParticles = document.layers.some((layer) => layer.kind === 'particle')
+            const drawn = await renderProject({
+              projectDir: dir,
+              assetsDir,
+              ...previewSize(document.width, document.height),
+              ...(hasParticles && { settleMs: PARTICLE_SETTLE_MS }),
+              headless: accepts.includes('--headless'),
+            })
+            // The library and the project list show the wallpaper as it now looks
+            await writeThumbnail(dir, nativeImage.createFromBuffer(drawn))
+            return drawn
+          })
+          return {
+            success: true,
+            image: `data:image/png;base64,${png.toString('base64')}`,
+          } satisfies MakerRender
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.succeed<MakerRender>({
+              success: false,
+              error: message(error, 'The preview could not be rendered'),
+            }),
+          ),
+        )
+
+      return MakerService.of({ snapshot, mutate, render })
+    }),
+  )
+}

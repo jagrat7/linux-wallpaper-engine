@@ -1,4 +1,6 @@
-import { Cache, Clock, Context, Effect, FiberHandle, Layer, Stream } from 'effect'
+import * as fs from 'node:fs/promises'
+import * as nodePath from 'node:path'
+import { Cache, Clock, Context, Effect, Exit, Fiber, FiberHandle, Layer, Stream } from 'effect'
 import type {
   Backend,
   BackendAction,
@@ -8,15 +10,21 @@ import type {
 } from '@wallpaperx/contracts/provider'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { toError } from '../../utils/effect'
-import { findHostCommand, hostProcess } from '../../utils/host'
+import { onDisk } from '../../utils/downloads'
+import { findHostCommand, hostProcess, releaseFolder } from '../../utils/host'
 import { InvalidationService } from '../invalidation'
 import type { HostFacts, InstallJob, InstallStep, ProgramFile, StepExit } from './backend.types'
 import {
+  activateRelease,
   ANNOUNCE_INTERVAL_MS,
+  appUserData,
+  archiveFile,
   BackendRefused,
   backendPackageNames,
   CACHE_CAPACITY,
+  downloadRelease,
   ELEVATE,
+  findReleaseBuild,
   groupProcesses,
   helpArgs,
   inNixProfile,
@@ -26,6 +34,7 @@ import {
   installSteps,
   isNixEnvProfile,
   LOOKUP_TTL_MS,
+  OUTPUT_LINES,
   outputLines,
   pacmanRepoHas,
   pickInstallRoute,
@@ -34,19 +43,26 @@ import {
   readInstalledPackages,
   readInstallLine,
   readOsRelease,
+  readProgramVersion,
   readProvidedPackages,
   readSource,
+  releaseSource,
+  removeFiles,
   ROOT_RUNNING,
   ROUTE_TOOLS,
   ROUTE_TTL_MS,
   runHelp,
+  stagingFolder,
+  unpackStep,
   waitForGroup,
 } from './backend.utils'
 
 /**
  * The outside programs that draw wallpapers, such as `linux-wallpaperengine`:
  * whether each is on this machine and starts, and installing one through the
- * system package manager (JAG-239).
+ * system package manager (JAG-239), or by downloading its GitHub release into
+ * the app's own folder, which `main.ts` puts ahead of the rest of PATH
+ * (`withReleaseFolders` in utils/host).
  *
  * It has no `subscribe`. While an install runs, and when it ends, it announces
  * `wallpaper.getWallpapers` on the invalidation service, whose providers read
@@ -129,6 +145,7 @@ export class BackendService extends Context.Service<
           )
         return {
           os,
+          arch: process.arch,
           commands,
           pacmanHasPackage,
           installedPackages,
@@ -149,9 +166,18 @@ export class BackendService extends Context.Service<
       const facts = yield* Cache.make({
         capacity: CACHE_CAPACITY,
         lookup: ({ backend, path, file }: ProgramFile) =>
-          Effect.all([runHelp(path, helpArgs(backend)), readSource(file, backend)], {
-            concurrency: 'unbounded',
-          }).pipe(Effect.map(([help, origin]) => programFacts(backend, help, origin))),
+          Effect.gen(function* () {
+            const found = releaseSource(file, yield* appUserData, backend)
+            const [help, origin] = yield* Effect.all(
+              [
+                runHelp(path, helpArgs(backend)),
+                found ? Effect.succeed(found) : readSource(file, backend),
+              ],
+              { concurrency: 'unbounded' },
+            )
+            const version = yield* readProgramVersion(backend, path, help, origin)
+            return programFacts(backend, help, origin, version)
+          }),
       })
       // The route picked for each backend and the program on PATH, trusted for ROUTE_TTL_MS
       const routes = yield* Cache.make({
@@ -285,6 +311,7 @@ export class BackendService extends Context.Service<
         if (refusal) return yield* new BackendRefused({ message: refusal })
         job.cancelled = true
         yield* announce(true)
+        if (job.download) yield* Fiber.interrupt(job.download)
         const step = job.child
         // Between steps the next one does not start. A step runs in its own process
         // group, so its children stop with it
@@ -320,7 +347,10 @@ export class BackendService extends Context.Service<
           Effect.sync(() => update(command, (install) => ({ ...install, ...change })))
         return Effect.gen(function* () {
           yield* announce(true)
-          const ended = yield* runSteps(job, kind, route)
+          const ended =
+            route.method === 'release'
+              ? yield* runRelease(job, route)
+              : yield* runSteps(job, installSteps(route, kind), route)
           const failure = yield* verify(job.backend, ended)
           // Installed, and the app can use it: nothing is left to show
           if (failure === undefined) installs.delete(command)
@@ -346,18 +376,18 @@ export class BackendService extends Context.Service<
       }
 
       /**
-       * Runs the route's steps in turn, and answers how their processes ended, for the
+       * Runs `steps` in turn, and answers how their processes ended, for the
        * messages after them. Fails with `InstallFailed` when a step fails, and with
        * `InstallCancelled` when Cancel stopped a step before the package manager
        * changed anything.
        */
       const runSteps = Effect.fnUntraced(function* (
         job: InstallJob,
-        kind: 'install' | 'reinstall',
+        steps: readonly InstallStep[],
         route: InstallRoute,
       ) {
         const { command } = job.backend
-        for (const step of installSteps(route, kind)) {
+        for (const step of steps) {
           if (job.cancelled) return yield* new InstallCancelled()
           const { pid, exit } = yield* runStep(job, step)
           if (job.cancelled) {
@@ -375,6 +405,110 @@ export class BackendService extends Context.Service<
           }
         }
         return `${route.tool} finished`
+      })
+
+      /**
+       * Downloads the latest release of `route.package`, checks it against its
+       * published SHA-256, unpacks it, checks that it starts and that the app can
+       * drive it, and makes it the build the app runs (`activateRelease`). Cancel
+       * stops the download or the unpacking and leaves the build that was there.
+       * Answers and fails as `runSteps` does.
+       */
+      const runRelease = Effect.fnUntraced(function* (job: InstallJob, route: InstallRoute) {
+        const { backend } = job
+        const { command } = backend
+        const folder = releaseFolder(yield* appUserData, backend)
+        const build = yield* untilCancelled(
+          job,
+          Effect.gen(function* () {
+            yield* say(command, `Looking for the latest ${route.package} release`, 'resolving')
+            const found = yield* findReleaseBuild(backend)
+            yield* onDisk(() => fs.mkdir(folder, { recursive: true }))
+            yield* say(
+              command,
+              `Downloading ${found.name} from ${route.package} ${found.tag}`,
+              'downloading',
+            )
+            const file = archiveFile(folder, found)
+            yield* downloadRelease({
+              build: found,
+              file,
+              onProgress: (progress) =>
+                Effect.suspend(() => {
+                  update(command, (install) => ({ ...install, progress }))
+                  return announce(false)
+                }),
+            }).pipe(Effect.onError(() => removeFiles(file)))
+            return found
+          }),
+        ).pipe(
+          Effect.catchTag('DownloadFailed', ({ message }) =>
+            Effect.fail(
+              new InstallFailed({
+                message: `Could not download ${backend.label} from ${route.package}: ${message}`,
+              }),
+            ),
+          ),
+        )
+
+        const archive = archiveFile(folder, build)
+        const staging = stagingFolder(folder, build.tag)
+        return yield* Effect.gen(function* () {
+          yield* removeFiles(staging)
+          yield* onDisk(() => fs.mkdir(staging, { recursive: true }))
+          yield* say(command, `Unpacking ${build.name}`, 'installing')
+          yield* runSteps(job, [unpackStep(archive, staging)], route)
+          // Checked where it was unpacked, so a build that cannot run never replaces one that can
+          const program = nodePath.join(staging, command)
+          const found = (yield* findHostCommand(program))
+            ? yield* inspect(backend, program, true)
+            : undefined
+          const refused = !found
+            ? `${build.name} has no ${command} the app can run.`
+            : found.broken
+              ? `${build.name} does not start: ${found.broken}`
+              : found.unusable && `${build.name} cannot be used. ${found.unusable}`
+          if (refused) return yield* new InstallFailed({ message: refused })
+          yield* onDisk(() => activateRelease(folder, build.tag, staging))
+          return `${build.name} was installed`
+        }).pipe(
+          Effect.catchTag('DownloadFailed', ({ message }) =>
+            Effect.fail(
+              new InstallFailed({ message: `Could not install ${build.name}: ${message}` }),
+            ),
+          ),
+          // Gone before the install says how it ended
+          Effect.ensuring(Effect.andThen(removeFiles(archive), removeFiles(staging))),
+        )
+      })
+
+      // `work`, which Cancel interrupts, waiting for what it has open to close
+      const untilCancelled = Effect.fnUntraced(function* <A, E>(
+        job: InstallJob,
+        work: Effect.Effect<A, E>,
+      ) {
+        if (job.cancelled) return yield* new InstallCancelled()
+        const download = yield* Effect.forkChild(work)
+        job.download = download
+        const exit = yield* Fiber.await(download)
+        job.download = undefined
+        // One that finished first is kept: `runSteps` turns the cancelled install away, and its files go
+        if (job.cancelled && Exit.isFailure(exit)) return yield* new InstallCancelled()
+        return yield* exit
+      })
+
+      // Adds a line of the app's own to the install's output, at the start of `phase`
+      const say = Effect.fnUntraced(function* (
+        command: string,
+        line: string,
+        phase: BackendInstall['phase'],
+      ) {
+        update(command, ({ progress: _done, ...install }) => ({
+          ...install,
+          phase,
+          output: [...install.output, line].slice(-OUTPUT_LINES),
+        }))
+        yield* announce(true)
       })
 
       // Runs one step in its own process group, feeding what it writes to the install
