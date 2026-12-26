@@ -3,7 +3,7 @@ import { Atom } from 'effect/reactivity'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
-import { WALLPAPER_COLORS, type WallpaperColor } from '@wallpaperx/contracts/color'
+import type { WallpaperColor } from '@wallpaperx/contracts/color'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 import { localStorageAtom } from '@/lib/utils'
 
@@ -31,10 +31,20 @@ export const filterCompatibilityAtom = Atom.make<CompatibilityStatus[]>([
   ...DEFAULT_SETTINGS.filterCompatibility,
 ]).pipe(keep)
 
-// Each wallpaper's main colour, read from its preview the first time a colour is picked
+// Each wallpaper's main colour as a hex, read from its preview the first time a colour is picked
 export const wallpaperColorsAtom = localStorageAtom(
   'wallpaper-colors',
-  Schema.Record(Schema.String, Schema.Literals(WALLPAPER_COLORS.map(({ value }) => value))),
+  Schema.Record(Schema.String, Schema.TemplateLiteral(['#', Schema.String])),
+  {},
+)
+
+// What the user changed about a bar's colours, per library or remote
+export const barColorsAtom = localStorageAtom(
+  'bar-colors',
+  Schema.Record(
+    Schema.String,
+    Schema.Struct({ hidden: Schema.Array(Schema.String), custom: Schema.Array(Schema.String) }),
+  ),
   {},
 )
 

@@ -15,6 +15,9 @@ export interface FilterMarks {
 const LIST_ROWS = 5
 // Longer names than this need two of the panel's columns
 const MAX_NAME_LENGTH = 18
+// A long list's columns stop at this width and cut the few names that are longer, or one would leave room for
+// a column or two
+const MAX_COLUMN_LENGTH = 22
 
 interface FilterListProps {
   field: FilterField
@@ -52,7 +55,7 @@ export function FilterList({
         className={cn('gap-x-2', !isLong && 'grid grid-flow-col')}
         style={
           isLong
-            ? { columnWidth: `${longestName + 6}ch` }
+            ? { columnWidth: `${Math.min(longestName, MAX_COLUMN_LENGTH) + 6}ch` }
             : {
                 gridTemplateRows: `repeat(${Math.ceil(field.options.length / columns)}, auto)`,
                 gridAutoColumns: 'minmax(0, 1fr)',
@@ -84,7 +87,9 @@ export function FilterList({
                 {marks?.dots?.[option.value] && (
                   <span className={cn('size-2 shrink-0 rounded-full', marks.dots[option.value])} />
                 )}
-                <span className="truncate">{option.label}</span>
+                <span className="truncate" title={option.label}>
+                  {option.label}
+                </span>
                 {marks?.counts && (
                   <span
                     className={cn(

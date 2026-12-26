@@ -15,6 +15,8 @@ import { contract } from './schema'
 const values = <V extends string>(options: readonly { value: V }[]) =>
   Schema.Literals(options.map((o) => o.value))
 
+const CustomColor = Schema.TemplateLiteral(['#', Schema.String])
+
 const optional = Schema.optional
 // A key left out keeps the setting and null clears it; undefined is neither, so it is refused
 const clearable = <S extends Schema.Top>(value: S) => Schema.optionalKey(Schema.NullOr(value))
@@ -80,7 +82,7 @@ export const SettingsUpdate = Schema.Struct({
   filterAgeRating: optional(AgeRatings),
   filterTags: optional(Strings),
   filterResolution: optional(Strings),
-  filterColor: optional(list(values(WALLPAPER_COLORS))),
+  filterColor: optional(list(Schema.Union([values(WALLPAPER_COLORS), CustomColor]))),
   favoriteDiscoverSectionIds: optional(Strings),
   workshopFilterType: optional(FilterTypes),
   workshopFilterAgeRating: optional(AgeRatings),

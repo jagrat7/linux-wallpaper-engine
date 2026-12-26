@@ -7,7 +7,7 @@ import {
   useWallpaperSearchQuery,
   useWallpaperSort,
 } from '@/contexts/wallpaper-search-context'
-import { WALLPAPER_COLORS } from '@wallpaperx/contracts/color'
+import { isCustomColor, WALLPAPER_COLORS } from '@wallpaperx/contracts/color'
 import { COMPATIBILITY_OPTIONS } from '@wallpaperx/contracts/compatibility'
 import type { FilterField } from '@wallpaperx/contracts/remote'
 import { SORT_OPTIONS } from '@wallpaperx/contracts/sort'
@@ -87,7 +87,8 @@ export function LibraryFilterBar({
       }
       case 'color': {
         // One colour at a time: another swaps it, the same one clears it
-        const color = findOptionValue(WALLPAPER_COLORS, value)
+        const color =
+          findOptionValue(WALLPAPER_COLORS, value) ?? (isCustomColor(value) ? value : undefined)
         return color && filter.setFilterColor(filter.filterColor.includes(color) ? [] : [color])
       }
     }
@@ -96,6 +97,7 @@ export function LibraryFilterBar({
   return (
     <FilterBar
       scope="installed"
+      customColors
       placeholder="Search wallpapers..."
       searchQuery={searchQuery}
       setSearchQuery={setSearchQuery}

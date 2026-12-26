@@ -1,12 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { useAtom } from '@effect/atom-react'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { pinnedFiltersAtom } from '@/contexts/atoms/search-atoms'
+import { barColorsAtom, pinnedFiltersAtom } from '@/contexts/atoms/search-atoms'
 import { ScrollStrip } from '@/components/scroll-strip'
 import { cn } from '@/lib/utils'
 import type { FilterField, Option, RemoteId } from '@wallpaperx/contracts/remote'
+import { BarColors } from './bar-colors'
 import { FilterList, type FilterMarks } from './filter-list'
 import {
   isColorField,
@@ -35,6 +36,8 @@ interface FilterBarProps {
   marks?: Record<string, FilterMarks>
   /** How many wallpapers are left, where that is known. */
   count?: number
+  /** Whether the user can add colours of their own, which `onToggle` then gets as `#rrggbb`. */
+  customColors?: boolean
   /** The page's own buttons, before the search. */
   start?: ReactNode
   sort: ReactNode
@@ -77,15 +80,18 @@ export function FilterBar({
   onClear,
   marks,
   count,
+  customColors = false,
   start,
   sort,
   leadsPage = false,
 }: FilterBarProps) {
   const barRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const [isOpen, setIsOpen] = useState(false)
   // Kept out of the search until it is picked, so the results stay as they are while it is typed
   const [tagText, setTagText] = useState('')
+  const [allColorEdits, setAllColorEdits] = useAtom(barColorsAtom)
   const [allPins, setAllPins] = useAtom(pinnedFiltersAtom)
 
   const pins = allPins[scope] ?? startingPins(fields)
@@ -94,7 +100,15 @@ export function FilterBar({
   const picks = offBar.filter(showsInSearch)
   // Picked, and nowhere on the bar
   const hiddenCount = offBar.length - picks.length
-  const colors = fields.filter(isColorField)
+  const colorEdits = allColorEdits[scope] ?? { hidden: [], custom: [] }
+  const colors = fields.filter(isColorField).map((field) => ({
+    field,
+    options: [
+      ...field.options,
+      ...colorEdits.custom.map((hex) => ({ label: hex, value: hex, swatch: hex })),
+    ],
+  }))
+  const isColorShown = (option: Option) => !colorEdits.hidden.includes(option.value)
   // Long lists last, where each has the panel's full width
   const lists = fields
     .filter((field) => !isColorField(field))
@@ -117,12 +131,27 @@ export function FilterBar({
       })
     : lists
 
-  const pickTag = ({ field, option }: FilterOption, before: string) => {
-    if (!isPicked(field, option)) onToggle(field, option.value)
+  const finishTag = (before: string) => {
     setTagText('')
     setSearchQuery(before.trimEnd())
     setIsOpen(false)
     inputRef.current?.focus()
+  }
+
+  /** Picks a typed tag, and keeps one that was picked already. */
+  const pickTag = ({ field, option }: FilterOption, before: string) => {
+    if (!isPicked(field, option)) onToggle(field, option.value)
+    finishTag(before)
+  }
+
+  /** Drops a half-typed tag, which filters nothing, once the focus leaves the search and the list. */
+  const leaveTag = (event: FocusEvent<HTMLElement>) => {
+    const next = event.relatedTarget
+    // Leaving the whole window keeps the focus where it was
+    if (tagText === '' || document.activeElement === event.target) return
+    if (next === inputRef.current || panelRef.current?.contains(next)) return
+    setTagText('')
+    setIsOpen(false)
   }
 
   const type = (text: string) => {
@@ -134,6 +163,19 @@ export function FilterBar({
     setSearchQuery(tag ? tag.before : text)
   }
 
+  const editColors = (edits: Partial<typeof colorEdits>) =>
+    setAllColorEdits((previous) => ({ ...previous, [scope]: { ...colorEdits, ...edits } }))
+
+  /** Hides a colour or shows it again. One the user added is removed, as it is listed nowhere else. */
+  const toggleColor = (field: FilterField, option: Option) => {
+    const { hidden, custom } = colorEdits
+    const without = (values: readonly string[]) => values.filter((value) => value !== option.value)
+    // A colour that leaves the bar could not be turned off there
+    if (isColorShown(option) && isPicked(field, option)) onToggle(field, option.value)
+    if (custom.includes(option.value)) editColors({ custom: without(custom) })
+    else editColors({ hidden: isColorShown(option) ? [...hidden, option.value] : without(hidden) })
+  }
+
   const togglePin = (id: string) =>
     setAllPins((previous) => {
       const current = previous[scope] ?? startingPins(fields)
@@ -142,7 +184,14 @@ export function FilterBar({
     })
 
   return (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
+    <Popover
+      open={isOpen}
+      onOpenChange={(open) => {
+        setIsOpen(open)
+        // A half-typed tag filters nothing, so it goes with the list of what it could be
+        if (!open) setTagText('')
+      }}
+    >
       <div
         className={cn(
           'bar-zone [container-type:scroll-state_inline-size] sticky top-4 z-20 my-4 shrink-0',
@@ -196,6 +245,7 @@ export function FilterBar({
                 value={searchQuery + tagText}
                 onClick={() => setIsOpen(true)}
                 onChange={(event) => type(event.target.value)}
+                onBlur={leaveTag}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && typedTag && nextTag)
                     pickTag(nextTag, typedTag.before)
@@ -271,13 +321,17 @@ export function FilterBar({
               </div>
             )}
 
-            {colors.map((field) => (
+            {colors.map(({ field, options }) => (
               <div
                 key={field.key}
                 className={cn(group, secondRow, '@max-6xl:max-w-[calc(100%-6rem)] @6xl:shrink-0')}
               >
-                <ScrollStrip role="group" aria-label={field.label} className="px-3">
-                  {field.options.map((option) => (
+                <ScrollStrip
+                  role="group"
+                  aria-label={field.label}
+                  className="pr-1 pl-3 [--swatch-radius:calc(var(--radius)/2)]"
+                >
+                  {options.filter(isColorShown).map((option) => (
                     <button
                       key={option.value}
                       type="button"
@@ -287,14 +341,30 @@ export function FilterBar({
                       onClick={() => onToggle(field, option.value)}
                       style={{ backgroundColor: option.swatch }}
                       className={cn(
-                        'relative h-6 first:rounded-l-md last:rounded-r-md hover:brightness-125',
-                        'aria-pressed:ring-foreground aria-pressed:ring-offset-background aria-pressed:z-10 aria-pressed:rounded-md aria-pressed:ring-2 aria-pressed:ring-offset-2',
+                        'relative h-6 first:rounded-l-(--swatch-radius) last:rounded-r-(--swatch-radius) hover:brightness-125',
+                        'aria-pressed:ring-foreground aria-pressed:ring-offset-background aria-pressed:z-10 aria-pressed:rounded-(--swatch-radius) aria-pressed:ring-2 aria-pressed:ring-offset-2',
                         'focus-visible:ring-ring focus-visible:z-20 focus-visible:ring-2 focus-visible:outline-none',
                         field.options.length > 16 ? 'w-4' : 'w-6',
                       )}
                     />
                   ))}
                 </ScrollStrip>
+                <div className="flex shrink-0 items-center pr-2">
+                  <BarColors
+                    options={options}
+                    isShown={isColorShown}
+                    onToggle={(option) => toggleColor(field, option)}
+                    onAdd={
+                      customColors
+                        ? (color) => {
+                            if (!colorEdits.custom.includes(color))
+                              editColors({ custom: [...colorEdits.custom, color] })
+                          }
+                        : undefined
+                    }
+                    onOpen={() => setIsOpen(false)}
+                  />
+                </div>
               </div>
             ))}
 
@@ -307,6 +377,8 @@ export function FilterBar({
       </div>
 
       <PopoverContent
+        ref={panelRef}
+        onBlur={leaveTag}
         align="start"
         sideOffset={6}
         aria-label="Filters"
@@ -323,7 +395,7 @@ export function FilterBar({
           if (event.target instanceof Node && barRef.current?.contains(event.target))
             event.preventDefault()
         }}
-        className="scrollbar-styled bg-card grid max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-5 gap-y-4 overflow-y-auto rounded-xl px-3 py-4 data-[state=closed]:hidden"
+        className="scrollbar-styled bg-card grid max-h-[min(24rem,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-5 gap-y-4 overflow-y-auto rounded-xl px-3 py-4 data-[state=closed]:hidden"
       >
         {shownLists.map((field) => (
           <FilterList
@@ -333,9 +405,10 @@ export function FilterBar({
             isPicked={(option) => isPicked(field, option)}
             next={nextTag?.option}
             isPinned={(option) => pins.includes(pinId(field, option))}
-            onToggle={(option) =>
-              typedTag ? pickTag({ field, option }, typedTag.before) : onToggle(field, option.value)
-            }
+            onToggle={(option) => {
+              onToggle(field, option.value)
+              if (typedTag) finishTag(typedTag.before)
+            }}
             onTogglePin={(option) => togglePin(pinId(field, option))}
           />
         ))}

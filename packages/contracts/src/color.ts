@@ -16,4 +16,11 @@ export const WALLPAPER_COLORS = [
   { label: 'Rose', value: 'rose', swatch: '#cf2f7e' },
   { label: 'Grey', value: 'grey', swatch: '#8a8a86' },
 ] as const satisfies readonly Option[]
-export type WallpaperColor = (typeof WALLPAPER_COLORS)[number]['value']
+
+/** A colour the user picked themselves, as `#rrggbb`. */
+export type CustomColor = `#${string}`
+
+export const isCustomColor = (color: string): color is CustomColor => /^#[0-9a-f]{6}$/.test(color)
+
+/** A colour the library can be filtered by. */
+export type WallpaperColor = (typeof WALLPAPER_COLORS)[number]['value'] | CustomColor
