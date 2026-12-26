@@ -1,0 +1,173 @@
+{
+  "wallpaper_engine_version": "2.8.52",
+  "renderer_package": "linux-wallpaperengine-git r627.b016d7d1-1",
+  "renderer_commit": "b016d7d1fdcf4e5fd2f9c9fa420a8aaa07fee02d",
+  "sample_generator": "dev/re/tools/make_scene_samples.py",
+  "arguments": [
+    "--window",
+    "0x0x256x256",
+    "--silent",
+    "--no-audio-processing",
+    "--no-fullscreen-pause",
+    "--assets-dir",
+    "<Steam installation>/assets",
+    "--screenshot",
+    "<screenshot>",
+    "--screenshot-delay",
+    "<frame_delay>",
+    "<project>"
+  ],
+  "capture_environment": "Wayland preview window",
+  "captures": {
+    "image-10": {
+      "project": "dev/re/out/samples/image",
+      "screenshot": "dev/re/out/scene-survey-renders/image-10.png",
+      "log": "dev/re/out/scene-survey-renders/image-10.log",
+      "sha256": "661b7cd5ccfe78d6d64e7c067e8c1c1cc795b4213af58503d72017936ce10055",
+      "frame_delay": 10,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 1889,
+      "result": "visible static image"
+    },
+    "effects-10": {
+      "project": "dev/re/out/samples/effects",
+      "screenshot": "dev/re/out/scene-survey-renders/effects-10.png",
+      "log": "dev/re/out/scene-survey-renders/effects-10.log",
+      "sha256": "0e268637a540d4d1a07ec599e9a21997b8f7d72b47b29cf8484d7b30b71fb9e5",
+      "frame_delay": 10,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 4049,
+      "result": "visible combined effect output"
+    },
+    "effects-45": {
+      "project": "dev/re/out/samples/effects",
+      "screenshot": "dev/re/out/scene-survey-renders/effects-45.png",
+      "log": "dev/re/out/scene-survey-renders/effects-45.log",
+      "sha256": "6b450ec3d8c397abbefa81ef7fd4839eafccc74c1ec880734787a7253039c79c",
+      "frame_delay": 45,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 3997,
+      "result": "combined effect output changes over time"
+    },
+    "effects-ripple-only-10": {
+      "project": "dev/re/out/samples/effects-ripple-only",
+      "screenshot": "dev/re/out/scene-survey-renders/effects-ripple-only-10.png",
+      "log": "dev/re/out/scene-survey-renders/effects-ripple-only-10.log",
+      "sha256": "267d093963632525cb33724439a9f331d25368388170fa164bf4e1a1b523bee6",
+      "frame_delay": 10,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 6158,
+      "result": "Water Ripple alone changes the image"
+    },
+    "effects-pulse-only-10": {
+      "project": "dev/re/out/samples/effects-pulse-only",
+      "screenshot": "dev/re/out/scene-survey-renders/effects-pulse-only-10.png",
+      "log": "dev/re/out/scene-survey-renders/effects-pulse-only-10.log",
+      "sha256": "cce52cd5f3346d75770b07d277e124fc3ecf9e23a050fbaca727e2eb6405caf6",
+      "frame_delay": 10,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 1485,
+      "result": "Pulse alone changes the image"
+    },
+    "particles-45": {
+      "project": "dev/re/out/samples/particles",
+      "screenshot": "dev/re/out/scene-survey-renders/particles-45.png",
+      "log": "dev/re/out/scene-survey-renders/particles-45.log",
+      "sha256": "540f3b965a5620a7acb6d9605c71fa4d5b4e4434ab0ebd8c11905f21119eaac2",
+      "frame_delay": 45,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 2084,
+      "result": "visible particles over the image"
+    },
+    "text-10": {
+      "project": "dev/re/out/samples/text",
+      "screenshot": "dev/re/out/scene-survey-renders/text-10.png",
+      "log": "dev/re/out/scene-survey-renders/text-10.log",
+      "sha256": "45cedf23434b71028c51b4170c5378ebe247ef12aff3716842b68715bc2bb737",
+      "frame_delay": 10,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 118,
+      "result": "visible single-token caption with a bundled font"
+    },
+    "text-multiword-10": {
+      "project": "dev/re/out/samples/text-multiword",
+      "screenshot": "dev/re/out/scene-survey-renders/text-multiword-10.png",
+      "log": "dev/re/out/scene-survey-renders/text-multiword-10.log",
+      "sha256": "87748c79e7bb8ea7320ed68d2b8bcf890521eb6e9cde3f79e92f9ff6113a50d0",
+      "frame_delay": 10,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 1,
+      "result": "literal text with a space gives background only"
+    },
+    "text-system-font-10": {
+      "project": "dev/re/out/samples/text-system-font",
+      "screenshot": "dev/re/out/scene-survey-renders/text-system-font-10.png",
+      "log": "dev/re/out/scene-survey-renders/text-system-font-10.log",
+      "sha256": "87748c79e7bb8ea7320ed68d2b8bcf890521eb6e9cde3f79e92f9ff6113a50d0",
+      "frame_delay": 10,
+      "width": 256,
+      "height": 256,
+      "distinct_rgb_colors": 1,
+      "result": "omitting the font gives background only"
+    }
+  },
+  "comparisons": [
+    {
+      "captures": [
+        "image-10",
+        "effects-10"
+      ],
+      "differing_rgb_pixels": 63785
+    },
+    {
+      "captures": [
+        "image-10",
+        "effects-45"
+      ],
+      "differing_rgb_pixels": 63765
+    },
+    {
+      "captures": [
+        "image-10",
+        "effects-pulse-only-10"
+      ],
+      "differing_rgb_pixels": 56753
+    },
+    {
+      "captures": [
+        "image-10",
+        "effects-ripple-only-10"
+      ],
+      "differing_rgb_pixels": 41950
+    },
+    {
+      "captures": [
+        "image-10",
+        "particles-45"
+      ],
+      "differing_rgb_pixels": 943
+    },
+    {
+      "captures": [
+        "effects-10",
+        "effects-45"
+      ],
+      "differing_rgb_pixels": 58667
+    },
+    {
+      "captures": [
+        "text-multiword-10",
+        "text-10"
+      ],
+      "differing_rgb_pixels": 670
+    }
+  ]
+}

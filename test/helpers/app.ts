@@ -2,10 +2,12 @@ import { Effect, Stream, type Context, type Layer } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { vi } from 'vite-plus/test'
 import type { InvalidationKey } from '@wallpaperx/contracts/app'
+import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
 import type { AppRuntime, AppServices } from '../../src/main/runtime'
 import { DatabaseService } from '../../src/main/services/database/database'
 import { InvalidationService } from '../../src/main/services/invalidation'
 import { SupervisorService } from '../../src/main/services/supervisor/supervisor'
+import { withReleaseFolders } from '../../src/main/utils/host'
 import type { TestEnv } from './test-env'
 
 // The app's real main-process services on a test machine. Each `bootApp` builds a
@@ -50,10 +52,17 @@ export interface BootOptions {
 
 /**
  * Builds a runtime from fresh app modules and opens the database at `env.dbPath`,
- * migrating it and importing the old JSON files from `env.userData`, as main does at launch.
+ * migrating it and importing the old JSON files from `env.userData`, as main does at launch,
+ * with the folders of downloaded backends first on PATH.
  */
 export const bootApp = async (env: TestEnv, options: BootOptions = {}): Promise<TestApp> => {
   vi.resetModules()
+  // As main does: the backends the app downloads run ahead of the rest of PATH
+  process.env.PATH = withReleaseFolders(
+    process.env.PATH,
+    env.userData,
+    Object.values(RENDERER_BACKENDS),
+  )
   const { makeAppRuntime } = await import('../../src/main/runtime')
   const runtime = makeAppRuntime(options.layer)
   // Tags are found by their key, so the ones a test imports find this runtime's services

@@ -1,0 +1,231 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import {
+  MAKER_PREVIEW_FPS,
+  type MakerDocument,
+  type MakerProject,
+} from '@wallpaperx/contracts/maker'
+import { call, refetch, registry, run } from '@/lib/rpc'
+
+const SAVE_DELAY_MS = 300
+// Edits to the same thing closer together than this are one undo step, such as a word typed or
+// a run of arrow-key nudges. A pointer gesture, such as a drag, is one step however long it takes
+const UNDO_GROUP_MS = 1000
+const UNDO_LIMIT = 100
+// How long the notice of a removal offers to undo it
+const REMOVED_NOTICE_MS = 6000
+
+/**
+ * Applies an edit to the document being edited; the editor shows it and saves it. Every edit is
+ * its own undo step, except edits to the same `group` in one pointer gesture, such as a slider
+ * or a layer dragged, or in quick succession, such as typing. `removed` names what the edit took away, so the editor can offer it back.
+ */
+export type MakerChange = (
+  edit: (document: MakerDocument) => MakerDocument,
+  options?: { removed?: string; group?: string },
+) => void
+
+interface History {
+  past: MakerDocument[]
+  future: MakerDocument[]
+  /** The group the newest undo step belongs to, the pointer gesture it began in, and when it
+   * last took an edit. */
+  group?: string
+  gesture: number
+  at: number
+}
+
+/**
+ * The document being edited on the Create page. An edit shows at once, is saved a moment
+ * later, and the saved project's preview is rendered again. Saves run one after another and
+ * keep running after the page closes, so leaving the editor never drops an edit. Every edit can
+ * be undone and redone while the editor is open.
+ */
+export function useMakerEditor(project: MakerProject) {
+  const [document, setDocument] = useState(project.document)
+  const [error, setError] = useState<string | null>(null)
+  // An edit waits for its save, or a save is on its way to disk
+  const [saving, setSaving] = useState(false)
+  // The last removal, so it can be undone from the notice that reports it
+  const [removed, setRemoved] = useState<{ label: string; at: number } | null>(null)
+  const [version, setVersion] = useState(0)
+  // Whether the running preview took the newest edit sent to it
+  const [shownLive, setShownLive] = useState(true)
+  const sending = useRef(false)
+  const latest = useRef(project.document)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saves = useRef<Promise<boolean>>(Promise.resolve(true))
+  const history = useRef<History>({ past: [], future: [], gesture: 0, at: 0 })
+  // Each press of a pointer starts a gesture; edits made while it is held join one undo step
+  const pointer = useRef({ gesture: 0, down: false })
+  const [steps, setSteps] = useState({ undo: 0, redo: 0 })
+
+  const save = () => {
+    timer.current = null
+    const next = latest.current
+    saves.current = saves.current
+      .then(() => run(call('maker.mutate', { kind: 'save', id: project.id, document: next })))
+      .then(
+        async (result) => {
+          setError(result.success ? null : result.error)
+          if (result.success) {
+            if (!result.live) setVersion((current) => current + 1)
+            void run(refetch(registry, ['maker.render'], { input: { id: project.id } }))
+          }
+          // Saving lasts until the project's new version is known, so the preview's restart
+          // follows straight on and the editor never looks caught up in between
+          await run(refetch(registry, ['maker.snapshot'])).catch(() => undefined)
+          return result.success
+        },
+        () => {
+          setError('The project could not be saved')
+          return false
+        },
+      )
+      .finally(() => {
+        // Only the save of the newest edit settles the editor; an older one has a successor
+        if (timer.current !== null || latest.current !== next) return
+        setSaving(false)
+        setShownLive(true)
+      })
+    return saves.current
+  }
+
+  const showLatestLive = async () => {
+    if (sending.current) return
+    sending.current = true
+    for (let sent: MakerDocument | null = null; sent !== latest.current;) {
+      sent = latest.current
+      const action = { kind: 'preview', id: project.id, document: sent } as const
+      const result = await run(call('maker.mutate', action)).catch(() => null)
+      setShownLive(result?.success === true && result.live === true)
+      await new Promise((resolve) => setTimeout(resolve, 1000 / MAKER_PREVIEW_FPS))
+    }
+    sending.current = false
+  }
+
+  /** Saves whatever is still waiting; resolves to whether the project on disk is current. */
+  const flush = (): Promise<boolean> => {
+    if (timer.current === null) return saves.current
+    clearTimeout(timer.current)
+    return save()
+  }
+
+  /** Saves the document again after a save failed. */
+  const retry = () => {
+    if (timer.current !== null) clearTimeout(timer.current)
+    setSaving(true)
+    return save()
+  }
+
+  // Shows a document and saves it soon
+  const show = (next: MakerDocument) => {
+    latest.current = next
+    setDocument(next)
+    setSaving(true)
+    void showLatestLive()
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = setTimeout(save, SAVE_DELAY_MS)
+  }
+
+  const record = (previous: MakerDocument, group?: string) => {
+    const now = Date.now()
+    const { past } = history.current
+    const { gesture, down } = pointer.current
+    const joins =
+      group !== undefined &&
+      group === history.current.group &&
+      gesture === history.current.gesture &&
+      (down || now - history.current.at < UNDO_GROUP_MS) &&
+      past.length > 0
+    history.current = {
+      past: joins ? past : [...past, previous].slice(-UNDO_LIMIT),
+      future: [],
+      group,
+      gesture,
+      at: now,
+    }
+    setSteps({ undo: history.current.past.length, redo: 0 })
+  }
+
+  const change: MakerChange = (edit, options) => {
+    const previous = latest.current
+    const next = edit(previous)
+    if (next === previous) return
+    record(previous, options?.group)
+    if (options?.removed) {
+      const notice = { label: options.removed, at: Date.now() }
+      setRemoved(notice)
+      setTimeout(() => setRemoved((shown) => (shown === notice ? null : shown)), REMOVED_NOTICE_MS)
+    } else {
+      setRemoved(null)
+    }
+    show(next)
+  }
+
+  const travel = (from: 'past' | 'future') => {
+    const { past, future } = history.current
+    const source = from === 'past' ? past : future
+    const target = source.at(-1)
+    if (!target) return
+    const current = latest.current
+    history.current = {
+      past: from === 'past' ? past.slice(0, -1) : [...past, current],
+      future: from === 'past' ? [...future, current] : future.slice(0, -1),
+      gesture: pointer.current.gesture,
+      at: 0,
+    }
+    setSteps({ undo: history.current.past.length, redo: history.current.future.length })
+    setRemoved(null)
+    show(target)
+  }
+
+  // Closing the window sends what is still waiting instead of letting its timer lapse
+  const onUnload = useEffectEvent(() => void flush())
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const press = () => {
+      pointer.current = { gesture: pointer.current.gesture + 1, down: true }
+    }
+    const release = () => {
+      pointer.current = { ...pointer.current, down: false }
+    }
+    window.addEventListener('pointerdown', press, { capture: true, signal })
+    window.addEventListener('pointerup', release, { capture: true, signal })
+    window.addEventListener('pointercancel', release, { capture: true, signal })
+    window.addEventListener('beforeunload', onUnload, { signal })
+    return () => controller.abort()
+  }, [])
+
+  /** Takes a document the service wrote itself, such as after it added a picture. */
+  const replace = (next: MakerDocument) => {
+    record(latest.current)
+    // The notice's Undo would now undo this instead of the removal it names
+    setRemoved(null)
+    latest.current = next
+    setDocument(next)
+    setVersion((current) => current + 1)
+    void run(refetch(registry, ['maker.render'], { input: { id: project.id } }))
+    void run(refetch(registry, ['maker.snapshot']))
+  }
+
+  return {
+    document,
+    error,
+    saving,
+    /** Counts the preview's starts: an edit it cannot show while it plays adds one. */
+    version,
+    /** An edit is on its way that the running preview does not show. */
+    behind: saving && !shownLive,
+    change,
+    flush,
+    retry,
+    replace,
+    undo: () => travel('past'),
+    redo: () => travel('future'),
+    canUndo: steps.undo > 0,
+    canRedo: steps.redo > 0,
+    /** What the newest edit removed, for a few seconds or until another edit or an undo. */
+    removed,
+  }
+}

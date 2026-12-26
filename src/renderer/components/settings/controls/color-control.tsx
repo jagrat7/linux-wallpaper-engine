@@ -14,6 +14,8 @@ const HEX_PATTERN = /^#?([0-9a-f]{6})$/i
 interface ColorControlProps {
   value: string
   onChange: (value: string) => void
+  /** The id of a visible label that names the color. */
+  labelledBy?: string
 }
 
 const SWATCHES = [
@@ -29,7 +31,7 @@ const SWATCHES = [
   '#ec4899',
 ] as const
 
-export function ColorControl({ value, onChange }: ColorControlProps) {
+export function ColorControl({ value, onChange, labelledBy }: ColorControlProps) {
   const onChangeRef = useRef(onChange)
   useLayoutEffect(() => {
     onChangeRef.current = onChange
@@ -61,13 +63,15 @@ export function ColorControl({ value, onChange }: ColorControlProps) {
   }
 
   return (
-    <Popover>
+    // A picker opened again starts from the value, which an undo may have changed since
+    <Popover onOpenChange={(open) => open && setSeed((s) => ({ ...s, hex: null }))}>
       <PopoverTrigger asChild>
         <button
           type="button"
           className="border-input h-7 w-12 cursor-pointer rounded border"
           style={{ backgroundColor: value }}
-          aria-label="Pick color"
+          aria-label={labelledBy ? undefined : 'Pick color'}
+          aria-labelledby={labelledBy}
         />
       </PopoverTrigger>
       <PopoverContent className="flex w-auto flex-col gap-3 p-3" align="end">

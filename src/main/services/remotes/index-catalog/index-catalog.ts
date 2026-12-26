@@ -33,9 +33,15 @@ import type {
 } from '@wallpaperx/contracts/remote'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { RemoteUnavailable } from '../../../../shared/rpc/schema'
-import { downloadFolder } from '../../../utils/downloads'
+import {
+  downloadFolder,
+  DownloadFailed,
+  messageOf,
+  onDisk,
+  writeStream,
+} from '../../../utils/downloads'
 import type { IRemote } from '../remote.interface'
-import { DownloadFailed, joinShared, messageOf, onDisk, writeStream } from '../remote.utils'
+import { joinShared } from '../remote.utils'
 import type {
   CatalogDownload,
   CatalogOutage,
