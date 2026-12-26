@@ -34,4 +34,4 @@ Preconditions:
 - Without Steam, the page shows empty or loading sections. That is an environment limitation, not a pass and not necessarily a bug.
 - Subscribing and unsubscribing are real Steam account actions. Never do them by default.
 - Results are live Workshop data and change minute to minute. Assert structure and query relevance, not specific titles.
-- The default workshop age-rating filter is `G` (the `Age rating: G` chip).
+- The default workshop age-rating filter is `G` (the 1 on `Filters`).

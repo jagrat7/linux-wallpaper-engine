@@ -16,7 +16,7 @@ import {
   pinId,
   pinnedOptions,
   readTypedTag,
-  showsInSearch,
+  showsOnBar,
   standaloneLabel,
   startingPins,
   unpinnedPicks,
@@ -63,11 +63,16 @@ function publishHeight(bar: HTMLDivElement) {
   }
 }
 
+/** Brings a tag that was just picked, at the start of its row, into sight. */
+const scrollToStart = (button: HTMLButtonElement | null) =>
+  button?.parentElement?.scrollTo({ left: 0 })
+
 /**
- * Search, filters and sort in one bar, floating at the top of the page as it scrolls. Pinned options and colours stay in the bar;
- * the rest open under it when the search is clicked, where each can be pinned. Of those, a picked tag
- * shows in the search, where it can also be typed as `#tag`, and the others only as a number on the Filters button. What doesn't fit scrolls sideways, so
- * the bar stays the same height however much is picked or pinned.
+ * Search, filters and sort in one bar, floating at the top of the page as it scrolls. Pinned options and
+ * colours stay in the bar; the Filters button opens the rest under it, where each can be pinned. Of those, a
+ * picked tag, which can also be typed in the search as `#tag`, joins the pins until it is turned off, and the
+ * others show only as a number on the Filters button. What doesn't fit scrolls sideways, so the bar stays the
+ * same height however much is picked or pinned.
  */
 export function FilterBar({
   scope,
@@ -97,9 +102,11 @@ export function FilterBar({
   const pins = allPins[scope] ?? startingPins(fields)
   const pinned = pinnedOptions(fields, pins)
   const offBar = unpinnedPicks(fields, selected, pins)
-  const picks = offBar.filter(showsInSearch)
+  const pickedTags = offBar.filter(showsOnBar)
   // Picked, and nowhere on the bar
-  const hiddenCount = offBar.length - picks.length
+  const hiddenCount = offBar.length - pickedTags.length
+  // Picked tags first, so they are in sight however many pins there are
+  const row = [...pickedTags, ...pinned]
   const colorEdits = allColorEdits[scope] ?? { hidden: [], custom: [] }
   const colors = fields.filter(isColorField).map((field) => ({
     field,
@@ -211,28 +218,6 @@ export function FilterBar({
             {start && <div className="flex h-11 shrink-0 items-center gap-1.5 pl-3">{start}</div>}
             <div className="flex h-11 min-w-80 flex-auto items-center gap-1.5 pr-1.5 pl-3 @max-6xl:min-w-56 @max-6xl:flex-1">
               <Search className="text-muted-foreground size-4 shrink-0" />
-              {picks.length > 0 && (
-                <ScrollStrip role="group" aria-label="Picked filters" className="h-full gap-1.5">
-                  {picks.map((pick) => (
-                    <button
-                      key={pinId(pick.field, pick.option)}
-                      type="button"
-                      onClick={() => onToggle(pick.field, pick.option.value)}
-                      aria-label={`Remove ${standaloneLabel(pick)}`}
-                      className={cn(
-                        'bg-foreground/10 hover:bg-foreground/15 flex h-7 max-w-48 items-center gap-1.5 rounded-md pr-1.5 pl-2.5 text-sm font-medium transition-colors',
-                        focusRing,
-                      )}
-                    >
-                      <span className="truncate">
-                        {isTagField(pick.field) && '#'}
-                        {standaloneLabel(pick)}
-                      </span>
-                      <X className="text-muted-foreground size-3.5 shrink-0" />
-                    </button>
-                  ))}
-                </ScrollStrip>
-              )}
               <input
                 ref={inputRef}
                 type="text"
@@ -243,7 +228,6 @@ export function FilterBar({
                 }
                 aria-label={placeholder}
                 value={searchQuery + tagText}
-                onClick={() => setIsOpen(true)}
                 onChange={(event) => type(event.target.value)}
                 onBlur={leaveTag}
                 onKeyDown={(event) => {
@@ -292,19 +276,13 @@ export function FilterBar({
               )}
             </div>
 
-            {pinned.length > 0 && (
-              <div
-                className={cn(
-                  group,
-                  secondRow,
-                  '@max-6xl:min-w-24 @max-6xl:flex-1',
-                  picks.length > 0 && '@6xl:max-w-[30%]',
-                )}
-              >
-                <ScrollStrip role="group" aria-label="Pinned filters" className="gap-0.5 px-2">
-                  {pinned.map((pin) => (
+            {row.length > 0 && (
+              <div className={cn(group, secondRow, '@max-6xl:min-w-24 @max-6xl:flex-1')}>
+                <ScrollStrip role="group" aria-label="Quick filters" className="gap-0.5 px-2">
+                  {row.map((pin) => (
                     <button
                       key={pinId(pin.field, pin.option)}
+                      ref={pickedTags.includes(pin) ? scrollToStart : undefined}
                       type="button"
                       aria-pressed={isPicked(pin.field, pin.option)}
                       onClick={() => onToggle(pin.field, pin.option.value)}
@@ -373,7 +351,7 @@ export function FilterBar({
             ))}
 
             <div className={cn(group, 'shrink-0 items-center px-2 @max-6xl:order-1')}>{sort}</div>
-            {pinned.length + colors.length > 0 && (
+            {row.length + colors.length > 0 && (
               <div className="border-border order-2 hidden basis-full border-t @max-6xl:block" />
             )}
           </div>
@@ -387,7 +365,7 @@ export function FilterBar({
         sideOffset={6}
         aria-label="Filters"
         // It closes at once, as the full list would flash by after a typed tag is picked
-        // Clicking the search opens this, and typing goes on in the search
+        // Typing a tag opens this, and goes on in the search
         onOpenAutoFocus={(event) => {
           if (document.activeElement === inputRef.current) event.preventDefault()
         }}

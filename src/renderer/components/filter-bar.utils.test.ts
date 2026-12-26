@@ -10,7 +10,7 @@ import {
   isColorField,
   pinnedOptions,
   readTypedTag,
-  showsInSearch,
+  showsOnBar,
   standaloneLabel,
   startingPins,
   unpinnedPicks,
@@ -82,21 +82,21 @@ describe('unpinnedPicks', () => {
   })
 })
 
-const inSearch = (fields: FilterField[], selected: Record<string, string[]>) =>
+const onBar = (fields: FilterField[], selected: Record<string, string[]>) =>
   unpinnedPicks(fields, selected, [])
-    .filter(showsInSearch)
+    .filter(showsOnBar)
     .map(({ option }) => option.label)
 
-describe('showsInSearch', () => {
+describe('showsOnBar', () => {
   it('keeps what a picture is of, and leaves out the filters set once', () => {
-    expect(inSearch(steam, { tags: ['Nature'], ageRating: ['g'], type: ['scene'] })).toEqual([
+    expect(onBar(steam, { tags: ['Nature'], ageRating: ['g'], type: ['scene'] })).toEqual([
       'Nature',
     ])
-    expect(inSearch(wallhaven, { category: ['anime'], ratio: ['16x9'] })).toEqual(['Anime'])
+    expect(onBar(wallhaven, { category: ['anime'], ratio: ['16x9'] })).toEqual(['Anime'])
   })
 
   it('keeps any value its filter no longer lists, as it can only be removed there', () => {
-    expect(inSearch(steam, { ageRating: ['gone'] })).toEqual(['gone'])
+    expect(onBar(steam, { ageRating: ['gone'] })).toEqual(['gone'])
   })
 })
 
