@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAtom } from '@effect/atom-react'
 import { wallpaperColorsAtom } from '@/contexts/atoms/search-atoms'
-import type { CustomColor } from '@wallpaperx/contracts/color'
+import type { MainColor } from '@wallpaperx/contracts/color'
 import { mainColor } from '@wallpaperx/contracts/utils/main-color'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
@@ -14,7 +14,7 @@ export const wallpaperColorKey = (wallpaper: Pick<Wallpaper, 'thumbnail' | 'file
   `${wallpaper.thumbnail}|${wallpaper.fileSize}`
 
 /** The main colour of the picture at `src`; undefined when it cannot be read. */
-async function readColor(src: string): Promise<CustomColor | undefined> {
+async function readColor(src: string): Promise<MainColor | undefined> {
   try {
     const img = new Image()
     img.crossOrigin = 'anonymous'

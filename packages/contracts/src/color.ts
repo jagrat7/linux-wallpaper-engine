@@ -22,5 +22,12 @@ export type CustomColor = `#${string}`
 
 export const isCustomColor = (color: string): color is CustomColor => /^#[0-9a-f]{6}$/.test(color)
 
+/** The colour that stands out most in a picture. */
+export interface MainColor {
+  /** The library's own colour it counts as. */
+  name: (typeof WALLPAPER_COLORS)[number]['value']
+  hex: CustomColor
+}
+
 /** A colour the library can be filtered by. */
 export type WallpaperColor = (typeof WALLPAPER_COLORS)[number]['value'] | CustomColor

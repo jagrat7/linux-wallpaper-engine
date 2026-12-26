@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { call, dataOf, errorOf, isLoading, refetch, rpcQuery, runtime } from '@/lib/rpc'
 import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
-import type { CustomColor, WallpaperColor } from '@wallpaperx/contracts/color'
+import type { MainColor, WallpaperColor } from '@wallpaperx/contracts/color'
 import { matchesColor } from '@wallpaperx/contracts/utils/main-color'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
@@ -23,7 +23,7 @@ export interface FilterSortOptions {
   sortOrder: SortOrder
   compatibilityMap?: Record<string, CompatibilityStatus>
   /** Each wallpaper's main colour, by `wallpaperColorKey`. */
-  colors?: Record<string, CustomColor>
+  colors?: Record<string, MainColor>
 }
 
 /**

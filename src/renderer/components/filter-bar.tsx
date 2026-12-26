@@ -324,7 +324,11 @@ export function FilterBar({
             {colors.map(({ field, options }) => (
               <div
                 key={field.key}
-                className={cn(group, secondRow, '@max-6xl:max-w-[calc(100%-6rem)] @6xl:shrink-0')}
+                className={cn(
+                  group,
+                  secondRow,
+                  '@max-6xl:max-w-[calc(100%-6rem)] @6xl:max-w-lg @6xl:shrink-0',
+                )}
               >
                 <ScrollStrip
                   role="group"
