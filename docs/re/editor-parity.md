@@ -9,7 +9,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | # | Gap | Status |
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
-| 2 | 3D models and puppets | [~] Partial, model and puppet import plus clip playback controls; see [3D models and puppets](#3d-models-and-puppets) |
+| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. [ ] Rigging, IK, bone physics and moving 3D models are still open; see [3D models and puppets](#3d-models-and-puppets). |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
@@ -49,11 +49,19 @@ This is large because it needs an interactive canvas painting tool, stroke raste
 
 ## 3D models and puppets
 
-The Create editor can now import a model descriptor (`.json`) or compiled puppet (`.mdl`) as a model layer. The layer is written as the renderer's `image` model path, and puppet clip id, rate and blend controls are written as `animationlayers`. The renderer in this branch already skins the imported puppet mesh and evaluates those animation layers, so an imported puppet can play in preview and when applied.
+**Puppets work.** Add takes a compiled `.mdl` from the project folder it was made in, and brings the picture its material names. A puppet is a picture layer with a `puppet` (`packages/contracts/src/maker.ts`), so effects, blend modes and groups work on it. Its animations are read from the file (`src/main/utils/mdl.ts`); each has a speed, a strength, and whether it adds to the ones before it, which become scene.json's `animationlayers`. All 64 rigged puppets in the local Workshop library, versions 13 to 23, read the same as `dev/re/tools/mdl.py` reads them.
 
-The import copies the selected model file only. Material and texture files referenced by a descriptor still need to be present in the project or installed asset set. A compiled `.mdl` is wrapped in a model descriptor, but its original material dependencies are not reconstructed. IK and bone physics remain unsupported (`Render/Objects/PuppetModel.cpp`), and standalone model animation remains limited to the renderer's existing support.
+**3D models are partly there.** They get a layer kind of their own, drawn from a scene object's `model`, with a size and three rotations. What the renderer takes limits them (`Render/Objects/CModel.cpp`):
 
-Remaining parity work includes importing complete model dependency trees, a bone/rig editor, clip discovery and preview scrubbing, IK and bone physics, and full standalone model animation.
+- Only files of version 17 or later with normals and tangents (formats `0xf` and `0x180000f`), and with several meshes only before version 21. It steps over neither other formats nor the fields version 21 added after each mesh. Of the 28 models in the Wallpaper Engine install, 2 pass. The app refuses the others, as it does a model with a shader of its own.
+- They draw their rest pose, so a skinned one does not move.
+- Nothing but the scene's Ambient colour lights them, as Create has no light layers.
+
+Still open:
+
+- Rigging: making a mesh, bones and animations for a picture. Only compiled files can be added, not the editor's `_puppet.json` source, an OBJ or FBX file, or a puppet inside a `scene.pkg`.
+- IK and bone physics in the renderer. A puppet with IK plays its animations without it, because the reader stops at the IK records (`Render/Objects/PuppetModel.cpp:182-191`).
+- `blendin`, `blendout` and `blendtime` of an animation, which the renderer doesn't read, and scrubbing.
 
 ## SceneScript
 
