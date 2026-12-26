@@ -11,7 +11,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
-| 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
+| 4 | More text options (several lines, background, padding) | [x] Done in #281; see [Text layout](#text-layout) for what is left |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
 | 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230. Tilting a layer isn't possible, because the renderer doesn't support it. |
@@ -65,11 +65,18 @@ This is large because it needs a code editor, a test-run mode for previewing scr
 
 ## Text layout
 
-The editor has no controls for multi-line text layout, padding, row limits, anchor, background colour or opaque backgrounds.
+A caption can have several rows, a wrap width, a row limit, horizontal and vertical alignment, a screen anchor and an opaque background with padding. The renderer lays them out by the rules of `wallpaper64.exe` 2.8.52 (`Render/Objects/TextLayout.cpp`, `Render/Objects/CText.cpp`):
 
-The renderer draws single-line text only. Padding and row limits are parsed but unused, and anchor, background colour and opaque background are absent (`Render/Objects/CText.cpp:320-437`).
+| Field | What the engine does | Read from |
+|---|---|---|
+| `pointsize` | Pixels are `points × 300 / 72` whatever the canvas size, from 1 to 256 points. The editor's saved `size` in about 340 installed Workshop text layers agrees. | `FUN_1401ac4e0`, `FUN_1401a8bc0` |
+| `size` | The measured size of the text, written by the editor. It is not a box to wrap in. | `FUN_1402549e0` |
+| `limitwidth`, `maxwidth` | Wraps at the last blank before the limit, or inside a word wider than a row | `FUN_1401ac4e0` |
+| `limitrows`, `maxrows`, `limituseellipsis` | Drops the rows past the limit, and ends the last one with `…` if asked | `FUN_1401ac4e0`, `FUN_1401ac430` |
+| `opaquebackground`, `backgroundcolor`, `padding` | Fills a box `padding` pixels (at most 512) past the text on each side. Padding does nothing without the background or an effect, and never moves the text. | `FUN_140253d10`, `FUN_140253e50` |
+| `anchor` | A *screen* anchor: moves the text by what the screen crops off the canvas, so it keeps its distance from that edge. `none` is the default. | `0x1402546a0` |
 
-This is large because the engine layout and rendering work comes before the editor controls.
+Still missing, in the editor and the renderer: `blockalign` (justified rows), `spacing`, `backgroundbrightness`, outlines, drop shadows and effects on text. The renderer draws `limituseellipsis`, but the editor has no switch for it. The renderer does not kern.
 
 ## Decision: scene gravity and wind
 
