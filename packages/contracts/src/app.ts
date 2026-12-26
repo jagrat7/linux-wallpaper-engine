@@ -5,6 +5,7 @@ import type { ThemeOption } from './theme'
 import { DEFAULT_WALLPAPER_GRID_DENSITY, type WallpaperGridDensity } from './grid'
 import { DEFAULT_FAVORITE_DISCOVER_SECTION_IDS, type WorkshopSortBy } from './workshop'
 import type { AgeRating, PlaybackInvalidationKey, WallpaperFilterType } from './wallpaper'
+import type { WallpaperColor } from './color'
 import type { ImageRendererId } from './provider'
 
 /** A query the main process announces has changed, so the renderer reads it again. */
@@ -79,6 +80,7 @@ export interface AppSettings {
   filterAgeRating: AgeRating[]
   filterTags: string[]
   filterResolution: string[]
+  filterColor: WallpaperColor[]
   favoriteDiscoverSectionIds: string[]
   workshopFilterType: WallpaperFilterType[]
   workshopFilterAgeRating: AgeRating[]
@@ -140,6 +142,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   filterAgeRating: ['g'],
   filterTags: [],
   filterResolution: [],
+  filterColor: [],
   favoriteDiscoverSectionIds: DEFAULT_FAVORITE_DISCOVER_SECTION_IDS,
   workshopFilterType: [],
   workshopFilterAgeRating: ['g'],

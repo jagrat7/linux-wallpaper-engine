@@ -55,7 +55,11 @@ export const WALLHAVEN_REMOTE_CONTROLS: RemoteControls = {
     {
       key: WALLHAVEN_FILTER_KEYS.color,
       label: 'Colour',
-      options: WALLHAVEN_COLOR_OPTIONS.map(({ label, value }) => ({ label, value })),
+      options: WALLHAVEN_COLOR_OPTIONS.map(({ label, value }) => ({
+        label,
+        value,
+        swatch: `#${value}`,
+      })),
     },
   ],
   sections: [...WALLHAVEN_SECTIONS],

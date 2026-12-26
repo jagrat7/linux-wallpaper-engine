@@ -9,7 +9,8 @@ import { AlertCircle, Blocks, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
-import { useWallpapers, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
+import { useWallpaperColors } from '@/hooks/use-wallpaper-colors'
+import { useWallpapers, countTags, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { useMemo, useEffect } from 'react'
@@ -36,6 +37,7 @@ export function WallpaperGrid() {
     setAvailableTags,
     setAvailableResolutions,
     filterCompatibility,
+    filterColor,
   } = useWallpaperSearch()
   const { setSelectedUrl } = useWallpaperBackground()
 
@@ -50,36 +52,55 @@ export function WallpaperGrid() {
     appSettings,
   } = useWallpapers()
 
-  // Filter and sort wallpapers
-  const wallpapers: Wallpaper[] = useMemo(() => {
-    const visibleWallpapers = transformedWallpapers.filter(
-      (wallpaper) => !unsubscribedWorkshopIds.has(wallpaper.workshopId ?? wallpaper.id),
-    )
+  const { colors, isReadingColors } = useWallpaperColors(
+    transformedWallpapers,
+    filterColor.length > 0,
+  )
 
-    return filterAndSortWallpapers(visibleWallpapers, {
+  // Filter and sort wallpapers
+  const filterOptions = useMemo(
+    () => ({
       searchQuery,
       filterType,
       filterAgeRating,
       filterTags,
       filterResolution,
       filterCompatibility,
+      filterColor,
       sortBy,
       sortOrder,
       compatibilityMap,
-    })
-  }, [
-    transformedWallpapers,
-    unsubscribedWorkshopIds,
-    searchQuery,
-    filterType,
-    filterAgeRating,
-    filterTags,
-    filterResolution,
-    sortBy,
-    sortOrder,
-    filterCompatibility,
-    compatibilityMap,
-  ])
+      colors,
+    }),
+    [
+      searchQuery,
+      filterType,
+      filterAgeRating,
+      filterTags,
+      filterResolution,
+      filterCompatibility,
+      filterColor,
+      sortBy,
+      sortOrder,
+      compatibilityMap,
+      colors,
+    ],
+  )
+  const visibleWallpapers = useMemo(
+    () =>
+      transformedWallpapers.filter(
+        (wallpaper) => !unsubscribedWorkshopIds.has(wallpaper.workshopId ?? wallpaper.id),
+      ),
+    [transformedWallpapers, unsubscribedWorkshopIds],
+  )
+  const wallpapers: Wallpaper[] = useMemo(
+    () => filterAndSortWallpapers(visibleWallpapers, filterOptions),
+    [visibleWallpapers, filterOptions],
+  )
+  const tagCounts = useMemo(
+    () => countTags(visibleWallpapers, filterOptions),
+    [visibleWallpapers, filterOptions],
+  )
 
   // Sync selected wallpaper thumbnail as blurred page background
   useEffect(() => {
@@ -167,7 +188,12 @@ export function WallpaperGrid() {
 
   return (
     <div className="flex h-full flex-col">
-      <GridHeader onRefresh={handleRefresh} isLoading={isFetching} />
+      <GridHeader
+        onRefresh={handleRefresh}
+        isLoading={isFetching}
+        count={isLoading ? undefined : wallpapers.length}
+        tagCounts={tagCounts}
+      />
 
       <WallpaperGridShell
         detailsKey={selectedKey}
@@ -186,7 +212,7 @@ export function WallpaperGrid() {
         {(columns, width) => (
           <VirtualizedWallpaperGrid
             wallpapers={wallpapers}
-            isLoading={isLoading}
+            isLoading={isLoading || (isReadingColors && wallpapers.length === 0)}
             compatibilityMap={compatibilityMap}
             showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
             selectedKey={selectedKey}

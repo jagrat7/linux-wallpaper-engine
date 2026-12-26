@@ -31,6 +31,8 @@ export interface RemoteStatus {
 export interface Option {
   label: string
   value: string
+  /** The CSS colour it stands for. A filter whose options all have one is drawn as a colour strip. */
+  swatch?: string
 }
 
 export interface FilterField {

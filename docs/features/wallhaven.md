@@ -6,7 +6,7 @@ The Browse page shows Wallhaven's SFW wallpapers, from the public API with no ke
 
 - `wallhaven-discover`: the home sections load on `/workshop?remote=wallhaven`.
 - `wallhaven-search`: `Search Wallhaven...` searches Wallhaven.
-- `wallhaven-filter-sort`: the sort button (`Top list`, ...) and `Filters` list Wallhaven's own options; picking one changes the results. They last for the session.
+- `wallhaven-filter-sort`: the sort button (`Top list`, ...) and the filter bar list Wallhaven's own options, with its colours as a strip; picking one changes the results. They last for the session.
 - `wallhaven-download`: Download in the details panel saves the image and its details; the button becomes Apply, and the image shows in Installed with its tags and uploader.
 - `wallhaven-apply`: Apply shows the image with swaybg.
 - `wallhaven-remove`: the trash button in the Browse details panel deletes the download; the library marks it gone.
@@ -27,7 +27,7 @@ Preconditions:
 
 - **Home.** `$LWE drive goto "/workshop?remote=wallhaven"`, then `$LWE drive wait --text "See more"`. The snapshot has `heading "Top this month"`, `textbox "Search Wallhaven..."` and `button "Top list"`.
 - **Search.** `$LWE drive click --role button --name Browse --exact --within main`, then `$LWE drive fill --role textbox --name "Search Wallhaven..." --value "mountain lake"`. Cards titled `Wallhaven <id>` show mountain lakes.
-- **Sort and filter.** Click `Top list`; the menu lists the six sorts. Pick `Relevance`. Click `Filters`, pick `21:9`, press Escape: the button reads `1 Filters`, and an opened item's Resolution is ultrawide, such as `2560 x 1080`.
+- **Sort and filter.** Click `Top list`; the menu lists the six sorts. Pick `Relevance`. Click `Filters`, pick `21:9`, press Escape: the bar shows a `21:9` chip, and an opened item's Resolution is ultrawide, such as `2560 x 1080`.
 - **Download.** Click a card's heading, then `$LWE drive click --role button --name Download --within aside` and `$LWE drive wait --role button --name Apply --within aside`. The folder `$RUN/config/Linux Wallpaper Engine/downloads/wallhaven` has `wallhaven-<id>.jpg` and `.meta/<id>.json`, and `$LWE db "SELECT id, title, author FROM wallpapers WHERE id LIKE 'wallhaven:%'"` has a row titled by its first three tags.
 - **Apply.** In Installed, search the title, open it and click `Apply` (`--exact --within aside`). The footer shows the title on the fake screen, `pgrep -af '^swaybg '` shows `swaybg --output WH-1 --image .../wallhaven-<id>.jpg --mode fill`, and `screen_state` has `wallhaven:<id>`. Stop it from the footer.
 - **Remove.** Back on Browse, open the same item and click `--css "aside button:has(svg.lucide-trash-2)"`. The button returns to `Download`, the folder holds only `.meta`, and the row's `on_disk` is 0.
