@@ -88,7 +88,7 @@ A procedure with a known failure declares it as a `Schema.TaggedError` class, an
 
 ### The CLI and remotes call the same group in process
 
-Nothing about a procedure is tied to a transport. Code in the main process, the CLI (JAG-90) or a test calls `inProcessCaller(AppRpcs, AppHandlers)` (`src/main/rpc/client.ts`), which wraps `RpcTest.makeClient`. It calls the same handlers with no serialization. A standalone CLI process can instead use `RpcClient.layerProtocolSocket` against a Unix socket fed to `acceptSocket`.
+Nothing about a procedure is tied to a transport. Code in the main process, the CLI (JAG-90) or a test calls `inProcessCaller(AppRpcs, AppHandlers)` (`src/main/rpc/client.ts`), which wraps `RpcTest.makeClient`. It calls the same handlers with no serialization, and answers each call with an Effect that needs what the handlers use; tests take the promise version in `#test/helpers/rpc`, which runs it on a runtime (ADR 0015). A standalone CLI process can instead use `RpcClient.layerProtocolSocket` against a Unix socket fed to `acceptSocket`.
 
 ### Porting a tRPC route
 
