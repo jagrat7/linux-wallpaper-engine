@@ -12,7 +12,6 @@ import {
 import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { fromPromise } from '../../utils/effect'
 import {
-  fallbackProjectsDir,
   installProjectsDir,
   previewSize,
   readProject,
@@ -24,11 +23,17 @@ import { BackendService } from '../backends/backend'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
 import { SettingsService } from '../settings'
-import { PARTICLE_SETTLE_MS, message, writeAction, writeThumbnail } from './maker.utils'
+import {
+  NO_INSTALL_MESSAGE,
+  PARTICLE_SETTLE_MS,
+  message,
+  writeAction,
+  writeThumbnail,
+} from './maker.utils'
 
 /**
  * Scene wallpapers built in this app. Each project is a folder in Wallpaper Engine's own
- * `projects/myprojects` (or the app's data folder without an install) holding the editable
+ * `projects/myprojects`, so without an install there are none, holding the editable
  * `maker.json` and the files the editor itself would write for it: project.json, scene.json,
  * models, materials and compiled `.tex` textures (docs/re/). The library finds them like any
  * other local scene. Previews are drawn by linux-wallpaperengine off screen (`--headless`) where
@@ -38,7 +43,7 @@ import { PARTICLE_SETTLE_MS, message, writeAction, writeThumbnail } from './make
 export class MakerService extends Context.Service<
   MakerService,
   {
-    /** Where projects are written, whether previews can render, and every project the maker wrote. */
+    /** Where Wallpaper Engine is installed, whether previews can render, and every project the maker wrote. */
     readonly snapshot: Effect.Effect<MakerSnapshot>
 
     /**
@@ -71,8 +76,8 @@ export class MakerService extends Context.Service<
       // The renders still waiting their turn, by project
       const waitingRenders = new Map<string, Fiber.Fiber<MakerRender>>()
 
-      // Where projects go, and the Wallpaper Engine assets they copy from
-      const folders = Effect.gen(function* () {
+      // The installed Wallpaper Engine, or null
+      const install = Effect.gen(function* () {
         const configured =
           settings.getSetting('assetsDir') ?? (yield* playlists.resolveWallpaperEngineAssetsDir())
         const assetsDir = configured
@@ -83,11 +88,13 @@ export class MakerService extends Context.Service<
               ),
             )
           : null
-        return {
-          assetsDir,
-          root: assetsDir ? installProjectsDir(assetsDir) : fallbackProjectsDir(),
-        }
+        return assetsDir ? { root: installProjectsDir(assetsDir), assetsDir } : null
       })
+      const folders = Effect.filterOrFail(
+        install,
+        (found) => found !== null,
+        () => new Error(NO_INSTALL_MESSAGE),
+      )
 
       // linux-wallpaperengine as installed: whether it is there, and the optional flags its help lists
       const engine = Effect.map(backends.query([WALLPAPER_ENGINE_BACKEND]), (states) => {
@@ -96,15 +103,13 @@ export class MakerService extends Context.Service<
       })
 
       const snapshot = Effect.gen(function* () {
-        const { root, assetsDir } = yield* folders
+        const found = yield* install
         const [{ installed, accepts }, projects] = yield* Effect.all(
-          [engine, Effect.promise(() => readProjects(root))],
+          [engine, Effect.promise(async () => (found ? readProjects(found.root) : []))],
           { concurrency: 'unbounded' },
         )
         return {
-          root,
-          sharedWithEditor: assetsDir !== null,
-          assetsDir,
+          install: found,
           canRender: installed,
           canStream: accepts.includes('--headless') && accepts.includes('--frame-stream'),
           canEditLive: accepts.includes('--properties-file'),

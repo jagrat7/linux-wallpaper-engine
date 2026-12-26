@@ -456,13 +456,6 @@ export function newDocument(
 
 // ── Files ──────────────────────────────────────────────────────────────────
 
-/** Where projects go when no Wallpaper Engine install is found. */
-export const fallbackProjectsDir = () =>
-  path.join(
-    process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local/share'),
-    'linux-wallpaper-engine/projects',
-  )
-
 /** The editor's own project folder next to an assets directory, so both apps list the result. */
 export const installProjectsDir = (assetsDir: string) =>
   path.join(path.dirname(assetsDir), 'projects/myprojects')
@@ -997,19 +990,22 @@ export async function makerPreviewResponse(
   // Before the project is read, so an edit saved since is not taken by the preview this replaces
   const live: LivePreview = { id }
   livePreview = live
-  const { root, assetsDir, canStream, canEditLive } = await snapshot()
+  const { install, canStream, canEditLive } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
-  const dir = path.join(root, id)
-  const project = await readProject(id, dir).catch(() => null)
+  const dir = path.join(install?.root ?? '', id)
+  const project = install && (await readProject(id, dir).catch(() => null))
   if (!project) return new Response('No such project', { status: 404, headers })
   const { width, height } = project.document
   const zoomed = url.searchParams.get('detail') === 'high'
   // Without a copy, as on a disk that is full or has no hard links, the project itself plays and
   // every edit restarts it
   if (canEditLive) {
-    Object.assign(live, await writeLiveCopy(root, id, project.document).catch(() => undefined))
+    Object.assign(
+      live,
+      await writeLiveCopy(install.root, id, project.document).catch(() => undefined),
+    )
   }
   if (livePreview !== live) {
     if (live.dir) await removeLiveCopy(live.dir)
@@ -1018,7 +1014,7 @@ export async function makerPreviewResponse(
   const body = streamProject({
     projectDir: live.dir ?? dir,
     live: live.dir ? live : undefined,
-    assetsDir,
+    assetsDir: install.assetsDir,
     ...previewSize(width, height, zoomed ? MAKER_ZOOMED_PREVIEW_SIDE : MAKER_PREVIEW_SIDE),
     fps: zoomed ? MAKER_PREVIEW_FPS / 2 : MAKER_PREVIEW_FPS,
     pointerSession: url.searchParams.has('session') ? request.url : undefined,

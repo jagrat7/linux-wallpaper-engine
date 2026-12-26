@@ -585,13 +585,17 @@ export const MakerAction = Schema.Union([
 ])
 export type MakerAction = typeof MakerAction.Type
 
-export interface MakerSnapshot {
-  /** The folder new projects are written to. */
+/** The folders of an installed Wallpaper Engine the maker works in. */
+export interface MakerInstall {
+  /** The Wallpaper Engine editor's own project folder, which projects are written to. */
   root: string
-  /** Whether `root` is the Wallpaper Engine editor's own project folder. */
-  sharedWithEditor: boolean
-  /** Wallpaper Engine's assets directory; effects, particles and previews need it. */
-  assetsDir: string | null
+  /** Its assets directory; effects, particles and previews need it. */
+  assetsDir: string
+}
+
+export interface MakerSnapshot {
+  /** Where Wallpaper Engine is installed. Null without it, when nothing can be made. */
+  install: MakerInstall | null
   /** Whether linux-wallpaperengine is installed, so previews can render. */
   canRender: boolean
   /**
