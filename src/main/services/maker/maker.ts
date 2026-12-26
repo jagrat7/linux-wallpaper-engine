@@ -153,6 +153,8 @@ export class MakerService extends Context.Service<
               return capture(id)
             }),
           ),
+          // Listed below before it starts, as starting takes it off the list
+          { startImmediately: false },
         )
         waitingRenders.set(id, fiber)
         return yield* Fiber.join(fiber)
