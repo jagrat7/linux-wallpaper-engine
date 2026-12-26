@@ -15,7 +15,7 @@ import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { bootApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
-import { addOmarchyTheme, setOmarchyTheme } from '#test/helpers/omarchy'
+import { addOmarchyTheme, setOmarchyTheme, writeImage } from '#test/helpers/omarchy'
 import { pacedClock } from '#test/helpers/paced-clock'
 import { createTestEnv } from '#test/helpers/test-env'
 import { DatabaseService } from '../database/database'
@@ -907,6 +907,40 @@ describe('a playlist that follows the desktop’s theme', () => {
     await real.restore()
     await shows({ [A]: at('gruvbox', 0) })
     expect(await settledRows(waiting)).toMatchObject([{ position: 0, due_at: START + 11 * MINUTE }])
+  })
+
+  it('takes up a theme no scan has seen, after a launch where nothing else reads the library', async () => {
+    const source = path.join(env.configDir, 'wallpaperx', 'theme.json')
+    const switchTo = (name: string) => {
+      fs.mkdirSync(path.dirname(source), { recursive: true })
+      fs.writeFileSync(source, JSON.stringify({ name, wallpapers: [`~/walls/${name}`] }))
+      return writeImage(path.join(env.home, 'walls', name, '1.png'))
+    }
+    try {
+      const dawn = switchTo('dawn')
+      await waitFor(
+        () => real.wallpaper('wallpaper.getWallpapers', undefined),
+        ({ wallpapers }) => wallpapers.some(({ path: file }) => file === dawn),
+      )
+      const id = await create([THEME, { kind: 'wallpaper', id: 'theme:dawn/1.png' }])
+      await real.playlist('playlist.start', { playlistId: id, screen: A })
+      await shows({ [A]: dawn })
+      await settledRows(waiting)
+      await quit()
+
+      const dusk = switchTo('dusk')
+      real = await launch(START + MINUTE)
+      await real.restore()
+      // The pick of Dawn's plays on beside Dusk's own
+      const [row] = await settledRows(([found]) => found.sequence.includes('dusk'))
+      expect(keysIn(row.sequence)).toEqual(['theme:dusk/1.png', 'theme:dawn/1.png'])
+      await shows({ [A]: dawn })
+      await settledRows(waiting)
+      await real.playlist('playlist.step', { direction: 'next' })
+      await shows({ [A]: dusk })
+    } finally {
+      fs.rmSync(path.dirname(source), { recursive: true, force: true })
+    }
   })
 
   it('never plays a theme’s wallpaper twice when the user picked it too', async () => {

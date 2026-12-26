@@ -174,6 +174,15 @@ describe('reorder', () => {
     )
   })
 
+  it('shuffles what is left of a sequential cycle once the playlist is random', () => {
+    const sequence = keys('a', 'b', 'c', 'd')
+    expect(reorder({ sequence, position: 1 }, sequence, 'random', first)).toEqual({
+      sequence: keys('a', 'b', 'd', 'c'),
+      position: 1,
+      kept: true,
+    })
+  })
+
   it('goes on with a random cycle: what played stays behind it, and nothing moves when nothing changed', () => {
     fc.assert(
       fc.property(

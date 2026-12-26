@@ -2,6 +2,7 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Effect,
   Fiber,
   FiberMap,
@@ -106,6 +107,8 @@ export class RotationService extends Context.Service<
       const startedWith = new Map<string, string>()
       // Whether the launch restore has read the saved rows
       let recovered = false
+      // Done once the first restore has shown the screens
+      const restored = yield* Deferred.make<void>()
 
       const announce = Effect.sync(() => invalidation.emit('wallpaper.applied'))
       const playlistOf = (state: Pick<RotationState, 'playlistId'>) =>
@@ -734,6 +737,7 @@ export class RotationService extends Context.Service<
           )
         const shown = yield* Effect.option(supervisor.dispatch({ kind: 'restart', instead }))
         if (Option.isNone(shown)) return into
+        yield* Deferred.succeed(restored, undefined)
 
         for (const state of retrying) yield* run(state.screen, { kind: 'retry', state, by: 1 })
         for (const resolved of placed) {
@@ -798,7 +802,9 @@ export class RotationService extends Context.Service<
       /**
        * Reloads the running playlists whose rules stand for other wallpapers since.
        * Asks once the library holds what the providers found, so a folder that is
-       * being replaced does not empty a playlist for a moment.
+       * being replaced does not empty a playlist for a moment. Runs after the launch
+       * restore too, which shows the screens from the library as last saved: the
+       * theme can be one no scan has seen.
        */
       const follow = Effect.gen(function* () {
         const playing = new Set([...running.values()].map(({ playlistId }) => playlistId))
@@ -819,6 +825,7 @@ export class RotationService extends Context.Service<
       })
       yield* invalidation.subscribe.pipe(
         Stream.filter((key) => key === 'settings.systemTheme' || key === 'wallpaper.getWallpapers'),
+        Stream.merge(Stream.fromEffect(Deferred.await(restored))),
         Stream.debounce(FOLLOW_DEBOUNCE_MS),
         Stream.runForEach(() => logFailures('Following the theme and the library failed:')(follow)),
         Effect.forkScoped,

@@ -124,6 +124,13 @@ export const isOrderOf = (
   return a.length === b.length && a.every((id, index) => id === b[index])
 }
 
+/** Whether `ids` come in the order they have in `wallpapers`, with or without others between. */
+const isInOrder = (ids: readonly WallpaperKey[], wallpapers: readonly WallpaperKey[]): boolean => {
+  let at = 0
+  for (const id of wallpapers) if (id === ids[at]) at++
+  return at === ids.length
+}
+
 /**
  * The play order once the playlist plays `wallpapers`, after an edit or a change
  * of the desktop's theme, keeping the item shown while it is still there, at its
@@ -132,7 +139,8 @@ export const isOrderOf = (
  * its own, or else the one that took the place.
  *
  * A random cycle goes on: what played stays played, so previous still steps back
- * through it, and what is new is shuffled into the rest.
+ * through it, and what is new is shuffled into the rest. A rest in the playlist's
+ * own order is shuffled too, as it is when a sequential playlist was made random.
  */
 export const reorder = (
   { sequence, position }: Pick<RotationState, 'sequence' | 'position'>,
@@ -171,7 +179,8 @@ export const reorder = (
     fresh.findIndex((id) => !sequence.includes(id)),
   )
   const lead = kept ? [shown] : fresh.splice(newest, 1)
-  const rest = fresh.length > 0 ? shuffle([...upcoming, ...fresh], randomIndex) : upcoming
+  const shuffled = fresh.length === 0 && !isInOrder(upcoming, wallpapers)
+  const rest = shuffled ? upcoming : shuffle([...upcoming, ...fresh], randomIndex)
   const next = [...played, ...lead, ...rest]
   return { sequence: next, position: stepPosition(played.length, 0, next.length), kept }
 }
