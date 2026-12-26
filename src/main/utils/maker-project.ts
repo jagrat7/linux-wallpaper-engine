@@ -168,7 +168,9 @@ function animate(
         : vector(...values)
     return
   }
-  const animation: Record<string, unknown> = { options: { ...timing, wraploop: true } }
+  // No `wraploop`: with it Wallpaper Engine eases the last key back into the first and drops keys on
+  // the end frame, while this renderer holds the last key until the loop restarts
+  const animation: Record<string, unknown> = { options: timing }
   channels.forEach((keys, axis) => {
     const samples = keys.length ? keys : [{ frame: 0, value: components[axis] }]
     animation['c' + axis] = samples.map((key) => ({
