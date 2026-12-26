@@ -233,21 +233,21 @@ export const takeUp = (
 const closeness = ({ themes, scheme }: PlaylistWhen): number => (themes ? 2 : scheme ? 1 : 0)
 
 /**
- * The playlist a switch to `theme` starts: of the ones whose trigger matches and
- * that have something to play, the one that names the theme most closely, and of
- * those the one edited last.
+ * The playlists a switch to `theme` can start, the one to start first: the ones
+ * whose trigger matches, by how closely it names the theme, then the last edited.
  */
 export const triggeredBy = (
   theme: Pick<SystemTheme, 'scheme' | 'name'>,
   playlists: readonly Playlist[],
-): Playlist | undefined =>
+): Playlist[] =>
   playlists
     .flatMap((playlist) => {
-      const { startWhen, wallpapers, updatedAt = 0 } = playlist
-      if (!startWhen || wallpapers.length === 0 || !matchesTheme(startWhen, theme)) return []
+      const { startWhen, updatedAt = 0 } = playlist
+      if (!startWhen || !matchesTheme(startWhen, theme)) return []
       return { playlist, closeness: closeness(startWhen), updatedAt }
     })
-    .toSorted((a, b) => b.closeness - a.closeness || b.updatedAt - a.updatedAt)[0]?.playlist
+    .toSorted((a, b) => b.closeness - a.closeness || b.updatedAt - a.updatedAt)
+    .map(({ playlist }) => playlist)
 
 // ── Recovery ───────────────────────────────────────────────────────────────
 

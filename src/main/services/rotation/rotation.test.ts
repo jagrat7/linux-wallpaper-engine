@@ -129,6 +129,9 @@ const backends = () =>
     })
     .toSorted((a, b) => (a.screens[0] < b.screens[0] ? -1 : 1))
 
+/** Whether each live backend is paused, first screen first. */
+const pausedOnes = () => backends().map(({ paused }) => paused)
+
 const shownOnScreens = () =>
   backends()
     .flatMap(({ screens, shows: shown }) =>
@@ -530,6 +533,37 @@ describe('a playlist', () => {
     } finally {
       fs.renameSync(`${binary}.away`, binary)
     }
+  })
+
+  it('goes on with what each screen played when it cannot start there, paused or not', async () => {
+    const image = await addImage('Dunes')
+    const id = await create([`local:${image}`], {}, 'Images')
+    await playing([0, 1], { screens: SCREENS })
+    await real.wallpaper('wallpaper.pause', { screen: B })
+    await real.advance(4 * MINUTE)
+
+    // The program that draws the image dies at once here, and then is not there at all
+    expect(await real.playlist('playlist.start', { playlistId: id })).toMatchObject({
+      success: false,
+    })
+    await shows({ [A]: 0, [B]: 0 })
+    await eventually(pausedOnes, [false, true])
+    for (const program of ['swaybg', 'awww', 'awww-daemon']) {
+      fs.rmSync(path.join(env.bin.binDir, program), { force: true })
+    }
+    await real.advance(MINUTE)
+    expect(await real.playlist('playlist.start', { playlistId: id })).toMatchObject({
+      success: false,
+      missingBackend: true,
+    })
+    await shows({ [A]: 0, [B]: 0 })
+    await eventually(pausedOnes, [false, true])
+    await real.advance(5 * MINUTE)
+    await shows({ [A]: 1, [B]: 0 })
+    expect(await settledRows(([a]) => a.phase === 'waiting')).toMatchObject([
+      { screen: A, position: 1 },
+      { screen: B, position: 0, phase: 'paused' },
+    ])
   })
 
   it('says which kind of wallpaper has no backend, so the right one is offered', async () => {
@@ -1035,7 +1069,9 @@ describe('a playlist that follows the desktop’s theme', () => {
     await triggered({}, [keyOf(0)], {}, 'Any')
     await triggered({ scheme: 'dark' }, [keyOf(1)], {}, 'Dark')
     await triggered({ themes: ['gruvbox'] }, [keyOf(2)], {}, 'Gruvbox')
-    // Matches as closely, but stands for nothing on this theme
+    // Match as closely, but stand for nothing on this theme, or for a wallpaper that is gone
+    fs.rmSync(folderOf(4), { recursive: true })
+    await triggered({ themes: ['gruvbox'] }, [keyOf(4)], {}, 'Gone')
     await triggered(
       { themes: ['gruvbox'] },
       [{ kind: 'wallpaper', id: keyOf(4), when: { themes: ['nord'] } }],
@@ -1068,6 +1104,25 @@ describe('a playlist that follows the desktop’s theme', () => {
     await lookAgain('gruvbox', '5-gulch.png')
     expect(await real.app.sql('SELECT name FROM seen_theme')).toEqual([{ name: 'gruvbox' }])
     await shows({ [A]: at('gruvbox', 0) })
+  })
+
+  // Regression: #272 review, a trigger with nothing installed ended the playlist that played
+  it('leaves each screen its playlist or wallpaper when the playlist a theme starts cannot play', async () => {
+    await playing([0, 1])
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: B })
+    fs.rmSync(folderOf(4), { recursive: true })
+    await triggered({}, [keyOf(4)], {}, 'Gone')
+    await switchTheme('gruvbox')
+    await shows({ [A]: 0, [B]: 3 })
+
+    // Nor when the program that shows it is missing
+    fs.rmSync(path.join(env.bin.binDir, 'swaybg'))
+    await triggered({}, [THEME], {}, 'Images')
+    await switchTheme('everforest')
+    await shows({ [A]: 0, [B]: 3 })
+    await settledRows(waiting)
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: 1, [B]: 3 })
   })
 
   it('leaves a playlist that plays already on the screens it plays on, and paused', async () => {

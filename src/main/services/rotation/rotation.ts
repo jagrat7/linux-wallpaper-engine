@@ -14,7 +14,7 @@ import {
 } from 'effect'
 import { followsTheme, type Rotation } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { PlacementsFrom, ScreenState } from '@wallpaperx/contracts/supervisor'
+import type { Placement, PlacementsFrom, ScreenState } from '@wallpaperx/contracts/supervisor'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { DatabaseService } from '../database/database'
 import { DisplayService } from '../display'
@@ -247,6 +247,12 @@ export class RotationService extends Context.Service<
         )
       }
 
+      /** Whether a backend shows the item `state` is on, playing or paused. */
+      const stillShows = ({ screen, sequence, position }: RotationState) => {
+        const shown = supervisor.screens().get(screen)
+        return shown?.live === true && shown.item.wallpaperId === sequence[position]
+      }
+
       /**
        * What follows a show of `resolved`. Shown: an applying rotation starts its
        * wait, a waiting one waits for the rest, a paused one waits for resume. A
@@ -417,6 +423,47 @@ export class RotationService extends Context.Service<
           }
         })
 
+      /**
+       * Gives `screens`, where a playlist did not start, what they had before:
+       * their rotation in `played`, or the wallpaper in `shown`. A show stops the
+       * old backend before it knows whether the new one starts.
+       */
+      const putBack = (
+        screens: readonly string[],
+        {
+          played,
+          shown,
+        }: {
+          played: ReadonlyMap<string, RotationState>
+          shown: ReadonlyMap<string, ScreenState>
+        },
+      ) =>
+        Effect.gen(function* () {
+          const rotations: RotationState[] = []
+          const placements: Placement[] = []
+          for (const screen of screens) {
+            if (running.has(screen)) continue
+            const rotation = played.get(screen)
+            const wallpaper = shown.get(screen)
+            if (rotation) {
+              const state = yield* commit(screen, () => rotation)
+              if (!state) continue
+              if (!stillShows(state)) rotations.push(state)
+              else if (state.phase !== 'paused') {
+                yield* run(screen, { kind: 'apply', state, by: 1 })
+              }
+            } else if (wallpaper?.live && !supervisor.screens().get(screen)?.live) {
+              const { item, paused } = wallpaper
+              placements.push({ screens: [screen], item, paused })
+            }
+          }
+          yield* apply(rotations, emptyResult())
+          if (placements.length > 0) {
+            yield* Effect.ignore(supervisor.dispatch({ kind: 'show', placements }))
+          }
+          yield* announce
+        })
+
       const start = (screens: string[] | undefined, playlistId: string) =>
         Effect.gen(function* () {
           const into = emptyResult()
@@ -437,6 +484,8 @@ export class RotationService extends Context.Service<
             return into
           }
           const states: RotationState[] = []
+          const played = new Map(running)
+          const shown = supervisor.screens()
           for (const screen of targets) {
             yield* stopFiber(screen)
             const saved = yield* commit(screen, () => ({
@@ -448,6 +497,10 @@ export class RotationService extends Context.Service<
             if (saved) states.push(saved)
           }
           yield* apply(states, into, { starting: true })
+          yield* putBack(
+            into.failed.map(({ screen }) => screen),
+            { played, shown },
+          )
           return into
         })
 
@@ -553,12 +606,10 @@ export class RotationService extends Context.Service<
           )
           const reshow: RotationState[] = []
           for (const state of resumed) {
-            const shown = supervisor.screens().get(state.screen)
             const playing =
               Result.isSuccess(answer) &&
               !answer.success.failed.includes(state.screen) &&
-              shown?.live === true &&
-              shown.item.wallpaperId === state.sequence[state.position]
+              stillShows(state)
             if (!playing) {
               reshow.push(state)
               continue
@@ -808,8 +859,8 @@ export class RotationService extends Context.Service<
 
       /**
        * Starts the playlist whose trigger the desktop's switch of theme pulls, on
-       * every screen. One that plays already, on whichever screens, is left to
-       * `follow`. The theme is recorded once it has been seen to, so a switch the app
+       * every screen: the first in line that has a wallpaper on disk. One that plays
+       * already, on whichever screens, is left to `follow`. The theme is recorded once it has been seen to, so a switch the app
        * did not live to finish, or was closed for, counts at the next launch.
        */
       const pullTrigger = Effect.gen(function* () {
@@ -818,13 +869,19 @@ export class RotationService extends Context.Service<
         if (before && before.name === theme.name && before.scheme === theme.scheme) return
         if (before && (yield* playlists.getPlaylists).some(({ startWhen }) => startWhen)) {
           yield* provider.readLibrary({ settled: true })
-          const triggered = triggeredBy(theme, yield* playlists.getPlaylists)
-          const plays = [...running.values()].some(({ playlistId }) => playlistId === triggered?.id)
-          if (triggered && !plays) {
-            const { id: playlistId } = triggered
+          const inLine = triggeredBy(theme, yield* playlists.getPlaylists)
+          const triggered = yield* Effect.findFirst(inLine, ({ wallpapers }) =>
+            Effect.map(
+              Effect.findFirst(wallpapers, (id) => Effect.map(locate(id), (at) => at !== null)),
+              Option.isSome,
+            ),
+          )
+          const playing = new Set([...running.values()].map(({ playlistId }) => playlistId))
+          if (Option.isSome(triggered) && !playing.has(triggered.value.id)) {
+            const { id: playlistId, name } = triggered.value
             const { changed, failed } = yield* perform({ kind: 'start', playlistId })
             for (const { screen, reason } of failed) {
-              yield* Effect.logWarning(`${triggered.name} did not start on ${screen}: ${reason}`)
+              yield* Effect.logWarning(`${name} did not start on ${screen}: ${reason}`)
             }
             if (changed.length > 0) yield* playlists.stampLastApplied(playlistId)
           }

@@ -6,7 +6,8 @@ export type RotationCommand =
   /**
    * Start a playlist on screens, one rotation per screen, replacing whatever
    * they show or rotate, in one `show`. Every connected screen when `screens` is
-   * left out; the one window in window mode. Plays, even on a paused screen.
+   * left out; the one window in window mode. Plays, even on a paused screen. A
+   * screen it cannot start on goes back to what it showed and played.
    */
   | { kind: 'start'; screens?: string[]; playlistId: string }
   /**
