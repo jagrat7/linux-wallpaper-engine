@@ -55,7 +55,7 @@ A **theme source** says how to find the current theme's name and each theme's wa
 
 The user's file wins over Omarchy. One that cannot be read says why in Settings → Providers, and does not fall back to Omarchy. The app watches the file, the name and the folders, also the ones that do not exist yet, so a switch shows without a restart.
 
-`SystemTheme` gains `name`. `getTheme` answers with the last theme read, which the watch keeps up to date, unless asked for a `fresh` one, since every read of a playlist with rules asks for it.
+`SystemTheme` gains `name`, and `themes`, every theme's name, for the editor to offer. `getTheme` answers with the last theme read, which the watch keeps up to date, unless asked for a `fresh` one, since every read of a playlist with rules asks for it.
 
 ### A rotation follows
 
@@ -71,12 +71,13 @@ The rotation service listens for a change of the theme or the library. It waits 
 A playlist can have a trigger, `startWhen`, which is a `PlaylistWhen` too: `{}` is every theme. When the desktop switches to a theme it matches, the playlist starts on every screen by itself, over whatever they show. Together with a `theme` item, applying a theme plays its wallpapers with the user's own. The editor calls it **Auto-start**, and turning it on adds the `theme` item, which the user can remove.
 
 - **A switch pulls it, not a state.** The trigger is looked at once, when the theme's name or its light or dark scheme changes. A wallpaper the user applies afterwards, or a stop, stands until the next switch. Saving a trigger starts nothing.
-- **One playlist starts.** Of the triggers that match, the one naming the theme wins over one for its scheme, and that over one for every theme; between equals, the playlist edited last. A playlist with nothing to play on this theme is passed over.
+- **One playlist starts.** Of the triggers that match, the one naming the theme wins over one for its scheme, and that over one for every theme; between equals, the playlist edited last. A playlist with nothing to play on this theme, or none of it installed, is passed over.
 - **One that already plays is left alone**, on the screens it plays on, and paused if it is. It takes up the new theme as any running playlist does.
+- **One that cannot start changes nothing.** Each screen goes back to the playlist or wallpaper it had, as when the program that draws images is missing. That holds for a playlist the user starts too.
 - **Also for a switch made while the app was closed.** The theme last seen is saved (`seen_theme`), after the playlist started, and the next launch compares. The first launch ever only saves it.
 - **Nothing ends a playlist but the user or another trigger.** Leaving the theme that started it does not stop it.
 
-This needs the scheme to be the new theme's at the moment of the switch. Omarchy writes the theme's name first and tells the desktop portal its scheme seconds later, so on Omarchy the scheme is read from the theme's own `colors.toml`, by Omarchy's rule, before the portal is asked.
+This needs the scheme to be the new theme's at the moment of the switch. Omarchy writes the theme's name first and tells the desktop portal its scheme seconds later, so on Omarchy the scheme is read from the theme's own `colors.toml`, by Omarchy's rule, before the portal is asked. Only in an Omarchy session, which sets `OMARCHY_PATH`: files left by an Omarchy the user moved away from do not count.
 
 ### Storage
 
