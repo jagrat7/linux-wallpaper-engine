@@ -47,17 +47,42 @@ interface FilterBarProps {
 
 const focusRing = 'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none'
 const group = 'border-border -ml-px flex h-11 min-w-0 items-stretch border-l'
-// In a narrow bar the pins and colours move to a row of their own, and in a tiny one so does the sort
-const secondRow = '@max-6xl:order-3'
+// When all of it doesn't fit beside the search, the pins and colours move to a row of their own, and in a tiny
+// bar so does the sort
+const secondRow = 'group-data-[rows=two]/bar:order-3'
+// Pins that need more room than this scroll instead of taking a second row
+const PINS_ROOM = 320
+// Narrower than this, the search, colours and sort alone don't fit
+const MIN_ONE_ROW = 640
 
-/** Keeps the room the bar takes in `--filter-bar-space`, for what sticks to the page under it. */
-function publishHeight(bar: HTMLDivElement) {
+/** Lays the bar out in one row, and in two if that leaves too little room for what is in it now. */
+function fitRows(bar: HTMLDivElement) {
+  const fitsOneRow = () => {
+    bar.dataset.rows = 'one'
+    const pins = bar.querySelector('[data-pins]')
+    const pinsFit = !pins || pins.clientWidth >= Math.min(pins.scrollWidth, PINS_ROOM)
+    return pinsFit && bar.scrollWidth <= bar.clientWidth
+  }
+  if (bar.clientWidth < MIN_ONE_ROW || !fitsOneRow()) bar.dataset.rows = 'two'
+}
+
+/**
+ * Fits the bar to its width and contents, and keeps the room it takes in `--filter-bar-space`, for what sticks to
+ * the page under it. Runs on every render, as each can change the contents.
+ */
+function layOut(bar: HTMLDivElement) {
   const root = document.documentElement
-  const observer = new ResizeObserver(() =>
-    root.style.setProperty('--filter-bar-space', `calc(${bar.offsetHeight}px + 2rem)`),
-  )
+  let frame = 0
+  fitRows(bar)
+  const observer = new ResizeObserver(() => {
+    root.style.setProperty('--filter-bar-space', `calc(${bar.offsetHeight}px + 2rem)`)
+    // Changing the height in here would have the observer call itself
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => fitRows(bar))
+  })
   observer.observe(bar)
   return () => {
+    cancelAnimationFrame(frame)
     observer.disconnect()
     root.style.removeProperty('--filter-bar-space')
   }
@@ -216,12 +241,12 @@ export function FilterBar({
           <div
             ref={(bar) => {
               barRef.current = bar
-              return bar ? publishHeight(bar) : undefined
+              return bar ? layOut(bar) : undefined
             }}
-            className="glass-bar focus-within:border-foreground/40 flex min-w-0 overflow-hidden rounded-xl [--bar-away:calc(-100%-1rem)] @max-6xl:flex-wrap"
+            className="glass-bar group/bar focus-within:border-foreground/40 flex min-w-0 overflow-hidden rounded-xl [--bar-away:calc(-100%-1rem)] data-[rows=two]:flex-wrap"
           >
             {start && <div className="flex h-11 shrink-0 items-center gap-1.5 pl-3">{start}</div>}
-            <div className="flex h-11 min-w-80 flex-auto items-center gap-1.5 pr-1.5 pl-3 @max-6xl:min-w-56 @max-6xl:flex-1">
+            <div className="flex h-11 min-w-72 flex-auto items-center gap-1.5 pr-1.5 pl-3 group-data-[rows=two]/bar:min-w-56 group-data-[rows=two]/bar:flex-1">
               <Search className="text-muted-foreground size-4 shrink-0" />
               <input
                 ref={inputRef}
@@ -239,7 +264,7 @@ export function FilterBar({
                   if (event.key === 'Enter' && typedTag && nextTag)
                     pickTag(nextTag, typedTag.before)
                 }}
-                className="placeholder:text-muted-foreground h-7 min-w-36 flex-1 bg-transparent px-1 text-sm outline-none @max-6xl:min-w-16"
+                className="placeholder:text-muted-foreground h-7 min-w-36 flex-1 bg-transparent px-1 text-sm outline-none group-data-[rows=two]/bar:min-w-16"
               />
               {searchQuery + tagText !== '' && (
                 <IconButton
@@ -272,8 +297,19 @@ export function FilterBar({
             </div>
 
             {row.length > 0 && (
-              <div className={cn(group, secondRow, '@max-6xl:min-w-24 @max-6xl:flex-1')}>
-                <ScrollStrip role="group" aria-label="Quick filters" className="gap-0.5 px-2">
+              <div
+                className={cn(
+                  group,
+                  secondRow,
+                  'group-data-[rows=two]/bar:min-w-24 group-data-[rows=two]/bar:flex-1',
+                )}
+              >
+                <ScrollStrip
+                  data-pins
+                  role="group"
+                  aria-label="Quick filters"
+                  className="gap-0.5 px-2"
+                >
                   {row.map((pin) => (
                     <button
                       key={pinId(pin.field, pin.option)}
@@ -305,7 +341,11 @@ export function FilterBar({
                 className={cn(
                   group,
                   secondRow,
-                  '@max-6xl:max-w-[calc(100%-6rem)] @6xl:max-w-lg @6xl:shrink-0',
+                  'group-data-[rows=one]/bar:max-w-lg group-data-[rows=two]/bar:max-w-[calc(100%-6rem)]',
+                  // A long strip gives up some room, and scrolls, before the bar takes a second row
+                  isLongList(field)
+                    ? 'group-data-[rows=one]/bar:min-w-80 group-data-[rows=one]/bar:shrink-[999]'
+                    : 'group-data-[rows=one]/bar:shrink-0',
                 )}
               >
                 <ScrollStrip
@@ -350,9 +390,13 @@ export function FilterBar({
               </div>
             ))}
 
-            <div className={cn(group, 'shrink-0 items-center px-2 @max-6xl:order-1')}>{sort}</div>
+            <div
+              className={cn(group, 'shrink-0 items-center px-2 group-data-[rows=two]/bar:order-1')}
+            >
+              {sort}
+            </div>
             {row.length + colors.length > 0 && (
-              <div className="border-border order-2 hidden basis-full border-t @max-6xl:block" />
+              <div className="border-border order-2 hidden basis-full border-t group-data-[rows=two]/bar:block" />
             )}
           </div>
         </PopoverAnchor>
