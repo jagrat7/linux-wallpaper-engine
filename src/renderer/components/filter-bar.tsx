@@ -329,7 +329,7 @@ export function FilterBar({
                 <ScrollStrip
                   role="group"
                   aria-label={field.label}
-                  className="pr-1 pl-3 [--swatch-radius:calc(var(--radius)/2)]"
+                  className={cn('pr-1 pl-3', isLongList(field) ? 'gap-0.5' : 'gap-1')}
                 >
                   {options.filter(isColorShown).map((option) => (
                     <button
@@ -341,10 +341,10 @@ export function FilterBar({
                       onClick={() => onToggle(field, option.value)}
                       style={{ backgroundColor: option.swatch }}
                       className={cn(
-                        'relative h-6 first:rounded-l-(--swatch-radius) last:rounded-r-(--swatch-radius) hover:brightness-125',
-                        'aria-pressed:ring-foreground aria-pressed:ring-offset-background aria-pressed:z-10 aria-pressed:rounded-(--swatch-radius) aria-pressed:ring-2 aria-pressed:ring-offset-2',
-                        'focus-visible:ring-ring focus-visible:z-20 focus-visible:ring-2 focus-visible:outline-none',
-                        field.options.length > 16 ? 'w-4' : 'w-6',
+                        'h-5 rounded-[calc(var(--radius)/2)] outline-offset-2 hover:brightness-125',
+                        'aria-pressed:outline-foreground aria-pressed:outline-1',
+                        'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
+                        isLongList(field) ? 'w-3.5' : 'w-5',
                       )}
                     />
                   ))}
