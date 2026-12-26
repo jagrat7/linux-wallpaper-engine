@@ -1,6 +1,6 @@
 # 16. Every playlist is smart: an item is a wallpaper or a rule, and a desktop theme is a provider
 
-Status: proposed, 2026-12-25. Builds on ADR 0001, 0006 and 0011. Issues: JAG-75 in part, JAG-225.
+Status: proposed, 2026-12-25. Builds on ADR 0001, 0006 and 0011. Issues: JAG-75, JAG-225.
 
 ## Context
 
@@ -21,7 +21,7 @@ type PlaylistItem =
   /** The wallpapers the desktop's current theme comes with. */
   | { kind: 'theme'; when?: PlaylistWhen }
 
-/** The desktop themes an item plays with. */
+/** Some of the desktop's themes: every one when nothing is set. */
 type PlaylistWhen = { scheme?: 'light' | 'dark'; themes?: [string, ...string[]] }
 ```
 
@@ -66,9 +66,21 @@ The rotation service listens for a change of the theme or the library. It waits 
 - **Nothing to play is not the end.** While the rules find nothing, as with picks for another theme only, the screen keeps what it shows and the rotation waits. Starting such a playlist is refused, with the reason. A playlist with no items still ends its rotations.
 - **At launch** a rotation takes up a theme that changed while the app was closed. The screens come back from the library as last saved, so launch does not wait for a scan, and are checked again once the library has settled.
 
+### A theme starts a playlist
+
+A playlist can have a trigger, `startWhen`, which is a `PlaylistWhen` too: `{}` is every theme. When the desktop switches to a theme it matches, the playlist starts on every screen by itself, over whatever they show. Together with a `theme` item, applying a theme plays its wallpapers with the user's own. The editor calls it **Auto-start**, and turning it on adds the `theme` item, which the user can remove.
+
+- **A switch pulls it, not a state.** The trigger is looked at once, when the theme's name or its light or dark scheme changes. A wallpaper the user applies afterwards, or a stop, stands until the next switch. Saving a trigger starts nothing.
+- **One playlist starts.** Of the triggers that match, the one naming the theme wins over one for its scheme, and that over one for every theme; between equals, the playlist edited last. A playlist with nothing to play on this theme is passed over.
+- **One that already plays is left alone**, on the screens it plays on, and paused if it is. It takes up the new theme as any running playlist does.
+- **Also for a switch made while the app was closed.** The theme last seen is saved (`seen_theme`), after the playlist started, and the next launch compares. The first launch ever only saves it.
+- **Nothing ends a playlist but the user or another trigger.** Leaving the theme that started it does not stop it.
+
+This needs the scheme to be the new theme's at the moment of the switch. Omarchy writes the theme's name first and tells the desktop portal its scheme seconds later, so on Omarchy the scheme is read from the theme's own `colors.toml`, by Omarchy's rule, before the portal is asked.
+
 ### Storage
 
-Migration `0006_playlist_rules` makes `playlist_items` again with a `kind`, a `wallpaper_id` only a wallpaper has, and `plays_when` as JSON. Every saved item becomes a `wallpaper` one. A new kind of rule needs no new table.
+Migration `0006_playlist_rules` makes `playlist_items` again with a `kind`, a `wallpaper_id` only a wallpaper has, and `plays_when` as JSON. Every saved item becomes a `wallpaper` one. A new kind of rule needs no new table. `0007_playlist_triggers` adds `playlists.start_when`, as JSON, and the one-row table `seen_theme`.
 
 ## Why
 
@@ -89,10 +101,11 @@ Migration `0006_playlist_rules` makes `playlist_items` again with a `kind`, a `w
 - **A smart playlist type beside the plain one.** Two editors, two tables and two code paths for one list.
 - **Listing only the current theme's wallpapers.** Each switch would take the old ones off disk in the library and put them back later, picks from another theme would show as missing, and a rotation would depend on a rescan finishing first.
 - **Reading Omarchy's staged folder** (`current/theme/backgrounds`). A switch replaces it while it runs.
-- **A map from theme to playlist** (JAG-75 as written). It needs its own table and screen, and cannot mix the theme's wallpapers with the user's. What it would add is an interval and overrides per theme; items with `when` do not give that, so that part of JAG-75 is still open.
+- **A map from theme to playlist** (JAG-75 as written), in a table and on a screen of its own. A trigger on the playlist gives the same: a playlist per theme, each with its own interval and overrides, and one for the rest.
+- **An Omarchy `theme-set` hook that calls the app.** It would work on Omarchy only, need a file in the user's config, and miss a switch while the app is closed. The app already watches the theme on every system.
 - **Asking a command for the theme's name.** Any command can write its answer to a file.
 
 ## Still open
 
 - **Rules over the library** (JAG-226), such as every scene tagged Landscape. The item type leaves room for a `filter` kind; it waits for the shared filter model (JAG-196).
-- **Other conditions**, such as the time of day (JAG-66), would be another field in `when`.
+- **Other conditions**, such as the time of day (JAG-66), would be another field in `when`, for items and triggers alike.

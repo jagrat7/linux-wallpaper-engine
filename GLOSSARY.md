@@ -86,6 +86,10 @@ _Avoid_: Process manager, orchestrator
 One line of a playlist: a wallpaper, or a rule such as "the desktop theme's wallpapers" that stands for whichever wallpapers it finds now. It can be for some desktop themes only.
 _Avoid_: Smart playlist (every playlist is one), entry, source
 
+**Trigger**:
+The desktop themes a playlist starts with by itself, when the user switches to one of them. The editor calls it Auto-start.
+_Avoid_: Hook, schedule, theme mapping
+
 **Rotation**:
 A playlist running on one screen: the item it shows, when it switches next, and whether it is paused. The app runs it, not the backend.
 _Avoid_: Playlist session, playlist process, runner
