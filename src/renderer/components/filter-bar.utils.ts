@@ -14,6 +14,9 @@ const SEARCH_WORD_FILTERS = ['tags', 'category']
 // Rare enough to leave off the bar until it is pinned
 const NOT_PINNED_AT_START = 'type:application'
 
+/** Whether `field`'s options can be typed in the search as `#tag`. */
+export const isTagField = (field: FilterField) => SEARCH_WORD_FILTERS.includes(field.key)
+
 /** An option's name in a list of pins. */
 export const pinId = (field: FilterField, option: Option) => `${field.key}:${option.value}`
 
@@ -74,10 +77,46 @@ export function unpinnedPicks(
  * counted; one its filter no longer lists shows too, as the filter list has nothing to turn off.
  */
 export const showsInSearch = ({ field, option }: FilterOption) =>
-  SEARCH_WORD_FILTERS.includes(field.key) || !field.options.includes(option)
+  isTagField(field) || !field.options.includes(option)
 
 /** An option's name away from its filter's heading, where "G" or "Unknown" alone would say nothing. */
 export const standaloneLabel = ({ field, option }: FilterOption) =>
   field.key === 'ageRating' || option.value.toLowerCase() === 'unknown'
     ? `${field.label}: ${option.label}`
     : option.label
+
+/** A `#tag` being typed at the end of the search. */
+export interface TypedTag {
+  /** The search before it. */
+  before: string
+  /** What follows the `#`, which can be several words. */
+  text: string
+  /** The tags it could be, never none; those that start with it first. */
+  matches: FilterOption[]
+  /** The tag it names in full, followed by a space, where no longer tag goes on that way. */
+  finished?: FilterOption
+}
+
+const name = ({ option }: FilterOption) => option.label.toLowerCase()
+
+/** Reads the `#tag` at the end of `search`. A `#` that fits no tag is part of the search. */
+export function readTypedTag(search: string, fields: readonly FilterField[]): TypedTag | undefined {
+  const [, before, text] = /^(|.*\s)#([^#]*)$/.exec(search) ?? []
+  if (text === undefined) return undefined
+  const typed = text.trimStart().toLowerCase()
+  const tags = fields
+    .filter(isTagField)
+    .flatMap((field) => field.options.map((option) => ({ field, option })))
+  const starting = tags.filter((tag) => name(tag).startsWith(typed))
+  const finished =
+    typed.endsWith(' ') && starting.length === 0
+      ? tags.find((tag) => name(tag) === typed.trimEnd())
+      : undefined
+  const matches = finished
+    ? [finished]
+    : [
+        ...starting.toSorted((a, b) => Number(name(b) === typed) - Number(name(a) === typed)),
+        ...tags.filter((tag) => !starting.includes(tag) && name(tag).includes(typed)),
+      ]
+  return matches.length > 0 ? { before, text, matches, finished } : undefined
+}

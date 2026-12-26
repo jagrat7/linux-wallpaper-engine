@@ -11,12 +11,15 @@ import { FilterList, type FilterMarks } from './filter-list'
 import {
   isColorField,
   isLongList,
+  isTagField,
   pinId,
   pinnedOptions,
+  readTypedTag,
   showsInSearch,
   standaloneLabel,
   startingPins,
   unpinnedPicks,
+  type FilterOption,
 } from './filter-bar.utils'
 
 interface FilterBarProps {
@@ -60,7 +63,7 @@ function publishHeight(bar: HTMLDivElement) {
 /**
  * Search, filters and sort in one bar, floating at the top of the page as it scrolls. Pinned options and colours stay in the bar;
  * the rest open under it when the search is clicked, where each can be pinned. Of those, a picked tag
- * shows in the search and the others only as a number on the Filters button. What doesn't fit scrolls sideways, so
+ * shows in the search, where it can also be typed as `#tag`, and the others only as a number on the Filters button. What doesn't fit scrolls sideways, so
  * the bar stays the same height however much is picked or pinned.
  */
 export function FilterBar({
@@ -81,6 +84,8 @@ export function FilterBar({
   const barRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const [isOpen, setIsOpen] = useState(false)
+  // Kept out of the search until it is picked, so the results stay as they are while it is typed
+  const [tagText, setTagText] = useState('')
   const [allPins, setAllPins] = useAtom(pinnedFiltersAtom)
 
   const pins = allPins[scope] ?? startingPins(fields)
@@ -96,7 +101,38 @@ export function FilterBar({
     .toSorted((a, b) => Number(isLongList(a)) - Number(isLongList(b)))
   const isPicked = (field: FilterField, option: Option) =>
     selected[field.key]?.includes(option.value) ?? false
-  const canClear = searchQuery !== '' || Object.values(selected).some((values) => values.length > 0)
+  const typedTag = readTypedTag(searchQuery + tagText, fields)
+  // What Enter picks; a # alone names nothing yet
+  const nextTag = typedTag?.text.trim() ? typedTag.matches[0] : undefined
+  const canClear =
+    searchQuery + tagText !== '' || Object.values(selected).some((values) => values.length > 0)
+
+  // While a tag is typed, only the tags it could be
+  const shownLists = typedTag
+    ? lists.flatMap((field) => {
+        const options = typedTag.matches
+          .filter((match) => match.field === field)
+          .map((match) => match.option)
+        return options.length > 0 ? [{ ...field, options }] : []
+      })
+    : lists
+
+  const pickTag = ({ field, option }: FilterOption, before: string) => {
+    if (!isPicked(field, option)) onToggle(field, option.value)
+    setTagText('')
+    setSearchQuery(before.trimEnd())
+    setIsOpen(false)
+    inputRef.current?.focus()
+  }
+
+  const type = (text: string) => {
+    const tag = readTypedTag(text, fields)
+    if (tag?.finished) return pickTag(tag.finished, tag.before)
+    // The list shows the tags it could be; for plain text the results matter, and the open filters would cover them
+    setIsOpen(tag !== undefined)
+    setTagText(tag ? `#${tag.text}` : '')
+    setSearchQuery(tag ? tag.before : text)
+  }
 
   const togglePin = (id: string) =>
     setAllPins((previous) => {
@@ -139,7 +175,10 @@ export function FilterBar({
                         focusRing,
                       )}
                     >
-                      <span className="truncate">{standaloneLabel(pick)}</span>
+                      <span className="truncate">
+                        {isTagField(pick.field) && '#'}
+                        {standaloneLabel(pick)}
+                      </span>
                       <X className="text-muted-foreground size-3.5 shrink-0" />
                     </button>
                   ))}
@@ -148,14 +187,18 @@ export function FilterBar({
               <input
                 ref={inputRef}
                 type="text"
-                placeholder={placeholder}
+                placeholder={
+                  fields.some(isTagField)
+                    ? `${placeholder.replace('...', '')} or #tag...`
+                    : placeholder
+                }
                 aria-label={placeholder}
-                value={searchQuery}
+                value={searchQuery + tagText}
                 onClick={() => setIsOpen(true)}
-                onChange={(event) => {
-                  // The results matter now, and the open filters would cover them
-                  setIsOpen(false)
-                  setSearchQuery(event.target.value)
+                onChange={(event) => type(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && typedTag && nextTag)
+                    pickTag(nextTag, typedTag.before)
                 }}
                 className="placeholder:text-muted-foreground h-7 min-w-36 flex-1 bg-transparent px-1 text-sm outline-none @max-6xl:min-w-16"
               />
@@ -176,6 +219,7 @@ export function FilterBar({
                   aria-label="Clear all"
                   onClick={() => {
                     setSearchQuery('')
+                    setTagText('')
                     onClear()
                   }}
                 />
@@ -266,6 +310,7 @@ export function FilterBar({
         align="start"
         sideOffset={6}
         aria-label="Filters"
+        // It closes at once, as the full list would flash by after a typed tag is picked
         // Clicking the search opens this, and typing goes on in the search
         onOpenAutoFocus={(event) => {
           if (document.activeElement === inputRef.current) event.preventDefault()
@@ -278,16 +323,19 @@ export function FilterBar({
           if (event.target instanceof Node && barRef.current?.contains(event.target))
             event.preventDefault()
         }}
-        className="scrollbar-styled bg-card grid max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-5 gap-y-4 overflow-y-auto rounded-xl px-3 py-4"
+        className="scrollbar-styled bg-card grid max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-5 gap-y-4 overflow-y-auto rounded-xl px-3 py-4 data-[state=closed]:hidden"
       >
-        {lists.map((field) => (
+        {shownLists.map((field) => (
           <FilterList
             key={field.key}
             field={field}
             marks={marks?.[field.key]}
             isPicked={(option) => isPicked(field, option)}
+            next={nextTag?.option}
             isPinned={(option) => pins.includes(pinId(field, option))}
-            onToggle={(option) => onToggle(field, option.value)}
+            onToggle={(option) =>
+              typedTag ? pickTag({ field, option }, typedTag.before) : onToggle(field, option.value)
+            }
             onTogglePin={(option) => togglePin(pinId(field, option))}
           />
         ))}

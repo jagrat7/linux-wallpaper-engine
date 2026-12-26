@@ -21,6 +21,8 @@ interface FilterListProps {
   marks?: FilterMarks
   isPicked: (option: Option) => boolean
   isPinned: (option: Option) => boolean
+  /** The option Enter picks. */
+  next?: Option
   onToggle: (option: Option) => void
   onTogglePin: (option: Option) => void
 }
@@ -31,6 +33,7 @@ export function FilterList({
   marks,
   isPicked,
   isPinned,
+  next,
   onToggle,
   onTogglePin,
 }: FilterListProps) {
@@ -64,6 +67,7 @@ export function FilterList({
               key={option.value}
               className={cn(
                 'group/option hover:bg-foreground/5 flex h-8 break-inside-avoid items-center rounded-md pr-0.5 transition-colors',
+                option === next && 'bg-foreground/5',
                 picked && 'bg-foreground/10',
               )}
             >

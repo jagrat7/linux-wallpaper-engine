@@ -9,6 +9,7 @@ import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/w
 import {
   isColorField,
   pinnedOptions,
+  readTypedTag,
   showsInSearch,
   standaloneLabel,
   startingPins,
@@ -81,12 +82,12 @@ describe('unpinnedPicks', () => {
   })
 })
 
-describe('showsInSearch', () => {
-  const inSearch = (fields: FilterField[], selected: Record<string, string[]>) =>
-    unpinnedPicks(fields, selected, [])
-      .filter(showsInSearch)
-      .map(({ option }) => option.label)
+const inSearch = (fields: FilterField[], selected: Record<string, string[]>) =>
+  unpinnedPicks(fields, selected, [])
+    .filter(showsInSearch)
+    .map(({ option }) => option.label)
 
+describe('showsInSearch', () => {
   it('keeps what a picture is of, and leaves out the filters set once', () => {
     expect(inSearch(steam, { tags: ['Nature'], ageRating: ['g'], type: ['scene'] })).toEqual([
       'Nature',
@@ -96,6 +97,38 @@ describe('showsInSearch', () => {
 
   it('keeps any value its filter no longer lists, as it can only be removed there', () => {
     expect(inSearch(steam, { ageRating: ['gone'] })).toEqual(['gone'])
+  })
+})
+
+describe('readTypedTag', () => {
+  const options = ['Anime', 'Pixel art', 'art', 'digital', 'digital art'].map((label) => ({
+    label,
+    value: label,
+  }))
+  const fields: FilterField[] = [{ key: 'tags', label: 'Tags', multi: true, options }, ...wallhaven]
+  const names = (search: string) =>
+    readTypedTag(search, fields)?.matches.map(({ option }) => option.label)
+
+  it('lists the tags that start with it before those that contain it', () => {
+    expect(names('#art')).toEqual(['art', 'Pixel art', 'digital art'])
+    expect(names('#DIGITAL A')).toEqual(['digital art'])
+    expect(names('#')).toContain('General')
+  })
+
+  it('leaves the search before it alone', () => {
+    expect(readTypedTag('red car #ani', fields)).toMatchObject({ before: 'red car ', text: 'ani' })
+  })
+
+  it('is finished by a space, unless a longer tag goes on that way', () => {
+    expect(readTypedTag('#anime ', fields)?.finished?.option.label).toBe('Anime')
+    expect(readTypedTag('#digital ', fields)?.finished).toBeUndefined()
+    expect(readTypedTag('#anime', fields)?.finished).toBeUndefined()
+  })
+
+  it('takes a # that fits no tag, or sits inside a word, as plain search', () => {
+    expect(readTypedTag('#1 wallpaper', fields)).toBeUndefined()
+    expect(readTypedTag('c#', fields)).toBeUndefined()
+    expect(readTypedTag('#16:9', fields)).toBeUndefined()
   })
 })
 
