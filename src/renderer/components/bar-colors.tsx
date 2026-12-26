@@ -3,7 +3,6 @@ import { Palette, Plus } from 'lucide-react'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { IconButton } from '@/components/ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { cn } from '@/lib/utils'
 import { isCustomColor, type CustomColor } from '@wallpaperx/contracts/color'
 import type { Option } from '@wallpaperx/contracts/remote'
 
@@ -16,6 +15,10 @@ interface BarColorsProps {
   onAdd?: (color: CustomColor) => void
   onOpen: () => void
 }
+
+/** Thin diagonal lines in `color` over a faint tint of it, for a colour that is not on the bar. */
+const hatched = (color = 'transparent') =>
+  `repeating-linear-gradient(135deg, ${color} 0 1px, color-mix(in oklch, ${color} 20%, transparent) 1px 5px)`
 
 /** The button after a bar's colours that picks which are there, and adds the user's own. */
 export function BarColors({ options, isShown, onToggle, onAdd, onOpen }: BarColorsProps) {
@@ -48,11 +51,8 @@ export function BarColors({ options, isShown, onToggle, onAdd, onOpen }: BarColo
                 aria-label={option.label}
                 title={`${action} ${option.label}`}
                 onClick={() => onToggle(option)}
-                style={{ backgroundColor: option.swatch }}
-                className={cn(
-                  'focus-visible:ring-ring size-7 rounded-[calc(var(--radius)/2)] transition-opacity focus-visible:ring-2 focus-visible:outline-none',
-                  !shown && 'opacity-25 hover:opacity-50',
-                )}
+                style={{ background: shown ? option.swatch : hatched(option.swatch) }}
+                className="focus-visible:ring-ring size-7 rounded-[calc(var(--radius)/2)] hover:brightness-125 focus-visible:ring-2 focus-visible:outline-none"
               />
             )
           })}
