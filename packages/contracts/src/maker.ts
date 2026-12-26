@@ -34,7 +34,14 @@ export type MakerEffectProperty = MakerEffectPropertyBase &
     /** Space-separated components. */
     | { control: 'vector'; default: string; size: number }
     /** Imported texture stem under materials/, or empty for the effect's own default. */
-    | { control: 'texture'; default: string; slot: number; combo?: string }
+    | {
+        control: 'texture'
+        default: string
+        slot: number
+        combo?: string
+        /** The effect reads only how bright the texture is, so it can be painted with the brush. */
+        mask?: boolean
+      }
   )
 
 /**
@@ -556,6 +563,15 @@ export interface MakerProject {
 
 // ── Maker service input and results ────────────────────────────────────────
 
+/** The folder under materials/ painted masks are in, where Wallpaper Engine keeps its own. */
+export const MAKER_MASK_DIR = 'masks'
+/** What an effect's texture slot holds: a texture under materials/, or a painted mask. */
+const MakerTexture = Schema.String.check(
+  Schema.isPattern(new RegExp(`^(${MAKER_MASK_DIR}/)?[a-z0-9_-]+$`)),
+)
+/** The longest side of a painted mask; a larger picture's is painted at a lower resolution. */
+export const MAKER_MAX_MASK_SIDE = 2048
+
 /** A picked file, a picture or a sound: its name, and its bytes base64 encoded. */
 export const MakerImageInput = Schema.Struct({ name: Schema.String, data: Schema.NonEmptyString })
 export type MakerImageInput = typeof MakerImageInput.Type
@@ -567,13 +583,15 @@ export const MakerAction = Schema.Union([
     title: Schema.Trim.check(Schema.isNonEmpty()),
     image: MakerImageInput,
   }),
-  /** Another picture as a new image layer, or as a texture file for an effect slot */
+  /** Another picture as a new image layer, a texture file for an effect slot, or a painted mask */
   Schema.Struct({
     kind: Schema.Literal('addImage'),
     id: MakerProjectId,
     image: MakerImageInput,
-    target: Schema.optional(Schema.Literals(['layer', 'texture'])),
+    target: Schema.optional(Schema.Literals(['layer', 'texture', 'mask'])),
   }),
+  /** The picture an effect slot's texture was made from, to paint on */
+  Schema.Struct({ kind: Schema.Literal('readTexture'), id: MakerProjectId, texture: MakerTexture }),
   /** An audio file as a new sound layer, copied into the project */
   Schema.Struct({ kind: Schema.Literal('addSound'), id: MakerProjectId, sound: MakerImageInput }),
   /** Regenerate a project's files from an edited document */
@@ -610,10 +628,11 @@ export interface MakerSnapshot {
 
 export type MakerResult =
   /**
-   * The project as it is on disk now (absent after a preview, a delete or texture import), or the
-   * imported texture stem. `live` when the running preview shows the document sent.
+   * The project as it is on disk now (absent after a preview, a delete or texture import), the
+   * imported texture stem, or a read texture's picture as a data URL. `live` when the running
+   * preview shows the document sent.
    */
-  | { success: true; project?: MakerProject; texture?: string; live?: boolean }
+  | { success: true; project?: MakerProject; texture?: string; image?: string; live?: boolean }
   | { success: false; error: string }
 
 export type MakerRender =

@@ -61,6 +61,8 @@ interface SurveyTextureAnnotation {
     hidden?: boolean
     label?: string
     combo?: string
+    /** What the editor's brush paints in the slot: `opacitymask`, `flowmask`, `rgbmask` or `depth`. */
+    mode?: string
     require?: Record<string, number>
   }
 }
@@ -328,6 +330,7 @@ function properties(effect: SurveyEffect): MakerEffectProperty[] {
         default: '',
         slot: texture.index,
         ...(combo ? { combo } : {}),
+        ...(annotation.metadata.mode === 'opacitymask' ? { mask: true } : {}),
       })
     }
   })
