@@ -1,12 +1,12 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { Effect } from 'effect'
+import { Effect, Exit, Scope } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import { appImports, appMigrations } from './database.migrations'
-import type { Database } from './database.types'
-import { openDatabase } from './database.utils'
+import type { DatabaseOptions } from './database.types'
+import { openDatabase as openIn } from './database.utils'
 import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
 import { STEAM_CONFIG, WORKSHOP_CONTENT, PRESETS } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
@@ -22,6 +22,23 @@ afterAll(() => env.dispose())
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
 // Stands for a time the import itself set, read off the real clock (see `stampedBetween`)
 const NOW = 'set by the import'
+
+/** The database at `options`, opened in a scope of its own that `close` closes. */
+const openDatabase = async (options: DatabaseOptions) => {
+  const scope = await Effect.runPromise(Scope.make())
+  const context = await Effect.runPromise(
+    openIn(options).pipe(
+      Scope.provide(scope),
+      Effect.onError(() => Scope.close(scope, Exit.void)),
+    ),
+  )
+  return {
+    run: <A, E>(program: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      Effect.runPromise(Effect.provideContext(program, context)),
+    close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
+  }
+}
+type Database = Awaited<ReturnType<typeof openDatabase>>
 
 let folderCount = 0
 /** A fresh folder holding the app's userData and a Steam library. */

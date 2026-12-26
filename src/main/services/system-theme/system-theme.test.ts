@@ -342,7 +342,7 @@ it('announces a scheme the platform switches to, and watches only the platform i
   env.setPortal()
   const first = testPlatform('dark')
   const second = testPlatform('dark')
-  service.configurePlatform(first.platform)
+  await app.run(service.configurePlatform(first.platform))
   expect((await app.run(service.getTheme)).scheme).toBe('dark')
 
   const announced: string[] = []
@@ -353,7 +353,7 @@ it('announces a scheme the platform switches to, and watches only the platform i
     await waitFor(announcements, (count) => count === 1)
     expect((await app.run(service.getTheme)).scheme).toBe('light')
 
-    service.configurePlatform(second.platform)
+    await app.run(service.configurePlatform(second.platform))
     await waitFor(
       () => [first.listening(), second.listening()],
       ([old, current]) => old === 0 && current === 1,

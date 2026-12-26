@@ -68,13 +68,20 @@ export class RendererService extends Context.Service<
         scope: yield* Effect.scope,
       }
       const wallpaperEngine = new WallpaperEngineRenderer(deps)
+      const renderers = {
+        'linux-wallpaperengine': wallpaperEngine,
+        swaybg: new ImageRenderer(deps),
+        awww: new AwwwRenderer(deps),
+      }
+      // Every backend a renderer started dies with the layer, when the app quits
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          for (const each of Object.values(renderers)) each.shutdown()
+        }),
+      )
 
       return RendererService.of({
-        renderers: {
-          'linux-wallpaperengine': wallpaperEngine,
-          swaybg: new ImageRenderer(deps),
-          awww: new AwwwRenderer(deps),
-        },
+        renderers,
         debugLog: deps.debugLog,
         probe: (wallpaperPath) => wallpaperEngine.probe(wallpaperPath),
         detect: (options) => RendererService.detectWith(deps, options),

@@ -229,11 +229,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
             ({ live, item }) => live && item.kind === 'wallpaper-engine',
           ),
         }),
-      'wallpaper.invalidateCache': () =>
-        Effect.sync(() => {
-          provider.refreshLibrary()
-          return success
-        }),
+      'wallpaper.invalidateCache': () => Effect.as(provider.refreshLibrary(), success),
       'wallpaper.remove': ({ id }) =>
         provider.mutate({ kind: 'remove', id }).pipe(Effect.catchTag('ProviderRejected', refused)),
       'wallpaper.getOverrides': ({ id }) => Effect.orDie(provider.readOverrides(id)),

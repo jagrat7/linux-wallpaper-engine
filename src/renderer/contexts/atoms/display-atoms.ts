@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { localStorageAtom } from '@/lib/utils'
+import { localStorageAtom } from '@/lib/rpc'
 
 // Screen the user last applied a wallpaper/playlist to via the apply
 // dropdown, plus the wallpaper/playlist it was applied to so only that

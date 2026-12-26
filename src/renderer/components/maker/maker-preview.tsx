@@ -6,7 +6,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react'
-import { useAtomRefresh, useAtomValue } from '@effect/atom-react'
+import { useAtomRefresh, useAtomSet, useAtomValue } from '@effect/atom-react'
 import { Effect } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import { AlertCircle, ImagePlus, Loader2, Maximize, RotateCcw } from 'lucide-react'
@@ -14,11 +14,16 @@ import { makerPreviewUrl, MAKER_PREVIEW_SIDE, type MakerProject } from '@wallpap
 import { useImageDrop } from '@/hooks/use-image-drop'
 import { usePreviewStream } from '@/hooks/use-preview-stream'
 import { isElectronRenderer, mediaUrl } from '@/lib/platform'
-import { call, dataOf, refetch, registry, rpcQuery, run } from '@/lib/rpc'
+import { call, dataOf, invalidateAtom, refetch, rpcAction, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 // A render also rewrites the project's preview image, which the project list shows
-const refreshProjects = refetch(registry, ['maker.snapshot'])
+const PROJECTS = ['maker.snapshot'] as const
+
+// Renders the still the project list shows; it runs on leaving, and goes on after the preview is gone
+const renderThumbnailAtom = rpcAction((id: MakerProject['id'], get) =>
+  Effect.ignore(Effect.andThen(call('maker.render', { id }), refetch(get.registry, PROJECTS))),
+)
 
 interface MakerPreviewProps {
   project: MakerProject
@@ -82,11 +87,13 @@ export function MakerPreview({
   const still = useAtomValue(stillQuery)
   const renderStill = useAtomRefresh(stillQuery)
   const rendered = dataOf(still)
+  const refreshProjects = useAtomSet(invalidateAtom, { mode: 'promise' })
+  const renderThumbnail = useAtomSet(renderThumbnailAtom, { mode: 'promise' })
   useEffect(() => {
     if (AsyncResult.isSuccess(still) && !still.waiting && still.value.success) {
-      void run(refreshProjects)
+      void refreshProjects(PROJECTS)
     }
-  }, [still])
+  }, [still, refreshProjects])
 
   // The newest frame that rendered; a failed render keeps the one before on screen
   const [frame, setFrame] = useState<string | null>(null)
@@ -99,9 +106,7 @@ export function MakerPreview({
   // from a session that ended without leaving the editor
   const leave = useEffectEvent(() => {
     if (!canStream || !project.thumbnailStale) return
-    void run(
-      Effect.ignore(Effect.andThen(call('maker.render', { id: project.id }), refreshProjects)),
-    )
+    void renderThumbnail(project.id)
   })
   useEffect(() => () => leave(), [])
   const [view, setView] = useState(FIT)

@@ -1,3 +1,4 @@
+import type { Effect } from 'effect'
 import type { StartFailureReason } from './renderer'
 import type { ScreenItem, WallpaperKind } from './wallpaper'
 
@@ -22,10 +23,10 @@ export interface ScreenState {
   live: boolean
 }
 
-/** A list, or a function that builds the list inside the queue from the screens as they are then. */
+/** A list, or an effect that builds the list inside the queue from the screens as they are then. */
 export type Placements =
   | Placement[]
-  | ((current: ReadonlyMap<string, ScreenState>) => Promise<Placement[]>)
+  | ((current: ReadonlyMap<string, ScreenState>) => Effect.Effect<Placement[], Error>)
 
 export type SupervisorCommand =
   /**

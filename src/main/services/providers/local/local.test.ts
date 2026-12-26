@@ -46,7 +46,7 @@ const png = (width: number, height: number) => {
 
 const boot = async () => {
   const app = await bootApp(env)
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { ProviderRpcs } = await import('../../../../shared/rpc/provider')
   const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
   const { SettingsRpcs } = await import('../../../../shared/rpc/settings')
@@ -75,7 +75,7 @@ afterAll(async () => {
 
 /** The local images in the library: a fresh scan, as Refresh starts, or what the provider remembers. */
 const localLibrary = async (fresh = true): Promise<Wallpaper[]> => {
-  if (fresh) s.providers.refreshLibrary()
+  if (fresh) await app.run(s.providers.refreshLibrary())
   const library = await app.run(s.providers.readLibrary({ settled: true }))
   return library.filter((wallpaper) => wallpaper.provider === 'local')
 }

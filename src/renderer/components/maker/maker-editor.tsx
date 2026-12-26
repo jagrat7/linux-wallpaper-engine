@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useBlocker, useNavigate } from '@tanstack/react-router'
+import { useAtomSet } from '@effect/atom-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useDefaultLayout, useGroupRef, usePanelRef } from 'react-resizable-panels'
 import {
@@ -16,6 +17,7 @@ import {
 import {
   MAKER_IMAGE_TYPES,
   MAKER_SOUND_EXTENSIONS,
+  type MakerAction,
   type MakerProject,
   type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
@@ -57,7 +59,7 @@ import {
   type LayerPart,
   type NewLayerKind,
 } from '@/lib/maker'
-import { call, run } from '@/lib/rpc'
+import { call, rpcCalls, rpcMutation, useAtomCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
 import { ApplyProjectButton } from './apply-project-button'
@@ -93,6 +95,13 @@ const FILE_LAYERS = [
 ] as const
 type FileLayer = (typeof FILE_LAYERS)[number]['kind']
 
+// The editor is inert while it adds a layer, so those calls never overlap
+const addFileAtom = rpcMutation('maker.mutate')
+// Each picture field imports its own, and several can be on their way at once
+const importTextureCalls = rpcCalls((action: Extract<MakerAction, { kind: 'addImage' }>) =>
+  call('maker.mutate', action),
+)
+
 /**
  * The editor for one project: the live preview, where layers are picked and moved, and a
  * resizable side panel docked beside it. Effects, with the settings of the row picked in the
@@ -116,6 +125,8 @@ export function MakerEditor({
   const [message, setMessage] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [addingImage, setAddingImage] = useState(false)
+  const addFileLayer = useAtomSet(addFileAtom, { mode: 'promise' })
+  const importTextureFile = useAtomCall(importTextureCalls)
   // The picture whose effect palette replaces its settings in the side panel, while it is open
   const [browsing, setBrowsing] = useState<number | null>(null)
   // Follows the side panel, which the toggle or its handle can fold away
@@ -207,14 +218,12 @@ export function MakerEditor({
     setMessage(null)
     try {
       const picked = await pickImage(file)
-      const result = await run(
-        call('maker.mutate', {
-          kind: 'addImage',
-          id: project.id,
-          image: picked.image,
-          target: 'texture',
-        }),
-      )
+      const result = await importTextureFile({
+        kind: 'addImage',
+        id: project.id,
+        image: picked.image,
+        target: 'texture',
+      })
       if (!result.success || !result.texture) {
         setMessage(result.success ? 'The picture could not be added' : result.error)
         return null
@@ -237,13 +246,10 @@ export function MakerEditor({
         setMessage(`The latest edits aren’t saved yet, so the ${noun} can’t be added`)
         return
       }
-      const result = await run(
-        call(
-          'maker.mutate',
-          kind === 'image'
-            ? { kind: 'addImage', id: project.id, image: picked }
-            : { kind: 'addSound', id: project.id, sound: picked },
-        ),
+      const result = await addFileLayer(
+        kind === 'image'
+          ? { kind: 'addImage', id: project.id, image: picked }
+          : { kind: 'addSound', id: project.id, sound: picked },
       )
       if (!result.success || !result.project) {
         setMessage(result.success ? `The ${noun} could not be added` : result.error)
