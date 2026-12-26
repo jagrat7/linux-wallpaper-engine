@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
+import { puppetMdl, squareMdl, writeMaterial, writeModelFile } from '#test/helpers/models'
 import { createTestEnv } from '#test/helpers/test-env'
 import { waitFor } from '#test/helpers/fake-commands'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
@@ -431,28 +432,6 @@ describe('scene project generator', () => {
     expect(paths.filter((file) => file.startsWith('models/'))).toEqual(['models/background.json'])
   })
 
-  it('writes an imported model and its puppet animation layers', () => {
-    const document = newDocument('model', WIDTH, HEIGHT)
-    document.layers.push({
-      kind: 'image',
-      id: nextMakerId(document),
-      name: 'Character',
-      visible: true,
-      origin: [WIDTH / 2, HEIGHT / 2],
-      model: 'models/character.json',
-      animationLayers: [{ id: 44, animation: 7, rate: 1.25, blend: 0.75, additive: false }],
-      size: [256, 256],
-      scale: [1, 1],
-      effects: [],
-    })
-    expect(scene(document).objects[1]).toMatchObject({
-      image: 'models/character.json',
-      animationlayers: [
-        { id: 44, animation: 7, rate: 1.25, blend: 0.75, additive: false, visible: true },
-      ],
-    })
-  })
-
   it('writes a sound with its file, how it plays and its volume, and leaves a muted one out', () => {
     const document = newDocument('sound', WIDTH, HEIGHT)
     document.layers.push(sound(true))
@@ -625,6 +604,70 @@ describe('scene project generator', () => {
       expect(distinctColors(baseline.pixels)).toBeGreaterThan(1000)
       expect(distinctColors(effects.pixels)).toBeGreaterThan(1000)
       expect(differingShare(baseline.pixels, effects.pixels)).toBeGreaterThan(0.1)
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'plays the animations picked for a puppet, and draws a 3D model',
+    async () => {
+      const document = newDocument('models', WIDTH, HEIGHT)
+      const projectDir = path.join(projects, 'models')
+      writeMaterial(projectDir, 'hero', [255, 0, 0])
+      writeMaterial(projectDir, 'sign', [0, 255, 0], 8, 'generic4')
+      writeModelFile(projectDir, 'hero.mdl', puppetMdl('materials/hero.json', 64))
+      writeModelFile(projectDir, 'sign.mdl', squareMdl('materials/sign.json', 2))
+      const puppet = {
+        kind: 'image',
+        id: 30,
+        name: 'Hero',
+        visible: true,
+        origin: [300, 100],
+        texture: 'hero',
+        puppet: { model: 'models/hero.mdl', clips: [], animations: [] },
+        size: [64, 64],
+        scale: [1, 1],
+        effects: [],
+      } satisfies MakerLayer
+      const play = (id: number, clip: number, additive = false) => ({
+        id,
+        clip,
+        rate: 1,
+        blend: 1,
+        additive,
+      })
+      const red = async (animations: ReturnType<typeof play>[]) => {
+        document.layers.splice(1, 2, { ...puppet, puppet: { ...puppet.puppet, animations } })
+        const frame = await render('models', document, true)
+        // Its place, one size to the right, one size down, and both
+        return [
+          [300, 100],
+          [364, 100],
+          [300, 164],
+          [364, 164],
+        ].map(([x, y]) => String(at(frame, x, y)) === '255,0,0')
+      }
+      expect(await red([])).toEqual([true, false, false, false])
+      expect(await red([play(31, 7)])).toEqual([false, true, false, false])
+      expect(await red([play(31, 7), play(32, 9)])).toEqual([false, false, true, false])
+
+      document.layers.push({
+        kind: 'model',
+        id: 40,
+        name: 'Sign',
+        visible: true,
+        origin: [500, 250],
+        model: 'models/sign.mdl',
+        extent: 2,
+        size: 100,
+        rotation: [0, 0, 0],
+      })
+      const frame = await render('models', document, true)
+      const [r, g, b] = at(frame, 500, 250)
+      expect(g).toBeGreaterThan(Math.max(r, b) + 40)
+      expect(at(frame, 560, 250)).toEqual(
+        at(await render('plain', newDocument('plain', WIDTH, HEIGHT), true), 560, 250),
+      )
     },
     60_000,
   )

@@ -16,7 +16,7 @@ import {
 import {
   MAKER_IMAGE_TYPES,
   MAKER_SOUND_EXTENSIONS,
-  type MakerImageInput,
+  type MakerAction,
   type MakerProject,
   type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
@@ -53,8 +53,8 @@ import {
   partReplacing,
   partTitle,
   pickImage,
+  pickModel,
   pickSound,
-  readImage,
   removeEffect,
   type LayerPart,
   type NewLayerKind,
@@ -92,7 +92,7 @@ const isTyping = (target: EventTarget | null) =>
 const FILE_LAYERS = [
   { kind: 'image', accept: MAKER_IMAGE_TYPES.join(',') },
   { kind: 'sound', accept: MAKER_SOUND_EXTENSIONS.join(',') },
-  { kind: 'model', accept: '.json,.mdl' },
+  { kind: 'model', accept: '.mdl' },
 ] as const
 type FileLayer = (typeof FILE_LAYERS)[number]['kind']
 
@@ -230,31 +230,22 @@ export function MakerEditor({
   }
 
   const addFile = async (file: File, kind: FileLayer) => {
-    const noun = kind === 'image' ? 'picture' : kind === 'model' ? 'model' : 'sound'
+    const noun = kind === 'image' ? 'picture' : kind
     setMessage(null)
     setAddingImage(true)
     try {
-      const picked: MakerImageInput =
+      const added: MakerAction =
         kind === 'image'
-          ? (await pickImage(file)).image
-          : kind === 'model'
-            ? await readImage(file)
-            : await pickSound(file)
+          ? { kind: 'addImage', id: project.id, image: (await pickImage(file)).image }
+          : kind === 'sound'
+            ? { kind: 'addSound', id: project.id, sound: await pickSound(file) }
+            : { kind: 'addModel', id: project.id, path: pickModel(file) }
       // The service adds the layer to the document on disk, so every edit must be there first
       if (!(await editor.flush())) {
         setMessage(`The latest edits aren’t saved yet, so the ${noun} can’t be added`)
         return
       }
-      const result = await run(
-        call(
-          'maker.mutate',
-          kind === 'image'
-            ? { kind: 'addImage', id: project.id, image: picked }
-            : kind === 'model'
-              ? { kind: 'addModel', id: project.id, model: picked }
-              : { kind: 'addSound', id: project.id, sound: picked },
-        ),
-      )
+      const result = await run(call('maker.mutate', added))
       if (!result.success || !result.project) {
         setMessage(result.success ? `The ${noun} could not be added` : result.error)
         return

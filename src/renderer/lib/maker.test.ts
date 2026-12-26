@@ -4,10 +4,12 @@ import {
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
   isMakerPropertyActive,
+  type MakerDocument,
 } from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
+  addAnimation,
   addCompositionLayer,
   addEffect,
   addGroupLayer,
@@ -383,6 +385,27 @@ describe('groups', () => {
     const hidden = changeLayer(grouped, group, (layer) => ({ ...layer, visible: false }))
     expect(isLayerShown(hidden, member)).toBe(false)
     expect(layerAt(hidden, 10, 10)).toBeNull()
+  })
+})
+
+describe('puppet animations', () => {
+  it('adds one not playing yet, over the others, with an id nothing else has', () => {
+    const [image] = structuredClone(picture).layers
+    const clips = [
+      { id: 7, name: 'Sway' },
+      { id: 9, name: 'Nod' },
+    ]
+    const puppet = { model: 'models/fox.mdl', clips, animations: [] }
+    let document: MakerDocument = {
+      ...structuredClone(picture),
+      layers: [{ ...image, puppet }],
+    }
+    for (let added = 0; added < 3; added++) document = addAnimation(document, image.id)
+    const [layer] = document.layers
+    const playing = layer.kind === 'image' ? (layer.puppet?.animations ?? []) : []
+    expect(playing.map(({ clip }) => clip)).toEqual([7, 9, 7])
+    expect(playing.map(({ additive }) => additive)).toEqual([false, true, true])
+    expect(new Set([image.id, ...playing.map(({ id }) => id)]).size).toBe(4)
   })
 })
 

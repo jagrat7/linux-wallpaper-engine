@@ -413,20 +413,34 @@ export type MakerEffectInstance = typeof MakerEffectInstance.Type
 // The group or composition layer a picture or solid moves with. Its origin stays on the canvas,
 // like any other layer's
 const Parent = Schema.optional(ObjectId)
-const MakerModelPath = Schema.String.check(Schema.isPattern(/^models\/[\w .()_-]+\.(json|mdl)$/))
-const MakerAnimationLayer = Schema.Struct({
-  /** Unique scene object id for this animation layer. */
+
+// A `.mdl` the maker copied into the project
+const ModelFile = Schema.String.check(Schema.isPattern(/^models\/[a-z0-9_-]+\.mdl$/))
+
+/** An animation a puppet plays, and how: one of scene.json's `animationlayers`. */
+export const MakerAnimation = Schema.Struct({
+  /** Unique within the project, like a layer's. */
   id: ObjectId,
-  /** Clip id stored in the imported puppet/model. */
-  animation: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  /** Playback rate, where 1 is the authored speed. */
+  /** The id of one of the puppet's `clips`. */
+  clip: Schema.Int,
+  /** Playback speed, where 1 is as made. */
   rate: Schema.Finite,
-  /** Blend weight for the clip. */
+  /** How much of it shows over the ones before it. */
   blend: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
-  /** Adds this clip to the current pose instead of replacing it. */
+  /** Adds its movement to the ones before it, instead of taking their place. */
   additive: Schema.Boolean,
 })
-export type MakerAnimationLayer = typeof MakerAnimationLayer.Type
+export type MakerAnimation = typeof MakerAnimation.Type
+
+/** The mesh and skeleton that bend a picture, and the animations it plays. */
+export const MakerPuppet = Schema.Struct({
+  model: ModelFile,
+  /** The animations in the model file. */
+  clips: Schema.Array(Schema.Struct({ id: Schema.Int, name: Schema.String })),
+  /** The ones that play, applied in order. */
+  animations: Schema.mutable(Schema.Array(MakerAnimation)),
+})
+export type MakerPuppet = typeof MakerPuppet.Type
 
 const MakerLayerBase = {
   /** Unique within the project; also the object's `id` in scene.json. */
@@ -449,10 +463,7 @@ export const MakerLayer = Schema.Union([
      * draws the layers in it, so its effects apply to them together.
      */
     texture: Schema.optional(Stem),
-    /** Imported model descriptor under models/. */
-    model: Schema.optional(MakerModelPath),
-    /** Animation layers for an imported puppet model. */
-    animationLayers: Schema.optional(Schema.mutable(Schema.Array(MakerAnimationLayer))),
+    puppet: Schema.optional(MakerPuppet),
     /** The picture's size in pixels. */
     size: Pair,
     scale: Pair,
@@ -473,6 +484,18 @@ export const MakerLayer = Schema.Union([
     size: Pair,
     color: Schema.String,
     parallaxDepth: Schema.optional(Pair),
+  }),
+  /** A 3D model, still: the renderer plays no animation on one. Only `ambientcolor` lights it. */
+  Schema.Struct({
+    ...MakerLayerBase,
+    kind: Schema.Literal('model'),
+    model: ModelFile,
+    /** The longest side of the box around it, in its own units. */
+    extent: Schema.Finite.check(Schema.isGreaterThan(0)),
+    /** The same side on the canvas, in pixels. */
+    size: Schema.Finite.check(Schema.isGreaterThan(0)),
+    /** Degrees around X, Y and Z. */
+    rotation: Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
   }),
   /** An empty layer the pictures and solids in it move with. */
   Schema.Struct({ ...MakerLayerBase, kind: Schema.Literal('group') }),
@@ -594,13 +617,11 @@ export const MakerAction = Schema.Union([
   }),
   /** An audio file as a new sound layer, copied into the project */
   Schema.Struct({ kind: Schema.Literal('addSound'), id: MakerProjectId, sound: MakerImageInput }),
-  /** A model descriptor or compiled puppet, copied under models/ and shown as a layer. */
-  Schema.Struct({
-    kind: Schema.Literal('addModel'),
-    id: MakerProjectId,
-    model: MakerImageInput,
-    size: Schema.optional(Pair),
-  }),
+  /**
+   * A puppet or 3D model as a new layer. It takes the `.mdl` file's absolute path, as the files the
+   * model uses are found from the project folder it is in.
+   */
+  Schema.Struct({ kind: Schema.Literal('addModel'), id: MakerProjectId, path: Schema.String }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */
@@ -702,6 +723,7 @@ export const nextMakerId = (document: MakerDocument): number =>
             (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
           )
         : []),
+      ...(layer.kind === 'image' ? (layer.puppet?.animations ?? []).map(({ id }) => id) : []),
     ]),
   ) + 1
 

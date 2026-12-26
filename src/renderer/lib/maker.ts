@@ -9,6 +9,7 @@ import {
   makerBindingName,
   makerEffectValue,
   nextMakerId,
+  type MakerAnimation,
   type MakerBinding,
   type MakerDocument,
   type MakerEffectDefinition,
@@ -71,6 +72,14 @@ export async function pickSound(file: File): Promise<MakerImageInput> {
   }
   if (file.size === 0) throw new Error('That sound file is empty')
   return readImage(file)
+}
+
+/** Where a picked model is on disk; the service finds the files it uses from there. */
+export function pickModel(file: File): string {
+  if (!/\.mdl$/i.test(file.name)) throw new Error('Pick a compiled model, a .mdl file')
+  const path = window.electronRpc?.filePath(file)
+  if (!path) throw new Error('Models can only be added in the app window')
+  return path
 }
 
 /** A project title from a picked file's name: no extension, separators as spaces. */
@@ -136,15 +145,11 @@ export const changeLayer = (
 })
 
 /** What the Add menu makes: a kind of layer, or a composition layer. */
-export type NewLayerKind = MakerLayerKind | 'composition' | 'model'
+export type NewLayerKind = MakerLayerKind | 'composition'
 
 /** What a layer was added as: its kind, or a composition layer for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
-  layer.kind === 'image' && layer.model !== undefined
-    ? 'model'
-    : layer.kind === 'image' && layer.texture === undefined
-      ? 'composition'
-      : layer.kind
+  layer.kind === 'image' && layer.texture === undefined ? 'composition' : layer.kind
 
 /** The group a layer is in, if it is in one. */
 export const layerGroup = (layer: MakerLayer): number | undefined =>
@@ -360,6 +365,42 @@ export const removeEffect = (document: MakerDocument, layerId: number, effectId:
 
 export const reorderEffects = (document: MakerDocument, layerId: number, ids: string[]) =>
   changeEffects(document, layerId, (effects) => inOrder(effects, ids))
+
+/** Changes which animations a puppet plays, and how. */
+export const changeAnimations = (
+  document: MakerDocument,
+  layerId: number,
+  change: (animations: MakerAnimation[]) => MakerAnimation[],
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) =>
+    layer.kind === 'image' && layer.puppet
+      ? {
+          ...layer,
+          puppet: { ...layer.puppet, animations: change(layer.puppet.animations) },
+        }
+      : layer,
+  )
+
+/** Plays another of a puppet's animations: the first one not playing yet, else its first. */
+export const addAnimation = (document: MakerDocument, layerId: number): MakerDocument => {
+  const layer = document.layers.find(({ id }) => id === layerId)
+  const puppet = layer?.kind === 'image' ? layer.puppet : undefined
+  const clip =
+    puppet?.clips.find(({ id }) => !puppet.animations.some((playing) => playing.clip === id)) ??
+    puppet?.clips[0]
+  if (!clip) return document
+  return changeAnimations(document, layerId, (animations) => [
+    ...animations,
+    {
+      id: nextMakerId(document),
+      clip: clip.id,
+      rate: 1,
+      blend: 1,
+      // Over another, it adds to its movement, or it would hide it
+      additive: animations.length > 0,
+    },
+  ])
+}
 
 // The string a user property stores for a value: project.json keeps bools as 1 and 0
 const propertyValue = (value: MakerValue) =>
@@ -773,6 +814,7 @@ export type LayerPart = 'settings' | number
 
 const SETTINGS_TITLES = {
   image: 'Look',
+  model: '3D model',
   solid: 'Fill',
   text: 'Caption',
   particle: 'Particles',
@@ -835,14 +877,16 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
       ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
       : layer.kind === 'solid'
         ? layer.size
-        : layer.kind === 'sound'
-          ? [0, 0]
-          : layer.kind === 'text'
-            ? textExtent(layer.text, layer.pointSize)
-            : [
-                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-              ]
+        : layer.kind === 'model'
+          ? [layer.size, layer.size]
+          : layer.kind === 'sound'
+            ? [0, 0]
+            : layer.kind === 'text'
+              ? textExtent(layer.text, layer.pointSize)
+              : [
+                  Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+                  Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+                ]
   return {
     left: x - width / 2,
     top: y - height / 2,

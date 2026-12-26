@@ -21,7 +21,7 @@ import {
 import type { NewLayerKind } from '@/lib/maker'
 
 interface AddLayerMenuProps {
-  /** Adds a layer of a kind; a picture or sound one asks for its file first. */
+  /** Adds a layer of a kind; a picture, model or sound one asks for its file first. */
   onAdd: (kind: NewLayerKind) => void
   addingImage: boolean
 }
@@ -58,13 +58,13 @@ export function AddLayerMenu({ onAdd, addingImage }: AddLayerMenuProps) {
             onAdd('text')
           }}
         >
-          <DropdownMenuItem onClick={() => add('model')}>
-            <Box className="size-4" />
-            3D model or puppet
-          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('image')}>
             <ImageIcon className="size-4" />
             Picture
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('model')}>
+            <Box className="size-4" />
+            Puppet or 3D model
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('solid')}>
             <Square className="size-4" />

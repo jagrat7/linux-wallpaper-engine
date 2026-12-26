@@ -1,6 +1,7 @@
 import { nativeImage } from 'electron'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
+import { Schema } from 'effect'
 import {
   MAKER_DOCUMENT_FILE,
   MAKER_MAX_IMAGE_SIDE,
@@ -25,7 +26,8 @@ import {
   showInPreview,
   writeProject,
 } from '../../utils/maker-project'
-import { TEX_FLAGS, encodeTex } from '../../utils/tex'
+import { readMdl } from '../../utils/mdl'
+import { TEX_FLAGS, encodeTex, readTexSize } from '../../utils/tex'
 
 interface Picture {
   image: Electron.NativeImage
@@ -56,17 +58,35 @@ function decodePicture(input: MakerImageInput): Picture | { error: string } {
   return { image, file, width, height }
 }
 
-/** The first of `name`, `name-2`, `name-3`, ... that nothing in `directory` uses yet. */
-async function freeName(directory: string, name: string, extension = ''): Promise<string> {
+const exists = (file: string) =>
+  fs.access(file).then(
+    () => true,
+    () => false,
+  )
+
+/** The first of `name`, `name-2`, `name-3`, ... that no file in `directory` uses yet. */
+async function freeName(
+  directory: string,
+  name: string,
+  files = (stem: string) => [stem],
+): Promise<string> {
   for (let attempt = 1; ; attempt++) {
     const candidate = attempt === 1 ? name : `${name}-${attempt}`
-    const taken = await fs.access(path.join(directory, `${candidate}${extension}`)).then(
-      () => true,
-      () => false,
+    const taken = await Promise.all(
+      files(candidate).map((file) => exists(path.join(directory, file))),
     )
-    if (!taken) return candidate
+    if (!taken.includes(true)) return candidate
   }
 }
+
+/** A name for a picture or model: none of the files either is made of has it yet. */
+const freeAsset = (dir: string, fileName: string) =>
+  freeName(dir, makerTextureStem(fileName), (stem) => [
+    `materials/${stem}.tex`,
+    `materials/${stem}.json`,
+    `models/${stem}.json`,
+    `models/${stem}.mdl`,
+  ])
 
 // Electron hands out premultiplied BGRA; a texture stores straight RGBA
 function toRgba(image: Electron.NativeImage): Uint8Array {
@@ -96,7 +116,7 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
   const materials = path.join(dir, 'materials')
   await fs.mkdir(materials, { recursive: true })
   const extension = path.extname(input.name).toLowerCase() === '.png' ? '.png' : '.jpg'
-  const texture = await freeName(materials, makerTextureStem(input.name), '.tex')
+  const texture = await freeAsset(dir, input.name)
   await Promise.all([
     fs.writeFile(path.join(materials, `${texture}${extension}`), picture.file),
     fs.writeFile(path.join(materials, `${texture}.tex-json`), makerJson(MAKER_TEXTURE_SETTINGS)),
@@ -128,36 +148,142 @@ async function writeSound(
   }
   const sounds = path.join(dir, 'sounds')
   await fs.mkdir(sounds, { recursive: true })
-  const stem = await freeName(sounds, makerTextureStem(input.name), extension)
+  const stem = await freeName(sounds, makerTextureStem(input.name), (name) => [
+    `${name}${extension}`,
+  ])
   await fs.writeFile(path.join(sounds, `${stem}${extension}`), Buffer.from(input.data, 'base64'))
   return `sounds/${stem}${extension}`
 }
 
-/** Copies an imported model descriptor or compiled puppet under models/. */
+/** What of a material JSON importing reads. */
+const Material = Schema.fromJsonString(
+  Schema.Struct({
+    passes: Schema.Array(
+      Schema.Struct({
+        shader: Schema.String,
+        textures: Schema.optional(Schema.Array(Schema.NullOr(Schema.String))),
+      }),
+    ),
+  }),
+)
+
+/**
+ * Copies a picked `.mdl` into the project, with the pictures and materials it uses, and returns its
+ * layer. The renderer stops at a file it cannot find, which would take the whole wallpaper down, so
+ * everything is checked before anything is written. Throws an error to show.
+ */
 async function writeModel(
   dir: string,
-  input: MakerImageInput,
-): Promise<string | { error: string }> {
-  const extension = path.extname(input.name).toLowerCase()
-  if (extension !== '.json' && extension !== '.mdl')
-    return { error: 'Pick a model JSON or MDL file' }
-  const models = path.join(dir, 'models')
-  await fs.mkdir(models, { recursive: true })
-  const stem = await freeName(models, makerTextureStem(input.name), extension)
-  const file = `${stem}${extension}`
-  await fs.writeFile(path.join(models, file), Buffer.from(input.data, 'base64'))
-  if (extension === '.mdl') {
-    const descriptor = `${stem}.json`
-    await fs.writeFile(
-      path.join(models, descriptor),
-      makerJson({
-        material: 'materials/models/default.json',
-        puppet: `models/${file}`,
-      }),
-    )
-    return `models/${descriptor}`
+  file: string,
+  assetsDir: string,
+): Promise<(document: MakerDocument) => MakerLayer> {
+  const mdl = await fs.readFile(file)
+  const { materials, puppet, extent, drawable, clips } = readMdl(mdl)
+  const fileName = path.basename(file).replace(/_puppet(?=\.mdl$)/i, '')
+  const name = path.basename(fileName, path.extname(fileName))
+
+  // Models name their files from the project folder, which holds `models` and `materials`
+  const inModels = file.lastIndexOf(`${path.sep}models${path.sep}`)
+  if (inModels < 0) {
+    throw new Error('Pick the model where its project keeps it, in a folder named “models”')
   }
-  return `models/${file}`
+  const source = file.slice(0, inModels)
+  const locate = async (relative: string) => {
+    if (path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) {
+      throw new Error(`The model points outside its project: ${relative}`)
+    }
+    const found = path.join(source, relative)
+    if (await exists(found)) return found
+    throw new Error(`The model needs ${relative}, which isn’t in ${source}`)
+  }
+  const readMaterial = async (relative: string) =>
+    Schema.decodeUnknownSync(Material)(await fs.readFile(await locate(relative), 'utf8')).passes
+
+  const place = (document: MakerDocument) => ({
+    id: nextMakerId(document),
+    name,
+    visible: true,
+    origin: [document.width / 2, document.height / 2] as [number, number],
+  })
+
+  if (puppet) {
+    const texture = (await readMaterial(materials[0]))[0]?.textures?.[0]
+    if (!texture) throw new Error('That puppet has no picture')
+    const picture = await fs.readFile(await locate(`materials/${texture}.tex`))
+    const { width, height } = readTexSize(picture)
+    const stem = await freeAsset(dir, fileName)
+    const model = `models/${stem}.mdl`
+    await Promise.all(
+      ['models', 'materials'].map((folder) =>
+        fs.mkdir(path.join(dir, folder), { recursive: true }),
+      ),
+    )
+    await fs.writeFile(path.join(dir, `materials/${stem}.tex`), picture)
+    await fs.writeFile(path.join(dir, model), mdl)
+    return (document) => {
+      const layer = place(document)
+      return {
+        ...layer,
+        kind: 'image',
+        texture: stem,
+        puppet: {
+          model,
+          clips,
+          // It moves as soon as it is added
+          animations: clips
+            .slice(0, 1)
+            .map(({ id }) => ({ id: layer.id + 1, clip: id, rate: 1, blend: 1, additive: false })),
+        },
+        size: [width, height],
+        scale: [1, 1],
+        effects: [],
+      }
+    }
+  }
+
+  if (!drawable || extent === 0) {
+    throw new Error(
+      extent === 0
+        ? 'That model is neither a puppet with bones nor a 3D model with a size'
+        : 'linux-wallpaperengine can’t draw this 3D model. It takes one mesh, with normals and tangents',
+    )
+  }
+  // The model file names its materials, and they their textures, so both keep their paths
+  const files = new Map<string, string>()
+  for (const material of new Set(materials)) {
+    files.set(material, await locate(material))
+    for (const { shader, textures = [] } of await readMaterial(material)) {
+      if (!(await exists(path.join(assetsDir, `shaders/${shader}.frag`)))) {
+        throw new Error(`The model uses a shader of its own, ${shader}, which can’t be added yet`)
+      }
+      for (const texture of textures) {
+        const image = `materials/${texture}.tex`
+        // One Wallpaper Engine brings needs no copy, and `_rt_` names what the scene has drawn
+        if (!texture || texture.startsWith('_rt_') || (await exists(path.join(assetsDir, image))))
+          continue
+        files.set(image, await locate(image))
+      }
+    }
+  }
+  for (const [relative, from] of files) {
+    const to = path.join(dir, relative)
+    if ((await exists(to)) && !(await fs.readFile(to)).equals(await fs.readFile(from))) {
+      throw new Error(`The project already has a different ${relative}`)
+    }
+  }
+  const model = `models/${await freeAsset(dir, fileName)}.mdl`
+  for (const [relative, from] of [...files, [model, file] as const]) {
+    await fs.mkdir(path.dirname(path.join(dir, relative)), { recursive: true })
+    await fs.copyFile(from, path.join(dir, relative))
+  }
+  return (document) => ({
+    ...place(document),
+    kind: 'model',
+    model,
+    extent,
+    size: Math.round(document.height / 2),
+    rotation: [0, 0, 0],
+  })
 }
 
 /** Keeps `image`, made small, as the picture the library and the project list show for a project. */
@@ -212,21 +338,6 @@ export const writeAction = async (
     await addLayer((document) =>
       imageLayer(document, nextMakerId(document), texture, picture.width, picture.height),
     )
-  } else if (action.kind === 'addModel') {
-    const model = await writeModel(dir, action.model)
-    if (typeof model !== 'string') return { success: false, error: model.error }
-    await addLayer((document) => ({
-      kind: 'image',
-      id: nextMakerId(document),
-      name: path.basename(action.model.name, path.extname(action.model.name)),
-      visible: true,
-      origin: [document.width / 2, document.height / 2],
-      model,
-      animationLayers: [],
-      size: action.size ?? [Math.min(document.width, 512), Math.min(document.height, 512)],
-      scale: [1, 1],
-      effects: [],
-    }))
   } else if (action.kind === 'addSound') {
     const sound = await writeSound(dir, action.sound)
     if (typeof sound !== 'string') return { success: false, error: sound.error }
@@ -240,6 +351,8 @@ export const writeAction = async (
       loop: true,
       volume: 1,
     }))
+  } else if (action.kind === 'addModel') {
+    await addLayer(await writeModel(dir, action.path, assetsDir))
   } else {
     await writeProject(dir, buildProject(action.document), assetsDir)
     const live = await showInPreview(action.id, action.document)
