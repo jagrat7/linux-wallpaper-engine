@@ -9,7 +9,6 @@ import { WorkshopDiscoverView } from '@/components/workshop/workshop-discover-vi
 import { WorkshopDetailsPanel } from '@/components/workshop/workshop-details-panel'
 import { WallpaperActionDialogs } from '@/components/wallpaper/wallpaper-action-dialogs'
 import { WallpaperGridShell } from '@/components/wallpaper/wallpaper-grid-shell'
-import { ScrollToTopButton } from '@/components/scroll-to-top-button'
 import { RefreshButton } from '@/components/wallpaper/refresh-button'
 import {
   useBrowseControls,
@@ -78,19 +77,19 @@ function WorkshopPage() {
   }
 
   return (
-    <div className="flex h-full flex-col p-6">
+    <div className="flex min-h-full flex-col p-6">
       <PageHeader
         title="Browse"
         titleAddon={<BrowseProviderDropdown remote={remote} />}
         action={<RefreshButton onClick={handleRefresh} isLoading={refreshing.waiting} />}
-      >
-        <WorkshopToolbar
-          remote={remote}
-          showBrowse={showBrowse}
-          onSelectDiscover={() => setMode('discover')}
-          onSelectBrowse={() => setMode('browse')}
-        />
-      </PageHeader>
+        className="mb-0"
+      />
+      <WorkshopToolbar
+        remote={remote}
+        showBrowse={showBrowse}
+        onSelectDiscover={() => setMode('discover')}
+        onSelectBrowse={() => setMode('browse')}
+      />
 
       <WallpaperGridShell
         detailsKey={selectedKey}
@@ -136,7 +135,6 @@ function WorkshopPage() {
         )}
       </WallpaperGridShell>
       <WallpaperActionDialogs actions={actions} />
-      <ScrollToTopButton />
     </div>
   )
 }
