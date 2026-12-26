@@ -52,6 +52,7 @@ A **theme source** says how to find the current theme's name and each theme's wa
 - `wallpapers` lists folders of images, or image files. `{name}` stands for each theme's name, so every theme is found. A path without it belongs to the current theme.
 - So a theming tool can also write the whole file on every switch: `{ "name": "dawn", "wallpapers": ["~/walls/dawn"] }`. The images of a theme the file no longer names stay in the library while they are on disk, so a playlist that names one plays on.
 - An image two themes name belongs to both.
+- What `{name}` finds is a folder, or an image when the path ends with the name. Another file beside the themes, such as the one that names the current theme, is not a theme.
 
 The user's file wins over Omarchy. One that cannot be read says why in Settings → Providers, and does not fall back to Omarchy. The app watches the file, the name and the folders, also the ones that do not exist yet, so a switch shows without a restart.
 
@@ -71,9 +72,9 @@ The rotation service listens for a change of the theme or the library. It waits 
 A playlist can have a trigger, `startWhen`, which is a `PlaylistWhen` too: `{}` is every theme. When the desktop switches to a theme it matches, the playlist starts on every screen by itself, over whatever they show. Together with a `theme` item, applying a theme plays its wallpapers with the user's own. The editor calls it **Auto-start**, and turning it on adds the `theme` item, which the user can remove.
 
 - **A switch pulls it, not a state.** The trigger is looked at once, when the theme's name or its light or dark scheme changes. A wallpaper the user applies afterwards, or a stop, stands until the next switch. Saving a trigger starts nothing.
-- **One playlist starts.** Of the triggers that match, the one naming the theme wins over one for its scheme, and that over one for every theme; between equals, the playlist edited last. A playlist with nothing to play on this theme, or none of it installed, is passed over.
+- **One playlist starts.** Of the triggers that match, the one naming the theme wins over one for its scheme, and that over one for every theme; between equals, the playlist edited last. A playlist with nothing to play on this theme, or none of it installed, or only images in window mode, is passed over.
 - **One that already plays is left alone**, on the screens it plays on, and paused if it is. It takes up the new theme as any running playlist does.
-- **One that cannot start changes nothing.** Each screen goes back to the playlist or wallpaper it had, as when the program that draws images is missing. That holds for a playlist the user starts too.
+- **One that cannot start changes nothing.** Each screen goes back to the playlist or wallpaper it had, as when the program that draws images is missing. One that fails to show its first item tries the others, and the screen goes back once all have failed. That holds for a playlist the user starts too.
 - **Also for a switch made while the app was closed.** The theme last seen is saved (`seen_theme`), after the playlist started, and the next launch compares. The first launch ever only saves it.
 - **Nothing ends a playlist but the user or another trigger.** Leaving the theme that started it does not stop it.
 
