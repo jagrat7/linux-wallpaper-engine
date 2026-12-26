@@ -1,4 +1,4 @@
-import { useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
 import { useAtom } from '@effect/atom-react'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -54,6 +54,8 @@ const secondRow = 'group-data-[rows=two]/bar:order-3'
 const PINS_ROOM = 320
 // Narrower than this, the search, colours and sort alone don't fit
 const MIN_ONE_ROW = 640
+// How long the pointer may be off the bar and the panel before the panel closes
+const HOVER_CLOSE_MS = 1000
 
 /** Lays the bar out in one row, and in two if that leaves too little room for what is in it now. */
 function fitRows(bar: HTMLDivElement) {
@@ -117,6 +119,7 @@ export function FilterBar({
   const barRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [isOpen, setIsOpen] = useState(false)
   // Kept out of the search until it is picked, so the results stay as they are while it is typed
   const [tagText, setTagText] = useState('')
@@ -191,7 +194,18 @@ export function FilterBar({
     setIsOpen(false)
   }
 
+  const keepOpen = () => clearTimeout(closeTimer.current)
+
+  /** Closes the panel once the mouse has been off it and the bar for a while, but not while a tag is typed. */
+  const closeSoon = (event: PointerEvent) => {
+    keepOpen()
+    // A lifted finger leaves too, and a held button is a drag of the scrollbar
+    if (!isOpen || typedTag || event.pointerType !== 'mouse' || event.buttons !== 0) return
+    closeTimer.current = setTimeout(() => setIsOpen(false), HOVER_CLOSE_MS)
+  }
+
   const type = (text: string) => {
+    keepOpen()
     const tag = readTypedTag(text, fields)
     if (tag?.finished) return pickTag(tag.finished, tag.before)
     // The list shows the tags it could be; for plain text the results matter, and the open filters would cover them
@@ -224,6 +238,7 @@ export function FilterBar({
     <Popover
       open={isOpen}
       onOpenChange={(open) => {
+        keepOpen()
         setIsOpen(open)
         // A half-typed tag filters nothing, so it goes with the list of what it could be
         if (!open) setTagText('')
@@ -235,6 +250,8 @@ export function FilterBar({
           leadsPage && 'in-data-[auto-hide~=top]:mb-0 in-data-[auto-hide~=top]:h-0',
         )}
         data-leads-page={leadsPage || undefined}
+        onPointerEnter={keepOpen}
+        onPointerLeave={closeSoon}
       >
         <div className="bar-edge -top-4" />
         <PopoverAnchor asChild>
@@ -405,6 +422,8 @@ export function FilterBar({
       <PopoverContent
         ref={panelRef}
         onBlur={leaveTag}
+        onPointerEnter={keepOpen}
+        onPointerLeave={closeSoon}
         align="start"
         sideOffset={6}
         aria-label="Filters"
@@ -421,26 +440,28 @@ export function FilterBar({
           if (event.target instanceof Node && barRef.current?.contains(event.target))
             event.preventDefault()
         }}
-        className="scrollbar-styled bg-card grid max-h-[min(24rem,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-5 gap-y-4 overflow-y-auto rounded-xl px-3 py-4 data-[state=closed]:hidden"
+        className="glass-bar bg-background/74 flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-(--radix-popover-trigger-width) flex-col overflow-hidden rounded-xl p-0 data-[state=closed]:hidden"
       >
-        {shownLists.map((field) => (
-          <FilterList
-            key={field.key}
-            field={field}
-            marks={marks?.[field.key]}
-            isPicked={(option) => isPicked(field, option)}
-            next={nextTag?.option}
-            isPinned={(option) => pins.includes(pinId(field, option))}
-            onToggle={(option) => {
-              onToggle(field, option.value)
-              if (typedTag) replaceSearch(typedTag.before)
-            }}
-            onTogglePin={(option) => togglePin(pinId(field, option))}
-          />
-        ))}
+        <div className="scrollbar-styled grid min-h-0 grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-x-5 gap-y-4 overflow-y-auto px-3 pt-2 pb-4 first:last:pt-4">
+          {shownLists.map((field) => (
+            <FilterList
+              key={field.key}
+              field={field}
+              marks={marks?.[field.key]}
+              isPicked={(option) => isPicked(field, option)}
+              next={nextTag?.option}
+              isPinned={(option) => pins.includes(pinId(field, option))}
+              onToggle={(option) => {
+                onToggle(field, option.value)
+                if (typedTag) replaceSearch(typedTag.before)
+              }}
+              onTogglePin={(option) => togglePin(pinId(field, option))}
+            />
+          ))}
+        </div>
         {/* On top but last in the markup, so opening the panel doesn't focus a button that clears */}
         {!typedTag && (
-          <div className="bg-card sticky -top-4 z-10 order-first col-span-full -my-2 flex justify-end gap-1 py-1">
+          <div className="order-first flex shrink-0 justify-end gap-1 px-3 pt-2">
             <Button
               variant="ghost"
               size="sm"
