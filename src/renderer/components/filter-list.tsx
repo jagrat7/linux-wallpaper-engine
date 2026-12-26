@@ -1,4 +1,14 @@
-import { Pin } from 'lucide-react'
+import type { ReactNode } from 'react'
+import {
+  CircleCheck,
+  Contrast,
+  Hash,
+  Monitor,
+  Pin,
+  Proportions,
+  Shapes,
+  ShieldAlert,
+} from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { cn } from '@/lib/utils'
 import { isLongList } from './filter-bar.utils'
@@ -10,6 +20,18 @@ export interface FilterMarks {
   counts?: Record<string, number>
   /** A background class for a dot before each option. */
   dots?: Record<string, string>
+}
+
+// By filter key; a filter without one shows only its name
+const headingIcons: Partial<Record<string, ReactNode>> = {
+  tags: <Hash />,
+  category: <Hash />,
+  type: <Shapes />,
+  resolution: <Monitor />,
+  ratio: <Proportions />,
+  compatibility: <CircleCheck />,
+  ageRating: <ShieldAlert />,
+  tone: <Contrast />,
 }
 
 const LIST_ROWS = 5
@@ -50,7 +72,10 @@ export function FilterList({
       aria-label={field.label}
       style={{ gridColumn: isLong ? '1 / -1' : `span ${span}` }}
     >
-      <h3 className="text-muted-foreground mb-1.5 px-2.5 text-xs">{field.label}</h3>
+      <h3 className="text-muted-foreground mb-1.5 flex items-center gap-1.5 px-2.5 text-xs [&>svg]:size-3.5">
+        {headingIcons[field.key]}
+        {field.label}
+      </h3>
       <div
         className={cn('gap-x-2', !isLong && 'grid grid-flow-col')}
         style={
