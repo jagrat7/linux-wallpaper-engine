@@ -32,9 +32,9 @@ afterAll(async () => {
   env.dispose()
 })
 beforeEach(async () => {
-  const { root, sharedWithEditor } = await app.run(maker.snapshot)
-  expect(sharedWithEditor).toBe(true)
-  project = path.join(root, ID)
+  const { install } = await app.run(maker.snapshot)
+  if (!install) throw new Error('the machine has no Wallpaper Engine')
+  project = path.join(install.root, ID)
   await writeProject(project, buildProject(titled('Dusk')), null)
 })
 
@@ -96,6 +96,34 @@ describe('MakerService', () => {
         error: `The renderer stopped before it drew a frame. ${edit}`,
       })
     }
+  })
+
+  it('makes nothing without Wallpaper Engine, and lists the projects again once it is back', async () => {
+    const away = `${env.steam.assetsDir}-away`
+    fs.renameSync(env.steam.assetsDir, away)
+    expect(await app.run(maker.snapshot)).toMatchObject({ install: null, projects: [] })
+    expect(await app.run(save('lost'))).toEqual({
+      success: false,
+      error: 'Install Wallpaper Engine through Steam to make wallpapers',
+    })
+    fs.renameSync(away, env.steam.assetsDir)
+    expect(await app.run(maker.snapshot)).toMatchObject({ projects: [{ id: ID }] })
+    expect(savedTitle()).toBe('Dusk')
+  })
+
+  it('finds Wallpaper Engine in a Steam library added since the last look', async () => {
+    const away = `${env.steam.assetsDir}-away`
+    fs.renameSync(env.steam.assetsDir, away)
+    expect((await app.run(maker.snapshot)).install).toBeNull()
+
+    const added = path.join(env.root, 'other-drive')
+    const assetsDir = path.join(added, 'steamapps/common/wallpaper_engine/assets')
+    fs.mkdirSync(assetsDir, { recursive: true })
+    env.steam.linkLibrary(added)
+    expect((await app.run(maker.snapshot)).install?.assetsDir).toBe(assetsDir)
+
+    fs.rmSync(added, { recursive: true })
+    fs.renameSync(away, env.steam.assetsDir)
   })
 
   it('deletes a project and announces the library', async () => {

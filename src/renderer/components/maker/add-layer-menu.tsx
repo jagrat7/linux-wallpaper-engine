@@ -22,13 +22,11 @@ import type { NewLayerKind } from '@/lib/maker'
 interface AddLayerMenuProps {
   /** Adds a layer of a kind; a picture or sound one asks for its file first. */
   onAdd: (kind: NewLayerKind) => void
-  /** Why particles cannot be added, when they cannot: they copy Wallpaper Engine's files. */
-  particlesUnavailable?: string
   addingImage: boolean
 }
 
 /** Adds a layer; it spins while a picture or sound is being added. */
-export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLayerMenuProps) {
+export function AddLayerMenu({ onAdd, addingImage }: AddLayerMenuProps) {
   // A caption is added once the menu has closed, so focus can go to its text and stay: added
   // straight away, it can unfold Effects and move the closing menu under the pointer, which takes
   // focus back. Other kinds put focus nowhere, so it goes back to Add
@@ -83,20 +81,9 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
             <Music className="size-4" />
             Sound
           </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={particlesUnavailable !== undefined}
-            onClick={() => add('particle')}
-            className="items-start"
-          >
-            <Sparkles className="mt-0.5 size-4" />
-            <span>
-              Particles
-              {particlesUnavailable && (
-                <span className="text-muted-foreground block max-w-48 text-xs">
-                  {particlesUnavailable}
-                </span>
-              )}
-            </span>
+          <DropdownMenuItem onClick={() => add('particle')}>
+            <Sparkles className="size-4" />
+            Particles
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

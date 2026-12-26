@@ -109,8 +109,15 @@ export class PlaylistService extends Context.Service<
       )
       const resolveSteamLibraryPaths = (basePaths?: readonly string[]) =>
         Effect.flatMap(steamRoots(basePaths), (roots) => Cache.get(libraries, roots.join('\0')))
+      // Not in a remembered library, it may be in one Steam added since, so the lists are read again
       const resolveWallpaperEngineAssetsDir = (basePaths?: string[]) =>
-        resolveSteamLibraryPaths(basePaths).pipe(Effect.flatMap(findAssetsDir), Effect.orDie)
+        Effect.gen(function* () {
+          const key = (yield* steamRoots(basePaths)).join('\0')
+          return (
+            (yield* findAssetsDir(yield* Cache.get(libraries, key))) ??
+            (yield* findAssetsDir(yield* Cache.refresh(libraries, key)))
+          )
+        }).pipe(Effect.orDie)
 
       const getPlaylist = (ref: PlaylistRef) =>
         database

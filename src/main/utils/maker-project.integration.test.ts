@@ -136,9 +136,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve())
   makerPreviewResponse(new Request(`maker-preview://project/${id}`), async () => {
     await ready
     return {
-      root: projects,
-      sharedWithEditor: false,
-      assetsDir,
+      install: { root: projects, assetsDir },
       canRender: true,
       canStream: true,
       canEditLive: true,

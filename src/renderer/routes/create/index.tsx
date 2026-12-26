@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { useAtomRefresh, useAtomValue } from '@effect/atom-react'
+import { useAtomRefresh, useAtomSet, useAtomValue } from '@effect/atom-react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { AlertCircle, ImagePlus, Loader2, RotateCcw } from 'lucide-react'
+import { AlertCircle, ExternalLink, ImagePlus, Loader2, Package, RotateCcw } from 'lucide-react'
+import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
 import { MAKER_IMAGE_TYPES, type MakerProject } from '@wallpaperx/contracts/maker'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorMessage } from '@/components/error-message'
@@ -13,10 +14,22 @@ import { Button } from '@/components/ui/button'
 import { useGlass } from '@/hooks/use-glass'
 import { useImageDrop } from '@/hooks/use-image-drop'
 import { pickImage } from '@/lib/maker'
-import { call, dataOf, errorOf, isLoading, refetch, registry, rpcQuery, run } from '@/lib/rpc'
+import {
+  call,
+  dataOf,
+  errorOf,
+  isLoading,
+  refetch,
+  registry,
+  rpcMutation,
+  rpcQuery,
+  run,
+} from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 const snapshotQuery = rpcQuery('maker.snapshot')
+const openExternalAtom = rpcMutation('window.openExternal')
+const STEAM_PAGE = `https://store.steampowered.com/app/${WALLPAPER_ENGINE_APP_ID}`
 
 export const Route = createFileRoute('/create/')({
   component: CreatePage,
@@ -27,6 +40,7 @@ function CreatePage() {
   const glass = useGlass()
   const result = useAtomValue(snapshotQuery)
   const reload = useAtomRefresh(snapshotQuery)
+  const openExternal = useAtomSet(openExternalAtom)
   const snapshot = dataOf(result)
   const active = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
   const [creating, setCreating] = useState(false)
@@ -85,6 +99,32 @@ function CreatePage() {
           </Button>
         }
       />
+    )
+  }
+
+  // Projects live in its folder and are drawn with its files, so there is nothing to make without it
+  if (!snapshot.install) {
+    return (
+      <div className="p-6">
+        <PageHeader title="Create" />
+        <EmptyState
+          icon={Package}
+          title="Install Wallpaper Engine to make wallpapers"
+          description="Create uses its effects, and saves what you make in its folder. Install it through Steam, then come back here."
+          action={
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => openExternal({ url: STEAM_PAGE })}>
+                Open Steam page
+                <ExternalLink className="size-4" />
+              </Button>
+              <Button size="sm" variant="outline" onClick={reload}>
+                <RotateCcw className="size-4" />
+                Check again
+              </Button>
+            </div>
+          }
+        />
+      </div>
     )
   }
 
