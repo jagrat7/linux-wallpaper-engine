@@ -12,7 +12,8 @@ import { PageHeader } from '@/components/page-header'
 import { Input } from '@/components/ui/input'
 import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
-import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
+import { ErrorMessage } from '@/components/error-message'
+import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 
 export const Route = createFileRoute('/playlists/')({
   component: PlaylistsPage,
@@ -33,7 +34,11 @@ function PlaylistsPage() {
   const [debugScreen, setDebugScreen] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isSearchOpen, setIsSearchOpen] = useState(false)
-  const [showBackendDialog, setShowBackendDialog] = useState(false)
+  const [startError, setStartError] = useState<string | null>(null)
+  const [backendDialog, setBackendDialog] = useState<{ open: boolean; kind: WallpaperKind }>({
+    open: false,
+    kind: 'wallpaper-engine',
+  })
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   const handleSearchOpen = () => {
@@ -73,14 +78,13 @@ function PlaylistsPage() {
 
   const handleApply = async (playlistId: string, screen?: string) => {
     setApplyingPlaylist(playlistId)
+    setStartError(null)
     try {
       const result = await start({ playlistId, screen })
       if (!result.success) {
-        const error = 'error' in result ? result.error : undefined
-        const missing = 'missingBackend' in result && result.missingBackend
-        if (missing || error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
-          setShowBackendDialog(true)
-        }
+        if (result.missingBackend && result.wallpaperKind)
+          setBackendDialog({ open: true, kind: result.wallpaperKind })
+        else setStartError(result.error ?? 'The playlist could not be started')
         return
       }
 
@@ -155,6 +159,8 @@ function PlaylistsPage() {
           </Button>
         }
       />
+
+      <ErrorMessage message={startError} setMessage={setStartError} className="bg-destructive/10" />
 
       {playlists.length > 0 && (
         <div className="mb-4 flex justify-start">
@@ -237,9 +243,9 @@ function PlaylistsPage() {
         />
       )}
       <BackendNotInstalledDialog
-        open={showBackendDialog}
-        onOpenChange={setShowBackendDialog}
-        kind={'wallpaper-engine'}
+        open={backendDialog.open}
+        onOpenChange={(open) => setBackendDialog((dialog) => ({ ...dialog, open }))}
+        kind={backendDialog.kind}
       />
     </div>
   )
