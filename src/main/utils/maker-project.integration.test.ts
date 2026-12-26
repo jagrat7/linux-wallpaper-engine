@@ -193,6 +193,21 @@ describe('scene project generator', () => {
           },
         ],
       }
+      // Both callbacks share QuickJS globals, but each must see its own layer every frame.
+      for (const id of [40, 41]) {
+        document.layers.push({
+          ...layer,
+          id,
+          origin: [id, 100],
+          effects: [],
+          scripts: {
+            alpha: `export function update(value) {
+            if (thisLayer.origin.x !== ${id}) throw new Error("wrong layer")
+            return value
+          }`,
+          },
+        })
+      }
       const url = 'maker-preview://project/wpx-scripts?v=1&session=test'
       const snapshot = async () => ({
         install: { root: path.dirname(dir), assetsDir },
@@ -208,6 +223,7 @@ describe('scene project generator', () => {
       const reader = response.body!.getReader()
       try {
         expect(response.status).toBe(200)
+        await reader.read()
         await reader.read()
         const errors = await makerPreviewResponse(new Request(url + '&console'), snapshot)
         expect(await errors.json()).toEqual({
