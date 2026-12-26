@@ -23,7 +23,10 @@ export function BottomBar() {
 
   return (
     <footer className="glass-bar absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-2rem)] -translate-x-1/2 overflow-hidden rounded-xl">
-      <nav aria-label="Pages" className="flex h-11 shrink-0 items-center gap-1 px-1.5">
+      <nav
+        aria-label="Pages"
+        className="scrollbar-styled flex h-11 max-w-full shrink-0 items-center gap-1 overflow-x-auto px-1.5"
+      >
         {PAGES.map((page) => {
           // A page's own sub-pages, such as the playlist or project editor, keep it lit
           const isCurrent =
@@ -36,7 +39,7 @@ export function BottomBar() {
                   aria-label={page.label}
                   aria-current={isCurrent ? 'page' : undefined}
                   onClick={() => navigate({ to: page.to })}
-                  className="text-foreground/90 hover:bg-foreground/5 aria-[current]:bg-foreground/15 w-9 [&>svg]:size-5"
+                  className="text-foreground/90 hover:bg-foreground/5 aria-[current]:bg-foreground/15 w-9 shrink-0 [&>svg]:size-5"
                 />
               </TooltipTrigger>
               <TooltipContent sideOffset={8}>{page.label}</TooltipContent>

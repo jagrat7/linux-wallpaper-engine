@@ -18,7 +18,7 @@ The Installed page lists every Wallpaper Engine wallpaper downloaded through Ste
 ## How to get to it (user POV)
 
 - Bottom bar `Installed`. It is the default route `/`.
-- The status bar's active wallpaper title navigates to `/?wallpaper=<id>` and opens that wallpaper's details.
+- The status bar's active wallpaper title navigates to `/?wallpaper=<path>` and opens that wallpaper's details.
 - The scan reminder banner links to Settings, not here. Ignore it for this feature.
 
 ## Driving it with lwe

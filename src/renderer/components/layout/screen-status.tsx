@@ -57,11 +57,8 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
   const pauseKey = `${wallpaper.wallpaper.backgroundId}|${paused}`
   const pauseError = pauseFailure?.key === pauseKey ? pauseFailure.message : null
 
-  const openDetails = () => {
-    // backgroundId is the wallpaper's absolute path; the grid matches on the folder name id
-    const wallpaperId = wallpaper.wallpaper.backgroundId.split('/').filter(Boolean).pop()
-    if (wallpaperId) void navigate({ to: '/', search: { wallpaper: wallpaperId } })
-  }
+  const openDetails = () =>
+    navigate({ to: '/', search: { wallpaper: wallpaper.wallpaper.backgroundId } })
 
   // Active-state queries refresh from the service's paused/resumed invalidation events
   const togglePause = async () => {
