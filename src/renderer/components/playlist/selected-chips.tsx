@@ -1,9 +1,9 @@
-import { Palette, X } from 'lucide-react'
+import { Palette, SunMoon, X } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { PlaylistItemRef } from '@/hooks/use-playlist-editor'
-import { WhenMenu } from './when-menu'
+import { WhenMenu, whenLabel } from './when-menu'
 import type { PlaylistWhen } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 
@@ -20,8 +20,8 @@ export interface SelectedChip {
 
 interface SelectedChipsProps {
   items: SelectedChip[]
-  /** The desktop's theme by name, when it has one. */
-  theme: string | null
+  /** The desktop's themes, by name. */
+  themes: string[]
   onRemove: (ref: PlaylistItemRef) => void
   onWhenChange: (ref: PlaylistItemRef, when: PlaylistWhen | undefined) => void
   onAddTheme: () => void
@@ -30,7 +30,7 @@ interface SelectedChipsProps {
 
 export function SelectedChips({
   items,
-  theme,
+  themes,
   onRemove,
   onWhenChange,
   onAddTheme,
@@ -65,11 +65,22 @@ export function SelectedChips({
             {(missing || note) && <span className="text-xs opacity-70">{missing || note}</span>}
             <div className="flex items-center" onClick={(event) => event.stopPropagation()}>
               <WhenMenu
-                title={title}
-                theme={theme}
+                heading="Plays with"
+                themes={themes}
                 when={when}
                 onChange={(next) => onWhenChange(ref, next)}
-              />
+              >
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`When ${title} plays`}
+                  title="When it plays"
+                  className={cn('h-5 gap-1 px-1 text-xs font-normal', when ? 'w-auto' : 'w-5')}
+                >
+                  <SunMoon className="size-3.5" />
+                  {when && whenLabel(when)}
+                </Button>
+              </WhenMenu>
               <Button
                 variant="ghost"
                 size="icon-sm"

@@ -9,7 +9,11 @@ import {
 } from '@/components/ui/select'
 import { FieldLabel, FieldError } from '@/components/ui/field'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { PLAYLIST_ORDER_OPTIONS, PLAYLIST_TIME_UNIT_OPTIONS } from '@wallpaperx/contracts/playlist'
+import {
+  PLAYLIST_ORDER_OPTIONS,
+  PLAYLIST_TIME_UNIT_OPTIONS,
+  type PlaylistWhen,
+} from '@wallpaperx/contracts/playlist'
 import { ENGINE_OVERRIDE_FIELDS, type WallpaperOverrides } from '@wallpaperx/contracts/wallpaper'
 import { GlobalProperties } from '../wallpaper/details-card/property-settings/global-properties'
 import { engineFieldDefault } from '../wallpaper/details-card/property-settings/global-prop-variants'
@@ -18,10 +22,14 @@ import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn, findOptionValue } from '@/lib/utils'
 import { useGlass } from '@/hooks/use-glass'
 import type { PlaylistEditorReturn } from '@/hooks/use-playlist-editor'
+import { WhenMenu, whenLabel } from './when-menu'
 
 interface PlaylistSettingsBarProps {
   form: PlaylistEditorReturn['form']
   selectedCount: number
+  /** The desktop's themes, by name. */
+  themes: string[]
+  onStartWhenChange: (when: PlaylistWhen | undefined) => void
   serverError: string | null
   onClearServerError: () => void
 }
@@ -33,6 +41,8 @@ const selectTriggerClassName =
 export function PlaylistSettingsBar({
   form,
   selectedCount,
+  themes,
+  onStartWhenChange,
   serverError,
   onClearServerError,
 }: PlaylistSettingsBarProps) {
@@ -42,7 +52,10 @@ export function PlaylistSettingsBar({
 
   return (
     <div
-      className={cn('border-border bg-card flex items-start gap-6 rounded-xl border p-5', glass)}
+      className={cn(
+        'border-border bg-card flex flex-wrap items-start gap-x-6 gap-y-4 rounded-xl border p-5',
+        glass,
+      )}
     >
       {/* Name */}
       <form.Field name="name">
@@ -50,7 +63,7 @@ export function PlaylistSettingsBar({
           const hasValidationError = field.state.meta.isTouched && !field.state.meta.isValid
           const hasError = hasValidationError || !!serverError
           return (
-            <div className="flex-1 space-y-2">
+            <div className="min-w-48 flex-1 space-y-2">
               <FieldLabel htmlFor={field.name}>Playlist Name</FieldLabel>
               <Input
                 id={field.name}
@@ -152,6 +165,37 @@ export function PlaylistSettingsBar({
             </div>
           )
         }}
+      </form.Field>
+
+      {/* Which desktop themes start it by themselves */}
+      <form.Field name="startWhen">
+        {(field) => (
+          <div className="space-y-1.5">
+            <FieldLabel htmlFor={field.name}>Auto-start</FieldLabel>
+            <WhenMenu
+              heading="Start when I switch to"
+              off="Off"
+              themes={themes}
+              when={field.state.value}
+              onChange={onStartWhenChange}
+            >
+              <button
+                id={field.name}
+                type="button"
+                className={cn(
+                  selectTriggerClassName,
+                  'w-36',
+                  !field.state.value && 'text-muted-foreground',
+                )}
+              >
+                <span className="truncate">
+                  {field.state.value ? whenLabel(field.state.value) : 'Off'}
+                </span>
+                <ChevronDown className="size-4 opacity-50" />
+              </button>
+            </WhenMenu>
+          </div>
+        )}
       </form.Field>
 
       {/* Engine setting overrides for the whole playlist */}

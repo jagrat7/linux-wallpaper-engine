@@ -41,6 +41,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     wallpapers: transformedWallpapers,
     offered,
     theme,
+    themes,
     isLoading,
     compatibilityMap,
     appSettings,
@@ -200,6 +201,8 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
               ? editor.items.length - 1 + themeCount
               : editor.items.length
           }
+          themes={themes}
+          onStartWhenChange={editor.setStartWhen}
           serverError={editor.serverError}
           onClearServerError={editor.clearServerError}
         />
@@ -207,7 +210,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
         {/* The playlist's items as removable chips */}
         <SelectedChips
           items={selectedChips}
-          theme={theme}
+          themes={themes}
           onRemove={(ref) => editor.removeItems([ref])}
           onWhenChange={editor.setWhen}
           onAddTheme={editor.addTheme}

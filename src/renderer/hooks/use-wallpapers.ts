@@ -191,6 +191,13 @@ export function useWallpapers() {
     [wallpapers, theme],
   )
 
+  // An id starts with its theme's name, `<theme>/<file name>`
+  const themes = useMemo(() => {
+    const ids = wallpapers.flatMap(({ provider, id }) => (provider === 'theme' ? id : []))
+    const names = ids.map((id) => id.slice(0, id.lastIndexOf('/')))
+    return [...new Set(theme === null ? names : [theme, ...names])]
+  }, [wallpapers, theme])
+
   return {
     /** Transformed wallpapers with platform-compatible media URLs, every desktop theme's among them */
     wallpapers,
@@ -198,6 +205,8 @@ export function useWallpapers() {
     offered,
     /** The desktop's theme by name, when it has one */
     theme,
+    /** Every theme the desktop has, by name: the current one, and those that come with wallpapers */
+    themes,
     isLoading: isLoading(result),
     isFetching: result.waiting,
     error: errorOf(result),

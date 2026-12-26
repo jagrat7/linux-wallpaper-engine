@@ -1,5 +1,4 @@
-import { SunMoon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import type { ReactNode } from 'react'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -10,25 +9,33 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { cn } from '@/lib/utils'
 import type { PlaylistWhen } from '@wallpaperx/contracts/playlist'
 
 const SCHEME_LABELS = { dark: 'Dark themes', light: 'Light themes' } as const
 
-const whenLabel = (when: PlaylistWhen) =>
-  when.themes?.join(', ') ?? (when.scheme && SCHEME_LABELS[when.scheme])
+/** The desktop themes `when` names, such as `Dark themes` or `everforest, nord`. */
+export const whenLabel = ({ themes, scheme }: PlaylistWhen): string =>
+  themes?.join(', ') ?? (scheme ? SCHEME_LABELS[scheme] : 'Every theme')
 
 interface WhenMenuProps {
-  title: string
-  theme: string | null
+  /** What happens with the themes chosen, such as `Plays with`. */
+  heading: string
+  /** The choice of no theme at all, which leaves `when` out. Without it, leaving `when` out is every theme. */
+  off?: string
+  /** The desktop's themes, by name. */
+  themes: string[]
   when: PlaylistWhen | undefined
   onChange: (when: PlaylistWhen | undefined) => void
+  /** The button that opens it. */
+  children: ReactNode
 }
 
-/** Which desktop themes an item plays with. Shows them on the chip once it is not every one. */
-export function WhenMenu({ title, theme, when, onChange }: WhenMenuProps) {
+/** Picks desktop themes: every one, the dark or light ones, or some by name. */
+export function WhenMenu({ heading, off, themes, when, onChange, children }: WhenMenuProps) {
   const chosen: readonly string[] = when?.themes ?? []
-  const names = [...new Set([...(theme ? [theme] : []), ...chosen])]
+  const names = [...new Set([...themes, ...chosen])].toSorted()
+  const everyTheme = off ? {} : undefined
+  const noTheme = when ? undefined : off && 'off'
 
   const toggleTheme = (name: string) => {
     const [first, ...rest] = chosen.includes(name)
@@ -39,26 +46,17 @@ export function WhenMenu({ title, theme, when, onChange }: WhenMenuProps) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`When ${title} plays`}
-          title="When it plays"
-          className={cn('h-5 gap-1 px-1 text-xs font-normal', when ? 'w-auto' : 'w-5')}
-        >
-          <SunMoon className="size-3.5" />
-          {when && whenLabel(when)}
-        </Button>
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-52">
-        <DropdownMenuLabel>Plays with</DropdownMenuLabel>
+        <DropdownMenuLabel>{heading}</DropdownMenuLabel>
         <DropdownMenuRadioGroup
-          value={when ? (when.scheme ?? '') : 'every'}
-          onValueChange={(value) =>
-            onChange(value === 'dark' || value === 'light' ? { scheme: value } : undefined)
-          }
+          value={noTheme ?? (when?.themes ? '' : (when?.scheme ?? 'every'))}
+          onValueChange={(value) => {
+            if (value === 'dark' || value === 'light') onChange({ scheme: value })
+            else onChange(value === 'every' ? everyTheme : undefined)
+          }}
         >
+          {off && <DropdownMenuRadioItem value="off">{off}</DropdownMenuRadioItem>}
           <DropdownMenuRadioItem value="every">Every theme</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="dark">{SCHEME_LABELS.dark}</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="light">{SCHEME_LABELS.light}</DropdownMenuRadioItem>
@@ -71,8 +69,9 @@ export function WhenMenu({ title, theme, when, onChange }: WhenMenuProps) {
                 key={name}
                 checked={chosen.includes(name)}
                 onCheckedChange={() => toggleTheme(name)}
+                onSelect={(event) => event.preventDefault()}
               >
-                Only {name}
+                {name}
               </DropdownMenuCheckboxItem>
             ))}
           </>

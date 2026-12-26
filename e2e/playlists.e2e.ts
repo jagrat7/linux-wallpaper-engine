@@ -97,7 +97,7 @@ themedTest(
     await expect(screen.getByRole('heading', 'Dunes', { level: 3 })).toBeHidden()
 
     await screen.getByRole('button', `When ${aurora.title} plays`).tap()
-    await screen.getByRole('menuitemcheckbox', 'Only everforest').tap()
+    await screen.getByRole('menuitemcheckbox', 'everforest').tap()
     await electron.keyboard.press('Escape')
     await screen.getByRole('button', 'Save Playlist').tap()
     await expect(screen.getByRole('heading', NAME)).toBeVisible()
@@ -105,9 +105,9 @@ themedTest(
     await electron.locator('main button[aria-haspopup="menu"]').nth(0).tap()
     await screen.getByRole('menuitem', new RegExp(`^${machine.screenA}`)).tap()
     const footer = screen.getByRole('contentinfo')
-    await expect(footer.getByRole('button', aurora.title)).toBeVisible()
-    await footer.getByRole('button', 'Next wallpaper').tap()
     await expect(footer.getByRole('button', 'Tree tops')).toBeVisible()
+    await footer.getByRole('button', 'Next wallpaper').tap()
+    await expect(footer.getByRole('button', aurora.title)).toBeVisible()
 
     setOmarchyTheme(machine.env, 'gruvbox')
     await expect(footer.getByRole('button', 'Dunes')).toBeVisible()
@@ -120,6 +120,58 @@ themedTest(
     await footer.getByRole('button', 'Dunes').tap()
     await expect(screen.getByRole('heading', 'Dunes', { level: 2 })).toBeVisible()
     await footer.getByRole('button', 'Stop wallpaper').tap()
+    await expect(footer).toContainText('No active wallpaper')
+  },
+)
+
+themedTest(
+  'starts a playlist by itself when a theme is applied, until the user turns that off',
+  async ({ screen, electron, machine }) => {
+    const footer = screen.getByRole('contentinfo')
+    const startWhen = () => machine.sql('SELECT start_when FROM playlists')
+    const seen = () => machine.sql('SELECT name FROM seen_theme')
+    await screen.getByRole('button', 'Playlists').tap()
+    await screen.getByRole('button', 'New Playlist').tap()
+    await screen.getByRole('textbox', 'Playlist Name').fill(NAME)
+    await screen.getByRole('heading', aurora.title, { level: 3 }).tap()
+    await screen.getByRole('button', 'Auto-start').tap()
+    await screen.getByRole('menuitemradio', 'Every theme').tap()
+    // The theme's wallpapers come along
+    await expect(electron.locator('main')).toContainText('everforest · 1')
+    await screen.getByRole('button', 'Save Playlist').tap()
+    await expect(screen.getByRole('heading', NAME)).toBeVisible()
+    await expect.poll(startWhen).toEqual([{ start_when: '{}' }])
+    await expect(footer).toContainText('No active wallpaper')
+
+    setOmarchyTheme(machine.env, 'gruvbox')
+    await expect(footer.getByRole('button', 'Dunes')).toBeVisible()
+    await expect
+      .poll(() => machine.sql('SELECT DISTINCT sequence FROM playlist_rotations'))
+      .toEqual([
+        {
+          sequence: JSON.stringify([
+            'theme:gruvbox/1-dunes.png',
+            'theme:gruvbox/2-canyon.png',
+            `steam:${aurora.id}`,
+          ]),
+        },
+      ])
+    // It plays on both screens; the status bar stops the one it shows
+    const playing = () => machine.sql('SELECT screen FROM playlist_rotations').length
+    for (const left of [1, 0]) {
+      await footer.getByRole('button', 'Stop wallpaper').tap()
+      await expect.poll(playing).toBe(left)
+    }
+    await expect(footer).toContainText('No active wallpaper')
+
+    await electron.locator('main button[aria-haspopup="menu"]').nth(1).tap()
+    await screen.getByRole('menuitem', 'Edit').tap()
+    await screen.getByRole('button', 'Auto-start').tap()
+    await screen.getByRole('menuitemradio', 'Off').tap()
+    await screen.getByRole('button', 'Save Playlist').tap()
+    await expect.poll(startWhen).toEqual([{ start_when: null }])
+    setOmarchyTheme(machine.env, 'everforest')
+    await expect.poll(seen).toEqual([{ name: 'everforest' }])
     await expect(footer).toContainText('No active wallpaper')
   },
 )

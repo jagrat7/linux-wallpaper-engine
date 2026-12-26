@@ -9,6 +9,7 @@ import {
   Palette,
   SkipBack,
   SkipForward,
+  Zap,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { cn, minutesToDelay } from '@/lib/utils'
@@ -32,6 +33,7 @@ import {
 import { followsTheme, type ActivePlaylist, type Playlist } from '@wallpaperx/contracts/playlist'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { ApplyButton } from '@/components/wallpaper/apply-button'
+import { whenLabel } from './when-menu'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 
 interface PlaylistRowProps {
@@ -125,6 +127,12 @@ export function PlaylistRow({
               <span className="flex items-center gap-1">
                 <Palette className="size-3" />
                 Follows your theme
+              </span>
+            )}
+            {playlist.startWhen && (
+              <span className="flex min-w-0 items-center gap-1">
+                <Zap className="size-3 shrink-0" />
+                <span className="truncate">Auto-starts: {whenLabel(playlist.startWhen)}</span>
               </span>
             )}
           </div>

@@ -7,10 +7,10 @@ import {
   PLAYLIST_TIME_UNIT_VALUES,
   DEFAULT_PLAYLIST_SETTINGS,
   PlaylistItem,
+  PlaylistWhen,
   type Playlist,
   type PlaylistDraft,
   type PlaylistTimeUnit,
-  type PlaylistWhen,
 } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
@@ -43,6 +43,7 @@ const fullSchema = Schema.toStandardSchemaV1(
     items: Schema.mutable(Schema.Array(PlaylistItem)).check(
       Schema.isMinLength(1, { message: 'Select at least 1 wallpaper' }),
     ),
+    startWhen: Schema.UndefinedOr(PlaylistWhen),
   }),
 )
 
@@ -62,6 +63,7 @@ function buildDefaults(playlist?: Playlist | null) {
       order: playlist.settings.order,
       overrides: (playlist.settings.overrides ?? {}) as WallpaperOverrides,
       items: playlist.items,
+      startWhen: playlist.startWhen,
     }
   }
   return {
@@ -71,6 +73,7 @@ function buildDefaults(playlist?: Playlist | null) {
     order: DEFAULT_PLAYLIST_SETTINGS.order,
     overrides: {} as WallpaperOverrides,
     items: [] as PlaylistItem[],
+    startWhen: undefined as PlaylistWhen | undefined,
   }
 }
 
@@ -95,6 +98,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
           order: value.order,
           overrides: value.overrides,
         }),
+        ...(value.startWhen && { startWhen: value.startWhen }),
       }
 
       const result =
@@ -145,8 +149,18 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     [selectedSet, addWallpapers, removeItems],
   )
 
+  // First, so a switch to a theme shows one of its own wallpapers before the user's
   const addTheme = () =>
-    form.setFieldValue('items', (prev) => [...prev, { kind: 'theme' } satisfies PlaylistItem])
+    form.setFieldValue('items', (prev) => [{ kind: 'theme' } satisfies PlaylistItem, ...prev])
+
+  /**
+   * Which desktop themes start the playlist by themselves; none when `when` is
+   * undefined. Turning it on adds the theme's wallpapers, which the user can remove.
+   */
+  const setStartWhen = (when: PlaylistWhen | undefined) => {
+    if (when && !form.getFieldValue('startWhen') && !selectedSet.has('theme')) addTheme()
+    form.setFieldValue('startWhen', when)
+  }
 
   /** Which desktop themes the item plays with; every one when `when` is undefined. */
   const setWhen = (ref: PlaylistItemRef, when: PlaylistWhen | undefined) =>
@@ -179,6 +193,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     addTheme,
     removeItems,
     setWhen,
+    setStartWhen,
     handleBack,
   }
 }
