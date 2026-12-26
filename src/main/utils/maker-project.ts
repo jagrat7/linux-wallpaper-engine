@@ -30,6 +30,12 @@ import {
   type MakerUserProperty,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
+import {
+  DEFAULT_TIMING,
+  sampleKeys,
+  type MakerTiming,
+  type MakerTracks,
+} from '@wallpaperx/contracts/maker-animation'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
 import { Duplex } from 'node:stream'
@@ -123,7 +129,69 @@ function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<
   )
 }
 
-function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>) {
+/** Write native channels on disk, or their sampled values for the editable preview. */
+function animate(
+  target: Record<string, unknown>,
+  tracks: MakerTracks | undefined,
+  property: string,
+  fallback: MakerValue,
+  timing: MakerTiming,
+  frame?: number,
+  convert = (value: number, _axis: number) => value,
+) {
+  if (!tracks) return
+  const raw = target[property] ?? fallback
+  // An exposed user property owns the value until the binding is removed.
+  if (typeof raw !== 'number' && typeof raw !== 'string' && typeof raw !== 'boolean') return
+  const components = typeof raw === 'string' ? raw.trim().split(/\s+/).map(Number) : [Number(raw)]
+  const channels = components.map((_, axis) => {
+    const keys = tracks[property + '.' + axis] ?? []
+    // Hold a boolean until its key. Native float channels otherwise turn 1 to 0
+    // immediately after the first key, when the renderer converts them to integers.
+    if (property !== 'visible') return keys
+    return keys.flatMap((key, i) =>
+      i && keys[i - 1].value !== key.value
+        ? [{ frame: key.frame - 0.01, value: keys[i - 1].value }, key]
+        : [key],
+    )
+  })
+  if (!channels.some((keys) => keys.length)) return
+  if (frame !== undefined) {
+    const values = components.map((base, axis) =>
+      channels[axis].length ? convert(sampleKeys(channels[axis], frame, 0), axis) : base,
+    )
+    target[property] =
+      values.length === 1
+        ? property === 'visible'
+          ? Math.trunc(values[0])
+          : values[0]
+        : vector(...values)
+    return
+  }
+  const animation: Record<string, unknown> = { options: timing }
+  channels.forEach((keys, axis) => {
+    animation['c' + axis] = keys.length
+      ? keys.map((key) => ({
+          frame: key.frame,
+          value: convert(key.value, axis),
+          ...(key.incoming !== undefined && {
+            back: { enabled: true, x: -2 * key.incoming, y: 0 },
+          }),
+          ...(key.outgoing !== undefined && {
+            front: { enabled: true, x: 2 * key.outgoing, y: 0 },
+          }),
+        }))
+      : [{ frame: 0, value: components[axis] }]
+  })
+  target[property] = { value: raw, animation }
+}
+
+function effectObject(
+  instance: MakerEffectInstance,
+  known: ReadonlySet<string>,
+  timing: MakerTiming,
+  frame?: number,
+) {
   const definition = findMakerEffect(instance.effect)
   if (!definition) return null
 
@@ -151,6 +219,14 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
           instance.bindings?.[property.key],
           known,
         )
+        animate(
+          constantshadervalues,
+          instance.tracks,
+          property.key,
+          property.default,
+          timing,
+          frame,
+        )
       }
     }
     return {
@@ -176,6 +252,8 @@ function layerObject(
   known: ReadonlySet<string>,
   groups: ReadonlyMap<number, readonly [number, number]>,
   height: number,
+  timing: MakerTiming,
+  frame?: number,
 ): Record<string, unknown> | null {
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
@@ -201,12 +279,24 @@ function layerObject(
     ...(visible !== true && { visible }),
   }
 
+  if (layer.kind === 'image' || layer.kind === 'solid') {
+    const apply = (
+      key: string,
+      value: MakerValue,
+      convert?: (value: number, axis: number) => number,
+    ) => animate(base, layer.tracks, key, value, timing, frame, convert)
+    apply('origin', base.origin, (v, axis) => (axis === 0 ? v - x : y - v))
+    apply('visible', true)
+    apply('parallaxDepth', vector(1, 1))
+  }
   if (layer.kind === 'image') {
-    const effects = layer.effects.flatMap((instance) => effectObject(instance, known) ?? [])
+    const effects = layer.effects.flatMap(
+      (instance) => effectObject(instance, known, timing, frame) ?? [],
+    )
     const scaled = layer.scale[0] !== 1 || layer.scale[1] !== 1
     const alpha = bound(layer.alpha ?? 1, layer.bindings?.alpha, known)
     const color = layer.color === undefined ? WHITE : unitColor(layer.color)
-    return {
+    const image = {
       ...base,
       ...(alpha !== 1 && { alpha }),
       ...(layer.rotation && { angles: vector(0, 0, (-layer.rotation * Math.PI) / 180) }),
@@ -221,15 +311,30 @@ function layerObject(
       ...(scaled && { scale: vector(layer.scale[0], layer.scale[1], 1) }),
       size: vector(layer.size[0], layer.size[1]),
     }
+    animate(image, layer.tracks, 'alpha', 1, timing, frame)
+    animate(
+      image,
+      layer.tracks,
+      'angles',
+      vector(0, 0, 0),
+      timing,
+      frame,
+      (v) => (-v * Math.PI) / 180,
+    )
+    animate(image, layer.tracks, 'scale', vector(1, 1, 1), timing, frame)
+    animate(image, layer.tracks, 'color', WHITE, timing, frame)
+    return image
   }
 
   if (layer.kind === 'solid') {
-    return {
+    const solid = {
       ...base,
       image: 'models/util/solidlayer.json',
       size: vector(...layer.size),
       color: unitColor(layer.color),
     }
+    animate(solid, layer.tracks, 'color', WHITE, timing, frame)
+    return solid
   }
 
   if (layer.kind === 'group') return base
@@ -309,7 +414,7 @@ function propertyEntry(property: MakerUserProperty, index: number) {
  * model and material per image layer, the maker's own document, and the list of effect and
  * particle files to bring over from the Wallpaper Engine assets directory.
  */
-export function buildProject(document: MakerDocument): MakerBuild {
+export function buildProject(document: MakerDocument, frame?: number): MakerBuild {
   const known = new Set(document.properties.map((property) => property.name))
   const groups = new Map(
     document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer.origin]] : [])),
@@ -403,7 +508,15 @@ export function buildProject(document: MakerDocument): MakerBuild {
         ...sceneOptions(document.scene, known),
       },
       objects: document.layers.flatMap(
-        (layer) => layerObject(layer, known, groups, document.height) ?? [],
+        (layer) =>
+          layerObject(
+            layer,
+            known,
+            groups,
+            document.height,
+            document.timing ?? DEFAULT_TIMING,
+            frame,
+          ) ?? [],
       ),
       version: 5,
     }),
@@ -704,6 +817,7 @@ interface LivePreview {
   /** The folder it plays from, a copy of the project whose values can change (`bindDocument`). */
   dir?: string
   shape?: string
+  frame?: number
   /** Set once the renderer has drawn a frame and listens for SIGUSR1. */
   renderer?: ChildProcess
 }
@@ -724,7 +838,6 @@ const removeLiveCopies = () => {
 
 const LIVE_VALUES = 'values.json'
 // The layer values a live edit draws just as a fresh start would, at the defaults scene.json omits.
-// Not `visible`: a layer hidden at the start stays hidden
 const LIVE_LAYER = {
   alpha: 1,
   angles: vector(0, 0, 0),
@@ -738,8 +851,8 @@ const LIVE_LAYER = {
  * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
  * anything not bound here, needs a fresh start.
  */
-export function bindDocument(document: MakerDocument) {
-  const { files } = buildProject(document)
+export function bindDocument(document: MakerDocument, frame = 0) {
+  const { files } = buildProject(document, frame)
   const [project, scene] = ['project.json', 'scene.json'].map((name) =>
     JSON.parse(files.find((file) => file.path === name)?.data ?? ''),
   )
@@ -765,7 +878,14 @@ export function bindDocument(document: MakerDocument) {
     // Particles start at random, so nothing tells whether a live edit draws them right
     if (object.font || object.particle) continue
     if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
-    bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    // A layer hidden at startup has no live visibility updates. Keep it loaded
+    // and gate its opacity in the preview copy only.
+    if (typeof object.visible === 'number') {
+      if (!object.visible) object.alpha = 0
+      else if (typeof object.alpha === 'object') object.alpha = object.alpha.value
+      delete object.visible
+    }
+    bind(object, object.id, ['origin', 'parallaxDepth', ...Object.keys(LIVE_LAYER)])
     for (const effect of object.effects ?? []) {
       // Its ripples build on the frames before
       if (effect.file.includes('/cursorripple/')) continue
@@ -784,11 +904,16 @@ export function bindDocument(document: MakerDocument) {
 }
 
 /** Shows an edited document in the project's running preview; false when it needs a new one. */
-export async function showInPreview(id: string, document: MakerDocument): Promise<boolean> {
+export async function showInPreview(
+  id: string,
+  document: MakerDocument,
+  frame?: number,
+): Promise<boolean> {
   if (livePreview?.id !== id) return false
+  if (frame !== undefined) livePreview.frame = frame
   const { dir, renderer, shape } = livePreview
   if (!dir || !renderer) return false
-  const next = bindDocument(document)
+  const next = bindDocument(document, livePreview.frame)
   if (next.shape !== shape) return false
   const file = path.join(dir, LIVE_VALUES)
   try {

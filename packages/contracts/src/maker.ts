@@ -1,3 +1,4 @@
+import { MakerTiming, MakerTracks } from './maker-animation'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
 import { PROPERTY_CONTROL_TYPES } from './wallpaper'
@@ -398,6 +399,7 @@ export const MakerValue = Schema.Union([Schema.Finite, Schema.Boolean, Schema.St
 export type MakerValue = typeof MakerValue.Type
 
 export const MakerEffectInstance = Schema.Struct({
+  tracks: Schema.optional(MakerTracks),
   /** Unique within the project; also the effect's `id` in scene.json. */
   id: ObjectId,
   /** A `MakerEffectDefinition` id. */
@@ -429,6 +431,7 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('image'),
+    tracks: Schema.optional(MakerTracks),
     parent: Parent,
     /**
      * Texture stem under materials/, without the extension. A composition layer has none: it
@@ -451,6 +454,7 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('solid'),
+    tracks: Schema.optional(MakerTracks),
     parent: Parent,
     size: Pair,
     color: Schema.String,
@@ -526,6 +530,7 @@ export type MakerSceneSettings = typeof MakerSceneSettings.Type
 export const MAKER_DOCUMENT_VERSION = 1
 
 export const MakerDocument = Schema.Struct({
+  timing: Schema.optional(MakerTiming),
   version: Schema.Literal(MAKER_DOCUMENT_VERSION),
   title: Schema.NonEmptyString,
   /** Canvas size in pixels: the scene's orthogonal projection. */
@@ -579,7 +584,12 @@ export const MakerAction = Schema.Union([
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */
-  Schema.Struct({ kind: Schema.Literal('preview'), id: MakerProjectId, document: MakerDocument }),
+  Schema.Struct({
+    kind: Schema.Literal('preview'),
+    frame: Schema.optional(Schema.Finite),
+    id: MakerProjectId,
+    document: MakerDocument,
+  }),
   /** Remove a project folder the maker wrote */
   Schema.Struct({ kind: Schema.Literal('delete'), id: MakerProjectId }),
 ])

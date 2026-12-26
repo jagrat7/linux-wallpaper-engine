@@ -129,7 +129,9 @@ export class MakerService extends Context.Service<
         Effect.gen(function* () {
           const action = yield* Schema.decodeUnknownEffect(MakerAction)(input)
           if (action.kind === 'preview') {
-            const live = yield* fromPromise(() => showInPreview(action.id, action.document))
+            const live = yield* fromPromise(() =>
+              showInPreview(action.id, action.document, action.frame),
+            )
             return { success: true, live } satisfies MakerResult
           }
           const { root, assetsDir } = yield* folders

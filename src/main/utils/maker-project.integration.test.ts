@@ -165,6 +165,116 @@ const sound = (loop: boolean, visible = true): MakerLayer => ({
 })
 
 describe('scene project generator', () => {
+  it('writes native keyframes in parent space and samples the same curve for live edits', () => {
+    const document = composed(0)
+    const red = document.layers[2]
+    if (red.kind !== 'solid') throw new Error('expected solid')
+    document.layers[2] = {
+      ...red,
+      tracks: {
+        'origin.1': [
+          { frame: 0, value: 160, outgoing: 0.3 },
+          { frame: 60, value: 200, incoming: 0.3 },
+        ],
+      },
+    }
+    const { origin } = scene(document).objects[2]
+    expect(origin.animation).toEqual({
+      options: { fps: 30, length: 60, mode: 'loop' },
+      c0: [{ frame: 0, value: -50 }],
+      c1: [
+        { frame: 0, value: 20, front: { enabled: true, x: 0.6, y: 0 } },
+        { frame: 60, value: -20, back: { enabled: true, x: -0.6, y: 0 } },
+      ],
+      c2: [{ frame: 0, value: 0 }],
+    })
+    const midway = bindDocument(document, 30)
+    expect(midway.shape).toEqual(bindDocument(document, 0).shape)
+    expect(JSON.parse(midway.values).default.WPX_31_origin).toBe('-50.00000 0.00000 0.00000')
+  })
+
+  it('animates omitted defaults and shader overrides, preserving unkeyed channels', () => {
+    const document = rippling()
+    const layer = document.layers[0]
+    if (layer.kind !== 'image') throw new Error('expected image')
+    const key = [{ frame: 0, value: 0.25 }]
+    document.layers[0] = {
+      ...layer,
+      tracks: {
+        'scale.0': key,
+        'angles.2': [{ frame: 0, value: 90 }],
+        'alpha.0': key,
+        'color.2': key,
+        'visible.0': key,
+        'parallaxDepth.1': key,
+      },
+      effects: [{ ...layer.effects[0], tracks: { 'ripplestrength.0': key } }],
+    }
+    const [image] = scene({ ...document, timing: { mode: 'mirror', fps: 24, length: 72 } }).objects
+    expect(image.scale.animation.c2).toEqual([{ frame: 0, value: 1 }])
+    expect(image.angles.animation.c2[0].value).toBeCloseTo(-Math.PI / 2)
+    expect(image.alpha.animation.options).toEqual({ mode: 'mirror', fps: 24, length: 72 })
+    expect(image.color.animation.c2).toEqual(key)
+    expect(image.visible.animation.c0).toEqual(key)
+    expect(image.parallaxDepth.animation.c1).toEqual(key)
+    expect(image.effects[0].passes[0].constantshadervalues.ripplestrength.animation.c0).toEqual(key)
+  })
+
+  it.skipIf(!canStream)(
+    'plays saved keyframes and seeks the editable preview to the same pixels',
+    async () => {
+      const document = newDocument('animated', WIDTH, HEIGHT)
+      const layer = document.layers[0]
+      if (layer.kind !== 'image') throw new Error('expected image')
+      document.layers[0] = {
+        ...layer,
+        tracks: {
+          'origin.1': [
+            { frame: 0, value: 180 },
+            { frame: 12, value: 240 },
+          ],
+          'visible.0': [
+            { frame: 0, value: 0 },
+            { frame: 12, value: 1 },
+          ],
+          'color.0': [
+            { frame: 0, value: 1 },
+            { frame: 12, value: 0 },
+          ],
+        },
+      }
+      const animated = { ...document, timing: { mode: 'single' as const, fps: 30, length: 12 } }
+      const projectDir = await write('wpx-animation', animated)
+      const reader = streamProject({
+        projectDir,
+        assetsDir,
+        width: WIDTH,
+        height: HEIGHT,
+        fps: 30,
+      }).getReader()
+      let end = Buffer.alloc(0)
+      try {
+        for (let i = 0; i < 30; i++) {
+          const frame = Buffer.from((await reader.read()).value!)
+          end = frame.subarray(16)
+          if (frame.readUInt32LE(12) > 24) break
+        }
+      } finally {
+        await reader.cancel()
+      }
+      const preview = await openPreview('wpx-animation')
+      try {
+        const start = await preview.next()
+        expect(start.equals(end)).toBe(false)
+        await expect.poll(() => showInPreview('wpx-animation', animated, 12)).toBe(true)
+        await expect.poll(async () => (await preview.next()).equals(end)).toBe(true)
+      } finally {
+        await preview.close()
+      }
+    },
+    30000,
+  )
+
   it('writes an image layer with Water Ripple the way the editor saved it', () => {
     // docs/re/live-editor.md, steps 1 and 2: a 1920x1080 picture named gradient8, then
     // Water Ripple with Ripple strength raised from 0.1 to 0.25
