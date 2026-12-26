@@ -1174,11 +1174,11 @@ describe('a playlist that follows the desktop’s theme', () => {
   it('passes over a playlist of images in window mode', async () => {
     await real.settings('settings.update', { windowMode: true })
     await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3) })
-    await triggered({ themes: ['gruvbox', 'nord'] }, [THEME], {}, 'Images')
+    await triggered({ themes: ['gruvbox', 'everforest'] }, [THEME], {}, 'Images')
     await switchTheme('gruvbox')
     await shows({ [WINDOW_SCREEN]: 3 })
     await triggered({}, [keyOf(0)], {}, 'Any')
-    await switchTheme('nord')
+    await switchTheme('everforest')
     await shows({ [WINDOW_SCREEN]: 0 })
   })
 
