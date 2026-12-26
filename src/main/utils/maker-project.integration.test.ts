@@ -179,9 +179,16 @@ describe('scene project generator', () => {
       },
     }
     const { origin } = scene(document).objects[2]
-    expect(origin.animation).toEqual({
+    expect(origin.animation).toMatchObject({
       options: { fps: 30, length: 60, mode: 'loop' },
-      c0: [{ frame: 0, value: -50 }],
+      c0: [
+        {
+          frame: 0,
+          value: -50,
+          front: { enabled: true, x: 1, y: 0 },
+          back: { enabled: true, x: -1, y: 0 },
+        },
+      ],
       c1: [
         { frame: 0, value: 20, front: { enabled: true, x: 0.6, y: 0 } },
         { frame: 60, value: -20, back: { enabled: true, x: -0.6, y: 0 } },
@@ -211,13 +218,23 @@ describe('scene project generator', () => {
       effects: [{ ...layer.effects[0], tracks: { 'ripplestrength.0': key } }],
     }
     const [image] = scene({ ...document, timing: { mode: 'mirror', fps: 24, length: 72 } }).objects
-    expect(image.scale.animation.c2).toEqual([{ frame: 0, value: 1 }])
+    expect(image.scale.animation.c2).toMatchObject([{ frame: 0, value: 1 }])
     expect(image.angles.animation.c2[0].value).toBeCloseTo(-Math.PI / 2)
-    expect(image.alpha.animation.options).toEqual({ mode: 'mirror', fps: 24, length: 72 })
-    expect(image.color.animation.c2).toEqual(key)
-    expect(image.visible.animation.c0).toEqual(key)
-    expect(image.parallaxDepth.animation.c1).toEqual(key)
-    expect(image.effects[0].passes[0].constantshadervalues.ripplestrength.animation.c0).toEqual(key)
+    expect(image.alpha.animation.options).toEqual({
+      mode: 'mirror',
+      fps: 24,
+      length: 72,
+      wraploop: true,
+    })
+    expect(image.color.animation.c2).toMatchObject(key)
+    expect(image.visible.animation.c0).toMatchObject(key)
+    const hidden = { ...document, layers: [{ ...document.layers[0], visible: false }] }
+    expect(scene(hidden).objects[0].visible).toBe(false)
+    expect(JSON.parse(bindDocument(hidden).files['scene.json']).objects[0].visible).toBe(false)
+    expect(image.parallaxDepth.animation.c1).toMatchObject(key)
+    expect(
+      image.effects[0].passes[0].constantshadervalues.ripplestrength.animation.c0,
+    ).toMatchObject(key)
   })
 
   it.skipIf(!canStream)(
