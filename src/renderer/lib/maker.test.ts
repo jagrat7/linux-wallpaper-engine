@@ -4,6 +4,7 @@ import {
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
   isMakerPropertyActive,
+  type MakerLayer,
 } from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
@@ -205,7 +206,34 @@ describe('finding an effect', () => {
 describe('layers on the canvas', () => {
   it('starts a caption big enough to read at preview size', () => {
     const text = addTextLayer(structuredClone(picture)).layers.at(-1)
-    expect(text?.kind === 'text' && text.pointSize).toBe(90)
+    expect(text?.kind === 'text' && text.pointSize).toBe(29)
+  })
+
+  it('frames a caption where its alignment, limits and background draw it', () => {
+    const document = addTextLayer(structuredClone(picture))
+    const caption = document.layers.at(-1)
+    if (caption?.kind !== 'text') throw new Error('No caption was added')
+    // 24 points are 100 pixels, so a character is about 60 wide and a row 132 tall
+    const box = (layer: Partial<Extract<MakerLayer, { kind: 'text' }>>) =>
+      layerBox({ ...caption, pointSize: 24, origin: [900, 500], ...layer }, document)
+    expect(box({ text: 'two\nrows', horizontalAlign: 'left', verticalAlign: 'top' })).toEqual({
+      left: 900,
+      top: 500,
+      width: 240,
+      height: 264,
+    })
+    expect(box({ text: 'one two three', maxWidth: 420, horizontalAlign: 'right' })).toEqual({
+      left: 900 - 420,
+      top: 500 - 132,
+      width: 420,
+      height: 264,
+    })
+    expect(box({ text: 'abcdefgh', maxWidth: 180, maxRows: 2, background: '0 0 0' })).toEqual({
+      left: 900 - 90 - 32,
+      top: 500 - 132 - 32,
+      width: 180 + 64,
+      height: 264 + 64,
+    })
   })
 
   it('places a picture by its centre, as a box from the top left', () => {

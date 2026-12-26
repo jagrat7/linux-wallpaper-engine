@@ -8,8 +8,8 @@ import {
 } from '@wallpaperx/contracts/maker'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
-import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
@@ -27,6 +27,7 @@ import { EffectSettings } from './effect-settings'
 import { ExposeToggle } from './expose-toggle'
 import { InspectorRow } from './inspector-row'
 import { PANEL_FIELD } from './number-field'
+import { TextLayoutSettings } from './text-layout-settings'
 import { ValueSlider } from './value-slider'
 
 const BLEND_OPTIONS = MAKER_BLEND_MODES.map((label, value) => ({ label, value: String(value) }))
@@ -44,6 +45,8 @@ const IMAGE_VALUES = [
   },
   { field: 'brightness', label: 'Brightness', initial: 1, min: 0, max: 2, step: 0.01, floor: 0 },
 ] as const
+// Wallpaper Engine draws no text bigger than this
+const MAX_POINT_SIZE = 256
 const PARTICLE_VALUES = [
   { field: 'count', label: 'Count' },
   { field: 'rate', label: 'Playback rate' },
@@ -178,7 +181,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             }
           >
             {(labelId) => (
-              <Input
+              <Textarea
                 autoFocus={focusText}
                 onFocus={(event) => {
                   if (!selectText.current) return
@@ -194,7 +197,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                 }}
                 placeholder="Type a caption"
                 aria-labelledby={labelId}
-                className={cn(PANEL_FIELD, 'h-8')}
+                className={cn(PANEL_FIELD, 'min-h-9 py-1.5')}
               />
             )}
           </InspectorRow>
@@ -216,10 +219,11 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           <InspectorRow label="Size">
             {(labelId) => (
               <ValueSlider
-                min={8}
-                max={Math.max(64, Math.round(document.height / 3))}
+                min={1}
+                max={Math.min(MAX_POINT_SIZE, Math.round(document.height / 8))}
                 step={1}
                 floor={1}
+                ceiling={MAX_POINT_SIZE}
                 value={layer.pointSize}
                 labelledBy={labelId}
                 onChange={(pointSize) =>
@@ -249,6 +253,10 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             />
           )}
         </InspectorRow>
+      )}
+
+      {layer.kind === 'text' && (
+        <TextLayoutSettings layer={layer} document={document} change={change} />
       )}
 
       {layer.kind === 'particle' && (

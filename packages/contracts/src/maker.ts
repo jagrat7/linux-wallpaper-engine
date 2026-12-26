@@ -127,6 +127,22 @@ export const MAKER_FONTS = [
   { label: 'Segment 7', value: 'fonts/Segment7Standard.otf' },
 ] as const
 
+/** The screen edges a caption can keep its distance to, by scene.json's names. */
+export const MAKER_ANCHORS = [
+  { label: 'Center', value: 'center' },
+  { label: 'Top', value: 'top' },
+  { label: 'Top right', value: 'topright' },
+  { label: 'Right', value: 'right' },
+  { label: 'Bottom right', value: 'bottomright' },
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Bottom left', value: 'bottomleft' },
+  { label: 'Left', value: 'left' },
+  { label: 'Top left', value: 'topleft' },
+] as const
+
+/** Wallpaper Engine's default space between a caption and the edge of its background. */
+export const MAKER_TEXT_PADDING = 32
+
 // ── Scene options (scene.json `general`), as the editor's Scene options panel offers them ──
 
 // A scene option uses the effect property shape so the side panel draws it the same way
@@ -474,6 +490,19 @@ export const MakerLayer = Schema.Union([
     font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
     color: Schema.String,
+    /** The side of the text at the layer's origin, and the side its rows line up on. */
+    horizontalAlign: Schema.optional(Schema.Literals(['left', 'center', 'right'])),
+    verticalAlign: Schema.optional(Schema.Literals(['top', 'center', 'bottom'])),
+    /** Keeps the caption's distance to this screen edge when the screen crops the canvas. */
+    anchor: Schema.optional(Schema.Literals(MAKER_ANCHORS.map(({ value }) => value))),
+    /** Wraps rows wider than this many canvas pixels. */
+    maxWidth: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+    /** Draws only this many rows. */
+    maxRows: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+    /** The color of an opaque box behind the text. */
+    background: Schema.optional(Schema.String),
+    /** Canvas pixels between the text and the edge of its background. */
+    padding: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
   Schema.Struct({
     ...MakerLayerBase,

@@ -1,0 +1,158 @@
+import {
+  MAKER_ANCHORS,
+  MAKER_TEXT_PADDING,
+  type MakerDocument,
+  type MakerLayer,
+} from '@wallpaperx/contracts/maker'
+import { ColorControl } from '@/components/settings/controls/color-control'
+import { SelectControl } from '@/components/settings/controls/select-control'
+import type { MakerChange } from '@/hooks/use-maker-editor'
+import { changeLayer } from '@/lib/maker'
+import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { InspectorRow } from './inspector-row'
+import { PANEL_FIELD } from './number-field'
+import { SwitchRow } from './switch-row'
+import { ValueSlider } from './value-slider'
+
+type TextLayer = Extract<MakerLayer, { kind: 'text' }>
+
+const ALIGNMENTS = [
+  { label: 'Left', value: 'left' },
+  { label: 'Center', value: 'center' },
+  { label: 'Right', value: 'right' },
+] as const
+const VERTICAL_ALIGNMENTS = [
+  { label: 'Top', value: 'top' },
+  { label: 'Center', value: 'center' },
+  { label: 'Bottom', value: 'bottom' },
+] as const
+const ANCHOR_OPTIONS = [{ label: 'None', value: 'none' }, ...MAKER_ANCHORS] as const
+
+interface TextLayoutSettingsProps {
+  layer: TextLayer
+  document: MakerDocument
+  change: MakerChange
+}
+
+/** How a caption's rows are laid out: alignment, screen anchor, limits and background. */
+export function TextLayoutSettings({ layer, document, change }: TextLayoutSettingsProps) {
+  const set = (patch: Partial<TextLayer>) =>
+    change(
+      (current) =>
+        changeLayer(current, layer.id, (edit) =>
+          edit.kind === 'text' ? { ...edit, ...patch } : edit,
+        ),
+      { group: `${layer.id}:${Object.keys(patch).join()}` },
+    )
+  const triggerClassName = cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')
+
+  return (
+    <>
+      <InspectorRow label="Align">
+        {(labelId) => (
+          <SelectControl
+            options={ALIGNMENTS}
+            value={layer.horizontalAlign ?? 'center'}
+            labelledBy={labelId}
+            onChange={(horizontalAlign) => set({ horizontalAlign })}
+            triggerClassName={triggerClassName}
+          />
+        )}
+      </InspectorRow>
+      <InspectorRow label="Vertical align">
+        {(labelId) => (
+          <SelectControl
+            options={VERTICAL_ALIGNMENTS}
+            value={layer.verticalAlign ?? 'center'}
+            labelledBy={labelId}
+            onChange={(verticalAlign) => set({ verticalAlign })}
+            triggerClassName={triggerClassName}
+          />
+        )}
+      </InspectorRow>
+      <InspectorRow label="Screen anchor">
+        {(labelId) => (
+          <SelectControl
+            options={ANCHOR_OPTIONS}
+            value={layer.anchor ?? 'none'}
+            labelledBy={labelId}
+            onChange={(anchor) => set({ anchor: anchor === 'none' ? undefined : anchor })}
+            triggerClassName={triggerClassName}
+          />
+        )}
+      </InspectorRow>
+      <SwitchRow
+        label="Wrap text"
+        checked={layer.maxWidth !== undefined}
+        onChange={(wrap) => set({ maxWidth: wrap ? Math.round(document.width * 0.6) : undefined })}
+      />
+      {layer.maxWidth !== undefined && (
+        <InspectorRow label="Row width">
+          {(labelId) => (
+            <ValueSlider
+              min={1}
+              max={document.width}
+              step={1}
+              floor={1}
+              value={layer.maxWidth ?? 1}
+              labelledBy={labelId}
+              onChange={(maxWidth) => set({ maxWidth })}
+            />
+          )}
+        </InspectorRow>
+      )}
+      <SwitchRow
+        label="Limit rows"
+        checked={layer.maxRows !== undefined}
+        onChange={(limit) => set({ maxRows: limit ? 1 : undefined })}
+      />
+      {layer.maxRows !== undefined && (
+        <InspectorRow label="Rows">
+          {(labelId) => (
+            <ValueSlider
+              min={1}
+              max={20}
+              step={1}
+              floor={1}
+              value={layer.maxRows ?? 1}
+              labelledBy={labelId}
+              onChange={(maxRows) => set({ maxRows: Math.round(maxRows) })}
+            />
+          )}
+        </InspectorRow>
+      )}
+      <SwitchRow
+        label="Background"
+        checked={layer.background !== undefined}
+        onChange={(show) => set({ background: show ? '0 0 0' : undefined })}
+      />
+      {layer.background !== undefined && (
+        <>
+          <InspectorRow label="Background color">
+            {(labelId) => (
+              <ColorControl
+                value={propertyColorToHex(layer.background ?? '0 0 0')}
+                labelledBy={labelId}
+                onChange={(hex) => set({ background: hexToPropertyColor(hex) })}
+              />
+            )}
+          </InspectorRow>
+          <InspectorRow label="Padding">
+            {(labelId) => (
+              <ValueSlider
+                min={0}
+                max={200}
+                step={1}
+                floor={0}
+                ceiling={512}
+                value={layer.padding ?? MAKER_TEXT_PADDING}
+                labelledBy={labelId}
+                onChange={(padding) => set({ padding })}
+              />
+            )}
+          </InspectorRow>
+        </>
+      )}
+    </>
+  )
+}

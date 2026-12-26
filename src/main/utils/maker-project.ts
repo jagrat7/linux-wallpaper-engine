@@ -11,6 +11,7 @@ import {
   MAKER_PREVIEW_SIDE,
   MAKER_ZOOMED_PREVIEW_SIDE,
   MAKER_PARTICLE_PRESETS,
+  MAKER_TEXT_PADDING,
   MAKER_PROJECT_PREFIX,
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
@@ -253,19 +254,22 @@ function layerObject(
       // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
       // from the assets directory draws in both
       font: layer.font,
-      horizontalalign: 'center',
-      limitrows: false,
+      anchor: layer.anchor ?? 'none',
+      backgroundcolor: unitColor(layer.background ?? '0 0 0'),
+      horizontalalign: layer.horizontalAlign ?? 'center',
+      limitrows: layer.maxRows !== undefined,
       limituseellipsis: false,
-      limitwidth: false,
-      maxrows: 1,
-      maxwidth: 500,
+      limitwidth: layer.maxWidth !== undefined,
+      maxrows: layer.maxRows ?? 1,
+      maxwidth: layer.maxWidth ?? 500,
+      opaquebackground: layer.background !== undefined,
       // The editor writes a two-component string here ("32.00000 32.00000"); the installed
       // renderer aborts on anything but a number, and older editor projects use one too
-      padding: 32,
+      padding: layer.padding ?? MAKER_TEXT_PADDING,
       pointsize: layer.pointSize,
       spacing: vector(0, 0),
       text: bound(captionText(layer.text), layer.bindings?.text, known),
-      verticalalign: 'center',
+      verticalalign: layer.verticalAlign ?? 'center',
     }
   }
 

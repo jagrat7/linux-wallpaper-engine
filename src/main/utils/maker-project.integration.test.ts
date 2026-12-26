@@ -227,6 +227,48 @@ describe('scene project generator', () => {
     })
     const caption = scene(document).objects.find((object: { text?: string }) => object.text)
     expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
+    expect(caption).toMatchObject({
+      anchor: 'none',
+      limitrows: false,
+      limitwidth: false,
+      opaquebackground: false,
+    })
+  })
+
+  it('writes a text layout with the fields Wallpaper Engine reads', () => {
+    const document = newDocument('layout', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'text',
+      id: nextMakerId(document),
+      name: 'Text',
+      visible: true,
+      origin: [100, 100],
+      text: 'one\ntwo',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      horizontalAlign: 'left',
+      verticalAlign: 'top',
+      anchor: 'topleft',
+      maxWidth: 640,
+      maxRows: 3,
+      background: '0.5 0 0',
+      padding: 8,
+    })
+    const caption = scene(document).objects.find((object: { text?: string }) => object.text)
+    expect(caption).toMatchObject({
+      anchor: 'topleft',
+      backgroundcolor: '0.50000 0.00000 0.00000',
+      horizontalalign: 'left',
+      limitrows: true,
+      limitwidth: true,
+      maxrows: 3,
+      maxwidth: 640,
+      opaquebackground: true,
+      padding: 8,
+      text: 'one\ntwo',
+      verticalalign: 'top',
+    })
   })
 
   it('writes a solid color as a utility model with its own dimensions', () => {

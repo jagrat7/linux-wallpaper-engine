@@ -3,6 +3,7 @@ import {
   MAKER_FONTS,
   MAKER_IMAGE_TYPES,
   MAKER_PARTICLE_PRESETS,
+  MAKER_TEXT_PADDING,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
   isMakerGroup,
@@ -198,9 +199,12 @@ export function layerReplacing(document: MakerDocument, id: number): MakerLayer 
   return document.layers[index - 1] ?? document.layers[index + 1]
 }
 
-/** A new caption's size: about a twelfth of the canvas height, so it reads at preview scale. */
+/** Canvas pixels per point: Wallpaper Engine draws text at 300 DPI whatever the canvas size. */
+export const PIXELS_PER_POINT = 300 / 72
+
+/** A new caption's size: about a ninth of the canvas height, so it reads at preview scale. */
 export const defaultTextSize = (document: MakerDocument): number =>
-  Math.max(16, Math.round(document.height / 12))
+  Math.max(4, Math.round(document.height / 9 / PIXELS_PER_POINT))
 
 // One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
 const placeOnAxis = (value: number, current: number, size: number) =>
@@ -814,9 +818,9 @@ export interface CanvasBox {
   rotation?: number
 }
 
-// The renderer draws a caption about this wide and tall per point of size and character
-const TEXT_WIDTH_PER_POINT = 0.6
-const TEXT_HEIGHT_PER_POINT = 1.3
+// A character of Roboto Mono, the default font, as shares of the font's size
+const CHARACTER_WIDTH = 0.6
+export const ROW_HEIGHT = 1.32
 // A particle layer or group has no size of its own; it is picked within this share of the canvas
 const PARTICLE_REACH = 0.04
 
@@ -825,6 +829,7 @@ const PARTICLE_REACH = 0.04
  * or a small square around a particle emitter or a group's centre.
  */
 export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
+  if (layer.kind === 'text') return captionBox(layer)
   const [x, y] = layer.origin
   const [width, height] =
     layer.kind === 'image'
@@ -833,12 +838,10 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
         ? layer.size
         : layer.kind === 'sound'
           ? [0, 0]
-          : layer.kind === 'text'
-            ? textExtent(layer.text, layer.pointSize)
-            : [
-                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-              ]
+          : [
+              Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+              Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+            ]
   return {
     left: x - width / 2,
     top: y - height / 2,
@@ -848,13 +851,34 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
   }
 }
 
-const textExtent = (text: string, pointSize: number): [number, number] => {
+// Where the text is drawn around its origin, as the share of its size before the origin
+const SHARE_BEFORE = { left: 0, top: 0, center: 0.5, right: 1, bottom: 1 } as const
+
+function captionBox(layer: Extract<MakerLayer, { kind: 'text' }>): CanvasBox {
+  const fontSize = layer.pointSize * PIXELS_PER_POINT
+  const rows = captionRows(
+    layer.text,
+    (layer.maxWidth ?? Infinity) / (fontSize * CHARACTER_WIDTH),
+  ).slice(0, layer.maxRows)
+  const longest = Math.max(1, ...rows.map((row) => row.length))
+  const width = longest * fontSize * CHARACTER_WIDTH
+  const height = rows.length * fontSize * ROW_HEIGHT
+  const padding = layer.background === undefined ? 0 : (layer.padding ?? MAKER_TEXT_PADDING)
+  return {
+    left: layer.origin[0] - width * SHARE_BEFORE[layer.horizontalAlign ?? 'center'] - padding,
+    top: layer.origin[1] - height * SHARE_BEFORE[layer.verticalAlign ?? 'center'] - padding,
+    width: width + padding * 2,
+    height: height + padding * 2,
+  }
+}
+
+// Wraps lines after the last word that fits, and splits a word longer than a whole row
+function captionRows(text: string, characters: number): string[] {
   const lines = text.split('\n')
-  const longest = Math.max(1, ...lines.map((line) => line.length))
-  return [
-    longest * pointSize * TEXT_WIDTH_PER_POINT,
-    lines.length * pointSize * TEXT_HEIGHT_PER_POINT,
-  ]
+  if (characters === Infinity) return lines
+  const most = Math.max(1, Math.floor(characters))
+  const row = new RegExp(`\\S.{0,${most - 1}}(?=\\s|$)|\\S{1,${most}}`, 'g')
+  return lines.flatMap((line) => line.match(row) ?? [''])
 }
 
 /** The scene's zoom: the renderer magnifies the canvas this much about its centre. */
