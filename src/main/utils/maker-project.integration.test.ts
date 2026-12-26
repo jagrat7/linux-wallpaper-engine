@@ -250,7 +250,6 @@ describe('scene project generator', () => {
       mode: 'mirror',
       fps: 24,
       length: 72,
-      wraploop: true,
     })
     expect(image.color.animation.c2).toMatchObject(key)
     expect(image.visible.animation.c0).toMatchObject(key)
