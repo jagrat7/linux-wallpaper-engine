@@ -146,10 +146,12 @@ export class ProviderService extends Context.Service<
         RendererService.detectWith({ backend, settings }, options)
       const announce = () => invalidation.emit('wallpaper.getWallpapers')
 
+      const lastSaved = database.run(tables.libraryOnDisk).pipe(Effect.orElseSucceed(() => []))
+
       const providers: readonly IProvider[] = [
         yield* SteamProvider.make({
           roots: playlist.resolveSteamLibraryPaths(),
-          saved: database.run(tables.libraryOnDisk).pipe(Effect.orElseSucceed(() => [])),
+          saved: lastSaved,
           remote: () => remotes.remoteFor('steam'),
           announce,
         }),
@@ -157,10 +159,14 @@ export class ProviderService extends Context.Service<
         yield* IndexCatalogProvider.make('dharmx', () => remotes.remoteFor('dharmx'), announce),
         yield* IndexCatalogProvider.make('bjarneo', () => remotes.remoteFor('bjarneo'), announce),
         yield* LocalProvider.make(settingsFolders(settings), announce),
-        yield* ThemeProvider.make(
-          Stream.filter(invalidation.subscribe, (key) => key === 'settings.systemTheme'),
+        yield* ThemeProvider.make({
+          themeChanges: Stream.filter(
+            invalidation.subscribe,
+            (key) => key === 'settings.systemTheme',
+          ),
+          saved: lastSaved,
           announce,
-        ),
+        }),
       ]
 
       // The reconcile in progress, shared by every read until it settles

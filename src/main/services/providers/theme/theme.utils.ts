@@ -55,49 +55,49 @@ export const movedSince = (scan: ThemeScan): Effect.Effect<boolean> =>
   )
 
 /**
- * Every theme's images, by the source the desktop has now. Only images directly in a folder count: Omarchy keeps the videos it
- * plays between themes in folders beside them.
+ * Every theme's images, by the source the desktop has now. Only images directly
+ * in a folder count: Omarchy keeps the videos it plays between themes in folders
+ * beside them. A theme the source says nothing of now keeps the images it has in
+ * `saved` while their files are there, as a playlist can name one and a theming
+ * tool can write only the current theme.
  */
-export const readThemes: Effect.Effect<Scan<ThemeScan>> = Effect.gen(function* () {
-  const desktop = yield* readDesktopTheme
-  const file = yield* themeSourceFile
-  const { folders, parents } = yield* themeFolders(desktop)
+export const readThemes = (saved: Effect.Effect<Wallpaper[]>): Effect.Effect<Scan<ThemeScan>> =>
+  Effect.gen(function* () {
+    const desktop = yield* readDesktopTheme
+    const file = yield* themeSourceFile
+    const { folders, parents } = yield* themeFolders(desktop)
 
-  // The first of two files a theme has under one name wins, as the user's own come first
-  const files = new Map<string, { id: string; theme: string }>()
-  const taken = new Set<string>()
-  for (const { theme, path: target } of folders) {
-    for (const image of yield* imagesAt(target)) {
-      const id = `${theme}/${path.basename(image)}`
-      if (taken.has(id)) continue
-      taken.add(id)
-      files.set(image, { id, theme })
+    // The first of two files a theme has under one name wins, as the user's own come first
+    const found = new Map<string, { theme: string; image: string }>()
+    for (const { theme, path: target } of folders) {
+      for (const image of yield* imagesAt(target)) {
+        const id = `${theme}/${path.basename(image)}`
+        if (!found.has(id)) found.set(id, { theme, image })
+      }
     }
-  }
-  const images = yield* Effect.promise(() => readImages([...files.keys()]))
-  const wallpapers = images.flatMap((image): Wallpaper[] => {
-    const found = files.get(image.path)
-    if (!found) return []
-    const { id, theme } = found
-    return [
-      {
-        ...image,
-        id,
-        provider: 'theme',
-        title: themeWallpaperTitle(image.title),
-        author: theme,
-        tags: [theme],
+    const described = new Set([desktop.name, ...folders.map(({ theme }) => theme)])
+    for (const { provider, id, author: theme, path: image } of yield* saved) {
+      if (provider === 'theme' && !described.has(theme)) found.set(id, { theme, image })
+    }
+
+    const files = new Set([...found.values()].map(({ image }) => image))
+    const images = new Map(
+      (yield* Effect.promise(() => readImages([...files]))).map((image) => [image.path, image]),
+    )
+    const wallpapers = [...found].flatMap(([id, { theme, image: at }]): Wallpaper[] => {
+      const image = images.get(at)
+      if (!image) return []
+      const title = themeWallpaperTitle(image.title)
+      return [{ ...image, id, provider: 'theme', title, author: theme, tags: [theme] }]
+    })
+    return {
+      wallpapers,
+      folders: [file, ...parents, ...folders.map((folder) => folder.path)],
+      found: {
+        folders,
+        problem:
+          desktop.problem ??
+          (desktop.source ? null : `No desktop themes found. Describe yours in ${file}`),
       },
-    ]
+    }
   })
-  return {
-    wallpapers,
-    folders: [path.dirname(file), ...parents, ...folders.map((folder) => folder.path)],
-    found: {
-      folders,
-      problem:
-        desktop.problem ??
-        (desktop.source ? null : `No desktop themes found. Describe yours in ${file}`),
-    },
-  }
-})

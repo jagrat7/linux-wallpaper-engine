@@ -158,8 +158,49 @@ describe('on any other desktop', () => {
 
     writeSource({ name: 'dusk', wallpapers: [path.dirname(dusk)] })
     await waitFor(themeWallpapers, (found) => 'dusk/1.png' in found)
-    expect(await themeWallpapers()).toEqual({ 'dusk/1.png': dusk })
+    // Dawn's stays while its file does, for a playlist that names it, over a relaunch too
+    expect(await themeWallpapers()).toEqual({ 'dawn/dawn.png': dawn, 'dusk/1.png': dusk })
     expect(await themeName()).toBe('dusk')
+    await app.quit()
+    await boot()
+    expect(await themeWallpapers()).toEqual({ 'dawn/dawn.png': dawn, 'dusk/1.png': dusk })
+
+    // What the source says of the current theme is all there is of it
+    const noon = writeImage(path.join(env.home, 'walls/noon.png'))
+    writeSource({ name: 'dusk', wallpapers: ['~/walls/noon.png'] })
+    await waitFor(themeWallpapers, (found) => 'dusk/noon.png' in found)
+    expect(await themeWallpapers()).toEqual({ 'dawn/dawn.png': dawn, 'dusk/noon.png': noon })
+    fs.rmSync(dawn)
+    app.service(ProviderService).refreshLibrary()
+    await waitFor(themeWallpapers, (found) => !('dawn/dawn.png' in found))
+  })
+
+  it('gives an image to every theme that names it', async () => {
+    const shared = writeImage(path.join(env.home, 'walls/shared/hills.png'))
+    writeSource({ name: 'dawn', wallpapers: ['~/walls/shared', '~/walls/{name}'] })
+    await boot()
+    expect(await themeWallpapers()).toEqual({
+      'dawn/hills.png': shared,
+      'shared/hills.png': shared,
+    })
+  })
+
+  it('finds the theme’s name and images that are only saved after the app started', async () => {
+    const late = path.join(env.home, 'walls/late.png')
+    writeSource({ name: { file: '~/walls/state/current' }, wallpapers: ['~/walls/late.png'] })
+    await boot()
+    expect(await themeWallpapers()).toEqual({})
+    expect(await themeName()).toBeNull()
+
+    fs.mkdirSync(path.join(env.home, 'walls/state'), { recursive: true })
+    fs.writeFileSync(path.join(env.home, 'walls/state/current'), 'dawn')
+    await waitFor(
+      () => app.run(app.service(SystemThemeService).getTheme()),
+      ({ name }) => name === 'dawn',
+    )
+    expect(await themeWallpapers()).toEqual({})
+    writeImage(late)
+    await waitFor(themeWallpapers, (found) => 'dawn/late.png' in found)
   })
 
   it('wins over Omarchy, and says what is wrong with a file it cannot read', async () => {
@@ -174,8 +215,14 @@ describe('on any other desktop', () => {
     expect(problem?.message).toContain(SOURCE)
     expect(problem?.message).toContain('name')
 
-    // Taking the file away gives Omarchy's back
+    // One that is there and cannot be read at all is no reason to fall back either
     fs.rmSync(SOURCE)
+    fs.mkdirSync(SOURCE)
+    await waitFor(status, (found) => found?.message?.includes('EISDIR') ?? false)
+    expect(await themeWallpapers()).toEqual({})
+
+    // Taking the file away gives Omarchy's back
+    fs.rmdirSync(SOURCE)
     await waitFor(themeWallpapers, (found) => 'everforest/1-tree-tops.webp' in found)
   })
 })

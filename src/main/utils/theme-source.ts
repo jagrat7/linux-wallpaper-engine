@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { Effect, Option, Schema } from 'effect'
 import { configHome, omarchyPath } from './config'
+import { fromPromise } from './effect'
 import { decodeJson } from './json'
 
 // Where a desktop keeps its themes, as data. Omarchy's is built in; any other
@@ -52,18 +53,23 @@ export const themeSourceFile: Effect.Effect<string> = Effect.map(configHome, (fo
 const absolute = (target: string): string =>
   path.resolve(target.replace(/^~(?=\/|$)/, process.env.HOME ?? '~'))
 
-/** The text of `file`; undefined when it cannot be read. */
-const readText = (file: string): Effect.Effect<string | undefined> =>
-  Effect.promise(() => fs.readFile(file, 'utf8').catch(() => undefined))
+const isMissing = (error: Error): boolean =>
+  'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+
+/** The text of `file`; undefined when there is none. */
+const readText = (file: string): Effect.Effect<string | undefined, Error> =>
+  fromPromise(() => fs.readFile(file, 'utf8')).pipe(
+    Effect.catchIf(isMissing, () => Effect.succeed(undefined)),
+  )
 
 const nameFile = ({ name }: ThemeSource): string | null =>
   typeof name === 'string' ? null : absolute(name.file)
 
-/** The current theme's name, or null when its file is not there or empty. */
+/** The current theme's name, or null when its file cannot be read or is empty. */
 const nameOf = (source: ThemeSource): Effect.Effect<string | null> =>
   Effect.gen(function* () {
     if (typeof source.name === 'string') return source.name
-    const text = yield* readText(absolute(source.name.file))
+    const text = yield* Effect.orElseSucceed(readText(absolute(source.name.file)), () => undefined)
     return text?.split('\n', 1)[0].trim() || null
   })
 
@@ -84,31 +90,19 @@ export interface DesktopTheme {
  */
 export const readDesktopTheme: Effect.Effect<DesktopTheme> = Effect.gen(function* () {
   const file = yield* themeSourceFile
-  // The folder too, so making it is seen
-  const watch = [path.dirname(file), file]
-  const text = yield* readText(file)
-  if (text === undefined) {
-    const source = yield* omarchy
+  return yield* Effect.gen(function* () {
+    const text = yield* readText(file)
+    const own = text === undefined ? null : yield* decodeJson(ThemeSource, file)(text)
+    const source = own ?? (yield* omarchy)
     const name = yield* nameOf(source)
     return {
       name,
-      source: name === null ? null : source,
-      watch: [...watch, nameFile(source) ?? []].flat(),
+      source: own === null && name === null ? null : source,
+      watch: [file, nameFile(source) ?? []].flat(),
     }
-  }
-  return yield* decodeJson(
-    ThemeSource,
-    file,
-  )(text).pipe(
-    Effect.flatMap((source) =>
-      Effect.map(nameOf(source), (name) => ({
-        name,
-        source,
-        watch: [...watch, nameFile(source) ?? []].flat(),
-      })),
-    ),
+  }).pipe(
     Effect.catch(({ message }) =>
-      Effect.succeed({ name: null, source: null, problem: `${file}: ${message}`, watch }),
+      Effect.succeed({ name: null, source: null, problem: `${file}: ${message}`, watch: [file] }),
     ),
   )
 })

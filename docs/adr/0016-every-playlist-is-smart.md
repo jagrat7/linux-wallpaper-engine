@@ -50,9 +50,10 @@ A **theme source** says how to find the current theme's name and each theme's wa
 
 - `name` is the current theme's name, or a file whose first line holds it.
 - `wallpapers` lists folders of images, or image files. `{name}` stands for each theme's name, so every theme is found. A path without it belongs to the current theme.
-- So a theming tool can also write the whole file on every switch: `{ "name": "dawn", "wallpapers": ["~/walls/dawn"] }`.
+- So a theming tool can also write the whole file on every switch: `{ "name": "dawn", "wallpapers": ["~/walls/dawn"] }`. The images of a theme the file no longer names stay in the library while they are on disk, so a playlist that names one plays on.
+- An image two themes name belongs to both.
 
-The user's file wins over Omarchy. One that cannot be read says why in Settings → Providers, and does not fall back to Omarchy. The app watches the file and the name, so a switch shows without a restart.
+The user's file wins over Omarchy. One that cannot be read says why in Settings → Providers, and does not fall back to Omarchy. The app watches the file, the name and the folders, also the ones that do not exist yet, so a switch shows without a restart.
 
 `SystemTheme` gains `name`. `getTheme` answers with the last theme read, which the watch keeps up to date, unless asked for a `fresh` one, since every read of a playlist with rules asks for it.
 
@@ -61,9 +62,9 @@ The user's file wins over Omarchy. One that cannot be read says why in Settings 
 The rotation service listens for a change of the theme or the library. It waits until the library holds what the providers found, and reloads the running playlists whose wallpapers are other ones since (ADR 0006's `reload`):
 
 - **The item showing stays** while it is still in the playlist, with its time. When it is gone, the first wallpaper that is new shows at once, so a theme switch starts on the new theme's own.
-- **A shuffled cycle goes on.** What played stays behind it, and what is new is shuffled into the rest. Before, any edit shuffled the whole cycle again.
+- **A shuffled cycle goes on.** What played stays behind it, and what is new is shuffled into the rest. Before, any edit shuffled the whole cycle again. A rest still in the playlist's own order is shuffled, as when a sequential playlist is made random.
 - **Nothing to play is not the end.** While the rules find nothing, as with picks for another theme only, the screen keeps what it shows and the rotation waits. Starting such a playlist is refused, with the reason. A playlist with no items still ends its rotations.
-- **At launch** a rotation takes up a theme that changed while the app was closed.
+- **At launch** a rotation takes up a theme that changed while the app was closed. The screens come back from the library as last saved, so launch does not wait for a scan, and are checked again once the library has settled.
 
 ### Storage
 

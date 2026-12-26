@@ -4,6 +4,7 @@ import {
   type FolderAction,
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { ProviderRejected, type IProvider } from '../provider.interface'
 import { makeLibraryScan, type LibraryScan } from '../provider.utils'
 import {
@@ -32,14 +33,19 @@ export class ThemeProvider implements IProvider {
 
   /**
    * `themeChanges` runs when the desktop's theme or its source changed, which
-   * brings other wallpapers when the source names them for one theme only, and
-   * `announce` tells the UI the library changed. Its watches close with the scope
-   * it is made in.
+   * brings other wallpapers when the source names them for one theme only,
+   * `saved` is the library as last saved, where a theme the source no longer names
+   * is still found, and `announce` tells the UI the library changed. Its watches
+   * close with the scope it is made in.
    */
-  static readonly make = (themeChanges: Stream.Stream<unknown>, announce: () => void) =>
+  static readonly make = (deps: {
+    themeChanges: Stream.Stream<unknown>
+    saved: Effect.Effect<Wallpaper[]>
+    announce: () => void
+  }) =>
     Effect.gen(function* () {
-      const library = yield* makeLibraryScan(readThemes, announce)
-      yield* themeChanges.pipe(
+      const library = yield* makeLibraryScan(readThemes(deps.saved), deps.announce)
+      yield* deps.themeChanges.pipe(
         Stream.runForEach(() =>
           Effect.gen(function* () {
             const scan = library.found()
