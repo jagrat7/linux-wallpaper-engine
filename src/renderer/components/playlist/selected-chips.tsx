@@ -24,6 +24,7 @@ interface SelectedChipsProps {
   theme: string | null
   onRemove: (ref: PlaylistItemRef) => void
   onWhenChange: (ref: PlaylistItemRef, when: PlaylistWhen | undefined) => void
+  onAddTheme: () => void
   onChipClick: (id: WallpaperKey) => void
 }
 
@@ -32,10 +33,9 @@ export function SelectedChips({
   theme,
   onRemove,
   onWhenChange,
+  onAddTheme,
   onChipClick,
 }: SelectedChipsProps) {
-  if (items.length === 0) return null
-
   return (
     <AnimatePresence>
       <motion.div
@@ -82,6 +82,17 @@ export function SelectedChips({
             </div>
           </motion.div>
         ))}
+        {!items.some(({ ref }) => ref === 'theme') && (
+          <Button
+            variant="outline"
+            className="h-auto rounded-lg border-dashed px-3 py-1.5"
+            title="Plays the wallpapers of whichever theme your desktop has, and follows it when you switch"
+            onClick={onAddTheme}
+          >
+            <Palette className="size-3.5" />
+            Add desktop theme
+          </Button>
+        )}
       </motion.div>
     </AnimatePresence>
   )

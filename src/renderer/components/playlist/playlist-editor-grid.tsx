@@ -1,4 +1,4 @@
-import { ArrowLeft, Save, Check, CheckCheck, Palette, XCircle } from 'lucide-react'
+import { ArrowLeft, Save, Check, CheckCheck, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { LibraryFilterBar } from '../wallpaper/library-filter-bar'
@@ -210,6 +210,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
           theme={theme}
           onRemove={(ref) => editor.removeItems([ref])}
           onWhenChange={editor.setWhen}
+          onAddTheme={editor.addTheme}
           onChipClick={handleNavigateToWallpaper}
         />
         <ErrorMessage
@@ -238,17 +239,6 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
             count={isLoading ? undefined : filteredWallpapers.length}
             tagCounts={tagCounts}
           />
-          {!editor.selectedSet.has('theme') && (
-            <Button
-              variant="outline"
-              size="sm"
-              title="Plays the wallpapers of whichever theme your desktop has, and follows it when you switch"
-              onClick={editor.addTheme}
-            >
-              <Palette />
-              Add desktop theme
-            </Button>
-          )}
         </div>
       </div>
 
