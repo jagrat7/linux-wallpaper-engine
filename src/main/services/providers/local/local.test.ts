@@ -520,6 +520,56 @@ describe('the local provider, by example', () => {
     expect(fs.existsSync(outside)).toBe(true)
   })
 
+  it('never picks an image at random in window mode, and keeps what the window shows', async () => {
+    await reset()
+    await addFolder(folderPath('a'))
+    fs.writeFileSync(path.join(folderPath('a'), 'sea.png'), png(5, 5))
+    await localLibrary()
+    await s.settings('settings.update', { windowMode: true })
+    try {
+      // The second pick has only the image left that is not showing yet
+      for (const _ of [1, 2]) {
+        expect(await s.wallpaper('wallpaper.random', {})).toMatchObject({
+          success: true,
+          wallpaperKind: 'wallpaper-engine',
+        })
+        expect(await app.sql('SELECT wallpaper_id FROM screen_state')).toEqual([
+          { wallpaper_id: `steam:${STEAM_ID}` },
+        ])
+      }
+    } finally {
+      await s.wallpaper('wallpaper.stopWalpaper', {})
+      await s.settings('settings.update', { windowMode: false })
+    }
+  })
+
+  it('says a random pick was an image when the image backend is missing', async () => {
+    await reset()
+    await addFolder(folderPath('a'))
+    fs.writeFileSync(path.join(folderPath('a'), 'sea.png'), png(5, 5))
+    await s.settings('settings.update', { imageRenderer: 'swaybg' })
+    fs.rmSync(path.join(env.bin.binDir, 'swaybg'))
+    // A relaunch, so the app looks PATH up again
+    await app.quit()
+    s = await boot()
+    app = s.app
+    try {
+      await localLibrary()
+      // With the Steam wallpaper showing, only the image is left to pick
+      await s.wallpaper('wallpaper.setWallpaper', {
+        backgroundId: env.steam.folderOf({ id: STEAM_ID }),
+        screen: env.screen('DP-1'),
+      })
+      expect(
+        await s.wallpaper('wallpaper.random', { screen: env.screen('HDMI-A-1') }),
+      ).toMatchObject({ success: false, missingBackend: true, wallpaperKind: 'image' })
+    } finally {
+      await s.wallpaper('wallpaper.stopWalpaper', {})
+      writeFakeSwaybg(env.bin)
+      await s.settings('settings.update', { imageRenderer: null })
+    }
+  })
+
   it('refuses a relative path and a path with nothing there', async () => {
     await reset()
     expect(await addFolder('Pictures')).toEqual({
