@@ -36,8 +36,8 @@ import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.t
 // Global ref to tray to avoid GC
 let appTray: AppTray | null = null
 let isQuitting = false
-// Set once the runtime is disposed, so the quit it held up can go on
-let disposed = false
+// Set once quitting starts disposing the runtime, so a second quit waits for the same dispose
+let disposing = false
 // How long quitting waits for the services to clean up before it goes on anyway
 const DISPOSE_TIMEOUT_MS = 5000
 // How long a hidden window may take to save its last edit before it is shown
@@ -283,16 +283,16 @@ app.on('before-quit', () => {
 // Backends die with the app; the next launch restores them from saved state.
 // Quitting disposes the runtime: each service's layer cleans up after itself, the
 // tray, the backends, the remotes, the watchers and the database, and the quit
-// waits for it. Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence
+// waits for it. Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence.
+// Electron ignores `app.quit()` once `will-quit` was prevented, so it exits with `app.exit()`;
+// every window has closed by now
 app.on('will-quit', (event) => {
-  if (disposed) return
   event.preventDefault()
+  if (disposing) return
+  disposing = true
   appTray = null
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, DISPOSE_TIMEOUT_MS))
-  void Promise.race([runtime.dispose(), timeout]).finally(() => {
-    disposed = true
-    app.quit()
-  })
+  void Promise.race([runtime.dispose(), timeout]).finally(() => app.exit())
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common
