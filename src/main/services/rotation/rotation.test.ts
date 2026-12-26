@@ -212,6 +212,17 @@ const itemShown = async () => {
   return keysIn(sequence)[position]
 }
 
+/** A playlist of two images the program that draws them dies on. */
+const createFailing = async () => {
+  writeFakeSwaybg(env.bin)
+  const images = [await addImage('exit-early-1'), await addImage('exit-early-2')]
+  return create(
+    images.map((image): WallpaperKey => `local:${image}`),
+    {},
+    'Images',
+  )
+}
+
 /** A playlist of `wallpapers` playing on `screens`, on its first item. */
 const playing = async (
   wallpapers: readonly number[],
@@ -566,25 +577,37 @@ describe('a playlist', () => {
     ])
   })
 
-  // Regression: #272 review, only a start whose first try was its last gave the screen back
-  it('goes on with what each screen had once every item of a playlist has failed', async () => {
-    writeFakeSwaybg(env.bin)
-    const images = [await addImage('exit-early-1'), await addImage('exit-early-2')]
-    const id = await create(
-      images.map((image): WallpaperKey => `local:${image}`),
-      {},
-      'Images',
-    )
+  // Regressions: #272 review, only a start whose first try was its last gave the
+  // screen back, and a change of the volume between two tries lost what it had
+  it.each([
+    ['', {}],
+    [', over a change of the settings', { volume: 30 }],
+  ])('goes on with what each screen had once every item has failed%s', async (_, change) => {
+    const id = await createFailing()
     await playing([0, 1])
     await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: B })
     await shows({ [A]: 0, [B]: 3 })
     await real.playlist('playlist.start', { playlistId: id })
     await settledRows((found) => found.every(({ failures }) => failures === 1))
+    await real.settings('settings.update', change)
     await real.advance(2_000)
     await shows({ [A]: 0, [B]: 3 })
     expect(await settledRows(waiting)).toMatchObject([{ screen: A, position: 0 }])
     await real.advance(10 * MINUTE)
     await shows({ [A]: 1, [B]: 3 })
+  })
+
+  it('takes what a failing playlist replaced along into the window', async () => {
+    const id = await createFailing()
+    await playing([0, 1])
+    await real.playlist('playlist.start', { playlistId: id, screen: A })
+    await settledRows(([row]) => row.failures === 1)
+    await real.settings('settings.update', { windowMode: true })
+    await real.advance(2_000)
+    await shows({ [WINDOW_SCREEN]: 0 })
+    expect(await settledRows(waiting)).toMatchObject([{ screen: WINDOW_SCREEN, position: 0 }])
+    await real.advance(10 * MINUTE)
+    await shows({ [WINDOW_SCREEN]: 1 })
   })
 
   it('leaves the window alone for a playlist of images, and skips the images of a mixed one', async () => {

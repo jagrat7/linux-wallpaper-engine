@@ -232,9 +232,9 @@ export class RotationService extends Context.Service<
 
       /**
        * Ends the rotation on `screen`, which could show no item of its playlist. When
-       * it never showed one, the screen gets back what the start replaced: the
-       * wallpaper at once, or the rotation, as the step to go on with. A show stops
-       * the old backend before it knows whether the new one starts.
+       * it never showed one, answers the step that gives the screen back what the
+       * start replaced, its rotation or wallpaper, as a show stops the old backend
+       * before it knows whether the new one starts.
        */
       const giveUp = (screen: string) =>
         Effect.gen(function* () {
@@ -249,16 +249,7 @@ export class RotationService extends Context.Service<
             if (!state || (state.phase === 'paused' && stillShows(state))) return undefined
             return { kind: 'apply', state, by: 1 } satisfies Step
           }
-          if (wallpaper?.live && !supervisor.screens().get(screen)?.live) {
-            const { item, paused } = wallpaper
-            yield* Effect.ignore(
-              supervisor.dispatch({
-                kind: 'show',
-                placements: [{ screens: [screen], item, paused }],
-              }),
-            )
-          }
-          return undefined
+          return wallpaper?.live ? ({ kind: 'put-back', wallpaper } satisfies Step) : undefined
         })
 
       // ── Showing ──────────────────────────────────────────────────────────
@@ -395,6 +386,13 @@ export class RotationService extends Context.Service<
               }
               const shown = yield* show([resolved])
               return shown && (yield* settle(resolved, outcomeOf(shown, screen), current.by))
+            }
+            case 'put-back': {
+              if (supervisor.screens().get(screen)?.live) return undefined
+              const { item, paused } = current.wallpaper
+              const placements = [{ screens: [screen], item, paused }]
+              yield* Effect.ignore(supervisor.dispatch({ kind: 'show', placements }))
+              return undefined
             }
           }
           throw new Error('Unknown rotation step', { cause: current satisfies never })
@@ -733,8 +731,9 @@ export class RotationService extends Context.Service<
 
       /**
        * In window mode one rotation is left, in the window: the one of the screen
-       * whose item the window shows, as the supervisor's `restart` picks it. Out of
-       * window mode the window is cleared, so its rotation ends.
+       * whose item the window shows, as the supervisor's `restart` picks it, or one
+       * that has shown nothing yet, with what it replaced. Out of window mode the
+       * window is cleared, so its rotation ends.
        */
       const followWindowMode = (current: ReadonlyMap<string, ScreenState>) =>
         Effect.gen(function* () {
@@ -743,22 +742,26 @@ export class RotationService extends Context.Service<
             if (running.has(WINDOW_SCREEN)) yield* end(WINDOW_SCREEN)
             return
           }
-          const source = current.has(WINDOW_SCREEN) ? WINDOW_SCREEN : current.keys().next().value
-          const state = source === undefined ? undefined : running.get(source)
+          const known = [...current.keys(), ...running.keys()]
+          const source = known.includes(WINDOW_SCREEN) ? WINDOW_SCREEN : known[0]
+          const state = running.get(source)
+          const before = replaced.get(source)
           for (const screen of running.keys()) {
             if (screen !== WINDOW_SCREEN) yield* end(screen)
           }
-          if (state && source !== WINDOW_SCREEN) yield* commit(WINDOW_SCREEN, () => state)
+          if (!state || source === WINDOW_SCREEN) return
+          yield* commit(WINDOW_SCREEN, () => state)
+          if (before) replaced.set(WINDOW_SCREEN, before)
         })
 
       const restore = Effect.gen(function* () {
         // No scheduled switch runs while every screen is planned and shown again;
         // each rotation waits again from its row afterwards
         yield* FiberMap.clear(fibers)
-        replaced.clear()
         const into = emptyResult()
         const placed: Resolved[] = []
         const retrying: RotationState[] = []
+        const givenUp: [screen: string, next: Step][] = []
 
         const instead: PlacementsFrom = (current) =>
           Effect.gen(function* () {
@@ -766,7 +769,9 @@ export class RotationService extends Context.Service<
             recovered = true
             yield* followWindowMode(current)
             const now = yield* Clock.currentTimeMillis
-            for (const state of running.values()) {
+            // One that gives up here changes `running`
+            const planned = [...running.values()]
+            for (const state of planned) {
               // A screen waiting out a retry waits on until it is due
               if (planRecovery(state, now).kind === 'retry-later') {
                 retrying.push(state)
@@ -774,6 +779,7 @@ export class RotationService extends Context.Service<
               }
               const resolved = yield* resolve(state)
               if (resolved && 'item' in resolved) placed.push(resolved)
+              else if (resolved?.next) givenUp.push([state.screen, resolved.next])
             }
             return placed.map(placementOf)
           }).pipe(
@@ -792,6 +798,7 @@ export class RotationService extends Context.Service<
         if (Option.isNone(shown)) return into
         yield* Deferred.succeed(restored, undefined)
 
+        for (const [screen, next] of givenUp) yield* run(screen, next)
         for (const state of retrying) yield* run(state.screen, { kind: 'retry', state, by: 1 })
         for (const resolved of placed) {
           const { screen } = resolved.state

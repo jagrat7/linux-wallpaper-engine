@@ -1,5 +1,5 @@
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { Placement } from '@wallpaperx/contracts/supervisor'
+import type { Placement, ScreenState } from '@wallpaperx/contracts/supervisor'
 import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 
 export type RotationCommand =
@@ -104,6 +104,8 @@ export type Step =
   | { kind: 'apply'; state: RotationState; by: Direction }
   /** A show failed: wait a little, then show the saved item. */
   | { kind: 'retry'; state: RotationState; by: Direction }
+  /** The rotation ended without showing anything: show the wallpaper it replaced. */
+  | { kind: 'put-back'; wallpaper: ScreenState }
 
 /** The item a rotation shows next. */
 export interface Resolved {
