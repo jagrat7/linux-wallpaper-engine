@@ -22,7 +22,7 @@ export function AppShell({ children, className }: AppShellProps) {
     >
       {settings?.dynamicBackground && <WallpaperBackground />}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-col gap-2 px-4 pt-4 empty:hidden">
+        <div className="bar-reveal flex flex-col gap-2 px-4 pt-4 empty:hidden">
           <UpdateReminderBanner />
           <ScanReminderBanner />
         </div>

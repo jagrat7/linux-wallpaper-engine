@@ -443,6 +443,7 @@ function SettingsPage() {
           </SettingRow>
           <SettingRow label="Auto-hide bars">
             <Switch
+              aria-label="Auto-hide bars"
               checked={settings.autoHideBars}
               onCheckedChange={(checked) => updateSetting('autoHideBars', checked)}
             />

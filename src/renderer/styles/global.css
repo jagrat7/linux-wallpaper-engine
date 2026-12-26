@@ -277,20 +277,30 @@
     --filter-bar-space: 1rem;
   }
 
-  & .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true'])) > .glass-bar {
+  /* Reminders sit between the filter bar and the window's edge, so pointing at them shows it too */
+  &
+    .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true']), .bar-reveal:hover + main *)
+    > .glass-bar {
     transition-delay: 300ms;
   }
 
   & footer.glass-bar,
   & [data-leads-page] > .glass-bar {
-    .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true'])) > & {
+    .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true']), .bar-reveal:hover + main *)
+      > & {
       translate: 0 var(--bar-away);
     }
   }
 
   /* Lower on a page, a filter bar hides only once it has scrolled up to the edge */
   @container scroll-state(stuck: top) {
-    & .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true'])) > .glass-bar {
+    &
+      .bar-zone:not(
+        :hover,
+        :has(:focus-visible, [aria-expanded='true']),
+        .bar-reveal:hover + main *
+      )
+      > .glass-bar {
       translate: 0 var(--bar-away);
     }
   }
