@@ -102,10 +102,7 @@ export function StatusBar({ className }: StatusBarProps) {
 
   const handleOpenDetails = () => {
     if (!activeWallpaper) return
-    // backgroundId is the wallpaper's absolute path; the grid matches on the folder name id
-    const wallpaperId = activeWallpaper.wallpaper.backgroundId.split('/').filter(Boolean).pop()
-    if (!wallpaperId) return
-    void navigate({ to: '/', search: { wallpaper: wallpaperId } })
+    void navigate({ to: '/', search: { wallpaper: activeWallpaper.wallpaper.backgroundId } })
   }
 
   const handleStop = async () => {
