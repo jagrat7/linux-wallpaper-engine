@@ -1,3 +1,4 @@
+import { useCallback, useContext } from 'react'
 import {
   Cause,
   Context,
@@ -8,12 +9,14 @@ import {
   Layer,
   Option,
   Schedule,
+  type Schema,
   type Stream,
 } from 'effect'
+import { KeyValueStore } from 'effect/persistence'
 import { AsyncResult, Atom, AtomRegistry } from 'effect/reactivity'
 import { type Rpc, RpcClient, type RpcClientError, RpcSerialization } from 'effect/rpc'
 import { Socket } from 'effect/socket'
-import { scheduleTask } from '@effect/atom-react'
+import { RegistryContext, scheduleTask } from '@effect/atom-react'
 import {
   AppRpcs,
   type AppRpc,
@@ -178,8 +181,9 @@ const ConnectionHooksLive = Layer.effect(RpcClient.ConnectionHooks)(
 )
 
 /**
- * The renderer's one Effect runtime: the RPC client over the app's connection. Query and
- * mutation atoms run on it; the connection closes when `registry` is disposed.
+ * The renderer's one Effect runtime: the RPC client over the app's connection, and the window's
+ * localStorage. Every atom that runs an effect runs on it; the connection closes when `registry`
+ * is disposed. Building it opens no connection, so localStorage reads on the first render.
  */
 export const runtime = Atom.runtime(
   Layer.effect(AppClient)(RpcClient.make(AppRpcs, { flatten: true })).pipe(
@@ -193,8 +197,16 @@ export const runtime = Atom.runtime(
     Layer.provide(SocketLive),
     Layer.provide(RpcSerialization.layerJson),
     Layer.provide(ConnectionHooksLive),
+    Layer.provideMerge(KeyValueStore.layerStorage(() => localStorage)),
   ),
 )
+
+/** A state atom saved in localStorage under `key` as JSON, read back on the next launch. */
+export const localStorageAtom = <S extends Schema.ConstraintCodec<unknown, unknown>>(
+  key: string,
+  schema: S,
+  defaultValue: S['Type'],
+) => Atom.kvs({ runtime, key, schema, defaultValue: () => defaultValue }).pipe(Atom.keepAlive)
 
 // Window actions in a browser tab belong to the tab, never a native window
 const inBrowserTab = (tag: RpcTag, input: unknown): unknown => {
@@ -371,6 +383,57 @@ const withOptimistic =
     })
 
 /**
+ * An effect that calls procedures, as a function atom: writing its input runs it, and the atom
+ * reads as the last call's result. A call keeps running when a newer one starts or its reader
+ * unmounts, but the writers of calls that overlap all read the newest one's result; `rpcCalls`
+ * gives each call its own.
+ */
+export const rpcAction = <Arg, A, E>(
+  f: (arg: Arg, get: Atom.FnContext) => Effect.Effect<A, E, AppClient>,
+) => runtime.fn((arg: Arg, get) => Effect.forkDetach(f(arg, get)).pipe(Effect.flatMap(Fiber.join)))
+
+/**
+ * An effect that calls procedures, as one function atom per call, for `useAtomCall`. Calls that
+ * overlap each settle with their own result, and none cuts another short.
+ */
+export const rpcCalls = <Arg, A, E>(
+  f: (arg: Arg, get: Atom.FnContext) => Effect.Effect<A, E, AppClient>,
+) => Atom.family((_call: number) => runtime.fn(f))
+
+let nextCall = 0
+
+/**
+ * Calls an `rpcCalls` action. Where `useAtomSet(atom, { mode: 'promise' })` settles with whatever
+ * its one atom reads next, this writes the input to the call's own atom, so the promise settles
+ * with that call's result or rejects with its error. The call runs to its end even when the
+ * component that made it unmounts.
+ */
+export const useAtomCall = <Arg, A, E>(
+  family: (call: number) => Atom.AtomResultFn<Arg, A, E>,
+): ((arg: Arg) => Promise<A>) => {
+  const registry = useContext(RegistryContext)
+  return useCallback(
+    (arg: Arg) => {
+      const atom = family(nextCall++)
+      registry.set(atom, arg)
+      return new Promise<A>((resolve, reject) => {
+        const settle = (result: AsyncResult.AsyncResult<A, E>) => {
+          if (AsyncResult.isInitial(result) || result.waiting) return false
+          if (AsyncResult.isSuccess(result)) resolve(result.value)
+          else reject(Cause.squash(result.cause))
+          return true
+        }
+        if (settle(registry.get(atom))) return
+        const cancel = registry.subscribe(atom, (result) => {
+          if (settle(result)) cancel()
+        })
+      })
+    },
+    [registry, family],
+  )
+}
+
+/**
  * A procedure as a function atom: writing its input calls it, and the atom reads as the last
  * call's result. A call keeps running when a newer one starts or its reader unmounts.
  * `invalidates` refetches those procedures' queries once the call settles. `optimistic`
@@ -386,19 +449,17 @@ export const rpcMutation = <T extends CallTag, A = never>(
     ) => readonly [query: QueryAtom<A>, update: (current: A | undefined) => A | undefined]
   },
 ) =>
-  runtime.fn((input: RpcInput<AppRpc, T>, get) => {
+  rpcAction((input: RpcInput<AppRpc, T>, get) => {
     const optimistic = options?.optimistic?.(input)
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const sent = call(tag, ...([input] as RpcInputArgs<AppRpc, T>))
-    return Effect.forkDetach(
-      (optimistic ? withOptimistic(get.registry, optimistic)(sent) : sent).pipe(
-        Effect.ensuring(
-          options?.invalidates
-            ? Effect.asVoid(Effect.forkDetach(refetch(get.registry, options.invalidates)))
-            : Effect.void,
-        ),
+    return (optimistic ? withOptimistic(get.registry, optimistic)(sent) : sent).pipe(
+      Effect.ensuring(
+        options?.invalidates
+          ? Effect.asVoid(Effect.forkDetach(refetch(get.registry, options.invalidates)))
+          : Effect.void,
       ),
-    ).pipe(Effect.flatMap(Fiber.join))
+    )
   })
 
 /**
@@ -427,17 +488,6 @@ export const isLoading = <A, E>(result: AsyncResult.AsyncResult<A, E>): boolean 
 
 /** Every atom's state, which the app provides to the atom hooks. */
 export const registry = AtomRegistry.make({ scheduleTask, defaultIdleTTL: 400 })
-
-/**
- * Runs an effect that calls procedures, outside an atom. Each promise settles with its own
- * result, where the writers of one mutation atom can get each other's.
- */
-export const run = <A, E>(effect: Effect.Effect<A, E, AppClient>): Promise<A> =>
-  Effect.runPromise(
-    Effect.flatMap(AtomRegistry.getResult(registry, runtime), (services) =>
-      Effect.provide(effect, services),
-    ),
-  )
 
 /** Closes the connection and stops every call and stream still running on it. */
 const disposeRpcClient = () => registry.dispose()
