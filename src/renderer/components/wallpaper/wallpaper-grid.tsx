@@ -109,8 +109,8 @@ export function WallpaperGrid() {
   const navigate = useNavigate()
 
   const requestedWallpaper = useMemo(
-    () => transformedWallpapers.find((w) => w.path === requestedPath) ?? null,
-    [requestedPath, transformedWallpapers],
+    () => [...offered, ...transformedWallpapers].find((w) => w.path === requestedPath) ?? null,
+    [requestedPath, offered, transformedWallpapers],
   )
 
   useEffect(() => {

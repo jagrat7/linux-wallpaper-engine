@@ -943,6 +943,34 @@ describe('a playlist that follows the desktop’s theme', () => {
     }
   })
 
+  // Regression: #272 review, an image two themes share was applied as the other theme's
+  it('applies the wallpaper the user chose when two themes share its image', async () => {
+    const [shared] = addOmarchyTheme(env, 'everforest', ['shared.png'])
+    await waitFor(
+      () => real.wallpaper('wallpaper.getWallpapers', undefined),
+      ({ wallpapers }) => wallpapers.some(({ path: file }) => file === shared),
+    )
+    await real.app.sql(
+      `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
+       VALUES ('theme:dusk/shared.png', 'theme', 'dusk/shared.png', 'image', 'Shared', ?, 1)`,
+      [shared],
+    )
+    const choices = [
+      { id: 'theme:everforest/shared.png', scaling: 'fit' },
+      { id: 'theme:dusk/shared.png', scaling: 'stretch' },
+    ] as const
+    for (const { id, scaling } of choices) {
+      await real.wallpaper('wallpaper.saveOverrides', { id, overrides: { scaling } })
+    }
+    for (const { id, scaling } of choices) {
+      await real.wallpaper('wallpaper.setWallpaper', { backgroundId: shared, id, screen: A })
+      await waitFor(backends, ([backend]) => backend?.args.includes(scaling) ?? false)
+      expect(await real.app.sql('SELECT wallpaper_id FROM screen_state')).toEqual([
+        { wallpaper_id: id },
+      ])
+    }
+  })
+
   it('never plays a theme’s wallpaper twice when the user picked it too', async () => {
     const lake: WallpaperKey = `theme:everforest/${EVERFOREST[1]}`
     await startOn(A, [THEME])

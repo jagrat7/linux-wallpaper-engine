@@ -119,7 +119,7 @@ export function useWallpaperActions(remote?: RemoteId) {
     try {
       const result = await run(
         Effect.tap(
-          call('wallpaper.setWallpaper', { backgroundId: path, screen }),
+          call('wallpaper.setWallpaper', { backgroundId: path, id: key, screen }),
           () => refreshScreens,
         ),
       )

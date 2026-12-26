@@ -81,13 +81,19 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         return outcome
       })
 
-    // The UI names a wallpaper by its folder. The library gives the folder its id,
-    // and a Steam folder no scan has saved its row, so the screen can be saved and a
-    // failed first start recorded. When the database cannot be reached, a Steam
-    // folder is still named by its path
-    const applyFolder = (backgroundId: string, screen?: string) =>
+    // The UI names a wallpaper by its folder, and by its id when it knows it, as two
+    // can share a folder. Without one, the library gives the folder its id, and a Steam
+    // folder no scan has saved its row, so the screen can be saved and a failed first
+    // start recorded. When the database cannot be reached, a Steam folder is still
+    // named by its path
+    const applyFolder = (backgroundId: string, screen?: string, chosen?: WallpaperKey) =>
       Effect.gen(function* () {
-        const wallpaper = yield* provider.claimWallpaper(backgroundId).pipe(
+        const wallpaper = yield* provider.findWallpapers(chosen ? [chosen] : []).pipe(
+          Effect.flatMap(([named]) =>
+            named?.folder === backgroundId
+              ? Effect.succeed(named)
+              : provider.claimWallpaper(backgroundId),
+          ),
           Effect.catch((error) =>
             Effect.map(Effect.logError(`Saving a row for ${backgroundId} failed:`, error), () => {
               const id = steamWallpaperKey(backgroundId)
@@ -253,7 +259,8 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         provider.mutate({ kind: 'remove', id }).pipe(Effect.catchTag('ProviderRejected', refused)),
       'wallpaper.getOverrides': ({ id }) => Effect.orDie(provider.readOverrides(id)),
       'wallpaper.listProperties': ({ path }) => listProperties(path),
-      'wallpaper.setWallpaper': ({ backgroundId, screen }) => applyFolder(backgroundId, screen),
+      'wallpaper.setWallpaper': ({ backgroundId, id, screen }) =>
+        applyFolder(backgroundId, screen, id),
       'wallpaper.stopWalpaper': ({ screen }) => stop(screen),
       'wallpaper.pause': ({ screen }) => setPaused(true, screen),
       'wallpaper.resume': ({ screen }) => setPaused(false, screen),
