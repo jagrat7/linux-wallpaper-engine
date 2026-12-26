@@ -382,9 +382,18 @@ export function FilterBar({
             onTogglePin={(option) => togglePin(pinId(field, option))}
           />
         ))}
-        {hasFilters && !typedTag && (
-          <div className="bg-card sticky -bottom-4 col-span-full -mb-4 flex justify-end py-2">
-            <Button variant="outline" size="sm" onClick={onClear}>
+        {/* On top but last in the markup, so opening the panel doesn't focus a button that clears */}
+        {!typedTag && (
+          <div className="bg-card sticky -top-4 z-10 order-first col-span-full -my-2 flex justify-end gap-1 py-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={pins.length === 0}
+              onClick={() => setAllPins((previous) => ({ ...previous, [scope]: [] }))}
+            >
+              Clear pins
+            </Button>
+            <Button variant="ghost" size="sm" disabled={!hasFilters} onClick={onClear}>
               Clear filters
             </Button>
           </div>
