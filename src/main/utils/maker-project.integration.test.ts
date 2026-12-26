@@ -224,7 +224,6 @@ describe('scene project generator', () => {
       font: 'fonts/RobotoMono-Regular.ttf',
       pointSize: 32,
       color: '1 1 1',
-      size: [400, 120],
     })
     const caption = scene(document).objects.find((object: { text?: string }) => object.text)
     expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
@@ -458,7 +457,6 @@ describe('scene project generator', () => {
       font: 'fonts/RobotoMono-Regular.ttf',
       pointSize: 32,
       color: '1 1 1',
-      size: [400, 120],
       bindings: { text: 'caption', visible: { name: 'choice', condition: '2' } },
     })
     document.layers[0] = {

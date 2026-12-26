@@ -253,23 +253,19 @@ function layerObject(
       // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
       // from the assets directory draws in both
       font: layer.font,
-      horizontalalign: layer.horizontalAlign ?? 'center',
-      verticalalign: layer.verticalAlign ?? 'center',
-      anchor: layer.anchor ?? 'center',
-      ...(layer.size && { size: vector(...layer.size) }),
-      limitrows: layer.limitRows ?? false,
+      horizontalalign: 'center',
+      limitrows: false,
       limituseellipsis: false,
       limitwidth: false,
-      maxrows: layer.maxRows ?? 1,
+      maxrows: 1,
       maxwidth: 500,
       // The editor writes a two-component string here ("32.00000 32.00000"); the installed
       // renderer aborts on anything but a number, and older editor projects use one too
-      padding: layer.padding ?? 32,
+      padding: 32,
       pointsize: layer.pointSize,
       spacing: vector(0, 0),
       text: bound(captionText(layer.text), layer.bindings?.text, known),
-      opaquebackground: layer.opaqueBackground ?? false,
-      backgroundcolor: unitColor(layer.backgroundColor ?? '0 0 0'),
+      verticalalign: 'center',
     }
   }
 

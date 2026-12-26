@@ -111,7 +111,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
                   key={dimension}
                   label={dimension}
                   prefix={dimension[0]}
-                  value={(layer.size ?? [document.width * 0.6, document.height * 0.2])[index]}
+                  value={layer.size[index]}
                   step={1}
                   min={1}
                   className="flex-1"
@@ -119,9 +119,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
                     change((current) =>
                       changeLayer(current, layer.id, (edit) => {
                         if (!('size' in edit)) return edit
-                        const size: [number, number] = [
-                          ...(edit.size ?? [document.width * 0.6, document.height * 0.2]),
-                        ]
+                        const size: [number, number] = [...edit.size]
                         size[index] = value
                         return { ...edit, size }
                       }),
