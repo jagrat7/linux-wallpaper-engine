@@ -168,20 +168,15 @@ function animate(
         : vector(...values)
     return
   }
-  const animation: Record<string, unknown> = { options: timing }
+  const animation: Record<string, unknown> = { options: { ...timing, wraploop: true } }
   channels.forEach((keys, axis) => {
-    animation['c' + axis] = keys.length
-      ? keys.map((key) => ({
-          frame: key.frame,
-          value: convert(key.value, axis),
-          ...(key.incoming !== undefined && {
-            back: { enabled: true, x: -2 * key.incoming, y: 0 },
-          }),
-          ...(key.outgoing !== undefined && {
-            front: { enabled: true, x: 2 * key.outgoing, y: 0 },
-          }),
-        }))
-      : [{ frame: 0, value: components[axis] }]
+    const samples = keys.length ? keys : [{ frame: 0, value: components[axis] }]
+    animation['c' + axis] = samples.map((key) => ({
+      frame: key.frame,
+      value: keys.length ? convert(key.value, axis) : key.value,
+      back: { enabled: true, x: -2 * (key.incoming ?? 0.5), y: 0 },
+      front: { enabled: true, x: 2 * (key.outgoing ?? 0.5), y: 0 },
+    }))
   })
   target[property] = { value: raw, animation }
 }
@@ -286,7 +281,7 @@ function layerObject(
       convert?: (value: number, axis: number) => number,
     ) => animate(base, layer.tracks, key, value, timing, frame, convert)
     apply('origin', base.origin, (v, axis) => (axis === 0 ? v - x : y - v))
-    apply('visible', true)
+    if (layer.visible) apply('visible', true)
     apply('parallaxDepth', vector(1, 1))
   }
   if (layer.kind === 'image') {
