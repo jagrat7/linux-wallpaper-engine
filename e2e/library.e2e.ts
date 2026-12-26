@@ -18,6 +18,13 @@ test('lists, searches and opens the installed wallpapers', async ({ screen, elec
   }
 
   const search = screen.getByRole('textbox', 'Search wallpapers...')
+  // The click opens the filters and typing closes them, which must leave the search focused
+  await search.tap()
+  const filters = screen.getByRole('dialog', 'Filters')
+  await expect(filters).toBeVisible()
+  await electron.keyboard.type('h')
+  await expect(filters).toHaveCount(0)
+  await expect(search).toBeFocused()
   await search.fill('harbor')
   await expect(screen.getByRole('heading', neon.title, { level: 3 })).toBeVisible()
   await expect(screen.getByRole('heading', aurora.title, { level: 3 })).toBeHidden()

@@ -215,6 +215,10 @@ export function FilterBar({
         onOpenAutoFocus={(event) => {
           if (document.activeElement === inputRef.current) event.preventDefault()
         }}
+        // Typing closes this, and must not move on to the Filters button
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement === inputRef.current) event.preventDefault()
+        }}
         onInteractOutside={(event) => {
           if (event.target instanceof Node && barRef.current?.contains(event.target))
             event.preventDefault()

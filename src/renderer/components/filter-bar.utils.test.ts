@@ -72,9 +72,11 @@ describe('unpinnedPicks', () => {
     expect(picks.map(({ option }) => option.label)).toEqual(['16:9'])
   })
 
-  it('still shows a picked value the filter stopped offering', () => {
-    const [pick] = unpinnedPicks(steam, { tags: ['Gone'] }, [])
-    expect(pick.option).toEqual({ label: 'Gone', value: 'Gone' })
+  it('still shows a picked value the filter stopped offering, pinned or not', () => {
+    for (const pins of [[], ['tags:Gone']]) {
+      const [pick] = unpinnedPicks(steam, { tags: ['Gone'] }, pins)
+      expect(pick.option).toEqual({ label: 'Gone', value: 'Gone' })
+    }
   })
 })
 

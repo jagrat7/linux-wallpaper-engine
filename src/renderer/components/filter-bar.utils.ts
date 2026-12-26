@@ -52,6 +52,9 @@ export function unpinnedPicks(
   selected: Record<string, string[]>,
   pins: readonly string[],
 ): FilterOption[] {
+  const onBar = new Set(
+    pinnedOptions(fields, pins).map(({ field, option }) => pinId(field, option)),
+  )
   return fields
     .filter((field) => !isColorField(field))
     .flatMap((field) =>
@@ -61,7 +64,7 @@ export function unpinnedPicks(
         option: field.options.find((option) => option.value === value) ?? { label: value, value },
       })),
     )
-    .filter(({ field, option }) => !pins.includes(pinId(field, option)))
+    .filter(({ field, option }) => !onBar.has(pinId(field, option)))
 }
 
 /** An option's name away from its filter's heading, where "G" or "Unknown" alone would say nothing. */
