@@ -1,0 +1,110 @@
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { Effect, Fiber } from 'effect'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
+import type { MakerDocument } from '@wallpaperx/contracts/maker'
+import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
+import { waitFor } from '#test/helpers/fake-commands'
+import { createTestEnv } from '#test/helpers/test-env'
+import { buildProject, newDocument, writeProject } from '../../utils/maker-project'
+import { MakerService } from './maker'
+
+// The Create page's projects through the maker service, in a fake Wallpaper Engine install. The
+// pictures and frames need Electron and the real renderer: `node dev/maker/verify.mjs` covers them.
+
+const ID = 'wpx-dusk'
+const env = createTestEnv()
+let app: TestApp
+let maker: MakerService['Service']
+let project: string
+
+const titled = (title: string): MakerDocument => newDocument(title, 640, 360)
+const savedTitle = (): unknown =>
+  JSON.parse(fs.readFileSync(path.join(project, 'maker.json'), 'utf8')).title
+const save = (title: string) => maker.mutate({ kind: 'save', id: ID, document: titled(title) })
+
+beforeAll(async () => {
+  app = await bootApp(env)
+  maker = app.service(MakerService)
+})
+afterAll(async () => {
+  await app.quit()
+  env.dispose()
+})
+beforeEach(async () => {
+  const { root, sharedWithEditor } = await app.run(maker.snapshot)
+  expect(sharedWithEditor).toBe(true)
+  project = path.join(root, ID)
+  await writeProject(project, buildProject(titled('Dusk')), null)
+})
+
+describe('MakerService', () => {
+  it('lists the readable projects and what the installed renderer can preview', async () => {
+    const broken = path.join(path.dirname(project), 'wpx-broken')
+    fs.mkdirSync(broken)
+    fs.writeFileSync(path.join(broken, 'maker.json'), '{"version":1}')
+
+    expect(await app.run(maker.snapshot)).toMatchObject({
+      canRender: true,
+      canStream: true,
+      canEditLive: true,
+      projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
+    })
+    fs.rmSync(broken, { recursive: true })
+  })
+
+  it('saves in the order asked for, and finishes a save whose caller goes away', async () => {
+    const results = await app.run(
+      Effect.all([save('one'), save('two'), save('three')], { concurrency: 'unbounded' }),
+    )
+    expect(results.map((result) => result.success)).toEqual([true, true, true])
+    expect(savedTitle()).toBe('three')
+
+    // As when the window closes while its last edit is being saved
+    await app.run(
+      Effect.gen(function* () {
+        const leaving = yield* Effect.forkChild(save('last'), { startImmediately: true })
+        yield* Fiber.interrupt(leaving)
+      }),
+    )
+    await waitFor(savedTitle, (title) => title === 'last')
+  })
+
+  it('refuses a document it cannot read and a project that is not there, changing nothing', async () => {
+    const before = fs.readFileSync(path.join(project, 'maker.json'), 'utf8')
+    for (const action of [
+      { kind: 'save', id: ID, document: { ...titled('bad'), width: -1 } },
+      { kind: 'save', id: 'wpx-gone', document: titled('gone') },
+    ] as const) {
+      expect(await app.run(maker.mutate(action))).toMatchObject({
+        success: false,
+        error: expect.any(String),
+      })
+    }
+    expect(await app.run(maker.render('../outside'))).toMatchObject({ success: false })
+    expect(fs.readFileSync(path.join(project, 'maker.json'), 'utf8')).toBe(before)
+    expect(fs.existsSync(path.join(path.dirname(project), 'wpx-gone'))).toBe(false)
+  })
+
+  it('draws again for each render asked for once the last has begun', async () => {
+    // The fake renderer says what the project holds now, then dies, so each capture ends at once
+    fs.writeFileSync(path.join(project, 'backend-exits'), '')
+    for (const edit of ['first', 'second', 'third']) {
+      fs.writeFileSync(path.join(project, 'backend-stderr.txt'), edit)
+      expect(await app.run(maker.render(ID))).toEqual({
+        success: false,
+        error: `The renderer stopped before it drew a frame. ${edit}`,
+      })
+    }
+  })
+
+  it('deletes a project and announces the library', async () => {
+    const announced: string[] = []
+    const stop = onInvalidate(app.runtime, (key) => announced.push(key))
+    expect(await app.run(maker.mutate({ kind: 'delete', id: ID }))).toEqual({ success: true })
+    stop()
+    expect(fs.existsSync(project)).toBe(false)
+    expect(announced).toContain('wallpaper.getWallpapers')
+    expect((await app.run(maker.snapshot)).projects).toEqual([])
+  })
+})

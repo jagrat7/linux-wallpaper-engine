@@ -1,0 +1,1080 @@
+{
+  "candidate": {
+    "repository": "https://github.com/portghost-dev/linux-wallpaperengine",
+    "commit": "b7e2297601d8a81a12615822e2011410d3bff164",
+    "patch": "dev/re/patches/portghost-named-bones.patch",
+    "patch_sha256": "3afd96346edfe390f47d08e91866ea1a097117576c5d536842dd40b2eef106ad",
+    "current_patch": "dev/re/patches/portghost-puppet-runtime.patch",
+    "current_patch_sha256": "c31df4af8af3a28283dba3d2161cea157b00dacd68596ba0dcbbc9cce6b166ce"
+  },
+  "parser_corpus": {
+    "before": {
+      "total": 67,
+      "summary": {
+        "parsed": 64,
+        "animated": 42,
+        "bone_count_matches": 44,
+        "clip_count_matches": 45
+      },
+      "mismatches": [
+        {
+          "file": "3189665546/models/C21_puppet.mdl",
+          "expected_bones": 3,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3266108571/models/solo-leveling-arise-igris-blood-red-commander_puppet.mdl",
+          "expected_bones": 0,
+          "bones": null,
+          "expected_clips": 0,
+          "clips": null
+        },
+        {
+          "file": "3357402729/models/_LXR3185-221_puppet.mdl",
+          "expected_bones": 0,
+          "bones": null,
+          "expected_clips": 0,
+          "clips": null
+        },
+        {
+          "file": "3367091987/models/Vi Character Sheet_puppet.mdl",
+          "expected_bones": 9,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3367091987/models/Warwick Character Sheet_puppet.mdl",
+          "expected_bones": 12,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3373892087/models/MelChar_puppet.mdl",
+          "expected_bones": 0,
+          "bones": null,
+          "expected_clips": 0,
+          "clips": null
+        },
+        {
+          "file": "3426865175/models/XME_puppet.mdl",
+          "expected_bones": 42,
+          "bones": 0,
+          "expected_clips": 2,
+          "clips": 0
+        },
+        {
+          "file": "3426865175/models/fll_puppet.mdl",
+          "expected_bones": 23,
+          "bones": 0,
+          "expected_clips": 2,
+          "clips": 0
+        },
+        {
+          "file": "3426865175/models/\u56fe\u5c42 2_puppet.mdl",
+          "expected_bones": 4,
+          "bones": 0,
+          "expected_clips": 0,
+          "clips": 0
+        },
+        {
+          "file": "3428443753/models/\u732b_puppet.mdl",
+          "expected_bones": 4,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3428443753/models/\u7537_puppet.mdl",
+          "expected_bones": 6,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3451208575/models/20250324_183922_puppet.mdl",
+          "expected_bones": 25,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3458890119/models/Jin Woo cloth1_puppet.mdl",
+          "expected_bones": 6,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3458890119/models/Jin Woo cloth_puppet.mdl",
+          "expected_bones": 12,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3521337568/models/Lucy_puppet.mdl",
+          "expected_bones": 61,
+          "bones": 0,
+          "expected_clips": 5,
+          "clips": 0
+        },
+        {
+          "file": "3572321895/models/Adobe Express - file (1)_puppet.mdl",
+          "expected_bones": 4,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3669680904/models/rw_puppet.mdl",
+          "expected_bones": 62,
+          "bones": 0,
+          "expected_clips": 8,
+          "clips": 0
+        },
+        {
+          "file": "3669680904/models/\u540e\u51541_puppet.mdl",
+          "expected_bones": 7,
+          "bones": 0,
+          "expected_clips": 3,
+          "clips": 0
+        },
+        {
+          "file": "3669680904/models/\u540e\u51542_puppet.mdl",
+          "expected_bones": 10,
+          "bones": 0,
+          "expected_clips": 3,
+          "clips": 0
+        },
+        {
+          "file": "3669680904/models/\u540e\u51544_puppet.mdl",
+          "expected_bones": 4,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        },
+        {
+          "file": "3675966045/models/RW_puppet.mdl",
+          "expected_bones": 101,
+          "bones": 0,
+          "expected_clips": 9,
+          "clips": 0
+        },
+        {
+          "file": "3687818927/models/\u4eba\u7269_puppet.mdl",
+          "expected_bones": 41,
+          "bones": 0,
+          "expected_clips": 3,
+          "clips": 0
+        },
+        {
+          "file": "3687818927/models/\u51f3\u5b50\u732b_puppet.mdl",
+          "expected_bones": 5,
+          "bones": 0,
+          "expected_clips": 1,
+          "clips": 0
+        }
+      ]
+    },
+    "after": {
+      "total": 67,
+      "summary": {
+        "parsed": 64,
+        "animated": 61,
+        "bone_count_matches": 64,
+        "clip_count_matches": 63
+      },
+      "mismatches": [
+        {
+          "file": "3266108571/models/solo-leveling-arise-igris-blood-red-commander_puppet.mdl",
+          "expected_bones": 0,
+          "bones": null,
+          "expected_clips": 0,
+          "clips": null
+        },
+        {
+          "file": "3357402729/models/_LXR3185-221_puppet.mdl",
+          "expected_bones": 0,
+          "bones": null,
+          "expected_clips": 0,
+          "clips": null
+        },
+        {
+          "file": "3373892087/models/MelChar_puppet.mdl",
+          "expected_bones": 0,
+          "bones": null,
+          "expected_clips": 0,
+          "clips": null
+        },
+        {
+          "file": "3669680904/models/rw_puppet.mdl",
+          "expected_bones": 62,
+          "bones": 62,
+          "expected_clips": 8,
+          "clips": 1
+        }
+      ]
+    }
+  },
+  "runtime": {
+    "installed": {
+      "rendererLabel": "installed",
+      "rendererLibrarySha256": "8c8770e2c71400cfbbd58b5872d66396a587ebdf55e9022d162feeffcea832db",
+      "differences": {
+        "plain": 0,
+        "rest": 0.09375,
+        "linear": 0.09375,
+        "warp": 0.078125,
+        "warp-v13": 0,
+        "missing": 0,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      },
+      "redBounds": {
+        "plain": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "rest": {
+          "count": 4096,
+          "minX": 128,
+          "minY": 128,
+          "maxX": 191,
+          "maxY": 191
+        },
+        "linear": {
+          "count": 4096,
+          "minX": 128,
+          "minY": 128,
+          "maxX": 191,
+          "maxY": 191
+        },
+        "warp": {
+          "count": 3072,
+          "minX": 128,
+          "minY": 128,
+          "maxX": 191,
+          "maxY": 191
+        },
+        "warp-v13": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "missing": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-position": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-alpha": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-animated": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        }
+      },
+      "differencesFromRest": {
+        "plain": 0.09375,
+        "rest": 0,
+        "linear": 0,
+        "warp": 0.015625,
+        "warp-v13": 0.09375,
+        "missing": 0.09375,
+        "morph-position": 0.09375,
+        "morph-alpha": 0.09375,
+        "morph-animated": 0.09375
+      }
+    },
+    "fork_unpatched": {
+      "rendererLabel": "portghost-b7e2297-unpatched",
+      "rendererLibrarySha256": "c1a237d089acb085c9c83a1cde475dcd7f47926488b538169efc8fbcf0e632e4",
+      "differences": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0,
+        "warp": 0.015625,
+        "warp-v13": 0.015625,
+        "missing": 0,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      },
+      "redBounds": {
+        "plain": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "rest": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "linear": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "warp": {
+          "count": 3072,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "warp-v13": {
+          "count": 3072,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "missing": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-position": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-alpha": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-animated": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        }
+      },
+      "differencesFromRest": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0,
+        "warp": 0.015625,
+        "warp-v13": 0.015625,
+        "missing": 0,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      }
+    },
+    "fork_patched": {
+      "rendererLabel": "portghost-b7e2297-named-bones",
+      "rendererLibrarySha256": "36be6ffa0156500c0370b368b8c735c10191b4a8e1c6221796f255626c1ec5b3",
+      "differences": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      },
+      "redBounds": {
+        "plain": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "rest": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "linear": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp-v13": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "missing": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-position": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-alpha": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-animated": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        }
+      },
+      "differencesFromRest": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      }
+    }
+  },
+  "gl_context": "vendor: NVIDIA Corporation\nrenderer: NVIDIA GeForce RTX 5070/PCIe/SSE2\nversion: 4.6.0 NVIDIA 615.78.08",
+  "initial_resource_samples": [
+    {
+      "renderer": "installed",
+      "scene": "plain",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.4049809299904155,
+      "user_seconds": 0.21878799999999998,
+      "system_seconds": 0.36242599999999997,
+      "peak_rss_mib": 218.31640625,
+      "gpu_samples_mib": [
+        96,
+        96
+      ],
+      "peak_sampled_gpu_mib": 96,
+      "library_sha256": "8c8770e2c71400cfbbd58b5872d66396a587ebdf55e9022d162feeffcea832db"
+    },
+    {
+      "renderer": "installed",
+      "scene": "linear",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.4077730849967338,
+      "user_seconds": 0.22159099999999998,
+      "system_seconds": 0.352282,
+      "peak_rss_mib": 219.453125,
+      "gpu_samples_mib": [
+        96,
+        96
+      ],
+      "peak_sampled_gpu_mib": 96,
+      "library_sha256": "8c8770e2c71400cfbbd58b5872d66396a587ebdf55e9022d162feeffcea832db"
+    },
+    {
+      "renderer": "installed",
+      "scene": "morph-animated",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.4185992720013019,
+      "user_seconds": 0.20982199999999998,
+      "system_seconds": 0.337537,
+      "peak_rss_mib": 218.953125,
+      "gpu_samples_mib": [
+        96,
+        96
+      ],
+      "peak_sampled_gpu_mib": 96,
+      "library_sha256": "8c8770e2c71400cfbbd58b5872d66396a587ebdf55e9022d162feeffcea832db"
+    },
+    {
+      "renderer": "fork-unpatched",
+      "scene": "plain",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.418410470985691,
+      "user_seconds": 0.22239399999999998,
+      "system_seconds": 0.369853,
+      "peak_rss_mib": 176.6328125,
+      "gpu_samples_mib": [
+        38,
+        38,
+        38
+      ],
+      "peak_sampled_gpu_mib": 38,
+      "library_sha256": "c1a237d089acb085c9c83a1cde475dcd7f47926488b538169efc8fbcf0e632e4"
+    },
+    {
+      "renderer": "fork-unpatched",
+      "scene": "linear",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.3975856869947165,
+      "user_seconds": 0.217834,
+      "system_seconds": 0.359213,
+      "peak_rss_mib": 176.625,
+      "gpu_samples_mib": [
+        38,
+        38,
+        38
+      ],
+      "peak_sampled_gpu_mib": 38,
+      "library_sha256": "c1a237d089acb085c9c83a1cde475dcd7f47926488b538169efc8fbcf0e632e4"
+    },
+    {
+      "renderer": "fork-unpatched",
+      "scene": "morph-animated",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.404378913997789,
+      "user_seconds": 0.217965,
+      "system_seconds": 0.36830999999999997,
+      "peak_rss_mib": 176.875,
+      "gpu_samples_mib": [
+        38,
+        38,
+        38
+      ],
+      "peak_sampled_gpu_mib": 38,
+      "library_sha256": "c1a237d089acb085c9c83a1cde475dcd7f47926488b538169efc8fbcf0e632e4"
+    },
+    {
+      "renderer": "fork-patched",
+      "scene": "plain",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.4009056389913894,
+      "user_seconds": 0.212194,
+      "system_seconds": 0.379671,
+      "peak_rss_mib": 176.48046875,
+      "gpu_samples_mib": [
+        38,
+        38,
+        38
+      ],
+      "peak_sampled_gpu_mib": 38,
+      "library_sha256": "36be6ffa0156500c0370b368b8c735c10191b4a8e1c6221796f255626c1ec5b3"
+    },
+    {
+      "renderer": "fork-patched",
+      "scene": "linear",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.4112791179941269,
+      "user_seconds": 0.220134,
+      "system_seconds": 0.382229,
+      "peak_rss_mib": 177.05078125,
+      "gpu_samples_mib": [
+        38,
+        38,
+        38
+      ],
+      "peak_sampled_gpu_mib": 38,
+      "library_sha256": "36be6ffa0156500c0370b368b8c735c10191b4a8e1c6221796f255626c1ec5b3"
+    },
+    {
+      "renderer": "fork-patched",
+      "scene": "morph-animated",
+      "window": "0x0x1920x1080",
+      "exit": 0,
+      "elapsed_seconds": 1.4027451269939775,
+      "user_seconds": 0.22495099999999998,
+      "system_seconds": 0.376916,
+      "peak_rss_mib": 176.4609375,
+      "gpu_samples_mib": [
+        38,
+        38,
+        38
+      ],
+      "peak_sampled_gpu_mib": 38,
+      "library_sha256": "36be6ffa0156500c0370b368b8c735c10191b4a8e1c6221796f255626c1ec5b3"
+    }
+  ],
+  "resource_measurement_scope": "One 1920x1080 windowed capture per simple scene and renderer. Includes startup and three frames at six FPS, then controlled SIGTERM. Other desktop applications remain running. These measurements do not establish representative heavy-scene performance.",
+  "review": {
+    "requested_model": "gemini-4-neon",
+    "reported_model": "gemini-4-neon-high",
+    "verdict": "Correct minimal named-bone fix; candidate worthwhile for development, with unresolved parsing and playback issues."
+  },
+  "maker_backend": {
+    "passed": true,
+    "checks": [
+      "concurrent create",
+      "RGBA texture bytes",
+      "real baseline render",
+      "two effect render",
+      "concurrent image imports",
+      "invalid save leaves files intact",
+      "invalid render path",
+      "malformed document skipped",
+      "saved document reload",
+      "delete"
+    ],
+    "changed_share": 1,
+    "renderer_library_sha256": "36be6ffa0156500c0370b368b8c735c10191b4a8e1c6221796f255626c1ec5b3"
+  },
+  "bounded_parser": {
+    "checks": 106,
+    "corpus_files": 67,
+    "parsed_skeleton_models": 64,
+    "animated_models": 61,
+    "bone_count_matches": 64,
+    "clip_count_and_id_matches": 64,
+    "complex_model_clips": 8,
+    "native_multi_clip_ids": [
+      101,
+      4294967397
+    ],
+    "scene_large_id_selection": "not implemented: DynamicValue getInt remains signed 32-bit",
+    "malformed_checks": 29,
+    "sanitizer_mutations": 3072,
+    "sanitizers": [
+      "address",
+      "undefined"
+    ],
+    "sanitizer_findings": 0,
+    "captures": {
+      "rendererLabel": "portghost-reviewed-parser",
+      "rendererExecutable": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/linux-wallpaperengine",
+      "rendererLibrary": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/liblinux-wallpaperengine-lib.so",
+      "rendererLibrarySha256": "08d11e11e0654d40b65c4d21a61e34b811a4ce5169a4063fb0b46150efbe1f8b",
+      "differences": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "animation-disabled": 0,
+        "animation-combined": 0.0390625,
+        "multi-tail-playback": 0.078125,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      },
+      "redBounds": {
+        "plain": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "rest": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "linear": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp-v13": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "missing": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "animation-disabled": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "animation-combined": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "multi-tail-playback": {
+          "count": 4096,
+          "minX": 136,
+          "minY": 96,
+          "maxX": 199,
+          "maxY": 159
+        },
+        "morph-position": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-alpha": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-animated": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        }
+      },
+      "differencesFromRest": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "animation-disabled": 0,
+        "animation-combined": 0.0390625,
+        "multi-tail-playback": 0.078125,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      }
+    },
+    "remaining": [
+      "morph playback",
+      "additive and reference-pose blending",
+      "alpha and draw-priority playback",
+      "events, controllers and simulation",
+      "static non-skinned meshes",
+      "effect-pass geometry and transform updates"
+    ],
+    "sanitizer_checked_cases": 106,
+    "review_followup": {
+      "reviewer": "gemini-4-neon-high",
+      "already_fixed_before_review_finished": [
+        "empty-buffer C-string guard",
+        "oversized frame-count mutation offset"
+      ],
+      "fixed": [
+        "exact known skeleton tails",
+        "legacy count multiplication bounds",
+        "positive-weight bone references",
+        "hashed duplicate clip IDs",
+        "exclusive primary UV layouts",
+        "early event-read termination",
+        "unused logging include"
+      ],
+      "known_limit": "Nonzero IK metadata remains opaque within its bounded skeleton section."
+    }
+  },
+  "blending_investigation": {
+    "reviewer": "claude-opus-5-5",
+    "trial": "bindLocal plus each clip sample minus record0",
+    "accepted": false,
+    "reason": "Published preview comparison disproved the assumption that differing constant frame-zero tracks are stale. They assemble authored geometry.",
+    "baseline_library_sha256": "08d11e11e0654d40b65c4d21a61e34b811a4ce5169a4063fb0b46150efbe1f8b",
+    "trial_library_sha256": "f997e2ea0a553a3b05f55ea36594f7a63f77a6031187ab7716553194ae6c2bb1",
+    "scene_controls": [
+      "complete",
+      "isolated without effects",
+      "no animation layers"
+    ],
+    "assets": [
+      {
+        "workshop_id": 2696556416,
+        "baseline": "intact Giyuu matching preview",
+        "trial": "separated body parts",
+        "has_MDLE": false
+      },
+      {
+        "workshop_id": 2986534954,
+        "baseline": "David beside Lucy matching preview",
+        "trial": "David displaced to the right",
+        "has_MDLE": false
+      }
+    ],
+    "native_rotation_radians": [
+      2.96705961227417,
+      0.004450500011444092,
+      -2.96705961227417
+    ],
+    "status": "Rejected trial replaced by pose-preserving runtime rule; verified against baseline and previews.",
+    "native_initial_pose": {
+      "bind_x": 10.0,
+      "sampled_x": [
+        15.0,
+        19.99250030517578,
+        25.0
+      ]
+    }
+  },
+  "runtime_blending": {
+    "contract": "First active reference pose weighted by maximum additive weight; per-clip additive deltas; absolute override samples in scene order.",
+    "controlled_checks": 35,
+    "corpus": {
+      "cases": 378,
+      "unit_blend_maximum_matrix_difference": 0.0001220703125,
+      "authored_changed_objects": [
+        "2534352251:423",
+        "2534352251:5025",
+        "2534352251:573",
+        "3687241338:31"
+      ]
+    },
+    "captures": {
+      "rendererLabel": "portghost-revised-blending",
+      "rendererExecutable": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/linux-wallpaperengine",
+      "rendererLibrary": "/home/jagrat/.t3/worktrees/linux-wallpaper-engine/t3-d369ba2b-a9a75f0f5730cb31/dev/re/out/fork-portghost-build/output/liblinux-wallpaperengine-lib.so",
+      "rendererLibrarySha256": "f18b5f7d63af280d6fa29d61622d37d9ee32b2ea4409ff52eed3f9f62148cd7d",
+      "differences": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "blend-reference-zero": 0.0390625,
+        "blend-reference-half": 0.0360107421875,
+        "blend-reference-full": 0.0390625,
+        "blend-additive-stack": 0.048828125,
+        "blend-override-order": 0.0078125,
+        "animation-disabled": 0,
+        "animation-combined": 0.0390625,
+        "multi-tail-playback": 0.078125,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      },
+      "redBounds": {
+        "plain": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "rest": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "linear": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "warp-v13": {
+          "count": 3072,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "missing": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "blend-reference-zero": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "blend-reference-half": {
+          "count": 4096,
+          "minX": 106,
+          "minY": 86,
+          "maxX": 169,
+          "maxY": 149
+        },
+        "blend-reference-full": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 76,
+          "maxX": 159,
+          "maxY": 139
+        },
+        "blend-additive-stack": {
+          "count": 4096,
+          "minX": 121,
+          "minY": 96,
+          "maxX": 184,
+          "maxY": 159
+        },
+        "blend-override-order": {
+          "count": 4096,
+          "minX": 100,
+          "minY": 96,
+          "maxX": 163,
+          "maxY": 159
+        },
+        "animation-disabled": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "animation-combined": {
+          "count": 4096,
+          "minX": 116,
+          "minY": 96,
+          "maxX": 179,
+          "maxY": 159
+        },
+        "multi-tail-playback": {
+          "count": 4096,
+          "minX": 136,
+          "minY": 96,
+          "maxX": 199,
+          "maxY": 159
+        },
+        "morph-position": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-alpha": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        },
+        "morph-animated": {
+          "count": 4096,
+          "minX": 96,
+          "minY": 96,
+          "maxX": 159,
+          "maxY": 159
+        }
+      },
+      "differencesFromRest": {
+        "plain": 0,
+        "rest": 0,
+        "linear": 0.0390625,
+        "warp": 0.02783203125,
+        "warp-v13": 0.02783203125,
+        "missing": 0,
+        "blend-reference-zero": 0.0390625,
+        "blend-reference-half": 0.0360107421875,
+        "blend-reference-full": 0.0390625,
+        "blend-additive-stack": 0.048828125,
+        "blend-override-order": 0.0078125,
+        "animation-disabled": 0,
+        "animation-combined": 0.0390625,
+        "multi-tail-playback": 0.078125,
+        "morph-position": 0,
+        "morph-alpha": 0,
+        "morph-animated": 0
+      }
+    },
+    "real_scene_capture_library_sha256": "f18b5f7d63af280d6fa29d61622d37d9ee32b2ea4409ff52eed3f9f62148cd7d",
+    "real_scene_checks": [
+      "Giyuu complete and isolated stays assembled",
+      "Isolated template retains adjacent characters",
+      "Complete template retains existing visibility discrepancy: David hidden"
+    ],
+    "sanitizers": {
+      "controlled_cases": 35,
+      "corpus_cases": 378,
+      "parser_cases": 106,
+      "parser_mutations": 3072,
+      "findings": 0
+    },
+    "known_limits": [
+      "Different record-zero references can jump when the leading layer disappears.",
+      "Fractional reference aggregation uses max as a Linux choice.",
+      "Override ordering after the first layer has controlled evidence only.",
+      "Additive scale remains subtraction; fade/script timing is unimplemented."
+    ]
+  }
+}

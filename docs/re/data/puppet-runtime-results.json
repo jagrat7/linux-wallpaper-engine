@@ -1,0 +1,65 @@
+{
+  "package": "linux-wallpaperengine-git r627.b016d7d1-1",
+  "command": "bun dev/maker/puppet-runtime.ts <puppet_probe.py output directory>",
+  "rendererLibrarySha256": "8c8770e2c71400cfbbd58b5872d66396a587ebdf55e9022d162feeffcea832db",
+  "differences": {
+    "plain": 0,
+    "rest": 0.09375,
+    "linear": 0.09375,
+    "warp": 0.078125,
+    "warp-v13": 0,
+    "missing": 0
+  },
+  "redBounds": {
+    "plain": {
+      "count": 4096,
+      "minX": 96,
+      "minY": 96,
+      "maxX": 159,
+      "maxY": 159
+    },
+    "rest": {
+      "count": 4096,
+      "minX": 128,
+      "minY": 128,
+      "maxX": 191,
+      "maxY": 191
+    },
+    "linear": {
+      "count": 4096,
+      "minX": 128,
+      "minY": 128,
+      "maxX": 191,
+      "maxY": 191
+    },
+    "warp": {
+      "count": 3072,
+      "minX": 128,
+      "minY": 128,
+      "maxX": 191,
+      "maxY": 191
+    },
+    "warp-v13": {
+      "count": 4096,
+      "minX": 96,
+      "minY": 96,
+      "maxX": 159,
+      "maxY": 159
+    },
+    "missing": {
+      "count": 4096,
+      "minX": 96,
+      "minY": 96,
+      "maxX": 159,
+      "maxY": 159
+    }
+  },
+  "differencesFromRest": {
+    "plain": 0.09375,
+    "rest": 0,
+    "linear": 0,
+    "warp": 0.015625,
+    "warp-v13": 0.09375,
+    "missing": 0.09375
+  }
+}

@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import * as nodePath from 'node:path'
 import { Data, Effect, Schedule, Stream } from 'effect'
 import type {
@@ -8,7 +9,15 @@ import type {
   InstallPhase,
   InstallRoute,
 } from '@wallpaperx/contracts/provider'
-import { escapeRegExp, hostExecFile, hostProcess } from '../../utils/host'
+import { DownloadFailed, messageOf, writeStream } from '../../utils/downloads'
+import {
+  escapeRegExp,
+  hostExecFile,
+  hostProcess,
+  RELEASE_CURRENT,
+  releaseFolder,
+} from '../../utils/host'
+import { isNewerVersion } from '../../utils/version'
 import type {
   HealthRun,
   HostFacts,
@@ -273,15 +282,35 @@ const conflictWith = (
  *   the Nix cache.
  * A new install is refused when an installed package already holds another
  * build of the backend (`conflictWith`), such as `awww-git` or `swww` for awww.
- * `linux-wallpaperengine` has no Debian, Ubuntu or Fedora package and the upstream
- * project publishes no binaries, so there it has no route without Nix; the UI links `docsUrl`.
+ * A backend with a GitHub release (`packages.release`), as `linux-wallpaperengine`
+ * has, is downloaded from it instead, on any machine where that build runs
+ * (`releaseRoute`). The download runs ahead of any copy on PATH, so it also
+ * stands in for one that is broken or too old.
  */
 export const pickInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
+  if (backend.packages.release) return releaseRoute(backend, facts, backend.packages.release)
   if (facts.program) return updateRoute(backend, facts, facts.program)
   const choice = newInstallRoute(backend, facts)
   if (!('route' in choice)) return choice
   const conflict = conflictWith(backend, facts, choice.route)
   return conflict ? { unsupported: conflict } : choice
+}
+
+/**
+ * The release download of `repo`, wherever its build runs: x86_64, and not NixOS,
+ * whose loader is not where a build for other distributions looks for it. Nothing
+ * else on the machine is touched, so neither a password nor another build matters.
+ */
+const releaseRoute = (backend: Backend, facts: HostFacts, repo: string): RouteChoice => {
+  if (facts.os.id === 'nixos') {
+    return {
+      unsupported: `The ${backend.label} build the app downloads does not run on NixOS. Install the wallpaperx Nix package, which brings ${backend.label}.`,
+    }
+  }
+  if (facts.arch !== 'x64') {
+    return { unsupported: `${backend.label} is built for x86_64 only.` }
+  }
+  return { route: { method: 'release', tool: 'github', package: repo, elevated: false } }
 }
 
 const newInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
@@ -380,6 +409,8 @@ const nativeRoute = (backend: Backend, facts: HostFacts): InstallRoute | undefin
 /** The programs that install, or reinstall, a backend by `route`, in order. */
 export const installSteps = (route: InstallRoute, kind: 'install' | 'reinstall'): InstallStep[] => {
   const reinstall = kind === 'reinstall'
+  // The app downloads a release itself, then unpacks it (`unpackStep`)
+  if (route.method === 'release') return []
   if (route.method === 'pacman') {
     // -S reinstalls a package that is already there, so both kinds are the same
     return [
@@ -704,7 +735,57 @@ export const unusableReason = (backend: Backend, run: HealthRun): string | undef
   const command = [backend.command, ...helpArgs(backend).filter((arg) => arg !== '--help')].join(
     ' ',
   )
-  return `This version of ${backend.label} cannot be used: \`${command}\` has no ${missing.join(', ')}. ${backend.label} ${requires.since} or later is needed.`
+  const from = backend.packages.release ? ` from ${backend.packages.release}` : ''
+  return `This version of ${backend.label} cannot be used: \`${command}\` has no ${missing.join(', ')}. ${backend.label} ${requires.since} or later${from} is needed.`
+}
+
+const PROGRAM_VERSION = /^v?(\d+(?:\.\d+)+(?:-[A-Za-z0-9.-]+)?)$/
+
+/**
+ * The version a program printed to stdout for `--version`, without a leading `v`.
+ * Undefined when the run failed, was interrupted, or printed anything else.
+ */
+export const parseProgramVersion = (run: HealthRun): string | undefined => {
+  if (unreadable(run) || run.code !== 0) return undefined
+  return PROGRAM_VERSION.exec(run.stdout.trim())?.[1]
+}
+
+/**
+ * Reads the version from a release-tracked backend binary via `--version` when it
+ * did not come from the app's own release folder. Runs only after `--help` proved
+ * the binary starts, passes `requires.flags` (identifying our fork), and lists
+ * `--version`, so upstream or non-fork builds are never queried or misread.
+ */
+export const readProgramVersion = Effect.fnUntraced(function* (
+  backend: Backend,
+  path: string,
+  run: HealthRun,
+  origin: { source: BackendSource; version?: string },
+) {
+  if (!backend.packages.release || !backend.requires?.since) return undefined
+  if (origin.source.kind === 'release') return undefined
+  if (unreadable(run) || unusableReason(backend, run) !== undefined) return undefined
+  if (!helpListsFlag(`${run.stdout}\n${run.stderr}`, '--version')) return undefined
+  return parseProgramVersion(yield* runHelp(path, ['--version']))
+})
+
+/**
+ * Why the app cannot drive a build of `backend`: its fork version is older than
+ * `requires.since`, the release this version of the app ships with. Checked for
+ * downloaded releases (`origin.version`) and for any other build whose fork
+ * version was read from the binary (`programVersion`). Undefined for distro
+ * package versions or builds whose line cannot be told.
+ */
+export const outdatedReason = (
+  backend: Backend,
+  origin: { source: BackendSource; version?: string },
+  programVersion?: string,
+): string | undefined => {
+  const since = backend.requires?.since
+  if (!backend.packages.release || !since) return undefined
+  const version = origin.source.kind === 'release' ? origin.version : programVersion
+  if (!version || !isNewerVersion(since, version)) return undefined
+  return `This version of ${backend.label} is too old for this version of the app: ${version} is installed, ${since} or later is needed.`
 }
 
 /**
@@ -829,19 +910,265 @@ export const programFile = (
     return { backend, path, file, size, mtimeMs }
   }).pipe(Effect.orElseSucceed(() => undefined))
 
-/** What one help run and a look at its package say about the program at `file`. */
+/** What one help run, optional `--version` probe and package lookup say about the program at `file`. */
 export const programFacts = (
   backend: Backend,
   run: HealthRun,
   origin: { source: BackendSource; version?: string },
+  programVersion?: string,
 ): ProgramFacts => {
   const broken = brokenReason(run)
-  const unusable = unusableReason(backend, run)
+  const unusable = unusableReason(backend, run) ?? outdatedReason(backend, origin, programVersion)
   const accepts = acceptedFlags(backend, run)
+  const version = programVersion ?? origin.version
   return {
     ...origin,
+    ...(version && { version }),
     ...(broken && { broken }),
     ...(unusable && { unusable }),
     ...(accepts && { accepts }),
   }
 }
+
+// ── Releases ────────────────────────────────────────────────────────────────
+
+/** How long GitHub may take to answer, and how long a download may go without a byte. */
+export const RELEASE_TIMEOUT_MS = 30_000
+
+/**
+ * Where the program at `file`, with its links followed, came from when it is a
+ * build the app downloaded for `backend`: `<releaseFolder>/<tag>/...`. Its version
+ * is the tag without a leading `v`. Undefined for any other file.
+ */
+export const releaseSource = (
+  file: string,
+  userData: string,
+  backend: Backend,
+): { source: BackendSource; version: string } | undefined => {
+  const repo = backend.packages.release
+  if (!repo) return undefined
+  const relative = nodePath.relative(releaseFolder(userData, backend), file)
+  const [tag, ...rest] = relative.split(nodePath.sep)
+  if (!tag || rest.length === 0 || tag === '..' || nodePath.isAbsolute(relative)) return undefined
+  return { source: { kind: 'release', package: repo }, version: tag.replace(/^v(?=\d)/, '') }
+}
+
+/** The app's userData folder, where it keeps the builds it downloads (`releaseFolder`). */
+export const appUserData: Effect.Effect<string> = Effect.promise(async () =>
+  (await import('electron')).app.getPath('userData'),
+)
+
+/** One build of a backend in a GitHub release. */
+export interface ReleaseBuild {
+  tag: string
+  /** `<command>-<version>-linux-x86_64.tar.gz`. */
+  name: string
+  url: string
+  /** Its `sha256sum` line, `<name>.sha256`. */
+  checksumUrl: string
+  /** In bytes, as GitHub lists it. */
+  size?: number
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+// A tag becomes a folder name, so it may hold nothing that leaves the folder
+const SAFE_TAG = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
+
+/**
+ * The x86_64 build of `backend` in `release`, GitHub's answer to
+ * `GET /repos/{repo}/releases/latest`: the asset `<command>-<version>-linux-x86_64.tar.gz`
+ * beside its `.sha256`. An error for the user when the answer has none.
+ */
+export const pickReleaseBuild = (
+  backend: Backend,
+  release: unknown,
+): ReleaseBuild | { error: string } => {
+  const where = `the latest ${backend.packages.release ?? backend.label} release`
+  if (
+    !isRecord(release) ||
+    typeof release.tag_name !== 'string' ||
+    !Array.isArray(release.assets)
+  ) {
+    return { error: `GitHub's answer about ${where} could not be read.` }
+  }
+  const tag = release.tag_name
+  if (!SAFE_TAG.test(tag)) return { error: `${where} has a tag the app cannot use: ${tag}` }
+  // A release older than the one the app ships with would read as outdated once installed
+  const version = tag.replace(/^v(?=\d)/, '')
+  const since = backend.requires?.since
+  if (since && isNewerVersion(since, version)) {
+    return {
+      error: `The latest ${backend.packages.release ?? backend.label} release is ${version}, older than the ${since} this version of the app needs.`,
+    }
+  }
+  const files = release.assets.flatMap((asset: unknown) =>
+    isRecord(asset) &&
+    typeof asset.name === 'string' &&
+    typeof asset.browser_download_url === 'string'
+      ? [{ name: asset.name, url: asset.browser_download_url, size: asset.size }]
+      : [],
+  )
+  const pattern = new RegExp(`^${escapeRegExp(backend.command)}-.+-linux-x86_64\\.tar\\.gz$`)
+  const archive = files.find((file) => pattern.test(file.name))
+  if (!archive) return { error: `${where} (${tag}) has no build for x86_64 Linux.` }
+  const checksum = files.find((file) => file.name === `${archive.name}.sha256`)
+  if (!checksum) return { error: `${where} (${tag}) has no checksum for ${archive.name}.` }
+  return {
+    tag,
+    name: archive.name,
+    url: archive.url,
+    checksumUrl: checksum.url,
+    ...(typeof archive.size === 'number' && { size: archive.size }),
+  }
+}
+
+/** The SHA-256 that `sha256sum` output `text` gives for file `name`, in lower case. */
+export const parseChecksum = (text: string, name: string): string | undefined => {
+  for (const line of text.split('\n')) {
+    const match = /^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$/.exec(line.trim())
+    if (match && match[2] === name) return match[1].toLowerCase()
+  }
+  return undefined
+}
+
+/** The folder a release is unpacked into before it replaces anything, beside the builds. */
+export const stagingFolder = (folder: string, tag: string): string =>
+  nodePath.join(folder, `.unpack-${tag}`)
+
+/** Where the archive of release `build` is downloaded to, beside the builds. */
+export const archiveFile = (folder: string, build: ReleaseBuild): string =>
+  nodePath.join(folder, `.download-${build.name}`)
+
+/** The step that unpacks `archive` into `staging`, without the archive's own top folder. */
+export const unpackStep = (archive: string, staging: string): InstallStep => ({
+  file: 'tar',
+  args: ['-xzf', archive, '-C', staging, '--strip-components=1', '--no-same-owner'],
+})
+
+/**
+ * Makes the build unpacked in `staging` the one the app runs: it becomes
+ * `<folder>/<tag>`, and the `current` link moves to it in one rename, so a lookup
+ * meanwhile finds the old build or the new one, never neither. The build the link
+ * left is kept, as a wallpaper may still be running from it; any older ones, and
+ * whatever an earlier download left half done, are removed.
+ */
+export const activateRelease = async (
+  folder: string,
+  tag: string,
+  staging: string,
+): Promise<void> => {
+  const link = nodePath.join(folder, RELEASE_CURRENT)
+  const previous = await fs.readlink(link).catch(() => undefined)
+  const target = nodePath.join(folder, tag)
+  await fs.rm(target, { recursive: true, force: true })
+  await fs.rename(staging, target)
+  const next = nodePath.join(folder, `.${RELEASE_CURRENT}-${process.pid}`)
+  await fs.rm(next, { force: true })
+  await fs.symlink(tag, next)
+  await fs.rename(next, link)
+  const keep = new Set([tag, RELEASE_CURRENT, previous])
+  for (const entry of await fs.readdir(folder)) {
+    if (!keep.has(entry))
+      await fs.rm(nodePath.join(folder, entry), { recursive: true, force: true })
+  }
+}
+
+/** Removes `target`, a file or a folder, when it is there. */
+export const removeFiles = (target: string): Effect.Effect<void> =>
+  Effect.promise(() => fs.rm(target, { recursive: true, force: true }).catch(() => undefined))
+
+/**
+ * GitHub's answer to `url`, asked as a plain client, with no detail about the
+ * user. Fails after `RELEASE_TIMEOUT_MS` without one.
+ */
+const fetchRelease = (url: string): Effect.Effect<Response, DownloadFailed> =>
+  Effect.tryPromise({
+    try: (signal) =>
+      fetch(url, {
+        signal,
+        headers: { 'User-Agent': 'wallpaperx', Accept: 'application/vnd.github+json' },
+        redirect: 'follow',
+      }),
+    catch: (error) => new DownloadFailed({ message: messageOf(error) }),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: RELEASE_TIMEOUT_MS,
+      orElse: () => Effect.fail(new DownloadFailed({ message: 'GitHub did not answer in time.' })),
+    }),
+  )
+
+/** The x86_64 build in the latest release of `backend`'s `packages.release`; fails with why there is none. */
+export const findReleaseBuild = Effect.fnUntraced(function* (backend: Backend) {
+  const repo = backend.packages.release
+  if (!repo) {
+    return yield* new InstallFailed({ message: `${backend.label} has no release to download.` })
+  }
+  const response = yield* fetchRelease(`https://api.github.com/repos/${repo}/releases/latest`)
+  if (response.status === 404) {
+    return yield* new InstallFailed({ message: `${repo} has no release yet.` })
+  }
+  if (!response.ok) {
+    return yield* new InstallFailed({
+      message: `GitHub answered ${response.status} when asked for the latest ${repo} release.`,
+    })
+  }
+  const release: unknown = yield* Effect.promise(() => response.json().catch(() => undefined))
+  const build = pickReleaseBuild(backend, release)
+  if ('error' in build) return yield* new InstallFailed({ message: build.error })
+  return build
+})
+
+const failed = (message: string) => new DownloadFailed({ message })
+
+/**
+ * Downloads `build` to `file`, checking it against its published SHA-256 as it
+ * arrives, and reports the share received to `onProgress`. Fails, with a
+ * message for the user, when the download fails or stalls or the checksum
+ * differs. What arrived is left at `file`, which the caller removes.
+ */
+export const downloadRelease = Effect.fnUntraced(function* (input: {
+  build: ReleaseBuild
+  file: string
+  onProgress: (fraction: number) => Effect.Effect<void>
+}) {
+  const { build, file, onProgress } = input
+  const sums = yield* fetchRelease(build.checksumUrl)
+  if (!sums.ok) return yield* failed(`GitHub answered ${sums.status} for ${build.name}.sha256.`)
+  const sumsText = yield* Effect.tryPromise({
+    try: () => sums.text(),
+    catch: (error) => failed(messageOf(error)),
+  })
+  const expected = parseChecksum(sumsText, build.name)
+  if (!expected) return yield* failed(`${build.name}.sha256 has no checksum for ${build.name}.`)
+
+  const response = yield* fetchRelease(build.url)
+  const { body } = response
+  if (!response.ok || !body) {
+    return yield* failed(`GitHub answered ${response.status} for ${build.name}.`)
+  }
+  const total = Number(response.headers.get('content-length')) || build.size || 0
+  const hash = createHash('sha256')
+  let received = 0
+  const bytes = Stream.fromReadableStream<Uint8Array, DownloadFailed>({
+    evaluate: () => body,
+    onError: (error) => failed(messageOf(error)),
+  }).pipe(
+    Stream.timeoutOrElse({
+      duration: RELEASE_TIMEOUT_MS,
+      orElse: () => Stream.fail(failed(`The download of ${build.name} stalled.`)),
+    }),
+    Stream.tap((chunk) => Effect.sync(() => hash.update(chunk))),
+  )
+  yield* writeStream(bytes, file, (size) => {
+    received += size
+    return total > 0 ? onProgress(Math.min(1, received / total)) : Effect.void
+  })
+  if (hash.digest('hex') !== expected) {
+    return yield* failed(
+      `${build.name} does not match its published checksum, so it was not installed. Try again.`,
+    )
+  }
+  return undefined
+})

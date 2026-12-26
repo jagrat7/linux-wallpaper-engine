@@ -164,6 +164,7 @@ export const APP_PAGE_ROUTES = {
   installed: '/',
   workshop: '/workshop',
   playlists: '/playlists',
+  create: '/create',
   displays: '/displays',
   settings: '/settings',
 } as const

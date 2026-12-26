@@ -3,6 +3,7 @@ import { Schema } from 'effect'
 import { AppInfoRpcs } from './app'
 import { DisplayRpcs } from './display'
 import { InvalidationRpcs } from './invalidation'
+import { MakerRpcs } from './maker'
 import { PlaylistRpcs } from './playlist'
 import { ProviderRpcs } from './provider'
 import { RemoteRpcs } from './remote'
@@ -19,6 +20,7 @@ export const AppRpcs = HealthRpcs.merge(
   AppInfoRpcs,
   DisplayRpcs,
   InvalidationRpcs,
+  MakerRpcs,
   PlaylistRpcs,
   ProviderRpcs,
   RemoteRpcs,

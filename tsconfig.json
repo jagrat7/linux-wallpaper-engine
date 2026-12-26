@@ -13,6 +13,7 @@
     "bombadil/**/*.ts",
     "e2e.config.ts"
   ],
+  "exclude": ["dev/re/out"],
   "compilerOptions": {
     "target": "ESNext",
     "module": "ESNext",
