@@ -7,7 +7,8 @@ The Workshop page browses Steam Workshop wallpapers for Wallpaper Engine (app 43
 - `workshop-discover`: the `Discover` tab (pressed by default) shows sections with `See more` and `Add to favorites`.
 - `workshop-browse`: the `Browse` tab is a paged grid of workshop items.
 - `workshop-search`: `Search workshop...` queries the Workshop.
-- `workshop-filter-sort`: the `Filters` menu and the sort button (`Trending`, ...). These persist as `workshopFilter*` and `workshopSortBy` in the store.
+- `workshop-filter-sort`: the filter bar and its sort button (`Trending`, ...). These persist as `workshopFilter*` and `workshopSortBy` in the store.
+- `workshop-tile-download`: a tile's button downloads the item, with its progress on the tile, and turns into Apply once it is in the library. The same for Wallhaven, dharmx and bjarneo.
 - `workshop-details`: clicking an item opens its details. Subscribing downloads it into the Installed library.
 
 ## How to get to it (user POV)
@@ -33,4 +34,4 @@ Preconditions:
 - Without Steam, the page shows empty or loading sections. That is an environment limitation, not a pass and not necessarily a bug.
 - Subscribing and unsubscribing are real Steam account actions. Never do them by default.
 - Results are live Workshop data and change minute to minute. Assert structure and query relevance, not specific titles.
-- The default workshop age-rating filter is `G` (`1 Filters`).
+- The default workshop age-rating filter is `G` (the `Age rating: G` chip).

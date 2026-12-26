@@ -8,30 +8,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { lastAppliedTargetAtom, type LastAppliedTarget } from '@/contexts/atoms/display-atoms'
+import { lastAppliedTargetAtom } from '@/contexts/atoms/display-atoms'
 import { useAtom, useAtomValue } from '@effect/atom-react'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
-
-// Decide which screen the main apply button should target.
-// lastApplied is the user's remembered pick (null = all displays),
-// which only counts for the wallpaper/playlist it was applied to.
-// Returns a screen name to target one display, or null for all.
-function resolveTargetScreen(
-  displays: { name: string }[] | undefined,
-  lastApplied: LastAppliedTarget | null,
-  itemId: string,
-): string | null {
-  // The remembered screen belongs to a different wallpaper/playlist
-  if (!lastApplied || lastApplied.itemId !== itemId) return null
-  // Trust the stored pick while displays are still loading so the
-  // button label stays stable across app restarts
-  if (!displays) return lastApplied.screen
-  // Single display: targeting is meaningless, use the all-displays default
-  if (displays.length <= 1) return null
-  // Stored screen may have been unplugged — fall back to all displays
-  return displays.some((d) => d.name === lastApplied.screen) ? lastApplied.screen : null
-}
+import { resolveTargetScreen } from './wallpaper-actions.utils'
 
 interface ApplyButtonProps {
   itemId: string

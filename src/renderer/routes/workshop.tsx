@@ -7,6 +7,7 @@ import { WorkshopToolbar } from '@/components/workshop/workshop-toolbar'
 import { WorkshopBrowseView } from '@/components/workshop/workshop-browse-view'
 import { WorkshopDiscoverView } from '@/components/workshop/workshop-discover-view'
 import { WorkshopDetailsPanel } from '@/components/workshop/workshop-details-panel'
+import { WallpaperActionDialogs } from '@/components/wallpaper/wallpaper-action-dialogs'
 import { WallpaperGridShell } from '@/components/wallpaper/wallpaper-grid-shell'
 import { ScrollToTopButton } from '@/components/scroll-to-top-button'
 import { RefreshButton } from '@/components/wallpaper/refresh-button'
@@ -14,12 +15,14 @@ import {
   useBrowseControls,
   useDebouncedWorkshopSearchQuery,
 } from '@/contexts/workshop-search-context'
+import { useWallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperBackground } from '@/contexts/wallpaper-background-context'
 import { call, refetch, runtime } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 import { z } from 'zod'
 import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
+import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
 import { BrowseProviderDropdown } from '@/components/workshop/browse-provider-dropdown'
 import { selectionOn } from '@/components/workshop/browse-source.utils'
 
@@ -48,6 +51,10 @@ function WorkshopPage() {
   // A wallpaper picked on another source does not carry over to this one, nor come back with it
   const selectedWallpaper = selectionOn(selection.selectedWallpaper, remote)
   if (selection.selectedWallpaper && !selectedWallpaper) setSelectedWallpaper(null)
+  const selectedKey = selectedWallpaper
+    ? wallpaperKey(selectedWallpaper.provider, selectedWallpaper.id)
+    : undefined
+  const actions = useWallpaperActions(remote)
   const [mode, setMode] = useAtom(workshopModeAtom)
   const { sort: workshopSortBy, filters } = useBrowseControls(remote)
   const { debouncedSearchQuery } = useDebouncedWorkshopSearchQuery(remote)
@@ -86,18 +93,19 @@ function WorkshopPage() {
       </PageHeader>
 
       <WallpaperGridShell
-        detailsKey={selectedWallpaper?.id}
+        detailsKey={selectedKey}
         details={
           selectedWallpaper ? (
             <WorkshopDetailsPanel
               remote={remote}
               wallpaper={selectedWallpaper}
+              actions={actions}
               onClose={() => setSelectedWallpaper(null)}
             />
           ) : null
         }
       >
-        {(columns) => (
+        {(columns, _width, fullColumns) => (
           <div className="space-y-4">
             {showBrowse ? (
               <WorkshopBrowseView
@@ -106,8 +114,9 @@ function WorkshopPage() {
                 searchQuery={debouncedSearchQuery}
                 sortBy={workshopSortBy}
                 filters={filters}
-                selectedId={selectedWallpaper?.id}
+                selectedKey={selectedKey}
                 onCardClick={toggleWallpaper}
+                actions={actions}
                 columns={columns}
               />
             ) : (
@@ -116,14 +125,17 @@ function WorkshopPage() {
                 remote={remote}
                 sortBy={workshopSortBy}
                 filters={filters}
-                selectedId={selectedWallpaper?.id}
+                selectedKey={selectedKey}
                 onCardClick={toggleWallpaper}
+                actions={actions}
                 columns={columns}
+                fullColumns={fullColumns}
               />
             )}
           </div>
         )}
       </WallpaperGridShell>
+      <WallpaperActionDialogs actions={actions} />
       <ScrollToTopButton />
     </div>
   )

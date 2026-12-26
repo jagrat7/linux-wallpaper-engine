@@ -4,6 +4,7 @@ import type { AppSettings } from '@wallpaperx/contracts/app'
 import { THEME_OPTIONS, type SystemTheme } from '@wallpaperx/contracts/theme'
 import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/wallpaper'
+import { WALLPAPER_COLORS } from '@wallpaperx/contracts/color'
 import { COMPATIBILITY_OPTIONS } from '@wallpaperx/contracts/compatibility'
 import { SORT_OPTIONS, SORT_ORDER_OPTIONS } from '@wallpaperx/contracts/sort'
 import { WORKSHOP_SORT_OPTIONS } from '@wallpaperx/contracts/workshop'
@@ -78,6 +79,7 @@ export const SettingsUpdate = Schema.Struct({
   filterAgeRating: optional(AgeRatings),
   filterTags: optional(Strings),
   filterResolution: optional(Strings),
+  filterColor: optional(list(values(WALLPAPER_COLORS))),
   favoriteDiscoverSectionIds: optional(Strings),
   workshopFilterType: optional(FilterTypes),
   workshopFilterAgeRating: optional(AgeRatings),

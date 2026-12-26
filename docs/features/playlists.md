@@ -31,7 +31,7 @@ Preconditions:
 - Row XPath helper: `ROW="xpath=//h3[text()=\"$P\"]/ancestor::div[.//button[@aria-haspopup=\"menu\"]][1]//button[@aria-haspopup=\"menu\"]"`. Use `--nth 0` for the Apply chevron and `--nth 1` for the `⋮` actions menu.
 
 - **Open the editor.** Run `$LWE drive goto /playlists`, then `$LWE drive click --role button --name "New Playlist"`. `$LWE drive url` ends with `#/playlists/editor`, and `heading "New Playlist"` is visible.
-- **Fill.** Run `$LWE drive fill --role textbox --name "Playlist Name" --value "$P"`. Select two wallpapers by clicking their card headings: `$LWE drive click --role heading --name "<title>" --exact`, twice with different titles. The text `Selected 2 wallpapers` appears.
+- **Fill.** Run `$LWE drive fill --role textbox --name "Playlist Name" --value "$P"`. Select two wallpapers by clicking their card headings: `$LWE drive click --role heading --name "<title>" --exact`, twice with different titles. Each gets a tick in its top left corner; tiles here have no Apply button. The text `Selected 2 wallpapers` appears.
 - **Save.** Run `$LWE drive click --role button --name "Save Playlist"`. The app returns to `/playlists`, and `$LWE drive wait --role heading --name "$P" --exact` succeeds. The row shows `2` and `1m`.
 - **Side effect.** Run `$LWE db "SELECT name, delay FROM playlists WHERE name = '$P'"` and `$LWE db "SELECT i.position, i.wallpaper_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id WHERE p.name = '$P' ORDER BY i.position"`: one row with `delay` 1 (minutes, whatever unit the editor shows), two items. `$LWE steam-config diff` prints `unchanged since launch`: the app never writes Steam's config.
 - **Persist.** Run `$LWE drive reload`, then `$LWE drive wait --role heading --name "$P" --exact`.

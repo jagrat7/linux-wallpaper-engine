@@ -1,17 +1,26 @@
+import { useMemo } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowDown, Star } from 'lucide-react'
 import { WallpaperGridLayout } from '@/components/wallpaper/wallpaper-grid-layout'
 import { IconButton } from '@/components/ui/icon-button'
+import { toWallpaper } from '@/lib/utils'
+import type { RemoteId, RemoteItem } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperActions } from '@/hooks/use-wallpaper-actions'
 
 interface WorkshopDiscoverSectionProps {
   id: string
   title: string
-  wallpapers: Wallpaper[]
+  remote: RemoteId
+  items: readonly RemoteItem[]
+  /** The most tiles to show, enough to fill the section's rows. */
+  limit: number
   totalResults: number
   isFavorite: boolean
-  selectedId?: string
+  selectedKey?: WallpaperKey
   onCardClick: (wallpaper: Wallpaper) => void
+  actions: WallpaperActions
   onFavoriteToggle: (sectionId: string) => void
   onSeeMore: (sectionId: string) => void
   columns: number
@@ -20,15 +29,23 @@ interface WorkshopDiscoverSectionProps {
 export function WorkshopDiscoverSection({
   id,
   title,
-  wallpapers,
+  remote,
+  items,
+  limit,
   totalResults,
   isFavorite,
-  selectedId,
+  selectedKey,
   onCardClick,
+  actions,
   onFavoriteToggle,
   onSeeMore,
   columns,
 }: WorkshopDiscoverSectionProps) {
+  // The same objects until the items change, so that a download's progress renders only its own tile
+  const wallpapers = useMemo(
+    () => items.slice(0, limit).map((item) => toWallpaper(item, remote)),
+    [items, limit, remote],
+  )
   const hasMore = totalResults > wallpapers.length
 
   return (
@@ -72,8 +89,9 @@ export function WorkshopDiscoverSection({
         wallpapers={wallpapers}
         isLoading={false}
         showCompatibilityDot={false}
-        selectedId={selectedId}
+        selectedKey={selectedKey}
         onCardClick={onCardClick}
+        actions={actions}
         columns={columns}
       />
     </motion.section>

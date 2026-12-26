@@ -1,9 +1,7 @@
 import { ArrowLeft, Save, Check, CheckCheck, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
-import { SearchInput } from '@/components/wallpaper/search'
-import { FiltersDropdown } from '../wallpaper/filters-dropdown'
-import { SortDropdown } from '../wallpaper/sort-dropdown'
+import { LibraryFilterBar } from '../wallpaper/library-filter-bar'
 import {
   VirtualizedWallpaperGrid,
   type VirtualizedWallpaperGridHandle,
@@ -14,7 +12,8 @@ import type { Playlist } from '@wallpaperx/contracts/playlist'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { parseWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
-import { useWallpapers, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
+import { useWallpaperColors } from '@/hooks/use-wallpaper-colors'
+import { useWallpapers, countTags, filterAndSortWallpapers } from '@/hooks/use-wallpapers'
 import { useWallpaperSearch } from '@/contexts/wallpaper-search-context'
 import { usePlaylistEditor } from '@/hooks/use-playlist-editor'
 import { useMemo, useCallback, useState, useRef } from 'react'
@@ -34,6 +33,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     sortBy,
     sortOrder,
     filterCompatibility,
+    filterColor,
   } = useWallpaperSearch()
   const [navigateError, setNavigateError] = useState<string | null>(null)
   const gridRef = useRef<VirtualizedWallpaperGridHandle>(null)
@@ -44,34 +44,49 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     appSettings,
   } = useWallpapers()
 
+  const { colors, isReadingColors } = useWallpaperColors(
+    transformedWallpapers,
+    filterColor.length > 0,
+  )
+
   const editor = usePlaylistEditor(editPlaylist)
 
   // Apply search-context filters and sorting
-  const filteredWallpapers = useMemo(
-    () =>
-      filterAndSortWallpapers(transformedWallpapers, {
-        searchQuery,
-        filterType,
-        filterAgeRating,
-        filterTags,
-        filterResolution,
-        filterCompatibility,
-        sortBy,
-        sortOrder,
-        compatibilityMap,
-      }),
-    [
-      transformedWallpapers,
+  const filterOptions = useMemo(
+    () => ({
       searchQuery,
       filterType,
       filterAgeRating,
       filterTags,
       filterResolution,
+      filterCompatibility,
+      filterColor,
       sortBy,
       sortOrder,
-      filterCompatibility,
       compatibilityMap,
+      colors,
+    }),
+    [
+      searchQuery,
+      filterType,
+      filterAgeRating,
+      filterTags,
+      filterResolution,
+      filterCompatibility,
+      filterColor,
+      sortBy,
+      sortOrder,
+      compatibilityMap,
+      colors,
     ],
+  )
+  const filteredWallpapers = useMemo(
+    () => filterAndSortWallpapers(transformedWallpapers, filterOptions),
+    [transformedWallpapers, filterOptions],
+  )
+  const tagCounts = useMemo(
+    () => countTags(transformedWallpapers, filterOptions),
+    [transformedWallpapers, filterOptions],
   )
 
   const isSelected = useCallback(
@@ -124,7 +139,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     (wallpaper: Wallpaper) => {
       if (!isSelected(wallpaper)) return null
       return (
-        <div className="bg-primary ring-primary-foreground/30 animate-in zoom-in-50 fade-in absolute right-2 bottom-2 flex size-6 items-center justify-center rounded-full shadow-md ring-2 shadow-black/30 duration-150 ease-out motion-reduce:animate-none">
+        <div className="bg-primary ring-primary-foreground/30 animate-in zoom-in-50 fade-in pointer-events-none absolute top-2 left-2 flex size-6 items-center justify-center rounded-full shadow-md ring-2 shadow-black/30 duration-150 ease-out motion-reduce:animate-none">
           <Check className="text-primary-foreground size-3.5" strokeWidth={3} />
         </div>
       )
@@ -196,15 +211,11 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
               title={allFilteredSelected ? 'Deselect All' : 'Select All'}
             />
           </div>
-          <SearchInput className="max-w-md flex-1" />
-          <div className="flex items-center gap-1.5">
-            <div className="ring-foreground/10 hover:ring-foreground/30 rounded-lg ring-1">
-              <FiltersDropdown />
-            </div>
-            <div className="ring-foreground/10 hover:ring-foreground/30 rounded-lg ring-1">
-              <SortDropdown />
-            </div>
-          </div>
+          <LibraryFilterBar
+            className="flex-1"
+            count={isLoading ? undefined : filteredWallpapers.length}
+            tagCounts={tagCounts}
+          />
         </div>
       </div>
 
@@ -212,7 +223,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
       <VirtualizedWallpaperGrid
         ref={gridRef}
         wallpapers={filteredWallpapers}
-        isLoading={isLoading}
+        isLoading={isLoading || (isReadingColors && filteredWallpapers.length === 0)}
         compatibilityMap={compatibilityMap}
         showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
         density={appSettings?.wallpaperGridDensity}

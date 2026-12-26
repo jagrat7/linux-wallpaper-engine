@@ -4,15 +4,13 @@ import { appendMissing, columnsForWidth, editedPlaylistSettings, replaceEqualDee
 
 describe('columnsForWidth', () => {
   it.each([
-    ['compact', 630, 3],
-    ['medium', 630, 2],
-    ['large', 630, 1],
-  ] as const)('uses the %s grid density', (density, width, expected) => {
-    expect(columnsForWidth(width, density)).toBe(expected)
-  })
-
-  it('caps the grid at six columns', () => {
-    expect(columnsForWidth(5000, 'compact')).toBe(6)
+    ['compact', 9, 14],
+    ['medium', 7, 10],
+    ['large', 4, 6],
+  ] as const)('fits the %s tiles to the window', (density, at1400, at2560) => {
+    // The grid's width in a 1400px and a 2560px window
+    expect(columnsForWidth(1224, density)).toBe(at1400)
+    expect(columnsForWidth(2330, density)).toBe(at2560)
   })
 
   it('always renders at least one column', () => {

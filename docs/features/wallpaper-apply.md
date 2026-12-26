@@ -4,6 +4,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 
 ## Sub-features
 
+- `apply-tile`: the button on a wallpaper's tile in Installed, and in Browse once it is downloaded, does what the details panel's main button does: `Apply <title>`, or `Apply to <screen> <title>` for the remembered screen, then `Stop <title>`. A failure shows on the tile for 8 seconds, or in the details panel while that is open. An application wallpaper has no button: nothing on Linux draws it.
 - `apply-primary`: the details panel's main button applies to the remembered screen, or to all displays (label `Apply` or `Apply · <screen>`).
 - `apply-screen`: the split-button chevron lists each display (`DP-1`, ...) and `All displays`.
 - `apply-stop`: once the wallpaper is active, the same button reads Stop and the chevron offers `Stop on <screen>` / `Stop all`.
@@ -16,6 +17,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 
 ## How to get to it (user POV)
 
+- Installed or Browse → hover a tile, or reach it with Tab → `Apply`.
 - Installed → click a card → `Apply` in the details panel, or its chevron → a display.
 - The status bar at the bottom of every page, for an active wallpaper.
 - Sidebar `Displays` to inspect.
@@ -31,8 +33,9 @@ Preconditions:
 - To keep the desktop untouched, prefer window mode: in Settings, `$LWE drive click --row "Run in window mode"`. The wallpaper then opens as its own window. Remember that Stop in window mode runs a system-wide `pkill`, which is only safe because the backend count above is 0.
 
 - **Before.** Run `$LWE drive text --css footer`, which prints `<screen> No active wallpaper`. `$LWE db "SELECT * FROM screen_state"` shows no rows.
-- **Open details.** Search for and click a wallpaper titled `$T`, as in `installed-library.md`. Run `$LWE drive wait --role button --name Apply`.
-- **Apply to one display.** Open the chevron and pick the display. The chevron is the unnamed button right after Apply: run `$LWE drive click --css 'xpath=//button[starts-with(normalize-space(.),"Apply")]/following-sibling::button[@aria-haspopup="menu"]'`, then `$LWE drive snapshot --css '[role=menu]'` to read the display names, then `$LWE drive click --role menuitem --name DP-1 --exact`. The button shows `Applying...`, then switches to the stop state. Run `$LWE drive wait --role button --name "Stop wallpaper" --within footer`, and the footer text contains `$T`.
+- **Open details.** Search for and click a wallpaper titled `$T`, as in `installed-library.md`. Run `$LWE drive wait --role button --name Apply --within aside`.
+- **Apply to one display.** Open the chevron and pick the display. The chevron is the unnamed button right after Apply: run `$LWE drive click --css 'xpath=//aside//button[starts-with(normalize-space(.),"Apply")]/following-sibling::button[@aria-haspopup="menu"]'`, then `$LWE drive snapshot --css '[role=menu]'` to read the display names, then `$LWE drive click --role menuitem --name DP-1 --exact`. The button shows `Applying...`, then switches to the stop state. Run `$LWE drive wait --role button --name "Stop wallpaper" --within footer`, and the footer text contains `$T`.
+- **From the tile.** Run `$LWE drive click --role button --name "Apply $T"`. The button spins, then reads `Stop $T`; the footer shows `$T` and `$LWE drive count --css '#wallpaper-details'` prints `0`. Clicking `Stop $T` ends it.
 - **Process side effect.** Run `pgrep -af linux-wallpaperengine`. Exactly one new process exists with `--screen-root DP-1 --bg <workshop id or path>` (or `--window ...` in window mode). `$LWE backends` lists it under "started by this run". `$LWE db "SELECT screen, wallpaper_id, paused FROM screen_state"` has a `DP-1` row naming the wallpaper's id, and its `wallpapers.last_applied_at` is stamped.
 - **Pause / resume.** Run `$LWE drive click --role button --name "Pause wallpaper"`. The button becomes `Resume wallpaper`, the status dot turns warning-colored, and `ps -o stat= -p <pid>` shows `T` (SIGSTOP). Click `Resume wallpaper` and the stat leaves `T`.
 - **Mute.** Run `$LWE drive click --role button --name Mute --exact`. The button becomes `Unmute` and `$LWE store settings | jq .silent` is `true`. The running process is respawned with `--silent` (check `pgrep -af`).

@@ -8,6 +8,8 @@ interface ErrorMessageProps {
   message: string | null
   setMessage: (message: string | null) => void
   className?: string
+  /** The message alone, small and cut after three lines, for over a picture. */
+  compact?: boolean
   /**
    * Auto-dismiss duration in milliseconds, paused while the pointer is over the message.
    * Set to 0 to disable auto-dismiss. Default is 8000ms (8 seconds)
@@ -19,6 +21,7 @@ export const ErrorMessage = ({
   message,
   setMessage,
   className = '',
+  compact = false,
   autoDismissTimeout = 8000,
 }: ErrorMessageProps) => {
   const [hovered, setHovered] = useState(false)
@@ -54,12 +57,28 @@ export const ErrorMessage = ({
       onPointerLeave={() => setHovered(false)}
       className={cn(
         'group text-destructive relative mb-2 flex items-start gap-2 rounded-md py-2 pr-1 pl-3 text-sm',
+        compact && 'text-foreground mb-1 gap-1.5 p-0 text-xs',
         className,
       )}
     >
-      <AlertCircle className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0 flex-1 break-words select-text">{message}</span>
-      <div className="-mt-1 flex shrink-0 opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100">
+      <AlertCircle
+        className={cn(
+          'mt-0.5 size-4 shrink-0',
+          compact && 'text-destructive-foreground mt-px size-3.5',
+        )}
+      />
+      <span
+        title={compact ? message : undefined}
+        className={cn('min-w-0 flex-1 break-words select-text', compact && 'line-clamp-3')}
+      >
+        {message}
+      </span>
+      <div
+        className={cn(
+          '-mt-1 flex shrink-0 opacity-0 transition-opacity duration-200 group-focus-within:opacity-100 group-hover:opacity-100',
+          compact && 'hidden',
+        )}
+      >
         <IconButton
           icon={copied ? Check : Copy}
           size="sm"
