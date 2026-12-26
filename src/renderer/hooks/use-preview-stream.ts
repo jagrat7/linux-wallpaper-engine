@@ -59,7 +59,10 @@ export function usePreviewStream(
     const session = `${url}&session=${crypto.randomUUID()}`
     let onScreen = true
     let wake: (() => void) | null = null
-    const visible = () => document.visibilityState === 'visible' && onScreen
+    // A window nobody sees, on another Wayland workspace too, gets no paints. One paint may cover a
+    // few frames, so the preview catches up after a pause and keeps up on a slow display
+    let unpainted = 0
+    const visible = () => onScreen && unpainted < 6
     const maybeWake = () => {
       if (!visible() && !signal.aborted) return
       wake?.()
@@ -70,7 +73,6 @@ export function usePreviewStream(
       maybeWake()
     })
     observer.observe(canvas)
-    document.addEventListener('visibilitychange', maybeWake, { signal })
     signal.addEventListener('abort', maybeWake)
 
     let first = true
@@ -82,6 +84,12 @@ export function usePreviewStream(
         first = false
         setDrawn({ url, any: true })
       }
+      unpainted += 1
+      if (unpainted > 1) return
+      requestAnimationFrame(() => {
+        unpainted = 0
+        maybeWake()
+      })
     })
 
     const play = async () => {
