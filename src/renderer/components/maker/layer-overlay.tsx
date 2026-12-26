@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent } from 'react'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
+  cameraDistance,
   coversCanvas,
   isLayerShown,
   layerAt,
@@ -54,12 +55,17 @@ interface Drag {
 // Where a canvas box shows over the preview, which the scene's zoom magnifies about its centre
 const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
   const box = zoomBox(canvasBox, document)
+  const turn = `rotateZ(${box.rotation ?? 0}deg) rotateY(${box.tiltY ?? 0}deg) rotateX(${box.tiltX ?? 0}deg)`
+  // The scene's camera looks at the canvas's centre, not the box's
+  const x = ((box.left + box.width / 2) / document.width - 0.5) * 100
+  const y = ((box.top + box.height / 2) / document.height - 0.5) * 100
+  const camera = `translate(${-x}cqw, ${-y}cqh) perspective(${cameraDistance(document) * 100}cqh) translate(${x}cqw, ${y}cqh)`
   return {
     left: `${(box.left / document.width) * 100}%`,
     top: `${(box.top / document.height) * 100}%`,
     width: `${(box.width / document.width) * 100}%`,
     height: `${(box.height / document.height) * 100}%`,
-    rotate: box.rotation ? `${box.rotation}deg` : undefined,
+    transform: box.perspective ? `${camera} ${turn}` : turn,
   }
 }
 

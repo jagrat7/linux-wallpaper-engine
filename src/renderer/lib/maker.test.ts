@@ -1,4 +1,6 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
+import { params } from '#test/helpers/arbitraries'
 import {
   MAKER_EFFECTS,
   MAKER_SCENE_OPTIONS,
@@ -45,6 +47,11 @@ import {
   unzoomPoint,
   zoomBox,
 } from './maker'
+
+const turned = (degreesTurned: number, a: number, b: number) => {
+  const angle = (degreesTurned * Math.PI) / 180
+  return [a * Math.cos(angle) - b * Math.sin(angle), a * Math.sin(angle) + b * Math.cos(angle)]
+}
 
 const picture = {
   version: 1,
@@ -276,6 +283,48 @@ describe('layers on the canvas', () => {
     }
     expect(layerAt(document, 995, 575)?.id).toBe(17)
     expect(layerAt(document, 995, 505)).toBeNull()
+  })
+
+  it('picks a tilted picture where the renderer draws it, flat or in perspective', () => {
+    const degrees = fc.integer({ min: -180, max: 180 })
+    const share = fc.double({ min: -1.5, max: 1.5, noNaN: true })
+    fc.assert(
+      fc.property(
+        fc.record({ tiltX: degrees, tiltY: degrees, rotation: degrees, perspective: fc.boolean() }),
+        fc.tuple(fc.integer({ min: 0, max: 1920 }), fc.integer({ min: 0, max: 1080 })),
+        fc.integer({ min: 20, max: 150 }),
+        share,
+        share,
+        (turn, origin, fov, across, down) => {
+          // Turn a spot of a 120 x 40 picture about X, then Y, then Z, with Z towards the viewer
+          let [x, y, z] = [across * 60, down * 20, 0]
+          ;[y, z] = turned(turn.tiltX, y, z)
+          ;[z, x] = turned(turn.tiltY, z, x)
+          ;[x, y] = turned(turn.rotation, x, y)
+          const facing =
+            Math.cos((turn.tiltX * Math.PI) / 180) * Math.cos((turn.tiltY * Math.PI) / 180)
+          const camera = 540 / Math.tan((fov * Math.PI) / 360)
+          const nearer = turn.perspective ? camera / (camera - z) : 1
+          const point = [
+            960 + (origin[0] + x - 960) * nearer,
+            540 + (origin[1] + y - 540) * nearer,
+          ] as const
+          // Edge-on the picture is a line, and its very edge may round either way
+          fc.pre(Math.abs(facing) > 0.1 && camera - z > 1)
+          fc.pre([across, down].every((side) => Math.abs(Math.abs(side) - 1) > 0.01))
+          const document = {
+            ...structuredClone(picture),
+            layers: [
+              { ...picture.layers[0], ...turn, origin, size: [120, 40] as [number, number] },
+            ],
+            scene: { values: { perspectiveoverridefov: fov } },
+          }
+          const inside = Math.abs(across) < 1 && Math.abs(down) < 1
+          expect(layerAt(document, ...point)?.id).toBe(inside ? 17 : undefined)
+        },
+      ),
+      params(300),
+    )
   })
 })
 

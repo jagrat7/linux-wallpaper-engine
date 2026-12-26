@@ -439,7 +439,14 @@ export const MakerLayer = Schema.Union([
     size: Pair,
     scale: Pair,
     parallaxDepth: Schema.optional(Pair),
+    /** Clockwise, in degrees. */
     rotation: Schema.optional(Schema.Finite),
+    /** Degrees about the picture's own X axis; positive sends its top edge away. */
+    tiltX: Schema.optional(Schema.Finite),
+    /** Degrees about the picture's own Y axis; positive sends its right edge away. */
+    tiltY: Schema.optional(Schema.Finite),
+    /** Draws a tilted picture's near side larger, instead of only narrowing it. */
+    perspective: Schema.optional(Schema.Boolean),
     alpha: Opacity,
     brightness: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
     color: Schema.optional(Schema.String),
