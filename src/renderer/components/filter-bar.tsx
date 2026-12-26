@@ -13,6 +13,7 @@ import {
   isLongList,
   pinId,
   pinnedOptions,
+  showsInSearch,
   standaloneLabel,
   startingPins,
   unpinnedPicks,
@@ -58,7 +59,8 @@ function publishHeight(bar: HTMLDivElement) {
 
 /**
  * Search, filters and sort in one bar, floating at the top of the page as it scrolls. Pinned options and colours stay in the bar;
- * the rest open under it when the search is clicked, where each can be pinned. What doesn't fit scrolls sideways, so
+ * the rest open under it when the search is clicked, where each can be pinned. Of those, a picked tag
+ * shows in the search and the others only as a number on the Filters button. What doesn't fit scrolls sideways, so
  * the bar stays the same height however much is picked or pinned.
  */
 export function FilterBar({
@@ -83,7 +85,10 @@ export function FilterBar({
 
   const pins = allPins[scope] ?? startingPins(fields)
   const pinned = pinnedOptions(fields, pins)
-  const picks = unpinnedPicks(fields, selected, pins)
+  const offBar = unpinnedPicks(fields, selected, pins)
+  const picks = offBar.filter(showsInSearch)
+  // Picked, and nowhere on the bar
+  const hiddenCount = offBar.length - picks.length
   const colors = fields.filter(isColorField)
   // Long lists last, where each has the panel's full width
   const lists = fields
@@ -179,10 +184,16 @@ export function FilterBar({
                 <PopoverTrigger asChild>
                   <IconButton
                     icon={SlidersHorizontal}
-                    title="Filters"
+                    title={hiddenCount > 0 ? `Filters (${hiddenCount} on)` : 'Filters'}
                     aria-label="Filters"
-                    className={cn('shrink-0', isOpen && 'bg-foreground/10 text-primary')}
-                  />
+                    className={cn('relative shrink-0', isOpen && 'bg-foreground/10 text-primary')}
+                  >
+                    {hiddenCount > 0 && (
+                      <span className="bg-primary text-primary-foreground absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-md px-1 text-[10px] font-semibold tabular-nums">
+                        {hiddenCount}
+                      </span>
+                    )}
+                  </IconButton>
                 </PopoverTrigger>
               )}
             </div>

@@ -9,6 +9,8 @@ export interface FilterOption {
 // The filter pinned until the user pins their own: the first of these with few enough options
 const STARTING_FILTERS = ['type', 'category', 'tone']
 const MAX_STARTING_PINS = 6
+// The filters that say what is in a picture, as search words do
+const SEARCH_WORD_FILTERS = ['tags', 'category']
 // Rare enough to leave off the bar until it is pinned
 const NOT_PINNED_AT_START = 'type:application'
 
@@ -66,6 +68,13 @@ export function unpinnedPicks(
     )
     .filter(({ field, option }) => !onBar.has(pinId(field, option)))
 }
+
+/**
+ * Whether a pick shows in the search. The other filters are set once and left on, so they are only
+ * counted; one its filter no longer lists shows too, as the filter list has nothing to turn off.
+ */
+export const showsInSearch = ({ field, option }: FilterOption) =>
+  SEARCH_WORD_FILTERS.includes(field.key) || !field.options.includes(option)
 
 /** An option's name away from its filter's heading, where "G" or "Unknown" alone would say nothing. */
 export const standaloneLabel = ({ field, option }: FilterOption) =>

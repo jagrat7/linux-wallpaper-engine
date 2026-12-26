@@ -9,6 +9,7 @@ import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/w
 import {
   isColorField,
   pinnedOptions,
+  showsInSearch,
   standaloneLabel,
   startingPins,
   unpinnedPicks,
@@ -77,6 +78,24 @@ describe('unpinnedPicks', () => {
       const [pick] = unpinnedPicks(steam, { tags: ['Gone'] }, pins)
       expect(pick.option).toEqual({ label: 'Gone', value: 'Gone' })
     }
+  })
+})
+
+describe('showsInSearch', () => {
+  const inSearch = (fields: FilterField[], selected: Record<string, string[]>) =>
+    unpinnedPicks(fields, selected, [])
+      .filter(showsInSearch)
+      .map(({ option }) => option.label)
+
+  it('keeps what a picture is of, and leaves out the filters set once', () => {
+    expect(inSearch(steam, { tags: ['Nature'], ageRating: ['g'], type: ['scene'] })).toEqual([
+      'Nature',
+    ])
+    expect(inSearch(wallhaven, { category: ['anime'], ratio: ['16x9'] })).toEqual(['Anime'])
+  })
+
+  it('keeps any value its filter no longer lists, as it can only be removed there', () => {
+    expect(inSearch(steam, { ageRating: ['gone'] })).toEqual(['gone'])
   })
 })
 
