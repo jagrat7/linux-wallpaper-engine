@@ -6,7 +6,8 @@ const GREY = HUES
 const MIN_SATURATION = 0.18
 const MIN_VALUE = 0.12
 const GREY_WEIGHT = 0.25
-// A picture counts as at most this many colours, each with at least this part of the picture's weight
+// A picture counts as at most this many colours, each with at least this part of the weight, not of the area: a
+// small neon sign stands out more than a wide dull wall
 const MAX_COLORS = 3
 const MIN_SHARE = 0.1
 // Under this much colour, a hex near black has a hue only by rounding
