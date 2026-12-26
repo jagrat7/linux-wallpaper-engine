@@ -149,6 +149,12 @@ export function FilterBar({
     replaceSearch(before)
   }
 
+  /** The button turns disabled, which would drop the focus out of the open panel. */
+  const clearFromPanel = (clear: () => void) => {
+    clear()
+    panelRef.current?.focus()
+  }
+
   /** Drops a half-typed tag, which filters nothing, once the focus leaves the search and the list. */
   const leaveTag = (event: FocusEvent<HTMLElement>) => {
     const next = event.relatedTarget
@@ -389,11 +395,18 @@ export function FilterBar({
               variant="ghost"
               size="sm"
               disabled={pins.length === 0}
-              onClick={() => setAllPins((previous) => ({ ...previous, [scope]: [] }))}
+              onClick={() =>
+                clearFromPanel(() => setAllPins((previous) => ({ ...previous, [scope]: [] })))
+              }
             >
               Clear pins
             </Button>
-            <Button variant="ghost" size="sm" disabled={!hasFilters} onClick={onClear}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!hasFilters}
+              onClick={() => clearFromPanel(onClear)}
+            >
               Clear filters
             </Button>
           </div>
