@@ -10,7 +10,7 @@ The full list from the December 2026 parity review: open items first, then partl
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
-| 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
+| 3 | Scripts | [x] Property scripts, test runs and diagnostics; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
@@ -57,11 +57,9 @@ This is large because it needs a model import pipeline (meshes, materials, skele
 
 ## SceneScript
 
-The editor has no script editor, script test run or error console.
+Create → Scripts edits layer fields, text and active effect constants. Test scripts runs the draft in a separate headless preview and links errors to the property. Stop or Cancel leaves saved values alone. Save scripts writes the modules with their original values and user bindings. Clear a module to detach it.
 
-The renderer runs SceneScript on layer properties and text with QuickJS (`Scripting/ScriptEngine.cpp:618-770`), but not on effect values.
-
-This is large because it needs a code editor, a test-run mode for previewing scripts without overwriting saved values, an error console that points back to the failing property, and effect-value scripting in the renderer.
+The renderer fork registers effect pass constants and brightness in `Render/Objects/CImage.cpp`. These and property-specific update errors need a renderer release. Testing needs live frame streaming. The editor uses a plain source field and starter snippets. Monaco completion, custom script property controls and a general log console remain open.
 
 ## Text layout
 

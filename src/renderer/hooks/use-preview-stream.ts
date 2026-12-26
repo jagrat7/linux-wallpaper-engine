@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { MAKER_POINTER_SAMPLE_BYTES, MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_POINTER_SAMPLE_BYTES,
+  MAKER_PREVIEW_FPS,
+  type MakerDocument,
+} from '@wallpaperx/contracts/maker'
 import { frameSplitter } from '@/lib/frame-stream'
 
 interface PreviewStream {
@@ -23,6 +27,7 @@ interface PreviewStream {
 export function usePreviewStream(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   url: string | null,
+  test?: { document: MakerDocument; report: (errors: Record<string, string>) => void },
 ): PreviewStream {
   const [drawn, setDrawn] = useState<{ url: string | null; any: boolean }>({
     url: null,
@@ -110,8 +115,21 @@ export function usePreviewStream(
     }
 
     const play = async () => {
-      const response = await fetch(session, { signal, cache: 'no-store' })
+      const response = await fetch(test ? session + '&draft' : session, {
+        signal,
+        cache: 'no-store',
+        ...(test && { method: 'POST', body: JSON.stringify(test.document) }),
+      })
       if (!response.ok || !response.body) throw new Error(await response.text())
+      if (test) {
+        const poll = async () => {
+          const result = await fetch(session + '&console', { signal, cache: 'no-store' })
+          const errors = await result.json()
+          if (!signal.aborted) test.report(errors)
+        }
+        const timer = setInterval(() => void poll().catch(() => undefined), 500)
+        signal.addEventListener('abort', () => clearInterval(timer))
+      }
       const reader = response.body.getReader()
       input.send = () => void sendPointer()
       input.send()
@@ -137,7 +155,7 @@ export function usePreviewStream(
       observer.disconnect()
       input.edges.length = 0
     }
-  }, [canvasRef, url])
+  }, [canvasRef, url, test])
 
   const error = failure && failure.url === url ? failure.error : null
   return {

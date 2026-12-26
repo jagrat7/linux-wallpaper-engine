@@ -69,6 +69,7 @@ import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
+import { SceneScriptEditor } from './scene-script-editor'
 import { PositionPane } from './position-pane'
 import { SidePanes, type SidePanesHandle } from './side-panes'
 import { SectionHeading } from './section-heading'
@@ -347,6 +348,13 @@ export function MakerEditor({
               title="Redo (Ctrl+Shift+Z)"
               disabled={!editor.canRedo}
               onClick={editor.redo}
+            />
+            <SceneScriptEditor
+              id={project.id}
+              document={document}
+              selected={typeof part === 'number' ? part : selected?.id}
+              canTest={snapshot.canStream}
+              change={change}
             />
             <WallpaperSettingsMenu document={document} change={change} />
             <IconButton
