@@ -4,7 +4,6 @@ import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { pinnedFiltersAtom } from '@/contexts/atoms/search-atoms'
-import { useGlass } from '@/hooks/use-glass'
 import { cn } from '@/lib/utils'
 import type { FilterField, Option, RemoteId } from '@wallpaperx/contracts/remote'
 import { FilterList, type FilterMarks } from './filter-list'
@@ -31,16 +30,30 @@ interface FilterBarProps {
   marks?: Record<string, FilterMarks>
   /** How many wallpapers are left, where that is known. */
   count?: number
+  /** The page's own buttons, before the search. */
+  start?: ReactNode
   sort: ReactNode
-  className?: string
 }
 
 const focusRing = 'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none'
 // The left border is clipped away by the bar where a group starts a new row
 const group = 'border-border -ml-px flex min-h-11 items-center border-l px-2'
 
+/** Keeps the bar's height in `--filter-bar-h`, for what sticks to the page under it. */
+function publishHeight(bar: HTMLDivElement) {
+  const root = document.documentElement
+  const observer = new ResizeObserver(() =>
+    root.style.setProperty('--filter-bar-h', `${bar.offsetHeight}px`),
+  )
+  observer.observe(bar)
+  return () => {
+    observer.disconnect()
+    root.style.removeProperty('--filter-bar-h')
+  }
+}
+
 /**
- * Search, filters and sort in one bar. Pinned options and colours stay in view;
+ * Search, filters and sort in one bar, floating at the top of the page as it scrolls. Pinned options and colours stay in view;
  * the rest open under the bar when the search is clicked, where each can be pinned.
  */
 export function FilterBar({
@@ -54,10 +67,9 @@ export function FilterBar({
   onClear,
   marks,
   count,
+  start,
   sort,
-  className,
 }: FilterBarProps) {
-  const glass = useGlass()
   const barRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const [isOpen, setIsOpen] = useState(false)
@@ -86,14 +98,14 @@ export function FilterBar({
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverAnchor asChild>
         <div
-          ref={barRef}
-          className={cn(
-            'border-border focus-within:border-foreground/40 flex min-w-0 flex-wrap items-stretch overflow-hidden rounded-xl border transition-colors',
-            glass || 'bg-card',
-            className,
-          )}
+          ref={(bar) => {
+            barRef.current = bar
+            return bar ? publishHeight(bar) : undefined
+          }}
+          className="glass-bar focus-within:border-foreground/40 sticky top-4 z-20 my-4 flex min-w-0 shrink-0 flex-wrap items-stretch overflow-hidden rounded-xl transition-colors"
         >
           <div className="flex min-h-11 min-w-72 flex-1 flex-wrap items-center gap-1.5 py-1.5 pr-1.5 pl-3">
+            {start}
             <Search className="text-muted-foreground size-4 shrink-0" />
             {picks.map((pick) => (
               <button

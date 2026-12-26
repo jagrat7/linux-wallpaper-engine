@@ -62,7 +62,7 @@ export function ScrollToTopButton({
       type="button"
       onClick={handleClick}
       className={cn(
-        'fixed right-4 bottom-[calc(var(--status-bar-h,0rem)_+_0.5rem)] z-50',
+        'fixed right-4 bottom-(--bottom-bar-space) z-50',
         'flex items-center justify-center',
         'size-10 rounded-full',
         glass,

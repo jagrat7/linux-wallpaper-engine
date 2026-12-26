@@ -8,6 +8,8 @@
 :root {
   --radius: 0.625rem;
   --sidebar: var(--background);
+  /* The floating bottom bar with the gap under it, and the same gap over it */
+  --bottom-bar-space: calc(2.75rem + 2px + 2rem);
 }
 
 /* Default light theme */
@@ -200,8 +202,9 @@
   --color-warning-foreground: var(--warning-foreground);
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Never more than the radius itself is added, so a radius of 0 stays square */
+  --radius-lg: calc(var(--radius) + min(var(--radius), 2px));
+  --radius-xl: calc(var(--radius) + min(var(--radius), 4px));
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -229,6 +232,13 @@
   box-shadow:
     inset 0 1px 0 0 oklch(from var(--foreground) l c h / 0.06),
     0 0 0 0.5px oklch(from var(--background) l c h / 0.3);
+}
+
+/* The bars that float over a page's wallpapers, see-through with or without a page background */
+@utility glass-bar {
+  background: color-mix(in oklch, var(--background) 74%, transparent);
+  backdrop-filter: blur(22px) saturate(1.3);
+  border: 1px solid var(--border);
 }
 
 @utility cv-auto {

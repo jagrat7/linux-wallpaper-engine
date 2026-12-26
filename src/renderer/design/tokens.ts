@@ -148,7 +148,8 @@ export function readTokens(css: string, designMd = '', ownName = 'Project') {
     if (px >= 999) return 'rounded-full'
     const step = radiusSteps.find((name) => {
       const declared = inline[name] ?? ''
-      const [, sign, by] = declared.match(/var\(--radius\)\s*([+-])\s*([\d.]+)px/) ?? []
+      const [, sign, by] =
+        declared.match(/var\(--radius\)\s*([+-])\s*(?:min\(var\(--radius\),\s*)?([\d.]+)px/) ?? []
       const [, times] = declared.match(/var\(--radius\)\s*\*\s*([\d.]+)/) ?? []
       const size = sign && by ? radiusPx + Number(sign + by) : radiusPx * Number(times ?? 1)
       return declared.includes('var(--radius)') && size === px

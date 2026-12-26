@@ -134,7 +134,7 @@ function SettingsPage() {
   }
 
   return (
-    <div className="max-h-[100vh] p-6">
+    <div className="p-6">
       <PageHeader
         title="Settings"
         action={

@@ -78,19 +78,19 @@ function WorkshopPage() {
   }
 
   return (
-    <div className="flex h-full flex-col p-6">
+    <div className="flex min-h-full flex-col p-6">
       <PageHeader
         title="Browse"
         titleAddon={<BrowseProviderDropdown remote={remote} />}
         action={<RefreshButton onClick={handleRefresh} isLoading={refreshing.waiting} />}
-      >
-        <WorkshopToolbar
-          remote={remote}
-          showBrowse={showBrowse}
-          onSelectDiscover={() => setMode('discover')}
-          onSelectBrowse={() => setMode('browse')}
-        />
-      </PageHeader>
+        className="mb-0"
+      />
+      <WorkshopToolbar
+        remote={remote}
+        showBrowse={showBrowse}
+        onSelectDiscover={() => setMode('discover')}
+        onSelectBrowse={() => setMode('browse')}
+      />
 
       <WallpaperGridShell
         detailsKey={selectedKey}

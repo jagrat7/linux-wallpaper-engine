@@ -150,8 +150,8 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
   const visibleIds = () => filteredWallpapers.map((w) => wallpaperKey(w.provider, w.id))
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="mb-6 space-y-4">
+    <div className="flex min-h-full flex-col">
+      <div className="space-y-4">
         {/* Header */}
         <div className="flex flex-row items-center justify-between">
           <div className="flex items-center gap-4">
@@ -195,29 +195,26 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
           setMessage={setNavigateError}
           className="bg-destructive/10"
         />
-
-        {/* Search + filters + select-all */}
-        <div className="flex items-center gap-2">
-          <div className="flex shrink-0 items-center gap-1">
-            <IconButton
-              icon={allFilteredSelected ? XCircle : CheckCheck}
-              size="sm"
-              pressed={allFilteredSelected}
-              onClick={() =>
-                allFilteredSelected
-                  ? editor.handleDeselectAll(visibleIds())
-                  : editor.handleSelectAll(visibleIds())
-              }
-              title={allFilteredSelected ? 'Deselect All' : 'Select All'}
-            />
-          </div>
-          <LibraryFilterBar
-            className="flex-1"
-            count={isLoading ? undefined : filteredWallpapers.length}
-            tagCounts={tagCounts}
-          />
-        </div>
       </div>
+
+      {/* Search + filters + select-all */}
+      <LibraryFilterBar
+        count={isLoading ? undefined : filteredWallpapers.length}
+        tagCounts={tagCounts}
+        start={
+          <IconButton
+            icon={allFilteredSelected ? XCircle : CheckCheck}
+            size="sm"
+            pressed={allFilteredSelected}
+            onClick={() =>
+              allFilteredSelected
+                ? editor.handleDeselectAll(visibleIds())
+                : editor.handleSelectAll(visibleIds())
+            }
+            title={allFilteredSelected ? 'Deselect All' : 'Select All'}
+          />
+        }
+      />
 
       {/* Wallpaper grid */}
       <VirtualizedWallpaperGrid

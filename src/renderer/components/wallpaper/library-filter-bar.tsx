@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { FilterBar } from '@/components/filter-bar'
 import type { FilterMarks } from '@/components/filter-list'
 import { SortMenu } from '@/components/sort-menu'
@@ -25,11 +25,13 @@ interface LibraryFilterBarProps {
   count: number | undefined
   /** How many wallpapers each tag would leave, from `countTags`. */
   tagCounts: Record<string, number>
-  className?: string
+  /** The page's own buttons, at the bar's start and end. */
+  start?: ReactNode
+  end?: ReactNode
 }
 
 /** The filter bar of the user's own library, on Installed and in the playlist editor. */
-export function LibraryFilterBar({ count, tagCounts, className }: LibraryFilterBarProps) {
+export function LibraryFilterBar({ count, tagCounts, start, end }: LibraryFilterBarProps) {
   const { searchQuery, setSearchQuery } = useWallpaperSearchQuery()
   const { sortBy, setSortBy, sortOrder, setSortOrder } = useWallpaperSort()
   const filter = useWallpaperFilter()
@@ -104,15 +106,18 @@ export function LibraryFilterBar({ count, tagCounts, className }: LibraryFilterB
       marks={{ compatibility: COMPATIBILITY_MARKS, tags: { counts: tagCounts } }}
       count={count}
       sort={
-        <SortMenu
-          options={SORT_OPTIONS}
-          value={sortBy}
-          onChange={setSortBy}
-          order={sortOrder}
-          onOrderChange={setSortOrder}
-        />
+        <>
+          <SortMenu
+            options={SORT_OPTIONS}
+            value={sortBy}
+            onChange={setSortBy}
+            order={sortOrder}
+            onOrderChange={setSortOrder}
+          />
+          {end}
+        </>
       }
-      className={className}
+      start={start}
     />
   )
 }

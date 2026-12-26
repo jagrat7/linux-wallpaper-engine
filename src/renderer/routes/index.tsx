@@ -14,7 +14,7 @@ export const Route = createFileRoute('/')({
 
 function InstalledPage() {
   return (
-    <div className="h-full p-6">
+    <div className="min-h-full px-4">
       <WallpaperGrid />
       <ScrollToTopButton />
     </div>

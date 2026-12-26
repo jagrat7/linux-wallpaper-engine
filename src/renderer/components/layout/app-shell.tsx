@@ -1,9 +1,6 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
-import { Sidebar } from './side-bar'
-
-import { StatusBar, STATUS_BAR_HEIGHT } from './bottom-status-bar'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import { BottomBar } from './bottom-bar'
 import { useAtomValue } from '@effect/atom-react'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { WallpaperBackground } from '@/components/wallpaper/wallpaper-background'
@@ -19,35 +16,27 @@ export function AppShell({ children, className }: AppShellProps) {
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
   return (
-    <SidebarProvider defaultOpen={false}>
-      <div
-        className="bg-background relative flex h-screen w-full flex-col overflow-hidden"
-        style={
-          {
-            '--status-bar-h': settings?.showStatusBar ? STATUS_BAR_HEIGHT : '0rem',
-          } as React.CSSProperties
-        }
-      >
-        {settings?.dynamicBackground && <WallpaperBackground />}
-        <div className="relative z-10 flex min-h-0 flex-1">
-          <Sidebar className="z-10" />
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="flex flex-col gap-2 px-[2.5%] pt-3 empty:hidden">
-              <UpdateReminderBanner />
-              <ScanReminderBanner />
-            </div>
-            <main
-              className={cn(
-                'scrollbar-styled min-h-0 flex-1 overflow-auto px-[2.5%] pb-4',
-                className,
-              )}
-            >
-              {children}
-            </main>
-          </div>
+    <div className="bg-background relative flex h-screen w-full flex-col overflow-hidden">
+      {settings?.dynamicBackground && <WallpaperBackground />}
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+        <div className="flex flex-col gap-2 px-4 pt-4 empty:hidden">
+          <UpdateReminderBanner />
+          <ScanReminderBanner />
         </div>
-        {settings?.showStatusBar && <StatusBar className="z-20 shrink-0" />}
+        <main
+          className={cn(
+            'scrollbar-styled min-h-0 flex-1 overflow-auto px-[2.5%] pb-(--bottom-bar-space)',
+            // A page can size itself to the room between the banners and the bottom bar, as 100cqh
+            '[container-type:size]',
+            // What the keyboard focuses scrolls clear of the bars floating over the page
+            'scroll-pt-[calc(var(--filter-bar-h,0rem)_+_2rem)] scroll-pb-(--bottom-bar-space)',
+            className,
+          )}
+        >
+          {children}
+        </main>
       </div>
-    </SidebarProvider>
+      <BottomBar />
+    </div>
   )
 }
