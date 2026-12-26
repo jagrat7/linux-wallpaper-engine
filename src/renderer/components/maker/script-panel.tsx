@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CodeXml, Play, Square, Trash2 } from 'lucide-react'
 import { makerPreviewUrl, type MakerDocument } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ export interface ScriptEditorProps {
   change: MakerChange
 }
 
+const STUCK_MS = 8000
 const starter = 'export function update(value) {\n  return value;\n}'
 const pulse =
   'export function update(value) {\n  return 0.5 + 0.5 * Math.sin(engine.runtime * 2);\n}'
@@ -27,32 +28,65 @@ export function ScriptPanel({
   selected,
   canTest,
   targets,
+  drafts,
+  setDrafts,
+  dirty,
   change,
-  close,
-}: ScriptEditorProps & { targets: ScriptTarget[]; close: () => void }) {
+  cancel,
+  saved,
+}: ScriptEditorProps & {
+  targets: ScriptTarget[]
+  drafts: Record<string, string>
+  setDrafts: (drafts: Record<string, string>) => void
+  dirty: boolean
+  cancel: () => void
+  saved: () => void
+}) {
   const [current, select] = useState(
     () =>
       targets.find((t) => t.owner === selected && t.source) ??
       targets.find((t) => t.owner === selected) ??
       targets[0],
   )
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [errors, report] = useState<Record<string, string>>({})
-  const [test, setTest] = useState<{
-    document: MakerDocument
-    report: typeof report
-    url: string
-  } | null>(null)
+  const [test, setTest] = useState<{ document: MakerDocument; url: string } | null>(null)
+  const [stuck, setStuck] = useState<string | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const code = useRef<HTMLTextAreaElement>(null)
-  const live = usePreviewStream(canvas, test?.url ?? null, test ?? undefined)
+  const live = usePreviewStream(canvas, test?.url ?? null, test?.document)
+
+  useEffect(() => {
+    if (!test) return undefined
+    let ended = false
+    const poll = async () => {
+      const response = await fetch(`${test.url}&console`, { cache: 'no-store' })
+      const found = await response.json()
+      if (!ended && Object.keys(found).length > 0) report(found)
+    }
+    const timer = setInterval(() => void poll().catch(() => undefined), 500)
+    return () => {
+      ended = true
+      clearInterval(timer)
+    }
+  }, [test])
+
+  const waitingFor = live.starting ? test?.url : undefined
+  useEffect(() => {
+    if (!waitingFor) return undefined
+    const timer = setTimeout(() => setStuck(waitingFor), STUCK_MS)
+    return () => clearTimeout(timer)
+  }, [waitingFor])
+
   const source = (target: ScriptTarget) => drafts[target.id] ?? target.source
   const edit = (value: string) => {
     setTest(null)
-    report({})
+    report(
+      Object.fromEntries(
+        Object.entries(errors).filter(([module]) => !current.modules.includes(module)),
+      ),
+    )
     setDrafts({ ...drafts, [current.id]: value })
   }
-  const dirty = targets.some((target) => source(target) !== target.source)
   const apply = (value: MakerDocument) => withScripts(value, targets, drafts)
   const pointer = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -64,7 +98,10 @@ export function ScriptPanel({
   }
   const run = () => {
     report({})
-    setTest({ document: apply(document), report, url: makerPreviewUrl(id, Date.now()) })
+    setTest({
+      document: apply(document),
+      url: `${makerPreviewUrl(id, Date.now())}&test=${crypto.randomUUID()}`,
+    })
   }
   return (
     <DialogContent className="w-[94vw] max-w-5xl gap-0 overflow-hidden p-0">
@@ -156,11 +193,12 @@ export function ScriptPanel({
           </div>
           <div className="scrollbar-styled min-h-20 overflow-y-auto border-t pt-3 text-xs">
             <h3 className="mb-2 font-semibold">Console</h3>
-            {live.error ? (
+            {live.error && (
               <p role="alert" className="text-destructive">
                 {live.error}
               </p>
-            ) : Object.keys(errors).length ? (
+            )}
+            {Object.keys(errors).length > 0 ? (
               Object.entries(errors).map(([key, message]) => {
                 const target = targets.find((t) => t.modules.includes(key))
                 return (
@@ -176,14 +214,16 @@ export function ScriptPanel({
                   </button>
                 )
               })
-            ) : (
+            ) : live.error ? null : (
               <p className="text-muted-foreground">
                 {!canTest
-                  ? 'Testing needs a renderer with live preview support.'
+                  ? 'Testing needs the app window and a linux-wallpaperengine with live preview support.'
                   : !test
                     ? 'Test scripts to see errors here.'
                     : live.starting
-                      ? 'Starting preview…'
+                      ? stuck === test.url
+                        ? 'Still no picture. A script may be stuck in a loop.'
+                        : 'Starting preview…'
                       : 'Running · No errors reported'}
               </p>
             )}
@@ -209,7 +249,7 @@ export function ScriptPanel({
             </>
           )}
         </Button>
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={close}>
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={cancel}>
           Cancel
         </Button>
         <Button
@@ -217,7 +257,7 @@ export function ScriptPanel({
           disabled={!dirty}
           onClick={() => {
             change(apply)
-            close()
+            saved()
           }}
         >
           Save scripts

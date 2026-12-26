@@ -59,6 +59,7 @@ import {
 } from '@/lib/maker'
 import { call, run } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
+import { isElectronRenderer } from '@/lib/platform'
 import { AddLayerMenu } from './add-layer-menu'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
@@ -190,9 +191,10 @@ export function MakerEditor({
     focusRow(next === null ? String(layerId) : `${layerId}:${next}`)
   }
 
-  // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields
+  // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields and dialogs
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || isTyping(event.target) || addingImage) return
+    if (event.target instanceof Element && event.target.closest('[role$="dialog"]')) return
     const key = event.key.toLowerCase()
     if (key === 'z' && !event.shiftKey) editor.undo()
     else if ((key === 'z' && event.shiftKey) || key === 'y') editor.redo()
@@ -353,7 +355,7 @@ export function MakerEditor({
               id={project.id}
               document={document}
               selected={typeof part === 'number' ? part : selected?.id}
-              canTest={snapshot.canStream}
+              canTest={snapshot.canStream && isElectronRenderer()}
               change={change}
             />
             <WallpaperSettingsMenu document={document} change={change} />

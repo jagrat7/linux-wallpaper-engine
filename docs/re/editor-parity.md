@@ -10,7 +10,7 @@ The full list from the December 2026 parity review: open items first, then partl
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
-| 3 | Scripts | [x] Property scripts, test runs and diagnostics; see [SceneScript](#scenescript) |
+| 3 | Scripts | [x] Scripts on layer, text and effect values, with test runs and linked errors. [ ] Autocomplete, script property controls and a few targets are still open; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
@@ -57,9 +57,18 @@ This is large because it needs a model import pipeline (meshes, materials, skele
 
 ## SceneScript
 
-Create → Scripts edits layer fields, text and active effect constants. Test scripts runs the draft in a separate headless preview and links errors to the property. Stop or Cancel leaves saved values alone. Save scripts writes the modules with their original values and user bindings. Clear a module to detach it.
+**Create → Scripts** lists the properties of every layer and active effect that take a script. **Test scripts** plays the draft from a temporary copy of the project, with its own `localStorage`, and lists each error with a link to its property. Nothing is saved until **Save scripts**, which is one undo step. Clearing a script detaches it.
 
-The renderer fork registers effect pass constants and brightness in `Render/Objects/CImage.cpp`. These and property-specific update errors need a renderer release. Testing needs live frame streaming. The editor uses a plain source field and starter snippets. Monaco completion, custom script property controls and a general log console remain open.
+Scripts are kept in `maker.json` and written to `scene.json` as `{ value, script }`, next to a user binding if the property has one (`src/main/utils/maker-scripts.ts`).
+
+The renderer runs scripts on layer properties, text and effect values (`Scripting/ScriptEngine.cpp`, `Render/Objects/CImage.cpp`). Effect values, brightness, the full script API in captions, and errors that name their property need a renderer release newer than v1.3.3. On an older one those scripts do nothing or report no error.
+
+Still open:
+
+- Monaco with autocomplete; the editor is a plain text field with a starter snippet.
+- Controls for the values a script declares with `createScriptProperties`. The script runs with the defaults it declares.
+- Scripts on effect visibility, particle settings, sound volume, groups and scene options.
+- `console.log` output; the console lists errors only.
 
 ## Text layout
 

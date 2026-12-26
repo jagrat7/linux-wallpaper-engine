@@ -5,7 +5,7 @@ import {
   type MakerLayer,
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
-import { makerPropertyLabel } from '@/lib/maker'
+import { layerLabel, makerPropertyLabel } from '@/lib/maker'
 
 export interface ScriptTarget {
   id: string
@@ -29,7 +29,7 @@ export function scriptTargets(layers: MakerLayer[]) {
         id,
         owner: layer.id,
         key,
-        group: layer.name,
+        group: layerLabel(layer),
         label,
         type,
         source: layer.scripts?.[key] ?? '',
@@ -37,13 +37,15 @@ export function scriptTargets(layers: MakerLayer[]) {
       })
     }
     if (layer.kind === 'text') add('text', 'Text', 'String')
-    if (layer.kind === 'image') {
+    if (layer.kind !== 'particle') {
       add('alpha', 'Opacity', 'Number')
+      add('scale', 'Scale', 'Vec3')
+      add('color', 'Color', 'Vec3 · RGB, 0–1')
+    }
+    if (layer.kind === 'image') {
       add('brightness', 'Brightness', 'Number')
       add('angles', 'Rotation', 'Vec3 · degrees')
-      add('scale', 'Scale', 'Vec3')
     }
-    if (layer.kind !== 'particle') add('color', 'Color', 'Vec3 · RGB, 0–1')
     add('visible', 'Shown', 'Boolean')
     add('origin', 'Position', 'Vec3 · Y increases upwards')
     if (layer.kind !== 'text') add('parallaxDepth', 'Parallax depth', 'Vec2')
@@ -59,7 +61,7 @@ export function scriptTargets(layers: MakerLayer[]) {
           id: key + '_' + effect.id,
           owner: effect.id,
           key,
-          group: layer.name + ' / ' + definition.name,
+          group: layerLabel(layer) + ' / ' + definition.name,
           label: makerPropertyLabel(definition, property),
           type:
             control === 'color'

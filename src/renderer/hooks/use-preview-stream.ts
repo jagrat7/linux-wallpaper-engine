@@ -22,12 +22,12 @@ interface PreviewStream {
  * frames, drawn as they arrive. Reading stops while the window is hidden or the canvas is off
  * screen, and a renderer whose frames are not read waits without drawing. A new `url` (after a
  * save) or unmounting cancels the fetch, which stops the renderer. The canvas keeps the last
- * frame until the next stream draws over it.
+ * frame until the next stream draws over it. A `draft` plays instead of the saved project.
  */
 export function usePreviewStream(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   url: string | null,
-  test?: { document: MakerDocument; report: (errors: Record<string, string>) => void },
+  draft?: MakerDocument,
 ): PreviewStream {
   const [drawn, setDrawn] = useState<{ url: string | null; any: boolean }>({
     url: null,
@@ -115,21 +115,12 @@ export function usePreviewStream(
     }
 
     const play = async () => {
-      const response = await fetch(test ? session + '&draft' : session, {
+      const response = await fetch(draft ? `${session}&draft` : session, {
         signal,
         cache: 'no-store',
-        ...(test && { method: 'POST', body: JSON.stringify(test.document) }),
+        ...(draft && { method: 'POST', body: JSON.stringify(draft) }),
       })
       if (!response.ok || !response.body) throw new Error(await response.text())
-      if (test) {
-        const poll = async () => {
-          const result = await fetch(session + '&console', { signal, cache: 'no-store' })
-          const errors = await result.json()
-          if (!signal.aborted) test.report(errors)
-        }
-        const timer = setInterval(() => void poll().catch(() => undefined), 500)
-        signal.addEventListener('abort', () => clearInterval(timer))
-      }
       const reader = response.body.getReader()
       input.send = () => void sendPointer()
       input.send()
@@ -155,7 +146,7 @@ export function usePreviewStream(
       observer.disconnect()
       input.edges.length = 0
     }
-  }, [canvasRef, url, test])
+  }, [canvasRef, url, draft])
 
   const error = failure && failure.url === url ? failure.error : null
   return {
