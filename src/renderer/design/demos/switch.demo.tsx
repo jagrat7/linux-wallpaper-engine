@@ -9,11 +9,11 @@ export default function SwitchDemo() {
     <Rows>
       <Row label="default">
         <Switch aria-label="Mute audio" />
-        <Switch defaultChecked aria-label="Show status bar" />
+        <Switch defaultChecked aria-label="Show displays in bottom bar" />
       </Row>
       <Row label="sm">
         <Switch size="sm" aria-label="Mute audio" />
-        <Switch size="sm" defaultChecked aria-label="Show status bar" />
+        <Switch size="sm" defaultChecked aria-label="Show displays in bottom bar" />
       </Row>
       <Row label="disabled">
         <Switch disabled aria-label="Minimize on close" />

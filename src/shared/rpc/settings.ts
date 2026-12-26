@@ -1,6 +1,6 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import type { AppSettings } from '@wallpaperx/contracts/app'
+import { AUTO_HIDE_BARS_OPTIONS, type AppSettings } from '@wallpaperx/contracts/app'
 import { THEME_OPTIONS, type SystemTheme } from '@wallpaperx/contracts/theme'
 import { SCALING_OPTIONS } from '@wallpaperx/contracts/display'
 import { AGE_RATING_OPTIONS, FILTER_TYPE_OPTIONS } from '@wallpaperx/contracts/wallpaper'
@@ -14,6 +14,8 @@ import { contract } from './schema'
 
 const values = <V extends string>(options: readonly { value: V }[]) =>
   Schema.Literals(options.map((o) => o.value))
+
+const CustomColor = Schema.TemplateLiteral(['#', Schema.String])
 
 const optional = Schema.optional
 // A key left out keeps the setting and null clears it; undefined is neither, so it is refused
@@ -64,6 +66,7 @@ export const SettingsUpdate = Schema.Struct({
   lastWallpaperScreen: clearable(Schema.String),
   showCompatibilityDot: optional(Schema.Boolean),
   showStatusBar: optional(Schema.Boolean),
+  autoHideBars: optional(values(AUTO_HIDE_BARS_OPTIONS)),
   dynamicBackground: optional(Schema.Boolean),
   wallpaperGridDensity: optional(values(WALLPAPER_GRID_DENSITY_OPTIONS)),
   dismissedScanReminder: optional(Schema.Boolean),
@@ -79,7 +82,7 @@ export const SettingsUpdate = Schema.Struct({
   filterAgeRating: optional(AgeRatings),
   filterTags: optional(Strings),
   filterResolution: optional(Strings),
-  filterColor: optional(list(values(WALLPAPER_COLORS))),
+  filterColor: optional(list(Schema.Union([values(WALLPAPER_COLORS), CustomColor]))),
   favoriteDiscoverSectionIds: optional(Strings),
   workshopFilterType: optional(FilterTypes),
   workshopFilterAgeRating: optional(AgeRatings),

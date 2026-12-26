@@ -16,7 +16,7 @@ export const meta: DemoMeta = {
 
 const ROWS = [
   { label: 'Dynamic background', description: 'Show the active wallpaper behind the app' },
-  { label: 'Show status bar', description: 'What each screen is playing, along the bottom' },
+  { label: 'Show displays in bottom bar', description: 'What each screen is playing' },
 ]
 
 export default function SettingsSectionDemo() {

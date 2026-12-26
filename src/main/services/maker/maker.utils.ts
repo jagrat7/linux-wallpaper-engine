@@ -36,6 +36,7 @@ interface Picture {
 
 const THUMBNAIL_WIDTH = 512
 // Particles need a few seconds on screen before a frame shows them
+export const NO_INSTALL_MESSAGE = 'Install Wallpaper Engine through Steam to make wallpapers'
 export const PARTICLE_SETTLE_MS = 2500
 
 export const message = (error: unknown, fallback: string) =>
@@ -145,7 +146,7 @@ export const writeThumbnail = (dir: string, image: Electron.NativeImage): Promis
 export const writeAction = async (
   action: Exclude<MakerAction, { kind: 'preview' }>,
   root: string,
-  assetsDir: string | null,
+  assetsDir: string,
 ): Promise<MakerResult> => {
   if (action.kind === 'create') {
     const picture = decodePicture(action.image)

@@ -75,7 +75,6 @@ import { SectionHeading } from './section-heading'
 import { HANDLE, SECTION_TITLE, SidebarSection } from './sidebar-section'
 import { WallpaperSettingsMenu } from './wallpaper-settings-menu'
 
-const NEEDS_ASSETS = 'Needs Wallpaper Engine installed through Steam'
 // Lines between the editor's bars and the side panel's sections, as in the app's own sidebar
 const DIVIDER = 'border-border/65'
 
@@ -144,13 +143,11 @@ export function MakerEditor({
   // The picked layer, else the top one
   const selected =
     document.layers.find((layer) => layer.id === selectedId) ?? document.layers.at(-1) ?? null
-  const assetsMissing = snapshot.assetsDir === null ? NEEDS_ASSETS : undefined
   // An undo that takes the picture away, or picks another layer, closes its palette
   const palette = selected?.kind === 'image' && browsing === selected.id ? selected : null
   const parts = selected ? layerParts(selected) : []
   const part = pickedPart !== null && parts.includes(pickedPart) ? pickedPart : (parts[0] ?? null)
-  const addEffectUnavailable =
-    assetsMissing ?? (selected?.kind === 'image' ? undefined : 'Effects go on pictures')
+  const addEffectUnavailable = selected?.kind === 'image' ? undefined : 'Effects go on pictures'
 
   // Picking a layer again keeps its row; another layer opens on its first
   const select = (id: number, nextPart?: LayerPart) => {
@@ -558,13 +555,7 @@ export function MakerEditor({
                       <SectionHeading title="Layers" count={document.layers.length} />
                     </h3>
                   }
-                  action={
-                    <AddLayerMenu
-                      onAdd={addLayer}
-                      particlesUnavailable={assetsMissing}
-                      addingImage={addingImage}
-                    />
-                  }
+                  action={<AddLayerMenu onAdd={addLayer} addingImage={addingImage} />}
                   defaultSize="35%"
                   minSize="6rem"
                 >

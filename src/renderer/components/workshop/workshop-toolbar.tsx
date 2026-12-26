@@ -23,45 +23,42 @@ export function WorkshopToolbar({
   const { controls, sort, setSort, filters, toggleFilter, clearFilters } = useBrowseControls(remote)
 
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex shrink-0 items-center gap-1">
-        <IconButton
-          icon={Compass}
-          size="sm"
-          pressed={!showBrowse}
-          onClick={() => {
-            setSearchQuery('')
-            onSelectDiscover()
-          }}
-          title="Discover"
-        />
-        <IconButton
-          icon={LayoutGrid}
-          size="sm"
-          pressed={showBrowse}
-          onClick={() => {
-            setSearchQuery('')
-            onSelectBrowse()
-          }}
-          title="Browse"
-        />
-      </div>
-      <FilterBar
-        className="flex-1"
-        scope={remote}
-        placeholder={
-          remote === 'steam'
-            ? 'Search workshop...'
-            : `Search ${providerDescriptor(remote).label}...`
-        }
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-        fields={controls?.filters ?? []}
-        selected={filters}
-        onToggle={toggleFilter}
-        onClear={clearFilters}
-        sort={<SortMenu options={controls?.sorts ?? []} value={sort} onChange={setSort} />}
-      />
-    </div>
+    <FilterBar
+      scope={remote}
+      placeholder={
+        remote === 'steam' ? 'Search workshop...' : `Search ${providerDescriptor(remote).label}...`
+      }
+      searchQuery={searchQuery}
+      setSearchQuery={setSearchQuery}
+      fields={controls?.filters ?? []}
+      selected={filters}
+      onToggle={toggleFilter}
+      onClear={clearFilters}
+      start={
+        <>
+          <IconButton
+            icon={Compass}
+            size="sm"
+            pressed={!showBrowse}
+            onClick={() => {
+              setSearchQuery('')
+              onSelectDiscover()
+            }}
+            title="Discover"
+          />
+          <IconButton
+            icon={LayoutGrid}
+            size="sm"
+            pressed={showBrowse}
+            onClick={() => {
+              setSearchQuery('')
+              onSelectBrowse()
+            }}
+            title="Browse"
+          />
+        </>
+      }
+      sort={<SortMenu options={controls?.sorts ?? []} value={sort} onChange={setSort} />}
+    />
   )
 }
