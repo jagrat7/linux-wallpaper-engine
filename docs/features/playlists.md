@@ -14,7 +14,7 @@ Playlists rotate through a set of wallpapers on a timer. Users create them in an
 
 ## How to get to it (user POV)
 
-- Sidebar `Playlists`, then `New Playlist`, a row's `Apply`, or a row's `⋮` menu.
+- Bottom bar `Playlists`, then `New Playlist`, a row's `Apply`, or a row's `⋮` menu.
 - The status bar shows the playlist when one is active, and Stop there stops the playlist.
 
 ## Driving it with lwe

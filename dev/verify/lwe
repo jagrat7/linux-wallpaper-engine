@@ -220,7 +220,7 @@ STORE_DIR='$run/config/$STORE_DIR_NAME'
 STEAM_CONFIG='$steam_config'
 GIT_REV=$(git -C "$REPO_DIR" rev-parse --short HEAD)$(git -C "$REPO_DIR" diff --quiet || echo -dirty)
 EOF
-  # Wait for the renderer to mount (sidebar nav is always present)
+  # Wait for the renderer to mount (the bottom bar's pages are always present)
   LWE_RUN="$run" "$0" drive wait --role button --name Installed --timeout 30000 >/dev/null
   echo "ready: run=$run target=$target app=$url cdp=http://127.0.0.1:$cdp_port"
   echo "artifacts: $run/artifacts"

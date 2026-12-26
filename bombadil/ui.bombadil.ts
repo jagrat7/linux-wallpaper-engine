@@ -13,7 +13,7 @@ export {
 } from '@antithesishq/bombadil/browser/defaults'
 
 const STABLE_PAGES = ['Installed', 'Browse', 'Create', 'Playlists', 'Displays', 'Settings']
-const SIDEBAR_PAGES = 6
+const BAR_PAGES = 6
 
 // Browse's sources, in the order its menu lists them, and the providers in Settings
 const SOURCES = ['Steam Wallpaper Engine', 'Wallhaven', 'dharmx', 'bjarneo']
@@ -37,8 +37,8 @@ const LEAVES_THE_MACHINE =
 
 const ui = extract((state) => {
   const doc = state.document
-  const buttons = [...doc.querySelectorAll('[data-sidebar="menu-button"]')]
-  const labels = buttons.map((button) => button.textContent?.trim() ?? '')
+  const buttons = [...doc.querySelectorAll('nav[aria-label="Pages"] button')]
+  const labels = buttons.map((button) => button.getAttribute('aria-label') ?? '')
   const routerErrorScreen = [...doc.querySelectorAll('strong, p')].some((element) => {
     const text = element.textContent?.trim() ?? ''
     return text.startsWith('Something went wrong') || text === 'Not Found'
@@ -46,8 +46,8 @@ const ui = extract((state) => {
   const reactUnmounted =
     doc.readyState === 'complete' && (doc.getElementById('root')?.childElementCount ?? 1) === 0
   const active = buttons
-    .filter((button) => button.getAttribute('data-active') === 'true')
-    .map((button) => button.textContent?.trim() ?? '')
+    .filter((button) => button.getAttribute('aria-current') === 'page')
+    .map((button) => button.getAttribute('aria-label') ?? '')
   // Browse's source, from its menu button, and its search box, which render together
   const sourceButton = doc.querySelector('main button[aria-label^="Provider: "]')
   const search = doc.querySelector<HTMLInputElement>('main input[placeholder^="Search "]')
@@ -75,9 +75,9 @@ const ui = extract((state) => {
 })
 
 const shellOk = () =>
-  ui.current.menuButtons === SIDEBAR_PAGES && ui.current.stablePages && ui.current.hasMain
+  ui.current.menuButtons === BAR_PAGES && ui.current.stablePages && ui.current.hasMain
 
-/** After any action, the sidebar with its six pages and the page area are back within 10 s. */
+/** After any action, the bottom bar with its six pages and the page area are back within 10 s. */
 export const shellRendersAfterEveryAction = always(eventually(shellOk).within(10, 'seconds'))
 
 /** The window only ever shows one of the app's own pages. */
@@ -92,8 +92,8 @@ const PAGE_OF_ROUTE: Record<string, string> = {
   '/settings': 'Settings',
 }
 
-/** The sidebar highlights one page at most, and on a stable page it is that page. */
-export const sidebarHighlightsCurrentPage = always(() => {
+/** The bottom bar highlights one page at most, and on a stable page it is that page. */
+export const barHighlightsCurrentPage = always(() => {
   const { mounted, route, active } = ui.current
   const page = PAGE_OF_ROUTE[route]
   return !mounted || (active.length <= 1 && (page === undefined || active[0] === page))
@@ -112,7 +112,7 @@ export const browseListsItsSources = always(
 
 /**
  * A search typed on one source is never shown on another: right after Browse
- * shows a different source, by its menu, the sidebar or Back, the box is empty.
+ * shows a different source, by its menu, the bottom bar or Back, the box is empty.
  */
 export const newSourceStartsWithNoSearch = always(() => {
   const before = ui.current.source
