@@ -56,6 +56,8 @@ const PINS_ROOM = 320
 const MIN_ONE_ROW = 640
 // How long the pointer may be off the bar and the panel before the panel closes
 const HOVER_CLOSE_MS = 1000
+// Focusing something in the bar would scroll the page back to where the bar sits when it doesn't float
+const inPlace = { preventScroll: true }
 
 /** Lays the bar out in one row, and in two if that leaves too little room for what is in it now. */
 function fitRows(bar: HTMLDivElement) {
@@ -118,6 +120,7 @@ export function FilterBar({
 }: FilterBarProps) {
   const barRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const filtersRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [isOpen, setIsOpen] = useState(false)
@@ -169,7 +172,7 @@ export function FilterBar({
     setTagText('')
     setSearchQuery(before.trimEnd())
     setIsOpen(false)
-    inputRef.current?.focus()
+    inputRef.current?.focus(inPlace)
   }
 
   /** Picks a typed tag, and keeps one that was picked already. */
@@ -194,6 +197,11 @@ export function FilterBar({
     setIsOpen(false)
   }
 
+  /** Hands the focus back to the Filters button when it is in the panel, which is about to close. */
+  const leavePanel = () => {
+    if (panelRef.current?.contains(document.activeElement)) filtersRef.current?.focus(inPlace)
+  }
+
   const keepOpen = () => clearTimeout(closeTimer.current)
 
   /** Closes the panel once the mouse has been off it and the bar for a while, but not while a tag is typed. */
@@ -201,7 +209,10 @@ export function FilterBar({
     keepOpen()
     // A lifted finger leaves too, and a held button is a drag of the scrollbar
     if (!isOpen || typedTag || event.pointerType !== 'mouse' || event.buttons !== 0) return
-    closeTimer.current = setTimeout(() => setIsOpen(false), HOVER_CLOSE_MS)
+    closeTimer.current = setTimeout(() => {
+      leavePanel()
+      setIsOpen(false)
+    }, HOVER_CLOSE_MS)
   }
 
   const type = (text: string) => {
@@ -296,7 +307,7 @@ export function FilterBar({
                 />
               )}
               {lists.length > 0 && (
-                <PopoverTrigger asChild>
+                <PopoverTrigger ref={filtersRef} asChild>
                   <IconButton
                     icon={SlidersHorizontal}
                     title={hiddenCount > 0 ? `Filters (${hiddenCount} on)` : 'Filters'}
@@ -432,10 +443,9 @@ export function FilterBar({
         onOpenAutoFocus={(event) => {
           if (document.activeElement === inputRef.current) event.preventDefault()
         }}
-        // Typing closes this, and must not move on to the Filters button
-        onCloseAutoFocus={(event) => {
-          if (document.activeElement === inputRef.current) event.preventDefault()
-        }}
+        onEscapeKeyDown={leavePanel}
+        // Whatever closes this has put the focus where it belongs
+        onCloseAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={(event) => {
           if (event.target instanceof Node && barRef.current?.contains(event.target))
             event.preventDefault()
