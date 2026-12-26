@@ -37,6 +37,8 @@ import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.t
 // Global ref to tray to avoid GC
 let appTray: AppTray | null = null
 let isQuitting = false
+// How long a hidden window may take to save its last edit before it is shown
+const HELD_CLOSE_MS = 2000
 
 // `--page <name>` opens the app on that page, on a fresh start or in the running instance
 const launchPage = pageFromArgv(process.argv)
@@ -216,12 +218,28 @@ void app.whenReady().then(() => {
       runtime.runFork(revealWindow(mainWindow, pageFromLaunchData(data)))
     })
 
+    // The page holds the window open while its last edit is saved, then closes it (use-maker-editor.ts).
+    // A reload asks the page too, and is not held: this process stays to finish the save
+    let closing = false
+    mainWindow.webContents.on('will-prevent-unload', (e) => {
+      if (!closing) {
+        e.preventDefault()
+        return
+      }
+      closing = false
+      // Still open by then, the save failed or is slow; hidden in the tray, nobody would see why
+      setTimeout(() => {
+        if (!mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show()
+      }, HELD_CLOSE_MS)
+    })
     mainWindow.on('close', (e) => {
       if (shouldMinimizeOnClose() && !isQuitting) {
         e.preventDefault()
         mainWindow.hide()
         appTray?.ensure()
+        return
       }
+      closing = true
     })
 
     serveRpcToWindow(mainWindow)
@@ -247,17 +265,17 @@ void app.whenReady().then(() => {
   screen.on('display-metrics-changed', notifyDisplayChange)
 })
 
-// Dispose tray before quitting
+// The page can still hold the window open here, so nothing is torn down yet
 app.on('before-quit', () => {
-  serviceOf(runtime, RemoteService).disposeRemotes()
   isQuitting = true
-  appTray?.dispose()
-  appTray = null
 })
 
 // Backends die with the app; the next launch restores them from saved state.
 // Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence
 app.on('will-quit', () => {
+  serviceOf(runtime, RemoteService).disposeRemotes()
+  appTray?.dispose()
+  appTray = null
   if (isPrimaryInstance) supervisor.shutdown()
   void runtime.runPromise(database.close).finally(() => runtime.dispose())
 })
@@ -266,7 +284,8 @@ app.on('will-quit', () => {
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !shouldMinimizeOnClose()) {
+  // A quit the page held up ends here, as the window closing by itself
+  if (process.platform !== 'darwin' && (isQuitting || !shouldMinimizeOnClose())) {
     app.quit()
   }
 })
