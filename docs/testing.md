@@ -152,7 +152,7 @@ It needs an X display. CI runs it under `xvfb-run -a`. On a desktop it opens the
 - Assert what the user sees with roles and names, and what the app did from outside: the backend's argv and state, rows in `library.db`, files.
 - Never call `electron.evaluate()`. The packaged app is built with the `EnableNodeCliInspectArguments` fuse off, so it has no main-process inspector. Don't pass `--user-data-dir`, `--inspect*` or `--remote-debugging-*`: the engine owns them.
 - Wait with `expect` and `expect.poll`, never a fixed sleep.
-- Name sidebar pages only by `Installed`, `Browse`, `Playlists`, `Displays` and `Settings`.
+- Name bottom bar pages only by `Installed`, `Browse`, `Playlists`, `Displays` and `Settings`.
 - Never press `Add folder` (it opens the system's folder picker), `Install`, `Reinstall` or `Update`, which would run a real installer.
 - Leave the system tray and minimize-on-close off at the end of a test, so closing the window quits the app.
 - A test stays under a few seconds. Add one only for a path whose failure a user would hit at once; edge cases belong in the `*.test.ts` next to the code.
@@ -206,13 +206,13 @@ Bombadil bundles the spec itself, so it imports only from `@antithesishq/bombadi
 | Export | Holds when |
 | --- | --- |
 | `noUncaughtExceptions`, `noUnhandledPromiseRejections`, `noConsoleErrors` | Bombadil's defaults. The window logs no error at all on the throwaway machine, so no filter is needed. |
-| `shellRendersAfterEveryAction` | `always(eventually(shellOk).within(10, 'seconds'))`: five `[data-sidebar="menu-button"]` buttons, among them `Installed`, `Browse`, `Playlists`, `Displays` and `Settings` (`STABLE_PAGES`), and a `<main>`. |
+| `shellRendersAfterEveryAction` | `always(eventually(shellOk).within(10, 'seconds'))`: five `nav[aria-label="Pages"]` buttons, among them `Installed`, `Browse`, `Playlists`, `Displays` and `Settings` (`STABLE_PAGES`), and a `<main>`. |
 | `routeIsKnown` | The hash route is `/`, `/workshop`, `/playlists`, `/playlists/`, `/playlists/editor`, `/displays` or `/settings`. |
-| `sidebarHighlightsCurrentPage` | At most one sidebar button is active, and on `/`, `/playlists`, `/displays` and `/settings` it is that page's. |
+| `barHighlightsCurrentPage` | At most one bottom bar button is active, and on `/`, `/playlists`, `/displays` and `/settings` it is that page's. |
 | `atMostOneHeading` | `<main>` holds at most one `<h1>`. |
 | `noRouterErrorScreen` | No TanStack Router error screen ("Something went wrong!") or not-found screen ("Not Found"), and `#root` is never emptied by a render crash. |
 | `browseListsItsSources` | Browse's source menu, when open, lists Steam Wallpaper Engine, Wallhaven, dharmx and bjarneo, in that order, and only them. |
-| `newSourceStartsWithNoSearch` | Right after Browse shows another source (by its menu, the sidebar or Back), the search box is empty. |
+| `newSourceStartsWithNoSearch` | Right after Browse shows another source (by its menu, the bottom bar or Back), the search box is empty. |
 | `providersHaveOneButtonEach` | Settings lists all five providers once it has loaded them, each row with one button. |
 | `explore` | Bombadil's `defaultActions`, without clicks on buttons that leave the machine: the updater (`Update now`, `Restart to update`, `Try again`, `View release`), installers (`Install`, `Reinstall`, `Uninstall`, `Update`, `How to install`), Steam (`Download`, `Unsubscribe`, `Open in Steam`) and `Copy`, which writes the X clipboard. |
 
@@ -242,7 +242,7 @@ In CI, download the `bombadil-attempt-<n>` artifact and run the same commands on
 
 ### Rules for a property
 
-- Assert what holds on every page and after every action, and only through roles, `data-*` attributes and the sidebar names in `STABLE_PAGES`.
+- Assert what holds on every page and after every action, and only through roles, `data-*` attributes and the bottom bar names in `STABLE_PAGES`.
 - Bound every `eventually` with `.within(…)`, so a run can end on a violation.
 - A new button that reaches outside the machine (a download, an installer, an external link, the clipboard) goes into `LEAVES_THE_MACHINE` in the same PR.
 - Filter console noise only after a run shows it, and only by its exact text.
@@ -291,7 +291,7 @@ When rebasing onto this PR:
 7. **The UI checks** run on the same window. A pull request that changes the renderer runs them in CI. To run them before pushing: `bun run package && BOMBADIL_TIME_LIMIT=60s xvfb-run -a bun run test:bombadil`.
    - **The Workshop page became Browse (#186)**: `Browse` is in `STABLE_PAGES`, and its route stays `/workshop`.
    - **A new button that leaves the machine** (#186 and #193 added `Install`, `Reinstall`, `Update`, `How to install` and `Copy`, all blocked): add its name to `LEAVES_THE_MACHINE` in `bombadil/ui.bombadil.ts`.
-   - **A new page**: add its hash route to `ROUTES`. If it gets a sidebar button, change `SIDEBAR_PAGES` and, for a stable name, `PAGE_OF_ROUTE`.
+   - **A new page**: add its hash route to `ROUTES`. If it gets a bottom bar button, change `BAR_PAGES` and, for a stable name, `PAGE_OF_ROUTE`.
    - **A new console error or rejection**: fix it in the app. Filter it in the spec only if it comes from outside the app on the throwaway machine, by its exact text, and say why in the PR.
    - **A violation**: replay `trace.bin` (see [A failure](#a-failure)). A real bug is fixed in the PR that made it. Loosen a property only when the rule it states is no longer the app's.
 

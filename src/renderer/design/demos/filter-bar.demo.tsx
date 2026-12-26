@@ -28,6 +28,7 @@ export default function FilterBarDemo() {
   return (
     <FilterBar
       scope="installed"
+      customColors
       placeholder="Search wallpapers..."
       searchQuery={search}
       setSearchQuery={setSearch}
