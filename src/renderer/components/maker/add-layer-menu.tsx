@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import {
+  Box,
   Folder,
   Image as ImageIcon,
   Layers,
@@ -57,6 +58,10 @@ export function AddLayerMenu({ onAdd, addingImage }: AddLayerMenuProps) {
             onAdd('text')
           }}
         >
+          <DropdownMenuItem onClick={() => add('model')}>
+            <Box className="size-4" />
+            3D model or puppet
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('image')}>
             <ImageIcon className="size-4" />
             Picture

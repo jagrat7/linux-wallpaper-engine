@@ -133,6 +133,33 @@ async function writeSound(
   return `sounds/${stem}${extension}`
 }
 
+/** Copies an imported model descriptor or compiled puppet under models/. */
+async function writeModel(
+  dir: string,
+  input: MakerImageInput,
+): Promise<string | { error: string }> {
+  const extension = path.extname(input.name).toLowerCase()
+  if (extension !== '.json' && extension !== '.mdl')
+    return { error: 'Pick a model JSON or MDL file' }
+  const models = path.join(dir, 'models')
+  await fs.mkdir(models, { recursive: true })
+  const stem = await freeName(models, makerTextureStem(input.name), extension)
+  const file = `${stem}${extension}`
+  await fs.writeFile(path.join(models, file), Buffer.from(input.data, 'base64'))
+  if (extension === '.mdl') {
+    const descriptor = `${stem}.json`
+    await fs.writeFile(
+      path.join(models, descriptor),
+      makerJson({
+        material: 'materials/models/default.json',
+        puppet: `models/${file}`,
+      }),
+    )
+    return `models/${descriptor}`
+  }
+  return `models/${file}`
+}
+
 /** Keeps `image`, made small, as the picture the library and the project list show for a project. */
 export const writeThumbnail = (dir: string, image: Electron.NativeImage): Promise<void> =>
   fs.writeFile(
@@ -185,6 +212,21 @@ export const writeAction = async (
     await addLayer((document) =>
       imageLayer(document, nextMakerId(document), texture, picture.width, picture.height),
     )
+  } else if (action.kind === 'addModel') {
+    const model = await writeModel(dir, action.model)
+    if (typeof model !== 'string') return { success: false, error: model.error }
+    await addLayer((document) => ({
+      kind: 'image',
+      id: nextMakerId(document),
+      name: path.basename(action.model.name, path.extname(action.model.name)),
+      visible: true,
+      origin: [document.width / 2, document.height / 2],
+      model,
+      animationLayers: [],
+      size: action.size ?? [Math.min(document.width, 512), Math.min(document.height, 512)],
+      scale: [1, 1],
+      effects: [],
+    }))
   } else if (action.kind === 'addSound') {
     const sound = await writeSound(dir, action.sound)
     if (typeof sound !== 'string') return { success: false, error: sound.error }

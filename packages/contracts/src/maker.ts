@@ -413,6 +413,20 @@ export type MakerEffectInstance = typeof MakerEffectInstance.Type
 // The group or composition layer a picture or solid moves with. Its origin stays on the canvas,
 // like any other layer's
 const Parent = Schema.optional(ObjectId)
+const MakerModelPath = Schema.String.check(Schema.isPattern(/^models\/[\w .()_-]+\.(json|mdl)$/))
+const MakerAnimationLayer = Schema.Struct({
+  /** Unique scene object id for this animation layer. */
+  id: ObjectId,
+  /** Clip id stored in the imported puppet/model. */
+  animation: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** Playback rate, where 1 is the authored speed. */
+  rate: Schema.Finite,
+  /** Blend weight for the clip. */
+  blend: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  /** Adds this clip to the current pose instead of replacing it. */
+  additive: Schema.Boolean,
+})
+export type MakerAnimationLayer = typeof MakerAnimationLayer.Type
 
 const MakerLayerBase = {
   /** Unique within the project; also the object's `id` in scene.json. */
@@ -435,6 +449,10 @@ export const MakerLayer = Schema.Union([
      * draws the layers in it, so its effects apply to them together.
      */
     texture: Schema.optional(Stem),
+    /** Imported model descriptor under models/. */
+    model: Schema.optional(MakerModelPath),
+    /** Animation layers for an imported puppet model. */
+    animationLayers: Schema.optional(Schema.mutable(Schema.Array(MakerAnimationLayer))),
     /** The picture's size in pixels. */
     size: Pair,
     scale: Pair,
@@ -576,6 +594,13 @@ export const MakerAction = Schema.Union([
   }),
   /** An audio file as a new sound layer, copied into the project */
   Schema.Struct({ kind: Schema.Literal('addSound'), id: MakerProjectId, sound: MakerImageInput }),
+  /** A model descriptor or compiled puppet, copied under models/ and shown as a layer. */
+  Schema.Struct({
+    kind: Schema.Literal('addModel'),
+    id: MakerProjectId,
+    model: MakerImageInput,
+    size: Schema.optional(Pair),
+  }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */

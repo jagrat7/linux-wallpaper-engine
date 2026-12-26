@@ -431,6 +431,28 @@ describe('scene project generator', () => {
     expect(paths.filter((file) => file.startsWith('models/'))).toEqual(['models/background.json'])
   })
 
+  it('writes an imported model and its puppet animation layers', () => {
+    const document = newDocument('model', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'image',
+      id: nextMakerId(document),
+      name: 'Character',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      model: 'models/character.json',
+      animationLayers: [{ id: 44, animation: 7, rate: 1.25, blend: 0.75, additive: false }],
+      size: [256, 256],
+      scale: [1, 1],
+      effects: [],
+    })
+    expect(scene(document).objects[1]).toMatchObject({
+      image: 'models/character.json',
+      animationlayers: [
+        { id: 44, animation: 7, rate: 1.25, blend: 0.75, additive: false, visible: true },
+      ],
+    })
+  })
+
   it('writes a sound with its file, how it plays and its volume, and leaves a muted one out', () => {
     const document = newDocument('sound', WIDTH, HEIGHT)
     document.layers.push(sound(true))

@@ -9,6 +9,7 @@ import {
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
@@ -144,6 +145,129 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
+          {layer.model && (
+            <div className="border-border/60 mt-2 border-t pt-2">
+              <div className="mb-1 flex items-center justify-between px-1 text-xs font-medium">
+                <span>Animation clips</span>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() =>
+                    update('animation', (current) =>
+                      current.kind === 'image'
+                        ? {
+                            ...current,
+                            animationLayers: [
+                              ...(current.animationLayers ?? []),
+                              { id: Date.now(), animation: 0, rate: 1, blend: 1, additive: false },
+                            ],
+                          }
+                        : current,
+                    )
+                  }
+                >
+                  Add clip
+                </Button>
+              </div>
+              {(layer.animationLayers ?? []).map((clip, index) => (
+                <div key={clip.id} className="mb-1 grid grid-cols-[1fr_1fr_1fr_auto] gap-1">
+                  <Input
+                    type="number"
+                    aria-label={`Clip ${index + 1} id`}
+                    value={clip.animation}
+                    onChange={(event) =>
+                      update('animation', (current) =>
+                        current.kind === 'image'
+                          ? {
+                              ...current,
+                              animationLayers: (current.animationLayers ?? []).map((item) =>
+                                item.id === clip.id
+                                  ? {
+                                      ...item,
+                                      animation: Math.max(0, Number(event.target.value) || 0),
+                                    }
+                                  : item,
+                              ),
+                            }
+                          : current,
+                      )
+                    }
+                    className={cn(PANEL_FIELD, 'h-7 text-xs')}
+                  />
+                  <Input
+                    type="number"
+                    aria-label={`Clip ${index + 1} rate`}
+                    step="0.1"
+                    value={clip.rate}
+                    onChange={(event) =>
+                      update('animation', (current) =>
+                        current.kind === 'image'
+                          ? {
+                              ...current,
+                              animationLayers: (current.animationLayers ?? []).map((item) =>
+                                item.id === clip.id
+                                  ? { ...item, rate: Number(event.target.value) || 0 }
+                                  : item,
+                              ),
+                            }
+                          : current,
+                      )
+                    }
+                    className={cn(PANEL_FIELD, 'h-7 text-xs')}
+                  />
+                  <Input
+                    type="number"
+                    aria-label={`Clip ${index + 1} blend`}
+                    min="0"
+                    max="1"
+                    step="0.1"
+                    value={clip.blend}
+                    onChange={(event) =>
+                      update('animation', (current) =>
+                        current.kind === 'image'
+                          ? {
+                              ...current,
+                              animationLayers: (current.animationLayers ?? []).map((item) =>
+                                item.id === clip.id
+                                  ? {
+                                      ...item,
+                                      blend: Math.min(
+                                        1,
+                                        Math.max(0, Number(event.target.value) || 0),
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            }
+                          : current,
+                      )
+                    }
+                    className={cn(PANEL_FIELD, 'h-7 text-xs')}
+                  />
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    aria-label={`Remove clip ${index + 1}`}
+                    onClick={() =>
+                      update('animation', (current) =>
+                        current.kind === 'image'
+                          ? {
+                              ...current,
+                              animationLayers: (current.animationLayers ?? []).filter(
+                                (item) => item.id !== clip.id,
+                              ),
+                            }
+                          : current,
+                      )
+                    }
+                  >
+                    ×
+                  </Button>
+                </div>
+              ))}
+              <p className="text-muted-foreground px-1 text-[10px]">Clip ID · rate · blend</p>
+            </div>
+          )}
           <InspectorRow label="Blend mode">
             {(labelId) => (
               <SelectControl

@@ -215,9 +215,20 @@ function layerObject(
       ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
       ...(effects.length > 0 && { effects }),
       image:
-        layer.texture === undefined
+        layer.model ??
+        (layer.texture === undefined
           ? 'models/util/composelayer.json'
-          : `models/${layer.texture}.json`,
+          : `models/${layer.texture}.json`),
+      ...((layer.animationLayers ?? []).length > 0 && {
+        animationlayers: (layer.animationLayers ?? []).map((animation) => ({
+          id: animation.id,
+          animation: animation.animation,
+          rate: animation.rate,
+          blend: animation.blend,
+          additive: animation.additive,
+          visible: true,
+        })),
+      }),
       ...(scaled && { scale: vector(layer.scale[0], layer.scale[1], 1) }),
       size: vector(layer.size[0], layer.size[1]),
     }
@@ -429,6 +440,8 @@ export function imageLayer(
     visible: true,
     origin: [document.width / 2, document.height / 2],
     texture,
+    model: undefined,
+    animationLayers: [],
     size: [width, height],
     scale: [1, 1],
     effects: [],

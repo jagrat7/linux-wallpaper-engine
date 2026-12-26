@@ -9,7 +9,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | # | Gap | Status |
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
-| 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
+| 2 | 3D models and puppets | [~] Partial, model and puppet import plus clip playback controls; see [3D models and puppets](#3d-models-and-puppets) |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
@@ -49,11 +49,11 @@ This is large because it needs an interactive canvas painting tool, stroke raste
 
 ## 3D models and puppets
 
-The editor has no 3D model or puppet import, rigging or animation controls.
+The Create editor can now import a model descriptor (`.json`) or compiled puppet (`.mdl`) as a model layer. The layer is written as the renderer's `image` model path, and puppet clip id, rate and blend controls are written as `animationlayers`. The renderer in this branch already skins the imported puppet mesh and evaluates those animation layers, so an imported puppet can play in preview and when applied.
 
-In the renderer, puppets skin and play animations, but IK stops parsing early and there is no bone physics (`Render/Objects/PuppetModel.cpp:175-191`). Standalone 3D models draw only their rest pose (`Render/Objects/CModel.cpp:412-424, 582-590`).
+The import copies the selected model file only. Material and texture files referenced by a descriptor still need to be present in the project or installed asset set. A compiled `.mdl` is wrapped in a model descriptor, but its original material dependencies are not reconstructed. IK and bone physics remain unsupported (`Render/Objects/PuppetModel.cpp`), and standalone model animation remains limited to the renderer's existing support.
 
-This is large because it needs a model import pipeline (meshes, materials, skeletons and clips) and model/puppet authoring tools, on top of the missing renderer support.
+Remaining parity work includes importing complete model dependency trees, a bone/rig editor, clip discovery and preview scrubbing, IK and bone physics, and full standalone model animation.
 
 ## SceneScript
 

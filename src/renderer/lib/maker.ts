@@ -136,11 +136,15 @@ export const changeLayer = (
 })
 
 /** What the Add menu makes: a kind of layer, or a composition layer. */
-export type NewLayerKind = MakerLayerKind | 'composition'
+export type NewLayerKind = MakerLayerKind | 'composition' | 'model'
 
 /** What a layer was added as: its kind, or a composition layer for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
-  layer.kind === 'image' && layer.texture === undefined ? 'composition' : layer.kind
+  layer.kind === 'image' && layer.model !== undefined
+    ? 'model'
+    : layer.kind === 'image' && layer.texture === undefined
+      ? 'composition'
+      : layer.kind
 
 /** The group a layer is in, if it is in one. */
 export const layerGroup = (layer: MakerLayer): number | undefined =>
