@@ -40,7 +40,7 @@ interface FilterBarProps {
 
 const focusRing = 'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none'
 const group = 'border-border -ml-px flex h-11 min-w-0 items-stretch border-l'
-// In a narrow bar the pins and colours move to a second row; there is never a third
+// In a narrow bar the pins and colours move to a row of their own, and in a tiny one so does the sort
 const secondRow = '@max-6xl:order-3'
 
 /** Keeps the room the bar takes in `--filter-bar-space`, for what sticks to the page under it. */
@@ -119,7 +119,7 @@ export function FilterBar({
             className="glass-bar focus-within:border-foreground/40 flex min-w-0 overflow-hidden rounded-xl [--bar-away:calc(-100%-1rem)] @max-6xl:flex-wrap"
           >
             {start && <div className="flex h-11 shrink-0 items-center gap-1.5 pl-3">{start}</div>}
-            <div className="flex h-11 min-w-80 flex-auto items-center gap-1.5 pr-1.5 pl-3 @max-6xl:min-w-0 @max-6xl:flex-1">
+            <div className="flex h-11 min-w-80 flex-auto items-center gap-1.5 pr-1.5 pl-3 @max-6xl:min-w-56 @max-6xl:flex-1">
               <Search className="text-muted-foreground size-4 shrink-0" />
               {picks.length > 0 && (
                 <ScrollStrip role="group" aria-label="Picked filters" className="h-full gap-1.5">
