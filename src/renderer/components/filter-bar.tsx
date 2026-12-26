@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import type { FilterField, Option, RemoteId } from '@wallpaperx/contracts/remote'
 import { BarColors } from './bar-colors'
 import { FilterList, type FilterMarks } from './filter-list'
+import { QuickFilterLabel } from './quick-filter-label'
 import {
   isColorField,
   isLongList,
@@ -278,15 +279,20 @@ export function FilterBar({
                       key={pinId(pin.field, pin.option)}
                       ref={pickedTags.includes(pin) ? scrollToStart : undefined}
                       type="button"
+                      title={`${pin.field.label}: ${pin.option.label}`}
+                      aria-label={standaloneLabel(pin)}
                       aria-pressed={isPicked(pin.field, pin.option)}
                       onClick={() => onToggle(pin.field, pin.option.value)}
                       className={cn(
-                        'hover:bg-foreground/5 h-7 max-w-40 truncate rounded-md px-2.5 text-sm font-medium transition-colors',
+                        'hover:bg-foreground/5 flex h-7 max-w-44 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors',
                         'aria-pressed:bg-primary aria-pressed:text-primary-foreground',
                         focusRing,
                       )}
                     >
-                      {standaloneLabel(pin)}
+                      <QuickFilterLabel
+                        filter={pin}
+                        dot={marks?.[pin.field.key]?.dots?.[pin.option.value]}
+                      />
                     </button>
                   ))}
                 </ScrollStrip>

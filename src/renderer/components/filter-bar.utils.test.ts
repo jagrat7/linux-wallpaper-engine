@@ -10,6 +10,7 @@ import {
   isColorField,
   pinnedOptions,
   readTypedTag,
+  screenShape,
   showsOnBar,
   standaloneLabel,
   startingPins,
@@ -135,6 +136,15 @@ describe('readTypedTag', () => {
 it('names a rating by its filter, since G alone says nothing', () => {
   const rating = field(steam, 'ageRating')
   expect(standaloneLabel({ field: rating, option: rating.options[0] })).toBe('Age rating: G')
+})
+
+it('shapes a screen like the size it stands for', () => {
+  const wide = screenShape('Ultrawide 3440 x 1440')
+  expect(wide.width / wide.height).toBeCloseTo(3440 / 1440, 0)
+  const tall = screenShape('9x16')
+  expect(tall.height).toBeGreaterThan(tall.width)
+  expect(screenShape('Standard Definition')).toEqual(screenShape('1920x1080'))
+  expect(screenShape('0x0')).toEqual(screenShape('1920x1080'))
 })
 
 it("draws only Wallhaven's colours as a strip", () => {

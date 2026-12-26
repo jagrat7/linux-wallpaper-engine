@@ -85,6 +85,18 @@ export const standaloneLabel = ({ field, option }: FilterOption) =>
     ? `${field.label}: ${option.label}`
     : option.label
 
+const SCREEN_AREA = 160
+const MAX_SCREEN_WIDTH = 24
+
+/** The size in px of a small screen shaped like `value`, such as `3440x1440` or `9x16`; 16:9 if it names no size. */
+export function screenShape(value: string): { width: number; height: number } {
+  const [, w, h] = /(\d+)\s*[x:]\s*(\d+)/i.exec(value) ?? []
+  const ratio = Number(w) / Number(h) || 16 / 9
+  // Of equal area, so a wide one doesn't look bigger than a square one
+  const width = Math.min(Math.sqrt(SCREEN_AREA * ratio), MAX_SCREEN_WIDTH)
+  return { width: Math.round(width), height: Math.max(Math.round(width / ratio), 5) }
+}
+
 /** A `#tag` being typed at the end of the search. */
 export interface TypedTag {
   /** The search before it. */
