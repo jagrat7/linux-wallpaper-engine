@@ -4,6 +4,7 @@ import {
   type MakerDocument,
   type MakerProject,
 } from '@wallpaperx/contracts/maker'
+import { isElectronRenderer } from '@/lib/platform'
 import { call, refetch, registry, run } from '@/lib/rpc'
 
 const SAVE_DELAY_MS = 300
@@ -54,6 +55,8 @@ export function useMakerEditor(project: MakerProject) {
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saves = useRef<Promise<boolean>>(Promise.resolve(true))
+  // The newest edit has no save that ended yet, as `saving` says from the next render on
+  const unsaved = useRef(false)
   const history = useRef<History>({ past: [], future: [], gesture: 0, at: 0 })
   // Each press of a pointer starts a gesture; edits made while it is held join one undo step
   const pointer = useRef({ gesture: 0, down: false })
@@ -84,6 +87,7 @@ export function useMakerEditor(project: MakerProject) {
       .finally(() => {
         // Only the save of the newest edit settles the editor; an older one has a successor
         if (timer.current !== null || latest.current !== next) return
+        unsaved.current = false
         setSaving(false)
         setShownLive(true)
       })
@@ -113,6 +117,7 @@ export function useMakerEditor(project: MakerProject) {
   /** Saves the document again after a save failed. */
   const retry = () => {
     if (timer.current !== null) clearTimeout(timer.current)
+    unsaved.current = true
     setSaving(true)
     return save()
   }
@@ -121,6 +126,7 @@ export function useMakerEditor(project: MakerProject) {
   const show = (next: MakerDocument) => {
     latest.current = next
     setDocument(next)
+    unsaved.current = true
     setSaving(true)
     void showLatestLive()
     if (timer.current !== null) clearTimeout(timer.current)
@@ -179,8 +185,23 @@ export function useMakerEditor(project: MakerProject) {
     show(target)
   }
 
-  // Closing the window sends what is still waiting instead of letting its timer lapse
-  const onUnload = useEffectEvent(() => void flush())
+  // The app window stays open until the newest edit is saved, then closes; when the save fails it
+  // stays, showing why, and the next close goes through. Main lets a reload past this (main.ts).
+  // A browser tab would ask the user instead, so there the save is only sent
+  const onBeforeUnload = useEffectEvent((event: BeforeUnloadEvent) => {
+    // A field takes what was typed into it when it loses focus
+    const { activeElement } = window.document
+    if (activeElement instanceof HTMLElement) activeElement.blur()
+    if (!unsaved.current) return
+    if (!isElectronRenderer()) {
+      void flush()
+      return
+    }
+    event.preventDefault()
+    void flush().then((saved) => {
+      if (saved) window.close()
+    })
+  })
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -193,7 +214,7 @@ export function useMakerEditor(project: MakerProject) {
     window.addEventListener('pointerdown', press, { capture: true, signal })
     window.addEventListener('pointerup', release, { capture: true, signal })
     window.addEventListener('pointercancel', release, { capture: true, signal })
-    window.addEventListener('beforeunload', onUnload, { signal })
+    window.addEventListener('beforeunload', onBeforeUnload, { signal })
     return () => controller.abort()
   }, [])
 

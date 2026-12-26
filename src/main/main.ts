@@ -216,12 +216,21 @@ void app.whenReady().then(() => {
       runtime.runFork(revealWindow(mainWindow, pageFromLaunchData(data)))
     })
 
+    // The page holds the window open while its last edit is saved, then closes it (use-maker-editor.ts).
+    // A reload asks the page too, and is not held: this process stays to finish the save
+    let closing = false
+    mainWindow.webContents.on('will-prevent-unload', (e) => {
+      if (!closing) e.preventDefault()
+      closing = false
+    })
     mainWindow.on('close', (e) => {
       if (shouldMinimizeOnClose() && !isQuitting) {
         e.preventDefault()
         mainWindow.hide()
         appTray?.ensure()
+        return
       }
+      closing = true
     })
 
     serveRpcToWindow(mainWindow)
@@ -266,7 +275,8 @@ app.on('will-quit', () => {
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !shouldMinimizeOnClose()) {
+  // A quit the page held up ends here, as the window closing by itself
+  if (process.platform !== 'darwin' && (isQuitting || !shouldMinimizeOnClose())) {
     app.quit()
   }
 })
