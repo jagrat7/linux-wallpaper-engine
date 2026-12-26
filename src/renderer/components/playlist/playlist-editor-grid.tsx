@@ -199,7 +199,6 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
 
       {/* Search + filters + select-all */}
       <LibraryFilterBar
-        count={isLoading ? undefined : filteredWallpapers.length}
         tagCounts={tagCounts}
         start={
           <IconButton

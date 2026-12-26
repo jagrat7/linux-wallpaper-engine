@@ -21,8 +21,6 @@ const COMPATIBILITY_MARKS: FilterMarks = {
 const toOption = (value: string) => ({ label: value, value })
 
 interface LibraryFilterBarProps {
-  /** How many wallpapers the filters leave; undefined until the library is read. */
-  count: number | undefined
   /** How many wallpapers each tag would leave, from `countTags`. */
   tagCounts: Record<string, number>
   /** The page's own buttons, at the bar's start and end. */
@@ -32,13 +30,7 @@ interface LibraryFilterBarProps {
 }
 
 /** The filter bar of the user's own library, on Installed and in the playlist editor. */
-export function LibraryFilterBar({
-  count,
-  tagCounts,
-  start,
-  end,
-  leadsPage,
-}: LibraryFilterBarProps) {
+export function LibraryFilterBar({ tagCounts, start, end, leadsPage }: LibraryFilterBarProps) {
   const { searchQuery, setSearchQuery } = useWallpaperSearchQuery()
   const { sortBy, setSortBy, sortOrder, setSortOrder } = useWallpaperSort()
   const filter = useWallpaperFilter()
@@ -113,7 +105,6 @@ export function LibraryFilterBar({
       onToggle={toggle}
       onClear={filter.clearAllFilters}
       marks={{ compatibility: COMPATIBILITY_MARKS, tags: { counts: tagCounts } }}
-      count={count}
       sort={
         <>
           <SortMenu

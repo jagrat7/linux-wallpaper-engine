@@ -1,6 +1,7 @@
 import { useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { useAtom } from '@effect/atom-react'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { barColorsAtom, pinnedFiltersAtom } from '@/contexts/atoms/search-atoms'
@@ -34,8 +35,6 @@ interface FilterBarProps {
   onToggle: (field: FilterField, value: string) => void
   onClear: () => void
   marks?: Record<string, FilterMarks>
-  /** How many wallpapers are left, where that is known. */
-  count?: number
   /** Whether the user can add colours of their own, which `onToggle` then gets as `#rrggbb`. */
   customColors?: boolean
   /** The page's own buttons, before the search. */
@@ -84,7 +83,6 @@ export function FilterBar({
   onToggle,
   onClear,
   marks,
-  count,
   customColors = false,
   start,
   sort,
@@ -125,8 +123,7 @@ export function FilterBar({
   const typedTag = readTypedTag(searchQuery + tagText, fields)
   // What Enter picks; a # alone names nothing yet
   const nextTag = typedTag?.text.trim() ? typedTag.matches[0] : undefined
-  const canClear =
-    searchQuery + tagText !== '' || Object.values(selected).some((values) => values.length > 0)
+  const hasFilters = Object.values(selected).some((values) => values.length > 0)
 
   // While a tag is typed, only the tags it could be
   const shownLists = typedTag
@@ -138,7 +135,8 @@ export function FilterBar({
       })
     : lists
 
-  const finishTag = (before: string) => {
+  /** Leaves `before` as the search, ready for more typing. */
+  const replaceSearch = (before: string) => {
     setTagText('')
     setSearchQuery(before.trimEnd())
     setIsOpen(false)
@@ -148,7 +146,7 @@ export function FilterBar({
   /** Picks a typed tag, and keeps one that was picked already. */
   const pickTag = ({ field, option }: FilterOption, before: string) => {
     if (!isPicked(field, option)) onToggle(field, option.value)
-    finishTag(before)
+    replaceSearch(before)
   }
 
   /** Drops a half-typed tag, which filters nothing, once the focus leaves the search and the list. */
@@ -236,26 +234,16 @@ export function FilterBar({
                 }}
                 className="placeholder:text-muted-foreground h-7 min-w-36 flex-1 bg-transparent px-1 text-sm outline-none @max-6xl:min-w-16"
               />
-              {count !== undefined && (
-                <span
-                  className="text-muted-foreground text-sm tabular-nums"
-                  aria-label={`${count} wallpapers`}
-                >
-                  {count}
-                </span>
-              )}
-              {canClear && (
+              {searchQuery + tagText !== '' && (
                 <IconButton
                   icon={X}
                   size="sm"
                   className="shrink-0"
-                  title="Clear all"
-                  aria-label="Clear all"
-                  onClick={() => {
-                    setSearchQuery('')
-                    setTagText('')
-                    onClear()
-                  }}
+                  title="Clear search"
+                  aria-label="Clear search"
+                  // Keeps the focus in the search, or a half-typed tag would be dropped before the click
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => replaceSearch('')}
                 />
               )}
               {lists.length > 0 && (
@@ -389,11 +377,18 @@ export function FilterBar({
             isPinned={(option) => pins.includes(pinId(field, option))}
             onToggle={(option) => {
               onToggle(field, option.value)
-              if (typedTag) finishTag(typedTag.before)
+              if (typedTag) replaceSearch(typedTag.before)
             }}
             onTogglePin={(option) => togglePin(pinId(field, option))}
           />
         ))}
+        {hasFilters && !typedTag && (
+          <div className="bg-card sticky -bottom-4 col-span-full -mb-4 flex justify-end py-2">
+            <Button variant="outline" size="sm" onClick={onClear}>
+              Clear filters
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   )

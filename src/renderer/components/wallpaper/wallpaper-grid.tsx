@@ -188,12 +188,7 @@ export function WallpaperGrid() {
 
   return (
     <div className="flex h-full flex-col">
-      <GridHeader
-        onRefresh={handleRefresh}
-        isLoading={isFetching}
-        count={isLoading ? undefined : wallpapers.length}
-        tagCounts={tagCounts}
-      />
+      <GridHeader onRefresh={handleRefresh} isLoading={isFetching} tagCounts={tagCounts} />
 
       <WallpaperGridShell
         detailsKey={selectedKey}
