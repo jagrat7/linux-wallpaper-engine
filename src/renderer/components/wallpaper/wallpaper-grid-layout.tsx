@@ -1,27 +1,28 @@
-import { type ReactNode } from 'react'
 import { FolderOpen, type LucideIcon } from 'lucide-react'
 
-import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/empty-state'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
 import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
-import { WALLPAPER_GRID_SKELETON_COUNT } from '@wallpaperx/contracts/grid'
-import { useGlass } from '@/hooks/use-glass'
-import { WallpaperGridCardItem } from './wallpaper-grid-card-item'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_GRID_SKELETON_ROWS } from '@wallpaperx/contracts/grid'
+import type { WallpaperActions } from '@/hooks/use-wallpaper-actions'
+import { wallpaperGridStyle } from '@/lib/utils'
+import { WallpaperCard } from './wallpaper-card'
+import { WallpaperGridSkeleton } from './wallpaper-grid-skeleton'
 
 interface WallpaperGridLayoutProps {
   wallpapers: Wallpaper[]
   isLoading: boolean
   compatibilityMap?: Record<string, CompatibilityStatus>
   showCompatibilityDot?: boolean
-  selectedId?: string
-  isSelected?: (wallpaper: Wallpaper) => boolean
+  selectedKey?: WallpaperKey
   onCardClick: (wallpaper: Wallpaper) => void
+  /** Puts a Download or Apply button on each tile. */
+  actions?: WallpaperActions
   emptyIcon?: LucideIcon
   emptyMessage?: string
   emptySubMessage?: string
-  renderCardOverlay?: (wallpaper: Wallpaper) => ReactNode
   columns: number
 }
 
@@ -30,27 +31,16 @@ export function WallpaperGridLayout({
   isLoading,
   compatibilityMap,
   showCompatibilityDot = true,
-  selectedId,
-  isSelected,
+  selectedKey,
   onCardClick,
+  actions,
   emptyIcon: EmptyIcon = FolderOpen,
   emptyMessage = 'No wallpapers found',
   emptySubMessage,
-  renderCardOverlay,
   columns,
 }: WallpaperGridLayoutProps) {
-  // Resolved once for the whole grid — cards must not subscribe individually.
-  const glass = useGlass()
-  const gridStyle = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }
-
   if (isLoading) {
-    return (
-      <div className="grid gap-4" style={gridStyle}>
-        {Array.from({ length: WALLPAPER_GRID_SKELETON_COUNT }).map((_, i) => (
-          <Skeleton key={i} className="aspect-square rounded-xl" />
-        ))}
-      </div>
-    )
+    return <WallpaperGridSkeleton columns={columns} rows={WALLPAPER_GRID_SKELETON_ROWS} />
   }
 
   if (wallpapers.length === 0) {
@@ -58,19 +48,23 @@ export function WallpaperGridLayout({
   }
 
   return (
-    <div className="grid gap-4" style={gridStyle}>
-      {wallpapers.map((wallpaper) => (
-        <WallpaperGridCardItem
-          key={wallpaper.id}
-          wallpaper={wallpaper}
-          selected={isSelected?.(wallpaper) ?? selectedId === wallpaper.id}
-          onClick={onCardClick}
-          compatibilityStatus={compatibilityMap?.[wallpaperKey(wallpaper.provider, wallpaper.id)]}
-          showCompatibilityDot={showCompatibilityDot}
-          glassClassName={glass}
-          overlay={renderCardOverlay?.(wallpaper)}
-        />
-      ))}
+    <div style={wallpaperGridStyle(columns)}>
+      {wallpapers.map((wallpaper) => {
+        const key = wallpaperKey(wallpaper.provider, wallpaper.id)
+        return (
+          <WallpaperCard
+            key={key}
+            wallpaper={wallpaper}
+            selected={selectedKey === key}
+            onClick={onCardClick}
+            compatibilityStatus={compatibilityMap?.[key]}
+            showCompatibilityDot={showCompatibilityDot}
+            {...actions?.tileProps(wallpaper)}
+            onAction={actions?.onTileAction}
+            onClearError={actions?.clearError}
+          />
+        )
+      })}
     </div>
   )
 }

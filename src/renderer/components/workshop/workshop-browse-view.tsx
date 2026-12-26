@@ -9,14 +9,17 @@ import { toWallpaper } from '@/lib/utils'
 import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
 import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperActions } from '@/hooks/use-wallpaper-actions'
 
 interface WorkshopBrowseViewProps {
   remote: RemoteId
   searchQuery: string
   sortBy: string | undefined
   filters: Record<string, string[]>
-  selectedId: string | undefined
+  selectedKey: WallpaperKey | undefined
   onCardClick: (w: Wallpaper) => void
+  actions: WallpaperActions
   columns: number
 }
 
@@ -25,8 +28,9 @@ export function WorkshopBrowseView({
   searchQuery,
   sortBy,
   filters,
-  selectedId,
+  selectedKey,
   onCardClick,
+  actions,
   columns,
 }: WorkshopBrowseViewProps) {
   const [page, setPage] = useState(1)
@@ -71,8 +75,9 @@ export function WorkshopBrowseView({
         wallpapers={wallpapers}
         isLoading={isLoading(result)}
         showCompatibilityDot={false}
-        selectedId={selectedId}
+        selectedKey={selectedKey}
         onCardClick={onCardClick}
+        actions={actions}
         columns={columns}
         emptyIcon={Store}
         emptyMessage="No workshop items found"

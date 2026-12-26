@@ -180,13 +180,20 @@ export function findScrollParent(node: HTMLElement | null): HTMLElement | null {
   return null
 }
 
+/** A grid of wallpaper tiles, with the gap every one of them has. */
+export const wallpaperGridStyle = (columns: number) => ({
+  display: 'grid',
+  gap: WALLPAPER_GRID_GAP,
+  gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+})
+
 export function columnsForWidth(
   width: number,
   density: WallpaperGridDensity = DEFAULT_WALLPAPER_GRID_DENSITY,
 ): number {
   const minCardWidth = WALLPAPER_GRID_MIN_CARD_WIDTH[density]
   return Math.min(
-    MAX_WALLPAPER_GRID_COLUMNS,
+    MAX_WALLPAPER_GRID_COLUMNS[density],
     Math.max(1, Math.floor((width + WALLPAPER_GRID_GAP) / (minCardWidth + WALLPAPER_GRID_GAP))),
   )
 }

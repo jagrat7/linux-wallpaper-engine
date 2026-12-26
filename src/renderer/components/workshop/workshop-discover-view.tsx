@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, Star, Store } from 'lucide-react'
 import { useAtomSet, useAtomValue } from '@effect/atom-react'
 import { Atom } from 'effect/reactivity'
 import { WallpaperGridLayout } from '@/components/wallpaper/wallpaper-grid-layout'
+import { WallpaperGridSkeleton } from '@/components/wallpaper/wallpaper-grid-skeleton'
 import { WorkshopConnectionPrompt } from '@/components/workshop/workshop-connection-prompt'
 import { WorkshopDiscoverSection } from '@/components/workshop/workshop-discover-section'
 import { WorkshopPagination } from '@/components/workshop/workshop-pagination'
@@ -15,13 +16,15 @@ import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
 import type { BrowseQuery, RemoteId, RemoteSection } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { AppSettings } from '@wallpaperx/contracts/app'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperActions } from '@/hooks/use-wallpaper-actions'
 import {
   DEFAULT_FAVORITE_DISCOVER_SECTION_IDS,
   DISCOVER_SECTION_LIMIT,
 } from '@wallpaperx/contracts/workshop'
 import {
   DISCOVER_SECTION_BATCH_SIZE,
-  SKELETON_CARDS_PER_SECTION,
+  DISCOVER_SECTION_ROWS,
   SKELETON_SECTION_COUNT,
 } from '@wallpaperx/contracts/grid'
 
@@ -46,9 +49,12 @@ interface WorkshopDiscoverViewProps {
   remote: RemoteId
   sortBy: string | undefined
   filters: Record<string, string[]>
-  selectedId: string | undefined
+  selectedKey: WallpaperKey | undefined
   onCardClick: (w: Wallpaper) => void
+  actions: WallpaperActions
   columns: number
+  /** The columns without the details panel. A section fills its rows with this many. */
+  fullColumns: number
 }
 
 function shuffleSections(sections: readonly RemoteSection[]): RemoteSection[] {
@@ -81,9 +87,11 @@ export function WorkshopDiscoverView({
   remote,
   sortBy,
   filters,
-  selectedId,
+  selectedKey,
   onCardClick,
+  actions,
   columns,
+  fullColumns,
 }: WorkshopDiscoverViewProps) {
   const glass = useGlass()
   const [visibleSectionCount, setVisibleSectionCount] = useState(DISCOVER_SECTION_BATCH_SIZE)
@@ -166,6 +174,11 @@ export function WorkshopDiscoverView({
   const focusedError = errorOf(focusedResult)
   const isFocusedFetching = focusedResult.waiting
 
+  const focusedWallpapers = useMemo(
+    () => focusedData?.items.map((item) => toWallpaper(item, remote)) ?? [],
+    [focusedData, remote],
+  )
+
   const loadMoreRef = useRef<HTMLDivElement | null>(null)
 
   const hasMore = visibleSectionCount < orderedSections.length
@@ -178,7 +191,7 @@ export function WorkshopDiscoverView({
       {
         id: section.id,
         title: section.title,
-        wallpapers: result.items.map((item) => toWallpaper(item, remote)),
+        items: result.items,
         totalResults: result.total ?? result.items.length,
       },
     ]
@@ -240,7 +253,7 @@ export function WorkshopDiscoverView({
             <div className="space-y-2">
               <div className="border-border flex items-center justify-between gap-3 border-b pb-2">
                 <div className="flex items-baseline gap-3">
-                  <Skeleton className="h-7 w-40" />
+                  <Skeleton className="h-6 w-40" />
                   <span className="text-muted-foreground text-xs">
                     See more <ArrowDown className="inline-block size-3" />
                   </span>
@@ -254,14 +267,7 @@ export function WorkshopDiscoverView({
                 />
               </div>
             </div>
-            <div
-              className="grid gap-4"
-              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-            >
-              {Array.from({ length: SKELETON_CARDS_PER_SECTION }).map((__, skeletonIndex) => (
-                <Skeleton key={skeletonIndex} className="aspect-[4/3] rounded-xl" />
-              ))}
-            </div>
+            <WallpaperGridSkeleton columns={columns} rows={DISCOVER_SECTION_ROWS} />
           </div>
         ))}
       </div>
@@ -269,7 +275,6 @@ export function WorkshopDiscoverView({
   }
 
   if (isFocused) {
-    const focusedWallpapers = focusedData?.items.map((item) => toWallpaper(item, remote)) ?? []
     return (
       <div className="space-y-4">
         <div className="border-border flex items-center justify-between gap-3 border-b pb-2">
@@ -289,8 +294,9 @@ export function WorkshopDiscoverView({
           wallpapers={focusedWallpapers}
           isLoading={isFocusedFetching}
           showCompatibilityDot={false}
-          selectedId={selectedId}
+          selectedKey={selectedKey}
           onCardClick={onCardClick}
+          actions={actions}
           columns={columns}
           emptyIcon={Store}
           emptyMessage="No wallpapers in this category"
@@ -316,8 +322,9 @@ export function WorkshopDiscoverView({
         wallpapers={[]}
         isLoading={false}
         showCompatibilityDot={false}
-        selectedId={selectedId}
+        selectedKey={selectedKey}
         onCardClick={onCardClick}
+        actions={actions}
         columns={columns}
         emptyIcon={Store}
         emptyMessage="No discover categories found"
@@ -333,11 +340,14 @@ export function WorkshopDiscoverView({
           key={section.id}
           id={section.id}
           title={section.title}
-          wallpapers={section.wallpapers}
+          remote={remote}
+          items={section.items}
+          limit={fullColumns * DISCOVER_SECTION_ROWS}
           totalResults={section.totalResults}
           isFavorite={favoriteSectionIds.includes(section.id)}
-          selectedId={selectedId}
+          selectedKey={selectedKey}
           onCardClick={onCardClick}
+          actions={actions}
           onFavoriteToggle={onToggleFavoriteSection}
           onSeeMore={onSeeMore}
           columns={columns}

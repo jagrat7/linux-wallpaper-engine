@@ -4,7 +4,8 @@ The Installed page lists every Wallpaper Engine wallpaper downloaded through Ste
 
 ## Sub-features
 
-- `library-list`: the grid renders local wallpapers as cards (`img` + `heading [level=3]`).
+- `library-list`: the grid renders local wallpapers as square tiles, 4px apart (`img` + `heading [level=3]`). The size setting picks how many fit: at 1400px, 9 Compact, 7 Medium or 4 Large.
+- `library-tile`: hovering a tile, or reaching it with Tab, shows its name and its button over the picture. A touch screen without a mouse always shows them. A picture that is missing or does not load shows the name instead.
 - `library-search`: the `Search wallpapers...` box narrows the grid by title as you type.
 - `library-filter`: the `Filters` menu toggles Tags, Compatibility, Resolution, Age rating and Type. The button label counts active filters, for example `1 Filters` for the default age rating `G`.
 - `library-sort`: the sort menu offers Name, Date Added, Size, Recent and Ascending/Descending.
@@ -31,6 +32,7 @@ Preconditions:
 - **Filter.** Open the filters menu and pick a tag. Run `$LWE drive click --role button --name Filters`, `$LWE drive snapshot --css '[role=menu]'` to list the options, then `$LWE drive click --role menuitem --name "<tag>" --exact` and `$LWE drive press --key Escape`. The button reads `2 Filters` and the grid shrinks. Undo it with `Filters` → `Clear All`, which also clears the default `G`, so re-check `G`, or relaunch. The choice persists to the store as `filterTags`, readable with `$LWE store settings`.
 - **Sort.** Run `$LWE drive click --role button --name Name --exact`, then `$LWE drive click --role menuitem --name Size`. The sort button now reads `Size` and the card order changes. `$LWE store settings` shows `"sortBy": "size"`.
 - **Preview.** Run `$LWE drive attr --css '[data-wallpaper-path] img' --attr src`, which prints a `data:image/webp` still. `$LWE drive hover --css '[data-wallpaper-path]' --nth 0` on an animated one turns it into the preview file's own URL.
+- **Tile.** Run `$LWE drive hover --role heading --name "$T" --exact`, then `$LWE drive screenshot`: the name and `Apply` are over the bottom of the picture. The button itself is in [Apply wallpaper](./wallpaper-apply.md) (`apply-tile`).
 - **Details.** Click a card. Run `$LWE drive click --role heading --name "$T" --exact`, then `$LWE drive wait --role heading --name "$T" --exact --within aside` and `$LWE drive snapshot --css aside --path $A/library-details.aria.txt`. The panel has `heading "$T" [level=2]`, an `Apply` button, `Type`/`Resolution`/`Size`, and a `Settings` section. If `--within aside` doesn't match, use `--css 'xpath=//*[@role="complementary" or local-name()="aside"]'` with `snapshot`.
 - **Proof.** Run `$LWE drive screenshot --path $A/library-details.png`. The screenshot shows the sidebar, the filtered or searched grid, and the open details panel.
 
@@ -40,4 +42,5 @@ Preconditions:
 - Default age-rating filter `G` hides R and PG13 wallpapers. A wallpaper missing from the grid may just be filtered out.
 - A heading is both the card title and the panel title once the panel is open. Use `--exact`, and scope to the panel when asserting it opened.
 - `Refresh` rescans disk and can take seconds with large libraries. Wait for a known heading.
+- Headless Chromium has no mouse, so `lwe`'s `web` target shows every tile's name and button at rest, as on a touch screen. To see the hover look, open the run's URL in a Chromium started with `--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4`.
 - Content depends on the user's Steam library. Never record a specific title as a permanent precondition.
