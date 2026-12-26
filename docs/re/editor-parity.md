@@ -13,7 +13,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
-| 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
+| 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [x] Painting masks with a brush done; see [Painting masks](#painting-masks) for what is left. |
 | 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230. Tilting a layer isn't possible, because the renderer doesn't support it. |
 | 8 | Mouse-driven effects (parallax, Cursor Ripple, X-Ray, Depth Parallax) never move in the preview | [x] Done in #224 |
 | 9 | Zoom the preview with the scroll wheel, and drag to pan | [x] Done in #225 |
@@ -41,11 +41,14 @@ This is large because it needs a timeline and curve editor UI, per-channel keyfr
 
 ## Painting masks
 
-The editor has no brush tool for painting effect masks directly on the canvas. Wallpaper Engine exposes a closable brush panel with mode, size, opacity and hardness controls ([editor-ui.md](editor-ui.md#window-and-panels), table "Brush and overlays").
+Every texture slot whose shader annotation has `"mode": "opacitymask"` (the catalog's `mask: true`) can be painted on the preview: opacity masks, Cursor Ripple's collision mask, Blend Gradient's gradient mask and the time offsets. The brush has the Paint and Erase modes, size, opacity and hardness, and a tint shows the mask over the preview. A stroke lands where the pointer is on a moved, scaled, rotated or zoomed picture.
 
-The renderer already draws mask textures on effects.
+Each stroke writes a new R8 texture to `materials/masks/<effect>_mask_<sha1>`, the folder and naming Wallpaper Engine uses, so the editor's undo only has to name the one before. Those no longer used are deleted at the project's first edit after the app starts. The PNG beside it is what the brush paints on next time. The preview restarts after a stroke, as it does after any change of texture.
 
-This is large because it needs an interactive canvas painting tool, stroke rasterization and undo history into mask image files, and brush overlays over the preview.
+Wallpaper Engine's brush also has these, which the editor lacks:
+
+- Flow maps (`flowmask`: Water Flow, Fire, Shake's direction), colour masks (`rgbmask`: blend textures) and depth maps (`depth`: Depth Parallax). They still take a picture.
+- The Smooth mode, a grey level to paint with (Amount), its eyedropper, and Isolate effect.
 
 ## 3D models and puppets
 
