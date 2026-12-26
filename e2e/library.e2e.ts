@@ -63,7 +63,11 @@ previewTest(
     const original = /^local-file:.*preview\.gif$/
 
     await expect(preview(aurora.title)).toHaveAttribute('src', still)
-    await expect(preview(neon.title)).toHaveAttribute('src', original)
+    // A picture that does not load gives way to the wallpaper's name
+    await expect(
+      electron.locator(`main .cv-auto:has(button[aria-label="${neon.title}"]) span[dir="auto"]`),
+    ).toHaveText(neon.title)
+    await expect(preview(neon.title)).toHaveCount(0)
 
     await card.hover()
     await expect(preview(aurora.title)).toHaveAttribute('src', original)
