@@ -14,11 +14,12 @@ interface AppShellProps {
 
 export function AppShell({ children, className }: AppShellProps) {
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const autoHide = settings?.autoHideBars === 'both' ? 'top bottom' : settings?.autoHideBars
 
   return (
     <div
       className="bg-background relative flex h-screen w-full flex-col overflow-hidden"
-      data-auto-hide-bars={settings?.autoHideBars || undefined}
+      data-auto-hide={autoHide}
     >
       {settings?.dynamicBackground && <WallpaperBackground />}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">

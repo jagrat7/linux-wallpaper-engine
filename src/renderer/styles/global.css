@@ -243,7 +243,49 @@
   border: 1px solid var(--border);
 }
 
-/* Around a floating bar. With `Auto-hide bars` on, the bar slides past the window's edge until the
+/* Fades a sideways scroller at an end that has more; one that fits has no timeline, so no fade */
+@property --fade-left {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-right {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scroll-fade-x {
+  0% {
+    --fade-left: 0px;
+    --fade-right: 2rem;
+  }
+  10%,
+  90% {
+    --fade-left: 2rem;
+    --fade-right: 2rem;
+  }
+  100% {
+    --fade-left: 2rem;
+    --fade-right: 0px;
+  }
+}
+
+@utility scroll-fade-x {
+  scrollbar-width: none !important;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--fade-left),
+    black calc(100% - var(--fade-right)),
+    transparent
+  );
+  animation: scroll-fade-x linear both;
+  animation-timeline: scroll(self inline);
+}
+
+/* Around a floating bar. One that `Auto-hide bars` picks slides past the window's edge until the
    pointer is on that edge or the bar, or the keyboard or an open menu is in it. */
 .bar-zone {
   pointer-events: none;
@@ -266,42 +308,48 @@
   }
 }
 
-[data-auto-hide-bars] {
+[data-auto-hide~='bottom'] {
   --bottom-bar-space: 1rem;
+
+  & > .bar-zone {
+    & > .bar-edge {
+      display: block;
+    }
+
+    &:not(:hover, :has(:focus-visible, [aria-expanded='true'])) > .glass-bar {
+      transition-delay: 300ms;
+      translate: 0 var(--bar-away);
+    }
+  }
+}
+
+[data-auto-hide~='top'] main {
+  --filter-bar-space: 1rem;
 
   & .bar-edge {
     display: block;
   }
 
-  & main {
-    --filter-bar-space: 1rem;
-  }
-
   /* Reminders sit between the filter bar and the window's edge, so pointing at them shows it too */
   &
-    .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true']), .bar-reveal:hover + main *)
-    > .glass-bar {
-    transition-delay: 300ms;
-  }
+    .bar-zone:not(
+      :hover,
+      :has(:focus-visible, [aria-expanded='true']),
+      .bar-reveal:hover + main *
+    ) {
+    & > .glass-bar {
+      transition-delay: 300ms;
+    }
 
-  & footer.glass-bar,
-  & [data-leads-page] > .glass-bar {
-    .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true']), .bar-reveal:hover + main *)
-      > & {
+    &[data-leads-page] > .glass-bar {
       translate: 0 var(--bar-away);
     }
-  }
 
-  /* Lower on a page, a filter bar hides only once it has scrolled up to the edge */
-  @container scroll-state(stuck: top) {
-    &
-      .bar-zone:not(
-        :hover,
-        :has(:focus-visible, [aria-expanded='true']),
-        .bar-reveal:hover + main *
-      )
-      > .glass-bar {
-      translate: 0 var(--bar-away);
+    /* Lower on a page, a filter bar hides only once it has scrolled up to the edge */
+    @container scroll-state(stuck: top) {
+      & > .glass-bar {
+        translate: 0 var(--bar-away);
+      }
     }
   }
 }

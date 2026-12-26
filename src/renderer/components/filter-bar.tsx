@@ -4,6 +4,7 @@ import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { pinnedFiltersAtom } from '@/contexts/atoms/search-atoms'
+import { ScrollStrip } from '@/components/scroll-strip'
 import { cn } from '@/lib/utils'
 import type { FilterField, Option, RemoteId } from '@wallpaperx/contracts/remote'
 import { FilterList, type FilterMarks } from './filter-list'
@@ -38,8 +39,9 @@ interface FilterBarProps {
 }
 
 const focusRing = 'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none'
-// The left border is clipped away by the bar where a group starts a new row
-const group = 'border-border -ml-px flex min-h-11 items-center border-l px-2'
+const group = 'border-border -ml-px flex h-11 min-w-0 items-stretch border-l'
+// In a narrow bar the pins and colours move to a second row; there is never a third
+const secondRow = '@max-6xl:order-3'
 
 /** Keeps the room the bar takes in `--filter-bar-space`, for what sticks to the page under it. */
 function publishHeight(bar: HTMLDivElement) {
@@ -55,8 +57,9 @@ function publishHeight(bar: HTMLDivElement) {
 }
 
 /**
- * Search, filters and sort in one bar, floating at the top of the page as it scrolls. Pinned options and colours stay in view;
- * the rest open under the bar when the search is clicked, where each can be pinned.
+ * Search, filters and sort in one bar, floating at the top of the page as it scrolls. Pinned options and colours stay in the bar;
+ * the rest open under it when the search is clicked, where each can be pinned. What doesn't fit scrolls sideways, so
+ * the bar stays the same height however much is picked or pinned.
  */
 export function FilterBar({
   scope,
@@ -101,8 +104,8 @@ export function FilterBar({
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <div
         className={cn(
-          'bar-zone [container-type:scroll-state] sticky top-4 z-20 my-4 shrink-0',
-          leadsPage && 'in-data-auto-hide-bars:mb-0 in-data-auto-hide-bars:h-0',
+          'bar-zone [container-type:scroll-state_inline-size] sticky top-4 z-20 my-4 shrink-0',
+          leadsPage && 'in-data-[auto-hide~=top]:mb-0 in-data-[auto-hide~=top]:h-0',
         )}
         data-leads-page={leadsPage || undefined}
       >
@@ -113,26 +116,30 @@ export function FilterBar({
               barRef.current = bar
               return bar ? publishHeight(bar) : undefined
             }}
-            className="glass-bar focus-within:border-foreground/40 flex min-w-0 flex-wrap items-stretch overflow-hidden rounded-xl [--bar-away:calc(-100%-1rem)]"
+            className="glass-bar focus-within:border-foreground/40 flex min-w-0 overflow-hidden rounded-xl [--bar-away:calc(-100%-1rem)] @max-6xl:flex-wrap"
           >
-            <div className="flex min-h-11 min-w-72 flex-1 flex-wrap items-center gap-1.5 py-1.5 pr-1.5 pl-3">
-              {start}
+            {start && <div className="flex h-11 shrink-0 items-center gap-1.5 pl-3">{start}</div>}
+            <div className="flex h-11 min-w-80 flex-auto items-center gap-1.5 pr-1.5 pl-3 @max-6xl:min-w-0 @max-6xl:flex-1">
               <Search className="text-muted-foreground size-4 shrink-0" />
-              {picks.map((pick) => (
-                <button
-                  key={pinId(pick.field, pick.option)}
-                  type="button"
-                  onClick={() => onToggle(pick.field, pick.option.value)}
-                  aria-label={`Remove ${standaloneLabel(pick)}`}
-                  className={cn(
-                    'bg-foreground/10 hover:bg-foreground/15 flex h-7 max-w-48 items-center gap-1.5 rounded-md pr-1.5 pl-2.5 text-sm font-medium transition-colors',
-                    focusRing,
-                  )}
-                >
-                  <span className="truncate">{standaloneLabel(pick)}</span>
-                  <X className="text-muted-foreground size-3.5 shrink-0" />
-                </button>
-              ))}
+              {picks.length > 0 && (
+                <ScrollStrip role="group" aria-label="Picked filters" className="h-full gap-1.5">
+                  {picks.map((pick) => (
+                    <button
+                      key={pinId(pick.field, pick.option)}
+                      type="button"
+                      onClick={() => onToggle(pick.field, pick.option.value)}
+                      aria-label={`Remove ${standaloneLabel(pick)}`}
+                      className={cn(
+                        'bg-foreground/10 hover:bg-foreground/15 flex h-7 max-w-48 items-center gap-1.5 rounded-md pr-1.5 pl-2.5 text-sm font-medium transition-colors',
+                        focusRing,
+                      )}
+                    >
+                      <span className="truncate">{standaloneLabel(pick)}</span>
+                      <X className="text-muted-foreground size-3.5 shrink-0" />
+                    </button>
+                  ))}
+                </ScrollStrip>
+              )}
               <input
                 ref={inputRef}
                 type="text"
@@ -145,7 +152,7 @@ export function FilterBar({
                   setIsOpen(false)
                   setSearchQuery(event.target.value)
                 }}
-                className="placeholder:text-muted-foreground h-7 min-w-28 flex-1 bg-transparent px-1 text-sm outline-none"
+                className="placeholder:text-muted-foreground h-7 min-w-36 flex-1 bg-transparent px-1 text-sm outline-none @max-6xl:min-w-16"
               />
               {count !== undefined && (
                 <span
@@ -159,6 +166,7 @@ export function FilterBar({
                 <IconButton
                   icon={X}
                   size="sm"
+                  className="shrink-0"
                   title="Clear all"
                   aria-label="Clear all"
                   onClick={() => {
@@ -173,60 +181,72 @@ export function FilterBar({
                     icon={SlidersHorizontal}
                     title="Filters"
                     aria-label="Filters"
-                    className={cn(isOpen && 'bg-foreground/10 text-primary')}
+                    className={cn('shrink-0', isOpen && 'bg-foreground/10 text-primary')}
                   />
                 </PopoverTrigger>
               )}
             </div>
 
             {pinned.length > 0 && (
-              <div className={cn(group, 'max-w-full flex-wrap gap-0.5 py-1.5')}>
-                {pinned.map((pin) => (
-                  <button
-                    key={pinId(pin.field, pin.option)}
-                    type="button"
-                    aria-pressed={isPicked(pin.field, pin.option)}
-                    onClick={() => onToggle(pin.field, pin.option.value)}
-                    className={cn(
-                      'hover:bg-foreground/5 h-7 max-w-40 truncate rounded-md px-2.5 text-sm font-medium transition-colors',
-                      'aria-pressed:bg-primary aria-pressed:text-primary-foreground',
-                      focusRing,
-                    )}
-                  >
-                    {standaloneLabel(pin)}
-                  </button>
-                ))}
+              <div
+                className={cn(
+                  group,
+                  secondRow,
+                  '@max-6xl:min-w-24 @max-6xl:flex-1',
+                  picks.length > 0 && '@6xl:max-w-[30%]',
+                )}
+              >
+                <ScrollStrip role="group" aria-label="Pinned filters" className="gap-0.5 px-2">
+                  {pinned.map((pin) => (
+                    <button
+                      key={pinId(pin.field, pin.option)}
+                      type="button"
+                      aria-pressed={isPicked(pin.field, pin.option)}
+                      onClick={() => onToggle(pin.field, pin.option.value)}
+                      className={cn(
+                        'hover:bg-foreground/5 h-7 max-w-40 truncate rounded-md px-2.5 text-sm font-medium transition-colors',
+                        'aria-pressed:bg-primary aria-pressed:text-primary-foreground',
+                        focusRing,
+                      )}
+                    >
+                      {standaloneLabel(pin)}
+                    </button>
+                  ))}
+                </ScrollStrip>
               </div>
             )}
 
             {colors.map((field) => (
               <div
                 key={field.key}
-                role="group"
-                aria-label={field.label}
-                className={cn(group, 'max-w-full flex-wrap px-3')}
+                className={cn(group, secondRow, '@max-6xl:max-w-[calc(100%-6rem)] @6xl:shrink-0')}
               >
-                {field.options.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    title={option.label}
-                    aria-label={option.label}
-                    aria-pressed={isPicked(field, option)}
-                    onClick={() => onToggle(field, option.value)}
-                    style={{ backgroundColor: option.swatch }}
-                    className={cn(
-                      'relative h-6 first:rounded-l-md last:rounded-r-md hover:brightness-125',
-                      'aria-pressed:ring-foreground aria-pressed:ring-offset-background aria-pressed:z-10 aria-pressed:rounded-md aria-pressed:ring-2 aria-pressed:ring-offset-2',
-                      'focus-visible:ring-ring focus-visible:z-20 focus-visible:ring-2 focus-visible:outline-none',
-                      field.options.length > 16 ? 'w-4' : 'w-6',
-                    )}
-                  />
-                ))}
+                <ScrollStrip role="group" aria-label={field.label} className="px-3">
+                  {field.options.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      title={option.label}
+                      aria-label={option.label}
+                      aria-pressed={isPicked(field, option)}
+                      onClick={() => onToggle(field, option.value)}
+                      style={{ backgroundColor: option.swatch }}
+                      className={cn(
+                        'relative h-6 first:rounded-l-md last:rounded-r-md hover:brightness-125',
+                        'aria-pressed:ring-foreground aria-pressed:ring-offset-background aria-pressed:z-10 aria-pressed:rounded-md aria-pressed:ring-2 aria-pressed:ring-offset-2',
+                        'focus-visible:ring-ring focus-visible:z-20 focus-visible:ring-2 focus-visible:outline-none',
+                        field.options.length > 16 ? 'w-4' : 'w-6',
+                      )}
+                    />
+                  ))}
+                </ScrollStrip>
               </div>
             ))}
 
-            <div className={group}>{sort}</div>
+            <div className={cn(group, 'shrink-0 items-center px-2 @max-6xl:order-1')}>{sort}</div>
+            {pinned.length + colors.length > 0 && (
+              <div className="border-border order-2 hidden basis-full border-t @max-6xl:block" />
+            )}
           </div>
         </PopoverAnchor>
       </div>
