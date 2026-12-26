@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { MAKER_POINTER_SAMPLE_BYTES } from '@wallpaperx/contracts/maker'
+import { MAKER_POINTER_SAMPLE_BYTES, MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
 import { frameSplitter } from '@/lib/frame-stream'
 
 interface PreviewStream {
@@ -32,6 +32,7 @@ export function usePreviewStream(
   const pointer = useRef({
     latest: null as Uint8Array<ArrayBuffer> | null,
     edges: [] as Uint8Array<ArrayBuffer>[],
+    send: () => {},
   })
 
   const setPointer = (x: number, y: number, buttons: number) => {
@@ -46,6 +47,7 @@ export function usePreviewStream(
       edges.push(sample)
     }
     pointer.current.latest = sample
+    pointer.current.send()
   }
 
   useEffect(() => {
@@ -92,26 +94,38 @@ export function usePreviewStream(
       })
     })
 
+    let sent: Uint8Array | null = null
+    let sending = false
+    const sendPointer = async () => {
+      if (sending) return
+      sending = true
+      while (!signal.aborted) {
+        const sample = input.edges.shift() ?? input.latest
+        if (sample === sent) break
+        sent = sample
+        await fetch(session, { method: 'POST', body: sample, signal }).catch(() => undefined)
+        await new Promise((resolve) => setTimeout(resolve, 1000 / MAKER_PREVIEW_FPS))
+      }
+      sending = false
+    }
+
     const play = async () => {
       const response = await fetch(session, { signal, cache: 'no-store' })
       if (!response.ok || !response.body) throw new Error(await response.text())
       const reader = response.body.getReader()
-      let sent: Uint8Array | null = null
+      input.send = () => void sendPointer()
+      input.send()
       for (;;) {
         if (!visible()) await new Promise<void>((resolve) => (wake = resolve))
         const { done, value } = await reader.read()
         // The renderer stopping on its own leaves a frozen frame, so it counts as a failure
         if (done) throw new Error('The live preview stopped')
         push(value)
-        const sample = input.edges.shift() ?? input.latest
-        if (sample && sample !== sent) {
-          sent = sample
-          await fetch(session, { method: 'POST', body: sample, signal }).catch(() => undefined)
-        }
       }
     }
     play().catch((error: unknown) => {
       if (signal.aborted) return
+      controller.abort()
       setFailure({
         url,
         error: error instanceof Error && error.message ? error.message : 'The live preview stopped',
