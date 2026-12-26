@@ -441,6 +441,12 @@ function SettingsPage() {
               onCheckedChange={(checked) => updateSetting('showStatusBar', checked)}
             />
           </SettingRow>
+          <SettingRow label="Auto-hide bars">
+            <Switch
+              checked={settings.autoHideBars}
+              onCheckedChange={(checked) => updateSetting('autoHideBars', checked)}
+            />
+          </SettingRow>
           <SettingRow label="Dynamic background" className="border-b-0">
             <Switch
               checked={settings.dynamicBackground}

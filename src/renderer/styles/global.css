@@ -10,6 +10,8 @@
   --sidebar: var(--background);
   /* The floating bottom bar with the gap under it, and the same gap over it */
   --bottom-bar-space: calc(2.75rem + 2px + 2rem);
+  /* The same at the top. A page with a filter bar sets it to the bar's own height */
+  --filter-bar-space: 2rem;
 }
 
 /* Default light theme */
@@ -239,6 +241,65 @@
   background: color-mix(in oklch, var(--background) 74%, transparent);
   backdrop-filter: blur(22px) saturate(1.3);
   border: 1px solid var(--border);
+}
+
+/* Around a floating bar. With `Auto-hide bars` on, the bar slides past the window's edge until the
+   pointer is on that edge or the bar, or the keyboard or an open menu is in it. */
+.bar-zone {
+  pointer-events: none;
+
+  & > * {
+    pointer-events: auto;
+  }
+
+  & > .glass-bar {
+    transition:
+      translate 200ms ease-out,
+      border-color 150ms;
+  }
+
+  & > .bar-edge {
+    display: none;
+    position: absolute;
+    inset-inline: 0;
+    height: 1rem;
+  }
+}
+
+[data-auto-hide-bars] {
+  --bottom-bar-space: 1rem;
+
+  & .bar-edge {
+    display: block;
+  }
+
+  & main {
+    --filter-bar-space: 1rem;
+  }
+
+  & .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true'])) > .glass-bar {
+    transition-delay: 300ms;
+  }
+
+  & footer.glass-bar,
+  & [data-leads-page] > .glass-bar {
+    .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true'])) > & {
+      translate: 0 var(--bar-away);
+    }
+  }
+
+  /* Lower on a page, a filter bar hides only once it has scrolled up to the edge */
+  @container scroll-state(stuck: top) {
+    & .bar-zone:not(:hover, :has(:focus-visible, [aria-expanded='true'])) > .glass-bar {
+      translate: 0 var(--bar-away);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-zone > .glass-bar {
+    transition-duration: 0ms;
+  }
 }
 
 @utility cv-auto {

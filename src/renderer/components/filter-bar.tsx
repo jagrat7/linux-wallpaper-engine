@@ -33,22 +33,24 @@ interface FilterBarProps {
   /** The page's own buttons, before the search. */
   start?: ReactNode
   sort: ReactNode
+  /** The bar is the first thing on the page: hidden, it leaves no gap there. */
+  leadsPage?: boolean
 }
 
 const focusRing = 'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none'
 // The left border is clipped away by the bar where a group starts a new row
 const group = 'border-border -ml-px flex min-h-11 items-center border-l px-2'
 
-/** Keeps the bar's height in `--filter-bar-h`, for what sticks to the page under it. */
+/** Keeps the room the bar takes in `--filter-bar-space`, for what sticks to the page under it. */
 function publishHeight(bar: HTMLDivElement) {
   const root = document.documentElement
   const observer = new ResizeObserver(() =>
-    root.style.setProperty('--filter-bar-h', `${bar.offsetHeight}px`),
+    root.style.setProperty('--filter-bar-space', `calc(${bar.offsetHeight}px + 2rem)`),
   )
   observer.observe(bar)
   return () => {
     observer.disconnect()
-    root.style.removeProperty('--filter-bar-h')
+    root.style.removeProperty('--filter-bar-space')
   }
 }
 
@@ -69,6 +71,7 @@ export function FilterBar({
   count,
   start,
   sort,
+  leadsPage = false,
 }: FilterBarProps) {
   const barRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -96,128 +99,137 @@ export function FilterBar({
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverAnchor asChild>
-        <div
-          ref={(bar) => {
-            barRef.current = bar
-            return bar ? publishHeight(bar) : undefined
-          }}
-          className="glass-bar focus-within:border-foreground/40 sticky top-4 z-20 my-4 flex min-w-0 shrink-0 flex-wrap items-stretch overflow-hidden rounded-xl transition-colors"
-        >
-          <div className="flex min-h-11 min-w-72 flex-1 flex-wrap items-center gap-1.5 py-1.5 pr-1.5 pl-3">
-            {start}
-            <Search className="text-muted-foreground size-4 shrink-0" />
-            {picks.map((pick) => (
-              <button
-                key={pinId(pick.field, pick.option)}
-                type="button"
-                onClick={() => onToggle(pick.field, pick.option.value)}
-                aria-label={`Remove ${standaloneLabel(pick)}`}
-                className={cn(
-                  'bg-foreground/10 hover:bg-foreground/15 flex h-7 max-w-48 items-center gap-1.5 rounded-md pr-1.5 pl-2.5 text-sm font-medium transition-colors',
-                  focusRing,
-                )}
-              >
-                <span className="truncate">{standaloneLabel(pick)}</span>
-                <X className="text-muted-foreground size-3.5 shrink-0" />
-              </button>
-            ))}
-            <input
-              ref={inputRef}
-              type="text"
-              placeholder={placeholder}
-              aria-label={placeholder}
-              value={searchQuery}
-              onClick={() => setIsOpen(true)}
-              onChange={(event) => {
-                // The results matter now, and the open filters would cover them
-                setIsOpen(false)
-                setSearchQuery(event.target.value)
-              }}
-              className="placeholder:text-muted-foreground h-7 min-w-28 flex-1 bg-transparent px-1 text-sm outline-none"
-            />
-            {count !== undefined && (
-              <span
-                className="text-muted-foreground text-sm tabular-nums"
-                aria-label={`${count} wallpapers`}
-              >
-                {count}
-              </span>
-            )}
-            {canClear && (
-              <IconButton
-                icon={X}
-                size="sm"
-                title="Clear all"
-                aria-label="Clear all"
-                onClick={() => {
-                  setSearchQuery('')
-                  onClear()
-                }}
-              />
-            )}
-            {lists.length > 0 && (
-              <PopoverTrigger asChild>
-                <IconButton
-                  icon={SlidersHorizontal}
-                  title="Filters"
-                  aria-label="Filters"
-                  className={cn(isOpen && 'bg-foreground/10 text-primary')}
-                />
-              </PopoverTrigger>
-            )}
-          </div>
-
-          {pinned.length > 0 && (
-            <div className={cn(group, 'max-w-full flex-wrap gap-0.5 py-1.5')}>
-              {pinned.map((pin) => (
+      <div
+        className={cn(
+          'bar-zone [container-type:scroll-state] sticky top-4 z-20 my-4 shrink-0',
+          leadsPage && 'in-data-auto-hide-bars:mb-0 in-data-auto-hide-bars:h-0',
+        )}
+        data-leads-page={leadsPage || undefined}
+      >
+        <div className="bar-edge -top-4" />
+        <PopoverAnchor asChild>
+          <div
+            ref={(bar) => {
+              barRef.current = bar
+              return bar ? publishHeight(bar) : undefined
+            }}
+            className="glass-bar focus-within:border-foreground/40 flex min-w-0 flex-wrap items-stretch overflow-hidden rounded-xl [--bar-away:calc(-100%-1rem)]"
+          >
+            <div className="flex min-h-11 min-w-72 flex-1 flex-wrap items-center gap-1.5 py-1.5 pr-1.5 pl-3">
+              {start}
+              <Search className="text-muted-foreground size-4 shrink-0" />
+              {picks.map((pick) => (
                 <button
-                  key={pinId(pin.field, pin.option)}
+                  key={pinId(pick.field, pick.option)}
                   type="button"
-                  aria-pressed={isPicked(pin.field, pin.option)}
-                  onClick={() => onToggle(pin.field, pin.option.value)}
+                  onClick={() => onToggle(pick.field, pick.option.value)}
+                  aria-label={`Remove ${standaloneLabel(pick)}`}
                   className={cn(
-                    'hover:bg-foreground/5 h-7 max-w-40 truncate rounded-md px-2.5 text-sm font-medium transition-colors',
-                    'aria-pressed:bg-primary aria-pressed:text-primary-foreground',
+                    'bg-foreground/10 hover:bg-foreground/15 flex h-7 max-w-48 items-center gap-1.5 rounded-md pr-1.5 pl-2.5 text-sm font-medium transition-colors',
                     focusRing,
                   )}
                 >
-                  {standaloneLabel(pin)}
+                  <span className="truncate">{standaloneLabel(pick)}</span>
+                  <X className="text-muted-foreground size-3.5 shrink-0" />
                 </button>
               ))}
-            </div>
-          )}
-
-          {colors.map((field) => (
-            <div
-              key={field.key}
-              role="group"
-              aria-label={field.label}
-              className={cn(group, 'max-w-full flex-wrap px-3')}
-            >
-              {field.options.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  title={option.label}
-                  aria-label={option.label}
-                  aria-pressed={isPicked(field, option)}
-                  onClick={() => onToggle(field, option.value)}
-                  style={{ backgroundColor: option.swatch }}
-                  className={cn(
-                    'relative h-6 first:rounded-l-md last:rounded-r-md hover:brightness-125',
-                    'aria-pressed:ring-foreground aria-pressed:ring-offset-background aria-pressed:z-10 aria-pressed:rounded-md aria-pressed:ring-2 aria-pressed:ring-offset-2',
-                    'focus-visible:ring-ring focus-visible:z-20 focus-visible:ring-2 focus-visible:outline-none',
-                    field.options.length > 16 ? 'w-4' : 'w-6',
-                  )}
+              <input
+                ref={inputRef}
+                type="text"
+                placeholder={placeholder}
+                aria-label={placeholder}
+                value={searchQuery}
+                onClick={() => setIsOpen(true)}
+                onChange={(event) => {
+                  // The results matter now, and the open filters would cover them
+                  setIsOpen(false)
+                  setSearchQuery(event.target.value)
+                }}
+                className="placeholder:text-muted-foreground h-7 min-w-28 flex-1 bg-transparent px-1 text-sm outline-none"
+              />
+              {count !== undefined && (
+                <span
+                  className="text-muted-foreground text-sm tabular-nums"
+                  aria-label={`${count} wallpapers`}
+                >
+                  {count}
+                </span>
+              )}
+              {canClear && (
+                <IconButton
+                  icon={X}
+                  size="sm"
+                  title="Clear all"
+                  aria-label="Clear all"
+                  onClick={() => {
+                    setSearchQuery('')
+                    onClear()
+                  }}
                 />
-              ))}
+              )}
+              {lists.length > 0 && (
+                <PopoverTrigger asChild>
+                  <IconButton
+                    icon={SlidersHorizontal}
+                    title="Filters"
+                    aria-label="Filters"
+                    className={cn(isOpen && 'bg-foreground/10 text-primary')}
+                  />
+                </PopoverTrigger>
+              )}
             </div>
-          ))}
 
-          <div className={group}>{sort}</div>
-        </div>
-      </PopoverAnchor>
+            {pinned.length > 0 && (
+              <div className={cn(group, 'max-w-full flex-wrap gap-0.5 py-1.5')}>
+                {pinned.map((pin) => (
+                  <button
+                    key={pinId(pin.field, pin.option)}
+                    type="button"
+                    aria-pressed={isPicked(pin.field, pin.option)}
+                    onClick={() => onToggle(pin.field, pin.option.value)}
+                    className={cn(
+                      'hover:bg-foreground/5 h-7 max-w-40 truncate rounded-md px-2.5 text-sm font-medium transition-colors',
+                      'aria-pressed:bg-primary aria-pressed:text-primary-foreground',
+                      focusRing,
+                    )}
+                  >
+                    {standaloneLabel(pin)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {colors.map((field) => (
+              <div
+                key={field.key}
+                role="group"
+                aria-label={field.label}
+                className={cn(group, 'max-w-full flex-wrap px-3')}
+              >
+                {field.options.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    title={option.label}
+                    aria-label={option.label}
+                    aria-pressed={isPicked(field, option)}
+                    onClick={() => onToggle(field, option.value)}
+                    style={{ backgroundColor: option.swatch }}
+                    className={cn(
+                      'relative h-6 first:rounded-l-md last:rounded-r-md hover:brightness-125',
+                      'aria-pressed:ring-foreground aria-pressed:ring-offset-background aria-pressed:z-10 aria-pressed:rounded-md aria-pressed:ring-2 aria-pressed:ring-offset-2',
+                      'focus-visible:ring-ring focus-visible:z-20 focus-visible:ring-2 focus-visible:outline-none',
+                      field.options.length > 16 ? 'w-4' : 'w-6',
+                    )}
+                  />
+                ))}
+              </div>
+            ))}
+
+            <div className={group}>{sort}</div>
+          </div>
+        </PopoverAnchor>
+      </div>
 
       <PopoverContent
         align="start"

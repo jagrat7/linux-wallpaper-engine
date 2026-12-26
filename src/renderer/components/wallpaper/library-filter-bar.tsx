@@ -28,10 +28,17 @@ interface LibraryFilterBarProps {
   /** The page's own buttons, at the bar's start and end. */
   start?: ReactNode
   end?: ReactNode
+  leadsPage?: boolean
 }
 
 /** The filter bar of the user's own library, on Installed and in the playlist editor. */
-export function LibraryFilterBar({ count, tagCounts, start, end }: LibraryFilterBarProps) {
+export function LibraryFilterBar({
+  count,
+  tagCounts,
+  start,
+  end,
+  leadsPage,
+}: LibraryFilterBarProps) {
   const { searchQuery, setSearchQuery } = useWallpaperSearchQuery()
   const { sortBy, setSortBy, sortOrder, setSortOrder } = useWallpaperSort()
   const filter = useWallpaperFilter()
@@ -118,6 +125,7 @@ export function LibraryFilterBar({ count, tagCounts, start, end }: LibraryFilter
         </>
       }
       start={start}
+      leadsPage={leadsPage}
     />
   )
 }

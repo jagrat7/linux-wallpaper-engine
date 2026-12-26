@@ -16,7 +16,10 @@ export function AppShell({ children, className }: AppShellProps) {
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
   return (
-    <div className="bg-background relative flex h-screen w-full flex-col overflow-hidden">
+    <div
+      className="bg-background relative flex h-screen w-full flex-col overflow-hidden"
+      data-auto-hide-bars={settings?.autoHideBars || undefined}
+    >
       {settings?.dynamicBackground && <WallpaperBackground />}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         <div className="flex flex-col gap-2 px-4 pt-4 empty:hidden">
@@ -29,7 +32,7 @@ export function AppShell({ children, className }: AppShellProps) {
             // A page can size itself to the room between the banners and the bottom bar, as 100cqh
             '[container-type:size]',
             // What the keyboard focuses scrolls clear of the bars floating over the page
-            'scroll-pt-[calc(var(--filter-bar-h,0rem)_+_2rem)] scroll-pb-(--bottom-bar-space)',
+            'scroll-pt-(--filter-bar-space) scroll-pb-(--bottom-bar-space)',
             className,
           )}
         >

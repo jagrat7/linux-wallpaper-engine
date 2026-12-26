@@ -18,6 +18,7 @@ export function GridHeader({ onRefresh, isLoading, count, tagCounts = {} }: Grid
       <LibraryFilterBar
         count={count}
         tagCounts={tagCounts}
+        leadsPage
         end={
           <IconButton
             icon={RefreshCw}

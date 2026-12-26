@@ -4,7 +4,7 @@ The Settings page holds the global preferences that apply to every wallpaper (pe
 
 ## Sub-features
 
-- `settings-toggle`: switches such as `Pause on fullscreen apps`, `Mute audio`, `Disable mouse interaction` and `Show status bar` save at once. With `Show status bar` off, the bottom bar keeps only its page buttons.
+- `settings-toggle`: switches such as `Pause on fullscreen apps`, `Mute audio`, `Disable mouse interaction` and `Show status bar` save at once. With `Show status bar` off, the bottom bar keeps only its page buttons. With `Auto-hide bars` on, the filter and bottom bars stay out of sight until the pointer is within 16px of the window's top or bottom edge.
 - `settings-select`: comboboxes such as `Maximum FPS`, `Default scaling` and `Theme` save at once.
 - `settings-slider`: the `Volume` slider saves.
 - `settings-grid-size`: the `Grid size` radiogroup (`Compact`/`Medium`/`Large`) changes the Installed grid density.

@@ -55,7 +55,7 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
 
       <aside
         className={cn(
-          'sticky top-[calc(var(--filter-bar-h,0rem)_+_2rem)] shrink-0',
+          'sticky top-(--filter-bar-space) shrink-0',
           // On close the column is released straight away, so the exiting
           // panel fades out over the grid's right edge instead of holding it.
           hasDetails ? 'overflow-hidden' : '*:absolute *:top-0 *:right-0',
