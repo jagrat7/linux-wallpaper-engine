@@ -164,20 +164,25 @@ const sound = (loop: boolean, visible = true): MakerLayer => ({
   volume: 0.5,
 })
 
+function animatedChild() {
+  const document = composed(0)
+  const red = document.layers[2]
+  if (red.kind !== 'solid') throw new Error('expected solid')
+  document.layers[2] = {
+    ...red,
+    tracks: {
+      'origin.1': [
+        { frame: 0, value: 160, outgoing: 0.3 },
+        { frame: 60, value: 200, incoming: 0.3 },
+      ],
+    },
+  }
+  return document
+}
+
 describe('scene project generator', () => {
   it('writes native keyframes in parent space and samples the same curve for live edits', () => {
-    const document = composed(0)
-    const red = document.layers[2]
-    if (red.kind !== 'solid') throw new Error('expected solid')
-    document.layers[2] = {
-      ...red,
-      tracks: {
-        'origin.1': [
-          { frame: 0, value: 160, outgoing: 0.3 },
-          { frame: 60, value: 200, incoming: 0.3 },
-        ],
-      },
-    }
+    const document = animatedChild()
     const { origin } = scene(document).objects[2]
     expect(origin.animation).toMatchObject({
       options: { fps: 30, length: 60, mode: 'loop' },
@@ -199,6 +204,27 @@ describe('scene project generator', () => {
     expect(midway.shape).toEqual(bindDocument(document, 0).shape)
     expect(JSON.parse(midway.values).default.WPX_31_origin).toBe('-50.00000 0.00000 0.00000')
   })
+
+  it.skipIf(!canStream)(
+    'seeks grouped keyframes to the same midpoint as a static child',
+    async () => {
+      const animated = animatedChild()
+      const reference = composed(0)
+      reference.layers[2] = { ...reference.layers[2], origin: [270, 180] }
+      const middle = await render('midpoint', reference, true)
+      await write('wpx-grouped', animated)
+      const preview = await openPreview('wpx-grouped')
+      try {
+        const before = await preview.next()
+        expect(before.equals(middle.pixels.rgba)).toBe(false)
+        await expect.poll(() => showInPreview('wpx-grouped', animated, 30)).toBe(true)
+        await expect.poll(async () => (await preview.next()).equals(middle.pixels.rgba)).toBe(true)
+      } finally {
+        await preview.close()
+      }
+    },
+    30000,
+  )
 
   it('animates omitted defaults and shader overrides, preserving unkeyed channels', () => {
     const document = rippling()
