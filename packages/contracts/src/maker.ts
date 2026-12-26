@@ -397,6 +397,9 @@ export const MakerProjectId = Schema.String.check(
 export const MakerValue = Schema.Union([Schema.Finite, Schema.Boolean, Schema.String])
 export type MakerValue = typeof MakerValue.Type
 
+/** SceneScript modules keyed by scene field or effect constant. */
+const Scripts = Schema.optional(Schema.Record(Schema.String, Schema.String))
+
 export const MakerEffectInstance = Schema.Struct({
   /** Unique within the project; also the effect's `id` in scene.json. */
   id: ObjectId,
@@ -405,6 +408,7 @@ export const MakerEffectInstance = Schema.Struct({
   visible: Schema.Boolean,
   /** Only the properties changed from the catalog defaults. */
   values: Schema.Record(Schema.String, MakerValue),
+  scripts: Scripts,
   /** Effect property key, or `visible`, to the user property that drives it. */
   bindings: Bindings,
 })
@@ -421,6 +425,7 @@ const MakerLayerBase = {
   visible: Schema.Boolean,
   /** Centre of the layer in canvas pixels from the top left; scene.json counts Y up from the bottom. */
   origin: Pair,
+  scripts: Scripts,
   /** Layer field (`visible`, a text layer's `color` or `text`) to the user property that drives it. */
   bindings: Bindings,
 }

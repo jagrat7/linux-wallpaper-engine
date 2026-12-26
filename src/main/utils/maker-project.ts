@@ -123,6 +123,12 @@ function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<
   )
 }
 
+// Wrap the scene value after unit conversion and user binding, keeping both intact.
+function scripted(value: unknown, script?: string) {
+  if (!script?.trim()) return value
+  return typeof value === 'object' && value !== null ? { ...value, script } : { value, script }
+}
+
 function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>) {
   const definition = findMakerEffect(instance.effect)
   if (!definition) return null
@@ -146,10 +152,9 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
         textures[property.slot] = value
         if (property.combo) combos[property.combo] = 1
       } else if (isMakerPropertyActive(instance, definition, property)) {
-        constantshadervalues[property.key] = bound(
-          makerEffectValue(instance, property),
-          instance.bindings?.[property.key],
-          known,
+        constantshadervalues[property.key] = scripted(
+          bound(makerEffectValue(instance, property), instance.bindings?.[property.key], known),
+          instance.scripts?.[property.key],
         )
       }
     }
@@ -169,6 +174,30 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
     passes,
     visible: bound(instance.visible, instance.bindings?.visible, known),
   }
+}
+
+// The editor normally omits defaults. A scripted field always needs its initial value.
+const scriptDefaults: Record<string, MakerValue> = {
+  visible: true,
+  alpha: 1,
+  brightness: 1,
+  color: WHITE,
+  scale: vector(1, 1, 1),
+  angles: vector(0, 0, 0),
+  parallaxDepth: vector(1, 1),
+}
+
+function attachScripts(object: Record<string, unknown>, layer: MakerLayer) {
+  for (const [key, source] of Object.entries(layer.scripts ?? {})) {
+    if (
+      !source.trim() ||
+      !(key === 'origin' || key === 'text' || Object.hasOwn(scriptDefaults, key))
+    )
+      continue
+    const value = object[key] ?? scriptDefaults[key]
+    if (value !== undefined) object[key] = scripted(value, source)
+  }
+  return object
 }
 
 function layerObject(
@@ -402,9 +431,10 @@ export function buildProject(document: MakerDocument): MakerBuild {
         windstrength: 1,
         ...sceneOptions(document.scene, known),
       },
-      objects: document.layers.flatMap(
-        (layer) => layerObject(layer, known, groups, document.height) ?? [],
-      ),
+      objects: document.layers.flatMap((layer) => {
+        const object = layerObject(layer, known, groups, document.height)
+        return object ? [attachScripts(object, layer)] : []
+      }),
       version: 5,
     }),
   })
@@ -807,7 +837,7 @@ export async function showInPreview(id: string, document: MakerDocument): Promis
  * of projects, as a change inside a project would make it look newly added to the library. Folders
  * left by an app that was killed go.
  */
-async function writeLiveCopy(root: string, id: string, document: MakerDocument) {
+async function writeLiveCopy(root: string, id: string, document: MakerDocument, test = false) {
   const beside = path.dirname(root)
   for (const name of await fs.readdir(beside)) {
     const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
@@ -821,7 +851,16 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument) 
     const folders = entries.flatMap((entry) =>
       entry.isDirectory() ? path.join(root, id, entry.name) : [],
     )
-    await hostExecFileAsync('cp', ['-al', ...folders, copy])
+    if (folders.length) await hostExecFileAsync('cp', ['-al', ...folders, copy])
+    if (test) {
+      // Never write through hard links into the source project. Only the two root files
+      // are fresh, and a test uses the same literal values as the applied wallpaper.
+      for (const { path: name, data } of buildProject(document).files) {
+        if (name === 'project.json' || name === 'scene.json')
+          await fs.writeFile(path.join(copy, name), data)
+      }
+      return { dir: copy }
+    }
     const { shape, values, files } = bindDocument(document)
     for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
       await fs.writeFile(path.join(copy, name), data)
@@ -849,8 +888,21 @@ export interface StreamOptions {
   fps: number
   /** The preview URL which owns the socket and can send pointer samples to it. */
   pointerSession?: string
+  /** A private test copy with a console, independent of the live editor. */
+  testSession?: string
   /** The preview that takes edits while this stream plays its copy, deleted when it ends. */
   live?: LivePreview
+}
+
+// Each test owns a bounded console until its renderer exits.
+const scriptErrors = new Map<string, Map<string, string>>()
+
+function collectScriptErrors(errors: Map<string, string>, line: string) {
+  const match =
+    /ScriptEngine \[([^\]]+)\]: (.+)|Script module '([^']+)' evaluation rejected: (.+)/.exec(line)
+  if (!match || errors.size >= 50) return
+  const key = match[1] ?? match[3]
+  if (/_[0-9]+$/.test(key)) errors.set(key, (match[2] ?? match[4]).slice(0, 1000))
 }
 
 const pointerStreams = new Map<string, Duplex>()
@@ -874,6 +926,7 @@ export function streamProject({
   height,
   fps,
   pointerSession,
+  testSession,
   live,
 }: StreamOptions): ReadableStream<Uint8Array> {
   const args = [
@@ -889,7 +942,18 @@ export function streamProject({
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
   })
   const { exited, detail } = watchRenderer(proc)
-  if (live) void exited.then(() => removeLiveCopy(projectDir))
+  if (live || testSession) void exited.then(() => removeLiveCopy(projectDir))
+  if (testSession) {
+    const errors = new Map<string, string>()
+    scriptErrors.set(testSession, errors)
+    let partial = ''
+    proc.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      const lines = (partial + chunk).split('\n')
+      partial = lines.pop()!.slice(-4000)
+      for (const line of lines) collectScriptErrors(errors, line)
+    })
+    void exited.then(() => scriptErrors.delete(testSession))
+  }
   const frames = proc.stdio[3]
   if (!(frames instanceof Duplex)) {
     void stopRenderer(proc, exited)
@@ -973,7 +1037,13 @@ export async function makerPreviewResponse(
   snapshot: () => Promise<MakerSnapshot>,
 ): Promise<Response> {
   const headers = { 'access-control-allow-origin': '*' }
-  if (request.method === 'POST') {
+  const url = new URL(request.url)
+  const session = url.searchParams.get('session')
+  if (url.searchParams.has('console')) {
+    return Response.json(Object.fromEntries(scriptErrors.get(session ?? '') ?? []), { headers })
+  }
+  const test = request.method === 'POST' && url.searchParams.has('draft')
+  if (!test && request.method === 'POST') {
     const frames = pointerStreams.get(request.url)
     if (!frames) return new Response(null, { status: 404, headers })
     const sample = Buffer.from(await request.arrayBuffer())
@@ -983,13 +1053,12 @@ export async function makerPreviewResponse(
     if (!frames.destroyed && !frames.writableNeedDrain) frames.write(sample)
     return new Response(null, { status: 204, headers })
   }
-  const url = new URL(request.url)
   const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
   // Before the project is read, so an edit saved since is not taken by the preview this replaces
   const live: LivePreview = { id }
-  livePreview = live
+  if (!test) livePreview = live
   const { install, canStream, canEditLive } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
@@ -997,6 +1066,32 @@ export async function makerPreviewResponse(
   const dir = path.join(install?.root ?? '', id)
   const project = install && (await readProject(id, dir).catch(() => null))
   if (!project) return new Response('No such project', { status: 404, headers })
+  if (test) {
+    const draft: unknown = await request.json().catch(() => null)
+    if (!session || !Schema.is(MakerDocument)(draft))
+      return new Response('Invalid test document', { status: 400, headers })
+    const copy = await writeLiveCopy(install.root, id, draft, true).catch(() => null)
+    if (!copy)
+      return new Response('Could not prepare a temporary preview', { status: 500, headers })
+    url.searchParams.delete('draft')
+    return new Response(
+      streamProject({
+        projectDir: copy.dir,
+        assetsDir: install.assetsDir,
+        ...previewSize(draft.width, draft.height),
+        fps: MAKER_PREVIEW_FPS,
+        testSession: session,
+        pointerSession: url.href,
+      }),
+      {
+        headers: {
+          ...headers,
+          'content-type': 'application/octet-stream',
+          'cache-control': 'no-store',
+        },
+      },
+    )
+  }
   const { width, height } = project.document
   const zoomed = url.searchParams.get('detail') === 'high'
   // Without a copy, as on a disk that is full or has no hard links, the project itself plays and

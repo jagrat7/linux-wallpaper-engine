@@ -165,6 +165,114 @@ const sound = (loop: boolean, visible = true): MakerLayer => ({
 })
 
 describe('scene project generator', () => {
+  it.skipIf(!canStream)(
+    'isolates a SceneScript test and reports the failing property',
+    async () => {
+      const document = rippling()
+      const dir = await write('wpx-scripts', document)
+      const saved = () =>
+        Promise.all(
+          ['maker.json', 'scene.json', 'project.json'].map((name) =>
+            fs.readFile(path.join(dir, name), 'utf8'),
+          ),
+        )
+      const before = await saved()
+      const [layer] = document.layers
+      if (layer.kind !== 'image') throw new Error('expected an image')
+      const [effect] = layer.effects
+      document.layers[0] = {
+        ...layer,
+        scripts: { alpha: 'export function broken(' },
+        effects: [
+          {
+            ...effect,
+            scripts: {
+              ripplestrength: 'export function update(){ throw new Error("bad ripple") }',
+            },
+          },
+        ],
+      }
+      const url = 'maker-preview://project/wpx-scripts?v=1&session=test'
+      const snapshot = async () => ({
+        install: { root: path.dirname(dir), assetsDir },
+        canRender: true,
+        canStream: true,
+        canEditLive: true,
+        projects: [],
+      })
+      const response = await makerPreviewResponse(
+        new Request(url + '&draft', { method: 'POST', body: JSON.stringify(document) }),
+        snapshot,
+      )
+      const reader = response.body!.getReader()
+      try {
+        expect(response.status).toBe(200)
+        await reader.read()
+        const errors = await makerPreviewResponse(new Request(url + '&console'), snapshot)
+        expect(await errors.json()).toEqual({
+          [`alpha_${layer.id}`]: expect.stringContaining('SyntaxError'),
+          [`effect_${effect.id}_0_ripplestrength_${layer.id}`]:
+            expect.stringContaining('bad ripple'),
+        })
+        expect(await saved()).toEqual(before)
+      } finally {
+        await reader.cancel()
+      }
+      await expect.poll(copies).toHaveLength(0)
+    },
+    30000,
+  )
+
+  it('keeps SceneScript defaults, bindings and effect overrides in the scene and live copy', () => {
+    const document = rippling()
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected a picture')
+    const script = 'export function update(value) { return value / 2 }'
+    document.properties.push({ name: 'opacity', text: 'Opacity', type: 'slider', value: '1' })
+    document.layers[0] = {
+      ...layer,
+      bindings: { alpha: 'opacity' },
+      scripts: { alpha: script, scale: script, color: '  ' },
+      effects: [{ ...layer.effects[0], scripts: { ripplestrength: script } }],
+    }
+    for (const generated of [
+      scene(document),
+      JSON.parse(bindDocument(document).files['scene.json']),
+    ]) {
+      const [object] = generated.objects
+      expect(object.alpha).toEqual({ value: 1, user: 'opacity', script })
+      expect(object.scale).toEqual({ value: '1.00000 1.00000 1.00000', script })
+      expect(object.effects[0].passes[0].constantshadervalues.ripplestrength).toEqual({
+        value: 0.4,
+        script,
+      })
+    }
+    expect(scene(document).objects[0]).not.toHaveProperty('color')
+  })
+
+  it.skipIf(!canStream)(
+    'renders SceneScript on a layer and a shader constant headlessly',
+    async () => {
+      const document = rippling()
+      const [layer] = document.layers
+      if (layer.kind !== 'image') throw new Error('expected a picture')
+      const plain = await render('script-base', newDocument('base', WIDTH, HEIGHT), true)
+      const original = await render('script-original', document, true)
+      const zero = 'export function update() { return 0 }'
+      document.layers[0] = {
+        ...layer,
+        effects: [{ ...layer.effects[0], scripts: { ripplestrength: zero } }],
+      }
+      const flat = await render('script-effect', document, true)
+      expect(differingShare(plain.pixels, original.pixels)).toBeGreaterThan(0.1)
+      expect(differingShare(plain.pixels, flat.pixels)).toBeLessThan(0.05)
+      document.layers[0] = { ...layer, scripts: { alpha: zero } }
+      const hidden = await render('script-hidden', document, true)
+      expect(distinctColors(hidden.pixels)).toBeLessThan(4)
+    },
+    30000,
+  )
+
   it('writes an image layer with Water Ripple the way the editor saved it', () => {
     // docs/re/live-editor.md, steps 1 and 2: a 1920x1080 picture named gradient8, then
     // Water Ripple with Ripple strength raised from 0.1 to 0.25
