@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vite-plus/test'
 import { IMAGE_FILE_EXTENSIONS } from '@wallpaperx/contracts/wallpaper'
 import { anyTitle, params } from '#test/helpers/arbitraries'
 import { createTestEnv } from '#test/helpers/test-env'
-import { isImageFile } from '../provider.utils'
+import { isImageFile } from '../../../utils/host'
 import { folderToAdd, normalizeFolder, readFolders } from './local.utils'
 
 // The local provider's pure steps. The machine gives `~` a HOME of its own and a

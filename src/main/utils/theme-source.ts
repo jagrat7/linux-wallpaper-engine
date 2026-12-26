@@ -3,6 +3,7 @@ import * as path from 'node:path'
 import { Effect, Option, Schema } from 'effect'
 import { configHome, omarchyPath } from './config'
 import { fromPromise } from './effect'
+import { isImageFile } from './host'
 import { decodeJson } from './json'
 
 // Where a desktop keeps its themes, as data. Omarchy's is built in; any other
@@ -107,6 +108,14 @@ export const readDesktopTheme: Effect.Effect<DesktopTheme> = Effect.gen(function
   )
 })
 
+const isFolder = (target: string): Effect.Effect<boolean> =>
+  Effect.promise(() =>
+    fs.stat(target).then(
+      (stat) => stat.isDirectory(),
+      () => false,
+    ),
+  )
+
 /** One place a theme's wallpapers are in. */
 export interface ThemeFolder {
   theme: string
@@ -137,12 +146,18 @@ export const themeFolders = ({
       const parent = full.slice(0, full.lastIndexOf('/', at))
       const prefix = full.slice(parent.length + 1, at)
       const suffix = full.slice(at + NAME.length).split('/', 1)[0]
+      // The path ends with the name, so an entry can be an image rather than the theme's folder
+      const last = !full.includes('/', at)
       const entries = yield* Effect.promise(() => fs.readdir(parent).catch((): string[] => []))
       parents.push(parent)
       for (const entry of entries.toSorted()) {
         const theme = entry.slice(prefix.length, entry.length - suffix.length)
         const named = theme !== '' && !entry.startsWith('.') && entry === prefix + theme + suffix
-        if (named) folders.push({ theme, path: full.replaceAll(NAME, theme) })
+        if (!named) continue
+        // Another file beside the themes, such as the one that names the current theme, is none
+        if ((last && isImageFile(entry)) || (yield* isFolder(path.join(parent, entry)))) {
+          folders.push({ theme, path: full.replaceAll(NAME, theme) })
+        }
       }
     }
     return { folders, parents }

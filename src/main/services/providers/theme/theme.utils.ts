@@ -8,7 +8,8 @@ import {
   themeSourceFile,
   type ThemeFolder,
 } from '../../../utils/theme-source'
-import { isImageFile, readImages, type Scan } from '../provider.utils'
+import { isImageFile } from '../../../utils/host'
+import { readImages, type Scan } from '../provider.utils'
 
 export const REMOVE_MESSAGE =
   "This wallpaper belongs to one of your desktop's themes; remove it there"

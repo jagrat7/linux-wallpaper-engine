@@ -16,7 +16,6 @@ import {
 } from '@wallpaperx/contracts/provider'
 import type { RemoteAction } from '@wallpaperx/contracts/remote'
 import {
-  IMAGE_FILE_EXTENSIONS,
   type MutationResult,
   type Wallpaper,
   type WallpaperKind,
@@ -181,10 +180,6 @@ export async function detectResolution(
 
   return { width: 0, height: 0 }
 }
-
-/** Whether `file` has an extension in `IMAGE_FILE_EXTENSIONS`, ignoring case. */
-export const isImageFile = (file: string): boolean =>
-  IMAGE_FILE_EXTENSIONS.some((extension) => extension === path.extname(file).toLowerCase())
 
 // How many images a scan reads at once, so a large folder never runs out of file handles
 const READ_BATCH = 64

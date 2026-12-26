@@ -43,6 +43,11 @@ const themeWallpapers = async () =>
   )
 const themeName = async () =>
   (await app.run(app.service(SystemThemeService).getTheme({ fresh: true }))).name
+/** The current theme's name, and every theme's. */
+const readThemes = async () => {
+  const theme = await app.run(app.service(SystemThemeService).getTheme({ fresh: true }))
+  return [theme.name, theme.themes]
+}
 const status = async () => {
   const { providers } = await waitFor(
     () => app.run(app.service(ProviderService).readCatalog()),
@@ -154,6 +159,26 @@ describe('on any other desktop', () => {
       () => app.run(app.service(SystemThemeService).getTheme()),
       ({ name }) => name === 'rose',
     )
+  })
+
+  // Regression: #272 review, the file naming the current theme was offered as one of the themes
+  it('names the themes’ folders or images, and no other file beside them', async () => {
+    const walls = path.join(env.home, 'walls')
+    writeImage(path.join(walls, 'dawn/wallpapers/1.png'))
+    fs.mkdirSync(path.join(walls, 'dusk'))
+    fs.symlinkSync(path.join(walls, 'dusk'), path.join(walls, 'noon'))
+    fs.writeFileSync(path.join(walls, 'current'), 'dawn')
+    const name = { file: '~/walls/current' }
+    writeSource({ name, wallpapers: ['~/walls/{name}/wallpapers'] })
+    await boot()
+    expect(await readThemes()).toEqual(['dawn', ['dawn', 'dusk', 'noon']])
+    writeSource({ name, wallpapers: ['~/walls/{name}'] })
+    expect(await readThemes()).toEqual(['dawn', ['dawn', 'dusk', 'noon']])
+
+    writeImage(path.join(walls, 'files/dawn.png'))
+    writeImage(path.join(walls, 'files/dusk.png'))
+    writeSource({ name, wallpapers: ['~/walls/files/{name}.png'] })
+    expect(await readThemes()).toEqual(['dawn', ['dawn', 'dusk']])
   })
 
   it('takes a theme written out in full, as a theming tool rewrites it on each switch', async () => {

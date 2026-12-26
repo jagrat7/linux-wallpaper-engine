@@ -1,7 +1,8 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { expandPath, isImageFile, readImages } from '../provider.utils'
+import { isImageFile } from '../../../utils/host'
+import { expandPath, readImages } from '../provider.utils'
 import type { SettingsService } from '../../settings'
 import type { FolderList } from './local.types'
 
