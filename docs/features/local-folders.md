@@ -12,8 +12,8 @@ Users add folders of images from disk, and every image in them, and in the folde
 
 ## How to get to it (user POV)
 
-- Sidebar `Settings` → Providers → Local folders → `Configure` (or `#/settings?configure=local`).
-- The images then appear under sidebar `Installed`.
+- Bottom bar `Settings` → Providers → Local folders → `Configure` (or `#/settings?configure=local`).
+- The images then appear under bottom bar `Installed`.
 
 ## Driving it with lwe
 

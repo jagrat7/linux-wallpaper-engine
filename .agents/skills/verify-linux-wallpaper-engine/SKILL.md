@@ -38,7 +38,7 @@ $LWE setup              # once per checkout: installs playwright-core@1.58.2 int
 $LWE launch web         # or: $LWE launch desktop
 ```
 
-Ready means launch printed `ready: run=/tmp/lwe-verify/<run-id> target=... app=http://localhost:5173 cdp=http://127.0.0.1:9333`. Launch waits for the `Web preview:` line (web) or `Launched Electron app` (desktop), a CDP page on the app origin, and the sidebar `Installed` button. A cold start takes about 15–40 s. Launch fails fast and prints `logs/dev.log` if the dev process dies.
+Ready means launch printed `ready: run=/tmp/lwe-verify/<run-id> target=... app=http://localhost:5173 cdp=http://127.0.0.1:9333`. Launch waits for the `Web preview:` line (web) or `Launched Electron app` (desktop), a CDP page on the app origin, and the bottom bar `Installed` button. A cold start takes about 15–40 s. Launch fails fast and prints `logs/dev.log` if the dev process dies.
 
 Prerequisites: `bun install --frozen-lockfile` already done, `bun` and `node` on PATH, and `chromium` or `google-chrome-stable` (override with `LWE_BROWSER=`). The `linux-wallpaperengine` binary is only needed to apply wallpapers.
 
@@ -78,8 +78,8 @@ Use browser automation when you think `drive` cannot test the change or leaves g
 Locator flags: `--role R [--name N] [--exact]`, `--label`, `--placeholder`, `--text`, `--css` (also accepts `xpath=...`), `--nth i`, `--within <css>`, `--timeout ms`. There is also **`--row "<label>"`**: Settings and override rows render `<div><span>Label</span>control</div>` with unnamed switches, sliders and comboboxes. `--row "Mute audio"` gets the row's `switch`; add `--role combobox` or `--role slider` for other controls.
 
 Stable handles in this app:
-- Sidebar buttons are `Installed`, `Browse` (the Workshop page, `#/workshop`), `Playlists`, `Displays` and `Settings`. Use `--exact`, because `Settings` also matches other buttons.
-- Status bar (`contentinfo`): the text `<screen> No active wallpaper` or the active title, plus the buttons `Pause wallpaper`/`Resume wallpaper`, `Mute`/`Unmute`, `Stop wallpaper`.
+- The bottom bar's page buttons are `Installed`, `Browse` (the Workshop page, `#/workshop`), `Playlists`, `Displays` and `Settings`. Use `--exact`, because `Settings` also matches other buttons.
+- Status part of the bottom bar (`contentinfo`): one `group` per screen, named after it, with `No active wallpaper` or a button with the active title or playlist, and its own `Pause wallpaper`/`Resume wallpaper` and `Stop wallpaper`. One `Mute`/`Unmute` serves all screens. With several screens playing, scope with `--within '[role=group][aria-label="DP-1"]'`.
 - Wallpaper cards are `heading "<title>" [level=3]`. Clicking one opens the details panel, a `complementary` with `heading [level=2]` and the `Apply` split button.
 - Unnamed icon buttons show up as bare `button` in snapshots. Reach them by structure (see the feature files), not by coordinates.
 
@@ -88,7 +88,7 @@ Stable handles in this app:
 Write proof into the run's artifacts dir, one folder per feature: `/tmp/lwe-verify/current/artifacts/<feature-id>/`. **Resolve the real path first** (`readlink -f /tmp/lwe-verify/current`) and record it. Cleanup removes the `current` symlink, but the run dir and its `artifacts/` and `logs/` stay.
 
 Proof standards:
-- Drive the real user path: sidebar, buttons, the keyboard. Don't call RPC procedures directly, and don't set store files by hand to fake state.
+- Drive the real user path: bottom bar, buttons, the keyboard. Don't call RPC procedures directly, and don't set store files by hand to fake state.
 - Capture the action and the result. Take an ARIA snapshot or screenshot before, do the action, then capture after. A screenshot of the final screen alone isn't proof.
 - Verify side effects as well as the UI:
   - Settings: `$LWE store settings` (the isolated JSON). Screens: `$LWE db "SELECT * FROM screen_state"`. To test restore after an upgrade, put an `active-wallpapers.json` in `$LWE_VERIFY_ROOT/<run id>/config/Linux Wallpaper Engine/` before `LWE_RUN_ID=<run id> $LWE launch`. For a second launch, copy that config folder into a new run folder before `cleanup`, which deletes it, and quit Electron with SIGTERM first: cleanup kills the backends before Electron, which the app reads as crashes and forgets the screens.
