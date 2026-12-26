@@ -11,7 +11,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
-| 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
+| 4 | More text options (several lines, background, padding) | [x] Text boxes, wrapping, row limits, alignment, anchors and opaque backgrounds are implemented. |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
 | 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230. Tilting a layer isn't possible, because the renderer doesn't support it. |
@@ -65,11 +65,9 @@ This is large because it needs a code editor, a test-run mode for previewing scr
 
 ## Text layout
 
-The editor has no controls for multi-line text layout, padding, row limits, anchor, background colour or opaque backgrounds.
-
-The renderer draws single-line text only. Padding and row limits are parsed but unused, and anchor, background colour and opaque background are absent (`Render/Objects/CText.cpp:320-437`).
-
-This is large because the engine layout and rendering work comes before the editor controls.
+Text layers expose a multiline text box with padding, row limits, horizontal and vertical alignment,
+an origin anchor, background colour and an opaque background toggle. The renderer wraps rows to the
+box, clips them to the requested row count and draws the same layout in previews and applied wallpapers.
 
 ## Decision: scene gravity and wind
 
