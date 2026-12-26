@@ -125,8 +125,8 @@ export function useWallpaperActions(remote?: RemoteId) {
       )
       if (result.success) {
         if (!settings?.debugMode) return
-        const primary = displays?.find((display) => display.primary) ?? displays?.[0]
-        setDebugScreen(screen ?? primary?.name ?? 'default')
+        // The log is kept under the first screen it started on, which in window mode is no monitor
+        setDebugScreen(result.screens?.[0] ?? screen ?? 'default')
       } else if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
         setBackendDialog({ open: true, kind: wallpaper.kind })
       } else {

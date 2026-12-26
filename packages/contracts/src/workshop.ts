@@ -25,8 +25,9 @@ export interface WorkshopItem {
 export const FIRST_PAGE = 1
 // Discover sections use the first page because they are curated previews, not full paginated feeds.
 export const DISCOVER_PAGE = 1
-// Enough for the rows a discover section shows (DISCOVER_SECTION_ROWS). A remote answers it with one page.
-export const DISCOVER_SECTION_LIMIT = 24
+// Enough for the rows a discover section shows (DISCOVER_SECTION_ROWS) in the widest grid. A remote
+// answers it with one page, which for Wallhaven is 24.
+export const DISCOVER_SECTION_LIMIT = 28
 // Steam UGC query types (subset used by the app).
 export const UGC_QUERY_TYPE_RANKED_BY_VOTE = 0
 export const UGC_QUERY_TYPE_RANKED_BY_PUBLICATION_DATE = 1
