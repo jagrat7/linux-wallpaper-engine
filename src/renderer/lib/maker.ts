@@ -708,11 +708,14 @@ function setValue<S extends MakerSceneSettings>(
   property: MakerEffectProperty,
   value: MakerValue,
 ): MakerDocument {
-  const rest = without(owner.settings.values, property.key)
-  const next = owner.change(document, (settings) => ({
-    ...settings,
-    values: value === property.default ? rest : { ...rest, [property.key]: value },
-  }))
+  // From the values as they are by now: a depth map is set seconds after it was asked for
+  const next = owner.change(document, (settings) => {
+    const rest = without(settings.values, property.key)
+    return {
+      ...settings,
+      values: value === property.default ? rest : { ...rest, [property.key]: value },
+    }
+  })
   const bound = owner.settings.bindings?.[property.key]
   return bound ? setUserValue(next, makerBindingName(bound), propertyValue(value)) : next
 }

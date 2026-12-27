@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
+import { addLightLayer } from './maker'
 import {
   findMakerEffect,
   type MakerDocument,
   type MakerEffectDefinition,
+  type MakerLayer,
   type MakerQuick,
 } from '@wallpaperx/contracts/maker'
 import { QUICK_PRESETS, missingForQuick, takesQuickEffects, withQuickEffects } from './maker-quick'
@@ -36,7 +38,7 @@ const picture: MakerDocument = {
     },
   ],
   properties: [],
-  effects: [own('heathaze-own'), own('waterripple-own')],
+  effects: [own('heathaze-2'), own('waterripple-own')],
 }
 const maps = { depth: 'masks/near', water: 'masks/lake', sky: 'masks/sky' }
 const all: MakerQuick = { picks: Object.fromEntries(QUICK_PRESETS.map(({ id }) => [id, {}])), maps }
@@ -56,7 +58,7 @@ describe('withQuickEffects', () => {
     expect(layer.kind === 'image' && layer.effects.map(({ effect }) => effect)).toEqual([
       'cloudmotion',
       'waterripple-own',
-      'heathaze-own',
+      'heathaze-2',
       'depthparallax',
     ])
     expect(busy.scene?.values.cameraparallax).toBe(true)
@@ -98,10 +100,19 @@ describe('withQuickEffects', () => {
   })
 })
 
-it('offers quick effects on plain pictures only, or where they are already', () => {
+it('is offered only where there is nothing it would take away', () => {
   const [layer] = picture.layers
   expect(takesQuickEffects(picture)).toBe(true)
-  expect(takesQuickEffects({ ...picture, layers: [layer, layer] })).toBe(false)
-  expect(takesQuickEffects(withQuickEffects(picture, all))).toBe(true)
+  const busy = withQuickEffects(picture, all)
+  // As it comes back from disk, with its keys in another order
+  const saved: MakerDocument = JSON.parse(JSON.stringify({ quick: busy.quick, ...busy }))
+  expect(takesQuickEffects(saved)).toBe(true)
+
   expect(takesQuickEffects({ ...picture, layers: [] })).toBe(false)
+  expect(takesQuickEffects(addLightLayer(busy))).toBe(false)
+  expect(takesQuickEffects({ ...picture, scene: { values: { bloom: true } } })).toBe(false)
+  expect(takesQuickEffects({ ...busy, properties: busy.properties.slice(1) })).toBe(false)
+  expect(
+    takesQuickEffects({ ...picture, layers: [{ ...layer, parallaxDepth: [2, 2] } as MakerLayer] }),
+  ).toBe(false)
 })

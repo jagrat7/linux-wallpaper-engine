@@ -93,30 +93,40 @@ export function QuickEffectsDialog({
     return imported.texture ?? ''
   }
 
-  const show = (next: MakerDocument, picks: MakerQuick['picks'], maps = quick.maps) =>
-    withQuickEffects(next, { picks, maps })
+  // From the picks as they are by now: finding a map takes seconds, and a slider can move meanwhile
+  const update = (
+    document: MakerDocument,
+    pick: (picks: MakerQuick['picks']) => MakerQuick['picks'],
+    maps: MakerQuick['maps'] = {},
+  ) => {
+    const now = document.quick ?? { picks: {}, maps: {} }
+    return withQuickEffects(document, {
+      picks: pick(now.picks),
+      maps: { ...now.maps, ...maps },
+    })
+  }
 
   const toggle = async (preset: QuickPreset, on: boolean) => {
     setError(null)
-    const { [preset.id]: _off, ...others } = quick.picks
-    const picks = on ? { ...others, [preset.id]: {} } : others
-    const missing = missingForQuick(document, { picks, maps: quick.maps })
+    const pick = ({ [preset.id]: _off, ...others }: MakerQuick['picks']) =>
+      on ? { ...others, [preset.id]: {} } : others
+    const missing = missingForQuick(document, { picks: pick(quick.picks), maps: quick.maps })
     if (missing.maps.length + missing.effects.length === 0) {
-      editor.change((current) => show(current, picks))
+      editor.change((current) => update(current, pick))
       return
     }
     setBusy(preset.id)
     try {
-      const maps = { ...quick.maps }
+      const maps: Record<string, string> = {}
       for (const map of missing.maps) maps[map] = await makeMap(map)
-      let next = document
+      let effects = document.effects
       if (missing.effects.length > 0) await editor.flush()
       for (const folder of missing.effects) {
         const path = quickEffectPath(install.assetsDir, folder)
         const { project: updated } = await run({ kind: 'addEffect', id, from: { path } })
-        next = { ...next, effects: updated?.document.effects }
+        effects = updated?.document.effects
       }
-      editor.change((current) => show({ ...current, effects: next.effects }, picks, maps))
+      editor.change((current) => update({ ...current, effects }, pick, maps))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : `${preset.label} could not be added`)
     } finally {
@@ -127,10 +137,10 @@ export function QuickEffectsDialog({
   const set = (preset: QuickPreset, control: QuickControl, value: MakerValue) =>
     editor.change(
       (current) =>
-        show(current, {
-          ...quick.picks,
-          [preset.id]: { ...quick.picks[preset.id], [control.key]: value },
-        }),
+        update(current, (picks) => ({
+          ...picks,
+          [preset.id]: { ...picks[preset.id], [control.key]: value },
+        })),
       { group: control.key },
     )
 

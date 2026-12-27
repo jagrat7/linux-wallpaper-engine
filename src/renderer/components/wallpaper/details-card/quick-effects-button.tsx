@@ -28,7 +28,9 @@ export function QuickEffectsButton({ wallpaper }: { wallpaper: Wallpaper }) {
   const [error, setError] = useState<string | null>(null)
   if (!snapshot?.install) return null
   const own = snapshot.projects.find(({ path }) => path === wallpaper.path)
-  const usable = own ? takesQuickEffects(own.document) : wallpaper.kind === 'image'
+  const usable = own
+    ? takesQuickEffects(own.document)
+    : wallpaper.kind === 'image' && /\.(png|jpe?g)$/i.test(wallpaper.path)
   if (!usable) return null
 
   const start = async () => {

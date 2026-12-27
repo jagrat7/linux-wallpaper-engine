@@ -164,7 +164,7 @@ export const quickEffectPath = (assetsDir: string, folder: string) =>
 
 /** The project's own effect that a quick effect was imported as. */
 export const findQuickEffect = (document: MakerDocument, folder: string) =>
-  document.effects?.find(({ id }) => id === folder || id.startsWith(`${folder}-own`))
+  document.effects?.find(({ id }) => new RegExp(`^${folder}(-own)?(-\\d+)?$`).test(id))
 
 /** The picture quick effects go on, which is all the wallpaper has without them. */
 export const quickPicture = (document: MakerDocument) => {
@@ -172,11 +172,22 @@ export const quickPicture = (document: MakerDocument) => {
   return layer?.kind === 'image' && layer.texture !== undefined ? layer : undefined
 }
 
-/** Whether a project is a plain picture, or one only quick effects were put on. */
+// The same for the same content, whatever the order of the keys and those without a value
+const sameAs = (value: unknown): string =>
+  JSON.stringify(value, (_key, entry: unknown) =>
+    typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+      ? Object.fromEntries(Object.entries(entry).toSorted(([a], [b]) => (a < b ? -1 : 1)))
+      : entry,
+  )
+
+/**
+ * Whether quick effects can go on a document: they make its layers, settings and scene options anew
+ * from the picture, so there must be nothing in it but the picture and what they put there.
+ */
 export const takesQuickEffects = (document: MakerDocument): boolean => {
-  const picture = quickPicture(document)
-  if (!picture) return false
-  return document.quick !== undefined || (document.layers.length === 1 && !picture.effects.length)
+  if (!quickPicture(document)) return false
+  const quick = document.quick ?? { picks: {}, maps: {} }
+  return sameAs({ ...document, quick }) === sameAs(withQuickEffects(document, quick))
 }
 
 const particles = (

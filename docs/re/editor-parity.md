@@ -116,7 +116,7 @@ They leave the alpha as it is, and need a renderer that lists `material-blending
 
 ## Quick effects and depth maps
 
-A still picture in the library has a **Quick effects** button. It makes a project beside the picture and shows Wallpaper Engine 2.9's presets (`assets/quickeffects/quickeffects.json`) next to a live preview, each with its own settings and ranges. **Continue in Create** opens the result as ordinary layers and effects, and the first edit there makes them the author's. Settings a user property can drive are also in the wallpaper's own settings; particle settings are only in the dialog.
+A PNG or JPEG in the library has a **Quick effects** button. It makes a project beside the picture and shows Wallpaper Engine 2.9's presets (`assets/quickeffects/quickeffects.json`) next to a live preview, each with its own settings and ranges. **Continue in Create** opens the result as ordinary layers and effects. The button goes once a project holds anything the presets did not put there, as they make its layers anew. Settings a user property can drive are also in the wallpaper's own settings; particle settings are only in the dialog.
 
 What differs from Wallpaper Engine:
 

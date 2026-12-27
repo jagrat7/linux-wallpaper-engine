@@ -832,7 +832,7 @@ const CanvasSide = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAKE
 
 /**
  * What the library's Quick effects put on a picture, to change without the editor. The layers are
- * made from it, so an edit in the editor drops it and the layers are the author's from then on.
+ * made from it, and once they are anything else, by an edit in the editor, they are the author's.
  */
 export const MakerQuick = Schema.Struct({
   /** The presets picked, each with the values changed from its own. */
