@@ -28,6 +28,8 @@ export interface BrushSettings extends Brush {
 interface TextureTools {
   /** Imports a picture into the project as a texture, returning its stem, or null when it fails. */
   importTexture: (file: File, target?: 'normal') => Promise<string | null>
+  /** Works a depth map out from the picked picture and imports it, returning its stem. */
+  makeDepthMap: () => Promise<string | null>
   /** The picked effect's texture slot being painted, and what is painted in it. */
   painting: { key: string; paint: MakerPaint } | null
   /** Starts painting a slot of the picked effect, or stops when it is being painted. */
@@ -43,6 +45,7 @@ interface TextureTools {
 
 export const TextureContext = createContext<TextureTools>({
   importTexture: async () => null,
+  makeDepthMap: async () => null,
   painting: null,
   toggle: () => undefined,
   brush: {
@@ -172,8 +175,20 @@ export function useMaskPainting({
     setPicking(false)
   }
 
+  const makeDepthMap = async () => {
+    const source = picture?.texture && (await readTexture(picture.texture))
+    if (!source) throw new Error('Only a picture from a file can have a depth map worked out')
+    const { pictureMap } = await import('@/lib/picture-maps/picture-maps')
+    const map = await pictureMap(await (await fetch(source)).blob(), 'depth')
+    return importTexture(
+      new File([map], `${picture.texture}_depth.png`, { type: map.type }),
+      'depth',
+    )
+  }
+
   const context: TextureTools = {
     importTexture,
+    makeDepthMap,
     painting: property && paint ? { key: property.key, paint } : null,
     toggle: (key, kind) => {
       setPicking(false)

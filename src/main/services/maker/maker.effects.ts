@@ -312,7 +312,15 @@ export async function addEffect(
       : await freeEffect(dir, stem)
     return copyEffect(dir, assetsDir, {
       from: 'effect.json',
-      folders: [folder, ...(root ? [root] : []), path.join(folder, 'preview')],
+      // Wallpaper Engine's quick effects keep the pictures they have in common beside them
+      folders: [
+        folder,
+        ...(root ? [root] : []),
+        path.join(folder, 'preview'),
+        ...(path.dirname(folder) === path.join(assetsDir, 'quickeffects')
+          ? [path.join(folder, '../shared')]
+          : []),
+      ],
       id,
       place: item ? (stem) => `${id}/${stem}` : placeUnder(id),
       name,

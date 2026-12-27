@@ -5,6 +5,7 @@ import { useAtomSet } from '@effect/atom-react'
 import { rpcMutation } from '@/lib/rpc'
 import { ApplyButton } from '../apply-button'
 import { WallpaperDetailsShell } from './wallpaper-details-shell'
+import { QuickEffectsButton } from './quick-effects-button'
 import { CompatibilitySection } from './compatibility-section'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
@@ -88,6 +89,7 @@ export function WallpaperDetails({
               <UnsubscribeButton onClick={handleUnsubscribe} disabled={isUnsubscribing} />
             )}
           </div>
+          <QuickEffectsButton key={wallpaper.path} wallpaper={wallpaper} />
           <ErrorMessage
             message={error}
             setMessage={dismissError}

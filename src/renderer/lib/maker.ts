@@ -983,7 +983,7 @@ const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean; until
     },
     cursorripple: { text: 'Move the pointer over the preview to see it' },
     depthshimmer: {
-      text: 'Paint or pick a depth map for the light to run along',
+      text: 'Make, paint or pick a depth map for the light to run along',
       untilPicked: 'texture_1',
     },
     fire: { text: 'Paint or pick a flow map to place the fire', untilPicked: 'texture_1' },

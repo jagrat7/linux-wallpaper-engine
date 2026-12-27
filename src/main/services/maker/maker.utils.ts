@@ -248,12 +248,24 @@ async function writeFlagTextures(dir: string, assetsDir: string) {
   }
 }
 
+type CreateAction = Extract<MakerAction, { kind: 'create' }>
+type CreateInput = Exclude<CreateAction, { picture: string }>
+
+/** A new project with its picture at hand, read from the library when it names one there. */
+async function withPicture(action: CreateAction): Promise<CreateInput> {
+  if (!('picture' in action)) return action
+  const { kind, title, picture } = action
+  const data = (await fs.readFile(picture)).toString('base64')
+  return { kind, title, image: { name: path.basename(picture), data } }
+}
+
 /** Reserves a fresh folder. A failed import must never leave a half-built project in Create. */
 async function createProject(
-  action: Extract<MakerAction, { kind: 'create' }>,
+  requested: CreateAction,
   root: string,
   assetsDir: string,
 ): Promise<MakerResult> {
+  const action = await withPicture(requested)
   const native = 'from' in action && action.format === 'native'
   const picture = 'image' in action ? decodePicture(action.image) : null
   if (picture && 'error' in picture) return { success: false, error: picture.error }
@@ -284,11 +296,12 @@ async function createProject(
       document = { ...original.document, title: action.title }
     } else if ('image' in action && picture) {
       const texture = await writeTexture(dir, action.image, picture)
-      const { width, height } = action.image.sheet ?? picture
+      const { sheet }: MakerImageInput = action.image
+      const { width, height } = sheet ?? picture
       document = newDocument(action.title, width, height, texture)
       const layer = document.layers[0]
-      if (layer.kind === 'image' && action.template === 'flag') {
-        if (action.image.sheet) throw new Error('Choose a still image for the Flag template')
+      if (layer.kind === 'image' && 'template' in action && action.template === 'flag') {
+        if (sheet) throw new Error('Choose a still image for the Flag template')
         await writeFlagTextures(dir, assetsDir)
         document.layers[0] = {
           ...layer,
@@ -297,7 +310,7 @@ async function createProject(
           scale: [1.05, 1.05],
           flag: { speed: 0.4, strength: 0.5 },
         }
-      } else if (layer.kind === 'image' && action.image.sheet) {
+      } else if (layer.kind === 'image' && sheet) {
         document.layers[0] = { ...layer, animated: true }
         document = { ...document, scene: { values: { clearcolor: '0 0 0' } } }
       }
@@ -313,7 +326,7 @@ async function createProject(
     )
     if (native) return { success: true, exported: dir }
     if (picture) {
-      const sheet = 'image' in action && action.image.sheet
+      const { sheet }: Partial<MakerImageInput> = 'image' in action ? action.image : {}
       const preview = sheet
         ? picture.image.crop({ x: 0, y: 0, width: sheet.width, height: sheet.height })
         : picture.image

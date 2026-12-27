@@ -41,7 +41,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
-import { useMakerEditor } from '@/hooks/use-maker-editor'
+import { useMakerEditor, type MakerChange } from '@/hooks/use-maker-editor'
 import { TextureContext, useMaskPainting } from '@/hooks/use-mask-painting'
 import {
   addEffectLayer,
@@ -132,7 +132,13 @@ export function MakerEditor({
 }) {
   const navigate = useNavigate()
   const editor = useMakerEditor(project)
-  const { document, change } = editor
+  const { document } = editor
+  // Once edited here, the layers quick effects made are the author's
+  const change: MakerChange = (edit, options) =>
+    editor.change((current) => {
+      const next = edit(current)
+      return next === current || !next.quick ? next : { ...next, quick: undefined }
+    }, options)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   // The row picked under the layer; unset, or gone after an undo, it is the layer's first
   const [pickedPart, setPickedPart] = useState<LayerPart | null>(null)

@@ -830,6 +830,18 @@ export const MAKER_DOCUMENT_VERSION = 1
 export const MAKER_MAX_IMAGE_SIDE = 8192
 const CanvasSide = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAKER_MAX_IMAGE_SIDE }))
 
+/**
+ * What the library's Quick effects put on a picture, to change without the editor. The layers are
+ * made from it, so an edit in the editor drops it and the layers are the author's from then on.
+ */
+export const MakerQuick = Schema.Struct({
+  /** The presets picked, each with the values changed from its own. */
+  picks: Schema.Record(Schema.String, Schema.Record(Schema.String, MakerValue)),
+  /** Textures under materials/ worked out from the picture: how near it is, its water or its sky. */
+  maps: Schema.Record(Schema.String, Schema.String),
+})
+export type MakerQuick = typeof MakerQuick.Type
+
 export const MakerDocument = Schema.Struct({
   timing: Schema.optional(MakerTiming),
   version: Schema.Literal(MAKER_DOCUMENT_VERSION),
@@ -846,6 +858,7 @@ export const MakerDocument = Schema.Struct({
   properties: Schema.mutable(Schema.Array(MakerUserProperty)),
   /** The project's own effects, written here or imported, as their files describe them. */
   effects: Schema.optional(Schema.Array(MakerEffectDefinition)),
+  quick: Schema.optional(MakerQuick),
   /** The scene options; absent until one is changed. */
   scene: Schema.optional(MakerSceneSettings),
 })
@@ -912,6 +925,12 @@ export const MakerAction = Schema.Union([
     title: Schema.Trim.check(Schema.isNonEmpty()),
     image: MakerImageInput,
     template: Schema.optional(Schema.Literal('flag')),
+  }),
+  /** The same from a picture in the library, by its absolute path */
+  Schema.Struct({
+    kind: Schema.Literal('create'),
+    title: Schema.Trim.check(Schema.isNonEmpty()),
+    picture: Schema.String,
   }),
   /** A blank 2D scene, with no imported files and no layers. */
   Schema.Struct({
@@ -1069,6 +1088,15 @@ export const MAKER_DOCUMENT_FILE = 'maker.json'
 
 /** The protocol the live preview's frames are fetched from. */
 export const MAKER_PREVIEW_SCHEME = 'maker-preview'
+/**
+ * Models in Wallpaper Engine's `assets/datasets`, from 2.9 on: how near each part of a picture is,
+ * and what each part shows. The preview protocol serves them from the user's own install.
+ */
+export const MAKER_MODELS = {
+  depth: 'depth_anything_v2_small.onnx',
+  segmentation: 'efficientvit_seg_b1_ade20k.onnx',
+} as const
+export type MakerModelName = keyof typeof MAKER_MODELS
 /** Frames a second the live preview plays at. */
 export const MAKER_PREVIEW_FPS = 30
 export const MAKER_PREVIEW_SIDE = 960

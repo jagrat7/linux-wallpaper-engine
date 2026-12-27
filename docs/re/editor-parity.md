@@ -34,6 +34,8 @@ The full list from the December 2026 parity review: open items first, then partl
 | 24 | Whole-screen layers | [x] Post-processing and full composition layers; see [Whole-screen layers](#whole-screen-layers) |
 | 25 | Writing and importing effects | [x] An editor for an effect's shaders and materials, with its settings read from them; see [Effects of your own](#effects-of-your-own) |
 | 26 | Light, reflections and native blending on pictures | [x] For pictures with a material of their own; see [Picture materials](#picture-materials). [ ] Puppets keep the material they came with |
+| 27 | Quick Effects from the library | [x] 11 of the 12 presets; see [Quick effects and depth maps](#quick-effects-and-depth-maps). [ ] Reactive fog |
+| 28 | Generated depth maps | [x] With the model in the user's own install |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -76,7 +78,7 @@ The brush also paints Wallpaper Engine's other three kinds (the catalog's `paint
 | `rgbmask` | Blend and Blend Gradient's blend textures | RGBA8888 | The picked colour |
 | `depth` | Depth Parallax, Depth Shimmer | R8 | The amount, on black |
 
-A flow stroke moves the picture the way the brush goes. Fixed, Spin, Spread and Pinch follow the same shader and the stroke function in `wallpaperui.exe` (`0x1402a6ea0`), which also turns the direction over the last 20 texels. Two things differ: Erase is ours, as Wallpaper Engine paints with a strength of 0 instead, and a stroke that crosses itself stops at its opacity. Depth maps can't be generated yet.
+A flow stroke moves the picture the way the brush goes. Fixed, Spin, Spread and Pinch follow the same shader and the stroke function in `wallpaperui.exe` (`0x1402a6ea0`), which also turns the direction over the last 20 texels. Two things differ: Erase is ours, as Wallpaper Engine paints with a strength of 0 instead, and a stroke that crosses itself stops at its opacity. Depth maps can also be made from the picture; see [Quick effects and depth maps](#quick-effects-and-depth-maps).
 
 Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it either: its button is commented out of the brush panel's template, and `togglePaintIsolateEffect` only logs the effect list.
 
@@ -111,6 +113,18 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 | `modulatedadditive` | below | 1 | add |
 
 They leave the alpha as it is, and need a renderer that lists `material-blending`.
+
+## Quick effects and depth maps
+
+A still picture in the library has a **Quick effects** button. It makes a project beside the picture and shows Wallpaper Engine 2.9's presets (`assets/quickeffects/quickeffects.json`) next to a live preview, each with its own settings and ranges. **Continue in Create** opens the result as ordinary layers and effects, and the first edit there makes them the author's. Settings a user property can drive are also in the wallpaper's own settings; particle settings are only in the dialog.
+
+What differs from Wallpaper Engine:
+
+- Reactive fog is missing. It is a fluid simulation run by a script on a mesh made from the depth map.
+- Cloud motion moves the sky with the effect of that name. Wallpaper Engine cuts the sky out, fills in what was in front of it with a third model, and scrolls that.
+- Snow and rain fall in front of the picture. Wallpaper Engine collides them with a mesh made from the depth map, and tilts the rain.
+
+Depth, water and sky are worked out on the user's computer with the models in Wallpaper Engine's `assets/datasets` (Depth Anything V2 Small and EfficientViT on ADE20K), run by `onnxruntime-web` in a worker. Nothing is downloaded or sent. The runtime adds a 15 MB WebAssembly file to the app. A depth map takes about 3 seconds and 500 MB of memory, which is freed after. How Wallpaper Engine smooths and grows its maps was not read from its binary; Create grows what is near by 0.5% of the longer side.
 
 ## 3D models and puppets
 
