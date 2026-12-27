@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useAtomValue } from '@effect/atom-react'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
 import { Effect } from 'effect'
 import type { MakerProject } from '@wallpaperx/contracts/maker'
 import { isSteamProject } from '@wallpaperx/contracts/utils/wallpaper-key'
@@ -13,12 +13,21 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ApplyButton } from '@/components/wallpaper/apply-button'
 import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
-import { call, dataOf, refetch, registry, rpcQuery, run } from '@/lib/rpc'
+import { call, dataOf, refetch, rpcAction, rpcQuery } from '@/lib/rpc'
+import type { AppRpc, RpcInput } from '../../../shared/rpc'
 
-const refreshScreens = refetch(registry, ['wallpaper.getActiveWallpaper'])
-const stop = async (screen?: string | string[]) => {
-  await run(Effect.andThen(call('wallpaper.stopWalpaper', { screen }), refreshScreens))
-}
+// One button per editor, and it waits while it applies, so its calls never overlap
+const applyAtom = rpcAction((input: RpcInput<AppRpc, 'wallpaper.setWallpaper'>, get) =>
+  Effect.tap(call('wallpaper.setWallpaper', input), () =>
+    refetch(get.registry, ['wallpaper.getActiveWallpaper']),
+  ),
+)
+const stopAtom = rpcAction((screen: RpcInput<AppRpc, 'wallpaper.stopWalpaper'>['screen'], get) =>
+  Effect.andThen(
+    call('wallpaper.stopWalpaper', { screen }),
+    refetch(get.registry, ['wallpaper.getActiveWallpaper']),
+  ),
+)
 
 /** Shows the saved project on the desktop through the wallpaper service, like any library scene. */
 export function ApplyProjectButton({
@@ -32,6 +41,8 @@ export function ApplyProjectButton({
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [missingBackend, setMissingBackend] = useState(false)
+  const setWallpaper = useAtomSet(applyAtom, { mode: 'promise' })
+  const stop = useAtomSet(stopAtom, { mode: 'promise' })
   const active = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
   const activeScreens = active
     .filter((entry) => entry.wallpaper.backgroundId === project.path)
@@ -65,12 +76,7 @@ export function ApplyProjectButton({
         setError('The latest edits aren’t saved yet, so they can’t be applied')
         return
       }
-      const result = await run(
-        Effect.tap(
-          call('wallpaper.setWallpaper', { backgroundId: project.path, screen }),
-          () => refreshScreens,
-        ),
-      )
+      const result = await setWallpaper({ backgroundId: project.path, screen })
       if (!result.success) {
         if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
           setMissingBackend(true)

@@ -79,7 +79,7 @@ const launchRemotes = async () => {
   await quitPrevious()
   vi.resetModules()
   const { makeAppRuntime } = await import('../../../runtime')
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
   const runtime = makeAppRuntime()
@@ -95,7 +95,7 @@ const launchApp = async () => {
   await quitPrevious()
   const app: TestApp = await bootApp(env)
   disposers.push(() => app.quit())
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { ProviderRpcs } = await import('../../../../shared/rpc/provider')
   const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
@@ -116,7 +116,7 @@ const launchApp = async () => {
      * provider remembers, each checked to say when it was added, then without it.
      */
     library: async (fresh = true): Promise<Omit<Wallpaper, 'dateAdded'>[]> => {
-      if (fresh) providers.refreshLibrary()
+      if (fresh) await app.run(providers.refreshLibrary())
       const library = await app.run(providers.readLibrary({ settled: true }))
       return library
         .filter((wallpaper) => wallpaper.provider === 'wallhaven')

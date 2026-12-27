@@ -100,7 +100,7 @@ const anyKey = fc.oneof(
 
 /** The playlist routes on `of`, which answer a refusal as the editor shows it. */
 const playlistCaller = async (of: TestApp) => {
-  const { inProcessCaller } = await import('../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { PlaylistRpcs } = await import('../../../shared/rpc/playlist')
   const { PlaylistHandlers } = await import('../../rpc/routes/playlist')
   return inProcessCaller(PlaylistRpcs, PlaylistHandlers, of.runtime)

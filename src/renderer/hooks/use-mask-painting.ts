@@ -8,7 +8,11 @@ import {
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { placedPicture, setEffectValue, type LayerPart } from '@/lib/maker'
 import type { Brush } from '@/lib/mask-brush'
-import { call, run } from '@/lib/rpc'
+import { call, rpcCalls, useAtomCall } from '@/lib/rpc'
+
+const readTextureCalls = rpcCalls(({ id, texture }: { id: string; texture: string }) =>
+  call('maker.mutate', { kind: 'readTexture', id, texture }),
+)
 
 /** The brush as its settings show it. */
 export interface BrushSettings extends Brush {
@@ -81,10 +85,9 @@ export function useMaskPainting({
         candidate.key === slot?.key && isMakerPropertyActive(effect, definition, candidate),
     )
 
+  const read = useAtomCall(readTextureCalls)
   const readTexture = async (texture: string) => {
-    const result = await run(
-      call('maker.mutate', { kind: 'readTexture', id: projectId, texture }),
-    ).catch(() => null)
+    const result = await read({ id: projectId, texture }).catch(() => null)
     return result?.success ? (result.image ?? null) : null
   }
 
