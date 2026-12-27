@@ -13,13 +13,20 @@ test('adds a puppet with the picture beside it, and picks its animation', async 
 }) => {
   const source = path.join(machine.env.root, 'made-elsewhere')
   writeMaterial(source, 'Hero', [255, 0, 0])
+  // The shader its material draws with, which Wallpaper Engine brings
+  const shaders = path.join(machine.env.steam.assetsDir, 'shaders')
+  fs.mkdirSync(shaders, { recursive: true })
+  for (const name of ['genericimage4', 'generic4']) {
+    for (const stage of ['vert', 'frag'])
+      fs.writeFileSync(path.join(shaders, `${name}.${stage}`), '')
+  }
   const model = writeModelFile(source, 'Hero_puppet.mdl', puppetMdl('materials/Hero.json', 64))
 
   await screen.getByRole('button', 'Create').tap()
   await electron
     .locator('input[type="file"]')
     .setInputFiles(path.resolve(import.meta.dirname, '../assets/favicon-512.png'))
-  await electron.locator('input[accept=".mdl"]').setInputFiles(model)
+  await electron.locator('input[accept*=".mdl"]').setInputFiles(model)
 
   const animation = electron.locator('[aria-label="Animation 1"]')
   await expect(animation).toContainText('Right')
