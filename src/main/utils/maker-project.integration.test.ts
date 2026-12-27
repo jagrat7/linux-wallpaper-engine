@@ -27,6 +27,7 @@ import {
   writeProject,
 } from './maker-project'
 import { readMdl } from './mdl'
+import { skeletonModel } from './skeleton'
 import { TEX_FLAGS, encodeTex } from './tex'
 
 const assetsDir = path.join(
@@ -792,6 +793,28 @@ describe('scene project generator', () => {
     const { shape } = bindDocument(boned())
     expect(bindDocument(boned()).shape).toBe(shape)
     expect(bindDocument(boned({ swing: 45 })).shape).not.toBe(shape)
+  })
+
+  it('gives every point shares of its bones that are not below nothing and add up to one', () => {
+    const chain = [0, 1, 2, 3].map((index): MakerBone => ({
+      id: index + 1,
+      name: `Bone ${index + 1}`,
+      ...(index > 0 && { parent: index }),
+      joint: [100 + index * 170, 300 + index * 90],
+      tip: [270 + index * 170, 390 + index * 90],
+      reach: 230 + index * 7,
+      swing: 10,
+      times: 1,
+      delay: 0,
+      physics: 'none',
+    }))
+    const { meshes } = skeletonModel({ id: 31, seconds: 4, bones: chain }, [1000, 1000], 'm.json')
+    const weights = Array.from(meshes[0].weights ?? [])
+    expect(Math.min(...weights)).toBe(0)
+    for (let point = 0; point < weights.length; point += 4) {
+      const total = weights.slice(point, point + 4).reduce((sum, weight) => sum + weight, 0)
+      expect(total).toBeCloseTo(1, 6)
+    }
   })
 
   it.skipIf(!canStream)(

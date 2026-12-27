@@ -500,7 +500,7 @@ export function addBone(
         ...(parent && { parent: parent.id }),
         joint: parent ? parent.tip : joint,
         tip,
-        reach: Math.max(8, Math.round(length * 0.8)),
+        reach: Math.max(8, Math.round(length * 0.45)),
         swing: 10,
         times: 1,
         // Each follows the one it hangs on

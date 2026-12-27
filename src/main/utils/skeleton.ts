@@ -87,7 +87,8 @@ export function skeletonModel(
       const slots = [0, 1, 2]
       joints.push(0, ...slots.map((slot) => strongest[slot]?.joint ?? 0))
       weights.push(
-        1 - shares.reduce((sum, share) => sum + share, 0),
+        // Rounding can take it a hair below nothing, which the renderer refuses the puppet for
+        Math.max(0, 1 - shares.reduce((sum, share) => sum + share, 0)),
         ...slots.map((slot) => shares[slot] ?? 0),
       )
       if (row < rows && column < columns) {
