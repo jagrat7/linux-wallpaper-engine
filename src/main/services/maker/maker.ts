@@ -128,6 +128,7 @@ export class MakerService extends Context.Service<
           canWrapLoop: accepts.includes('wraploop'),
           canAnimateLayers: accepts.includes('layer-keyframes'),
           canRunEvents: accepts.includes('animation-events'),
+          canPlayMedia: accepts.includes('scene-media'),
           projects,
         } satisfies MakerSnapshot
       })

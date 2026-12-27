@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { use, useId } from 'react'
 import type { MakerDocument, MakerProject, MakerUserProperty } from '@wallpaperx/contracts/maker'
 import { PROPERTY_ALERTS, PROPERTY_DIVIDERS } from '@wallpaperx/contracts/wallpaper'
 import { ColorControl } from '@/components/settings/controls/color-control'
@@ -7,6 +7,7 @@ import { SliderControl } from '@/components/settings/controls/slider-control'
 import { Textarea } from '@/components/ui/textarea'
 import { PropertyControl } from '@/components/wallpaper/details-card/property-settings/custom-prop-variants'
 import type { MakerChange } from '@/hooks/use-maker-editor'
+import { MediaContext } from '@/hooks/use-media-import'
 import { changeUserProperty } from '@/lib/maker'
 import { renameSetting, settingKey, settingLabel } from '@/lib/maker-user-settings'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
@@ -56,6 +57,7 @@ export function SettingDetails({
 }) {
   const { name, type, text } = property
   const textId = useId()
+  const { canPlayMedia } = use(MediaContext)
   const edit = (next: (current: MakerUserProperty) => MakerUserProperty, field = 'text') =>
     change((current) => changeUserProperty(current, name, next), { group: `${name}:${field}` })
   const set = (patch: Partial<MakerUserProperty>) =>
@@ -187,6 +189,11 @@ export function SettingDetails({
           <code>
             export function cursorClick() {'{'} engine.openUserShortcut(&apos;{name}&apos;) {'}'}
           </code>
+        </p>
+      )}
+      {(type === 'usershortcut' || type === 'scenetexture') && !canPlayMedia && (
+        <p className="text-warning px-1 py-1 text-xs">
+          Your linux-wallpaperengine doesn’t have this yet. Update it to use this setting.
         </p>
       )}
       {type === 'text' && (

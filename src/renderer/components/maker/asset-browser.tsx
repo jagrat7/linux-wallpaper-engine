@@ -1,6 +1,6 @@
 import { PresetPreview } from './preset-preview'
 import { useState, type ComponentType } from 'react'
-import { Clock, Grid2X2, List, Search } from 'lucide-react'
+import { Clock, Disc3, Grid2X2, List, Music2, Search } from 'lucide-react'
 import { type MakerProject } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
@@ -37,6 +37,12 @@ const assets: Asset[] = [
   },
   {
     category: 'Import',
+    name: 'Video',
+    kind: 'video',
+    description: 'Choose an MP4 to play as a picture, which effects then work on.',
+  },
+  {
+    category: 'Import',
     name: 'Puppet or 3D model',
     kind: 'model',
     description: 'Choose a model, scene package or puppet project.',
@@ -45,7 +51,7 @@ const assets: Asset[] = [
     category: 'Import',
     name: 'Sound',
     kind: 'sound',
-    description: 'Choose an MP3, OGG or WAV file.',
+    description: 'Choose an MP3, OGG, WAV or FLAC file.',
   },
   {
     category: 'Utilities',
@@ -90,6 +96,22 @@ const assets: Asset[] = [
     icon: Clock,
     preset: 'clock',
     description: 'A local clock with an editable SceneScript on its text.',
+  },
+  {
+    category: 'Presets',
+    name: 'Album cover',
+    kind: 'solid',
+    icon: Disc3,
+    preset: 'album',
+    description: 'The cover of the music playing, and a plain color without any.',
+  },
+  {
+    category: 'Presets',
+    name: 'Song',
+    kind: 'text',
+    icon: Music2,
+    preset: 'song',
+    description: 'The title and artist of the music playing, from an editable SceneScript.',
   },
   ...MAKER_PARTICLE_OPTIONS.map((preset): Asset => {
     const [group, name] = preset.label.split(': ')

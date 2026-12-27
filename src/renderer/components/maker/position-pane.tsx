@@ -33,10 +33,11 @@ interface PositionPaneProps {
  */
 export function PositionPane({ document, layer, change }: PositionPaneProps) {
   const [linked, setLinked] = useState(true)
-  if (!layer || layer.kind === 'sound') {
+  // Only a sound played from its place has one
+  if (!layer || (layer.kind === 'sound' && !layer.spatial)) {
     return (
       <p className="text-muted-foreground px-4 py-6 text-center text-xs">
-        {layer ? 'A sound has no place on the canvas' : 'Pick a layer to place it'}
+        {layer ? 'Turn on From its place to put a sound on the canvas' : 'Pick a layer to place it'}
       </p>
     )
   }
@@ -57,6 +58,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
   const centred = origin[0] === document.width / 2 && origin[1] === document.height / 2
   const depth =
     layer.kind !== 'path' &&
+    layer.kind !== 'sound' &&
     layer.kind !== 'text' &&
     layer.kind !== 'group' &&
     layer.kind !== 'model' &&
@@ -235,7 +237,8 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
           )}
         </InspectorRow>
       )}
-      {(layer.kind === 'solid' || (layer.kind === 'image' && layerKind(layer) !== 'image')) && (
+      {(layer.kind === 'solid' ||
+        (layer.kind === 'image' && layerKind(layer) === 'composition')) && (
         <InspectorRow label="Width / height">
           {(labelId) => (
             <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">

@@ -93,7 +93,7 @@ export async function pickImage(file: File, pointFilter = true): Promise<PickedI
 export async function pickSound(file: File): Promise<MakerImageInput> {
   const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
   if (!MAKER_SOUND_EXTENSIONS.some((allowed) => allowed === extension)) {
-    throw new Error('Pick an MP3, OGG or WAV file')
+    throw new Error('Pick an MP3, OGG, WAV or FLAC file')
   }
   if (file.size === 0) throw new Error('That sound file is empty')
   return readImage(file)
@@ -124,6 +124,10 @@ export const inOrder = <T extends { id: number }>(items: T[], ids: string[]): T[
 const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([entry]) => entry !== key))
 
+/** The dropdown choice a binding is for. */
+export const bindingCondition = (binding: MakerBinding): string | undefined =>
+  typeof binding === 'object' && 'condition' in binding ? binding.condition : undefined
+
 const documentBindings = (document: MakerDocument): MakerBinding[] => [
   ...Object.values(document.scene?.bindings ?? {}),
   ...document.layers.flatMap((layer) => [
@@ -134,13 +138,12 @@ const documentBindings = (document: MakerDocument): MakerBinding[] => [
 
 // A user property lives only as long as something is bound to it, and so does a dropdown's choice,
 // except those added on their own
-const pruneProperties = (document: MakerDocument): MakerDocument => {
+export const pruneProperties = (document: MakerDocument): MakerDocument => {
   const bindings = documentBindings(document)
   const bound = new Set(bindings.map(makerBindingName))
   const chosen = (name: string, value: string) =>
     bindings.some(
-      (binding) =>
-        typeof binding === 'object' && binding.name === name && binding.condition === value,
+      (binding) => makerBindingName(binding) === name && bindingCondition(binding) === value,
     )
   return {
     ...document,
@@ -185,11 +188,17 @@ export const changeLayer = (
 })
 
 /** What the Add menu makes: a kind of layer, or a composition layer. */
-export type NewLayerKind = MakerLayerKind | 'composition'
+export type NewLayerKind = MakerLayerKind | 'composition' | 'video'
 
 /** What a layer was added as: its kind, or a composition layer for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
-  layer.kind === 'image' && layer.texture === undefined ? 'composition' : layer.kind
+  layer.kind !== 'image'
+    ? layer.kind
+    : layer.texture === undefined
+      ? 'composition'
+      : layer.video
+        ? 'video'
+        : 'image'
 
 /** The group a layer is in, if it is in one. */
 export const layerGroup = (layer: MakerLayer): number | undefined =>
@@ -368,24 +377,39 @@ export function moveLayer(
   }
 }
 
+// Nothing while no player says what is playing
+const songScript = `let song = ''
+
+export function mediaPropertiesChanged(event) {
+  song = [event.title, event.artist].filter(Boolean).join(' - ')
+}
+
+export function update() {
+  return song
+}`
+
 const clockScript = `export function update() {
   const now = new Date()
   return [now.getHours(), now.getMinutes(), now.getSeconds()]
     .map(value => String(value).padStart(2, '0')).join(':')
 }`
 
-export const addTextLayer = (document: MakerDocument, preset?: string): MakerDocument => ({
+/** Captions that come with a script on their text, by what the asset browser calls them. */
+const TEXT_PRESETS = new Map([
+  ['clock', { name: 'Clock', text: '00:00:00', scripts: { text: clockScript } }],
+  ['song', { name: 'Song', text: 'Title - Artist', scripts: { text: songScript } }],
+])
+
+export const addTextLayer = (document: MakerDocument, preset = ''): MakerDocument => ({
   ...document,
   layers: [
     ...document.layers,
     {
       kind: 'text',
       id: nextMakerId(document),
-      name: preset === 'clock' ? 'Clock' : 'Caption',
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      text: preset === 'clock' ? '00:00:00' : 'Caption',
-      ...(preset === 'clock' && { scripts: { text: clockScript } }),
+      ...(TEXT_PRESETS.get(preset) ?? { name: 'Caption', text: 'Caption' }),
       font: MAKER_FONTS[0].value,
       pointSize: defaultTextSize(document),
       color: '1 1 1',
@@ -710,7 +734,8 @@ function setValue<S extends MakerSceneSettings>(
     ...settings,
     values: value === property.default ? rest : { ...rest, [property.key]: value },
   }))
-  const bound = owner.settings.bindings?.[property.key]
+  // A slot's own picture is what shows until a user picks another, so theirs stays empty
+  const bound = property.control !== 'texture' && owner.settings.bindings?.[property.key]
   return bound ? setUserValue(next, makerBindingName(bound), propertyValue(value)) : next
 }
 
@@ -1409,7 +1434,7 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   const binding = layer.bindings?.visible
   if (!layer.visible || !binding) return layer.visible
   const property = document.properties.find(({ name }) => name === makerBindingName(binding))
-  return !property || property.value === (typeof binding === 'string' ? '1' : binding.condition)
+  return !property || property.value === (bindingCondition(binding) ?? '1')
 }
 
 /** A transform lock also keeps members of a locked group out of canvas hit testing. */

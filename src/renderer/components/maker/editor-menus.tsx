@@ -179,6 +179,9 @@ export function EditorMenus({
           <DropdownMenuItem inset onSelect={() => add('model')}>
             Import model…
           </DropdownMenuItem>
+          <DropdownMenuItem inset onSelect={() => add('video')}>
+            Import video…
+          </DropdownMenuItem>
           <DropdownMenuItem inset onSelect={() => add('sound')}>
             Import sound…
           </DropdownMenuItem>

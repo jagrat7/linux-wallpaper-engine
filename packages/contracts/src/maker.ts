@@ -422,12 +422,19 @@ const PropertyName = Schema.String.check(Schema.isPattern(/^[a-z_][a-z0-9_]*$/))
 const ObjectId = Schema.Int.check(Schema.isGreaterThan(0))
 const Pair = Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite]))
 /**
- * The user property that drives a field: its name, or for a dropdown the choice it is shown
+ * What drives a field: a user property by its name, or for a dropdown the choice it is shown
  * for, which the renderer reads as true while that choice is picked.
  */
 export const MakerBinding = Schema.Union([
   PropertyName,
   Schema.Struct({ name: PropertyName, condition: Schema.String }),
+  /** For what a picture shows: the icon of a shortcut the user assigned. */
+  Schema.Struct({ name: PropertyName, type: Schema.Literal('usershortcut') }),
+  /** For what a picture shows: the cover of the music playing, or of what played before it. */
+  Schema.Struct({
+    name: Schema.Literals(['$mediaThumbnail', '$mediaPreviousThumbnail']),
+    type: Schema.Literal('system'),
+  }),
 ])
 export type MakerBinding = typeof MakerBinding.Type
 const Bindings = Schema.optional(Schema.Record(Schema.String, MakerBinding))
@@ -646,6 +653,9 @@ const DrawnLayer = {
 /** The kinds of light: a bulb, a lamp, sunlight and a neon tube. scene.json's `light`, without its `l`. */
 export const MAKER_LIGHT_SHAPES = ['point', 'spot', 'directional', 'tube'] as const
 
+const FontFile = Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/))
+const SoundFile = Schema.String.check(Schema.isPattern(/^sounds\/[\w.-]+$/))
+
 export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
@@ -670,6 +680,8 @@ export const MakerLayer = Schema.Union([
     texture: Schema.optional(Stem),
     /** The texture carries timed sprite frames and a single frame sets the layer size. */
     animated: Schema.optional(Schema.Boolean),
+    /** The texture is an MP4 video, which plays over and over without its sound. */
+    video: Schema.optional(Schema.Boolean),
     /** Wallpaper Engine's flag material, applied to the supplied image. */
     flag: Schema.optional(Schema.Struct({ speed: Schema.Finite, strength: Schema.Finite })),
     puppet: Schema.optional(MakerPuppet),
@@ -747,9 +759,22 @@ export const MakerLayer = Schema.Union([
     ...MakerLayerBase,
     kind: Schema.Literal('sound'),
     /** The audio file, relative to the project folder. */
-    sound: Schema.String.check(Schema.isPattern(/^sounds\/[\w.-]+$/)),
+    sound: SoundFile,
+    /** More files: one of them all is picked at random each time the layer plays. */
+    more: Schema.optional(Schema.mutable(Schema.Array(SoundFile))),
     /** Plays over and over, or once when the wallpaper starts. */
     loop: Schema.Boolean,
+    /** Plays again after a random pause between these many seconds, in place of `loop`. */
+    pause: Schema.optional(Pair),
+    /** Waits for a script or a keyframe event to start it. */
+    startSilent: Schema.optional(Schema.Boolean),
+    /** Plays a mono sound from where the layer is, quieter the further it is past `near`. */
+    spatial: Schema.optional(
+      Schema.Struct({
+        attenuation: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+        near: Schema.Finite.check(Schema.isGreaterThan(0)),
+      }),
+    ),
     volume: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
   }),
   Schema.Struct({
@@ -761,7 +786,7 @@ export const MakerLayer = Schema.Union([
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
     text: Schema.String,
-    font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
+    font: FontFile,
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
     color: Schema.String,
     /** The side of the text at the layer's origin, and the side its rows line up on. */
@@ -911,6 +936,8 @@ export const MakerDocument = Schema.Struct({
   /** Bottom layer first, the order scene.json draws them in. */
   layers: Schema.mutable(Schema.Array(MakerLayer)),
   properties: Schema.mutable(Schema.Array(MakerUserProperty)),
+  /** Fonts imported for captions, relative to the project folder, on top of `MAKER_FONTS`. */
+  fonts: Schema.optional(Schema.mutable(Schema.Array(FontFile))),
   /** The scene options; absent until one is changed. */
   scene: Schema.optional(MakerSceneSettings),
 })
@@ -1017,12 +1044,20 @@ export const MakerAction = Schema.Union([
   }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
-  /** A file from the user's disk copied into the project, for a setting's picture */
+  /** A file from the user's disk copied into the project: a font, a sound or a setting's picture */
   Schema.Struct({
     kind: Schema.Literal('addFile'),
     id: MakerProjectId,
     path: Schema.String,
-    target: Schema.Literal('setting'),
+    target: Schema.Literals(['font', 'sound', 'setting']),
+  }),
+  /** An MP4 from the user's disk as a new picture layer that plays it, and its size in pixels */
+  Schema.Struct({
+    kind: Schema.Literal('addVideo'),
+    id: MakerProjectId,
+    path: Schema.String,
+    width: CanvasSide,
+    height: CanvasSide,
   }),
   /** Show an edited document in the project's running preview, without saving it */
   Schema.Struct({
@@ -1067,6 +1102,8 @@ export interface MakerSnapshot {
   canAnimateLayers: boolean
   /** Whether the renderer calls `animationEvent` in a layer's scripts. */
   canRunEvents: boolean
+  /** Whether it shows pictures and shortcuts of the user's own, and plays sounds in every way. */
+  canPlayMedia: boolean
   projects: MakerProject[]
 }
 
@@ -1125,7 +1162,10 @@ export const MAKER_LAYER_IMAGES = [...MAKER_IMAGE_TYPES, 'image/gif'] as const
 export const MAKER_MODEL_EXTENSIONS = ['.mdl', '.pkg', '.json', '.obj', '.fbx'] as const
 
 /** Audio a sound layer takes, by file extension: what Wallpaper Engine imports. */
-export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav'] as const
+export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav', '.flac'] as const
+export const MAKER_FONT_EXTENSIONS = ['.ttf', '.otf'] as const
+/** The one video format Wallpaper Engine makes textures from. */
+export const MAKER_VIDEO_EXTENSION = '.mp4'
 
 /** Folder name for a project title: lowercase words joined by dashes, behind the maker's prefix. */
 export const makerProjectId = (title: string): string => {
@@ -1192,6 +1232,9 @@ export const nextMakerId = (document: MakerDocument): number =>
 export const isMakerGroup = (layer: MakerLayer): boolean =>
   layer.kind === 'group' || (layer.kind === 'image' && layer.texture === undefined)
 
+/** What a picture or an effect's slot shows in place of its own file. */
+export type MakerTextureSource = Exclude<MakerBinding, { condition: string }>
+
 /** The user property a binding names. */
 export const makerBindingName = (binding: MakerBinding): string =>
   typeof binding === 'string' ? binding : binding.name
@@ -1204,7 +1247,7 @@ export const makerEffectValue = (
 
 /** Whether a property's conditions hold for an effect instance's current combo and texture values. */
 export const isMakerPropertyActive = (
-  instance: Pick<MakerEffectInstance, 'values'>,
+  instance: Pick<MakerEffectInstance, 'values' | 'bindings'>,
   definition: Pick<MakerEffectDefinition, 'properties'>,
   property: MakerEffectProperty,
 ): boolean =>
@@ -1215,7 +1258,7 @@ export const isMakerPropertyActive = (
       (candidate) =>
         candidate.control === 'texture' &&
         candidate.combo === condition.key &&
-        Boolean(instance.values[candidate.key]),
+        Boolean(instance.values[candidate.key] || instance.bindings?.[candidate.key]),
     )
     const raw = combo
       ? (instance.values[condition.key] ?? combo.default)

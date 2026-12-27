@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   makerEffectValue,
   type MakerDocument,
@@ -24,6 +25,8 @@ interface PropertyRowProps {
   group: string
   /** Keeps the expose toggle's slot when this row has none, so controls line up with rows that do. */
   padTrailing: boolean
+  /** Shown in place of the expose toggle, for a value the wallpaper's settings cannot hold. */
+  trailing?: ReactNode
 }
 
 /** One setting of an effect or the scene: its control, a reset once changed, and the expose toggle. */
@@ -35,6 +38,7 @@ export function PropertyRow({
   expose,
   group,
   padTrailing,
+  trailing,
 }: PropertyRowProps) {
   const changed = Object.hasOwn(settings.values, property.key)
   return (
@@ -51,9 +55,9 @@ export function PropertyRow({
             exposed={Boolean(settings.bindings?.[property.key])}
             onToggle={() => change(expose)}
           />
-        ) : padTrailing ? (
-          <span className="size-6" aria-hidden />
-        ) : undefined
+        ) : (
+          (trailing ?? (padTrailing && <span className="size-6" aria-hidden />))
+        )
       }
     >
       {(labelId) => (

@@ -200,6 +200,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canWrapLoop: help.includes('wraploop'),
       canAnimateLayers: help.includes('layer-keyframes'),
       canRunEvents: help.includes('animation-events'),
+      canPlayMedia: help.includes('scene-media'),
       projects: [],
     }
   })
@@ -357,6 +358,7 @@ async function testScripts(id: string, document: MakerDocument) {
     canWrapLoop: false,
     canAnimateLayers: false,
     canRunEvents: false,
+    canPlayMedia: false,
     projects: [],
   })
   const response = await makerPreviewResponse(
@@ -1193,6 +1195,7 @@ describe('scene project generator', () => {
         canWrapLoop: false,
         canAnimateLayers: false,
         canRunEvents: false,
+        canPlayMedia: false,
         projects: [],
       }))
       return response.text()

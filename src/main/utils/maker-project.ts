@@ -39,6 +39,7 @@ import {
   type MakerRig,
   type MakerSceneSettings,
   type MakerSnapshot,
+  type MakerTextureSource,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
 import {
@@ -107,6 +108,14 @@ export const MAKER_TEXTURE_SETTINGS = {
   nonpoweroftwo: true,
 }
 
+// How a picture's material draws, whatever its shader
+const FLAT_PASS = {
+  blending: 'translucent',
+  cullmode: 'nocull',
+  depthtest: 'disabled',
+  depthwrite: 'disabled',
+}
+
 // Keys in alphabetical order at every level, as the editor saves them
 const sorted = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(sorted)
@@ -145,6 +154,17 @@ const captionText = (text: string) => text.replaceAll(' ', '\t')
 // A literal, or the `{ user, value }` wrapper when a user property drives the field
 const bound = (value: MakerValue, binding: MakerBinding | undefined, known: ReadonlySet<string>) =>
   binding && known.has(makerBindingName(binding)) ? { user: binding, value } : value
+
+/** What a slot shows in place of its own texture, if that is still among the wallpaper's settings. */
+const textureSource = (
+  binding: MakerBinding | undefined,
+  known: ReadonlySet<string>,
+): MakerTextureSource | undefined =>
+  binding &&
+  (typeof binding === 'string' || !('condition' in binding)) &&
+  (known.has(makerBindingName(binding)) || makerBindingName(binding).startsWith('$media'))
+    ? binding
+    : undefined
 
 /** Every scene option as scene.json's `general` block writes it, defaults included. */
 function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<string>) {
@@ -299,6 +319,7 @@ function effectObject(
     const combos: Record<string, number> = {}
     const constantshadervalues: Record<string, unknown> = {}
     const textures: Array<string | null> = [...(pass.textures ?? [])]
+    const usertextures: Array<MakerTextureSource | null> = []
     for (const property of definition.properties) {
       if (!property.passes.includes(passIndex)) continue
       if (property.target === 'combo') {
@@ -307,6 +328,12 @@ function effectObject(
       } else if (property.control === 'texture') {
         if (!isMakerPropertyActive(instance, definition, property)) continue
         const value = instance.values[property.key]
+        const source = textureSource(instance.bindings?.[property.key], known)
+        if (source) {
+          while (usertextures.length <= property.slot) usertextures.push(null)
+          usertextures[property.slot] = source
+          if (property.combo) combos[property.combo] = 1
+        }
         if (typeof value !== 'string' || value.length === 0) continue
         while (textures.length <= property.slot) textures.push(null)
         textures[property.slot] = value
@@ -328,6 +355,7 @@ function effectObject(
       // Pass ids follow the effect's own
       id: instance.id + 1 + passIndex,
       ...(textures.some((texture) => texture !== null) && { textures }),
+      ...(usertextures.length > 0 && { usertextures }),
     }
   })
 
@@ -475,7 +503,7 @@ function layerObject(
     const solid = {
       ...base,
       ...(layer.alpha !== undefined && { alpha: bound(layer.alpha, layer.bindings?.alpha, known) }),
-      image: 'models/util/solidlayer.json',
+      image: modelStem === undefined ? 'models/util/solidlayer.json' : `models/${modelStem}.json`,
       size: vector(...layer.size),
       color: unitColor(layer.color),
     }
@@ -549,13 +577,19 @@ function layerObject(
   if (layer.kind === 'group') return base
 
   if (layer.kind === 'sound') {
-    // The renderer plays a sound whatever its `visible` says, so a muted one is left out. It
-    // plays `loop` over and over and anything else once, and reads the volume once
+    // The renderer plays a sound whatever its `visible` says, so a muted one is left out
     if (!layer.visible) return null
     return {
       ...base,
-      playbackmode: layer.loop ? 'loop' : 'single',
-      sound: [layer.sound],
+      playbackmode: layer.pause ? 'random' : layer.loop ? 'loop' : 'single',
+      ...(layer.pause && { mintime: layer.pause[0], maxtime: layer.pause[1] }),
+      sound: [layer.sound, ...(layer.more ?? [])],
+      ...(layer.startSilent && { startsilent: true }),
+      ...(layer.spatial && {
+        spatialization: true,
+        attenuation: layer.spatial.attenuation,
+        mindistance: layer.spatial.near,
+      }),
       volume: layer.volume,
     }
   }
@@ -757,36 +791,62 @@ export function buildProject(
     for (const instance of makerLayerEffects(layer)) {
       for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
     }
+    const source = textureSource(layer.bindings?.texture, known)
+    if (layer.kind === 'solid' && source) {
+      // The editor's Solid Placeholder, as a material of the layer's own: white, in its colour
+      const stem = `layers/${layer.id}/placeholder`
+      models.set(layer.id, stem)
+      files.push(
+        {
+          path: `models/${stem}.json`,
+          data: makerJson({ material: `materials/${stem}.json`, solidlayer: true }),
+        },
+        {
+          path: `materials/${stem}.json`,
+          data: makerJson({
+            passes: [
+              {
+                ...FLAT_PASS,
+                shader: 'genericimage4',
+                textures: ['util/white'],
+                usertextures: [source],
+              },
+            ],
+          }),
+        },
+      )
+    }
     if (layer.kind === 'image' && layer.texture !== undefined) {
       // Copies share the pixels but their bones and motions are edited independently.
       const shared = materials.has(layer.texture)
-      const stem = shared ? `layers/${layer.id}/${layer.texture}` : layer.texture
+      const own = `layers/${layer.id}/${layer.texture}`
+      const stem = shared || source ? own : layer.texture
+      // What it shows in place of its picture is its own, whichever layers share the picture
+      const material = `materials/${source ? own : layer.texture}.json`
       models.set(layer.id, stem)
-      materials.add(layer.texture)
+      if (!source) materials.add(layer.texture)
       files.push({
         path: `models/${stem}.json`,
         data: makerJson({
           autosize: true,
-          material: `materials/${layer.texture}.json`,
+          material,
           ...(layer.puppet && { puppet: layer.puppet.model }),
           ...(layer.skeleton && { puppet: skeletonFile(stem) }),
         }),
       })
       if (layer.skeleton) {
-        const model = skeletonModel(layer.skeleton, layer.size, `materials/${layer.texture}.json`)
+        const model = skeletonModel(layer.skeleton, layer.size, material)
         files.push({ path: skeletonFile(stem), data: writeMdl(model) })
       }
       // A puppet keeps the material it came with, which adding it wrote
-      if (shared || layer.puppet) continue
+      if ((shared && !source) || layer.puppet) continue
       files.push({
-        path: `materials/${layer.texture}.json`,
+        path: material,
         data: makerJson({
           passes: [
             {
-              blending: 'translucent',
-              cullmode: 'nocull',
-              depthtest: 'disabled',
-              depthwrite: 'disabled',
+              ...FLAT_PASS,
+              ...(source && { usertextures: [source] }),
               ...(layer.flag
                 ? {
                     shader: 'flag',
@@ -1340,10 +1400,12 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
   const settings = parseProjectProperties(project)
     .filter(({ type }) => !PROPERTY_LAYOUT_TYPES.some((layout) => layout === type))
     .map(({ name, type, value, options }) => [name, type, value, options?.map((o) => o.value)])
+  const materials = files.filter(({ path: name }) => /^(models|materials)\/.*\.json$/.test(name))
   const shape = makerJson([
     { ...scene, objects },
     settings,
     project.general.supportsaudioprocessing,
+    materials,
     skeletons,
   ])
   Object.assign(project.general.properties, properties)

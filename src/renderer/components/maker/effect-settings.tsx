@@ -2,6 +2,7 @@ import { Fragment, use } from 'react'
 import {
   findMakerEffect,
   isMakerPropertyActive,
+  type MakerDocument,
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
@@ -12,18 +13,21 @@ import {
   setEffectValue,
   toggleBinding,
 } from '@/lib/maker'
+import { setTextureSource } from '@/lib/maker-media'
 import { TextureContext } from '@/hooks/use-mask-painting'
 import { BrushSettings } from './brush-settings'
 import { PropertyRow } from './property-row'
+import { TextureSourceMenu } from './texture-source-menu'
 
 interface EffectSettingsProps {
+  document: MakerDocument
   layerId: number
   instance: MakerEffectInstance
   change: MakerChange
 }
 
 /** The picked effect's settings: a control per property it uses. */
-export function EffectSettings({ layerId, instance, change }: EffectSettingsProps) {
+export function EffectSettings({ document, layerId, instance, change }: EffectSettingsProps) {
   const definition = findMakerEffect(instance.effect)
   const name = definition?.name ?? instance.effect
   const properties =
@@ -34,7 +38,9 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
   const { painting } = use(TextureContext)
 
   // Rows keep a slot for the toggle when any row in the card has one, so controls line up
-  const exposable = properties.some(isBindable)
+  const exposable = properties.some(
+    (property) => isBindable(property) || property.control === 'texture',
+  )
   const note = effectNote(instance.effect, instance)
 
   return (
@@ -46,9 +52,27 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
             property={property}
             settings={instance}
             padTrailing={exposable}
+            trailing={
+              property.control === 'texture' && (
+                <TextureSourceMenu
+                  document={document}
+                  binding={instance.bindings?.[property.key]}
+                  label={property.label}
+                  onChange={(source) =>
+                    change((current) =>
+                      setTextureSource(
+                        current,
+                        { layerId, effect: { id: instance.id, key: property.key } },
+                        source,
+                      ),
+                    )
+                  }
+                />
+              )
+            }
             change={change}
-            set={(document, value) => setEffectValue(document, layerId, instance, property, value)}
-            expose={(document) => toggleBinding(document, layerId, instance, property)}
+            set={(current, value) => setEffectValue(current, layerId, instance, property, value)}
+            expose={(current) => toggleBinding(current, layerId, instance, property)}
             group={`${instance.id}:${property.key}`}
           />
           {painting?.key === property.key && <BrushSettings paint={painting.paint} />}

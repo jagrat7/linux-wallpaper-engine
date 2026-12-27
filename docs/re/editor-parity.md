@@ -32,6 +32,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
 | 24 | Every type of user setting, layout between them, conditions and translations, in Create and in the library | [x] See [User settings](#user-settings) |
+| 25 | Your own fonts, videos as pictures, every way a sound layer plays, and album covers | [x] See [Media](#media). Album covers and the sound modes need a renderer that lists `scene-media` |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -161,9 +162,9 @@ Still missing, in the editor and the renderer: `backgroundbrightness`, which onl
 
 | Setting | `project.json` | In the library |
 |---|---|---|
-| Picture or video | `scenetexture` | Picks a file, which needs a renderer that lists `scene-media` |
-| Shortcut | `usershortcut` | Picks an app, file, folder, website or command. Only what the user assigns ever opens. Needs `scene-media` too |
-| File, folder | `file`, `directory` | Picks one. |
+| Picture or video | `scenetexture` | Picks a file, which the renderer crops to the layer |
+| Shortcut | `usershortcut` | Picks an app, file, folder, website or command. Only what the user assigns ever opens: the renderer ignores one a wallpaper or a preset holds, and a script can open one per click |
+| File, folder | `file`, `directory` | Picks one. A page gets a file's path URL-encoded, and a folder's files one at a time or all at once, by its fetch mode |
 | Group, group end | `group`, `groupend` | Folds what is between them |
 | Title, description | `title`, `text` with `alerttype` | Markdown (bold, italic, strikethrough, links) as text. HTML is never rendered: older wallpapers' tags are dropped |
 | Image | `image` in `assets/`, `alignment`, `url` | At most 1000 × 1000 pixels and 1 MB |
@@ -173,7 +174,19 @@ Any of them can have a `condition`. It is read by a small parser with the operat
 
 **Translations** edits the texts in any of Wallpaper Engine's 38 languages, takes its own phrases where it has one, and copies and pastes all languages in its format. They are written to `general.localization` under `user_...` tokens. The library shows the system's language, then English.
 
-Still open: `applyGeneralSettings`, which tells scripts the user's language.
+Still open:
+
+- A web page is told what is in a folder when the wallpaper starts or the folder changes, not when a file is added to it later.
+- `applyGeneralSettings`, which tells scripts the user's language.
+
+## Media
+
+- **Fonts.** A caption's **Import font** copies a TTF or OTF into the project's `fonts/` folder. `maker.json` lists them, so every caption can use them.
+- **Videos.** An MP4 becomes a picture layer, and effects work on it. The texture is the MP4 file itself behind a `.tex` header with flag `0x20` ([tex.md](formats/tex.md)). Create writes it as `TEXB0003`, which Wallpaper Engine 2.8 and every linux-wallpaperengine play. Version 1.4.0 and older cannot play the `TEXB0004` ones newer Workshop wallpapers have. Video textures have no sound, as in Wallpaper Engine.
+- **Sounds.** A layer holds several files and plays one of them, picked at random, each time. It loops, plays once, or plays again after a random pause between `mintime` and `maxtime` seconds. It can start silent and wait for a script's `play()`, and a mono file can come from where the layer is. The rules are those in [Wallpaper Engine's guide](https://docs.wallpaperengine.io/en/scene/assets/sound.html). How fast a sound fades with distance is our reading of `attenuation` and `mindistance` as the usual inverse law, not checked against Wallpaper Engine. Older renderers play every file at once, from the start.
+- **What a picture shows.** A picture, a solid color or an effect's picture slot can show the cover of the music playing or the one before it (`{ name: "$mediaThumbnail", type: "system" }`), a picture setting (its key), or the icon of a shortcut setting (`{ name, type: "usershortcut" }`). It is written to `usertextures`, beside the slot's own texture, which shows while there is nothing else. A solid color then takes the place of Wallpaper Engine's Solid Placeholder. The **Album cover** and **Song** presets come ready made.
+
+**Mute in editor** is left out, since Create's preview never plays sound.
 
 ## Decision: scene gravity and wind
 

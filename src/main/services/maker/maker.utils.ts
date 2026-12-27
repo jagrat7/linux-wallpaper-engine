@@ -29,7 +29,7 @@ import {
   writeProject,
 } from '../../utils/maker-project'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
-import { addFile, freeAsset, freeName, toRgba } from './maker.files'
+import { addFile, addVideo, freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
 
 interface Picture {
@@ -173,7 +173,7 @@ async function writeSound(
 ): Promise<string | { error: string }> {
   const extension = path.extname(input.name).toLowerCase()
   if (!MAKER_SOUND_EXTENSIONS.some((allowed) => allowed === extension)) {
-    return { error: 'Pick an MP3, OGG or WAV file' }
+    return { error: 'Pick an MP3, OGG, WAV or FLAC file' }
   }
   const sounds = path.join(dir, 'sounds')
   await fs.mkdir(sounds, { recursive: true })
@@ -372,6 +372,12 @@ export const writeAction = async (
       sound,
       loop: true,
       volume: 1,
+    }))
+  } else if (action.kind === 'addVideo') {
+    const texture = await addVideo(dir, action)
+    await addLayer((document) => ({
+      ...imageLayer(document, nextMakerId(document), texture, action.width, action.height),
+      video: true,
     }))
   } else if (action.kind === 'addModel') {
     const added = await addModel(dir, action, assetsDir, canAnimateModels)
