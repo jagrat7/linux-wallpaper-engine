@@ -32,6 +32,7 @@ import {
   changeLayer,
   layerGroup,
   layerLabel,
+  layerCovers,
   layerLocked,
   layerReplacing,
   removeLayer,
@@ -101,7 +102,8 @@ export function LayerMenu({
   const siblings = layerSiblings(document, layer)
   const groups = document.layers.filter(isMakerGroup)
   const paths = document.layers.filter((item) => item.kind === 'path')
-  const canGroup = layer.kind === 'solid' || (layer.kind === 'image' && !isMakerGroup(layer))
+  const canGroup =
+    layer.kind === 'solid' || (layer.kind === 'image' && !isMakerGroup(layer) && !layer.covers)
   const locked = layerLocked(document, layer)
   const turn = canTransform(document, layer, 'rotate')
   const rotate = (delta: number) =>
@@ -121,7 +123,7 @@ export function LayerMenu({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content className={MENU} collisionPadding={8}>
-          {layer.kind !== 'sound' && (
+          {layer.kind !== 'sound' && !layerCovers(layer) && (
             <>
               <Menu.Item
                 className={ITEM}

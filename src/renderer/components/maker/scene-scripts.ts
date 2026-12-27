@@ -12,7 +12,7 @@ import {
   type MakerLayer,
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
-import { layerLabel, makerPropertyLabel } from '@/lib/maker'
+import { layerCovers, layerLabel, makerPropertyLabel } from '@/lib/maker'
 
 export type ScriptValues = Record<string, MakerValue>
 
@@ -29,12 +29,16 @@ export interface ScriptTarget {
   values: ScriptValues
 }
 
+// What a layer that covers everything has none of
+const PLACE_KEYS = ['origin', 'scale', 'angles', 'parallaxDepth']
+
 /** The renderer names modules by field and layer id, with one module per material pass. */
 export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) {
   const targets: ScriptTarget[] = []
   for (const layer of layers) {
     if (layer.kind === 'path') continue
     const add = (key: string, label: string, type: string, module = key) => {
+      if (layerCovers(layer) && PLACE_KEYS.includes(key)) return
       const id = key + '_' + layer.id
       targets.push({
         id,

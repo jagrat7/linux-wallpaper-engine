@@ -44,7 +44,7 @@ import { Input } from '@/components/ui/input'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
 import { TextureContext, useMaskPainting } from '@/hooks/use-mask-painting'
 import {
-  addCompositionLayer,
+  addEffectLayer,
   addEffect,
   addLightLayer,
   addParticleLayer,
@@ -428,8 +428,8 @@ export function MakerEditor({
             ? addTextLayer(current, preset)
             : kind === 'group'
               ? addGroupLayer(current)
-              : kind === 'composition'
-                ? addCompositionLayer(current)
+              : kind === 'composition' || kind === 'screen' || kind === 'canvas'
+                ? addEffectLayer(current, kind)
                 : kind === 'solid'
                   ? addSolidLayer(current)
                   : kind === 'light'

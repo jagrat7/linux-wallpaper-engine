@@ -18,7 +18,7 @@ import {
   type MakerKey,
   type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
-import { changeEffect, changeLayer } from './maker'
+import { changeEffect, changeLayer, layerCovers } from './maker'
 
 type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
 
@@ -76,7 +76,11 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
     })
   }
   const unit = { min: 0, max: 1, step: 0.01 }
-  if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
+  // A layer that covers everything has no place to animate
+  const placed = !layerCovers(layer)
+  if (!placed) {
+    // Its look and its effects follow
+  } else if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
   else if (layer.kind !== 'particle' || canAnimateLayers)
     add(layer, 'origin', 'Position', layer.origin, { step: 1 })
   if (layer.kind === 'text') {
@@ -104,8 +108,8 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
     return result
   }
   if (layer.kind === 'image') {
-    add(layer, 'scale', 'Scale', layer.scale)
-    if (!layer.follow?.align)
+    if (placed) add(layer, 'scale', 'Scale', layer.scale)
+    if (placed && !layer.follow?.align)
       add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
     if (canAnimateLayers)
@@ -114,7 +118,7 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   if (layer.kind !== 'text') {
     add(layer, 'color', 'Tint', layer.color ?? '1 1 1', unit)
     add(layer, 'visible', 'Visible', layer.visible, { ...unit, step: 1 })
-    add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
+    if (placed) add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
   }
   makerLayerEffects(layer).forEach((effect, index) => {
     const definition = findMakerEffect(effect.effect)

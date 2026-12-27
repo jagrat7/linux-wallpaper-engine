@@ -73,6 +73,20 @@ const assets: Asset[] = [
   },
   {
     category: 'Utilities',
+    name: 'Post-processing',
+    kind: 'screen',
+    description:
+      'Apply effects to everything below it, across the screen. Best quality on any screen size.',
+  },
+  {
+    category: 'Utilities',
+    name: 'Full composition',
+    kind: 'canvas',
+    description:
+      'Apply effects to everything below it, lined up with the wallpaper. Best for painted masks.',
+  },
+  {
+    category: 'Utilities',
     name: 'Path',
     kind: 'path',
     description: 'Draw a curve and animate layers along it.',

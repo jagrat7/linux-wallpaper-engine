@@ -389,16 +389,20 @@ const animationLayers = (rig?: MakerRig) =>
       }
     : {}
 
+/** Wallpaper Engine's post-processing layer and its full composition layer. */
+const COVER_MODELS = { screen: 'fullscreenlayer', canvas: 'projectlayer' }
+
 function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
   groups: ReadonlyMap<number, MakerLayer>,
-  height: number,
+  canvas: Pick<MakerDocument, 'width' | 'height'>,
   timing: MakerTiming,
   frame?: MakerPlayhead,
   modelStem?: string,
   native = false,
 ): Record<string, unknown> | null {
+  const { height } = canvas
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
   const shownWhen = layer.bindings?.visible
@@ -463,8 +467,15 @@ function layerObject(
       ...animationLayers(layer.puppet ?? (layer.skeleton && skeletonRig(layer.skeleton))),
       ...(effects.length > 0 && { effects }),
       image:
-        layer.texture === undefined ? 'models/util/composelayer.json' : `models/${modelStem}.json`,
+        layer.texture === undefined
+          ? `models/util/${layer.covers ? COVER_MODELS[layer.covers] : 'composelayer'}.json`
+          : `models/${modelStem}.json`,
       size: vector(layer.size[0], layer.size[1]),
+      ...(layer.covers && {
+        origin: vector(canvas.width / 2, canvas.height / 2, 0),
+        size: vector(canvas.width, canvas.height),
+        parallaxDepth: vector(0, 0),
+      }),
     }
     animate(image, layer, 'alpha', 1, timing, frame)
     animate(image, layer, 'brightness', 1, timing, frame)
@@ -909,7 +920,7 @@ export function buildProject(
           layer,
           known,
           groups,
-          document.height,
+          document,
           document.timing ?? DEFAULT_TIMING,
           frame,
           models.get(layer.id),

@@ -7,8 +7,10 @@ import {
   Layers,
   Lightbulb,
   Loader2,
+  MonitorCog,
   Music,
   Plus,
+  Scan,
   Sparkles,
   Spline,
   Square,
@@ -99,6 +101,14 @@ export function AddLayerMenu({ onAdd, addingImage, browse }: AddLayerMenuProps) 
           <DropdownMenuItem onClick={() => add('composition')}>
             <Layers className="size-4" />
             Composition
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('screen')}>
+            <MonitorCog className="size-4" />
+            Post-processing
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('canvas')}>
+            <Scan className="size-4" />
+            Full composition
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('path')}>
             <Spline className="size-4" />

@@ -609,6 +609,12 @@ export const MakerLayer = Schema.Union([
      * draws the layers in it, so its effects apply to them together.
      */
     texture: Schema.optional(Stem),
+    /**
+     * A layer without a texture that covers everything, so its effects apply to all that is drawn
+     * below it: `screen` follows the screen, whatever part of the canvas that shows, and `canvas`
+     * the wallpaper. Its place and size here are the canvas's.
+     */
+    covers: Schema.optional(Schema.Literals(['screen', 'canvas'])),
     /** The texture carries timed sprite frames and a single frame sets the layer size. */
     animated: Schema.optional(Schema.Boolean),
     /** Wallpaper Engine's flag material, applied to the supplied image. */
@@ -1086,7 +1092,8 @@ export const nextMakerId = (document: MakerDocument): number =>
 
 /** Whether layers can go in this one: a group, or a composition layer, a group with a size and effects. */
 export const isMakerGroup = (layer: MakerLayer): boolean =>
-  layer.kind === 'group' || (layer.kind === 'image' && layer.texture === undefined)
+  layer.kind === 'group' ||
+  (layer.kind === 'image' && layer.texture === undefined && layer.covers === undefined)
 
 /** The user property a binding names. */
 export const makerBindingName = (binding: MakerBinding): string =>

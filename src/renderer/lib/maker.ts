@@ -170,12 +170,17 @@ export const changeLayer = (
   layers: document.layers.map((layer) => (layer.id === id ? change(layer) : layer)),
 })
 
-/** What the Add menu makes: a kind of layer, or a composition layer. */
-export type NewLayerKind = MakerLayerKind | 'composition'
+/** A layer that only holds effects, for the layers in it or all those below it. */
+export type EffectLayerKind = 'composition' | 'screen' | 'canvas'
 
-/** What a layer was added as: its kind, or a composition layer for a picture without one. */
+/** What the Add menu makes: a kind of layer, or one for effects. */
+export type NewLayerKind = MakerLayerKind | EffectLayerKind
+
+/** What a layer was added as: its kind, or a layer for effects for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
-  layer.kind === 'image' && layer.texture === undefined ? 'composition' : layer.kind
+  layer.kind === 'image' && layer.texture === undefined
+    ? (layer.covers ?? 'composition')
+    : layer.kind
 
 /** The group a layer is in, if it is in one. */
 export const layerGroup = (layer: MakerLayer): number | undefined =>
@@ -415,20 +420,30 @@ export const addLightLayer = (document: MakerDocument): MakerDocument => ({
   ],
 })
 
-/** A new empty composition layer on the canvas's centre, at the top of the list. */
-export const addCompositionLayer = (document: MakerDocument): MakerDocument => ({
+const EFFECT_LAYER_NAMES = {
+  composition: 'Composition',
+  screen: 'Post-processing',
+  canvas: 'Full composition',
+} satisfies Record<EffectLayerKind, string>
+
+/**
+ * A new layer for effects at the top of the list: an empty composition layer on the canvas's
+ * centre, or one that covers the screen or the whole canvas.
+ */
+export const addEffectLayer = (document: MakerDocument, kind: EffectLayerKind): MakerDocument => ({
   ...document,
   layers: [
     ...document.layers,
     {
       kind: 'image',
       id: nextMakerId(document),
-      name: 'Composition',
+      name: EFFECT_LAYER_NAMES[kind],
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      size: [512, 512],
+      size: kind === 'composition' ? [512, 512] : [document.width, document.height],
       scale: [1, 1],
       effects: [],
+      ...(kind !== 'composition' && { covers: kind }),
     },
   ],
 })
@@ -1389,8 +1404,16 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   return !property || property.value === binding.condition
 }
 
-/** A transform lock also keeps members of a locked group out of canvas hit testing. */
+/** Whether a layer covers the screen or the canvas, so it has no place of its own. */
+export const layerCovers = (layer: MakerLayer): boolean =>
+  layer.kind === 'image' && layer.covers !== undefined
+
+/**
+ * Whether a layer stays where it is. A lock also keeps a layer, or the members of a locked group,
+ * out of canvas hit testing, as does covering everything.
+ */
 export function layerLocked(document: MakerDocument, layer: MakerLayer): boolean {
+  if (layerCovers(layer)) return true
   const parent = layerGroup(layer)
   return Boolean(
     layer.locked ||

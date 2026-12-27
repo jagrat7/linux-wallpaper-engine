@@ -20,6 +20,7 @@ import {
   canHaveBones,
   changeLayer,
   keyed,
+  layerCovers,
   layerLabel,
   layerLocked,
   layerBox,
@@ -527,7 +528,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         document.layers.toReversed().map(
           (member) =>
             (member.kind === 'image' || member.kind === 'solid') &&
-            !isMakerGroup(member) && (
+            !isMakerGroup(member) &&
+            !layerCovers(member) && (
               <InspectorRow key={member.id} label={layerLabel(member)}>
                 {(labelId) => (
                   <Switch
