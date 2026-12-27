@@ -1,7 +1,7 @@
 # Linux packaging. `bun run make` builds every target into release/; CI builds releases.
 # https://www.electron.build/configuration
 appId: com.github.jagrat7.LinuxWallpaperEngine
-productName: Linux Wallpaper Engine
+productName: wallpaperX
 
 directories:
   output: release

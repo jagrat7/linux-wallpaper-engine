@@ -122,7 +122,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
 
   meta = {
-    description = "Wallpaper Engine wallpapers on Linux, from WallpaperX's fork";
+    description = "Wallpaper Engine wallpapers on Linux, from wallpaperX's fork";
     homepage = "https://github.com/jagrat7/wallpaperengine";
     license = lib.licenses.gpl3Only;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];

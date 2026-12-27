@@ -2,13 +2,16 @@ import { app } from 'electron'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Effect, Option } from 'effect'
+import { APP_DATA_NAME, APP_NAME } from '@wallpaperx/contracts/app'
 import { appImageFile, searchPath } from './config'
 
 const BINARY_NAME = 'linux-wallpaper-engine'
 
+// The file keeps the app's old name: under a new one, the entry an older version wrote would
+// stay behind, and start the app even with the setting off
 const getDesktopFilePath = (): string => {
   const autostartDir = path.join(app.getPath('home'), '.config', 'autostart')
-  return path.join(autostartDir, `${app.getName()}.desktop`)
+  return path.join(autostartDir, `${APP_DATA_NAME}.desktop`)
 }
 
 const isBinaryInPath = (folders: string): boolean => {
@@ -68,8 +71,8 @@ export const setAutostart = (enabled: boolean | undefined): Effect.Effect<void> 
     const content = [
       '[Desktop Entry]',
       'Type=Application',
-      `Name=${app.getName()}`,
-      `Comment=Launch Linux Wallpaper Engine on startup`,
+      `Name=${APP_NAME}`,
+      `Comment=Launch ${APP_NAME} on startup`,
       `Icon=${BINARY_NAME}`,
       `Exec=${getLinuxExec(yield* appImageFile, yield* searchPath)}`,
       'Terminal=false',
