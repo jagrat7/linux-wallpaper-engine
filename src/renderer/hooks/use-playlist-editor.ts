@@ -96,15 +96,21 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   const [serverError, setServerError] = useState<string | null>(null)
   // The list that wallpapers picked in the grid go in
   const [half, setHalf] = useState<PlaylistHalf>('day')
-  const [emptyNight, setEmptyNight] = useState(false)
+  // Set by a save with an empty list, which then says so until it has a wallpaper
+  const [refused, setRefused] = useState(false)
 
   const form = useForm({
     defaultValues: buildDefaults(editPlaylist),
     validators: { onSubmit: fullSchema },
+    onSubmitInvalid: ({ value }) => {
+      if (!value.split || value.wallpapers.length > 0) return
+      setHalf('day')
+      setRefused(true)
+    },
     onSubmit: async ({ value }) => {
       if (value.split && value.dayNight.items.length === 0) {
         setHalf('night')
-        setEmptyNight(true)
+        setRefused(true)
         return
       }
       const { location: _saved, ...dayNight } = value.dayNight
@@ -202,7 +208,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     setHalf,
     counts: { day: dayIds.length, night: nightIds.length },
     listError:
-      emptyNight && nightIds.length === 0 ? 'Pick at least 1 wallpaper for the night' : null,
+      refused && selectedIds.length === 0 ? `Pick at least 1 wallpaper for the ${filling}` : null,
     serverError,
     clearServerError,
     isSaving: form.state.isSubmitting,

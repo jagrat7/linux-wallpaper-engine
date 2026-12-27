@@ -198,26 +198,44 @@ export const moveOn = (
 }
 
 /**
- * `reorder` for a playlist that can be split: `row` on the list for `half`, keeping the item shown
- * when it is on it, and the other list's place kept too, unless the edit changed which one plays.
+ * Where a list that is not playing waits after an edit. When the item it showed last was removed,
+ * that is just before the one that took its place, so none is passed over when its turn comes.
+ */
+const park = (
+  place: Pick<RotationState, 'sequence' | 'position'>,
+  items: readonly WallpaperKey[],
+  order: PlaylistSettings['order'],
+  randomIndex: RandomIndex,
+): Pick<RotationState, 'sequence' | 'position'> => {
+  const { sequence, position, kept } = reorder(place, items, order, randomIndex)
+  return { sequence, position: kept ? position : Math.max(-1, position - 1) }
+}
+
+/**
+ * `reorder` for a playlist that can be split: both lists keep their place. When the edit changed
+ * which list plays, `row` moves over to it, unless it `stays`, as a paused screen does. A list the
+ * edit took away or emptied is left for the other at once.
  */
 export const replan = (
   row: Place,
   playlist: Playlist,
   half: PlaylistHalf,
+  stays: boolean,
   randomIndex: RandomIndex = randomInt,
 ): Place & { kept: boolean } => {
   const { order } = playlist.settings
-  const other = listOf(playlist, half === 'day' ? 'night' : 'day')
-  const parked =
-    half === row.half && row.parked && hasTwoLists(playlist)
-      ? reorder(row.parked, other, order, randomIndex)
-      : null
-  return {
-    ...reorder(row, listOf(playlist, half), order, randomIndex),
-    half,
-    parked: parked && { sequence: parked.sequence, position: parked.position },
+  const own = row.half === 'night' ? (playlist.dayNight?.items ?? []) : playlist.items
+  if (own.length === 0) {
+    return { ...reorder(row, listOf(playlist, half), order, randomIndex), half, parked: null }
   }
+  const other = listOf(playlist, row.half === 'day' ? 'night' : 'day')
+  const parked =
+    row.parked && hasTwoLists(playlist) ? park(row.parked, other, order, randomIndex) : null
+  if (half === row.half || stays) {
+    return { ...reorder(row, own, order, randomIndex), half: row.half, parked }
+  }
+  const from = { ...park(row, own, order, randomIndex), half: row.half, parked }
+  return { ...moveOn(from, playlist, half, 1, randomIndex), kept: false }
 }
 
 // ── Recovery ───────────────────────────────────────────────────────────────
@@ -276,11 +294,22 @@ export const outcomeOf = (shown: ShowResult, screen: string): Outcome => {
   }
 }
 
-/** Rotation `state` as the app shows it. */
-export const toRotation = (state: RotationState): Rotation => ({
-  screen: state.screen,
-  playlistId: state.playlistId,
-  wallpaperId: state.sequence[state.position],
-  paused: state.phase === 'paused',
-  half: state.half,
-})
+/**
+ * Rotation `state` as the app shows it. While nothing of its list can be shown the screen keeps
+ * `shown`, an item of the other list, which is what it names then.
+ */
+export const toRotation = (state: RotationState, shown?: Placement['item']): Rotation => {
+  const wallpaperId = state.sequence[state.position]
+  const other =
+    state.phase === 'waiting' &&
+    shown?.playlistId === state.playlistId &&
+    !state.sequence.includes(shown.wallpaperId)
+  return {
+    screen: state.screen,
+    playlistId: state.playlistId,
+    paused: state.phase === 'paused',
+    ...(other
+      ? { wallpaperId: shown.wallpaperId, half: state.half === 'day' ? 'night' : 'day' }
+      : { wallpaperId, half: state.half }),
+  }
+}

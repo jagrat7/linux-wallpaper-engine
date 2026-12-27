@@ -9,10 +9,13 @@ import { dataOf, rpcQuery } from '@/lib/rpc'
 /** Where the sun is followed: the timezone's city, or coordinates typed over it. */
 export function DayNightPlace({
   value,
+  fallback,
   onChange,
   error,
 }: {
   value: string
+  /** When it changes while no place is known, in words. */
+  fallback: string
   onChange: (value: string) => void
   error?: React.ComponentProps<typeof FieldError>['errors']
 }) {
@@ -42,7 +45,8 @@ export function DayNightPlace({
           {times
             ? times
             : place === null && !value.trim()
-              ? 'Your timezone names no city. Type a latitude and longitude, or it changes at 7:00 and 20:00.'
+              ? 'Your timezone names no city. Type a latitude and longitude, or it changes at ' +
+                fallback
               : 'Latitude and longitude'}
         </p>
       )}

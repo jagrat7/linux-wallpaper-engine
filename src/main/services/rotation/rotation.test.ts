@@ -148,6 +148,7 @@ const shows = (want: Record<string, number | string>) =>
 
 interface Row {
   screen: string
+  half: string
   phase: string
   position: number
   due_at: number | null
@@ -887,11 +888,16 @@ describe('a day and night playlist', () => {
   })
 
   it('stays paused on its item through sunset, and changes lists when it is resumed', async () => {
-    await play(split([0, 1], [3, 4]))
+    const playlist = split([0, 1], [3, 4])
+    const { id } = await play(playlist)
     await settledRows(waiting)
     await real.wallpaper('wallpaper.pause', { screen: A })
     await real.advance(30 * MINUTE)
     expect(await rows()).toMatchObject([{ phase: 'paused', position: 0 }])
+    await shows({ [A]: 0 })
+    // Not even an edit moves it
+    await real.playlist('playlist.update', { id, playlist: { ...playlist, name: 'Renamed' } })
+    expect(await rows()).toMatchObject([{ phase: 'paused', position: 0, half: 'day' }])
     await shows({ [A]: 0 })
     await real.wallpaper('wallpaper.resume', { screen: A })
     await shows({ [A]: 3 })
@@ -903,12 +909,31 @@ describe('a day and night playlist', () => {
     await after(24, 1)
     await settledRows(waiting)
     await real.advance(MINUTE)
-    await eventually(half, 'night')
+    await eventually(async () => (await rows())[0]?.half, 'night')
     await shows({ [A]: 1 })
+    await eventually(
+      async () =>
+        (await real.playlist('playlist.active', undefined)).map((shown) => [
+          shown.half,
+          shown.wallpaperId,
+        ]),
+      [['day', keyOf(1)]],
+    )
     expect(await real.playlist('playlist.start', { playlistId: id, screen: B })).toMatchObject({
       success: false,
     })
     await after(30, 0)
+  })
+
+  it('brings the day’s wallpaper back when the night’s cannot start', async () => {
+    fs.writeFileSync(path.join(folderOf(3), 'backend-exits'), '')
+    await play(split([0, 1], [3]))
+    await settledRows(waiting)
+    await real.advance(25 * MINUTE)
+    await eventually(async () => (await settledRows(waiting))[0]?.half, 'night')
+    await shows({ [A]: 0 })
+    await eventually(half, 'day')
+    await after(30, 1)
   })
 
   it('takes up an edit: a split taken away at night goes on with the day’s wallpapers', async () => {

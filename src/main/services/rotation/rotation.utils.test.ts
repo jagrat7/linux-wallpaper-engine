@@ -201,13 +201,31 @@ describe('a day and night playlist', () => {
   it('keeps the place in both lists through an edit, and drops the other one with the split', () => {
     const night = { ...moveOn(day, playlist, 'night'), position: 2 }
     const edited = { ...playlist, items: keys('c', 'a', 'b') }
-    expect(replan(night, edited, 'night')).toMatchObject({
+    expect(replan(night, edited, 'night', false)).toMatchObject({
       position: 2,
       kept: true,
       parked: { sequence: keys('c', 'a', 'b'), position: 1 },
     })
+    // The one the day showed last is gone: the next morning starts with what took its place
+    const without = { ...playlist, items: keys('b', 'c') }
+    const parked = replan(night, without, 'night', false)
+    expect(moveOn(parked, without, 'day')).toMatchObject({ position: 0, sequence: keys('b', 'c') })
     const { dayNight: _gone, ...plain } = playlist
     expect(hasTwoLists(plain)).toBe(false)
-    expect(replan(night, plain, 'day')).toMatchObject({ half: 'day', kept: false, parked: null })
+    expect(replan(night, plain, 'day', false)).toMatchObject({
+      half: 'day',
+      kept: false,
+      parked: null,
+    })
+  })
+  it('moves over when an edit changes which list plays, from where that list was, but not while paused', () => {
+    const night = { ...moveOn(day, playlist, 'night'), position: 1 }
+    expect(replan(night, playlist, 'day', false)).toMatchObject({
+      half: 'day',
+      position: 1,
+      kept: false,
+      parked: { sequence: keys('x', 'y', 'z'), position: 1 },
+    })
+    expect(replan(night, playlist, 'day', true)).toEqual({ ...night, kept: true })
   })
 })

@@ -279,6 +279,24 @@ export class RotationService extends Context.Service<
             }),
             state.revision,
           )
+          // A wallpaper that was tried and died took the place of the one before, which comes back
+          const { parked } = state
+          if (parked && supervisor.screens().get(screen)?.live !== true) {
+            const id = parked.sequence[Math.max(0, parked.position)]
+            const found = yield* locate(id)
+            if (found) {
+              yield* show([
+                {
+                  state,
+                  item: { kind: found.kind, wallpaperId: id, playlistId: playlist.id },
+                  delay: DAY_MS,
+                  overrides: '',
+                },
+              ])
+            }
+          }
+          // It goes on naming what the screen shows, not what was tried
+          yield* announce
         })
 
       /** The wait `endUnplayable` left `screen` with, if any. */
@@ -678,7 +696,12 @@ export class RotationService extends Context.Service<
             let kept = true
             const saved = yield* commit(screen, (row) => {
               if (!row) return 'keep'
-              const { kept: showing, ...placed } = replan(row, playlist, half)
+              const { kept: showing, ...placed } = replan(
+                row,
+                playlist,
+                half,
+                row.phase === 'paused',
+              )
               kept = showing && row.phase !== 'applying'
               if (!kept) return { ...row, ...placed, ...moved(row, playlist) }
               return {
@@ -885,7 +908,12 @@ export class RotationService extends Context.Service<
           ),
 
         rotations: () =>
-          new Map([...running].map(([screen, state]) => [screen, toRotation(state)])),
+          new Map(
+            [...running].map(([screen, state]) => [
+              screen,
+              toRotation(state, supervisor.screens().get(screen)?.item),
+            ]),
+          ),
       })
     }),
   )

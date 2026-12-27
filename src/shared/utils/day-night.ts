@@ -54,7 +54,8 @@ export const halfAt = (
 
 /**
  * When `halfAt` next changes after `from`, to the second, within a day; null when it does not, as
- * under the midnight sun. Looking at every minute follows a change of summer time by itself.
+ * under the midnight sun. Looking at every minute follows a change of summer time by itself. In autumn
+ * an hour comes twice, so a set time inside it is passed twice, once a year.
  */
 export const nextChange = (
   dayNight: Pick<DayNight, 'source' | 'sunrise' | 'sunset'>,

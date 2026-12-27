@@ -120,6 +120,7 @@ export function DayNightSettings({
                       {(place) => (
                         <DayNightPlace
                           value={place.state.value}
+                          fallback={`${minutesToClock(sunrise)} and ${minutesToClock(sunset)}.`}
                           onChange={place.handleChange}
                           error={
                             place.state.meta.isTouched && !place.state.meta.isValid
