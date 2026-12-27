@@ -3,6 +3,7 @@ import {
   MAKER_BLEND_MODES,
   MAKER_FONTS,
   isMakerGroup,
+  makerLayerEffects,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
@@ -94,7 +95,7 @@ interface LayerInspectorProps {
 }
 
 /**
- * The settings of the row picked under a layer: its own settings or one of a picture's effects.
+ * The settings of the row picked under a layer: its own settings or one of its effects.
  */
 export function LayerInspector({ document, layer, part, change, focusText }: LayerInspectorProps) {
   // `field` groups quick edits to one field, such as a slider drag, into one undo step
@@ -108,8 +109,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
   const selectText = useRef(focusText)
 
   if (typeof part === 'number') {
-    const instance =
-      layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    const instance = makerLayerEffects(layer).find(({ id }) => id === part)
     return instance ? (
       <EffectSettings layerId={layer.id} instance={instance} change={change} />
     ) : null

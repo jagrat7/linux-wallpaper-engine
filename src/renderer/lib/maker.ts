@@ -9,7 +9,9 @@ import {
   isMakerGroup,
   makerBindingName,
   makerEffectValue,
+  makerLayerEffects,
   nextMakerId,
+  takesMakerEffects,
   type MakerBinding,
   type MakerDocument,
   type MakerEffectDefinition,
@@ -94,9 +96,7 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
     ...Object.values(document.scene?.bindings ?? {}),
     ...document.layers.flatMap((layer) => [
       ...Object.values(layer.bindings ?? {}),
-      ...(layer.kind === 'image'
-        ? layer.effects.flatMap((effect) => Object.values(effect.bindings ?? {}))
-        : []),
+      ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
     ]),
   ]
   const bound = new Set(bindings.map(makerBindingName))
@@ -332,7 +332,7 @@ const changeEffects = (
   change: (effects: MakerEffectInstance[]) => MakerEffectInstance[],
 ): MakerDocument =>
   changeLayer(document, layerId, (layer) =>
-    layer.kind === 'image' ? { ...layer, effects: change(layer.effects) } : layer,
+    takesMakerEffects(layer) ? { ...layer, effects: change(layer.effects ?? []) } : layer,
   )
 
 export const changeEffect = (
@@ -516,7 +516,7 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
     ...(document.scene && { scene: unbind(document.scene) }),
     layers: document.layers.map((layer) => {
       const unbound = unbind(layer)
-      return unbound.kind === 'image'
+      return takesMakerEffects(unbound) && unbound.effects
         ? { ...unbound, effects: unbound.effects.map(unbind) }
         : unbound
     }),
@@ -766,7 +766,7 @@ export function layerLabel(layer: MakerLayer): string {
 
 /**
  * A row under a layer in the layer list, whose settings the Effects pane shows: the layer's own
- * settings (a caption's text, a particle preset), or one of a picture's effects by its id.
+ * settings (a caption's text, a particle preset), or one of its effects by its id.
  * Where a layer sits is in its own pane, so it has no row.
  */
 export type LayerPart = 'settings' | number
@@ -781,16 +781,18 @@ const SETTINGS_TITLES = {
 } as const
 
 /**
- * A layer's rows, in the order the list shows them: a picture's effects, first applied first,
- * or a caption's or particle layer's own settings.
+ * A layer's rows, in the order the list shows them: its own settings, then its effects, first
+ * applied first.
  */
-export const layerParts = (layer: MakerLayer): LayerPart[] =>
-  layer.kind === 'image' ? ['settings', ...layer.effects.map((effect) => effect.id)] : ['settings']
+export const layerParts = (layer: MakerLayer): LayerPart[] => [
+  'settings',
+  ...makerLayerEffects(layer).map((effect) => effect.id),
+]
 
 /** What a row under a layer is called: its effect's name, or the group of settings it holds. */
 export function partTitle(layer: MakerLayer, part: LayerPart): string {
   if (typeof part === 'number') {
-    const effect = layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    const effect = makerLayerEffects(layer).find(({ id }) => id === part)
     return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
   }
   return SETTINGS_TITLES[layer.kind]
@@ -798,9 +800,10 @@ export function partTitle(layer: MakerLayer, part: LayerPart): string {
 
 /** The row picked after an effect is removed: the effect under it, else over it, else none. */
 export function partReplacing(layer: MakerLayer, effectId: number): LayerPart | null {
-  if (layer.kind !== 'image') return null
-  const index = layer.effects.findIndex(({ id }) => id === effectId)
-  return (layer.effects[index + 1] ?? layer.effects[index - 1])?.id ?? null
+  const effects = makerLayerEffects(layer)
+  const index = effects.findIndex(({ id }) => id === effectId)
+  if (index < 0) return null
+  return (effects[index + 1] ?? effects[index - 1])?.id ?? null
 }
 
 /** Shows a hidden effect, or hides a shown one. */

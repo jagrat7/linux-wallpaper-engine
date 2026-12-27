@@ -512,7 +512,7 @@ export const MakerLayer = Schema.Union([
     useEllipsis: Schema.optional(Schema.Boolean),
     /** The color of an opaque box behind the text. */
     background: Schema.optional(Schema.String),
-    /** Canvas pixels between the text and the edge of its background. */
+    /** Canvas pixels between the text and the edge of its background, and what its effects reach. */
     padding: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
     // Font effects, in canvas pixels. Wallpaper Engine draws none of them wider than
     // `MAKER_FONT_EFFECT_REACH` of the text's size
@@ -527,6 +527,7 @@ export const MakerLayer = Schema.Union([
         offset: Pair,
       }),
     ),
+    effects: Schema.optional(Schema.mutable(Schema.Array(MakerEffectInstance))),
   }),
   Schema.Struct({
     ...MakerLayerBase,
@@ -719,17 +720,25 @@ export const makerTextureStem = (fileName: string): string =>
 // docs/re/live-editor.md). An effect's passes take the ids right after its own.
 const FIRST_MAKER_ID = 17
 
+/** Whether a layer can have effects: a picture or a caption. */
+export const takesMakerEffects = (
+  layer: MakerLayer,
+): layer is Extract<MakerLayer, { kind: 'image' | 'text' }> =>
+  layer.kind === 'image' || layer.kind === 'text'
+
+/** A layer's effects, first applied first. */
+export const makerLayerEffects = (layer: MakerLayer): MakerEffectInstance[] =>
+  (takesMakerEffects(layer) && layer.effects) || []
+
 /** The next free id for a layer or effect: one above every id the document uses. */
 export const nextMakerId = (document: MakerDocument): number =>
   Math.max(
     FIRST_MAKER_ID - 1,
     ...document.layers.flatMap((layer) => [
       layer.id,
-      ...(layer.kind === 'image'
-        ? layer.effects.map(
-            (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
-          )
-        : []),
+      ...makerLayerEffects(layer).map(
+        (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
+      ),
     ]),
   ) + 1
 

@@ -1,6 +1,7 @@
 import {
   MAKER_ANCHORS,
   MAKER_TEXT_PADDING,
+  makerLayerEffects,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
@@ -155,27 +156,28 @@ export function TextLayoutSettings({ layer, document, set }: TextLayoutSettingsP
         onChange={(show) => set({ background: show ? '0 0 0' : undefined })}
       />
       {layer.background !== undefined && (
-        <>
-          <ColorRow
-            label="Background color"
-            value={layer.background}
-            onChange={(background) => set({ background })}
-          />
-          <InspectorRow label="Padding">
-            {(labelId) => (
-              <ValueSlider
-                min={0}
-                max={200}
-                step={1}
-                floor={0}
-                ceiling={512}
-                value={layer.padding ?? MAKER_TEXT_PADDING}
-                labelledBy={labelId}
-                onChange={(padding) => set({ padding })}
-              />
-            )}
-          </InspectorRow>
-        </>
+        <ColorRow
+          label="Background color"
+          value={layer.background}
+          onChange={(background) => set({ background })}
+        />
+      )}
+      {/* Effects reach as far past the text as the background does */}
+      {(layer.background !== undefined || makerLayerEffects(layer).length > 0) && (
+        <InspectorRow label="Padding">
+          {(labelId) => (
+            <ValueSlider
+              min={0}
+              max={200}
+              step={1}
+              floor={0}
+              ceiling={512}
+              value={layer.padding ?? MAKER_TEXT_PADDING}
+              labelledBy={labelId}
+              onChange={(padding) => set({ padding })}
+            />
+          )}
+        </InspectorRow>
       )}
     </>
   )

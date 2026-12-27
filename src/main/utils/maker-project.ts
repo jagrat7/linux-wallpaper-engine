@@ -15,6 +15,7 @@ import {
   MAKER_PROJECT_PREFIX,
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
+  makerLayerEffects,
   isMakerGroup,
   isMakerPropertyActive,
   makerBindingName,
@@ -202,8 +203,11 @@ function layerObject(
     ...(visible !== true && { visible }),
   }
 
+  const effects = makerLayerEffects(layer).flatMap(
+    (instance) => effectObject(instance, known) ?? [],
+  )
+
   if (layer.kind === 'image') {
-    const effects = layer.effects.flatMap((instance) => effectObject(instance, known) ?? [])
     const scaled = layer.scale[0] !== 1 || layer.scale[1] !== 1
     const alpha = bound(layer.alpha ?? 1, layer.bindings?.alpha, known)
     const color = layer.color === undefined ? WHITE : unitColor(layer.color)
@@ -251,6 +255,7 @@ function layerObject(
     return {
       ...base,
       color: bound(unitColor(layer.color), layer.bindings?.color, known),
+      ...(effects.length > 0 && { effects }),
       // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
       // from the assets directory draws in both
       font: layer.font,
@@ -338,10 +343,8 @@ export function buildProject(document: MakerDocument): MakerBuild {
   const copies = new Map<string, MakerCopy>()
 
   for (const layer of document.layers) {
-    if (layer.kind === 'image') {
-      for (const instance of layer.effects) {
-        for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
-      }
+    for (const instance of makerLayerEffects(layer)) {
+      for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
     }
     if (layer.kind === 'image' && layer.texture !== undefined) {
       files.push({
@@ -382,10 +385,8 @@ export function buildProject(document: MakerDocument): MakerBuild {
   document.properties.forEach((property, index) => {
     properties[property.name] = propertyEntry(property, index)
   })
-  const audioReactive = document.layers.some(
-    (layer) =>
-      layer.kind === 'image' &&
-      layer.effects.some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
+  const audioReactive = document.layers.some((layer) =>
+    makerLayerEffects(layer).some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
   )
 
   files.push({

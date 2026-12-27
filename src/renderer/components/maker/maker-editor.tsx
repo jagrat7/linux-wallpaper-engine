@@ -16,6 +16,8 @@ import {
 import {
   MAKER_IMAGE_TYPES,
   MAKER_SOUND_EXTENSIONS,
+  makerLayerEffects,
+  takesMakerEffects,
   type MakerProject,
   type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
@@ -143,11 +145,13 @@ export function MakerEditor({
   // The picked layer, else the top one
   const selected =
     document.layers.find((layer) => layer.id === selectedId) ?? document.layers.at(-1) ?? null
-  // An undo that takes the picture away, or picks another layer, closes its palette
-  const palette = selected?.kind === 'image' && browsing === selected.id ? selected : null
+  // An undo that takes the layer away, or picks another layer, closes its palette
+  const palette =
+    selected && takesMakerEffects(selected) && browsing === selected.id ? selected : null
   const parts = selected ? layerParts(selected) : []
   const part = pickedPart !== null && parts.includes(pickedPart) ? pickedPart : (parts[0] ?? null)
-  const addEffectUnavailable = selected?.kind === 'image' ? undefined : 'Effects go on pictures'
+  const addEffectUnavailable =
+    selected && takesMakerEffects(selected) ? undefined : 'Effects go on pictures and captions'
 
   // Picking a layer again keeps its row; another layer opens on its first
   const select = (id: number, nextPart?: LayerPart) => {
@@ -507,8 +511,7 @@ export function MakerEditor({
                               change((current) => {
                                 const next = addEffect(current, palette.id, name)
                                 const added = next.layers.find((layer) => layer.id === palette.id)
-                                effectId =
-                                  added?.kind === 'image' ? added.effects.at(-1)?.id : undefined
+                                effectId = added && makerLayerEffects(added).at(-1)?.id
                                 select(palette.id, effectId)
                                 return next
                               }),

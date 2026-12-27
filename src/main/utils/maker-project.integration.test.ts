@@ -310,6 +310,31 @@ describe('scene project generator', () => {
     })
   })
 
+  it('writes effects on a caption, their files and free ids', () => {
+    const document = newDocument('text effects', WIDTH, HEIGHT)
+    const id = nextMakerId(document)
+    document.layers.push({
+      kind: 'text',
+      id,
+      name: 'Text',
+      visible: true,
+      origin: [100, 100],
+      text: 'one',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      effects: [{ id: id + 1, effect: 'waterwaves', visible: true, values: {} }],
+    })
+    const caption = scene(document).objects.find((object: { text?: string }) => object.text)
+    expect(caption.effects).toMatchObject([
+      { file: 'effects/waterwaves/effect.json', id: id + 1, visible: true },
+    ])
+    expect(buildProject(document).copies.map(({ to }) => to)).toContain(
+      'effects/waterwaves/effect.json',
+    )
+    expect(nextMakerId(document)).toBeGreaterThan(id + 2)
+  })
+
   it('writes a solid color as a utility model with its own dimensions', () => {
     const document = newDocument('solid color', WIDTH, HEIGHT)
     document.layers.push({
