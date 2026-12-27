@@ -292,6 +292,34 @@ describe('MakerService', () => {
     }
   })
 
+  it('saves while the renderer is still busy with a preview', async () => {
+    // The fake renderer never draws, so the capture lasts until it is stopped
+    const drawing = app.run(maker.render(ID))
+    const beside = path.dirname(path.dirname(project))
+    const copy = () =>
+      fs.readdirSync(beside).find((name) => name.startsWith('.wallpaperx-preview-'))
+    // The processes started on the copy
+    const renderers = () => {
+      const name = copy()
+      if (!name) return []
+      return fs.readdirSync('/proc').filter((pid) => {
+        try {
+          return /^\d+$/.test(pid) && fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(name)
+        } catch {
+          return false
+        }
+      })
+    }
+    await expect.poll(renderers).not.toEqual([])
+    expect(
+      await Promise.race([app.run(save('Late')).then(() => 'saved'), drawing.then(() => 'drawn')]),
+    ).toBe('saved')
+    expect(savedTitle()).toBe('Late')
+    for (const pid of renderers()) process.kill(Number(pid))
+    expect(await drawing).toMatchObject({ success: false })
+    expect(copy()).toBeUndefined()
+  })
+
   it('makes nothing without Wallpaper Engine, and lists the projects again once it is back', async () => {
     const away = `${env.steam.assetsDir}-away`
     fs.renameSync(env.steam.assetsDir, away)

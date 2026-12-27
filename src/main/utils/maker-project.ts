@@ -1449,6 +1449,65 @@ export async function showInPreview(
   }
 }
 
+/** An empty folder beside the projects, deleted when the app quits. */
+async function newLiveCopy(root: string) {
+  const beside = path.dirname(root)
+  for (const name of await fs.readdir(beside)) {
+    const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
+    if (pid && !existsSync(`/proc/${pid}`)) await removeLiveCopy(path.join(beside, name))
+  }
+  const copy = await fs.mkdtemp(path.join(beside, `.wallpaperx-preview-${process.pid}-`))
+  if (!process.listeners('exit').includes(removeLiveCopies)) process.on('exit', removeLiveCopies)
+  liveCopies.add(copy)
+  return copy
+}
+
+/**
+ * Draws a project from a copy, so it can be saved while the renderer is still busy. `exclusive`
+ * runs what reads or writes the project itself; the frame becomes its preview image through
+ * `keep`, unless the project changed since.
+ */
+export async function captureProject(
+  root: string,
+  id: string,
+  options: Omit<RenderOptions, 'projectDir' | 'width' | 'height' | 'settleMs'> & {
+    particleSettleMs: number
+  },
+  exclusive: <A>(run: () => Promise<A>) => Promise<A>,
+  keep: (dir: string, frame: Buffer) => Promise<void>,
+): Promise<Buffer> {
+  const dir = path.join(root, id)
+  const saved = () => modified(path.join(dir, MAKER_DOCUMENT_FILE))
+  const { copy, document, at } = await exclusive(async () => {
+    const { document } = await readProject(id, dir)
+    const copy = await newLiveCopy(root)
+    try {
+      await hostExecFileAsync('cp', ['-a', `${dir}/.`, copy])
+    } catch (error) {
+      await removeLiveCopy(copy)
+      throw error
+    }
+    return { copy, document, at: await saved() }
+  })
+  try {
+    const { particleSettleMs, ...rest } = options
+    const frame = await renderProject({
+      ...rest,
+      projectDir: copy,
+      ...previewSize(document.width, document.height),
+      ...(document.layers.some(({ kind }) => kind === 'particle') && {
+        settleMs: particleSettleMs,
+      }),
+    })
+    await exclusive(async () => {
+      if (!document.preview && (await saved()) === at) await keep(dir, frame)
+    })
+    return frame
+  } finally {
+    await removeLiveCopy(copy)
+  }
+}
+
 /**
  * Writes the folder a live preview plays from: the bound scene, and hard links to the project's
  * own files, as the renderer opens nothing outside the folder it plays. It goes beside the folder
@@ -1462,14 +1521,7 @@ async function writeLiveCopy(
   /** What a script test is written for. */
   test?: 'linux' | 'paths',
 ) {
-  const beside = path.dirname(root)
-  for (const name of await fs.readdir(beside)) {
-    const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
-    if (pid && !existsSync(`/proc/${pid}`)) await removeLiveCopy(path.join(beside, name))
-  }
-  const copy = await fs.mkdtemp(path.join(beside, `.wallpaperx-preview-${process.pid}-`))
-  if (!process.listeners('exit').includes(removeLiveCopies)) process.on('exit', removeLiveCopies)
-  liveCopies.add(copy)
+  const copy = await newLiveCopy(root)
   try {
     const entries = await fs.readdir(path.join(root, id), { withFileTypes: true })
     const folders = entries.flatMap((entry) =>
