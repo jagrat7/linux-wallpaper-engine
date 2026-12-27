@@ -49,6 +49,7 @@ import {
   addGroupLayer,
   addSolidLayer,
   addTextLayer,
+  canvasPose,
   firstPose,
   layerParts,
   partReplacing,
@@ -428,8 +429,11 @@ export function MakerEditor({
                 panelOpen &&
                 !timeline && (
                   <LayerOverlay
-                    document={{ ...document, layers: document.layers.map(firstPose) }}
-                    selected={selected && firstPose(selected)}
+                    document={{
+                      ...document,
+                      layers: document.layers.map((layer) => canvasPose(document, layer)),
+                    }}
+                    selected={selected && canvasPose(document, selected)}
                     onSelect={select}
                     change={change}
                     catchingUp={busy}
@@ -564,7 +568,12 @@ export function MakerEditor({
                       children: (
                         <PositionPane
                           document={document}
-                          layer={selected && firstPose(selected)}
+                          layer={
+                            selected && {
+                              ...firstPose(selected),
+                              origin: canvasPose(document, selected).origin,
+                            }
+                          }
                           change={change}
                         />
                       ),

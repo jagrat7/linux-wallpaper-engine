@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import {
   MAKER_BLEND_MODES,
   MAKER_FONTS,
+  MAKER_PARTICLE_VALUES,
   isMakerGroup,
   type MakerDocument,
   type MakerLayer,
@@ -44,14 +45,6 @@ const IMAGE_VALUES = [
     ceiling: 1,
   },
   { field: 'brightness', label: 'Brightness', initial: 1, min: 0, max: 2, step: 0.01, floor: 0 },
-] as const
-const PARTICLE_VALUES = [
-  { field: 'count', label: 'Count' },
-  { field: 'rate', label: 'Playback rate' },
-  { field: 'size', label: 'Size' },
-  { field: 'speed', label: 'Speed' },
-  { field: 'lifetime', label: 'Lifetime' },
-  { field: 'alpha', label: 'Opacity' },
 ] as const
 
 // The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, or a
@@ -215,7 +208,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
-          <InspectorRow label="Size">
+          <InspectorRow label="Size" animated={keyed(layer, 'pointsize')}>
             {(labelId) => (
               <ValueSlider
                 min={8}
@@ -236,7 +229,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       )}
 
       {(layer.kind === 'text' || layer.kind === 'solid') && (
-        <InspectorRow label="Color" animated={layer.kind === 'solid' && keyed(layer, 'color')}>
+        <InspectorRow label="Color" animated={keyed(layer, 'color')}>
           {(labelId) => (
             <ColorControl
               value={propertyColorToHex(layer.color)}
@@ -279,7 +272,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           {particleNote(layer.preset) && (
             <p className="text-muted-foreground px-1 text-xs">{particleNote(layer.preset)}</p>
           )}
-          {PARTICLE_VALUES.map(({ field, label }) => {
+          {MAKER_PARTICLE_VALUES.map(({ field, label }) => {
             const value = layer.overrides?.[field] ?? 1
             // linux-wallpaperengine plays particles no faster than their own rate
             const ceiling = field === 'alpha' || field === 'rate' ? 1 : undefined
@@ -293,6 +286,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               <InspectorRow
                 key={field}
                 label={label}
+                animated={keyed(layer, field)}
                 onReset={value === 1 ? undefined : () => set(undefined)}
               >
                 {(labelId) => (
@@ -311,7 +305,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          <InspectorRow label="Color">
+          <InspectorRow label="Color" animated={keyed(layer, 'colorn')}>
             {(labelId) => (
               <ColorControl
                 value={propertyColorToHex(layer.overrides?.color ?? '1 1 1')}

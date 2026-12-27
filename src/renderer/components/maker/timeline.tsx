@@ -210,6 +210,9 @@ export function Timeline({
         layer.effects.some((effect) => effect.effect === 'cursorripple' && effect.visible) && (
           <p>Scrubbing changes Cursor Ripple settings. Ripples keep moving with the pointer.</p>
         )}
+      {layer?.kind === 'particle' && (
+        <p>Scrubbing changes the settings. It does not rewind the particles.</p>
+      )}
       <Curve
         curve={curve}
         discrete={discrete}
@@ -368,7 +371,9 @@ export function Timeline({
           )}
         </div>
       ) : (
-        <p className="p-2">Select a picture or solid to animate it.</p>
+        <p className="p-2">
+          {layer ? 'A sound has nothing to animate.' : 'Select a layer to animate it.'}
+        </p>
       )}
     </section>
   )

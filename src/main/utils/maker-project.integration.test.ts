@@ -72,6 +72,15 @@ async function write(name: string, document: MakerDocument) {
       flags: TEX_FLAGS.clampUvs,
     }),
   )
+  await fs.writeFile(
+    path.join(projectDir, 'materials/red.tex'),
+    encodeTex({
+      width: 60,
+      height: 40,
+      rgba: Buffer.alloc(60 * 40 * 4, Buffer.from([255, 0, 0, 255])),
+      flags: TEX_FLAGS.clampUvs,
+    }),
+  )
   return projectDir
 }
 
@@ -180,6 +189,83 @@ function animatedChild() {
     },
   }
   return document
+}
+
+/** A caption, a group with a solid in it and an emitter: keyed, and set by hand to look the same. */
+function lively() {
+  const place = { visible: true, name: 'Layer' }
+  const solid = {
+    ...place,
+    kind: 'solid' as const,
+    id: 31,
+    size: [60, 40] as [number, number],
+    color: '1 0 0',
+  }
+  const caption = {
+    ...place,
+    kind: 'text' as const,
+    id: 40,
+    origin: [440, 100] as [number, number],
+    text: 'Hello',
+    font: 'fonts/RobotoMono-Regular.ttf',
+  }
+  const emitter = { ...place, kind: 'particle' as const, id: 41, preset: 'snow-2' }
+  const base = newDocument('lively', WIDTH, HEIGHT)
+  const keyed: MakerDocument = {
+    ...base,
+    layers: [
+      ...base.layers,
+      { ...solid, origin: [160, 180], parent: 30 },
+      {
+        ...place,
+        kind: 'group',
+        id: 30,
+        origin: [160, 180],
+        tracks: {
+          'scale.0': [{ frame: 0, value: 1.5 }],
+          'angles.2': [{ frame: 0, value: 30 }],
+          'origin.0': [{ frame: 0, value: 200 }],
+        },
+      },
+      {
+        ...caption,
+        pointSize: 20,
+        color: '1 1 1',
+        tracks: {
+          'pointsize.0': [
+            { frame: 0, value: 50 },
+            { frame: 60, value: 30 },
+          ],
+          'color.0': [{ frame: 0, value: 0 }],
+        },
+      },
+      {
+        ...emitter,
+        origin: [320, 180],
+        tracks: { 'origin.1': [{ frame: 0, value: 100 }], 'size.0': [{ frame: 0, value: 3 }] },
+      },
+    ],
+  }
+  const still: MakerDocument = {
+    ...base,
+    layers: [
+      ...base.layers,
+      {
+        ...place,
+        kind: 'image',
+        id: 31,
+        origin: [200, 180],
+        size: [60, 40],
+        scale: [1.5, 1],
+        rotation: 30,
+        effects: [],
+        texture: 'red',
+      },
+      { ...caption, pointSize: 50, color: '0 1 1' },
+      { ...emitter, origin: [320, 100], overrides: { size: 3 } },
+    ],
+  }
+  return { still, keyed }
 }
 
 describe('scene project generator', () => {
@@ -459,6 +545,51 @@ describe('scene project generator', () => {
       [`WPX_${pass.id}_ripplestrength`]: '0.5',
     })
   })
+
+  // One key holds a value from the first frame, so a keyed layer must look like the still one
+  it('writes keys on text, groups and particles, and seeks them without a restart', () => {
+    const { still, keyed } = lively()
+    const objects = Object.fromEntries(
+      scene(keyed).objects.map((object: { id: number }) => [object.id, object]),
+    )
+    expect(objects[40].pointsize.animation.c0).toMatchObject([{ value: 50 }, { value: 30 }])
+    expect(objects[40].color.animation).toMatchObject({ c0: [{ value: 0 }], c1: [{ value: 1 }] })
+    expect(objects[30].angles.animation.c2[0].value).toBeCloseTo(-Math.PI / 6)
+    expect(objects[30].scale.animation).toMatchObject({ c0: [{ value: 1.5 }], c1: [{ value: 1 }] })
+    expect(objects[41].origin.animation.c1).toMatchObject([{ value: 260 }])
+    expect(objects[41].instanceoverride.size.animation.c0).toMatchObject([{ value: 3 }])
+    const [start, later] = [bindDocument(keyed), bindDocument(keyed, 30)]
+    expect(later.shape).toBe(start.shape)
+    expect(JSON.parse(later.values).default).toMatchObject({
+      WPX_40_pointsize: '40',
+      WPX_41_size: '3',
+      WPX_30_scale: '1.50000 1.00000 1.00000',
+    })
+    expect(JSON.parse(bindDocument(still).values).default).not.toHaveProperty('WPX_41_origin')
+  })
+
+  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+    'plays saved text and group keys like the same layers set by hand',
+    async () => {
+      const { still, keyed } = lively()
+      const quiet = (document: MakerDocument) => ({
+        ...document,
+        // Particles start at random, and only the first frame of a caption's size is compared
+        layers: document.layers.filter(({ kind }) => kind !== 'particle'),
+        timing: { fps: 1, length: 36000, mode: 'loop' as const },
+      })
+      const expected = await render('still-layers', quiet(still), true)
+      const played = await render('keyed-layers', quiet(keyed), true)
+      expect(differingShare(played.pixels, expected.pixels)).toBeLessThan(0.002)
+      const bare = {
+        ...keyed,
+        layers: keyed.layers.map((layer) => ({ ...layer, tracks: undefined })),
+      }
+      const unkeyed = await render('unkeyed-layers', quiet(bare), true)
+      expect(differingShare(unkeyed.pixels, expected.pixels)).toBeGreaterThan(0.01)
+    },
+    60000,
+  )
 
   it.skipIf(!canStream || !help.includes('layer-keyframes'))(
     "moves a child particle system at its parent's speed",

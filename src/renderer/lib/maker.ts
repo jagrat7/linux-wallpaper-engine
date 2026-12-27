@@ -212,22 +212,32 @@ export function keyed(owner: Pick<MakerEffectInstance, 'tracks' | 'bindings'>, f
   )
 }
 
-/** The overlay and its hit testing follow the paused preview when the timeline is closed. */
+/** What a component of a value is at the start of its animation. */
+function startValue(
+  owner: Pick<MakerEffectInstance, 'tracks' | 'animations'>,
+  field: string,
+  base: number,
+) {
+  const animation = owner.animations?.[field.split('.')[0]]
+  const keys = curveKeys(owner.tracks?.[field] ?? [], animation?.timing)
+  if (field === 'visible.0')
+    return (keys.findLast((key) => key.frame <= 0) ?? keys[0])?.value ?? base
+  return animation?.relative ? base + sampleKeys(keys, 0, 0) : sampleKeys(keys, 0, base)
+}
+
+/** A layer at the start of its animation, still in its group's space. */
 export function firstPose(layer: MakerLayer): MakerLayer {
-  if ((layer.kind !== 'image' && layer.kind !== 'solid') || !layer.tracks) return layer
-  const first = (field: string, base: number) => {
-    const animation = layer.animations?.[field.split('.')[0]]
-    const keys = curveKeys(layer.tracks?.[field] ?? [], animation?.timing)
-    if (field === 'visible.0')
-      return (keys.findLast((key) => key.frame <= 0) ?? keys[0])?.value ?? base
-    return animation?.relative ? base + sampleKeys(keys, 0, 0) : sampleKeys(keys, 0, base)
-  }
+  if (layer.kind === 'sound' || !layer.tracks) return layer
+  const first = (field: string, base: number) => startValue(layer, field, base)
   const origin: [number, number] = [
     first('origin.0', layer.origin[0]),
     first('origin.1', layer.origin[1]),
   ]
   const visible = layer.visible && (!keyed(layer, 'visible') || Boolean(first('visible.0', 1)))
   if (layer.kind === 'solid') return { ...layer, origin, visible }
+  if (layer.kind === 'text')
+    return { ...layer, origin, pointSize: first('pointsize.0', layer.pointSize) }
+  if (layer.kind !== 'image') return { ...layer, origin }
   return {
     ...layer,
     origin,
@@ -237,14 +247,58 @@ export function firstPose(layer: MakerLayer): MakerLayer {
   }
 }
 
+/** How a group moves the layers in it at the start of its animation; null when it leaves them. */
+function groupPose(document: MakerDocument, member: MakerLayer) {
+  const group = document.layers.find(({ id }) => id === layerGroup(member))
+  if (group?.kind !== 'group' && group?.kind !== 'image') return null
+  const still = group.kind === 'image' ? group.scale : ([1, 1] as const)
+  const scale = [
+    startValue(group, 'scale.0', still[0]),
+    startValue(group, 'scale.1', still[1]),
+  ] as const
+  const rotation = startValue(group, 'angles.2', (group.kind === 'image' && group.rotation) || 0)
+  const { origin } = firstPose(group)
+  const rest = group.origin
+  if (
+    origin[0] === rest[0] &&
+    origin[1] === rest[1] &&
+    scale[0] === 1 &&
+    scale[1] === 1 &&
+    !rotation
+  )
+    return null
+  return { rest, origin, scale, rotation }
+}
+
+const turn = ([x, y]: readonly [number, number], degrees: number): [number, number] => {
+  const [cos, sin] = [Math.cos(toRadians(degrees)), Math.sin(toRadians(degrees))]
+  return [x * cos - y * sin, x * sin + y * cos]
+}
+
+/** A layer where the paused preview draws it when the timeline is closed, its group included. */
+export function canvasPose(document: MakerDocument, layer: MakerLayer): MakerLayer {
+  const own = firstPose(layer)
+  const group = groupPose(document, layer)
+  if (!group || (own.kind !== 'image' && own.kind !== 'solid')) return own
+  const { rest, scale } = group
+  const [x, y] = turn(
+    [(own.origin[0] - rest[0]) * scale[0], (own.origin[1] - rest[1]) * scale[1]],
+    group.rotation,
+  )
+  const placed = {
+    origin: [group.origin[0] + x, group.origin[1] + y] as [number, number],
+    // A solid has no turn of its own, but takes its group's
+    rotation: ((own.kind === 'image' && own.rotation) || 0) + group.rotation,
+  }
+  if (own.kind === 'solid')
+    return { ...own, ...placed, size: [own.size[0] * scale[0], own.size[1] * scale[1]] }
+  return { ...own, ...placed, scale: [own.scale[0] * scale[0], own.scale[1] * scale[1]] }
+}
+
 /** Tracks use absolute canvas coordinates, including on members of a group. */
 function translateLayer(layer: MakerLayer, dx: number, dy: number): MakerLayer {
   const origin: [number, number] = [layer.origin[0] + dx, layer.origin[1] + dy]
-  if (
-    (layer.kind !== 'image' && layer.kind !== 'solid') ||
-    !layer.tracks ||
-    layer.animations?.origin?.relative
-  )
+  if (layer.kind === 'sound' || !layer.tracks || layer.animations?.origin?.relative)
     return { ...layer, origin }
   const tracks = { ...layer.tracks }
   ;[dx, dy].forEach((delta, axis) => {
@@ -271,10 +325,17 @@ export function moveLayer(
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
   if (!layer) return document
-  const [startX, startY] = firstPose(layer).origin
-  const dx = placeOnAxis(origin[0], startX, document.width) - startX
-  const dy = placeOnAxis(origin[1], startY, document.height) - startY
+  const [startX, startY] = canvasPose(document, layer).origin
+  let dx = placeOnAxis(origin[0], startX, document.width) - startX
+  let dy = placeOnAxis(origin[1], startY, document.height) - startY
   if (!dx && !dy) return document
+  const group = groupPose(document, layer)
+  if (group) {
+    ;[dx, dy] = turn([dx, dy], -group.rotation)
+    // A group shrunk to nothing on an axis has nowhere to move its layers along it
+    dx = group.scale[0] ? dx / group.scale[0] : 0
+    dy = group.scale[1] ? dy / group.scale[1] : 0
+  }
   return {
     ...document,
     layers: document.layers.map((current) => {
@@ -895,7 +956,7 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
     top: y - height / 2,
     width,
     height,
-    ...(layer.kind === 'image' && layer.rotation && { rotation: layer.rotation }),
+    ...('rotation' in layer && layer.rotation && { rotation: layer.rotation }),
   }
 }
 

@@ -1,4 +1,5 @@
 import {
+  MAKER_PARTICLE_VALUES,
   findMakerEffect,
   isMakerPropertyActive,
   makerEffectValue,
@@ -35,9 +36,9 @@ interface Channel {
 
 export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   const result: Channel[] = []
-  if (layer?.kind !== 'image' && layer?.kind !== 'solid') return result
+  if (!layer || layer.kind === 'sound') return result
   function add(
-    owner: Extract<MakerLayer, { kind: 'image' | 'solid' }> | MakerEffectInstance,
+    owner: Exclude<MakerLayer, { kind: 'sound' }> | MakerEffectInstance,
     property: string,
     label: string,
     value: MakerValue | readonly number[],
@@ -71,7 +72,26 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
     })
   }
   const unit = { min: 0, max: 1, step: 0.01 }
-  add(layer, 'origin', 'Position', layer.origin, { step: 1 })
+  if (layer.kind !== 'particle' || canAnimateLayers)
+    add(layer, 'origin', 'Position', layer.origin, { step: 1 })
+  if (layer.kind === 'text') {
+    add(layer, 'pointsize', 'Size', layer.pointSize, { min: 1, step: 1 })
+    if (canAnimateLayers) add(layer, 'color', 'Color', layer.color, unit)
+    return result
+  }
+  if (layer.kind === 'group' || layer.kind === 'particle') {
+    add(layer, 'scale', 'Scale', [1, 1], { min: 0.01, step: 0.01 })
+    add(layer, 'angles', 'Rotation (°)', 0, { step: 1 }, 2)
+    if (layer.kind === 'group') return result
+    add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
+    for (const { field, label } of MAKER_PARTICLE_VALUES) {
+      // linux-wallpaperengine plays particles no faster than their own rate
+      const range = field === 'alpha' || field === 'rate' ? unit : { min: 0, step: 0.01 }
+      add(layer, field, label, layer.overrides?.[field] ?? 1, range)
+    }
+    add(layer, 'colorn', 'Color', layer.overrides?.color ?? '1 1 1', unit, 0, true)
+    return result
+  }
   if (layer.kind === 'image') {
     add(layer, 'scale', 'Scale', layer.scale)
     add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
@@ -118,7 +138,7 @@ function changeOwner(
 ) {
   return channel.effect === undefined
     ? changeLayer(document, layerId, (layer) =>
-        layer.kind === 'image' || layer.kind === 'solid' ? { ...layer, ...update(layer) } : layer,
+        layer.kind === 'sound' ? layer : { ...layer, ...update(layer) },
       )
     : changeEffect(document, layerId, channel.effect, (effect) => ({
         ...effect,

@@ -11,6 +11,7 @@ import {
   MAKER_PREVIEW_SIDE,
   MAKER_ZOOMED_PREVIEW_SIDE,
   MAKER_PARTICLE_PRESETS,
+  MAKER_PARTICLE_VALUES,
   MAKER_PROJECT_PREFIX,
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
@@ -326,15 +327,20 @@ function layerObject(
     ...(visible !== true && { visible }),
   }
 
-  if (layer.kind === 'image' || layer.kind === 'solid') {
+  if (layer.kind !== 'sound') {
     const apply = (
       key: string,
       value: MakerValue,
       convert?: (value: number, axis: number) => number,
     ) => animate(base, layer, key, value, timing, frame, convert)
     apply('origin', base.origin, (v, axis) => (axis === 0 ? v - x : y - v))
-    if (layer.visible) apply('visible', true)
-    apply('parallaxDepth', vector(1, 1))
+    if ((layer.kind === 'image' || layer.kind === 'solid') && layer.visible) apply('visible', true)
+    if (layer.kind !== 'group' && layer.kind !== 'text') apply('parallaxDepth', vector(1, 1))
+    if (layer.kind === 'group' || layer.kind === 'particle') {
+      apply('scale', vector(1, 1, 1))
+      apply('angles', vector(0, 0, 0), (v) => (-v * Math.PI) / 180)
+    }
+    if (layer.kind === 'group' && frame === undefined) linkAnimations(layer, [base])
   }
   if (layer.kind === 'image') {
     const effects = layer.effects.flatMap(
@@ -394,7 +400,7 @@ function layerObject(
   }
 
   if (layer.kind === 'text') {
-    return {
+    const text = {
       ...base,
       color: bound(unitColor(layer.color), layer.bindings?.color, known),
       // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
@@ -414,6 +420,10 @@ function layerObject(
       text: bound(captionText(layer.text), layer.bindings?.text, known),
       verticalalign: 'center',
     }
+    animate(text, layer, 'pointsize', layer.pointSize, timing, frame)
+    animate(text, layer, 'color', WHITE, timing, frame)
+    if (frame === undefined) linkAnimations(layer, [text])
+    return text
   }
 
   const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
@@ -426,6 +436,10 @@ function layerObject(
     ),
     ...(tint !== WHITE && { colorn: tint }),
   }
+  for (const { field } of MAKER_PARTICLE_VALUES)
+    animate(instanceoverride, layer, field, 1, timing, frame)
+  animate(instanceoverride, layer, 'colorn', WHITE, timing, frame)
+  if (frame === undefined) linkAnimations(layer, [base, instanceoverride])
   return {
     ...base,
     particle: preset.particle,
@@ -917,8 +931,16 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
   }
   bind(scene.general, 'scene', ['clearcolor'])
   for (const object of scene.objects) {
-    // Particles start at random, so nothing tells whether a live edit draws them right
-    if (object.font || object.particle) continue
+    // Particles start at random, so nothing tells whether a live edit draws them right, and
+    // an older renderer keeps an emitter in place. Only what the timeline seeks changes live
+    if (object.font || object.particle) {
+      const layer = document.layers.find(({ id }) => id === object.id)
+      const tracks = layer && 'tracks' in layer ? (layer.tracks ?? {}) : {}
+      const seeked = [...new Set(Object.keys(tracks).map((field) => field.split('.')[0]))]
+      bind(object, object.id, seeked)
+      bind(object.instanceoverride ?? {}, object.id, seeked)
+      continue
+    }
     if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
     // A layer hidden at startup has no live visibility updates. Keep it loaded
     // and gate its opacity in the preview copy only.

@@ -1,4 +1,4 @@
-import { moveLayer, firstPose } from './maker'
+import { canvasPose, layerAt, layerBox, moveLayer, firstPose } from './maker'
 import { it, expect } from 'vite-plus/test'
 import type { MakerDocument } from '@wallpaperx/contracts/maker'
 import {
@@ -285,4 +285,103 @@ it('makes brightness keys relative and links other properties to them', () => {
     parent: 'brightness',
   })
   expect(at(linked, 'alpha.0').owner.animations?.alpha.parent).toBe('brightness')
+})
+
+it('offers what a text, group or particle layer can animate, and holds back what the renderer cannot', () => {
+  const place = { name: 'L', visible: true, origin: [50, 50] as [number, number] }
+  const fields = (layer: MakerDocument['layers'][number], can: boolean) => [
+    ...new Set(channels(layer, can).map((channel) => channel.property)),
+  ]
+  const text = {
+    ...place,
+    id: 1,
+    kind: 'text' as const,
+    text: 'Hi',
+    font: 'fonts/Arial.ttf',
+    pointSize: 20,
+    color: '1 1 1',
+  }
+  expect(fields(text, true)).toEqual(['origin', 'pointsize', 'color'])
+  expect(fields(text, false)).toEqual(['origin', 'pointsize'])
+  expect(fields({ ...place, id: 1, kind: 'group' }, false)).toEqual(['origin', 'scale', 'angles'])
+  const particle = { ...place, id: 1, kind: 'particle' as const, preset: 'snow-2' }
+  expect(fields(particle, false)).not.toContain('origin')
+  expect(fields(particle, true)).toEqual([
+    'origin',
+    'scale',
+    'angles',
+    'parallaxDepth',
+    'count',
+    'rate',
+    'size',
+    'speed',
+    'lifetime',
+    'alpha',
+    'colorn',
+  ])
+  const placed = { ...scene, layers: [particle] }
+  const origin = channels(particle, true)[0]
+  const path = editKeys(
+    placed,
+    1,
+    origin,
+    60,
+    { frame: 60, value: 100 },
+    { timing: DEFAULT_TIMING, relative: true },
+  )
+  const absolute = configureAnimation(path, 1, channels(path.layers[0], true)[0], {
+    timing: DEFAULT_TIMING,
+  })
+  expect(channels(absolute.layers[0], true)[0].keys.map((key) => key.value)).toEqual([50, 150])
+  const document = { ...scene, layers: [text] }
+  const size = channels(text)[2]
+  const keyed = editKeys(document, 1, size, 0, { frame: 0, value: 40 })
+  expect(firstPose(keyed.layers[0])).toMatchObject({ pointSize: 40 })
+})
+
+it('places, picks and drags a layer where its animated group shows it', () => {
+  const document: MakerDocument = {
+    ...scene,
+    width: 200,
+    height: 200,
+    layers: [
+      {
+        kind: 'solid',
+        id: 17,
+        name: 'Card',
+        visible: true,
+        origin: [120, 100],
+        size: [20, 10],
+        color: '1 1 1',
+        parent: 30,
+      },
+      {
+        kind: 'group',
+        id: 30,
+        name: 'Group',
+        visible: true,
+        origin: [100, 100],
+        tracks: {
+          'origin.0': [{ frame: 0, value: 80 }],
+          'scale.0': [{ frame: 0, value: 2 }],
+          'scale.1': [{ frame: 0, value: 2 }],
+          'angles.2': [{ frame: 0, value: 90 }],
+        },
+      },
+    ],
+  }
+  const posed = canvasPose(document, document.layers[0])
+  // 20 to the right of the group, doubled and turned a quarter clockwise, is 40 below it
+  expect(posed.origin[0]).toBeCloseTo(80)
+  expect(posed.origin[1]).toBeCloseTo(140)
+  expect(layerBox(posed, document)).toMatchObject({ width: 40, height: 20, rotation: 90 })
+  const shown = { ...document, layers: document.layers.map((layer) => canvasPose(document, layer)) }
+  expect(layerAt(shown, 80, 158)?.id).toBe(17)
+  expect(layerAt(shown, 95, 140)).toBeNull()
+  const moved = moveLayer(document, 17, [80, 160])
+  expect(moved.layers[0].origin[0]).toBeCloseTo(130)
+  expect(moved.layers[0].origin[1]).toBeCloseTo(100)
+  const group = moveLayer(document, 30, [90, 100])
+  expect(canvasPose(group, group.layers[0]).origin[0]).toBeCloseTo(90)
+  expect(canvasPose(group, group.layers[0]).origin[1]).toBeCloseTo(140)
 })

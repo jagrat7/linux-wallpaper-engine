@@ -79,6 +79,16 @@ export interface MakerParticlePreset {
   support: MakerEffectSupport
 }
 
+/** The numbers a particle layer sets on its preset, by their key in `instanceoverride`. */
+export const MAKER_PARTICLE_VALUES = [
+  { field: 'count', label: 'Count' },
+  { field: 'rate', label: 'Playback rate' },
+  { field: 'size', label: 'Size' },
+  { field: 'speed', label: 'Speed' },
+  { field: 'lifetime', label: 'Lifetime' },
+  { field: 'alpha', label: 'Opacity' },
+] as const
+
 export const MAKER_PARTICLE_PRESETS = MAKER_CATALOG.particles
 
 // BLENDMODE values, in the order of ApplyBlending in assets/shaders/common_blending.h
@@ -464,7 +474,12 @@ export const MakerLayer = Schema.Union([
     parallaxDepth: Schema.optional(Pair),
   }),
   /** An empty layer the pictures and solids in it move with. */
-  Schema.Struct({ ...MakerLayerBase, kind: Schema.Literal('group') }),
+  Schema.Struct({
+    ...MakerLayerBase,
+    kind: Schema.Literal('group'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
+  }),
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('sound'),
@@ -477,6 +492,8 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('text'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     text: Schema.String,
     font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
@@ -485,6 +502,8 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('particle'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     preset: Stem,
     parallaxDepth: Schema.optional(Pair),
     overrides: Schema.optional(
@@ -620,7 +639,7 @@ export interface MakerSnapshot {
   canEditLive: boolean
   /** The renderer eases loop seams using native wraploop keys. */
   canWrapLoop: boolean
-  /** Whether saved brightness and particle position keys play on this renderer. */
+  /** Whether saved brightness, text color and particle position keys play on this renderer. */
   canAnimateLayers: boolean
   projects: MakerProject[]
 }
