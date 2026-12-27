@@ -5,6 +5,9 @@ import type { ModelClip, ModelData } from './mdl-writer'
 // Compiles a puppet the way Wallpaper Engine's editor saves it, `models/<name>_puppet.json`, into
 // what its compiler makes of one. Fields and rules: docs/re/formats/puppet-source.md.
 
+/** Ten minutes at 60 frames a second. */
+const MAX_FRAMES = 36_000
+
 const Vector = Schema.String
 const Key = Schema.Struct({
   frame: Schema.Finite,
@@ -140,6 +143,9 @@ export function compilePuppet(source: string): CompiledPuppet {
     )
   })
 
+  if (animations.some(({ length }) => !(length >= 0 && length <= MAX_FRAMES))) {
+    throw new Error('The puppet has an animation that is too long')
+  }
   const clips = animations.map(({ id, name, mode, fps, length, bones = [] }): ModelClip => ({
     id,
     name,

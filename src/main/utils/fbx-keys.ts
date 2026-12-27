@@ -25,18 +25,19 @@ export function alignFbxKeys(file: Buffer): Buffer {
   const number = (at: number) => (wide ? Number(file.readBigUInt64LE(at)) : file.readUInt32LE(at))
 
   let offset = HEADER
-  const read = (): Node | null => {
+  const read = (limit: number): Node | null => {
     const [end, count, bytes] = [0, 1, 2].map((slot) => number(offset + slot * word))
     const nameBytes = file.readUInt8(offset + word * 3)
     offset += empty
     if (end === 0) return null
+    if (end < offset || end > limit) throw new RangeError('The model file is cut short')
     const name = file.toString('latin1', offset, offset + nameBytes)
     offset += nameBytes
     const properties = file.subarray(offset, offset + bytes)
     offset += bytes
     const children: Node[] = []
     while (offset < end) {
-      const child = read()
+      const child = read(end)
       if (!child) break
       children.push(child)
     }
@@ -44,7 +45,7 @@ export function alignFbxKeys(file: Buffer): Buffer {
     return { name, count, properties, children }
   }
   const nodes: Node[] = []
-  for (let node = read(); node; node = read()) nodes.push(node)
+  for (let node = read(file.length); node; node = read(file.length)) nodes.push(node)
   if (!align(nodes)) return file
 
   const write = ({ name, count, properties, children }: Node, start: number): Buffer => {
@@ -104,7 +105,7 @@ function align(nodes: Node[]): boolean {
     )
     if (keys.some(([times, values]) => !times || !values)) continue
     const times = keys.map(([node]) => longs(node!))
-    if (new Set(times.map((own) => own.length)).size < 2) continue
+    if (new Set(times.map((own) => own.join())).size < 2) continue
     const all = [...new Set(times.flat())].toSorted((a, b) => (a < b ? -1 : 1))
     keys.forEach(([timeNode, valueNode], index) => {
       const values = floats(valueNode!)

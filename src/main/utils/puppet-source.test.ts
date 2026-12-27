@@ -83,5 +83,7 @@ describe('compilePuppet', () => {
       clips: [{ id: 101, name: 'Move', frames: 2 }],
     })
     expect(() => compilePuppet('{"version": 1}')).toThrow(/not a puppet saved by/)
+    const endless = source({}).replace('"length":2', '"length":1000000000')
+    expect(() => compilePuppet(endless)).toThrow(/too long/)
   })
 })
