@@ -13,7 +13,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
-| 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [x] Painting masks with a brush done; see [Painting masks](#painting-masks) for what is left. |
+| 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [x] Painting masks with a brush done; see [Painting masks](#painting-masks). |
 | 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230. Tilting a layer isn't possible, because the renderer doesn't support it. |
 | 8 | Mouse-driven effects (parallax, Cursor Ripple, X-Ray, Depth Parallax) never move in the preview | [x] Done in #224 |
 | 9 | Zoom the preview with the scroll wheel, and drag to pan | [x] Done in #225 |
@@ -41,13 +41,21 @@ This is large because it needs a timeline and curve editor UI, per-channel keyfr
 
 ## Painting masks
 
-Every texture slot whose shader annotation has `"mode": "opacitymask"` (the catalog's `mask: true`) can be painted on the preview: opacity masks, Cursor Ripple's collision mask, Blend Gradient's gradient mask and the time offsets. The brush has the Paint, Erase and Smooth modes, amount, size, opacity and hardness, and a tint shows the mask over the preview. A stroke lands where the pointer is on a moved, scaled, rotated or zoomed picture.
+Every texture slot whose shader annotation has `"mode": "opacitymask"` can be painted on the preview: opacity masks, Cursor Ripple's collision mask, Blend Gradient's gradient mask and the time offsets. The brush has the Paint, Erase and Smooth modes, amount, size, opacity and hardness, and a tint shows the mask over the preview. A stroke lands where the pointer is on a moved, scaled, rotated or zoomed picture.
 
 Each stroke writes a new R8 texture to `materials/masks/<effect>_mask_<sha1>`, the folder and naming Wallpaper Engine uses, so the editor's undo only has to name the one before. Those no longer used are deleted at the project's first edit after the app starts. The PNG beside it is what the brush paints on next time. The preview restarts after a stroke, as it does after any change of texture.
 
 Amount is the grey level Paint leaves, from 0 to 255, and the eyedropper (I) picks one up from the mask. Smooth blurs the mask under the brush, up to 5 pixels at full Amount, close to Wallpaper Engine's brush (`editorpaintbrush.frag`, `BLUR`: four samples spread over `10 × Amount / 255` pixels). While a mask is painted the preview plays without the scene's camera shake, so a stroke lands where the pointer is.
 
-Wallpaper Engine's brush also has flow maps (`flowmask`: Water Flow, Fire, Shake's direction), colour masks (`rgbmask`: blend textures) and depth maps (`depth`: Depth Parallax), which still take a picture here.
+The brush also paints Wallpaper Engine's other three kinds (the catalog's `paint`), and saves each in the format its editor and installed Workshop scenes use:
+
+| Kind | Slots | Format | What a stroke leaves |
+| --- | --- | --- | --- |
+| `flowmask` | Water Flow, Fire, Shake's direction | RG88 | `0.5 − 0.5 × strength × direction` in red (right) and green (down); 127 is still |
+| `rgbmask` | Blend and Blend Gradient's blend textures | RGBA8888 | The picked colour |
+| `depth` | Depth Parallax | R8 | The amount, on black |
+
+A flow stroke moves the picture the way the brush goes. Fixed, Spin, Spread and Pinch follow the same shader and the stroke function in `wallpaperui.exe` (`0x1402a6ea0`), which also turns the direction over the last 20 texels. Two things differ: Erase is ours, as Wallpaper Engine paints with a strength of 0 instead, and a stroke that crosses itself stops at its opacity. Depth maps can't be generated: that needs Wallpaper Engine's Editor Extensions DLC.
 
 Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it either: its button is commented out of the brush panel's template, and `togglePaintIsolateEffect` only logs the effect list.
 
