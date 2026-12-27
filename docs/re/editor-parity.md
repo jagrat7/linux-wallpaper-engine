@@ -31,6 +31,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
+| 24 | Render a project to a video file (File → Render Video) | [x] MP4, WebM, GIF, AVI or a PNG sequence at an exact frame rate; see [Rendering to video](#rendering-to-video) |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -44,6 +45,25 @@ The Linux renderer currently does not evaluate Wallpaper Engine's `pathsource` r
 Animated GIF imports use WebCodecs to composite each frame, then write one atlas with a `TEXS0003` frame table. The original frame durations remain in the texture. The editor marks the layer as a sprite sheet and the renderer's `SPRITESHEET` material combo plays it. TGA imports are decoded in the renderer process through three.js's `TGALoader` and stored as ordinary PNG/TEX pixels.
 
 Create offers a Flag template that imports a still image and copies Wallpaper Engine's flag normal and cloth textures into the new project. **File → Export for Wallpaper Engine** copies a project into a fresh `wpx-*` folder, writes native `scene.json` and `project.json`, and omits `maker.json` so future Create saves cannot rewrite the exported wallpaper. It does not publish to Workshop.
+
+## Rendering to video
+
+**File → Render video** writes the saved project to a video file, off screen and at an exact frame rate. Length, frame rate, size, bitrate, format and loop blend can be set, and it can be cancelled.
+
+What Wallpaper Engine 2.9.74 does, read from its install:
+
+- The dialog (`editorexportmodal.html`, `EditorExportModalCtrl` in `ui/dist/scripts/scripts.js`) has a format, width, height, FPS, bitrate, duration and blend time. The defaults are the scene's size, 30 FPS, 8 Mbit/s, 5 s and 1 s. Ours are the same.
+- **It writes no sound.** `ui_editor_export_modal_audio_hint` says so: "export a video without audio or interactive elements".
+- Besides its Windows encoders it writes through the user's own `ffmpeg.exe` (`externalpathffmpeg`): H.264, H.265, VP8, VP9, GIF, three AVI pixel formats and PNG frames. `wallpaperui.dll` holds the arguments, such as `-c:v libx264 -pix_fmt yuv420p -b:v`.
+- **The menu item is hidden in the released build.** `shouldHide` has `!isDebugRuntime`, so only its developers see it in 2.9.74. The dialog, its strings and the encoder all ship.
+
+How ours works (`src/main/utils/maker-video.ts`):
+
+- linux-wallpaperengine runs with `--headless --frame-stream` and `LWE_FIXEDSTEP=<1 / fps>`, which moves its clock by exactly one frame a frame. A slow machine takes longer and drops nothing. All releases since 1.2.0 have it, so no new renderer is needed. A renderer that does not log that it took the fixed clock is refused.
+- The frames are piped to the `ffmpeg` on PATH, whose `-encoders` says which formats to offer. Without it the dialog says so. The video is built in a hidden folder beside the result and moved into place once it is complete.
+- Blend renders that much longer: the video starts `blend` seconds in, and its end fades into the frames before its start. How Wallpaper Engine blends was not checked.
+
+Limits: `g_Daytime`, the clock scripts read, and the clock a video texture plays by still follow real time.
 
 ## Keyframe animation and a timeline
 

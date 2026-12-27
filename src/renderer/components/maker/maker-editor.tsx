@@ -92,6 +92,7 @@ import { EditorDock, useEditorLog, type Dock } from './editor-dock'
 import { AssetBrowser } from './asset-browser'
 import { PreviewTools, useEditorView } from './preview-tools'
 import { ProjectDialog, type ProjectOperation } from './project-dialog'
+import { VideoDialog } from './video-dialog'
 
 // Lines between the editor's bars and the side panel's sections, as in the app's own sidebar
 const DIVIDER = 'border-border/65'
@@ -154,6 +155,7 @@ export function MakerEditor({
     setDock(next)
   }
   const [dialog, setDialog] = useState<ProjectOperation['kind'] | null>(null)
+  const [renderingVideo, setRenderingVideo] = useState(false)
   const [assets, setAssets] = useState(false)
   const browse = () => setAssets(true)
   const preview = useRef<PreviewHandle>(null)
@@ -502,6 +504,7 @@ export function MakerEditor({
                 actions={actions}
                 selected={selected}
                 open={setDialog}
+                renderVideo={() => setRenderingVideo(true)}
                 remove={() => setDeleting(true)}
                 save={() => void save()}
                 browse={browse}
@@ -794,6 +797,14 @@ export function MakerEditor({
                 }
                 onClose={() => setDialog(null)}
                 flush={flush}
+              />
+            )}
+            {renderingVideo && (
+              <VideoDialog
+                project={{ ...project, document }}
+                snapshot={snapshot}
+                flush={flush}
+                onClose={() => setRenderingVideo(false)}
               />
             )}
 

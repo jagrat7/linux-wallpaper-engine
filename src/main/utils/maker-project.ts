@@ -1134,7 +1134,7 @@ async function keepPreviewsOffScreen(): Promise<() => Promise<void>> {
 }
 
 /** The renderer arguments every preview shares: its size, frame rate, and nothing audible. */
-const previewArgs = (options: {
+export const previewArgs = (options: {
   assetsDir: string | null
   width: number
   height: number
@@ -1152,7 +1152,7 @@ const previewArgs = (options: {
 ]
 
 /** Stops a renderer that is still running: SIGTERM, then SIGKILL if it ignores that. */
-async function stopRenderer(proc: ChildProcess, exited: Promise<unknown>) {
+export async function stopRenderer(proc: ChildProcess, exited: Promise<unknown>) {
   if (proc.exitCode !== null || proc.signalCode !== null) return
   proc.kill('SIGTERM')
   const forced = setTimeout(() => proc.kill('SIGKILL'), 2000)
@@ -1161,7 +1161,7 @@ async function stopRenderer(proc: ChildProcess, exited: Promise<unknown>) {
 }
 
 /** Follows a renderer's exit, and keeps the end of its stderr for the error it ends with. */
-function watchRenderer(proc: ChildProcess) {
+export function watchRenderer(proc: ChildProcess) {
   let stderr = ''
   proc.stderr?.on('data', (chunk: Buffer) => {
     stderr = (stderr + chunk.toString()).slice(-4000)

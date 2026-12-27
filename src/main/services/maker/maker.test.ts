@@ -1,11 +1,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Effect, Fiber } from 'effect'
+import { Effect, Fiber, Stream } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import { findMakerEffect, type MakerDocument, type MakerResult } from '@wallpaperx/contracts/maker'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
-import { waitFor } from '#test/helpers/fake-commands'
+import { BACKEND_HELP, waitFor } from '#test/helpers/fake-commands'
 import {
   packScene,
   puppetMdl,
@@ -14,6 +14,7 @@ import {
   writeModelFile,
 } from '#test/helpers/models'
 import { createTestEnv } from '#test/helpers/test-env'
+import { writeFakeFfmpeg, writeFakeFrames } from '#test/helpers/video'
 import { buildProject, newDocument, writeProject } from '../../utils/maker-project'
 import { readMdl } from '../../utils/mdl'
 import { writeMdl } from '../../utils/mdl-writer'
@@ -68,6 +69,43 @@ beforeEach(async () => {
 })
 
 describe('MakerService', () => {
+  it('renders a saved project to a video, and cancels it with its stream', async () => {
+    const folder = path.join(env.root, 'Videos')
+    const input = {
+      id: ID,
+      format: 'mp4_h264' as const,
+      width: 16,
+      height: 16,
+      fps: 10,
+      duration: 1,
+      blend: 0,
+      bitrate: 8_000_000,
+      folder,
+    }
+    const failure = (stream: ReturnType<typeof maker.renderVideo>) =>
+      app.run(Effect.flip(Stream.runDrain(stream)).pipe(Effect.map(({ message }) => message)))
+    expect((await app.run(maker.snapshot)).videoFormats).toBeNull()
+    expect(await failure(maker.renderVideo(input))).toBe('FFmpeg is not installed.')
+
+    writeFakeFfmpeg(env)
+    expect((await app.run(maker.snapshot)).videoFormats).toEqual(['mp4_h264', 'gif', 'png'])
+    const engine = fs.readFileSync(path.join(env.bin.binDir, 'linux-wallpaperengine'))
+    writeFakeFrames(env, { help: BACKEND_HELP.engine })
+    try {
+      const file = path.join(folder, 'Dusk.mp4')
+      const progress = await app.run(Stream.runCollect(maker.renderVideo(input)))
+      expect([...progress].at(-1)).toEqual({ frame: 10, frames: 10, path: file })
+      expect(fs.statSync(file).size).toBe(10 * 16 * 16 * 4)
+
+      const first = Stream.take(maker.renderVideo({ ...input, duration: 600 }), 1)
+      expect([...(await app.run(Stream.runCollect(first)))]).toEqual([{ frame: 1, frames: 6000 }])
+      expect(fs.readdirSync(folder)).toEqual(['Dusk.mp4'])
+      expect(await failure(maker.renderVideo({ ...input, id: 'wpx-gone' }))).not.toBe('')
+    } finally {
+      fs.writeFileSync(path.join(env.bin.binDir, 'linux-wallpaperengine'), engine)
+    }
+  })
+
   it('creates and reopens a blank scene with the chosen projection, including after its last layer is deleted', async () => {
     const result = await app.run(
       maker.mutate({ kind: 'create', title: '  Dawn ', width: 1080, height: 1920 }),
