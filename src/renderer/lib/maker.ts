@@ -2,6 +2,7 @@ import {
   MAKER_EFFECTS,
   MAKER_FONTS,
   MAKER_IMAGE_TYPES,
+  MAKER_MODEL_EXTENSIONS,
   MAKER_PARTICLE_PRESETS,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
@@ -77,7 +78,10 @@ export async function pickSound(file: File): Promise<MakerImageInput> {
 
 /** Where a picked model is on disk; the service finds the files it uses from there. */
 export function pickModel(file: File): string {
-  if (!/\.mdl$/i.test(file.name)) throw new Error('Pick a compiled model, a .mdl file')
+  const name = file.name.toLowerCase()
+  if (!MAKER_MODEL_EXTENSIONS.some((allowed) => name.endsWith(allowed))) {
+    throw new Error('Pick a .mdl, OBJ or FBX file, a puppet’s .json or a scene.pkg')
+  }
   const path = window.electronRpc?.filePath(file)
   if (!path) throw new Error('Models can only be added in the app window')
   return path

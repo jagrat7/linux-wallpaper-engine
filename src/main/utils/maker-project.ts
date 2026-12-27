@@ -395,6 +395,8 @@ export function buildProject(document: MakerDocument): MakerBuild {
           ...(layer.puppet && { puppet: layer.puppet.model }),
         }),
       })
+      // A puppet keeps the material it came with, which adding it wrote
+      if (layer.puppet) continue
       files.push({
         path: `materials/${layer.texture}.json`,
         data: makerJson({

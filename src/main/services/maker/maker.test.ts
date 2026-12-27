@@ -1,13 +1,23 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Effect, Fiber } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import type { MakerDocument, MakerResult } from '@wallpaperx/contracts/maker'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { waitFor } from '#test/helpers/fake-commands'
-import { puppetMdl, squareMdl, writeMaterial, writeModelFile } from '#test/helpers/models'
+import {
+  packScene,
+  puppetMdl,
+  squareMdl,
+  writeMaterial,
+  writeModelFile,
+} from '#test/helpers/models'
 import { createTestEnv } from '#test/helpers/test-env'
 import { buildProject, newDocument, writeProject } from '../../utils/maker-project'
+import { readMdl } from '../../utils/mdl'
+import { writeMdl } from '../../utils/mdl-writer'
+import { readModelScene } from '../../utils/model-scene'
 import { MakerService } from './maker'
 
 // The Create page's projects through the maker service, in a fake Wallpaper Engine install. The
@@ -146,18 +156,20 @@ describe('MakerService', () => {
   })
 
   describe('adding a model', () => {
-    // The project folder a model was made in, and the shader Wallpaper Engine draws it with
+    // The project folder a model was made in, and the shaders Wallpaper Engine draws them with
     const source = path.join(env.root, 'made-elsewhere')
-    const add = (file: string): Promise<MakerResult> =>
-      app.run(maker.mutate({ kind: 'addModel', id: ID, path: file }))
+    const add = (file: string, model?: string): Promise<MakerResult> =>
+      app.run(maker.mutate({ kind: 'addModel', id: ID, path: file, model }))
     const read = (file: string) => fs.readFileSync(path.join(project, file))
     const json = (file: string) => JSON.parse(read(file).toString())
     beforeEach(() => {
       fs.rmSync(source, { recursive: true, force: true })
       const shaders = path.join(env.steam.assetsDir, 'shaders')
       fs.mkdirSync(shaders, { recursive: true })
-      fs.writeFileSync(path.join(shaders, 'generic4.frag'), '')
-      fs.writeFileSync(path.join(shaders, 'generic4.vert'), '')
+      for (const name of ['generic4', 'genericimage4']) {
+        for (const stage of ['vert', 'frag'])
+          fs.writeFileSync(path.join(shaders, `${name}.${stage}`), '')
+      }
     })
 
     it('adds a puppet as a picture that plays its first animation', async () => {
@@ -203,6 +215,147 @@ describe('MakerService', () => {
       for (const name of ['glow.vert', 'glow.frag', 'wave.h']) {
         expect(read(`shaders/${name}`)).toEqual(fs.readFileSync(path.join(shaders, name)))
       }
+    })
+
+    it('keeps a puppet’s own material settings and the pictures they name', async () => {
+      writeMaterial(source, 'Hero', [255, 0, 0], 64)
+      writeMaterial(source, 'background', [0, 0, 255])
+      const material = path.join(source, 'materials/Hero.json')
+      const pass = {
+        blending: 'additive',
+        combos: { MASK: 1 },
+        constantshadervalues: { multiply: 0.5 },
+        shader: 'generic4',
+        textures: ['Hero', null, 'background', '_rt_FullFrameBuffer'],
+      }
+      fs.writeFileSync(material, JSON.stringify({ passes: [{ ...pass, usertextures: ['x'] }] }))
+      const mdl = puppetMdl('materials/Hero.json', 64)
+      expect(await add(writeModelFile(source, 'Hero.mdl', mdl))).toMatchObject({ success: true })
+      const kept = {
+        passes: [{ ...pass, textures: ['hero', null, 'hero/1', '_rt_FullFrameBuffer'] }],
+      }
+      expect(json('materials/hero.json')).toEqual(kept)
+      expect(read('materials/hero/1.tex')).toEqual(
+        fs.readFileSync(path.join(source, 'materials/background.tex')),
+      )
+      // The project's own files are written again on each save
+      const { document } = (await app.run(maker.snapshot)).projects[0]
+      await app.run(maker.mutate({ kind: 'save', id: ID, document }))
+      expect(json('materials/hero.json')).toEqual(kept)
+    })
+
+    it('adds from a scene package, asking which when it has several', async () => {
+      writeMaterial(source, 'Hero', [255, 0, 0], 64)
+      const files = Object.fromEntries(
+        ['json', 'tex'].map((extension) => [
+          `materials/Hero.${extension}`,
+          fs.readFileSync(path.join(source, `materials/Hero.${extension}`)),
+        ]),
+      )
+      const mdl = puppetMdl('materials/hero.json', 64)
+      const pkg = path.join(source, 'scene.pkg')
+      const one = { 'scene.json': '{}', 'models/Hero_puppet.mdl': mdl, ...files }
+      fs.writeFileSync(pkg, packScene({ ...one, 'models/Friend.mdl': mdl }))
+      expect(await add(pkg)).toEqual({
+        success: true,
+        models: ['models/Friend.mdl', 'models/Hero_puppet.mdl'],
+      })
+      expect(json('maker.json').layers).toHaveLength(1)
+      expect(await add(pkg, 'models/Friend.mdl')).toMatchObject({ success: true })
+
+      fs.writeFileSync(pkg, packScene(one))
+      expect(await add(pkg)).toMatchObject({ success: true })
+      expect(json('maker.json').layers.slice(1)).toMatchObject([
+        { name: 'Friend', texture: 'friend' },
+        { name: 'Hero', texture: 'hero', size: [64, 64] },
+      ])
+      fs.writeFileSync(pkg, packScene({ 'scene.json': '{}' }))
+      expect(await add(pkg)).toMatchObject({ error: expect.stringMatching(/no puppets or 3D/) })
+      fs.writeFileSync(pkg, 'PK not a scene')
+      expect(await add(pkg)).toMatchObject({ error: expect.stringMatching(/not a scene package/) })
+    })
+
+    it('compiles a puppet the editor saved, whose material may not be there yet', async () => {
+      writeMaterial(source, 'Hero', [255, 0, 0], 64)
+      fs.rmSync(path.join(source, 'materials/Hero.json'))
+      const puppet = {
+        version: 'PUED0002',
+        materialbasedirectory: 'materials/',
+        puppet: {
+          texture: '../materials/Hero',
+          material: 'Hero',
+          vertices: ['0 0', '1 0', '0 1'].map((uvs) => ({ position: `${uvs} 0`, uvs })),
+          faces: [[0, 1, 2]],
+          bones: [{ origin: '0 0 0', angles: '0 0 0', parent: -1 }],
+        },
+        animations: [{ id: 5, name: 'Wave', mode: 'loop', fps: 30, length: 10 }],
+      }
+      const file = writeModelFile(source, 'Hero_puppet.json', Buffer.from(JSON.stringify(puppet)))
+      expect(await add(file)).toMatchObject({ success: true })
+      expect(json('maker.json').layers[1]).toMatchObject({
+        name: 'Hero',
+        puppet: { model: 'models/hero.mdl', clips: [{ id: 5, name: 'Wave', frames: 10 }] },
+      })
+      expect(json('materials/hero.json').passes[0].textures).toEqual(['hero'])
+    })
+
+    it('makes a 3D model of an OBJ file, and says which pictures it lacks', async () => {
+      const obj = path.join(source, 'Crate.obj')
+      fs.mkdirSync(source, { recursive: true })
+      fs.writeFileSync(
+        obj,
+        [
+          'mtllib Crate.mtl',
+          ['v 0 0 0', 'v 4 0 0', 'v 4 2 0', 'v 0 2 0', 'vt 0 0', 'vt 1 0', 'vt 1 1', 'vt 0 1'],
+          ['usemtl Wood', 'f 1/1 2/2 3/3 4/4', 'usemtl Iron', 'f 1/1 2/2 3/3'],
+        ]
+          .flat()
+          .join('\n'),
+      )
+      fs.writeFileSync(
+        path.join(source, 'Crate.mtl'),
+        'newmtl Wood\nKd 1 1 1\nmap_Kd C:\\art\\wood.png\nnewmtl Iron\nKd 1 0 0\n',
+      )
+      expect(await add(obj)).toMatchObject({
+        success: true,
+        note: 'Added in plain colors where these pictures are missing: wood.png',
+      })
+      expect(json('maker.json').layers[1]).toMatchObject({
+        kind: 'model',
+        name: 'Crate',
+        extent: 4,
+        bounds: [0, 0, 0, 4, 2, 0],
+        // The middle of the canvas, though the model's own centre is a corner
+        origin: [230, 225],
+      })
+      expect(json('materials/models/crate/2.json').passes[0]).toMatchObject({
+        shader: 'generic4',
+        textures: ['models/crate/2'],
+      })
+      const { length } = read('materials/models/crate/2.tex')
+      expect([...read('materials/models/crate/2.tex').subarray(length - 4)]).toEqual([
+        255, 0, 0, 255,
+      ])
+    })
+
+    it('makes a moving 3D model of an FBX file, or a still one for an older renderer', async () => {
+      // A bar that bends in the middle, made in Blender
+      const fbx = fileURLToPath(new URL('./fixtures/bend.fbx', import.meta.url))
+      expect(await add(fbx)).toMatchObject({ success: true })
+      const [, still] = json('maker.json').layers
+      expect(still).toMatchObject({ kind: 'model', name: 'bend' })
+      expect(still).not.toHaveProperty('rig')
+      expect(read('models/bend.mdl').toString('latin1', 0, 8)).toBe('MDLV0019')
+
+      const { model } = await readModelScene(fbx, fs.readFileSync(fbx), async () => null, true)
+      expect(readMdl(writeMdl(model))).toMatchObject({
+        puppet: false,
+        clips: [{ id: 1, frames: 30 }],
+      })
+      const upper = model.bones?.findIndex(({ name }) => name === 'Upper') ?? -1
+      const turn = (frame: number) => model.clips?.[0].tracks[upper][frame * 9 + 3] ?? 0
+      expect(Math.abs(turn(15) - turn(0))).toBeCloseTo(Math.PI / 2, 1)
+      expect(turn(30)).toBeCloseTo(turn(0), 1)
     })
 
     it('keeps two models of the same name apart', async () => {

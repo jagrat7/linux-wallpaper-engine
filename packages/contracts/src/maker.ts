@@ -676,10 +676,17 @@ export const MakerAction = Schema.Union([
   /** An audio file as a new sound layer, copied into the project */
   Schema.Struct({ kind: Schema.Literal('addSound'), id: MakerProjectId, sound: MakerImageInput }),
   /**
-   * A puppet or 3D model as a new layer. It takes the `.mdl` file's absolute path, as the files the
-   * model uses are found from the project folder it is in.
+   * A puppet or 3D model as a new layer, from a `.mdl`, a `scene.pkg`, the editor's own
+   * `_puppet.json`, an OBJ or an FBX. It takes the file's absolute path, as the files a model uses
+   * are found from there.
    */
-  Schema.Struct({ kind: Schema.Literal('addModel'), id: MakerProjectId, path: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal('addModel'),
+    id: MakerProjectId,
+    path: Schema.String,
+    /** Which model of a `scene.pkg` that has several, one of the `models` it answered with. */
+    model: Schema.optional(Schema.String),
+  }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */
@@ -720,9 +727,18 @@ export interface MakerSnapshot {
 export type MakerResult =
   /**
    * The project as it is on disk now (absent after a preview, a delete or texture import), or the
-   * imported texture stem. `live` when the running preview shows the document sent.
+   * imported texture stem. `live` when the running preview shows the document sent. `models` when
+   * a scene package has several to pick from, so nothing was added yet, and `note` what a model
+   * was added without.
    */
-  | { success: true; project?: MakerProject; texture?: string; live?: boolean }
+  | {
+      success: true
+      project?: MakerProject
+      texture?: string
+      live?: boolean
+      models?: string[]
+      note?: string
+    }
   | { success: false; error: string }
 
 export type MakerRender =
@@ -749,6 +765,9 @@ export const MAKER_POINTER_SAMPLE_BYTES = 5
 export const makerPreviewUrl = (id: string, version: number): string =>
   `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}`
 export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg'] as const
+/** Files a puppet or 3D model can be added from. */
+export const MAKER_MODEL_EXTENSIONS = ['.mdl', '.pkg', '.json', '.obj', '.fbx'] as const
+
 /** Audio a sound layer takes, by file extension: what Wallpaper Engine imports. */
 export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav'] as const
 /** The .tex reader rejects anything larger on either side. */

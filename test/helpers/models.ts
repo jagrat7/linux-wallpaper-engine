@@ -165,3 +165,22 @@ export function writeModelFile(project: string, name: string, data: Buffer): str
   write(file, data)
   return file
 }
+
+/** Packs files into a `scene.pkg` (docs/re/formats/pkg.md), by their path from the project folder. */
+export function packScene(files: Record<string, Buffer | string>): Buffer {
+  const named = (value: string) =>
+    Buffer.concat([u32(Buffer.byteLength(value)), Buffer.from(value)])
+  const entries = Object.entries(files).map(([name, data]) => ({ name, data: Buffer.from(data) }))
+  let offset = 0
+  const table = entries.map(({ name, data }) => {
+    const entry = Buffer.concat([named(name), u32(offset, data.length)])
+    offset += data.length
+    return entry
+  })
+  return Buffer.concat([
+    named('PKGV0024'),
+    u32(entries.length),
+    ...table,
+    ...entries.map(({ data }) => data),
+  ])
+}

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import {
   MAKER_IMAGE_TYPES,
+  MAKER_MODEL_EXTENSIONS,
   MAKER_SOUND_EXTENSIONS,
   type MakerAction,
   type MakerProject,
@@ -71,6 +72,7 @@ import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
+import { ModelChoiceDialog } from './model-choice-dialog'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
 import { PositionPane } from './position-pane'
@@ -94,7 +96,7 @@ const isTyping = (target: EventTarget | null) =>
 const FILE_LAYERS = [
   { kind: 'image', accept: MAKER_IMAGE_TYPES.join(',') },
   { kind: 'sound', accept: MAKER_SOUND_EXTENSIONS.join(',') },
-  { kind: 'model', accept: '.mdl' },
+  { kind: 'model', accept: MAKER_MODEL_EXTENSIONS.join(',') },
 ] as const
 type FileLayer = (typeof FILE_LAYERS)[number]['kind']
 
@@ -129,6 +131,8 @@ export function MakerEditor({
   const [deleting, setDeleting] = useState(false)
   const [addingImage, setAddingImage] = useState(false)
   const addFileLayer = useAtomSet(addFileAtom, { mode: 'promise' })
+  // A picked scene package with several models, and which they are
+  const [modelChoice, setModelChoice] = useState<{ path: string; models: string[] } | null>(null)
   const importTextureFile = useAtomCall(importTextureCalls)
   // The picture whose effect palette replaces its settings in the side panel, while it is open
   const [browsing, setBrowsing] = useState<number | null>(null)
@@ -238,29 +242,38 @@ export function MakerEditor({
     }
   }
 
-  const addFile = async (file: File, kind: FileLayer) => {
-    const noun = kind === 'image' ? 'picture' : kind
+  const addFile = (file: File, kind: FileLayer) =>
+    addLayerFrom(kind === 'image' ? 'picture' : kind, async () =>
+      kind === 'image'
+        ? { kind: 'addImage', id: project.id, image: (await pickImage(file)).image }
+        : kind === 'sound'
+          ? { kind: 'addSound', id: project.id, sound: await pickSound(file) }
+          : { kind: 'addModel', id: project.id, path: pickModel(file) },
+    )
+
+  // Has the service add a layer made from a file; `read` reads it, or throws an error to show
+  const addLayerFrom = async (noun: string, read: () => Promise<MakerAction>) => {
     setMessage(null)
     setAddingImage(true)
     try {
-      const added: MakerAction =
-        kind === 'image'
-          ? { kind: 'addImage', id: project.id, image: (await pickImage(file)).image }
-          : kind === 'sound'
-            ? { kind: 'addSound', id: project.id, sound: await pickSound(file) }
-            : { kind: 'addModel', id: project.id, path: pickModel(file) }
+      const added = await read()
       // The service adds the layer to the document on disk, so every edit must be there first
       if (!(await editor.flush())) {
         setMessage(`The latest edits aren’t saved yet, so the ${noun} can’t be added`)
         return
       }
       const result = await addFileLayer(added)
+      if (result.success && result.models && added.kind === 'addModel') {
+        setModelChoice({ path: added.path, models: result.models })
+        return
+      }
       if (!result.success || !result.project) {
         setMessage(result.success ? `The ${noun} could not be added` : result.error)
         return
       }
       editor.replace(result.project.document)
       pick(result.project.document.layers.at(-1)?.id ?? 0)
+      setMessage(result.note ?? null)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : `The ${noun} could not be added`)
     } finally {
@@ -601,6 +614,21 @@ export function MakerEditor({
             }}
           />
         ))}
+        <ModelChoiceDialog
+          models={modelChoice?.models ?? null}
+          onClose={() => setModelChoice(null)}
+          onPick={(model) => {
+            setModelChoice(null)
+            if (!modelChoice) return
+            const { path } = modelChoice
+            void addLayerFrom('model', async () => ({
+              kind: 'addModel',
+              id: project.id,
+              path,
+              model,
+            }))
+          }}
+        />
         <AlertDialog
           open={blocker.status === 'blocked'}
           onOpenChange={(open) => {
