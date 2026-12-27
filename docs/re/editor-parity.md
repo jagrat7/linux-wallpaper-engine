@@ -14,7 +14,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 4 | More text options (several lines, background, padding) | [x] Done in #281; styles on top of it; see [Text layout](#text-layout) for what is left |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [x] Painting masks with a brush done; see [Painting masks](#painting-masks). |
-| 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230, and tilting a picture (Tilt X, Tilt Y, Perspective) in #288, and rotating and tilting captions, solids, particles and groups in #297; both need a renderer release after 1.3.3. See [Layer tilt](renderer-fork.md#layer-tilt). |
+| 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230, and tilting a picture (Tilt X, Tilt Y, Perspective) in #288, and rotating and tilting captions, solids, particles and groups in #297; both need renderer 1.4.0. See [Layer tilt](renderer-fork.md#layer-tilt). |
 | 8 | Mouse-driven effects (parallax, Cursor Ripple, X-Ray, Depth Parallax) never move in the preview | [x] Done in #224 |
 | 9 | Zoom the preview with the scroll wheel, and drag to pan | [x] Done in #225 |
 | 10 | Parallax depth per layer | [x] Done in #231 |

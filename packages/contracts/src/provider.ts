@@ -132,7 +132,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
     ],
     // The fork's release this version of the app was released with. The app's
     // release workflow refuses to ship while it is behind the fork's latest
-    since: '1.3.3',
+    since: '1.4.0',
   },
 }
 
