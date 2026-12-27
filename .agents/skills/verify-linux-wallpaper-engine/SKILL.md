@@ -18,7 +18,11 @@ LWE=dev/verify/lwe   # from the repo root
 | Target | Command | What runs | Use for |
 | --- | --- | --- | --- |
 | `web` (default) | `$LWE launch web` | `DEV_TARGET=web`: Electron main with no window plus the dev WS backend on `127.0.0.1`, port 5180 or the next free one. Headless Chromium opens the printed `Web preview:` URL. | Almost everything, including when the user's own `bun dev` is running. Invisible and needs no window manager. |
-| `desktop` | `$LWE launch desktop` | `DEV_TARGET=desktop`: the real Electron window with `--remote-debugging-port`. | Native-only paths: tray, window close/minimize, IPC transport. **It opens a visible window on the user's screen.** Never use it as a fallback for `web`. |
+| `desktop` | `$LWE launch desktop` | `DEV_TARGET=desktop`: the real Electron window with `--remote-debugging-port`. | Native-only paths: tray, window close/minimize, IPC transport. Runs on a virtual display (`xvfb-run`), so nothing opens on the user's screen. Never use it as a fallback for `web`. |
+
+`$LWE launch desktop --visible` opens the window on the user's screen instead. Use it only when the user asked to watch, or agreed after you said why the virtual display is not enough. The virtual display has no window manager, so tiling, focus and real minimizing need it. If `xvfb-run` is missing, launch stops and names the package: ask the user to install it, and don't switch to `--visible` on your own.
+
+A virtual display hides windows only. The run still shares the session's D-Bus, so a tray icon, a notification or the system folder picker appears on the real desktop.
 
 Both targets render the same renderer code and call the same Effect RPC group (ADR 0007). The window talks to main over a MessagePort; the browser target uses a WebSocket instead (`src/main/development/gateway.ts`).
 
@@ -40,7 +44,7 @@ $LWE launch web         # or: $LWE launch desktop
 
 Ready means launch printed `ready: run=/tmp/lwe-verify/<run-id> target=... app=http://localhost:5173 cdp=http://127.0.0.1:9333`. Launch waits for the `Web preview:` line (web) or `Launched Electron app` (desktop), a CDP page on the app origin, and the bottom bar `Installed` button. A cold start takes about 15–40 s. Launch fails fast and prints `logs/dev.log` if the dev process dies.
 
-Prerequisites: `bun install --frozen-lockfile` already done, `bun` and `node` on PATH, and `chromium` or `google-chrome-stable` (override with `LWE_BROWSER=`). The `linux-wallpaperengine` binary is only needed to apply wallpapers.
+Prerequisites: `bun install --frozen-lockfile` already done, `bun` and `node` on PATH, `chromium` or `google-chrome-stable` for `web` (override with `LWE_BROWSER=`), and `xvfb-run` for `desktop`. The `linux-wallpaperengine` binary is only needed to apply wallpapers.
 
 The current run is the symlink `/tmp/lwe-verify/current`. Set `LWE_RUN=/tmp/lwe-verify/<id>` to address a specific run.
 

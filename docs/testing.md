@@ -115,11 +115,11 @@ Eleven tests of the paths a user can't do without, against the packaged app, thr
 
 ```bash
 bun run package     # builds release/linux-unpacked/linux-wallpaper-engine
-bun run test:e2e    # the whole suite, about 20 s
-bun run test:e2e e2e/playlists.e2e.ts
+xvfb-run -a bun run test:e2e    # the whole suite, about 20 s
+xvfb-run -a bun run test:e2e e2e/playlists.e2e.ts
 ```
 
-It needs an X display. CI runs it under `xvfb-run -a`. On a desktop it opens the app's window on your screen, one test at a time: run it under `DISPLAY=:0` (XWayland on a Wayland session). The app is started with `--ozone-platform=x11` either way. Nothing touches your config, screens or wallpapers: each test gets its own machine and user-data folder.
+It needs an X display. Run it under `xvfb-run -a`, as CI does: without it, every test opens the app's window on your screen and takes focus. The app is started with `--ozone-platform=x11` either way. Nothing touches your config, screens or wallpapers: each test gets its own machine and user-data folder.
 
 `LWE_E2E_EXECUTABLE` points the suite at another build, such as an installed package. `LWE_E2E_OUTPUT` moves the results folder from `.e2e/`: `junit.xml`, and a `trace.md` for each failed test, with every step and the window's accessibility tree.
 
@@ -283,7 +283,7 @@ When rebasing onto this PR:
    An unanswered call fails with exit code 127, so a missing stub shows up as a failure and never as a real lookup. `pkexec` and `sudo` are guarded the same way.
 4. **Backends**: use `env.spawn(commandLine)` for leftovers and decoys, and `env.screen()` for every screen name. Do not add a cleanup that matches by name.
 5. **Fixtures** go next to the code that uses them, in a `fixtures/` folder.
-6. **The e2e suite** goes through the window only, so a PR that removes `WallpaperService` or `WorkshopService` (#187, #190) should pass it unchanged. Run `bun run package && bun run test:e2e` before pushing; `bun run test` doesn't run it.
+6. **The e2e suite** goes through the window only, so a PR that removes `WallpaperService` or `WorkshopService` (#187, #190) should pass it unchanged. Run `bun run package && xvfb-run -a bun run test:e2e` before pushing; `bun run test` doesn't run it.
    - **A UI handle changed** (a button's name, a heading, a menu item): update its locator in `e2e/`, and the shared steps in `e2e/fixture.ts`.
    - **A new core path** (a new way to apply, stop or restore): add one test to the file of that area, or a new `e2e/<area>.e2e.ts`, through `test` from `e2e/fixture.ts`. Don't add an e2e test for an edge case a property already covers.
    - **A new request off the machine**: nothing to change; the proxy refuses it. Check `machine.refused()` or the runner's log of refused hosts if a test depends on it failing.
