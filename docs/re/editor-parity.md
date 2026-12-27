@@ -115,6 +115,8 @@ It works on the `_puppet.json` itself (`packages/contracts/src/puppet.ts`), so f
 
 **Photoshop files** (`src/main/utils/psd.ts`) become one picture, a layer for each of theirs, or a puppet. The puppet follows Wallpaper Engine 2.9's convention: a top-level `Rig` group holds a group for each joint, one inside the other; `Artwork` holds a joint's drawing, `Appearances` its alternatives, and a painted layer whose name starts with `joint` marks where it turns. **Update from Photoshop file** reads the file again: layers keep their effects and place, puppets their motions, and the page says what changed. Shapes, masks, painted weights and changes to the mesh or pose can't be carried over, and it says so. A picture that was made a puppet in Create is left as it is.
 
+**Cut up** takes parts out of a picture, as layers or as a puppet (`src/renderer/lib/cutout/`), and fills in what was behind them. Clicks and boxes are answered by the models that come with Wallpaper Engine 2.9, read from the user's own install and run on this computer: `sam2.1_hiera_tiny` picks and `inpainting_lama_2025jan` fills. Neither leaves the computer. Without them, parts are painted or lassoed and the background is filled in with the colours around it. The first pick takes about ten seconds and the fill about twenty, as the app's page is not isolated and so runs them on one thread. Character sheets are made as in Wallpaper Engine's Character Sheet Creation: limb by limb, each with what it hangs on and what it turns around. Under the limb in front, a part is painted on in its own colours rather than by the model.
+
 Holding an animation on one frame is for looking at a pose in Create's preview. Scenes have no field for it, so it is not saved in scene.json.
 
 Still open:

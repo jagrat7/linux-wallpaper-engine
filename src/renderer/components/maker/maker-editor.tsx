@@ -490,6 +490,7 @@ export function MakerEditor({
           projectId={project.id}
           document={document}
           change={change}
+          select={pick}
           importTexture={importTexture}
           updatePhotoshop={(replace, { path, as }) =>
             void addLayerFrom('Photoshop file', async () => ({
@@ -501,6 +502,7 @@ export function MakerEditor({
             }))
           }
           onError={setMessage}
+          onNote={setNote}
         >
           {/* Held still while a picture is added, since the document it comes back in replaces this one */}
           <div

@@ -1150,6 +1150,17 @@ export const MAKER_DOCUMENT_FILE = 'maker.json'
 
 /** The protocol the live preview's frames are fetched from. */
 export const MAKER_PREVIEW_SCHEME = 'maker-preview'
+/**
+ * Models in Wallpaper Engine's `assets/datasets`, from 2.9 on: what a click on a picture picks, in
+ * two halves, and what goes behind what was cut out. The preview protocol serves them from the
+ * user's own install.
+ */
+export const MAKER_MODELS = {
+  look: 'sam2.1_hiera_tiny.encoder.onnx',
+  pick: 'sam2.1_hiera_tiny.decoder.onnx',
+  fill: 'inpainting_lama_2025jan.onnx',
+} as const
+export type MakerModelName = keyof typeof MAKER_MODELS
 /** Frames a second the live preview plays at. */
 export const MAKER_PREVIEW_FPS = 30
 export const MAKER_PREVIEW_SIDE = 960

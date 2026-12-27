@@ -12,6 +12,7 @@ import {
   MAKER_FRAME_HEADER_BYTES,
   MAKER_LIGHT_DEFAULTS,
   MAKER_LIGHT_SHAPES,
+  MAKER_MODELS,
   MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
   MAKER_PREVIEW_SIDE,
@@ -35,6 +36,7 @@ import {
   type MakerBinding,
   type MakerEffectInstance,
   type MakerLayer,
+  type MakerModelName,
   type MakerProject,
   type MakerRig,
   type MakerSceneSettings,
@@ -1704,6 +1706,18 @@ export async function makerPreviewResponse(
     const file = '../ui/dist/monaco/autocomplete/lib.sceneScript.d.ts'
     const source = install && fs.readFile(path.join(install.assetsDir, file), 'utf8')
     return new Response((await source?.catch(() => null)) ?? '', { headers })
+  }
+  const model = url.searchParams.get('model')
+  if (model !== null) {
+    const { install } = await snapshot()
+    const name = Object.hasOwn(MAKER_MODELS, model) && MAKER_MODELS[model as MakerModelName]
+    const data =
+      install &&
+      name &&
+      (await fs.readFile(path.join(install.assetsDir, 'datasets', name)).catch(() => null))
+    return data
+      ? new Response(data, { headers })
+      : new Response('Wallpaper Engine has no such model', { status: 404, headers })
   }
   const test = request.method === 'POST' && url.searchParams.has('draft')
   if (!test && request.method === 'POST') {
