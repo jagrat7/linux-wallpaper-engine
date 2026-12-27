@@ -18,6 +18,7 @@ import {
   makerBindingName,
   makerEffectValue,
   makerLayerEffects,
+  type MakerSource,
   makerRig,
   nextMakerId,
   takesMakerEffects,
@@ -1691,4 +1692,31 @@ export function editedAgo(time: number, now = Date.now()): string {
   if (days === 1) return 'yesterday'
   if (days < 7) return `${days} days ago`
   return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+// ── Opened wallpapers ──────────────────────────────────────────────────────
+
+/** Whose work a project is a copy of, such as `Copy of “Night” by Ada`. */
+export const sourceLine = ({ title, author }: MakerSource): string =>
+  `Copy of “${title}”${author ? ` by ${author}` : ''}`
+
+/** What can't be edited in an opened wallpaper, by the layer or effect it is about. */
+export function documentLimits(
+  document: MakerDocument,
+): { id: number; part?: number; title: string; limits: readonly string[] }[] {
+  return document.layers.flatMap((layer) => [
+    ...(layer.limits ? [{ id: layer.id, title: layerLabel(layer), limits: layer.limits }] : []),
+    ...makerLayerEffects(layer).flatMap((effect) =>
+      effect.limits
+        ? [
+            {
+              id: layer.id,
+              part: effect.id,
+              title: `${layerLabel(layer)} / ${effectName(effect)}`,
+              limits: effect.limits,
+            },
+          ]
+        : [],
+    ),
+  ])
 }

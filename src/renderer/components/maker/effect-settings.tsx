@@ -6,6 +6,7 @@ import {
 } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
+  effectName,
   effectNote,
   isBindable,
   makerPropertyLabel,
@@ -15,6 +16,7 @@ import {
 import { TextureContext } from '@/hooks/use-mask-painting'
 import { BrushSettings } from './brush-settings'
 import { PropertyRow } from './property-row'
+import { Limits } from './limits'
 
 interface EffectSettingsProps {
   layerId: number
@@ -25,7 +27,7 @@ interface EffectSettingsProps {
 /** The picked effect's settings: a control per property it uses. */
 export function EffectSettings({ layerId, instance, change }: EffectSettingsProps) {
   const definition = findMakerEffect(instance.effect)
-  const name = definition?.name ?? instance.effect
+  const name = effectName(instance)
   const properties =
     definition?.properties
       .filter((property) => isMakerPropertyActive(instance, definition, property))
@@ -39,6 +41,7 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
 
   return (
     <div role="group" aria-label={`${name} settings`} className="py-1.5">
+      <Limits limits={instance.limits} />
       {note && <p className="text-muted-foreground px-1 pb-1 text-xs">{note}</p>}
       {properties.map((property) => (
         <Fragment key={property.key}>
@@ -54,7 +57,7 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
           {painting?.key === property.key && <BrushSettings paint={painting.paint} />}
         </Fragment>
       ))}
-      {properties.length === 0 && !note && (
+      {properties.length === 0 && !note && !instance.limits && (
         <p className="text-muted-foreground px-1 text-xs">This effect has no settings</p>
       )}
     </div>

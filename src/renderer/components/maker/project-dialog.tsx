@@ -270,7 +270,8 @@ export function ProjectDialog({
                 )}
               </fieldset>
             )}
-            {(operation.kind === 'settings' || (operation.kind === 'new' && template === '2d')) && (
+            {((operation.kind === 'settings' && !scene?.source?.fixedSize) ||
+              (operation.kind === 'new' && template === '2d')) && (
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">Resolution</legend>
                 <div className="flex items-center gap-2">

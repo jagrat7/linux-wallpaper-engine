@@ -38,6 +38,7 @@ export function EffectRow({
         }
         label={name}
         dimmed={!instance.visible}
+        limits={instance.limits}
         selected={selected}
         onSelect={onSelect}
         onKeyDown={(event) => {

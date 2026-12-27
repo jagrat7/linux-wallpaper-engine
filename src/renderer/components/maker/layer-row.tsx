@@ -79,6 +79,7 @@ export function LayerRow({
         label={label}
         tag={!open && effects.length > 0 ? `fx ${effects.length}` : undefined}
         dimmed={!layer.visible}
+        limits={layer.limits}
         selected={false}
         className={cn(part !== null && 'bg-accent/40')}
         onSelect={() => {

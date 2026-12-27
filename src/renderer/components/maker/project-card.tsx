@@ -8,7 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { editedAgo } from '@/lib/maker'
+import { editedAgo, sourceLine } from '@/lib/maker'
 import { mediaUrl } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
@@ -69,6 +69,9 @@ export function ProjectCard({
         </div>
         <div className="px-3 py-2.5 pr-11">
           <h3 className="truncate font-semibold">{document.title}</h3>
+          {document.source && (
+            <p className="text-muted-foreground truncate text-xs">{sourceLine(document.source)}</p>
+          )}
           <p className="text-muted-foreground mt-0.5 flex items-center gap-2.5 text-xs">
             <span>Edited {editedAgo(project.updatedAt)}</span>
             <span
