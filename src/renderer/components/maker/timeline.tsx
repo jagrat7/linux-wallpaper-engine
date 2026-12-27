@@ -14,29 +14,39 @@ import {
   type MakerTiming,
   type MakerKey,
 } from '@wallpaperx/contracts/maker-animation'
+import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   channels,
   editKeys,
-  fitsClock,
   lastKey,
   moveKey,
   animationFor,
   configureAnimation,
   eventsOf,
   setEvents,
-  linkTargets,
+  type Channel,
 } from '@/lib/maker-timeline'
 import { layerLocked } from '@/lib/maker'
+import { changeShared, lastSharedKey } from '@/lib/maker-shared-animations'
 import { NumberField } from './number-field'
+import { TimelineClock } from './timeline-clock'
 import { TimelineEvents } from './timeline-events'
+import { TimelineSheet } from './timeline-sheet'
 
 const modes = [
   { value: 'loop', label: 'Loop' },
   { value: 'mirror', label: 'Mirror' },
   { value: 'single', label: 'Once' },
+  { value: 'timeofday', label: 'Time of day' },
 ] as const
+
+/** The clock at a part of the day. */
+const timeOfDay = (part: number) => {
+  const minutes = Math.round(part * 24 * 60)
+  return [Math.floor(minutes / 60), minutes % 60].map((n) => String(n).padStart(2, '0')).join(':')
+}
 
 export function Timeline({
   document,
@@ -47,6 +57,7 @@ export function Timeline({
   canWrapLoop,
   canAnimateLayers,
   canRunEvents,
+  canShare,
 }: {
   document: MakerDocument
   layer: MakerLayer | null
@@ -56,11 +67,13 @@ export function Timeline({
   canWrapLoop: boolean
   canAnimateLayers: boolean
   canRunEvents: boolean
+  /** Whether the renderer plays shared animations and ones that follow the time of day. */
+  canShare: boolean
 }) {
   const [seconds, setSeconds] = useState(0)
   const [end, setEnd] = useState(false)
   const [playing, setPlaying] = useState(false)
-  const [linkError, setLinkError] = useState<string | null>(null)
+  const [sheet, setSheet] = useState(false)
   const [selected, setSelected] = useState('')
   const [drag, setDrag] = useState<KeyDrag | null>(null)
   // As in the inspector, depth has nothing to act on while camera parallax is off
@@ -74,17 +87,18 @@ export function Timeline({
     options[0]
   const discrete = channel?.field === 'visible.0'
   // A locked layer's place is as fixed here as on the canvas
-  const locked =
+  const isFixed = ({ property }: Channel) =>
+    ['origin', 'scale', 'angles', 'pathprogress'].includes(property) &&
     layer !== null &&
-    channel !== undefined &&
-    ['origin', 'scale', 'angles', 'pathprogress'].includes(channel.property) &&
     layerLocked(document, layer)
+  const locked = layer !== null && channel !== undefined && isFixed(channel)
   const settings = channel
     ? animationFor(document, channel, canWrapLoop)
     : { timing: DEFAULT_TIMING }
-  const { timing, relative, parent } = settings
-  const siblings = channel ? linkTargets(options, channel) : []
+  const { timing, relative, shared } = settings
   const { length, fps, mode, wraploop } = timing
+  // A day passes once, here in the time its frames take
+  const once = mode === 'single' || mode === 'timeofday'
   const elapsed = seconds * fps
   const sample = end && Math.abs(elapsed - length) < 1e-7 ? length : playbackFrame(elapsed, timing)
   const maximum = wraploop ? length - 1 : length
@@ -122,22 +136,27 @@ export function Timeline({
     const from = startTime()
     const tick = () => {
       const time = from + (performance.now() - start) / 1000
-      if (mode === 'single' && time * fps >= length) {
+      if (once && time * fps >= length) {
         setSeconds(length / fps)
         setPlaying(false)
       } else setSeconds(time)
     }
     const timer = setInterval(tick, 1000 / MAKER_PREVIEW_FPS)
     return () => clearInterval(timer)
-  }, [playing, length, mode, fps])
+  }, [playing, length, once, fps])
   function configure(patch: Partial<MakerTiming>, offsets = relative) {
     if (!layer || !channel || locked) return
     const next = { ...timing, ...patch }
     if (next.mode !== 'loop' || !next.wraploop) delete next.wraploop
     jump(frame, next)
-    change((doc) =>
-      configureAnimation(doc, layer.id, channel, { ...settings, timing: next, relative: offsets }),
-    )
+    change((doc) => {
+      const changed = configureAnimation(doc, layer.id, channel, {
+        ...settings,
+        timing: next,
+        relative: offsets,
+      })
+      return shared === undefined ? changed : changeShared(changed, shared, { timing: next })
+    })
   }
   function write(key?: MakerKey, from = frame) {
     if (!layer || !channel || locked) return
@@ -160,7 +179,7 @@ export function Timeline({
           aria-label={playing ? 'Pause' : 'Play'}
           onClick={() => {
             if (playing) return pause()
-            if (end || (mode === 'single' && elapsed >= length)) jump(0)
+            if (end || (once && elapsed >= length)) jump(0)
             setPlaying(true)
           }}
         />
@@ -175,12 +194,30 @@ export function Timeline({
           aria-label="Next keyframe"
           onClick={() => jump(keys.find((k) => k.frame > frame)?.frame ?? length)}
         />
-        <span className="text-muted-foreground tabular-nums">{(frame / fps).toFixed(2)} s</span>
+        <span className="text-muted-foreground tabular-nums">
+          {mode === 'timeofday' ? timeOfDay(frame / length) : (frame / fps).toFixed(2) + ' s'}
+        </span>
+        <Button
+          size="xs"
+          variant={sheet ? 'secondary' : 'ghost'}
+          aria-pressed={sheet}
+          title="Show the keyframes of every channel, to edit several at once"
+          onClick={() => setSheet(!sheet)}
+        >
+          All keyframes
+        </Button>
         <span className="ml-auto">Frames</span>
         <NumberField
           label="Length in frames"
           value={length}
-          min={channel && !wraploop ? Math.max(1, lastKey(channel)) : 1}
+          min={
+            channel && !wraploop
+              ? Math.max(
+                  1,
+                  shared === undefined ? lastKey(channel) : lastSharedKey(document, shared),
+                )
+              : 1
+          }
           max={36000}
           step={1}
           onChange={(n) => configure({ length: Math.round(n) })}
@@ -199,7 +236,7 @@ export function Timeline({
         </span>
         <SelectControl
           labelledBy="timeline-mode"
-          options={modes}
+          options={modes.filter(({ value }) => value !== 'timeofday' || canShare || mode === value)}
           value={mode}
           onChange={(next) => configure({ mode: next })}
           triggerClassName="data-[size=default]:h-7 text-xs"
@@ -224,29 +261,46 @@ export function Timeline({
       {layer?.kind === 'particle' && (
         <p>Scrubbing changes the settings. It does not rewind the particles.</p>
       )}
-      <Curve
-        curve={curve}
-        discrete={discrete}
-        keys={keys}
-        events={events}
-        length={length}
-        frame={frame}
-        seek={jump}
-        drag={drag}
-        onDrag={(next) => {
-          if (!next) return setDrag(null)
-          if (channel?.bound) return
-          if (playing) pause()
-          const to = Math.min(maximum, Math.max(0, next.to))
-          // Another key's frame is taken, so the key waits at the last free one
-          if (to !== next.from && channel?.keys.some((key) => key.frame === to)) return
-          setDrag({ from: next.from, to })
-        }}
-        onDrop={({ from, to }) => {
-          const key = channel?.keys.find((candidate) => candidate.frame === from)
-          if (key && to !== from) write({ ...key, frame: to }, from)
-        }}
-      />
+      {mode === 'timeofday' && !canShare && (
+        <p>Update the renderer to follow the time of day on the desktop.</p>
+      )}
+      {sheet && layer ? (
+        <TimelineSheet
+          key={layer.id}
+          document={document}
+          layer={layer}
+          rows={options.filter((row) => row.keys.length && !row.bound && !isFixed(row))}
+          frame={frame}
+          current={channel?.id}
+          change={change}
+          seek={jump}
+          select={setSelected}
+        />
+      ) : (
+        <Curve
+          curve={curve}
+          discrete={discrete}
+          keys={keys}
+          events={events}
+          length={length}
+          frame={frame}
+          seek={jump}
+          drag={drag}
+          onDrag={(next) => {
+            if (!next) return setDrag(null)
+            if (channel?.bound) return
+            if (playing) pause()
+            const to = Math.min(maximum, Math.max(0, next.to))
+            // Another key's frame is taken, so the key waits at the last free one
+            if (to !== next.from && channel?.keys.some((key) => key.frame === to)) return
+            setDrag({ from: next.from, to })
+          }}
+          onDrop={({ from, to }) => {
+            const key = channel?.keys.find((candidate) => candidate.frame === from)
+            if (key && to !== from) write({ ...key, frame: to }, from)
+          }}
+        />
+      )}
       {channel ? (
         <div className="mt-2 flex flex-wrap items-center gap-2" onFocus={pause}>
           <span id="timeline-channel" className="sr-only">
@@ -259,51 +313,23 @@ export function Timeline({
               label: (option.keys.length ? '◆ ' : '') + option.label,
             }))}
             value={channel.id}
-            onChange={(next) => {
-              setSelected(next)
-              setLinkError(null)
-            }}
+            onChange={setSelected}
             triggerClassName="data-[size=default]:h-7 text-xs max-w-60 min-w-28 flex-1"
           />
           {channel.bound ? (
             <span>Remove the user property binding to animate this channel.</span>
           ) : (
             <>
-              {(parent || siblings.length > 0) && (
-                <>
-                  <span id="timeline-parent">Clock</span>
-                  <SelectControl
-                    labelledBy="timeline-parent"
-                    options={[
-                      { value: 'own', label: 'Independent' },
-                      ...siblings.map((c) => ({ value: c.property, label: c.propertyLabel })),
-                      ...(parent && !siblings.some((c) => c.property === parent)
-                        ? [{ value: parent, label: parent }]
-                        : []),
-                    ]}
-                    value={parent ?? 'own'}
-                    onChange={(next) => {
-                      if (!layer) return
-                      const selected = siblings.find((c) => c.property === next)
-                      if (selected) {
-                        const clock = animationFor(document, selected, false).timing
-                        if (!fitsClock(channel, clock)) {
-                          setLinkError('Move the last key inside the chosen animation first.')
-                          return
-                        }
-                      }
-                      setLinkError(null)
-                      change((doc) =>
-                        configureAnimation(doc, layer.id, channel, {
-                          ...settings,
-                          parent: selected?.property,
-                        }),
-                      )
-                    }}
-                    triggerClassName="data-[size=default]:h-7 text-xs"
-                  />
-                  {linkError && <span role="alert">{linkError}</span>}
-                </>
+              {layer && (
+                <TimelineClock
+                  key={channel.id}
+                  document={document}
+                  layer={layer}
+                  channel={channel}
+                  options={options}
+                  canShare={canShare}
+                  change={change}
+                />
               )}
               <IconButton
                 icon={current ? DiamondMinus : DiamondPlus}

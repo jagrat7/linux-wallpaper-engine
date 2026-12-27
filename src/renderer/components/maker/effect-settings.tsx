@@ -34,7 +34,7 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
   const { painting } = use(TextureContext)
 
   // Rows keep a slot for the toggle when any row in the card has one, so controls line up
-  const exposable = properties.some(isBindable)
+  const exposable = properties.some((property) => isBindable(property))
   const note = effectNote(instance.effect, instance)
 
   return (

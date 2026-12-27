@@ -207,6 +207,8 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canAnimateLayers: help.includes('layer-keyframes'),
       canRunEvents: help.includes('animation-events'),
       canUsePaths: help.includes('paths'),
+      canUseSceneApi: help.includes('scene-script'),
+      canShareAnimations: help.includes('global-animations'),
       projects: [],
     }
   })
@@ -365,6 +367,8 @@ async function testScripts(id: string, document: MakerDocument) {
     canAnimateLayers: false,
     canRunEvents: false,
     canUsePaths: false,
+    canUseSceneApi: false,
+    canShareAnimations: false,
     projects: [],
   })
   const response = await makerPreviewResponse(
@@ -1293,6 +1297,8 @@ describe('scene project generator', () => {
         canAnimateLayers: false,
         canRunEvents: false,
         canUsePaths: false,
+        canUseSceneApi: false,
+        canShareAnimations: false,
         projects: [],
       }))
       return response.text()

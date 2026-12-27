@@ -21,6 +21,7 @@ import {
   MAKER_TEXT_PADDING,
   MAKER_PARTICLE_VALUES,
   MAKER_PROJECT_PREFIX,
+  MAKER_HDR_OPTIONS,
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
   makerLayerEffects,
@@ -153,12 +154,18 @@ const bound = (value: MakerValue, binding: MakerBinding | undefined, known: Read
   binding && known.has(makerBindingName(binding)) ? { user: binding, value } : value
 
 /** Every scene option as scene.json's `general` block writes it, defaults included. */
-function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<string>) {
+function sceneOptions(
+  scene: MakerSceneSettings | undefined,
+  known: ReadonlySet<string>,
+  /** Whether HDR can change while the wallpaper runs; else it is written as plain values. */
+  followsHdr: boolean,
+) {
   const settings = scene ?? { values: {} }
   return Object.fromEntries(
     MAKER_SCENE_OPTIONS.map((option) => {
       const value = makerEffectValue(settings, option)
       const written = option.control === 'color' ? unitColor(String(value)) : value
+      if (!followsHdr && MAKER_HDR_OPTIONS.includes(option.key)) return [option.key, written]
       return [
         option.key,
         scripted(bound(written, settings.bindings?.[option.key], known), settings, option.key),
@@ -231,7 +238,11 @@ function animate(
     return
   }
   const animation: Record<string, unknown> = {
-    options: { ...clock },
+    // A renderer that doesn't know shared animations plays the copy of the timing
+    options: {
+      ...clock,
+      ...(settings?.shared && { scope: 'global', globalanimation: settings.shared }),
+    },
     ...(relative && { relative }),
   }
   channels.forEach((keys, axis) => {
@@ -954,7 +965,7 @@ export function buildProject(
         winddirection: '0.70700 0.70700 0.00000',
         windenabled: false,
         windstrength: 1,
-        ...sceneOptions(document.scene, known),
+        ...sceneOptions(document.scene, known, format !== 'linux'),
       },
       objects: document.layers.flatMap((layer) => {
         const object = layerObject(
@@ -971,6 +982,12 @@ export function buildProject(
         applyPath(object, document, layer, frame, format !== 'linux')
         applyBend(object, document, layer, frame)
         return [attachScripts(object, layer)]
+      }),
+      ...(document.sharedAnimations?.length && {
+        globalanimations: document.sharedAnimations.map(({ id, name, timing }) => ({
+          id,
+          options: { ...timing, name },
+        })),
       }),
       version: 5,
     }),

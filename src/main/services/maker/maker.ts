@@ -130,6 +130,8 @@ export class MakerService extends Context.Service<
           canAnimateLayers: accepts.includes('layer-keyframes'),
           canRunEvents: accepts.includes('animation-events'),
           canUsePaths,
+          canUseSceneApi: accepts.includes('scene-script'),
+          canShareAnimations: accepts.includes('global-animations'),
           projects,
         } satisfies MakerSnapshot
       })

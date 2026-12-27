@@ -2,6 +2,7 @@ import {
   findMakerEffect,
   makerLayerEffects,
   takesMakerEffects,
+  MAKER_HDR_OPTIONS,
   MAKER_SCENE_OPTIONS,
   MAKER_SCENE_SECTIONS,
   PARTICLE_SCRIPT_KEYS,
@@ -11,8 +12,15 @@ import {
   type MakerDocument,
   type MakerLayer,
   type MakerEffectInstance,
+  type ScriptControl,
 } from '@wallpaperx/contracts/maker'
-import { layerLabel, makerPropertyLabel } from '@/lib/maker'
+import {
+  freeName,
+  layerLabel,
+  makerPropertyLabel,
+  propertyValue,
+  pruneProperties,
+} from '@/lib/maker'
 
 export type ScriptValues = Record<string, MakerValue>
 
@@ -27,10 +35,17 @@ export interface ScriptTarget {
   modules: string[]
   /** The values picked for what the script declares with createScriptProperties. */
   values: ScriptValues
+  /** The user properties that drive any of them. */
+  bindings: Record<string, string>
 }
 
 /** The renderer names modules by field and layer id, with one module per material pass. */
-export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) {
+export function scriptTargets(
+  layers: MakerLayer[],
+  scene?: MakerSceneSettings,
+  /** Whether the renderer runs scripts on HDR and its bloom. */
+  followsHdr = false,
+) {
   const targets: ScriptTarget[] = []
   for (const layer of layers) {
     if (layer.kind === 'path') continue
@@ -46,6 +61,7 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
         source: layer.scripts?.[key] ?? '',
         modules: [module + '_' + layer.id],
         values: layer.scriptProperties?.[key] ?? {},
+        bindings: layer.scriptBindings?.[key] ?? {},
       })
     }
     if (layer.kind === 'sound') {
@@ -92,6 +108,7 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
         type: 'Boolean',
         source: effect.scripts?.visible ?? '',
         values: effect.scriptProperties?.visible ?? {},
+        bindings: effect.scriptBindings?.visible ?? {},
         modules: [`effect_${effect.id}_visible_${layer.id}`],
       })
       for (const property of definition.properties) {
@@ -113,6 +130,7 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
                   ? 'Boolean'
                   : 'Number',
           values: effect.scriptProperties?.[key] ?? {},
+          bindings: effect.scriptBindings?.[key] ?? {},
           source: effect.scripts?.[key] ?? '',
           modules: property.passes.map(
             (index) => `effect_${effect.id}_${index}_${key}_${layer.id}`,
@@ -124,8 +142,7 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
   for (const { title, toggle, options } of MAKER_SCENE_SECTIONS) {
     for (const option of toggle ? [toggle, ...options] : options) {
       const { key, label, control } = option
-      // The renderer sets up HDR bloom once, except for its strength
-      if (key === 'hdr' || (key.startsWith('bloomhdr') && key !== 'bloomhdrstrength')) continue
+      if (!followsHdr && MAKER_HDR_OPTIONS.includes(key)) continue
       const source = scene?.scripts?.[key] ?? ''
       const active = isMakerPropertyActive(
         { values: scene?.values ?? {} },
@@ -143,6 +160,7 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
         type: control === 'bool' ? 'Boolean' : control === 'color' ? 'Vec3 · RGB, 0–1' : 'Number',
         source,
         values: scene?.scriptProperties?.[key] ?? {},
+        bindings: scene?.scriptBindings?.[key] ?? {},
         modules: [key + '_0'],
       })
     }
@@ -150,50 +168,110 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
   return targets
 }
 
+/** Values to show in the wallpaper's settings from now on, by the control that declares them, or not. */
+export type ScriptExposure = Record<string, ScriptControl | null>
+
+export interface ScriptDrafts {
+  sources: Record<string, string>
+  picks: Record<string, ScriptValues>
+  exposed: Record<string, ScriptExposure>
+}
+
+export const NO_DRAFTS: ScriptDrafts = { sources: {}, picks: {}, exposed: {} }
+
+/** A user property for a value a script declares. It starts at the value picked for it. */
+function exposedProperty(name: string, title: string, control: ScriptControl, value: MakerValue) {
+  const base = { name, text: `${title}: ${control.label}`, value: propertyValue(value) }
+  switch (control.kind) {
+    case 'slider':
+      return {
+        ...base,
+        type: 'slider',
+        min: control.min,
+        max: control.max,
+        step: control.step,
+      } as const
+    case 'combo':
+      return { ...base, type: 'combo', options: control.options } as const
+    case 'text':
+      return { ...base, type: 'textinput' } as const
+    default:
+      return { ...base, type: control.kind } as const
+  }
+}
+
 /** Apply just the edited modules as one undo step. Empty source detaches a script. */
 export function withScripts(
   document: MakerDocument,
   targets: ScriptTarget[],
-  drafts: Record<string, string>,
-  picks: Record<string, ScriptValues> = {},
+  { sources, picks, exposed }: ScriptDrafts,
 ): MakerDocument {
+  let properties = document.properties
   function update<T extends MakerLayer | MakerEffectInstance | MakerSceneSettings>(
     owner: T,
     ownerId: number,
   ): T {
     const edits = targets.filter(
       ({ owner: of, id }) =>
-        of === ownerId && (Object.hasOwn(drafts, id) || Object.hasOwn(picks, id)),
+        of === ownerId && [sources, picks, exposed].some((drafts) => Object.hasOwn(drafts, id)),
     )
     if (!edits.length) return owner
     const scripts = { ...owner.scripts }
     const scriptProperties = { ...owner.scriptProperties }
-    for (const { key, id, source, values } of edits) {
-      const script = drafts[id] ?? source
-      const picked = picks[id] ?? values
-      if (script.trim()) scripts[key] = script
-      else delete scripts[key]
-      if (script.trim() && Object.keys(picked).length) scriptProperties[key] = picked
-      else delete scriptProperties[key]
+    const scriptBindings = { ...owner.scriptBindings }
+    for (const { key, id, source, values, bindings, group } of edits) {
+      const script = sources[id] ?? source
+      const picked = { ...(picks[id] ?? values) }
+      const bound = { ...bindings }
+      for (const [name, control] of Object.entries(exposed[id] ?? {})) {
+        delete bound[name]
+        if (!control) continue
+        // The renderer needs a value to start from, picked or not
+        const value = (picked[name] ??= control.value)
+        const free = freeName(
+          { ...document, properties },
+          `${key}_${name}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+        )
+        properties = [...properties, exposedProperty(free, group, control, value)]
+        bound[name] = free
+      }
+      // The setting and the script start out the same
+      properties = properties.map((property) => {
+        const name = Object.keys(bound).find((name) => bound[name] === property.name)
+        const value = name === undefined ? undefined : picks[id]?.[name]
+        return value === undefined ? property : { ...property, value: propertyValue(value) }
+      })
+      const keep = <V>(record: Record<string, V>, value: V, kept: boolean) => {
+        if (kept) record[key] = value
+        else delete record[key]
+      }
+      const attached = !!script.trim()
+      keep(scripts, script, attached)
+      keep(scriptProperties, picked, attached && Object.keys(picked).length > 0)
+      keep(scriptBindings, bound, attached && Object.keys(bound).length > 0)
     }
+    const some = <V>(record: Record<string, V>) => (Object.keys(record).length ? record : undefined)
     return {
       ...owner,
-      scripts: Object.keys(scripts).length ? scripts : undefined,
-      scriptProperties: Object.keys(scriptProperties).length ? scriptProperties : undefined,
+      scripts: some(scripts),
+      scriptProperties: some(scriptProperties),
+      scriptBindings: some(scriptBindings),
     }
   }
   const settings = document.scene ?? { values: {} }
   const scene = update(settings, 0)
-  return {
+  const layers = document.layers.map((layer) =>
+    takesMakerEffects(layer) && layer.effects
+      ? {
+          ...update(layer, layer.id),
+          effects: layer.effects.map((effect) => update(effect, effect.id)),
+        }
+      : update(layer, layer.id),
+  )
+  return pruneProperties({
     ...document,
     ...(scene !== settings && { scene }),
-    layers: document.layers.map((layer) =>
-      takesMakerEffects(layer) && layer.effects
-        ? {
-            ...update(layer, layer.id),
-            effects: layer.effects.map((effect) => update(effect, effect.id)),
-          }
-        : update(layer, layer.id),
-    ),
-  }
+    layers,
+    properties,
+  })
 }

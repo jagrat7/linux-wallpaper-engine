@@ -4,6 +4,7 @@ import { detachPath, pathAtStart, setBend } from './maker-paths'
 import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
   MAKER_EFFECTS,
+  MAKER_HDR_OPTIONS,
   MAKER_FONTS,
   MAKER_LAYER_IMAGES,
   MAKER_MODEL_EXTENSIONS,
@@ -121,11 +122,22 @@ export const titleFromFile = (fileName: string): string =>
 export const inOrder = <T extends { id: number }>(items: T[], ids: string[]): T[] =>
   ids.flatMap((id) => items.find((item) => String(item.id) === id) ?? [])
 
-const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
+export const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([entry]) => entry !== key))
 
+type ScriptOwner = Pick<MakerSceneSettings, 'scriptBindings'>
+
+/** Everything that can have scripts: the scene, the layers and their effects. */
+const scriptOwners = ({ scene, layers }: MakerDocument): ScriptOwner[] => [
+  ...(scene ? [scene] : []),
+  ...layers.flatMap((layer) => [layer, ...makerLayerEffects(layer)]),
+]
+
+const boundNames = (scriptBindings: MakerSceneSettings['scriptBindings']) =>
+  Object.values(scriptBindings ?? {}).flatMap(Object.values<string>)
+
 // A user property lives only as long as something is bound to it, and so does a dropdown's choice
-const pruneProperties = (document: MakerDocument): MakerDocument => {
+export const pruneProperties = (document: MakerDocument): MakerDocument => {
   const bindings = [
     ...Object.values(document.scene?.bindings ?? {}),
     ...document.layers.flatMap((layer) => [
@@ -133,7 +145,10 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
       ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
     ]),
   ]
-  const bound = new Set(bindings.map(makerBindingName))
+  const scripted = new Set(
+    scriptOwners(document).flatMap(({ scriptBindings }) => boundNames(scriptBindings)),
+  )
+  const bound = new Set([...bindings.map(makerBindingName), ...scripted])
   const chosen = (name: string, value: string) =>
     bindings.some(
       (binding) =>
@@ -143,7 +158,8 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
     ...document,
     properties: document.properties.flatMap((property) => {
       if (!bound.has(property.name)) return []
-      if (property.type !== 'combo') return [property]
+      // A script's dropdown has the choices the script declares, whether or not anything shows for them
+      if (property.type !== 'combo' || scripted.has(property.name)) return [property]
       const options = property.options?.filter(({ value }) => chosen(property.name, value)) ?? []
       const value = options.some((option) => option.value === property.value)
         ? property.value
@@ -154,7 +170,7 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
 }
 
 // A user property name no other uses: `base`, else `base_2`, `base_3` and so on
-const freeName = (document: MakerDocument, base: string): string => {
+export const freeName = (document: MakerDocument, base: string): string => {
   const taken = new Set(document.properties.map((userProperty) => userProperty.name))
   let name = base
   for (let attempt = 2; taken.has(name); attempt++) name = `${base}_${attempt}`
@@ -657,7 +673,7 @@ export const moveBone = (
   })
 
 // The string a user property stores for a value: project.json keeps bools as 1 and 0
-const propertyValue = (value: MakerValue) =>
+export const propertyValue = (value: MakerValue) =>
   typeof value === 'boolean' ? (value ? '1' : '0') : String(value)
 
 // Values and bindings live on an effect or on the scene; an owner reads and changes them
@@ -740,7 +756,7 @@ function toggleOwnerBinding<S extends MakerSceneSettings>(
     value: propertyValue(makerEffectValue(owner.settings, property)),
     ...(property.control === 'slider'
       ? { type: 'slider', min: property.min, max: property.max, step: property.step }
-      : { type: 'color' }),
+      : { type: property.control === 'bool' ? 'bool' : 'color' }),
   }
   const next = owner.change(document, (settings) => ({
     ...settings,
@@ -758,19 +774,14 @@ export const setEffectValue = (
   value: MakerValue,
 ): MakerDocument => setValue(document, effectOwner(layerId, instance), property, value)
 
-// Scene options the renderer reads only as plain numbers, so a user property cannot drive them
-const UNBINDABLE = new Set([
-  'bloomhdriterations',
-  'bloomhdrscatter',
-  'bloomhdrthreshold',
-  'bloomhdrfeather',
-])
-
-/** Whether a property can be handed to a user property: sliders and colours can, with exceptions. */
-export const isBindable = (property: MakerEffectProperty) =>
+/**
+ * Whether a property can be handed to a user property: sliders and colours can, and HDR. Its options
+ * need a renderer that follows them (`followsHdr`).
+ */
+export const isBindable = (property: MakerEffectProperty, followsHdr = false) =>
   property.target === 'value' &&
-  (property.control === 'slider' || property.control === 'color') &&
-  !UNBINDABLE.has(property.key)
+  (property.control === 'slider' || property.control === 'color' || property.key === 'hdr') &&
+  (followsHdr || !MAKER_HDR_OPTIONS.includes(property.key))
 
 /** Exposes an effect property as a user property, or takes it back; see `toggleOwnerBinding`. */
 export const toggleBinding = (
@@ -796,9 +807,24 @@ export const toggleSceneBinding = (
 
 /** Takes a user property out of the wallpaper's settings, unbinding whatever drove it. */
 export function removeUserProperty(document: MakerDocument, name: string): MakerDocument {
-  const unbind = <T extends { bindings?: Record<string, MakerBinding> }>(owner: T): T =>
-    owner.bindings &&
-    Object.values(owner.bindings).some((bound) => makerBindingName(bound) === name)
+  const unbindScripts = <T extends ScriptOwner>(owner: T): T =>
+    boundNames(owner.scriptBindings).includes(name)
+      ? {
+          ...owner,
+          scriptBindings: Object.fromEntries(
+            Object.entries(owner.scriptBindings ?? {}).map(([key, bound]) => [
+              key,
+              Object.fromEntries(Object.entries(bound).filter(([, user]) => user !== name)),
+            ]),
+          ),
+        }
+      : owner
+  const unbind = <T extends ScriptOwner & { bindings?: Record<string, MakerBinding> }>(
+    layer: T,
+  ): T => {
+    const owner = unbindScripts(layer)
+    return owner.bindings &&
+      Object.values(owner.bindings).some((bound) => makerBindingName(bound) === name)
       ? {
           ...owner,
           bindings: Object.fromEntries(
@@ -806,6 +832,7 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
           ),
         }
       : owner
+  }
   return pruneProperties({
     ...document,
     ...(document.scene && { scene: unbind(document.scene) }),

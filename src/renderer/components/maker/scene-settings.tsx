@@ -14,15 +14,17 @@ import { PropertyRow } from './property-row'
 const ALL = { properties: MAKER_SCENE_OPTIONS }
 
 // Every row keeps the expose toggle's slot, so controls line up across sections
-const exposable = MAKER_SCENE_OPTIONS.some(isBindable)
+const exposable = MAKER_SCENE_OPTIONS.some((option) => isBindable(option))
 
 /** The scene's own options: bloom, background, camera, camera shake and parallax. */
 export function SceneSettings({
   document,
   change,
+  followsHdr,
 }: {
   document: MakerDocument
   change: MakerChange
+  followsHdr: boolean
 }) {
   const settings = document.scene ?? { values: {} }
 
@@ -50,6 +52,7 @@ export function SceneSettings({
                 property={option}
                 settings={settings}
                 padTrailing={exposable}
+                followsHdr={followsHdr}
                 change={change}
                 set={(current, value) => setSceneValue(current, option, value)}
                 expose={(current) => toggleSceneBinding(current, title, option)}

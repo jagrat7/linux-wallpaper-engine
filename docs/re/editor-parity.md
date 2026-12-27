@@ -72,6 +72,10 @@ Pictures support position, scale, rotation, opacity, tint, visibility, parallax 
 
 Choose an animated sibling under **Clock** to combine properties on one layer or effect. Editing timing through any member updates them all. Independent detaches a property and keeps the current timing. Each property keeps its own values, handles and Relative setting. The saved scene has reciprocal `parent` and `children` references by property key and the same timing on every member, as in the [editor](editor-ui.md#scenescript-and-property-animations).
 
+**Shared clocks** put properties of several layers on one animation. Pick **New shared clock** under Clock, then choose it on any other layer. Changing its length, rate or mode changes it for all of them. They are saved as the scene's `globalanimations`, as in 2.9, with a copy of the timing on each property for renderers that don't list `global-animations`. A smooth loop, Mirror and Once work as before, and **Time of day** goes through the frames once a day.
+
+**All keyframes** shows every keyed channel of the layer in a row of its own. Click keys, Shift-click more or drag a box around them, then drag them all, remove them, or make them straight or smooth. They stop where one would leave its animation or land on a key that stays.
+
 **Events** name a frame of an animation. Type a name to add one at the current frame. When the animation passes it, the renderer calls [`animationEvent(event, value)`](https://docs.wallpaperengine.io/en/scene/scenescript/reference/event/animationEvent.html) in every script on the same layer, and what the function returns becomes that script's property. Linked properties keep their events on the parent. Events need a renderer that lists `animation-events`, and they do nothing until a script listens. The live preview samples values instead of running the animation, so events run only in the saved wallpaper. If several cycles pass in one frame, an event runs once.
 
 ## Painting masks
@@ -125,19 +129,36 @@ Still open:
 
 **Create → Scripts** lists every property that takes a script: those of layers, groups, sounds and particles, active effects and whether they are shown, and the scene options. **Test scripts** plays the draft from a temporary copy of the project, with its own `localStorage`. Its console lists errors and `console.log` output, each linked to its property. Nothing is saved until **Save scripts**, which is one undo step. Clearing a script detaches it.
 
-The code field is CodeMirror, loaded with the dialog. Its completions follow the types in Wallpaper Engine's own `ui/dist/monaco/autocomplete/lib.sceneScript.d.ts`, read from the user's install because the file carries no licence to ship it (`src/renderer/components/maker/scene-script-api.ts`). Without that file only JavaScript's own names are completed. It suggests the whole Wallpaper Engine API, part of which our renderer lacks: a layer has its scripted properties, `size` and `getTextureAnimation`, but not `getParent`, `getEffect` or `getAnimation`. A test reports those as errors.
+The code field is CodeMirror, loaded with the dialog. Its completions follow the types in Wallpaper Engine's own `ui/dist/monaco/autocomplete/lib.sceneScript.d.ts`, read from the user's install because the file carries no licence to ship it (`src/renderer/components/maker/scene-script-api.ts`). Without that file only JavaScript's own names are completed. It suggests the whole Wallpaper Engine API; [what the renderer runs of it](#what-the-renderer-runs) is listed below, and a test reports the rest as errors.
 
-A test also reports what a script declares with `createScriptProperties`, and the editor shows a control for each value. Changing one restarts a running test. Only changed values are saved.
+A test also reports what a script declares with `createScriptProperties`, and the editor shows a control for each value. Changing one restarts a running test. Only changed values are saved. The button beside a value shows it in the wallpaper's settings: a user property then drives it, saved as `{ user, value }` in `scriptproperties`.
 
 Scripts are kept in `maker.json` and written to `scene.json` as `{ value, script, scriptproperties }`, next to a user binding if the property has one (`src/main/utils/maker-scripts.ts`).
 
 The renderer runs scripts in `Scripting/ScriptEngine.cpp`. On v1.3.3 and older, scripts on effects, brightness, groups, sounds and scene options do nothing, and script settings and `console.log` output do not reach the editor.
 
-Still open:
+### What the renderer runs
 
-- The script API our renderer lacks, such as `thisLayer.getEffect`. The editor suggests it, and a test reports an error.
-- Driving a declared value from a user property. Wallpaper Engine allows it.
-- HDR, and HDR bloom's scatter, iterations, threshold and smoothing. The renderer reads them once.
+A renderer that lists `scene-script` has the API of Wallpaper Engine 2.9.74's `lib.sceneScript.d.ts`, as far as it applies to what it draws. The script side is `Scripting/resources/scene-api.js`, and `SceneBridge.cpp` reaches the scene for it. Older renderers have a layer's own properties, `size` and `getTextureAnimation`.
+
+| Part | Runs | Doesn't |
+|---|---|---|
+| Layers | Lasting objects that keep a script's own fields; every property the renderer reads, `getParent`, `setParent`, `getChildren`, `getTransformMatrix`, `rotateObjectSpace`, `lookAt` and its variants | Attachments of puppets. `perspective` and `copybackground` can't be changed |
+| `thisScene` | `getLayer`, `getLayerByID`, `enumerateLayers`, `getLayerIndex`, `sortLayer`, `createLayer`, `duplicateLayer`, `destroyLayer`, `getInitialLayerConfig`, `getAnimation`, all scene options including HDR and HDR bloom | |
+| Camera | `getCameraTransforms`, `setCameraTransforms` with zoom, in 2D and 3D. Camera layers show the scene from their place, zoom and `fov`; `getActiveCamera`, `setActiveCamera`, and `cameraEvent` when one takes over or stops | Camera paths, the list of moves inside a camera layer. The two installed scenes with a camera layer have none |
+| Effects | `getEffect`, `getEffectCount`, `getMaterial`, shader values the scene doesn't set, `visible` | `executeMaterialFunction` |
+| Animations | `getAnimation` on layers, materials and the scene; play, pause, stop, rate, frame, events | |
+| Animation layers | Puppets and 3D models: reading, `createAnimationLayer`, `playSingleAnimation`, `destroyAnimationLayer`, ended callbacks | State machines, blend parameters, blend shapes, bones |
+| Textures | `getTextureAnimation` with rate, stop and join; `getVideoTexture` | |
+| Sound, particles | play, pause, stop, `isPlaying` | `emitParticles` |
+| `engine` | `animate`, timers, `registerAsset`, `userProperties`, `screenResolution`, `canvasSize`, device checks, audio buffers (mono), `openUserShortcut` | |
+| `localStorage` | Both locations, with the 100,000-byte limit | Each location is kept once per wallpaper, not per screen |
+| Modules | `WEMath`, `WEColor`, `WEVector`, checked against Wallpaper Engine's own files | |
+| Events | `init`, `update`, `destroy`, `resizeScreen`, `applyUserProperties`, `applyGeneralSettings`, cursor events through `solid` and `disablepropagation`, `animationEvent`, `cameraEvent` for a camera that starts or stops, media events | `cameraEvent` for paths |
+
+Media colours come from the cover's most common colours. Wallpaper Engine's own way of picking them wasn't read, so they can differ from its.
+
+A script names files as they were in its own asset. Publishing moves the files of a Workshop asset to `models/workshop/<id>/`, so names that aren't found are looked for where the files of the script's layer are.
 
 ## Text layout
 
@@ -169,7 +190,7 @@ Font effects are part of the text object, not layer effects, and any of them tur
 
 A text with effects or a blend mode is drawn into a layer of its own, `padding` pixels larger than the text on each side, and that layer goes through the same effect passes as a picture's (`FUN_140254d80`, `FUN_140253e50`). The layer starts as a see-through copy of what is behind the text (`composelayer_clearalpha.json`), or cleared to `backgroundcolor` with an opaque background (`FUN_140253d10`). Both the text into the layer and the layer into the scene use plain translucent blending (`0x140099eb0`, `0x140254660`), so half see-through text gets fainter once it has an effect.
 
-Still missing, in the editor and the renderer: `backgroundbrightness`, which only HDR scenes use. The renderer does not kern. The editor has no switch for `msdf` alone, as it can't scale a caption.
+Wallpaper Engine 2.9 shapes text with HarfBuzz (`FUN_1401bd2f0`), and the renderer takes the kerning between characters from it. Characters are still placed one by one, so ligatures and scripts whose letters join are not shaped. `backgroundbrightness` multiplies the background's colour in HDR scenes only (`FUN_140288bf0`); the renderer reads it, from scripts too, and the editor has no field for it. The editor has no switch for `msdf` alone, as it can't scale a caption.
 
 ## Decision: scene gravity and wind
 

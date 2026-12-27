@@ -550,6 +550,7 @@ export function MakerEditor({
                   document={document}
                   selected={typeof part === 'number' ? part : selected?.id}
                   canTest={snapshot.canStream && snapshot.canRunEvents && isElectronRenderer()}
+                  followsHdr={snapshot.canUseSceneApi}
                   change={change}
                 />
                 <IconButton
@@ -645,7 +646,11 @@ export function MakerEditor({
               }}
               scene={
                 <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
-                  <SceneSettings document={document} change={change} />
+                  <SceneSettings
+                    document={document}
+                    change={change}
+                    followsHdr={snapshot.canUseSceneApi}
+                  />
                 </div>
               }
               count={document.layers.length}
@@ -683,6 +688,7 @@ export function MakerEditor({
                     canWrapLoop={snapshot.canWrapLoop}
                     canAnimateLayers={snapshot.canAnimateLayers}
                     canRunEvents={snapshot.canRunEvents}
+                    canShare={snapshot.canShareAnimations}
                     live={isElectronRenderer() && snapshot.canEditLive && snapshot.canStream}
                   />
                 }

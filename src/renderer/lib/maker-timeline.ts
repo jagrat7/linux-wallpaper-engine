@@ -22,9 +22,9 @@ import {
 import { pathHandles, pathProperty } from '@wallpaperx/maker-path'
 import { changeEffect, changeLayer } from './maker'
 
-type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
+export type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
 
-interface Channel {
+export interface Channel {
   owner: Owner
   property: string
   propertyLabel: string
@@ -155,7 +155,7 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   return result
 }
 
-function changeOwner(
+export function changeOwner(
   document: MakerDocument,
   layerId: number,
   channel: Channel,
@@ -211,7 +211,7 @@ export function linkTargets(options: Channel[], channel: Channel) {
   return [...targets.values()]
 }
 
-function groupOf(owner: Owner, property: string) {
+export function groupOf(owner: Owner, property: string) {
   return owner.animations?.[property]?.parent ?? property
 }
 

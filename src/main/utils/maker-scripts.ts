@@ -25,14 +25,19 @@ export const LIVE_LAYER = {
 /** A scene value with its script, keeping the value's user binding. */
 export function scripted(
   value: unknown,
-  owner: Pick<MakerSceneSettings, 'scripts' | 'scriptProperties'>,
+  owner: Pick<MakerSceneSettings, 'scripts' | 'scriptProperties' | 'scriptBindings'>,
   key: string,
 ) {
   const script = owner.scripts?.[key]
   if (!script?.trim()) return value
   const base = typeof value === 'object' && value !== null ? value : { value }
-  const scriptproperties = owner.scriptProperties?.[key]
-  return { ...base, script, ...(scriptproperties && { scriptproperties }) }
+  const picked = owner.scriptProperties?.[key]
+  const bound = Object.entries(owner.scriptBindings?.[key] ?? {}).map(([name, user]) => [
+    name,
+    { user, value: picked?.[name] },
+  ])
+  if (!picked && !bound.length) return { ...base, script }
+  return { ...base, script, scriptproperties: { ...picked, ...Object.fromEntries(bound) } }
 }
 
 // The editor normally omits defaults. A scripted field always needs its initial value.

@@ -1,4 +1,10 @@
-import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
+import {
+  MakerTiming,
+  MakerTracks,
+  MakerAnimations,
+  MakerPlayhead,
+  MakerSharedAnimation,
+} from './maker-animation'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
 import { PROPERTY_CONTROL_TYPES } from './wallpaper'
@@ -407,6 +413,15 @@ export const MAKER_SCENE_OPTIONS = MAKER_SCENE_SECTIONS.flatMap((section) => [
   ...section.options,
 ])
 
+/** Scene options an older renderer reads once, as plain values. See `MakerSnapshot.canUseSceneApi`. */
+export const MAKER_HDR_OPTIONS: readonly string[] = [
+  'hdr',
+  'bloomhdriterations',
+  'bloomhdrscatter',
+  'bloomhdrthreshold',
+  'bloomhdrfeather',
+]
+
 // ── The maker's own project document (maker.json in the project folder) ────
 
 export const MAKER_PROJECT_PREFIX = 'wpx-'
@@ -444,6 +459,10 @@ const ScriptFields = {
   /** Per module, the values picked for createScriptProperties(). */
   scriptProperties: Schema.optional(
     Schema.Record(Schema.String, Schema.Record(Schema.String, MakerValue)),
+  ),
+  /** Per module, the user properties that drive those values. */
+  scriptBindings: Schema.optional(
+    Schema.Record(Schema.String, Schema.Record(Schema.String, PropertyName)),
   ),
 }
 
@@ -889,6 +908,7 @@ const CanvasSide = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAKE
 
 export const MakerDocument = Schema.Struct({
   timing: Schema.optional(MakerTiming),
+  sharedAnimations: Schema.optional(Schema.Array(MakerSharedAnimation)),
   version: Schema.Literal(MAKER_DOCUMENT_VERSION),
   title: Schema.NonEmptyString,
   /** The color shown in the library, separate from the scene background. */
@@ -1052,6 +1072,13 @@ export interface MakerSnapshot {
   canRunEvents: boolean
   /** Whether it moves layers along paths itself, bends them, and plays keys on a path's points. */
   canUsePaths: boolean
+  /**
+   * Whether scripts can use Wallpaper Engine's scene API, and HDR and its bloom follow scripts and
+   * the user while the wallpaper runs.
+   */
+  canUseSceneApi: boolean
+  /** Whether it plays animations several layers share, and ones that follow the time of day. */
+  canShareAnimations: boolean
   projects: MakerProject[]
 }
 
