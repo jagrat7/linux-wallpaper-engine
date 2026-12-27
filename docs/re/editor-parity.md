@@ -31,6 +31,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
+| 24 | Every type of user setting, layout between them, conditions and translations, in Create and in the library | [x] See [User settings](#user-settings) |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -153,6 +154,26 @@ Font effects are part of the text object, not layer effects, and any of them tur
 A text with effects or a blend mode is drawn into a layer of its own, `padding` pixels larger than the text on each side, and that layer goes through the same effect passes as a picture's (`FUN_140254d80`, `FUN_140253e50`). The layer starts as a see-through copy of what is behind the text (`composelayer_clearalpha.json`), or cleared to `backgroundcolor` with an opaque background (`FUN_140253d10`). Both the text into the layer and the layer into the scene use plain translucent blending (`0x140099eb0`, `0x140254660`), so half see-through text gets fainter once it has an effect.
 
 Still missing, in the editor and the renderer: `backgroundbrightness`, which only HDR scenes use. The renderer does not kern. The editor has no switch for `msdf` alone, as it can't scale a caption.
+
+## User settings
+
+**Create → User properties** lists the settings people get, in order. **Add setting** offers every type Wallpaper Engine 2.9 has for a scene. `file` and `directory` are for web wallpapers, so they are not offered there, but the library shows them.
+
+| Setting | `project.json` | In the library |
+|---|---|---|
+| Picture or video | `scenetexture` | Picks a file, which needs a renderer that lists `scene-media` |
+| Shortcut | `usershortcut` | Picks an app, file, folder, website or command. Only what the user assigns ever opens. Needs `scene-media` too |
+| File, folder | `file`, `directory` | Picks one. |
+| Group, group end | `group`, `groupend` | Folds what is between them |
+| Title, description | `title`, `text` with `alerttype` | Markdown (bold, italic, strikethrough, links) as text. HTML is never rendered: older wallpapers' tags are dropped |
+| Image | `image` in `assets/`, `alignment`, `url` | At most 1000 × 1000 pixels and 1 MB |
+| Divider | `divider` with `style`, `color` or `hue` | All 22 styles are read. They are drawn as eight looks, not copies of Wallpaper Engine's |
+
+Any of them can have a `condition`. It is read by a small parser with the operators Wallpaper Engine allows, never run as code, and one it cannot read is ignored (`src/renderer/lib/property-condition.ts`). String methods, `.length` and indexes, which Wallpaper Engine's parser also takes, are not read. No installed wallpaper uses them.
+
+**Translations** edits the texts in any of Wallpaper Engine's 38 languages, takes its own phrases where it has one, and copies and pastes all languages in its format. They are written to `general.localization` under `user_...` tokens. The library shows the system's language, then English.
+
+Still open: `applyGeneralSettings`, which tells scripts the user's language.
 
 ## Decision: scene gravity and wind
 

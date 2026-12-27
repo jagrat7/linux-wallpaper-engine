@@ -33,6 +33,7 @@
         "@uidotdev/usehooks": "^2.4.1",
         "@wallpaperx/contracts": "workspace:*",
         "@wallpaperx/maker-path": "workspace:*",
+        "@wallpaperx/maker-settings": "workspace:*",
         "@wallpaperx/provider-setup": "workspace:*",
         "@wallpaperx/wallpaper-key": "workspace:*",
         "@wallpaperx/workshop-cursor": "workspace:*",
@@ -92,6 +93,13 @@
     },
     "packages/maker-path": {
       "name": "@wallpaperx/maker-path",
+      "version": "0.0.0",
+      "dependencies": {
+        "@wallpaperx/contracts": "workspace:*",
+      },
+    },
+    "packages/maker-settings": {
+      "name": "@wallpaperx/maker-settings",
       "version": "0.0.0",
       "dependencies": {
         "@wallpaperx/contracts": "workspace:*",
@@ -871,6 +879,8 @@
     "@wallpaperx/contracts": ["@wallpaperx/contracts@workspace:packages/contracts"],
 
     "@wallpaperx/maker-path": ["@wallpaperx/maker-path@workspace:packages/maker-path"],
+
+    "@wallpaperx/maker-settings": ["@wallpaperx/maker-settings@workspace:packages/maker-settings"],
 
     "@wallpaperx/provider-setup": ["@wallpaperx/provider-setup@workspace:packages/provider-setup"],
 

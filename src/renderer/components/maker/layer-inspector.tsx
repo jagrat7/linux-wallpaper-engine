@@ -70,16 +70,17 @@ const IMAGE_VALUES = [
 // Wallpaper Engine draws no text bigger than this
 const MAX_POINT_SIZE = 256
 
-// The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, or a
-// new dropdown `=`
+// The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, a new
+// dropdown `=`, or a checkbox `@<checkbox>`
 const ALWAYS = 'always'
 
 const shownValue = (layer: MakerLayer): string => {
   const binding = layer.bindings?.visible
-  return typeof binding === 'object' ? `${binding.name}=${binding.condition}` : ALWAYS
+  if (typeof binding === 'string') return `@${binding}`
+  return binding ? `${binding.name}=${binding.condition}` : ALWAYS
 }
 
-/** Always, or while a choice of one of the wallpaper's dropdowns is picked, or a new one. */
+/** Always, or while a choice of one of the wallpaper's dropdowns, or a new one, is picked, or a checkbox is on. */
 const shownOptions = (document: MakerDocument) => [
   { label: 'Always', value: ALWAYS },
   ...document.properties.flatMap((property) =>
@@ -91,7 +92,9 @@ const shownOptions = (document: MakerDocument) => [
           })),
           { label: `${property.text}: new choice`, value: `${property.name}=` },
         ]
-      : [],
+      : property.type === 'bool'
+        ? [{ label: `${property.text} is on`, value: `@${property.name}` }]
+        : [],
   ),
   { label: 'New dropdown in settings', value: '=' },
 ]
@@ -562,7 +565,9 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                     layer.id,
                     value === ALWAYS
                       ? undefined
-                      : { name: name || undefined, condition: condition || undefined },
+                      : value.startsWith('@')
+                        ? { checkbox: value.slice(1) }
+                        : { name: name || undefined, condition: condition || undefined },
                   ),
                 )
               }}

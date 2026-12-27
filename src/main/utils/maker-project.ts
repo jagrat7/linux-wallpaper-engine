@@ -39,7 +39,6 @@ import {
   type MakerRig,
   type MakerSceneSettings,
   type MakerSnapshot,
-  type MakerUserProperty,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
 import {
@@ -52,6 +51,7 @@ import {
   curveKeys,
   playbackFrame,
 } from '@wallpaperx/contracts/maker-animation'
+import { PROPERTY_LAYOUT_TYPES, WALLPAPER_LANGUAGES } from '@wallpaperx/contracts/wallpaper'
 import { followedPath, followPose, pathHandles } from '@wallpaperx/maker-path'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
@@ -65,6 +65,8 @@ import {
   collectScriptOutput,
 } from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
+import { projectSettings } from './maker-properties'
+import { parseProjectProperties } from './wallpaper-properties'
 import { writeMdl } from './mdl-writer'
 import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
 
@@ -402,11 +404,7 @@ function layerObject(
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
   const shownWhen = layer.bindings?.visible
-  const visible = bound(
-    layer.visible,
-    typeof shownWhen === 'object' && !layer.visible ? undefined : shownWhen,
-    known,
-  )
+  const visible = bound(layer.visible, layer.visible ? shownWhen : undefined, known)
   const depth = 'parallaxDepth' in layer ? layer.parallaxDepth : undefined
   // The editor counts Y down from the top of the canvas and scene.json counts it up from the
   // bottom. A layer in a group sits relative to it, and the renderer adds the group's origin back
@@ -735,23 +733,6 @@ function applyPath(
   finishAnimations(motion, [object])
 }
 
-function propertyEntry(property: MakerUserProperty, index: number) {
-  const base = { index, order: 100 + index, text: property.text, type: property.type }
-  if (property.type === 'bool') return { ...base, value: property.value === '1' }
-  if (property.type === 'combo')
-    return { ...base, options: property.options ?? [], value: property.value }
-  if (property.type !== 'slider') return { ...base, value: property.value }
-  return {
-    ...base,
-    fraction: true,
-    max: property.max ?? 1,
-    min: property.min ?? 0,
-    precision: 2,
-    step: property.step ?? 0.1,
-    value: Number(property.value),
-  }
-}
-
 /**
  * Everything a scene project consists of besides its textures: project.json, scene.json, a
  * model and material per image layer, the maker's own document, and the list of effect and
@@ -842,6 +823,7 @@ export function buildProject(
     }
   }
 
+  const settings = projectSettings(document.properties)
   const properties: Record<string, unknown> = {
     schemecolor: {
       order: 0,
@@ -849,6 +831,7 @@ export function buildProject(
       type: 'color',
       value: document.schemeColor ?? '0 0 0',
     },
+    ...settings.properties,
   }
   // How many lights of each shape there are, which Wallpaper Engine picks its shaders by
   const lightconfig = Object.fromEntries(
@@ -859,9 +842,6 @@ export function buildProject(
       return count > 0 ? [[shape, count]] : []
     }),
   )
-  document.properties.forEach((property, index) => {
-    properties[property.name] = propertyEntry(property, index)
-  })
   const audioReactive = document.layers.some((layer) =>
     makerLayerEffects(layer).some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
   )
@@ -870,7 +850,11 @@ export function buildProject(
     path: 'project.json',
     data: makerJson({
       file: 'scene.json',
-      general: { properties, ...(audioReactive && { supportsaudioprocessing: true }) },
+      general: {
+        properties,
+        ...(settings.localization && { localization: settings.localization }),
+        ...(audioReactive && { supportsaudioprocessing: true }),
+      },
       // Not written by the editor until a wallpaper is shared; this app's library shows it
       preview: document.preview ?? MAKER_PREVIEW_FILE,
       tags: ['Unspecified'],
@@ -1352,7 +1336,16 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
   const objects = scene.objects.map(
     ({ path: _path, pathquality: _quality, ...object }: Record<string, unknown>) => object,
   )
-  const shape = makerJson([{ ...scene, objects }, project.general, skeletons])
+  // What the settings hold matters to a scene, and not how they are listed
+  const settings = parseProjectProperties(project)
+    .filter(({ type }) => !PROPERTY_LAYOUT_TYPES.some((layout) => layout === type))
+    .map(({ name, type, value, options }) => [name, type, value, options?.map((o) => o.value)])
+  const shape = makerJson([
+    { ...scene, objects },
+    settings,
+    project.general.supportsaudioprocessing,
+    skeletons,
+  ])
   Object.assign(project.general.properties, properties)
   return {
     shape,
@@ -1510,6 +1503,7 @@ export interface StreamOptions {
 }
 
 const pointerStreams = new Map<string, Duplex>()
+const Phrases = Schema.Record(Schema.String, Schema.String)
 
 /**
  * Plays a project off screen and streams the frames it draws, for a live preview. The bytes
@@ -1659,6 +1653,19 @@ export async function makerPreviewResponse(
     const file = '../ui/dist/monaco/autocomplete/lib.sceneScript.d.ts'
     const source = install && fs.readFile(path.join(install.assetsDir, file), 'utf8')
     return new Response((await source?.catch(() => null)) ?? '', { headers })
+  }
+  const language = url.searchParams.get('phrases')
+  if (language !== null) {
+    if (!WALLPAPER_LANGUAGES.some(({ value }) => value === language))
+      return new Response('No such language', { status: 400, headers })
+    // Wallpaper Engine's own words for settings, which it has in every language
+    const { install } = await snapshot()
+    const file = install && path.join(install.assetsDir, '../locale', `ui_${language}.json`)
+    const words: unknown = file && JSON.parse(await fs.readFile(file, 'utf8').catch(() => 'null'))
+    const phrases = Object.entries(Schema.is(Phrases)(words) ? words : {}).filter(
+      ([token, phrase]) => token.startsWith('ui_editor_properties_') && !/[<{]/.test(phrase),
+    )
+    return Response.json(Object.fromEntries(phrases), { headers })
   }
   const test = request.method === 'POST' && url.searchParams.has('draft')
   if (!test && request.method === 'POST') {

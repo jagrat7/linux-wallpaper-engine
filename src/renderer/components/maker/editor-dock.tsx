@@ -59,6 +59,7 @@ export function useEditorLog(project: MakerProject, message: string | null, erro
 }
 
 export function EditorDock({
+  project,
   dock,
   onDock,
   document,
@@ -69,6 +70,7 @@ export function EditorDock({
   log,
   children,
 }: {
+  project: MakerProject
   dock: Dock | null
   onDock: (next: Dock | null) => void
   document: MakerDocument
@@ -141,7 +143,9 @@ export function EditorDock({
                 aria-label={active[1]}
               >
                 {dock === 'timeline' && timeline}
-                {dock === 'properties' && <UserProperties document={document} change={change} />}
+                {dock === 'properties' && (
+                  <UserProperties project={project} document={document} change={change} />
+                )}
                 {dock === 'log' && (
                   <div className="px-3 pb-3 text-xs">
                     <div className="flex justify-end">

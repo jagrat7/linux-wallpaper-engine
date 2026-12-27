@@ -29,7 +29,7 @@ import {
   writeProject,
 } from '../../utils/maker-project'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
-import { freeAsset, freeName, toRgba } from './maker.files'
+import { addFile, freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
 
 interface Picture {
@@ -324,6 +324,9 @@ export const writeAction = async (
   }
   if (action.kind === 'readTexture') {
     return { success: true, image: await readTexture(dir, action.texture) }
+  }
+  if (action.kind === 'addFile') {
+    return { success: true, file: await addFile(dir, action) }
   }
   await sweepMasks(dir)
   // The document on disk with one more layer on top

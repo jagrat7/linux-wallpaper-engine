@@ -1715,6 +1715,7 @@
   };
   "@wallpaperx/contracts" = copyPathToStore ../../packages/contracts;
   "@wallpaperx/maker-path" = copyPathToStore ../../packages/maker-path;
+  "@wallpaperx/maker-settings" = copyPathToStore ../../packages/maker-settings;
   "@wallpaperx/provider-setup" = copyPathToStore ../../packages/provider-setup;
   "@wallpaperx/wallpaper-key" = copyPathToStore ../../packages/wallpaper-key;
   "@wallpaperx/workshop-cursor" = copyPathToStore ../../packages/workshop-cursor;

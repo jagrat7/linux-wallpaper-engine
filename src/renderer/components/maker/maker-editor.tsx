@@ -660,6 +660,7 @@ export function MakerEditor({
               }
             >
               <EditorDock
+                project={project}
                 dock={dock}
                 onDock={openDock}
                 document={document}

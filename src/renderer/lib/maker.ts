@@ -124,15 +124,18 @@ export const inOrder = <T extends { id: number }>(items: T[], ids: string[]): T[
 const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([entry]) => entry !== key))
 
-// A user property lives only as long as something is bound to it, and so does a dropdown's choice
+const documentBindings = (document: MakerDocument): MakerBinding[] => [
+  ...Object.values(document.scene?.bindings ?? {}),
+  ...document.layers.flatMap((layer) => [
+    ...Object.values(layer.bindings ?? {}),
+    ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
+  ]),
+]
+
+// A user property lives only as long as something is bound to it, and so does a dropdown's choice,
+// except those added on their own
 const pruneProperties = (document: MakerDocument): MakerDocument => {
-  const bindings = [
-    ...Object.values(document.scene?.bindings ?? {}),
-    ...document.layers.flatMap((layer) => [
-      ...Object.values(layer.bindings ?? {}),
-      ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
-    ]),
-  ]
+  const bindings = documentBindings(document)
   const bound = new Set(bindings.map(makerBindingName))
   const chosen = (name: string, value: string) =>
     bindings.some(
@@ -142,6 +145,7 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
   return {
     ...document,
     properties: document.properties.flatMap((property) => {
+      if (property.standalone) return [property]
       if (!bound.has(property.name)) return []
       if (property.type !== 'combo') return [property]
       const options = property.options?.filter(({ value }) => chosen(property.name, value)) ?? []
@@ -153,9 +157,19 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
   }
 }
 
+/** The user properties that start as what follows them is set. Whether a layer shows sets none. */
+export const boundProperties = (document: MakerDocument): ReadonlySet<string> => {
+  const layers = document.layers.map((layer) => ({
+    ...layer,
+    bindings: without(layer.bindings, 'visible'),
+  }))
+  return new Set(documentBindings({ ...document, layers }).map(makerBindingName))
+}
+
 // A user property name no other uses: `base`, else `base_2`, `base_3` and so on
-const freeName = (document: MakerDocument, base: string): string => {
-  const taken = new Set(document.properties.map((userProperty) => userProperty.name))
+export const freeName = (document: MakerDocument, base: string): string => {
+  // The wallpaper's own scheme color has a place among the settings too
+  const taken = new Set(['schemecolor', ...document.properties.map(({ name }) => name)])
   let name = base
   for (let attempt = 2; taken.has(name); attempt++) name = `${base}_${attempt}`
   return name
@@ -800,6 +814,7 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
       : owner
   return pruneProperties({
     ...document,
+    properties: document.properties.filter((property) => property.name !== name),
     ...(document.scene && { scene: unbind(document.scene) }),
     layers: document.layers.map((layer) => {
       const unbound = unbind(layer)
@@ -862,19 +877,20 @@ export function toggleCaptionInput(document: MakerDocument, layerId: number): Ma
 
 /**
  * Shows a layer only while a dropdown in the wallpaper's settings has one of its choices
- * picked, or always when `when` is absent. Without a `condition` the layer gets a new choice of
+ * picked or a `checkbox` is on, or always when `when` is absent. Without a `condition` the layer gets a new choice of
  * its own, named after it, and without a `name` a new dropdown too. Choices no layer uses go.
  */
 export function showLayerWhen(
   document: MakerDocument,
   layerId: number,
-  when?: { name?: string; condition?: string },
+  when?: { name?: string; condition?: string } | { checkbox: string },
 ): MakerDocument {
   const layer = document.layers.find(({ id }) => id === layerId)
   if (!layer) return document
   let next = document
   let binding: MakerBinding | undefined
-  if (when) {
+  if (when && 'checkbox' in when) binding = when.checkbox
+  else if (when) {
     const name = when.name ?? freeName(document, 'choice')
     if (!when.name) {
       next = {
@@ -1391,9 +1407,9 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   const group = document.layers.find(({ id }) => id === layerGroup(layer))
   if (group && !isLayerShown(document, group)) return false
   const binding = layer.bindings?.visible
-  if (!layer.visible || typeof binding !== 'object') return layer.visible
-  const property = document.properties.find(({ name }) => name === binding.name)
-  return !property || property.value === binding.condition
+  if (!layer.visible || !binding) return layer.visible
+  const property = document.properties.find(({ name }) => name === makerBindingName(binding))
+  return !property || property.value === (typeof binding === 'string' ? '1' : binding.condition)
 }
 
 /** A transform lock also keeps members of a locked group out of canvas hit testing. */
