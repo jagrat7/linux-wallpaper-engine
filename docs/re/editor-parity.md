@@ -11,7 +11,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
-| 4 | More text options (several lines, background, padding) | [x] Done in #281; ellipsis control added on `parity/text-layout`; see [Text layout](#text-layout) for the remaining renderer-only gaps |
+| 4 | More text options (several lines, background, padding) | [x] Done in #281; see [Text layout](#text-layout) for what is left |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
 | 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230. Tilting a layer isn't possible, because the renderer doesn't support it. |
@@ -76,7 +76,7 @@ A caption can have several rows, a wrap width, a row limit, horizontal and verti
 | `opaquebackground`, `backgroundcolor`, `padding` | Fills a box `padding` pixels (at most 512) past the text on each side. Padding does nothing without the background or an effect, and never moves the text. | `FUN_140253d10`, `FUN_140253e50` |
 | `anchor` | A *screen* anchor: moves the text by what the screen crops off the canvas, so it keeps its distance from that edge. `none` is the default. | `0x1402546a0` |
 
-Still missing, in the editor and the renderer: `blockalign` (justified rows), `spacing`, `backgroundbrightness`, outlines, drop shadows and effects on text. Wallpaper Engine's current font-effect work is in its MSDF font pipeline, while this renderer uses FreeType bitmap text and the surveyed scene-layer schema has no corresponding text fields. The editor now exposes `limituseellipsis` when a row limit is enabled. The renderer does not kern.
+Still missing, in the editor and the renderer: `blockalign` (justified rows), `spacing`, `backgroundbrightness`, outlines, drop shadows and effects on text. The renderer does not kern.
 
 ## Decision: scene gravity and wind
 
