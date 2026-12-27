@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, writeFile, rm, access } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm, access, symlink } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -185,5 +185,23 @@ describe('verification cleanup', () => {
     expect(status).toBe(1)
     expect(output).toContain('FAIL fatal errors were recorded')
     expect(await readFile(path.join(root, 'logs/cleanup.log'), 'utf8')).toContain('FATAL:gpu')
+  })
+})
+
+describe('verification launch', () => {
+  it('refuses to open a desktop window on the screen when there is no virtual display', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'lwe-launch-test-'))
+    fixtures.push({ root, children: [] })
+    // Only what the harness needs to start: no xvfb-run, node or bun
+    await symlink('/usr/bin/dirname', path.join(root, 'dirname'))
+    const child = spawn('/usr/bin/bash', [harness, 'launch', 'desktop'], {
+      env: { ...process.env, PATH: root, LWE_VERIFY_ROOT: path.join(root, 'runs') },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    let output = ''
+    child.stderr.on('data', (data: Buffer) => (output += data.toString()))
+    expect(await waitForExit(child)).toBe(1)
+    expect(output).toContain('desktop needs xvfb-run')
+    await expect(access(path.join(root, 'runs'))).rejects.toThrow()
   })
 })

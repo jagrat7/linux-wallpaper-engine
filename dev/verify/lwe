@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Verification harness for Linux Wallpaper Engine. Agent docs: .agents/skills/verify-linux-wallpaper-engine/SKILL.md, feature map: docs/features/.
 #   lwe setup                     install playwright-core into dev/verify/.tools (once, nothing global)
-#   lwe launch [web|desktop]      start an isolated dev instance + CDP endpoint, wait until ready
+#   lwe launch [web|desktop [--visible]]   start an isolated dev instance + CDP endpoint, wait until ready.
+#                                 desktop runs on a virtual display; --visible opens its window on the user's screen
 #   lwe doctor                    read-only health check of the current run
 #   lwe drive <cmd> [flags]       drive the UI over CDP (see drive.mjs)
 #   lwe store [settings|active-wallpapers|wallpaper-overrides]   print the run's isolated store JSON
@@ -142,8 +143,16 @@ cmd_setup() {
 }
 
 cmd_launch() {
-  local target="${1:-web}"
-  [[ "$target" == web || "$target" == desktop ]] || die "usage: $0 launch [web|desktop]   (to stop a run: $0 cleanup)"
+  local target="${1:-web}" visible="${2:-}"
+  [[ $# -le 2 && ( "$target" == web && -z "$visible" || "$target" == desktop && ( -z "$visible" || "$visible" == --visible ) ) ]] ||
+    die "usage: $0 launch [web|desktop [--visible]]   (to stop a run: $0 cleanup)"
+  # Without the Wayland variables, the app and the wallpapers it starts can only reach the virtual display
+  local off_screen=""
+  if [[ "$target" == desktop && -z "$visible" ]]; then
+    command -v xvfb-run >/dev/null ||
+      die "desktop needs xvfb-run to stay off the user's screen: install xorg-server-xvfb (Arch), xvfb (Debian, Ubuntu) or xorg-x11-server-Xvfb (Fedora). Pass --visible only if the user agreed to a window on their screen"
+    off_screen="env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE XDG_SESSION_TYPE=x11 xvfb-run -a -s '-screen 0 1400x900x24'"
+  fi
   cmd_setup >/dev/null
   command -v bun >/dev/null || die "bun not on PATH"
   [[ -d "$REPO_DIR/node_modules" ]] || die "run 'bun install --frozen-lockfile' in $REPO_DIR first"
@@ -173,7 +182,7 @@ cmd_launch() {
   [[ "$target" == desktop ]] && electron_args="-- --remote-debugging-port=$cdp_port"
   (
     cd "$REPO_DIR"
-    setsid bash -c "XDG_CONFIG_HOME='$run/config' DEV_TARGET=$target DEV_BACKEND_PORT=$backend_port exec node scripts/app.mjs dev $electron_args" \
+    setsid bash -c "XDG_CONFIG_HOME='$run/config' DEV_TARGET=$target DEV_BACKEND_PORT=$backend_port exec $off_screen node scripts/app.mjs dev $electron_args" \
       > "$run/logs/dev.log" 2>&1 < /dev/null &
     echo $! > "$run/dev.pgid"
   )
@@ -364,5 +373,5 @@ case "$sub" in
   backends) cmd_backends ;;
   steam-config) cmd_steam_config "$@" ;;
   cleanup) cmd_cleanup ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
