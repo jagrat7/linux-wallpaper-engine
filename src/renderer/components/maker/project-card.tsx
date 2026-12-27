@@ -74,14 +74,18 @@ export function ProjectCard({
           )}
           <p className="text-muted-foreground mt-0.5 flex items-center gap-2.5 text-xs">
             <span>Edited {editedAgo(project.updatedAt)}</span>
-            <span
-              className="flex items-center gap-1"
-              title={plural(document.layers.length, 'layer')}
-            >
-              <Layers className="size-3" aria-hidden />
-              <span aria-hidden>{document.layers.length}</span>
-              <span className="sr-only">, {plural(document.layers.length, 'layer')}</span>
-            </span>
+            {document.media ? (
+              <span>{document.media.kind === 'video' ? 'Video' : 'Web page'}</span>
+            ) : (
+              <span
+                className="flex items-center gap-1"
+                title={plural(document.layers.length, 'layer')}
+              >
+                <Layers className="size-3" aria-hidden />
+                <span aria-hidden>{document.layers.length}</span>
+                <span className="sr-only">, {plural(document.layers.length, 'layer')}</span>
+              </span>
+            )}
             {effects > 0 && (
               <span className="flex items-center gap-1" title={plural(effects, 'effect')}>
                 <Sparkles className="size-3" aria-hidden />

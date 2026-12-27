@@ -898,6 +898,19 @@ export const MakerSource = Schema.Struct({
 })
 export type MakerSource = typeof MakerSource.Type
 
+/** A video file or web page that plays in place of a scene. Such a project has no layers. */
+export const MakerMedia = Schema.Struct({
+  kind: Schema.Literals(['video', 'web']),
+  /** The video, or the page to show, relative to the project folder. */
+  file: KeptFile,
+})
+export type MakerMedia = typeof MakerMedia.Type
+/** Files a video or web project is made from. */
+export const MAKER_MEDIA_EXTENSIONS = {
+  video: ['.mp4', '.webm', '.m4v', '.mov', '.avi', '.wmv'],
+  web: ['.html', '.htm'],
+} as const
+
 export const MAKER_DOCUMENT_VERSION = 1
 /** The .tex reader rejects anything larger on either side. */
 export const MAKER_MAX_IMAGE_SIDE = 8192
@@ -910,6 +923,7 @@ export const MakerDocument = Schema.Struct({
   /** The color shown in the library, separate from the scene background. */
   schemeColor: Schema.optional(Schema.String),
   source: Schema.optional(MakerSource),
+  media: Schema.optional(MakerMedia),
   /** A preview picked by the author, or the opened wallpaper's. Without one the latest rendered frame is used. */
   preview: Schema.optional(
     Schema.String.check(Schema.isPattern(/^[^./\\][^/\\]*\.(jpe?g|png|gif)$/i)),
@@ -1001,6 +1015,12 @@ export const MakerAction = Schema.Union([
     /** Export an independent, editable Wallpaper Engine project without the Create document. */
     format: Schema.optional(Schema.Literal('native')),
   }),
+  /** A project that plays a video, or a web page with the folder it is in, by its absolute path. */
+  Schema.Struct({
+    kind: Schema.Literal('create'),
+    title: Schema.Trim.check(Schema.isNonEmpty()),
+    media: Schema.String,
+  }),
   /** A copy of a wallpaper made elsewhere: the folder of an editor project or a Workshop item. */
   Schema.Struct({
     kind: Schema.Literal('create'),
@@ -1030,6 +1050,8 @@ export const MakerAction = Schema.Union([
     /** Which model of a `scene.pkg` that has several, one of the `models` it answered with. */
     model: Schema.optional(Schema.String),
   }),
+  /** Another video in place of a video project's own, by its absolute path */
+  Schema.Struct({ kind: Schema.Literal('replaceMedia'), id: MakerProjectId, media: Schema.String }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */
@@ -1075,6 +1097,8 @@ export interface MakerSnapshot {
   canAnimateLayers: boolean
   /** Whether the renderer calls `animationEvent` in a layer's scripts. */
   canRunEvents: boolean
+  /** Whether it shows a web page that isn't a Workshop item; one that can't stops at it. */
+  canPlayWeb: boolean
   projects: MakerProject[]
 }
 

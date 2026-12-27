@@ -4,7 +4,9 @@ import * as path from 'node:path'
 import {
   MAKER_DOCUMENT_FILE,
   MAKER_SOURCE_FILE,
+  MAKER_MEDIA_EXTENSIONS,
   type MakerDocument,
+  type MakerMedia,
 } from '@wallpaperx/contracts/maker'
 import { parseLoose, readOpened } from './maker-import'
 import { isJson, type Json, type MakerOriginal } from './maker-source'
@@ -82,10 +84,15 @@ export async function openWallpaper(
     return openPreset(project, from, dir)
   }
   const type = typeof project.type === 'string' ? project.type.toLowerCase() : 'scene'
-  if (type !== 'scene') throw new Error('Only scene wallpapers can be opened here')
+  if (type !== 'scene' && type !== 'video' && type !== 'web') {
+    throw new Error('Only scene, video and web wallpapers can be opened here')
+  }
   const sceneFile = typeof project.file === 'string' ? project.file : 'scene.json'
-  const packageFile = sceneFile.replace(/\.json$/i, '.pkg')
-  const ownFiles = [MAKER_DOCUMENT_FILE, MAKER_SOURCE_FILE, 'project.json', packageFile]
+  const media: MakerMedia | undefined =
+    type === 'scene' ? undefined : { kind: type, file: sceneFile }
+  const ownFiles = [MAKER_DOCUMENT_FILE, MAKER_SOURCE_FILE, 'project.json']
+  const packageFile = media ? null : sceneFile.replace(/\.json$/i, '.pkg')
+  if (packageFile) ownFiles.push(packageFile)
 
   const workshopId = workshopItem(from, project)
   const asked = workshopId && !project.author ? workshopAuthor(workshopId) : undefined
@@ -101,12 +108,13 @@ export async function openWallpaper(
       return true
     },
   })
-  const packed = path.join(from, packageFile)
+  const packed = packageFile && path.join(from, packageFile)
   if (
-    await fs.access(packed).then(
+    packed &&
+    (await fs.access(packed).then(
       () => true,
       () => false,
-    )
+    ))
   ) {
     const { names, read } = await openPackage(packed)
     for (const name of names) {
@@ -119,12 +127,14 @@ export async function openWallpaper(
   }
 
   const read = (name: string) => fs.readFile(inside(dir, name)).catch(() => null)
-  const scene = readJson(await read(sceneFile), sceneFile)
+  if (media) await fs.access(inside(dir, media.file))
+  const scene = media ? {} : readJson(await read(sceneFile), sceneFile)
   // Create keeps every project's scene under the one name
-  if (sceneFile !== 'scene.json') await fs.rm(inside(dir, sceneFile), { force: true })
+  if (!media && sceneFile !== 'scene.json') await fs.rm(inside(dir, sceneFile), { force: true })
   const author = await asked
   const document = await readOpened({
     scene,
+    media,
     project: {
       ...project,
       ...(workshopId && { workshopid: workshopId }),
@@ -132,7 +142,7 @@ export async function openWallpaper(
     },
     read,
   })
-  const original = { scene, project: { ...project, file: 'scene.json' }, document }
+  const original = { scene, project: { ...project, file: media?.file ?? 'scene.json' }, document }
   await fs.writeFile(path.join(dir, MAKER_SOURCE_FILE), `${JSON.stringify(original)}\n`)
   return { document, original }
 }
@@ -159,4 +169,74 @@ function applyPreset(project: Json, preset: Json) {
     const property = properties[name]
     if (value !== null && isJson(property)) properties[name] = { ...property, value }
   }
+}
+
+// A page is copied with everything in its folder, so one saved among other files brings those too
+const MAX_WEB_FILES = 2000
+const MAX_WEB_BYTES = 2 * 1024 ** 3
+
+async function checkWebFolder(folder: string) {
+  let files = 0
+  let bytes = 0
+  const folders = [folder]
+  for (let next = folders.pop(); next !== undefined; next = folders.pop()) {
+    for (const entry of await fs.readdir(next, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue
+      const file = path.join(next, entry.name)
+      if (entry.isDirectory()) folders.push(file)
+      else bytes += (await fs.lstat(file)).size
+      if (++files > MAX_WEB_FILES || bytes > MAX_WEB_BYTES) {
+        throw new Error(
+          'That page’s folder has too much in it. Put the page in a folder of its own',
+        )
+      }
+    }
+  }
+}
+
+/** Copies a video, or a web page with its folder, into a project folder. Throws an error to show. */
+export async function copyMedia(from: string, dir: string): Promise<MakerMedia> {
+  const stat = await fs.stat(from).catch(() => null)
+  if (!stat) throw new Error('That file is gone')
+  const page = stat.isDirectory() ? path.join(from, 'index.html') : from
+  const extension = path.extname(page).toLowerCase()
+  const file = path.basename(page)
+  if (MAKER_MEDIA_EXTENSIONS.video.some((allowed) => allowed === extension)) {
+    // Never over a video already there, which undoing goes back to
+    let name = file
+    for (let attempt = 2; ; attempt++) {
+      try {
+        await fs.copyFile(
+          page,
+          path.join(dir, name),
+          fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE,
+        )
+        return { kind: 'video', file: name }
+      } catch (error) {
+        if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
+        name = `${path.basename(file, path.extname(file))}-${attempt}${path.extname(file)}`
+      }
+    }
+  }
+  if (!MAKER_MEDIA_EXTENSIONS.web.some((allowed) => allowed === extension)) {
+    throw new Error('Pick a video or an HTML file')
+  }
+  await fs.access(page).catch(() => {
+    throw new Error('That folder has no index.html')
+  })
+  const folder = path.dirname(page)
+  await checkWebFolder(folder)
+  const ownFiles = [MAKER_DOCUMENT_FILE, MAKER_SOURCE_FILE, 'project.json']
+  await fs.cp(folder, dir, {
+    recursive: true,
+    filter: async (source) => {
+      const relative = path.relative(folder, source)
+      if (relative.startsWith('.') || ownFiles.includes(relative)) return false
+      const found = await fs.lstat(source)
+      return path.basename(source).startsWith('.') && relative !== ''
+        ? false
+        : found.isFile() || found.isDirectory()
+    },
+  })
+  return { kind: 'web', file }
 }

@@ -68,6 +68,14 @@ Not editable yet: links from a user property to anything but visibility, opacity
 
 The copy's `project.json` drops `workshopid`, `workshopurl`, `visibility`, `approved` and `monetization`, as the copy is not that item. Its Workshop id, title and author stay in `maker.json`.
 
+## Video and web projects
+
+**New from template** makes a project from a video or an HTML file, as Wallpaper Engine's editor does. A video is copied alone and a page with its folder. `project.json` gets the type `video` or `web` and there is no `scene.json`; in `maker.json` the document has `media` and no layers. A page's settings are edited by key, name, type and starting value (`src/renderer/components/maker/web-properties.tsx`), and the page reads them through `wallpaperPropertyListener.applyUserProperties`. Installed video and web wallpapers open as copies too.
+
+linux-wallpaperengine up to 1.4.0 crashes at a web page without a Workshop id, in Create and on the desktop, as its browser helper only knew the pages of the Workshop library. The fork's `parity/open-projects` registers the page being shown as well and lists `local-web` in its help. Without that, Create leaves out the preview and Apply for a page and says why.
+
+Not there yet: settings that pick a file or folder, group headings and conditions, and an editor for the page's own files.
+
 ## Keyframe animation and a timeline
 
 Open **Timeline** in Create and choose a channel. Add a diamond or edit Value to key the current frame. The first edit after frame zero also keys the original value at zero. Drag a diamond along the track to change its frame. Select one to move it by typing a frame, remove it, or adjust its incoming and outgoing easing. The desktop live preview supports scrubbing and playback. Each property has its own length, frame rate and mode (Loop, Mirror or Once). Its axes share those settings. Older tracks keep their scene clock until edited. The selected property sets the ruler. Scrubbing seeks the scene to that many seconds, and playback samples each property at the elapsed time, even after the selected loop restarts. Once stops playback at the selected property's end.

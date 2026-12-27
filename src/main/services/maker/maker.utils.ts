@@ -6,6 +6,7 @@ import {
   MAKER_DOCUMENT_FILE,
   MAKER_SOURCE_FILE,
   MAKER_MASK_DIR,
+  MAKER_MEDIA_EXTENSIONS,
   MAKER_MAX_IMAGE_SIDE,
   MAKER_SOUND_EXTENSIONS,
   makerProjectId,
@@ -29,10 +30,10 @@ import {
   showInPreview,
   writeProject,
 } from '../../utils/maker-project'
-import { openWallpaper } from '../../utils/maker-open'
+import { copyMedia, openWallpaper } from '../../utils/maker-open'
 import { readOriginal, type MakerOriginal } from '../../utils/maker-source'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
-import { freeAsset, freeName, toRgba } from './maker.files'
+import { exists, freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
 
 interface Picture {
@@ -150,6 +151,8 @@ const swept = new Set<string>()
 async function sweepMasks(dir: string) {
   if (swept.has(dir)) return
   swept.add(dir)
+  // A web page's own files are its business
+  if ((await readProject(path.basename(dir), dir)).document.media) return
   const saved = (
     await Promise.all(
       [MAKER_DOCUMENT_FILE, MAKER_SOURCE_FILE].map((file) =>
@@ -273,6 +276,13 @@ async function createProject(
       document = { ...original.document, title: action.title }
       opened = await readOriginal(source, document)
       if (native) await fs.rm(path.join(dir, MAKER_SOURCE_FILE), { force: true })
+    } else if ('media' in action) {
+      const media = await copyMedia(action.media, dir)
+      document = { ...newDocument(action.title, 1920, 1080, null), media }
+      // A page's own picture by the name of ours is its cover, and never drawn over
+      if (await exists(path.join(dir, MAKER_PREVIEW_FILE))) {
+        document = { ...document, preview: MAKER_PREVIEW_FILE }
+      }
     } else if ('open' in action) {
       const copy = await openWallpaper(action.open, dir)
       opened = copy.original
@@ -388,6 +398,15 @@ export const writeAction = async (
       loop: true,
       volume: 1,
     }))
+  } else if (action.kind === 'replaceMedia') {
+    const { document } = await readProject(action.id, dir)
+    if (document.media?.kind !== 'video') throw new Error('Only a video project has a video')
+    if (
+      !MAKER_MEDIA_EXTENSIONS.video.some((allowed) => action.media.toLowerCase().endsWith(allowed))
+    ) {
+      return { success: false, error: 'Pick a video file' }
+    }
+    await write({ ...document, media: await copyMedia(action.media, dir) })
   } else if (action.kind === 'addModel') {
     const added = await addModel(dir, action, assetsDir, canAnimateModels)
     if ('models' in added) return { success: true, models: added.models }

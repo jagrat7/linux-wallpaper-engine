@@ -6,6 +6,7 @@ import {
   MAKER_EFFECTS,
   MAKER_FONTS,
   MAKER_LAYER_IMAGES,
+  MAKER_MEDIA_EXTENSIONS,
   MAKER_MODEL_EXTENSIONS,
   MAKER_PARTICLE_PRESETS,
   MAKER_SCENE_OPTIONS,
@@ -112,6 +113,17 @@ export function pickModel(file: File): string {
   return path
 }
 
+/** Where a picked video or web page is on disk; the service copies it from there. */
+export function pickMedia(file: File, kind: 'video' | 'web'): string {
+  const name = file.name.toLowerCase()
+  if (!MAKER_MEDIA_EXTENSIONS[kind].some((allowed) => name.endsWith(allowed))) {
+    throw new Error(kind === 'video' ? 'Pick a video file' : 'Pick an HTML file')
+  }
+  const path = window.electronRpc?.filePath(file)
+  if (!path) throw new Error('Videos and web pages can only be added in the app window')
+  return path
+}
+
 /** A project title from a picked file's name: no extension, separators as spaces. */
 export const titleFromFile = (fileName: string): string =>
   fileName
@@ -129,6 +141,8 @@ const without = <V>(record: Record<string, V> | undefined, key: string): Record<
 // A user property lives only as long as something is bound to it, and so does a dropdown's choice.
 // One an opened wallpaper came with stays, as what uses it may be something Create can't show
 const pruneProperties = (document: MakerDocument): MakerDocument => {
+  // A web page reads its settings itself, so nothing here says which it uses
+  if (document.media) return document
   const bindings = [
     ...Object.values(document.scene?.bindings ?? {}),
     ...document.layers.flatMap((layer) => [
@@ -838,6 +852,56 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
         ? { ...unbound, effects: unbound.effects.map(unbind) }
         : unbound
     }),
+  })
+}
+
+/** What a setting of each type starts as. */
+const NEW_SETTINGS: { [Type in MakerUserProperty['type']]: Partial<MakerUserProperty> } = {
+  bool: { value: '1' },
+  slider: { value: '50', min: 0, max: 100, step: 1 },
+  color: { value: '1 1 1' },
+  combo: { value: 'option1', options: [{ label: 'Option 1', value: 'option1' }] },
+  textinput: { value: '' },
+}
+
+/** Adds a setting to a web project, or changes the type of the one `name`, which resets its value. */
+export function setPropertyType(
+  document: MakerDocument,
+  type: MakerUserProperty['type'],
+  name?: string,
+): MakerDocument {
+  const made = (base: Pick<MakerUserProperty, 'name' | 'text' | 'source'>) => ({
+    value: '',
+    ...base,
+    ...NEW_SETTINGS[type],
+    type,
+  })
+  if (name !== undefined) {
+    return changeUserProperty(document, name, (property) =>
+      property.type === type
+        ? property
+        : made({
+            name,
+            text: property.text,
+            ...(property.source !== undefined && { source: property.source }),
+          }),
+    )
+  }
+  const property = made({ name: freeName(document, 'setting'), text: 'New setting' })
+  return { ...document, properties: [...document.properties, property] }
+}
+
+/** The key a page reads a setting by, unless another has it or it can't be one. */
+export function renameProperty(document: MakerDocument, name: string, next: string): MakerDocument {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(next) || next === 'schemecolor') return document
+  if (document.properties.some((property) => property.name === next)) return document
+  return changeUserProperty(document, name, (property) => {
+    // One an opened wallpaper came with is found by the name it had there, and can go back to it
+    const own = document.source?.properties ?? []
+    const source = property.source ?? (own.includes(name) ? name : undefined)
+    if (own.includes(next) && next !== source) return property
+    const { source: _source, ...rest } = property
+    return { ...rest, name: next, ...(source !== undefined && source !== next && { source }) }
   })
 }
 

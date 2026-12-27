@@ -15,6 +15,7 @@ import {
   type MakerBinding,
   type MakerEffectInstance,
   type MakerEffectProperty,
+  type MakerMedia,
   type MakerRig,
   type MakerSceneSettings,
   type MakerValue,
@@ -60,6 +61,8 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 export interface OpenedScene {
   scene: Json
   project: Json
+  /** Set when it plays a video or web page, and has no scene. */
+  media?: MakerMedia
   /** One of the wallpaper's files, by its path from the project folder; null when it isn't there. */
   read(this: void, name: string): Promise<Buffer | null>
 }
@@ -752,7 +755,12 @@ const PROPERTY_KINDS: Record<string, string> = {
 }
 
 /** The document of a wallpaper made elsewhere, with a layer for every object of its scene, in order. */
-export async function readOpened({ scene, project, read }: OpenedScene): Promise<MakerDocument> {
+export async function readOpened({
+  scene,
+  project,
+  media,
+  read,
+}: OpenedScene): Promise<MakerDocument> {
   const objects = Array.isArray(scene.objects)
     ? scene.objects.map((item) => (isJson(item) ? item : {}))
     : []
@@ -790,7 +798,7 @@ export async function readOpened({ scene, project, read }: OpenedScene): Promise
     typeof value === 'number' && value >= 1 ? Math.round(value) : fallback
   const width = side(projection.width, 1920)
   const height = side(projection.height, 1080)
-  const fixedSize = !isJson(general.orthogonalprojection)
+  const fixedSize = !media && !isJson(general.orthogonalprojection)
   if (projection.auto === true) {
     limits.push('It has no size of its own and fits the screen, until you set a resolution here.')
   }
@@ -862,6 +870,7 @@ export async function readOpened({ scene, project, read }: OpenedScene): Promise
   const document = {
     version: MAKER_DOCUMENT_VERSION,
     title: text(project.title).trim() || 'Untitled',
+    ...(media && { media }),
     source: {
       title: text(project.title).trim() || 'Untitled',
       ...(text(project.author) && { author: text(project.author) }),

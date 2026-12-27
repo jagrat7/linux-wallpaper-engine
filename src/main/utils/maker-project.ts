@@ -106,9 +106,9 @@ export interface MakerBuild {
 }
 
 export const MAKER_PREVIEW_FILE = 'preview.jpg'
-/** The picture that shows a project: the author's, else the one drawn of it, which replaces no file of an opened wallpaper. */
-export const previewFile = ({ preview, source }: MakerDocument) =>
-  preview ?? (source ? `wpx-${MAKER_PREVIEW_FILE}` : MAKER_PREVIEW_FILE)
+/** The picture that shows a project: the author's, else the one drawn of it, which replaces no file of an opened wallpaper or web page. */
+export const previewFile = ({ preview, source, media }: MakerDocument) =>
+  preview ?? (source || media ? `wpx-${MAKER_PREVIEW_FILE}` : MAKER_PREVIEW_FILE)
 
 /** What the editor writes next to an imported picture; its compiler reads it to rebuild the .tex. */
 export const MAKER_TEXTURE_SETTINGS = {
@@ -798,7 +798,7 @@ export function buildProject(
     if (format === 'linux') scene.objects = withoutMuted(scene.objects, document, original.document)
   }
   files.push({ path: 'project.json', data: makerJson(project) })
-  files.push({ path: 'scene.json', data: makerJson(scene) })
+  if (!document.media) files.push({ path: 'scene.json', data: makerJson(scene) })
   return { files, copies, usesDepthShader, opened: document.source !== undefined }
 }
 
@@ -933,13 +933,13 @@ function generateProject(
   )
 
   const project = {
-    file: 'scene.json',
+    file: document.media?.file ?? 'scene.json',
     general: { properties, ...(audioReactive && { supportsaudioprocessing: true }) },
     // Not written by the editor until a wallpaper is shared; this app's library shows it
     preview: previewFile(document),
     tags: ['Unspecified'],
     title: document.title,
-    type: 'scene',
+    type: document.media?.kind ?? 'scene',
     version: 0,
   }
 
@@ -1460,6 +1460,9 @@ const withoutShake = (document: MakerDocument): MakerDocument => {
   return { ...document, scene: { values, bindings } }
 }
 
+// All of a video or web project that its preview shows; a new title or cover leaves it playing
+const mediaShape = ({ media, properties }: MakerDocument) => makerJson([media, properties])
+
 /** Shows an edited document in the project's running preview; false when it needs a new one. */
 export async function showInPreview(
   id: string,
@@ -1467,6 +1470,7 @@ export async function showInPreview(
   frame?: MakerPlayhead,
 ): Promise<boolean> {
   if (livePreview?.id !== id) return false
+  if (document.media) return mediaShape(document) === livePreview.shape
   if (frame !== undefined) livePreview.frame = frame
   const { dir, renderer, shape, steady, original } = livePreview
   if (!dir || !renderer) return false
@@ -1516,7 +1520,8 @@ export async function captureProject(
     const { document } = await readProject(id, dir)
     const copy = await newLiveCopy(root)
     try {
-      await hostExecFileAsync('cp', ['-a', `${dir}/.`, copy])
+      // A video can be large, and nothing writes to it here
+      await hostExecFileAsync('cp', [document.media ? '-al' : '-a', `${dir}/.`, copy])
     } catch (error) {
       await removeLiveCopy(copy)
       throw error
@@ -1529,7 +1534,8 @@ export async function captureProject(
       ...rest,
       projectDir: copy,
       ...previewSize(document.width, document.height),
-      ...(document.layers.some(({ kind }) => kind === 'particle') && {
+      // A video or page takes a moment to load, too
+      ...((document.media || document.layers.some(({ kind }) => kind === 'particle')) && {
         settleMs: particleSettleMs,
       }),
     })
@@ -1853,7 +1859,8 @@ export async function makerPreviewResponse(
   const zoomed = url.searchParams.get('detail') === 'high'
   // Without a copy, as on a disk that is full or has no hard links, the project itself plays and
   // every edit restarts it
-  if (canEditLive) {
+  if (project.document.media) live.shape = mediaShape(project.document)
+  else if (canEditLive) {
     const document = live.steady ? withoutShake(project.document) : project.document
     Object.assign(live, await writeLiveCopy(install.root, id, document).catch(() => undefined))
   }

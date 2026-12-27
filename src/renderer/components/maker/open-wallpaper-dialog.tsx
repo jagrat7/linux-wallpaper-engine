@@ -63,8 +63,8 @@ export function OpenWallpaperDialog({
         <DialogHeader>
           <DialogTitle>Open a wallpaper</DialogTitle>
           <DialogDescription>
-            Pick a scene from your library or your Wallpaper Engine projects. It opens as a new
-            copy, and the original stays as it is.
+            Pick one from your library or your Wallpaper Engine projects. It opens as a new copy,
+            and the original stays as it is.
           </DialogDescription>
         </DialogHeader>
         <Input
@@ -116,7 +116,7 @@ export function OpenWallpaperDialog({
                 ? 'Loading your library…'
                 : words
                   ? 'No matching wallpapers'
-                  : 'No installed scenes to open'}
+                  : 'No installed wallpapers to open'}
             </p>
           )}
         </div>

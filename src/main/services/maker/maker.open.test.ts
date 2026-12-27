@@ -256,7 +256,112 @@ describe('opening a wallpaper', () => {
     fs.writeFileSync(path.join(workshop, 'scene.pkg'), packScene({ 'models/a.json': '{}' }))
     await expect(open(workshop)).rejects.toThrow('no scene.json')
     fs.writeFileSync(path.join(workshop, 'project.json'), '{"type":"application"}')
-    await expect(open(workshop)).rejects.toThrow('Only scene wallpapers')
+    await expect(open(workshop)).rejects.toThrow('Only scene, video and web')
     expect(fs.readdirSync(root)).toEqual(before)
+  })
+})
+
+describe('video and web projects', () => {
+  let source: string
+  const write = (name: string, data: string) => {
+    fs.mkdirSync(path.dirname(path.join(source, name)), { recursive: true })
+    fs.writeFileSync(path.join(source, name), data)
+    return path.join(source, name)
+  }
+  const make = async (media: string) => {
+    const result = await mutate({ kind: 'create', title: 'Clip', media })
+    if (!result.success) throw new Error(result.error)
+    if (!result.project) throw new Error('no project')
+    return result.project
+  }
+  beforeEach(() => {
+    source = path.join(root, '../media-source')
+    fs.rmSync(source, { recursive: true, force: true })
+  })
+
+  it('plays a video, and takes another in its place without losing the first', async () => {
+    const { id, path: dir, document } = await make(write('My clip.mp4', 'one'))
+    try {
+      expect(document).toMatchObject({ media: { kind: 'video', file: 'My clip.mp4' }, layers: [] })
+      expect(json(dir, 'project.json')).toMatchObject({
+        type: 'video',
+        file: 'My clip.mp4',
+        title: 'Clip',
+      })
+      expect(fs.existsSync(path.join(dir, 'scene.json'))).toBe(false)
+      const media = write('My clip.mp4', 'two')
+      expect(await mutate({ kind: 'replaceMedia', id, media })).toMatchObject({
+        project: { document: { media: { file: 'My clip-2.mp4' } } },
+      })
+      expect(fs.readFileSync(path.join(dir, 'My clip.mp4'), 'utf8')).toBe('one')
+      expect(json(dir, 'project.json').file).toBe('My clip-2.mp4')
+      const page = write('page.html', '')
+      expect(await mutate({ kind: 'replaceMedia', id, media: page })).toMatchObject({
+        success: false,
+      })
+    } finally {
+      await mutate({ kind: 'delete', id })
+    }
+  })
+
+  it('copies a web page with its folder, and writes the settings it reads', async () => {
+    write('js/app.js', 'run()')
+    write('.git/config', 'secret')
+    write('project.json', '{"title":"Another"}')
+    write('preview.jpg', 'its own')
+    write('materials/masks/mine.png', 'used by the page')
+    const { id, path: dir, document } = await make(write('index.html', '<p>Hi</p>'))
+    try {
+      expect(fs.readdirSync(dir).toSorted()).toEqual([
+        'index.html',
+        'js',
+        'maker.json',
+        'materials',
+        'preview.jpg',
+        'project.json',
+      ])
+      expect(document.preview).toBe('preview.jpg')
+      const speed = { name: 'speed', text: 'Speed', type: 'slider', value: '3', min: 1, max: 5 }
+      await mutate({
+        kind: 'save',
+        id,
+        document: { ...document, properties: [{ ...speed, type: 'slider' }] },
+      })
+      expect(json(dir, 'project.json')).toMatchObject({
+        type: 'web',
+        file: 'index.html',
+        general: { properties: { speed: { type: 'slider', value: 3, min: 1, max: 5 } } },
+      })
+      expect(fs.existsSync(path.join(dir, 'materials/masks/mine.png'))).toBe(true)
+      // The drawn preview never goes over the page's own file
+      const { preview: _preview, ...automatic } = document
+      await mutate({ kind: 'save', id, document: automatic })
+      expect(json(dir, 'project.json').preview).toBe('wpx-preview.jpg')
+    } finally {
+      await mutate({ kind: 'delete', id })
+    }
+    // The folder itself does as well as the page in it
+    const again = await make(source)
+    expect(again.document.media).toEqual({ kind: 'web', file: 'index.html' })
+    await mutate({ kind: 'delete', id: again.id })
+  })
+
+  it('opens a copy of a web wallpaper, keeping settings it can’t edit', async () => {
+    const properties = {
+      art: { type: 'directory', text: 'Pictures', mode: 'fetchall', order: 1 },
+      glow: { type: 'bool', text: 'Glow', value: true, order: 2, condition: 'art.value' },
+    }
+    fs.rmSync(path.join(workshop, 'scene.pkg'))
+    fs.writeFileSync(path.join(workshop, 'main.html'), 'page')
+    const project = { ...PROJECT, type: 'Web', file: 'main.html', general: { properties } }
+    fs.writeFileSync(path.join(workshop, 'project.json'), JSON.stringify(project))
+    const { id, path: dir, document } = await open(workshop)
+    expect(document).toMatchObject({ media: { kind: 'web', file: 'main.html' }, layers: [] })
+    expect(document.source?.limits).toEqual([
+      'The setting “Pictures” picks a folder and can’t be edited here.',
+    ])
+    expect(json(dir, 'project.json')).toMatchObject({ type: 'Web', general: { properties } })
+    expect(fs.readFileSync(path.join(dir, 'main.html'), 'utf8')).toBe('page')
+    await mutate({ kind: 'delete', id })
   })
 })

@@ -47,6 +47,7 @@ import {
   changeUserProperty,
   removeLayer,
   removeUserProperty,
+  renameProperty,
   reorderLayers,
   setCaption,
   setLayerGroup,
@@ -135,6 +136,20 @@ describe('reorderLayers', () => {
     for (const id of [2, 3]) expect(box(without, id)).toEqual(box(document, id))
     // And one outside the canvas is not pulled in by a nudge
     expect(moveLayer(document, 4, [-499, 100]).layers[3].origin).toEqual([-499, 100])
+  })
+
+  it('removes a web page’s setting, and never takes the key of one it only keeps', () => {
+    const page: MakerDocument = {
+      ...blank(),
+      media: { kind: 'web', file: 'index.html' },
+      source: { title: 'A', lastId: 0, properties: ['a', 'gal'], limits: [] },
+      properties: [{ name: 'a', text: 'A', type: 'bool', value: '1' }],
+    }
+    expect(removeUserProperty(page, 'a').properties).toEqual([])
+    expect(renameProperty(page, 'a', 'gal')).toEqual(page)
+    const renamed = renameProperty(page, 'a', 'b')
+    expect(renamed.properties[0]).toMatchObject({ name: 'b', source: 'a' })
+    expect(renameProperty(renamed, 'b', 'a').properties).toEqual(page.properties)
   })
 
   it('takes the layer list order, top first, and stores it bottom first as scene.json draws', () => {

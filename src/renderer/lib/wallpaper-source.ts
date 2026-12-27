@@ -39,8 +39,9 @@ export const wallpaperSource = (
     : { label, detail: { kind: 'preset' } }
 }
 
-/** Whether Create can open a copy of a wallpaper: a scene of Wallpaper Engine's, not made here. */
+/** Whether Create can open a copy of a wallpaper: one of Wallpaper Engine's that isn't an app, not made here. */
 export const canOpenWallpaper = ({ provider, type, path }: Wallpaper): boolean =>
   provider === 'steam' &&
-  type === 'scene' &&
+  type !== 'application' &&
+  type !== 'image' &&
   !path.split('/').at(-1)?.startsWith(MAKER_PROJECT_PREFIX)
