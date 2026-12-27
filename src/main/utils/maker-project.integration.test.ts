@@ -601,6 +601,19 @@ describe('scene project generator', () => {
   it('gives edits that can be shown live the same shape, and any other a new one', () => {
     const document = rippling()
     document.layers.push(...composed(0).layers.slice(2))
+    const id = nextMakerId(document)
+    document.layers.push({
+      kind: 'text',
+      id,
+      name: 'Text',
+      visible: true,
+      origin: [100, 100],
+      text: 'one',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      effects: [{ id: id + 1, effect: 'waterwaves', visible: true, values: {} }],
+    })
     const { shape, values } = bindDocument(document)
     const edited = (edit: (layers: any[]) => void) => {
       const copy = structuredClone(document)
@@ -611,6 +624,7 @@ describe('scene project generator', () => {
       ([picture]: any[]) => (picture.rotation = 30),
       ([picture]: any[]) => (picture.effects[0].values.ripplestrength = 0.1),
       ([, solid]: any[]) => Object.assign(solid, { origin: [10, 20], color: '0 1 0' }),
+      (layers: any[]) => (layers.at(-1).effects[0].values.strength = 0.5),
     ]) {
       expect(edited(edit).shape).toBe(shape)
       expect(edited(edit).values).not.toBe(values)

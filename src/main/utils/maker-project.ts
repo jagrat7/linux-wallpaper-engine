@@ -784,9 +784,10 @@ export function bindDocument(document: MakerDocument) {
   bind(scene.general, 'scene', ['clearcolor'])
   for (const object of scene.objects) {
     // Particles start at random, so nothing tells whether a live edit draws them right
-    if (object.font || object.particle) continue
+    if (object.particle) continue
     if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
-    bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    // Text draws its own fields anew, but its effects change live
+    if (!object.font) bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
     for (const effect of object.effects ?? []) {
       // Its ripples build on the frames before
       if (effect.file.includes('/cursorripple/')) continue
