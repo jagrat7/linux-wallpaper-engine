@@ -32,10 +32,10 @@ export function scripted(
   if (!script?.trim()) return value
   const base = typeof value === 'object' && value !== null ? value : { value }
   const picked = owner.scriptProperties?.[key]
-  const bound = Object.entries(owner.scriptBindings?.[key] ?? {}).map(([name, user]) => [
-    name,
-    { user, value: picked?.[name] },
-  ])
+  const bound = Object.entries(owner.scriptBindings?.[key] ?? {}).flatMap(([name, user]) => {
+    const value = picked?.[name]
+    return value === undefined ? [] : [[name, { user, value }]]
+  })
   if (!picked && !bound.length) return { ...base, script }
   return { ...base, script, scriptproperties: { ...picked, ...Object.fromEntries(bound) } }
 }

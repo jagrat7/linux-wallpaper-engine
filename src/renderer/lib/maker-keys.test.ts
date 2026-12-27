@@ -3,7 +3,7 @@ import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import { DEFAULT_TIMING, type MakerKey } from '@wallpaperx/contracts/maker-animation'
 import { buildProject } from '../../main/utils/maker-project'
 import { allowedShift, changePicked, movePicked, removePicked } from './maker-keys'
-import { changeShared, lastSharedKey, shareAnimation } from './maker-shared-animations'
+import { changeShared, lastSharedKey, shareAnimation, syncShared } from './maker-shared-animations'
 import { channels } from './maker-timeline'
 
 const keys = (...frames: number[]): MakerKey[] => frames.map((frame) => ({ frame, value: frame }))
@@ -94,6 +94,16 @@ describe('an animation that layers share', () => {
     // A copy of the timing goes along, for renderers that only know clocks of a property's own
     const member = { options: timing, scope: 'global', globalanimation: 1 }
     expect(saved.members).toMatchObject([member, member])
+  })
+
+  it('follows a member whose animation is replaced', () => {
+    const timing = { ...DEFAULT_TIMING, length: 90 }
+    const [first, second] = both.layers
+    if (first.kind !== 'solid' || second.kind !== 'solid') throw new Error('expected solids')
+    const replaced = { ...first, animations: { origin: { timing, shared: 1 } } }
+    const synced = syncShared({ ...both, layers: [replaced, second] }, 1)
+    expect(synced.sharedAnimations?.[0].timing).toEqual(timing)
+    expect(synced.layers[1]).toMatchObject({ animations: { alpha: { timing } } })
   })
 
   it('leaves with its last member', () => {

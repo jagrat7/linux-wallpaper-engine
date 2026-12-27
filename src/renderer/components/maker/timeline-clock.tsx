@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
+import type { MakerTiming } from '@wallpaperx/contracts/maker-animation'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Input } from '@/components/ui/input'
 import type { MakerChange } from '@/hooks/use-maker-editor'
@@ -8,6 +9,7 @@ import {
   animationFor,
   configureAnimation,
   fitsClock,
+  lastKey,
   linkTargets,
   type Channel,
 } from '@/lib/maker-timeline'
@@ -48,7 +50,10 @@ export function TimelineClock({
               .filter(({ property }) => property === id)
               .map((target) => animationFor(document, target, false).timing)[0]
           : undefined
-    if (timing && !fitsClock(channel, timing))
+    // What is linked to it comes along to a shared clock
+    const fits = ({ length, wraploop }: MakerTiming) =>
+      lastKey(channel) <= length - Number(!!wraploop)
+    if (timing && !(kind === 'shared' ? fits(timing) : fitsClock(channel, timing)))
       return setError('Move the last key inside the chosen animation first.')
     if (kind === 'shared')
       return change((doc) =>
@@ -87,7 +92,7 @@ export function TimelineClock({
       />
       {own && (
         <Input
-          key={own.id}
+          key={own.id + own.name}
           aria-label="Shared clock name"
           title="Any layer can play on this clock. Changing its timing changes it for all of them."
           className="h-7 w-24 text-xs"

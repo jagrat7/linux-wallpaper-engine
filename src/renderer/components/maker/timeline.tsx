@@ -25,6 +25,7 @@ import {
   animationFor,
   configureAnimation,
   eventsOf,
+  groupOf,
   setEvents,
   type Channel,
 } from '@/lib/maker-timeline'
@@ -98,7 +99,10 @@ export function Timeline({
   const settings = channel
     ? animationFor(document, channel, canWrapLoop)
     : { timing: DEFAULT_TIMING }
-  const { timing, relative, shared } = settings
+  const { timing, relative } = settings
+  // One linked to a property on a shared clock plays on it too
+  const shared =
+    channel && channel.owner.animations?.[groupOf(channel.owner, channel.property)]?.shared
   const { length, fps, mode, wraploop } = timing
   // A day passes once, here in the time its frames take
   const once = mode === 'single' || mode === 'timeofday'

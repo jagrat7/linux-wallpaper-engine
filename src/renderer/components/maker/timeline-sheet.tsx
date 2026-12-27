@@ -48,6 +48,7 @@ export function TimelineSheet({
   const [picked, setPicked] = useState<PickedKeys>({})
   const [drag, setDrag] = useState<Drag | null>(null)
   const area = useRef<HTMLDivElement>(null)
+  const sheet = useRef<HTMLElement>(null)
   // Clocks can differ in length, and one ruler in frames fits all of them
   const length = Math.max(1, ...rows.map((row) => animationFor(document, row, false).timing.length))
   const count = pickedCount(picked)
@@ -81,7 +82,10 @@ export function TimelineSheet({
     return <p className="text-muted-foreground p-2">No keyframes on this layer yet.</p>
   return (
     <section
+      ref={sheet}
       aria-label="All keyframes"
+      tabIndex={-1}
+      className="outline-none"
       onKeyDown={(event) => {
         if (event.key === 'Escape') setPicked({})
         if ((event.key !== 'Delete' && event.key !== 'Backspace') || !count) return
@@ -162,6 +166,8 @@ export function TimelineSheet({
           onPointerDown={(event) => {
             if (event.button !== 0) return
             event.currentTarget.setPointerCapture(event.pointerId)
+            // For Delete and Escape to reach the sheet
+            sheet.current?.focus()
             const before = event.shiftKey || event.ctrlKey ? picked : {}
             const { clientX: x, clientY: y } = event
             setPicked(before)

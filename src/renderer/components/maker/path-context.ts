@@ -2,6 +2,7 @@ import { createContext } from 'react'
 import type { MakerDocument, MakerLayer, MakerTurnableLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { changeLayer } from '@/lib/maker'
+import { syncShared } from '@/lib/maker-shared-animations'
 import { PANEL_FIELD } from './number-field'
 
 /** The path being edited in the scene, and what the installed renderer can do with one. */
@@ -37,8 +38,12 @@ export function pathUser({ document, layer, change }: PathUserProps) {
     paths,
     update: (edit: (item: MakerTurnableLayer) => MakerLayer, group?: string) =>
       change(
-        (current) =>
-          changeLayer(current, layer.id, (item) => (item.kind === layer.kind ? edit(item) : item)),
+        (current) => {
+          const next = changeLayer(current, layer.id, (item) =>
+            item.kind === layer.kind ? edit(item) : item,
+          )
+          return syncShared(next, layer.id)
+        },
         { group },
       ),
   }

@@ -96,6 +96,18 @@ export function changeShared(
   }
 }
 
+/** Gives every member of a shared animation the timing that an edit of one layer left on it. */
+export function syncShared(document: MakerDocument, layerId: number): MakerDocument {
+  const layer = document.layers.find(({ id }) => id === layerId)
+  if (!layer || !isMakerLayerTurnable(layer)) return document
+  return Object.values(layer.animations ?? {}).reduce((current, { shared, timing }) => {
+    const known = current.sharedAnimations?.find(({ id }) => id === shared)?.timing
+    return shared === undefined || known === undefined || known === timing
+      ? current
+      : changeShared(current, shared, { timing })
+  }, document)
+}
+
 /**
  * Puts a property, and what is linked to it, on a shared animation: one that exists, a new one that starts
  * with the property's own timing, or none, which leaves it a clock of its own.

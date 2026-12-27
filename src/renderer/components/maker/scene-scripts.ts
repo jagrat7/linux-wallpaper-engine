@@ -235,6 +235,12 @@ export function withScripts(
         properties = [...properties, exposedProperty(free, group, control, value)]
         bound[name] = free
       }
+      // The renderer won't read a value that is bound but not there
+      for (const name of Object.keys(bound)) {
+        const value = picked[name] ?? values[name]
+        if (value === undefined) delete bound[name]
+        else picked[name] = value
+      }
       // The setting and the script start out the same
       properties = properties.map((property) => {
         const name = Object.keys(bound).find((name) => bound[name] === property.name)

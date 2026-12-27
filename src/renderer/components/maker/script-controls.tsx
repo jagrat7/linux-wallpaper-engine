@@ -31,7 +31,11 @@ export function ScriptControls({
         const changed = Object.hasOwn(values, name)
         const value = changed ? values[name] : control.value
         const set = (next: MakerValue) => change({ ...values, [name]: next })
+        // The user's setting needs a value to start from, so it goes back to the script's own
+        const shown = exposed(name)
+        const resettable = shown ? value !== control.value : changed
         const reset = () => {
+          if (shown) return set(control.value)
           const next = { ...values }
           delete next[name]
           change(next)
@@ -40,12 +44,12 @@ export function ScriptControls({
           <InspectorRow
             key={name}
             label={label}
-            onReset={changed ? reset : undefined}
+            onReset={resettable ? reset : undefined}
             trailing={
               <ExposeToggle
                 label={label}
-                exposed={exposed(name)}
-                onToggle={() => expose(control, !exposed(name))}
+                exposed={shown}
+                onToggle={() => expose(control, !shown)}
               />
             }
           >

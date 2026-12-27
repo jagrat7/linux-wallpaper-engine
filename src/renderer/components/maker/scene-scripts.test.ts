@@ -120,6 +120,11 @@ it('lets a user setting drive a value a script declares, and takes the setting b
   const again = scriptTargets(saved.layers)
   const changed = withScripts(saved, again, { ...NO_DRAFTS, picks: { angles_5: { speed: 4 } } })
   expect(changed.properties[0].value).toBe('4')
+  // Emptying the script and writing it again drops the picks, but not the setting's value
+  const retyped = { ...NO_DRAFTS, sources: { angles_5: 'spin 2' }, picks: { angles_5: {} } }
+  expect(scene(withScripts(saved, again, retyped))).toMatchObject({
+    scriptproperties: { speed: { user: 'angles_speed', value: 1 } },
+  })
   const back = { ...NO_DRAFTS, exposed: { angles_5: { speed: null } } }
   expect(withScripts(changed, again, back).properties).toEqual([])
   // Taking the setting away in the list of settings leaves the script with its own value
