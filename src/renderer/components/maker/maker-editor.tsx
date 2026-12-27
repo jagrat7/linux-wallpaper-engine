@@ -438,7 +438,7 @@ export function MakerEditor({
                 id={project.id}
                 document={document}
                 selected={typeof part === 'number' ? part : selected?.id}
-                canTest={snapshot.canStream && isElectronRenderer()}
+                canTest={snapshot.canStream && snapshot.canRunEvents && isElectronRenderer()}
                 change={change}
               />
               <WallpaperSettingsMenu document={document} change={change} />
