@@ -1,12 +1,15 @@
 // Writer for Wallpaper Engine's `.tex` texture container, ported from the verified reference
 // in dev/re/tools/tex.py (`from_rgba`). Layout and field meanings: docs/re/formats/tex.md.
 
+import { MAKER_MAX_IMAGE_SIDE, type MakerImageInput } from '@wallpaperx/contracts/maker'
+
 /** TEXI flag bits a generated texture can set. */
 export const TEX_FLAGS = {
   /** Point sampling. */
   noInterpolation: 0x01,
   /** Clamp UVs instead of repeating. */
   clampUvs: 0x02,
+  animated: 0x04,
 } as const
 
 export type TexImage = {
@@ -18,6 +21,8 @@ export type TexImage = {
   | {
       /** RGBA8888, 4 bytes per pixel in R, G, B, A order, rows top to bottom. */
       rgba: Uint8Array
+      /** TEXS0003 stores the source frame size and duration, in seconds. */
+      sheet?: Omit<NonNullable<MakerImageInput['sheet']>, 'png'>
     }
   | {
       /** R8, 1 byte per pixel, rows top to bottom: a mask, which effects read the red of. */
@@ -36,7 +41,7 @@ const FORMAT_RG88 = 8
 const FORMAT_R8 = 9
 const RAW_PIXELS = -1
 // The engine's reader rejects larger textures ("Invalid texture resolution")
-const MAX_SIDE = 8192
+const MAX_SIDE = MAKER_MAX_IMAGE_SIDE
 
 const tag = (name: string) => Buffer.from(`${name}\0`, 'ascii')
 
@@ -69,6 +74,31 @@ export function encodeTex(image: TexImage): Buffer {
     throw new Error(`Expected ${size} bytes for ${width}x${height}, got ${pixels.length}`)
   }
 
+  const sheet = 'rgba' in image && image.sheet
+  const frameData: Buffer[] = []
+  if (sheet) {
+    const { width: w, height: h, durations } = sheet
+    const columns = width / w
+    if (
+      !Number.isInteger(w) ||
+      !Number.isInteger(h) ||
+      w < 1 ||
+      h < 1 ||
+      !Number.isInteger(columns) ||
+      height !== Math.ceil(durations.length / columns) * h ||
+      !durations.length ||
+      durations.some((seconds) => !Number.isFinite(seconds) || seconds <= 0)
+    ) {
+      throw new Error('Invalid animated texture size or timing')
+    }
+    const frames = Buffer.alloc(32 * durations.length)
+    durations.forEach((seconds, index) => {
+      // All frames share image zero. Position and the two basis vectors are in pixels.
+      const values = [seconds, (index % columns) * w, Math.floor(index / columns) * h, w, 0, 0, h]
+      values.forEach((value, axis) => frames.writeFloatLE(value, index * 32 + 4 + axis * 4))
+    })
+    frameData.push(tag('TEXS0003'), u32(durations.length, w, h), frames)
+  }
   const imageFormat = Buffer.alloc(4)
   imageFormat.writeInt32LE(RAW_PIXELS)
 
@@ -76,7 +106,15 @@ export function encodeTex(image: TexImage): Buffer {
     tag('TEXV0005'),
     tag('TEXI0001'),
     // format, flags, texture size, image size, dominant colour
-    u32(format, flags, width, height, width, height, NEUTRAL_COLOR),
+    u32(
+      format,
+      flags | (sheet ? TEX_FLAGS.animated : 0),
+      width,
+      height,
+      width,
+      height,
+      NEUTRAL_COLOR,
+    ),
     tag('TEXB0004'),
     u32(1), // image count
     imageFormat,
@@ -85,6 +123,7 @@ export function encodeTex(image: TexImage): Buffer {
     // mip size, not LZ4, decompressed size, stored size
     u32(width, height, 0, size, size),
     pixels,
+    ...frameData,
   ])
 }
 

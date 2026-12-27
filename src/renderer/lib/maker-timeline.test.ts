@@ -303,7 +303,7 @@ it('offers what a text, group or particle layer can animate, and holds back what
     pointSize: 20,
     color: '1 1 1',
   }
-  expect(fields(text, true)).toEqual(['origin', 'pointsize', 'color'])
+  expect(fields(text, true)).toEqual(['origin', 'pointsize', 'color', 'scale', 'angles', 'alpha'])
   expect(fields(text, false)).toEqual(['origin', 'pointsize'])
   expect(fields({ ...place, id: 1, kind: 'group' }, false)).toEqual(['origin', 'scale', 'angles'])
   const particle = { ...place, id: 1, kind: 'particle' as const, preset: 'snow-2' }

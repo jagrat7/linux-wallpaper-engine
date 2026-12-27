@@ -60,9 +60,9 @@ export function Curve({
     path +=
       ' C' +
       [
-        x(prev.frame) + span * (prev.outgoing ?? 0.5),
+        x(prev.frame) + span * (prev.linear ? 0 : (prev.outgoing ?? 0.5)),
         y(prev.value),
-        x(key.frame) - span * (key.incoming ?? 0.5),
+        x(key.frame) - span * (key.linear ? 0 : (key.incoming ?? 0.5)),
         y(key.value),
         x(key.frame),
         y(key.value),

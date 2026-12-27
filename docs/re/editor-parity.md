@@ -27,9 +27,23 @@ The full list from the December 2026 parity review: open items first, then partl
 | 17 | Groups (move several layers together) | [x] Done in #239, with hiding in #235 and #242 |
 | 18 | Composition layers (apply an effect to several layers at once) | [x] Done in #244 and #245. Known limits: clicking a layer inside a composition selects the composition, and its blend mode mixes with its own contents rather than with what's behind it. |
 | 19 | More user setting types (dropdown, text box) | [x] Done in #237 and #241 |
+| 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment and progress animation. Linux 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
+| 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
+| 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
+| 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
+
+## Paths, sprite sheets and native export
+
+The **Path** asset adds a native path object. Its points use the same Auto, Mirror, Independent and Corner modes as Wallpaper Engine. The scene overlay edits positions and handles directly, while the inspector adds and removes points, reverses or closes the curve, and changes sampling quality. A picture, solid, caption, particle or group can follow a path when it has no parent or position script. Progress is the same 0–1 property channel used by the Global timeline. **Align to path** turns the layer along the tangent. Removing the animation leaves the follower at its first pose; detaching leaves that pose and removes only path-owned keys.
+
+The Linux renderer currently does not evaluate Wallpaper Engine's `pathsource` relation. Create therefore retains the editable relation in `maker.json` and samples position and rotation keys into `scene.json` when saving for Linux. A native export passes through `pathsource`, `pathfollow`, `pathalign` and `pathprogress` instead. Native linear keys disable their Bézier handles, matching the 2.9 editor.
+
+Animated GIF imports use WebCodecs to composite each frame, then write one atlas with a `TEXS0003` frame table. The original frame durations remain in the texture. The editor marks the layer as a sprite sheet and the renderer's `SPRITESHEET` material combo plays it. TGA imports are decoded in the renderer process through three.js's `TGALoader` and stored as ordinary PNG/TEX pixels.
+
+Create offers a Flag template that imports a still image and copies Wallpaper Engine's flag normal and cloth textures into the new project. **File → Export for Wallpaper Engine** copies a project into a fresh `wpx-*` folder, writes native `scene.json` and `project.json`, and omits `maker.json` so future Create saves cannot rewrite the exported wallpaper. It does not publish to Workshop.
 
 ## Keyframe animation and a timeline
 

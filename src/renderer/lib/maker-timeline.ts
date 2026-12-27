@@ -76,15 +76,23 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
     })
   }
   const unit = { min: 0, max: 1, step: 0.01 }
-  if (layer.kind !== 'particle' || canAnimateLayers)
+  if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
+  else if (layer.kind !== 'particle' || canAnimateLayers)
     add(layer, 'origin', 'Position', layer.origin, { step: 1 })
   if (layer.kind === 'text') {
     add(layer, 'pointsize', 'Size', layer.pointSize, { min: 1, step: 1 })
     if (canAnimateLayers) add(layer, 'color', 'Color', layer.color, unit)
   }
+  if (canAnimateLayers && (layer.kind === 'text' || layer.kind === 'solid')) {
+    add(layer, 'scale', 'Scale', layer.scale ?? [1, 1], { min: 0.01, step: 0.01 })
+    if (!layer.follow?.align)
+      add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
+  }
   if (layer.kind === 'group' || layer.kind === 'particle') {
-    add(layer, 'scale', 'Scale', [1, 1], { min: 0.01, step: 0.01 })
-    add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    add(layer, 'scale', 'Scale', layer.scale ?? [1, 1], { min: 0.01, step: 0.01 })
+    if (!layer.follow?.align)
+      add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     if (layer.kind === 'group') return result
     add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
     for (const { field, label } of MAKER_PARTICLE_VALUES) {
@@ -97,7 +105,8 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   }
   if (layer.kind === 'image') {
     add(layer, 'scale', 'Scale', layer.scale)
-    add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    if (!layer.follow?.align)
+      add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
     if (canAnimateLayers)
       add(layer, 'brightness', 'Brightness', layer.brightness ?? 1, { min: 0, step: 0.01 })

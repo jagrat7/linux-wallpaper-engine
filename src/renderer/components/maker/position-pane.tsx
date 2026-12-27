@@ -1,6 +1,21 @@
-import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
+import { useState } from 'react'
+import { Link2, Unlink2, Lock } from 'lucide-react'
+import { IconButton } from '@/components/ui/icon-button'
+import {
+  isMakerLayerTurnable,
+  type MakerDocument,
+  type MakerLayer,
+} from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeLayer, firstPose, keyed, layerBox, layerKind, moveLayer } from '@/lib/maker'
+import {
+  changeLayer,
+  firstPose,
+  keyed,
+  layerBox,
+  layerKind,
+  layerLocked,
+  moveLayer,
+} from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
 import { NumberField } from './number-field'
 import { ValueSlider } from './value-slider'
@@ -17,6 +32,7 @@ interface PositionPaneProps {
  * canvas (for a particle layer, where it emits from) and, for a picture, how large it is.
  */
 export function PositionPane({ document, layer, change }: PositionPaneProps) {
+  const [linked, setLinked] = useState(true)
   if (!layer || layer.kind === 'sound') {
     return (
       <p className="text-muted-foreground px-4 py-6 text-center text-xs">
@@ -25,11 +41,22 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
     )
   }
 
+  if (layerLocked(document, layer))
+    return (
+      <div className="text-muted-foreground flex items-center gap-2 px-4 py-4 text-xs">
+        <Lock className="size-3.5" />
+        {layer.locked
+          ? 'Unlock this layer to transform it'
+          : 'Unlock its parent to transform this layer'}
+      </div>
+    )
+
   // In a turned group a layer's own place can lie past the canvas
   const free = layerBox(layer, document).parentAxes !== undefined
-  const { origin } = firstPose(layer)
+  const { origin } = firstPose(layer, document)
   const centred = origin[0] === document.width / 2 && origin[1] === document.height / 2
   const depth =
+    layer.kind !== 'path' &&
     layer.kind !== 'text' &&
     layer.kind !== 'group' &&
     layer.kind !== 'model' &&
@@ -37,70 +64,129 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
     document.scene?.values.cameraparallax === true
       ? (layer.parallaxDepth ?? [1, 1])
       : null
-  const setScale = (scale: number, group?: string) =>
-    change(
-      (current) =>
-        changeLayer(current, layer.id, (edit) =>
-          edit.kind === 'image' ? { ...edit, scale: [scale, scale] } : edit,
-        ),
-      // A slider drag is one undo step
-      group ? { group: `${layer.id}:${group}` } : undefined,
+  const scalable = isMakerLayerTurnable(layer) || layer.kind === 'path'
+  const [sx, sy] = (scalable && layer.scale) || [1, 1]
+  const setScale = (x: number, y: number) =>
+    change((current) =>
+      changeLayer(current, layer.id, (edit) =>
+        isMakerLayerTurnable(edit) || edit.kind === 'path' ? { ...edit, scale: [x, y] } : edit,
+      ),
     )
 
   return (
     <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
-      <InspectorRow
-        label="X / Y"
-        onReset={
-          centred
-            ? undefined
-            : () =>
-                change((current) =>
-                  moveLayer(current, layer.id, [document.width / 2, document.height / 2]),
+      {isMakerLayerTurnable(layer) && layer.follow ? (
+        <p className="text-muted-foreground px-1 py-2 text-xs">Position follows the path</p>
+      ) : (
+        <InspectorRow
+          label="X / Y"
+          onReset={
+            centred
+              ? undefined
+              : () =>
+                  change((current) =>
+                    moveLayer(current, layer.id, [document.width / 2, document.height / 2]),
+                  )
+          }
+        >
+          {(labelId) => (
+            <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
+              <NumberField
+                label="X"
+                prefix="x"
+                value={Math.round(origin[0])}
+                step={1}
+                min={free ? undefined : 0}
+                max={free ? undefined : document.width}
+                className="flex-1"
+                onChange={(x) => change((current) => moveLayer(current, layer.id, [x, origin[1]]))}
+              />
+              <NumberField
+                label="Y"
+                prefix="y"
+                value={Math.round(origin[1])}
+                step={1}
+                min={free ? undefined : 0}
+                max={free ? undefined : document.height}
+                className="flex-1"
+                onChange={(y) => change((current) => moveLayer(current, layer.id, [origin[0], y]))}
+              />
+            </div>
+          )}
+        </InspectorRow>
+      )}
+      {layer.kind === 'path' && (
+        <InspectorRow
+          label="Rotation"
+          onReset={
+            layer.rotation
+              ? () =>
+                  change((current) =>
+                    changeLayer(current, layer.id, (item) =>
+                      item.kind === 'path' ? { ...item, rotation: undefined } : item,
+                    ),
+                  )
+              : undefined
+          }
+        >
+          {(id) => (
+            <ValueSlider
+              labelledBy={id}
+              value={layer.rotation ?? 0}
+              min={-180}
+              max={180}
+              step={1}
+              suffix="°"
+              onChange={(rotation) =>
+                change(
+                  (current) =>
+                    changeLayer(current, layer.id, (item) =>
+                      item.kind === 'path' ? { ...item, rotation } : item,
+                    ),
+                  { group: 'rotation:' + layer.id },
                 )
-        }
-      >
-        {(labelId) => (
-          <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
-            <NumberField
-              label="X"
-              prefix="x"
-              value={Math.round(origin[0])}
-              step={1}
-              min={free ? undefined : 0}
-              max={free ? undefined : document.width}
-              className="flex-1"
-              onChange={(x) => change((current) => moveLayer(current, layer.id, [x, origin[1]]))}
+              }
             />
-            <NumberField
-              label="Y"
-              prefix="y"
-              value={Math.round(origin[1])}
-              step={1}
-              min={free ? undefined : 0}
-              max={free ? undefined : document.height}
-              className="flex-1"
-              onChange={(y) => change((current) => moveLayer(current, layer.id, [origin[0], y]))}
-            />
-          </div>
-        )}
-      </InspectorRow>
-      {layer.kind === 'image' && (
+          )}
+        </InspectorRow>
+      )}
+      {scalable && (
         <InspectorRow
           label="Scale"
           animated={keyed(layer, 'scale')}
-          onReset={layer.scale[0] === 1 && layer.scale[1] === 1 ? undefined : () => setScale(1)}
+          onReset={sx === 1 && sy === 1 ? undefined : () => setScale(1, 1)}
+          trailing={
+            <IconButton
+              size="sm"
+              icon={linked ? Link2 : Unlink2}
+              aria-pressed={linked}
+              title={linked ? 'Scale axes independently' : 'Keep proportions'}
+              aria-label="Keep proportions"
+              onClick={() => setLinked(!linked)}
+            />
+          }
         >
           {(labelId) => (
-            <ValueSlider
-              min={0.1}
-              max={3}
-              step={0.05}
-              floor={0.05}
-              value={layer.scale[0]}
-              labelledBy={labelId}
-              onChange={(scale) => setScale(scale, 'scale')}
-            />
+            <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
+              <NumberField
+                label="Scale X"
+                prefix="x"
+                value={sx}
+                min={0.01}
+                step={0.01}
+                className="flex-1"
+                onChange={(x) => setScale(x, linked && sx ? Math.max(0.01, (x * sy) / sx) : sy)}
+              />
+              <NumberField
+                label="Scale Y"
+                prefix="y"
+                value={sy}
+                min={0.01}
+                step={0.01}
+                className="flex-1"
+                onChange={(y) => setScale(linked && sy ? Math.max(0.01, (y * sx) / sy) : sx, y)}
+              />
+            </div>
           )}
         </InspectorRow>
       )}

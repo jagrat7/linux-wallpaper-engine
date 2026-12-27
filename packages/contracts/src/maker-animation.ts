@@ -43,10 +43,11 @@ export function playbackFrame(elapsed: number, { length, mode }: MakerTiming) {
   return length - Math.abs((elapsed % (2 * length)) - length)
 }
 
-const Handle = Schema.Finite.check(Schema.isBetween({ minimum: 0.05, maximum: 0.95 }))
+const Handle = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 0.95 }))
 const Key = Schema.Struct({
   frame: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 36000 })),
   value: Schema.Finite,
+  linear: Schema.optional(Schema.Boolean),
   incoming: Schema.optional(Handle),
   outgoing: Schema.optional(Handle),
 })
@@ -77,8 +78,9 @@ export function sampleKeys(keys: readonly MakerKey[], frame: number, fallback: n
   if (!index || end.frame === frame) return end.value
   const start = keys[index - 1]
   const t = (frame - start.frame) / (end.frame - start.frame)
-  const a = start.outgoing ?? 0.5
-  const b = 1 - (end.incoming ?? 0.5)
+  if (start.linear && end.linear) return start.value + (end.value - start.value) * t
+  const a = start.linear ? 0 : (start.outgoing ?? 0.5)
+  const b = end.linear ? 1 : 1 - (end.incoming ?? 0.5)
   let s = t
   for (let i = 0; i < 6; i++) {
     const u = 1 - s

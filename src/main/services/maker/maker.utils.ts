@@ -52,7 +52,9 @@ export const message = (error: unknown, fallback: string) =>
 /** A picked file as a picture, or why it cannot be one. */
 function decodePicture(input: MakerImageInput): Picture | { error: string } {
   const file = Buffer.from(input.data, 'base64')
-  const image = nativeImage.createFromBuffer(file)
+  const image = nativeImage.createFromBuffer(
+    input.sheet ? Buffer.from(input.sheet.png, 'base64') : file,
+  )
   const { width, height } = image.getSize()
   if (image.isEmpty() || width === 0 || height === 0) {
     return { error: 'That file is not a PNG or JPEG image' }
@@ -70,11 +72,24 @@ function decodePicture(input: MakerImageInput): Picture | { error: string } {
 async function writeTexture(dir: string, input: MakerImageInput, picture: Picture) {
   const materials = path.join(dir, 'materials')
   await fs.mkdir(materials, { recursive: true })
-  const extension = path.extname(input.name).toLowerCase() === '.png' ? '.png' : '.jpg'
+  const { sheet } = input
+  const extension = sheet
+    ? '.gif'
+    : path.extname(input.name).toLowerCase() === '.png'
+      ? '.png'
+      : '.jpg'
+  const settings = sheet
+    ? { ...PAINT_SETTINGS, nointerpolation: sheet.pointFilter, format: 'rgba8888' }
+    : MAKER_TEXTURE_SETTINGS
   const texture = await freeAsset(dir, input.name)
   await Promise.all([
-    fs.writeFile(path.join(materials, `${texture}${extension}`), picture.file),
-    fs.writeFile(path.join(materials, `${texture}.tex-json`), makerJson(MAKER_TEXTURE_SETTINGS)),
+    // Keep the original GIF for Wallpaper Engine's editor. The compiled TEX below uses the
+    // composited atlas from the image input's sheet field.
+    fs.writeFile(
+      path.join(materials, `${texture}${extension}`),
+      sheet ? Buffer.from(input.data, 'base64') : picture.file,
+    ),
+    fs.writeFile(path.join(materials, `${texture}.tex-json`), makerJson(settings)),
   ])
   // Last: Wallpaper Engine recompiles a .tex older than its source or sidecar (docs/re/native.md)
   await fs.writeFile(
@@ -83,7 +98,8 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
       width: picture.width,
       height: picture.height,
       rgba: toRgba(picture.image),
-      flags: TEX_FLAGS.clampUvs,
+      sheet,
+      flags: TEX_FLAGS.clampUvs | (sheet?.pointFilter ? TEX_FLAGS.noInterpolation : 0),
     }),
   )
   return texture
@@ -169,13 +185,125 @@ async function writeSound(
 }
 
 /** Keeps `image`, made small, as the picture the library and the project list show for a project. */
-export const writeThumbnail = (dir: string, image: Electron.NativeImage): Promise<void> =>
+export const writeThumbnail = (
+  dir: string,
+  image: Electron.NativeImage,
+  file = MAKER_PREVIEW_FILE,
+): Promise<void> =>
   fs.writeFile(
-    path.join(dir, MAKER_PREVIEW_FILE),
+    path.join(dir, file),
     image
       .resize({ width: Math.min(image.getSize().width, THUMBNAIL_WIDTH), quality: 'good' })
       .toJPEG(85),
   )
+
+// The normal and cloth textures ship with Wallpaper Engine's Flag template. Compile
+// them into the new project only, in their own directory so imports cannot collide.
+async function writeFlagTextures(dir: string, assetsDir: string) {
+  const target = path.join(dir, 'materials', 'flag')
+  await fs.mkdir(target, { recursive: true })
+  for (const name of ['cloth', 'flag_normal']) {
+    const source = path.join(
+      assetsDir,
+      '..',
+      'projects',
+      'templates',
+      'flag',
+      'materials',
+      name + '.png',
+    )
+    const file = await fs.readFile(source)
+    const image = nativeImage.createFromBuffer(file)
+    if (image.isEmpty()) throw new Error('Wallpaper Engine’s Flag template is missing a texture')
+    await fs.writeFile(path.join(target, name + '.png'), file)
+    await fs.writeFile(
+      path.join(target, name + '.tex-json'),
+      makerJson({ nonpoweroftwo: true, nomip: true, format: 'rgba8888' }),
+    )
+    await fs.writeFile(
+      path.join(target, name + '.tex'),
+      encodeTex({ ...image.getSize(), rgba: toRgba(image) }),
+    )
+  }
+}
+
+/** Reserves a fresh folder. A failed import must never leave a half-built project in Create. */
+async function createProject(
+  action: Extract<MakerAction, { kind: 'create' }>,
+  root: string,
+  assetsDir: string,
+): Promise<MakerResult> {
+  const native = 'from' in action && action.format === 'native'
+  const picture = 'image' in action ? decodePicture(action.image) : null
+  if (picture && 'error' in picture) return { success: false, error: picture.error }
+  await fs.mkdir(root, { recursive: true })
+  const id = await freeName(root, makerProjectId(action.title))
+  const dir = path.join(root, id)
+  await fs.mkdir(dir)
+  try {
+    let document: MakerDocument
+    if ('from' in action) {
+      const source = path.join(root, action.from)
+      const original = await readProject(action.from, source)
+      // Include imported assets that aren't on a layer at the moment. Never follow a link
+      // out of the project, or put one in the copy that a later save could write through.
+      await fs.cp(source, dir, {
+        recursive: true,
+        // Wallpaper Engine recompiles a .tex older than its source (docs/re/native.md)
+        preserveTimestamps: true,
+        filter: async (file) => {
+          if (file === path.join(source, MAKER_DOCUMENT_FILE)) return false
+          const stat = await fs.lstat(file)
+          if (!stat.isFile() && !stat.isDirectory()) {
+            throw new Error('Only regular files and folders can be copied into a project')
+          }
+          return true
+        },
+      })
+      document = { ...original.document, title: action.title }
+    } else if ('image' in action && picture) {
+      const texture = await writeTexture(dir, action.image, picture)
+      const { width, height } = action.image.sheet ?? picture
+      document = newDocument(action.title, width, height, texture)
+      const layer = document.layers[0]
+      if (layer.kind === 'image' && action.template === 'flag') {
+        if (action.image.sheet) throw new Error('Choose a still image for the Flag template')
+        await writeFlagTextures(dir, assetsDir)
+        document.layers[0] = {
+          ...layer,
+          name: 'Flag',
+          locked: true,
+          scale: [1.05, 1.05],
+          flag: { speed: 0.4, strength: 0.5 },
+        }
+      } else if (layer.kind === 'image' && action.image.sheet) {
+        document.layers[0] = { ...layer, animated: true }
+        document = { ...document, scene: { values: { clearcolor: '0 0 0' } } }
+      }
+    } else if ('width' in action) {
+      document = newDocument(action.title, action.width, action.height, null)
+    } else {
+      throw new Error('The picture could not be read')
+    }
+    await writeProject(
+      dir,
+      buildProject(document, undefined, native ? 'native' : 'linux'),
+      assetsDir,
+    )
+    if (native) return { success: true, exported: dir }
+    if (picture) {
+      const sheet = 'image' in action && action.image.sheet
+      const preview = sheet
+        ? picture.image.crop({ x: 0, y: 0, width: sheet.width, height: sheet.height })
+        : picture.image
+      await writeThumbnail(dir, preview)
+    }
+    return { success: true, project: await readProject(id, dir) }
+  } catch (error) {
+    await fs.rm(dir, { recursive: true, force: true })
+    throw error
+  }
+}
 
 /** Writes a create, save, added layer or delete to the project folders under `root`, or reads a texture. */
 export const writeAction = async (
@@ -185,18 +313,7 @@ export const writeAction = async (
   /** Whether linux-wallpaperengine does; see `MakerSnapshot`. */
   canAnimateModels: boolean,
 ): Promise<MakerResult> => {
-  if (action.kind === 'create') {
-    const picture = decodePicture(action.image)
-    if ('error' in picture) return { success: false, error: picture.error }
-    await fs.mkdir(root, { recursive: true })
-    const id = await freeName(root, makerProjectId(action.title))
-    const dir = path.join(root, id)
-    const texture = await writeTexture(dir, action.image, picture)
-    const document = newDocument(action.title, picture.width, picture.height, texture)
-    await writeProject(dir, buildProject(document), assetsDir)
-    await writeThumbnail(dir, picture.image)
-    return { success: true, project: await readProject(id, dir) }
-  }
+  if (action.kind === 'create') return createProject(action, root, assetsDir)
 
   const dir = path.join(root, action.id)
   await fs.access(path.join(dir, MAKER_DOCUMENT_FILE))
@@ -221,6 +338,12 @@ export const writeAction = async (
   if (action.kind === 'addImage') {
     const picture = decodePicture(action.image)
     if ('error' in picture) return { success: false, error: picture.error }
+    if (action.target === 'preview') {
+      const digest = createHash('sha256').update(picture.file).digest('hex').slice(0, 32)
+      const preview = `preview-${digest}.jpg`
+      await writeThumbnail(dir, picture.image, preview)
+      return { success: true, preview }
+    }
     if (action.target && action.target !== 'layer') {
       const texture =
         action.target === 'texture'
@@ -229,9 +352,11 @@ export const writeAction = async (
       return { success: true, texture }
     }
     const texture = await writeTexture(dir, action.image, picture)
-    await addLayer((document) =>
-      imageLayer(document, nextMakerId(document), texture, picture.width, picture.height),
-    )
+    const { width, height } = action.image.sheet ?? picture
+    await addLayer((document) => ({
+      ...imageLayer(document, nextMakerId(document), texture, width, height),
+      ...(action.image.sheet && { animated: true }),
+    }))
   } else if (action.kind === 'addSound') {
     const sound = await writeSound(dir, action.sound)
     if (typeof sound !== 'string') return { success: false, error: sound.error }

@@ -1,8 +1,11 @@
+import { followedPath, followPose } from '@wallpaperx/maker-path'
+import { gifSheet, targa } from './maker-images'
+import { detachPath } from './maker-paths'
 import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
   MAKER_EFFECTS,
   MAKER_FONTS,
-  MAKER_IMAGE_TYPES,
+  MAKER_LAYER_IMAGES,
   MAKER_MODEL_EXTENSIONS,
   MAKER_PARTICLE_PRESETS,
   MAKER_SCENE_OPTIONS,
@@ -53,9 +56,12 @@ export const readImage = (file: File): Promise<MakerImageInput> =>
     reader.readAsDataURL(file)
   })
 
-/** Whether a picked or dropped file is a picture the maker takes: a PNG or a JPEG. */
+/** Whether a picked or dropped file is a picture the maker takes: a PNG, JPEG, TGA or GIF. */
 export const isMakerImage = (file: File): boolean =>
-  MAKER_IMAGE_TYPES.some((type) => type === file.type)
+  MAKER_LAYER_IMAGES.some(
+    (type) =>
+      type === file.type || (type.startsWith('.') && file.name.toLowerCase().endsWith(type)),
+  ) || /\.(?:png|jpe?g|gif)$/i.test(file.name)
 
 /** A picture picked for a new project or layer: what the service takes, and how to show it. */
 export interface PickedImage {
@@ -67,10 +73,20 @@ export interface PickedImage {
 }
 
 /** Reads a picked or dropped file; rejects with a message to show when it is not a picture. */
-export async function pickImage(file: File): Promise<PickedImage> {
-  if (!isMakerImage(file)) throw new Error('Pick a PNG or JPEG image')
+export async function pickImage(file: File, pointFilter = true): Promise<PickedImage> {
+  if (!isMakerImage(file)) throw new Error('Pick a PNG, JPEG, TGA or GIF image')
+  const title = titleFromFile(file.name)
+  if (/\.tga$/i.test(file.name)) {
+    const src = await targa(file)
+    return { image: { name: file.name.slice(0, -4) + '.png', data: src.split(',')[1] }, src, title }
+  }
   const image = await readImage(file)
-  return { image, src: `data:${file.type};base64,${image.data}`, title: titleFromFile(file.name) }
+  const src = `data:${file.type};base64,${image.data}`
+  if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) {
+    const sheet = await gifSheet(file, pointFilter)
+    return { image: { ...image, sheet }, src, title }
+  }
+  return { image, src, title }
 }
 
 /** Reads a picked file; rejects with a message to show when it is not a sound the maker takes. */
@@ -197,7 +213,10 @@ export const setLayerGroup = (
   ...document,
   layers: keepGroupsTogether(
     document.layers.map((layer) =>
-      layer.id === id && (layer.kind === 'image' || layer.kind === 'solid')
+      layer.id === id &&
+      !layerLocked(document, layer) &&
+      !followedPath(document, layer) &&
+      (layer.kind === 'image' || layer.kind === 'solid')
         ? regroup(layer, parent, document)
         : layer,
     ),
@@ -205,16 +224,21 @@ export const setLayerGroup = (
 })
 
 /** Removes a layer; a removed group's layers stay where they are. */
-export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
-  pruneProperties({
-    ...document,
-    layers: document.layers.flatMap((layer) => {
+export const removeLayer = (document: MakerDocument, id: number): MakerDocument => {
+  // What follows a removed path stays where it was on it
+  const free = document.layers
+    .filter((layer) => 'follow' in layer && layer.follow?.source === id)
+    .reduce((current, layer) => detachPath(current, layer.id), document)
+  return pruneProperties({
+    ...free,
+    layers: free.layers.flatMap((layer) => {
       if (layer.id === id) return []
       return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
-        ? [regroup(layer, undefined, document)]
+        ? [regroup(layer, undefined, free)]
         : [layer]
     }),
   })
+}
 
 /** The layer that takes a removed one's place: the one under it, or the one over it when it was lowest. */
 export function layerReplacing(document: MakerDocument, id: number): MakerLayer | undefined {
@@ -252,7 +276,9 @@ function startValue(
 }
 
 /** A layer at the start of its animation, still in its group's space. */
-export function firstPose(layer: MakerLayer): MakerLayer {
+export function firstPose(layer: MakerLayer, document?: MakerDocument): MakerLayer {
+  const path = document && followedPath(document, layer)
+  if (path) layer = followPose(path, layer, 0)
   if (!('tracks' in layer) || !layer.tracks) return layer
   const first = (field: string, base: number) => startValue(layer, field, base)
   const origin: [number, number] = [
@@ -260,17 +286,18 @@ export function firstPose(layer: MakerLayer): MakerLayer {
     first('origin.1', layer.origin[1]),
   ]
   const visible = layer.visible && (!keyed(layer, 'visible') || Boolean(first('visible.0', 1)))
-  if (layer.kind === 'solid') return { ...layer, origin, visible }
-  if (layer.kind === 'text')
-    return { ...layer, origin, pointSize: first('pointsize.0', layer.pointSize) }
   const rotation = first('angles.2', layer.rotation ?? 0)
-  if (layer.kind !== 'image') return { ...layer, origin, rotation }
+  const scale: [number, number] = [
+    first('scale.0', layer.scale?.[0] ?? 1),
+    first('scale.1', layer.scale?.[1] ?? 1),
+  ]
   return {
     ...layer,
     origin,
     visible,
-    scale: [first('scale.0', layer.scale[0]), first('scale.1', layer.scale[1])],
+    scale,
     rotation,
+    ...(layer.kind === 'text' && { pointSize: first('pointsize.0', layer.pointSize) }),
   }
 }
 
@@ -311,8 +338,8 @@ export function moveLayer(
   origin: readonly [number, number],
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
-  if (!layer) return document
-  const start = firstPose(layer).origin
+  if (!layer || layerLocked(document, layer) || followedPath(document, layer)) return document
+  const start = firstPose(layer, document).origin
   // In a group that moves, scales or turns it, a layer's own place can lie past the canvas
   const free = layerBox(layer, document).parentAxes !== undefined
   const dx = placeOnAxis(origin[0], start[0], document.width, free) - start[0]
@@ -327,17 +354,24 @@ export function moveLayer(
   }
 }
 
-export const addTextLayer = (document: MakerDocument): MakerDocument => ({
+const clockScript = `export function update() {
+  const now = new Date()
+  return [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map(value => String(value).padStart(2, '0')).join(':')
+}`
+
+export const addTextLayer = (document: MakerDocument, preset?: string): MakerDocument => ({
   ...document,
   layers: [
     ...document.layers,
     {
       kind: 'text',
       id: nextMakerId(document),
-      name: 'Caption',
+      name: preset === 'clock' ? 'Clock' : 'Caption',
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      text: 'Caption',
+      text: preset === 'clock' ? '00:00:00' : 'Caption',
+      ...(preset === 'clock' && { scripts: { text: clockScript } }),
       font: MAKER_FONTS[0].value,
       pointSize: defaultTextSize(document),
       color: '1 1 1',
@@ -414,10 +448,10 @@ export const addGroupLayer = (document: MakerDocument): MakerDocument => ({
   ],
 })
 
-export const addParticleLayer = (document: MakerDocument): MakerDocument => {
+export const addParticleLayer = (document: MakerDocument, presetId = 'snow-2'): MakerDocument => {
   // Snow storm shows at once in the preview; many presets fade in slowly
   const preset =
-    MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === 'snow-2') ??
+    MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === presetId) ??
     MAKER_PARTICLE_PRESETS.find((candidate) => candidate.support === 'works') ??
     MAKER_PARTICLE_PRESETS[0]
   return {
@@ -1008,9 +1042,10 @@ export function particleNote(preset: string): string | undefined {
 
 /** What the layer list calls a layer: its caption, its preset, or its picture's name. */
 export function layerLabel(layer: MakerLayer): string {
-  if (layer.kind === 'text') return layer.text.trim() || layer.name
+  if (layer.kind === 'text' && layer.name === 'Caption') return layer.text.trim() || layer.name
   if (layer.kind === 'particle') {
-    return MAKER_PARTICLE_PRESETS.find((preset) => preset.id === layer.preset)?.label ?? layer.name
+    const preset = MAKER_PARTICLE_PRESETS.find((entry) => entry.id === layer.preset)
+    if (preset?.name === layer.name) return preset.label
   }
   return layer.name
 }
@@ -1028,6 +1063,7 @@ const SETTINGS_TITLES = {
   solid: 'Fill',
   text: 'Caption',
   particle: 'Particles',
+  path: 'Path editing',
   sound: 'Sound',
   light: 'Light',
   group: 'Group',
@@ -1138,13 +1174,11 @@ function flatBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
   }
   const reach = Math.min(document.width, document.height) * PARTICLE_REACH * 2
   const [width, height] =
-    layer.kind === 'image'
-      ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
-      : layer.kind === 'solid'
-        ? layer.size
-        : layer.kind === 'sound'
-          ? [0, 0]
-          : [reach, reach]
+    layer.kind === 'image' || layer.kind === 'solid'
+      ? layer.size
+      : layer.kind === 'sound'
+        ? [0, 0]
+        : [reach, reach]
   return { left: layer.origin[0] - width / 2, top: layer.origin[1] - height / 2, width, height }
 }
 
@@ -1164,13 +1198,10 @@ interface GroupFrame {
 function groupFrame(document: MakerDocument, member: MakerLayer): GroupFrame | null {
   const group = document.layers.find(({ id }) => id === layerGroup(member))
   if (group?.kind !== 'group' && group?.kind !== 'image') return null
-  const pose = firstPose(group)
+  const pose = firstPose(group, document)
   const own = axes(isMakerLayerTurnable(pose) ? pose : {})
   const [x, y] = pose.origin
-  const scale: [number, number] =
-    pose.kind === 'image'
-      ? pose.scale
-      : [startValue(group, 'scale.0', 1), startValue(group, 'scale.1', 1)]
+  const scale = (isMakerLayerTurnable(pose) && pose.scale) || ([1, 1] as [number, number])
   const turned = isMakerLayerTurnable(pose) && (pose.rotation || pose.tiltX || pose.tiltY)
   const moved = x !== group.origin[0] || y !== group.origin[1]
   const frame: GroupFrame = {
@@ -1205,9 +1236,16 @@ function inGroup({ rest, origin, scale, axes }: GroupFrame, [x, y, z]: Vector): 
  * small square around a particle emitter or a group's centre.
  */
 export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
-  const pose = firstPose(layer)
+  const pose = firstPose(layer, document)
   const box = flatBox(pose, document)
   if (!isMakerLayerTurnable(pose)) return box
+  if (pose.scale) {
+    const [sx, sy] = pose.scale
+    box.left = pose.origin[0] + (box.left - pose.origin[0]) * sx
+    box.top = pose.origin[1] + (box.top - pose.origin[1]) * sy
+    box.width *= sx
+    box.height *= sy
+  }
   if (pose.tiltX) box.tiltX = pose.tiltX
   if (pose.tiltY) box.tiltY = pose.tiltY
   if (pose.rotation) box.rotation = pose.rotation
@@ -1358,9 +1396,21 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   return !property || property.value === binding.condition
 }
 
+/** A transform lock also keeps members of a locked group out of canvas hit testing. */
+export function layerLocked(document: MakerDocument, layer: MakerLayer): boolean {
+  const parent = layerGroup(layer)
+  return Boolean(
+    layer.locked ||
+    (parent !== undefined && document.layers.find(({ id }) => id === parent)?.locked),
+  )
+}
+
 /** Whether the paused preview draws a layer, which its animation or its group's can start hidden. */
 export const isShownAtStart = (document: MakerDocument, layer: MakerLayer): boolean =>
-  isLayerShown({ ...document, layers: document.layers.map(firstPose) }, firstPose(layer))
+  isLayerShown(
+    { ...document, layers: document.layers.map((item) => firstPose(item)) },
+    firstPose(layer, document),
+  )
 
 type Vector = [number, number, number]
 const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -1424,7 +1474,7 @@ const unscaled = ([x, y]: readonly [number, number], scale: readonly [number, nu
 export function stepLayer(layer: MakerLayer, document: MakerDocument, dx: number, dy: number) {
   const { parentAxes, parentScale } = layerBox(layer, document)
   const [x, y] = parentAxes ? unscaled(alongGroup(parentAxes, dx, dy), parentScale) : [dx, dy]
-  const { origin } = firstPose(layer)
+  const { origin } = firstPose(layer, document)
   return [origin[0] + x, origin[1] + y] as const
 }
 
@@ -1459,7 +1509,7 @@ function regroup(
     alongGroup(sides, box.left + box.width / 2 - groupX, box.top + box.height / 2 - groupY),
     group?.scale,
   )
-  const { origin } = firstPose(layer)
+  const { origin } = firstPose(layer, document)
   const within = ([a, b, c]: Axes, side: Vector): Vector => [
     dot(a, side),
     dot(b, side),
@@ -1534,7 +1584,7 @@ export function layerDrag(layer: MakerLayer, document: MakerDocument, start: [nu
     parentAxes: box.parentAxes,
     perspective: box.perspective,
   }
-  const { origin } = firstPose(layer)
+  const { origin } = firstPose(layer, document)
   return (x: number, y: number): [number, number] | null => {
     const [u, v] = pointOnBox(plane, document, x, y)
     if (!Number.isFinite(u) || !Number.isFinite(v)) return null
@@ -1554,7 +1604,9 @@ export function layerAt(
   picked?: MakerLayer | null,
 ): MakerLayer | null {
   const under = (layer: MakerLayer) => {
-    if (!isShownAtStart(document, layer) || layer.kind === 'sound') return false
+    if (layer.kind === 'path' && picked?.id !== layer.id) return false
+    if (layer.kind === 'sound' || layerLocked(document, layer) || !isShownAtStart(document, layer))
+      return false
     const box = layerBox(layer, document)
     const point = pointOnBox(box, document, x, y)
     return Math.abs(point[0]) <= box.width / 2 && Math.abs(point[1]) <= box.height / 2

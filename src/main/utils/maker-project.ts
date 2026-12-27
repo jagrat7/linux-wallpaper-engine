@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   MAKER_BLEND_TIME,
+  MAKER_HANDLE_MODES,
   PARTICLE_SCRIPT_KEYS,
   type ScriptConsole,
   MAKER_DOCUMENT_FILE,
@@ -46,10 +47,12 @@ import {
   sampleKeys,
   type MakerAnimation,
   type MakerTiming,
+  type MakerKey,
   type MakerPlayhead,
   curveKeys,
   playbackFrame,
 } from '@wallpaperx/contracts/maker-animation'
+import { followedPath, followPose, pathHandles } from '@wallpaperx/maker-path'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
 import { Duplex } from 'node:stream'
@@ -88,6 +91,7 @@ export interface MakerCopy {
 export interface MakerBuild {
   files: MakerFile[]
   copies: MakerCopy[]
+  usesDepthShader: boolean
 }
 
 export const MAKER_PREVIEW_FILE = 'preview.jpg'
@@ -224,8 +228,18 @@ function animate(
     animation['c' + axis] = samples.map((key) => ({
       frame: key.frame,
       value: keys.length ? offset(key.value, axis) : key.value,
-      back: { enabled: true, x: -2 * (key.incoming ?? 0.5), y: 0 },
-      front: { enabled: true, x: 2 * (key.outgoing ?? 0.5), y: 0 },
+      // The 2.9 editor disables both handles for constant-speed traversal. Linux
+      // currently uses its default easing for disabled handles, so use zero length.
+      back: {
+        enabled: !key.linear || property !== 'pathprogress',
+        x: key.linear && property !== 'pathprogress' ? 0 : -2 * (key.incoming ?? 0.5),
+        y: 0,
+      },
+      front: {
+        enabled: !key.linear || property !== 'pathprogress',
+        x: key.linear && property !== 'pathprogress' ? 0 : 2 * (key.outgoing ?? 0.5),
+        y: 0,
+      },
     }))
   })
   target[property] = { value: raw, animation }
@@ -260,7 +274,10 @@ function finishAnimations(
     const parents = options(parent)
     const children = options(child)
     if (!parents.length || !children.length) continue
-    for (const clock of parents) (clock.children ??= []).push({ key: child })
+    for (const clock of parents) {
+      if (!clock.children?.some((item) => item.key === child))
+        (clock.children ??= []).push({ key: child })
+    }
     for (const clock of children) clock.parent = { key: parent }
   }
 }
@@ -379,6 +396,8 @@ function layerObject(
   height: number,
   timing: MakerTiming,
   frame?: MakerPlayhead,
+  modelStem?: string,
+  native = false,
 ): Record<string, unknown> | null {
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
@@ -399,12 +418,15 @@ function layerObject(
   const perspective =
     (layer.kind !== 'particle' && 'perspective' in layer && layer.perspective) ||
     (group?.kind === 'image' && group.perspective)
+  const scale = isMakerLayerTurnable(layer) && layer.scale
   const base = {
     disablepropagation: false,
     id: layer.id,
     name: layer.name,
+    ...(layer.locked && { locktransforms: true }),
     origin: vector(layer.origin[0] - x, y - layer.origin[1], 0),
     ...(group && { parent }),
+    ...(scale && (scale[0] !== 1 || scale[1] !== 1) && { scale: vector(...scale, 1) }),
     ...(isMakerLayerTurnable(layer) &&
       (layer.tiltX || layer.tiltY || layer.rotation) && { angles: layerAngles(layer) }),
     ...(perspective && { perspective }),
@@ -425,14 +447,11 @@ function layerObject(
     apply('origin', base.origin, (v, axis) => (axis === 0 ? v - x : y - v))
     if ((layer.kind === 'image' || layer.kind === 'solid') && layer.visible) apply('visible', true)
     if (layer.kind !== 'group' && layer.kind !== 'text') apply('parallaxDepth', vector(1, 1))
-    if (layer.kind === 'group' || layer.kind === 'particle') {
-      apply('scale', vector(1, 1, 1))
-      apply('angles', vector(0, 0, 0), turnAngle)
-    }
+    apply('scale', vector(1, 1, 1))
+    apply('angles', vector(0, 0, 0), turnAngle)
     if (layer.kind === 'group' && frame === undefined) finishAnimations(layer, [base])
   }
   if (layer.kind === 'image') {
-    const scaled = layer.scale[0] !== 1 || layer.scale[1] !== 1
     const alpha = bound(layer.alpha ?? 1, layer.bindings?.alpha, known)
     const color = layer.color === undefined ? WHITE : unitColor(layer.color)
     const image = {
@@ -444,16 +463,11 @@ function layerObject(
       ...animationLayers(layer.puppet ?? (layer.skeleton && skeletonRig(layer.skeleton))),
       ...(effects.length > 0 && { effects }),
       image:
-        layer.texture === undefined
-          ? 'models/util/composelayer.json'
-          : `models/${layer.texture}.json`,
-      ...(scaled && { scale: vector(layer.scale[0], layer.scale[1], 1) }),
+        layer.texture === undefined ? 'models/util/composelayer.json' : `models/${modelStem}.json`,
       size: vector(layer.size[0], layer.size[1]),
     }
     animate(image, layer, 'alpha', 1, timing, frame)
     animate(image, layer, 'brightness', 1, timing, frame)
-    animate(image, layer, 'angles', vector(0, 0, 0), timing, frame, (v) => (-v * Math.PI) / 180)
-    animate(image, layer, 'scale', vector(1, 1, 1), timing, frame)
     animate(image, layer, 'color', WHITE, timing, frame)
     if (frame === undefined) finishAnimations(layer, [image])
     return image
@@ -462,10 +476,12 @@ function layerObject(
   if (layer.kind === 'solid') {
     const solid = {
       ...base,
+      ...(layer.alpha !== undefined && { alpha: bound(layer.alpha, layer.bindings?.alpha, known) }),
       image: 'models/util/solidlayer.json',
       size: vector(...layer.size),
       color: unitColor(layer.color),
     }
+    animate(solid, layer, 'alpha', 1, timing, frame)
     animate(solid, layer, 'color', WHITE, timing, frame)
     if (frame === undefined) finishAnimations(layer, [solid])
     return solid
@@ -507,6 +523,31 @@ function layerObject(
     }
   }
 
+  if (layer.kind === 'path') {
+    // Unlike a layer's origin these values are relative to the path, including the handles.
+    const local = ([x, y]: [number, number]) => vector(x, -y, 0)
+    return {
+      ...base,
+      solid: false,
+      scale: vector(...(layer.scale ?? [1, 1]), 1),
+      angles: layerAngles(layer),
+      pathquality: layer.quality,
+      path: {
+        closed: layer.closed,
+        points: layer.points.map((point, index) => {
+          const { incoming, outgoing } = pathHandles(layer, index)
+          const manual = point.mode === 'Mirror' || point.mode === 'Independent'
+          return {
+            id: point.id,
+            mode: MAKER_HANDLE_MODES.indexOf(point.mode),
+            position: local(point.position),
+            ...(manual && { incoming: local(incoming), outgoing: local(outgoing) }),
+          }
+        }),
+      },
+    }
+  }
+
   if (layer.kind === 'group') return base
 
   if (layer.kind === 'sound') {
@@ -524,6 +565,7 @@ function layerObject(
   if (layer.kind === 'text') {
     const text = {
       ...base,
+      ...(layer.alpha !== undefined && { alpha: bound(layer.alpha, layer.bindings?.alpha, known) }),
       color: bound(unitColor(layer.color), layer.bindings?.color, known),
       ...(effects.length > 0 && { effects }),
       // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
@@ -540,18 +582,21 @@ function layerObject(
       maxwidth: layer.maxWidth ?? 500,
       opaquebackground: layer.background !== undefined,
       // The editor writes a two-component string here ("32.00000 32.00000"); the installed
-      // renderer aborts on anything but a number, and older editor projects use one too
+      // renderer aborts on anything but a number, which the editor's own older projects use. An
+      // export is in the library too, so it has a number as well
       padding: layer.padding ?? MAKER_TEXT_PADDING,
       pointsize: layer.pointSize,
       spacing: vector(...(layer.spacing ?? ([0, 0] as const))),
       text: bound(
-        layer.scripts?.text?.trim() ? layer.text : captionText(layer.text),
+        native || layer.scripts?.text?.trim() ? layer.text : captionText(layer.text),
         layer.bindings?.text,
         known,
       ),
       verticalalign: layer.verticalAlign ?? 'center',
       // Smooth font scaling, which the font effects are part of
-      ...((layer.outline || layer.blur !== undefined || layer.shadow) && { msdf: true }),
+      ...((layer.smooth || layer.outline || layer.blur !== undefined || layer.shadow) && {
+        msdf: true,
+      }),
       ...(layer.outline && {
         outline: true,
         outlinecolor: unitColor(layer.outline.color),
@@ -566,6 +611,7 @@ function layerObject(
         dropshadowsize: layer.shadow.size,
       }),
     }
+    animate(text, layer, 'alpha', 1, timing, frame)
     animate(text, layer, 'pointsize', layer.pointSize, timing, frame)
     animate(text, layer, 'color', WHITE, timing, frame)
     if (frame === undefined) finishAnimations(layer, [text])
@@ -602,6 +648,93 @@ function layerObject(
   }
 }
 
+/**
+ * Linux 1.4 plays position and angle channels but doesn't evaluate 2.9 path sources. Keep the
+ * editable curve in the document, sample just one pose for a seek and bake only on save.
+ * A native export keeps the original relationship instead of applying its motion twice.
+ */
+function applyPath(
+  object: Record<string, unknown>,
+  document: MakerDocument,
+  layer: MakerLayer,
+  frame: MakerPlayhead | undefined,
+  native: boolean,
+) {
+  if (!isMakerLayerTurnable(layer) || !layer.follow) return
+  const path = followedPath(document, layer)
+  if (!path) return
+  const { align, progress } = layer.follow
+  const timing = document.timing ?? DEFAULT_TIMING
+  const settings = layer.animations?.pathprogress
+  const clock = settings?.timing ?? timing
+  const keys = layer.tracks?.['pathprogress.0'] ?? []
+  if (native) {
+    Object.assign(object, {
+      origin: vector(0, 0, 0),
+      pathsource: path.id,
+      pathfollow: true,
+      pathalign: align,
+      pathprogress: progress,
+    })
+    if (align) object.angles = layerAngles({ ...layer, rotation: 0 })
+    animate(object, layer, 'pathprogress', progress, timing)
+    finishAnimations(layer, [object])
+    return
+  }
+
+  const poseAt = (at: number) => followPose(path, layer, at)
+  const seconds = typeof frame === 'number' ? frame / timing.fps : (frame?.seconds ?? 0)
+  const elapsed = seconds * clock.fps
+  const end = typeof frame === 'number' || frame?.end
+  const first = poseAt(
+    end && Math.abs(elapsed - clock.length) < 1e-7 ? clock.length : playbackFrame(elapsed, clock),
+  )
+  object.origin = vector(first.origin[0], document.height - first.origin[1], 0)
+  if (align && isMakerLayerTurnable(first)) object.angles = layerAngles(first)
+  if (frame !== undefined || keys.length === 0) return
+
+  // Preserve authored key positions. Cap the number of intermediate keys on long traversals.
+  const count = Math.min(clock.length, [240, 720, 1440][path.quality])
+  const frames = new Set(
+    Array.from({ length: count + 1 }, (_, i) => Math.round((i * clock.length) / count)),
+  )
+  for (const key of keys) frames.add(key.frame)
+  const xs: MakerKey[] = [],
+    ys: MakerKey[] = [],
+    turns: MakerKey[] = []
+  for (const frame of [...frames].sort((a, b) => a - b)) {
+    const pose = poseAt(frame)
+    xs.push({ frame, value: pose.origin[0], linear: true })
+    ys.push({ frame, value: document.height - pose.origin[1], linear: true })
+    if (align && isMakerLayerTurnable(pose)) {
+      let angle = turnAngle(pose.rotation ?? 0, 2)
+      const before = turns.at(-1)?.value ?? angle
+      angle += Math.round((before - angle) / (2 * Math.PI)) * (2 * Math.PI)
+      turns.push({ frame, value: angle, linear: true })
+    }
+  }
+  // The baked position takes the progress animation's place, events and links included
+  const baked = (key?: string) => (key === 'pathprogress' ? 'origin' : key)
+  const { pathprogress: _progress, ...others } = layer.animations ?? {}
+  const parent = baked(settings?.parent)
+  const motion = {
+    tracks: { 'origin.0': xs, 'origin.1': ys, 'angles.2': turns },
+    animations: {
+      ...Object.fromEntries(
+        Object.entries(others).map(([key, other]) => [
+          key,
+          { ...other, parent: baked(other.parent) },
+        ]),
+      ),
+      origin: { timing: clock, events: settings?.events, parent },
+      ...(align && { angles: { timing: clock, parent: parent ?? 'origin' } }),
+    },
+  }
+  animate(object, motion, 'origin', vector(0, 0, 0), clock)
+  if (align) animate(object, motion, 'angles', vector(0, 0, 0), clock)
+  finishAnimations(motion, [object])
+}
+
 function propertyEntry(property: MakerUserProperty, index: number) {
   const base = { index, order: 100 + index, text: property.text, type: property.type }
   if (property.type === 'bool') return { ...base, value: property.value === '1' }
@@ -624,46 +757,70 @@ function propertyEntry(property: MakerUserProperty, index: number) {
  * model and material per image layer, the maker's own document, and the list of effect and
  * particle files to bring over from the Wallpaper Engine assets directory.
  */
-export function buildProject(document: MakerDocument, frame?: MakerPlayhead): MakerBuild {
+export function buildProject(
+  document: MakerDocument,
+  frame?: MakerPlayhead,
+  format: 'linux' | 'native' = 'linux',
+): MakerBuild {
+  const native = format === 'native'
   const known = new Set(document.properties.map((property) => property.name))
   const groups = new Map(
     document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer]] : [])),
   )
   const files: MakerFile[] = []
   const copies = new Map<string, MakerCopy>()
+  const models = new Map<number, string>()
+  const materials = new Set<string>()
 
   for (const layer of document.layers) {
     for (const instance of makerLayerEffects(layer)) {
       for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
     }
     if (layer.kind === 'image' && layer.texture !== undefined) {
+      // Copies share the pixels but their bones and motions are edited independently.
+      const shared = materials.has(layer.texture)
+      const stem = shared ? `layers/${layer.id}/${layer.texture}` : layer.texture
+      models.set(layer.id, stem)
+      materials.add(layer.texture)
       files.push({
-        path: `models/${layer.texture}.json`,
+        path: `models/${stem}.json`,
         data: makerJson({
           autosize: true,
           material: `materials/${layer.texture}.json`,
           ...(layer.puppet && { puppet: layer.puppet.model }),
-          ...(layer.skeleton && { puppet: skeletonFile(layer.texture) }),
+          ...(layer.skeleton && { puppet: skeletonFile(stem) }),
         }),
       })
       if (layer.skeleton) {
         const model = skeletonModel(layer.skeleton, layer.size, `materials/${layer.texture}.json`)
-        files.push({ path: skeletonFile(layer.texture), data: writeMdl(model) })
+        files.push({ path: skeletonFile(stem), data: writeMdl(model) })
       }
       // A puppet keeps the material it came with, which adding it wrote
-      if (layer.puppet) continue
+      if (shared || layer.puppet) continue
       files.push({
         path: `materials/${layer.texture}.json`,
         data: makerJson({
           passes: [
             {
               blending: 'translucent',
-              combos: {},
               cullmode: 'nocull',
               depthtest: 'disabled',
               depthwrite: 'disabled',
-              shader: 'genericimage4',
-              textures: [layer.texture],
+              ...(layer.flag
+                ? {
+                    shader: 'flag',
+                    textures: [layer.texture, 'flag/flag_normal', 'flag/cloth'],
+                    combos: { TINT: 0 },
+                    constantshadervalues: {
+                      Speed: layer.flag.speed,
+                      Strength: layer.flag.strength,
+                    },
+                  }
+                : {
+                    shader: 'genericimage4',
+                    textures: [layer.texture],
+                    combos: layer.animated ? { SPRITESHEET: 1 } : {},
+                  }),
             },
           ],
         }),
@@ -690,7 +847,7 @@ export function buildProject(document: MakerDocument, frame?: MakerPlayhead): Ma
       order: 0,
       text: 'ui_browse_properties_scheme_color',
       type: 'color',
-      value: '0 0 0',
+      value: document.schemeColor ?? '0 0 0',
     },
   }
   // How many lights of each shape there are, which Wallpaper Engine picks its shaders by
@@ -715,7 +872,7 @@ export function buildProject(document: MakerDocument, frame?: MakerPlayhead): Ma
       file: 'scene.json',
       general: { properties, ...(audioReactive && { supportsaudioprocessing: true }) },
       // Not written by the editor until a wallpaper is shared; this app's library shows it
-      preview: MAKER_PREVIEW_FILE,
+      preview: document.preview ?? MAKER_PREVIEW_FILE,
       tags: ['Unspecified'],
       title: document.title,
       type: 'scene',
@@ -729,6 +886,9 @@ export function buildProject(document: MakerDocument, frame?: MakerPlayhead): Ma
       camera: { center: vector(0, 0, 0), eye: vector(0, 0, 1), up: vector(0, 1, 0) },
       general: {
         camerafade: true,
+        ...(document.layers.some((layer) => layer.kind === 'image' && layer.animated) && {
+          spritesheetrefreshsync: true,
+        }),
         camerapreview: true,
         clearenabled: true,
         farz: 10000,
@@ -752,16 +912,26 @@ export function buildProject(document: MakerDocument, frame?: MakerPlayhead): Ma
           document.height,
           document.timing ?? DEFAULT_TIMING,
           frame,
+          models.get(layer.id),
+          native,
         )
-        return object ? [attachScripts(object, layer)] : []
+        if (!object) return []
+        applyPath(object, document, layer, frame, native)
+        return [attachScripts(object, layer)]
       }),
       version: 5,
     }),
   })
 
-  files.push({ path: MAKER_DOCUMENT_FILE, data: `${JSON.stringify(document, null, 2)}\n` })
+  if (!native)
+    files.push({ path: MAKER_DOCUMENT_FILE, data: `${JSON.stringify(document, null, 2)}\n` })
 
-  return { files, copies: [...copies.values()] }
+  return {
+    files,
+    copies: [...copies.values()],
+    usesDepthShader:
+      !native && document.layers.some(({ kind }) => kind === 'model' || kind === 'particle'),
+  }
 }
 
 /** An image layer for a picture, centred on the canvas at its own size. */
@@ -771,7 +941,7 @@ export function imageLayer(
   texture: string,
   width: number,
   height: number,
-): MakerLayer {
+): Extract<MakerLayer, { kind: 'image' }> {
   return {
     kind: 'image',
     id,
@@ -785,12 +955,12 @@ export function imageLayer(
   }
 }
 
-/** The document of a brand-new project: the picture as one image layer, the canvas its size. */
+/** A new scene, empty for the 2D template or with one picture filling its canvas. */
 export function newDocument(
   title: string,
   width: number,
   height: number,
-  texture = 'background',
+  texture: string | null = 'background',
 ): MakerDocument {
   const document: MakerDocument = {
     version: MAKER_DOCUMENT_VERSION,
@@ -800,7 +970,9 @@ export function newDocument(
     layers: [],
     properties: [],
   }
-  document.layers.push(imageLayer(document, nextMakerId(document), texture, width, height))
+  if (texture !== null) {
+    document.layers.push(imageLayer(document, nextMakerId(document), texture, width, height))
+  }
   return document
 }
 
@@ -809,6 +981,22 @@ export function newDocument(
 /** The editor's own project folder next to an assets directory, so both apps list the result. */
 export const installProjectsDir = (assetsDir: string) =>
   path.join(path.dirname(assetsDir), 'projects/myprojects')
+
+// In 2.9 the fragment shaders include this file inside #if SOFTBLENDING. Linux 1.4
+// moves includes above that guard, so even scenes with soft blending off try to
+// sample an undeclared depth texture. Keep the guard on the project's own include.
+async function guardDepthShader(projectDir: string, assetsDir: string) {
+  const file = 'shaders/common_softblending.h'
+  const target = path.join(projectDir, file)
+  if (existsSync(target)) return
+  const source = await fs.readFile(path.join(assetsDir, file), 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error
+    return ''
+  })
+  if (!source.includes('SOFTBLEND_DEPTH_SAMPLER')) return
+  await fs.mkdir(path.dirname(target), { recursive: true })
+  await fs.writeFile(target, `#if SOFTBLENDING\n${source}\n#endif\n`, { flag: 'wx' })
+}
 
 /** Writes a build into a project folder and brings over the assets it references. */
 export async function writeProject(
@@ -822,6 +1010,7 @@ export async function writeProject(
     await fs.writeFile(target, file.data)
   }
   if (!assetsDir) return
+  if (build.usesDepthShader) await guardDepthShader(projectDir, assetsDir)
   for (const copy of build.copies) {
     const target = path.join(projectDir, copy.to)
     await fs.mkdir(path.dirname(target), { recursive: true })
@@ -849,7 +1038,7 @@ export async function readProject(id: string, dir: string): Promise<MakerProject
   const document = Schema.decodeUnknownSync(MakerDocument)(
     JSON.parse(await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')),
   )
-  const thumbnail = path.join(dir, MAKER_PREVIEW_FILE)
+  const thumbnail = path.join(dir, document.preview ?? MAKER_PREVIEW_FILE)
   const [saved, previewed] = await Promise.all([
     modified(path.join(dir, MAKER_DOCUMENT_FILE)),
     modified(thumbnail),
@@ -860,7 +1049,7 @@ export async function readProject(id: string, dir: string): Promise<MakerProject
     document,
     ...(previewed !== null && { thumbnail }),
     updatedAt: Math.max(saved ?? 0, previewed ?? 0),
-    thumbnailStale: previewed === null || previewed < (saved ?? 0),
+    thumbnailStale: !document.preview && (previewed === null || previewed < (saved ?? 0)),
   }
 }
 
@@ -1126,6 +1315,10 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
       const layer = document.layers.find(({ id }) => id === object.id)
       const tracks = layer && 'tracks' in layer ? (layer.tracks ?? {}) : {}
       const seeked = [...new Set(Object.keys(tracks).map((field) => field.split('.')[0]))]
+      if (layer && 'follow' in layer && layer.follow) {
+        seeked.push('origin')
+        if (layer.follow.align) seeked.push('angles')
+      }
       bind(object, object.id, seeked)
       bind(object.instanceoverride ?? {}, object.id, seeked)
     } else {
@@ -1155,7 +1348,11 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
   const skeletons = document.layers.flatMap((layer) =>
     layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
   )
-  const shape = makerJson([scene, project.general, skeletons])
+  // The renderer doesn't read a path's own points: what follows it moves by its live position
+  const objects = scene.objects.map(
+    ({ path: _path, pathquality: _quality, ...object }: Record<string, unknown>) => object,
+  )
+  const shape = makerJson([{ ...scene, objects }, project.general, skeletons])
   Object.assign(project.general.properties, properties)
   return {
     shape,
@@ -1193,13 +1390,8 @@ export async function showInPreview(
   }
 }
 
-/**
- * Writes the folder a live preview plays from: the bound scene, and hard links to the project's
- * own files, as the renderer opens nothing outside the folder it plays. It goes beside the folder
- * of projects, as a change inside a project would make it look newly added to the library. Folders
- * left by an app that was killed go.
- */
-async function writeLiveCopy(root: string, id: string, document: MakerDocument, test = false) {
+/** An empty folder beside the projects, deleted when the app quits. */
+async function newLiveCopy(root: string) {
   const beside = path.dirname(root)
   for (const name of await fs.readdir(beside)) {
     const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
@@ -1208,6 +1400,63 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument, 
   const copy = await fs.mkdtemp(path.join(beside, `.wallpaperx-preview-${process.pid}-`))
   if (!process.listeners('exit').includes(removeLiveCopies)) process.on('exit', removeLiveCopies)
   liveCopies.add(copy)
+  return copy
+}
+
+/**
+ * Draws a project from a copy, so it can be saved while the renderer is still busy. `exclusive`
+ * runs what reads or writes the project itself; the frame becomes its preview image through
+ * `keep`, unless the project changed since.
+ */
+export async function captureProject(
+  root: string,
+  id: string,
+  options: Omit<RenderOptions, 'projectDir' | 'width' | 'height' | 'settleMs'> & {
+    particleSettleMs: number
+  },
+  exclusive: <A>(run: () => Promise<A>) => Promise<A>,
+  keep: (dir: string, frame: Buffer) => Promise<void>,
+): Promise<Buffer> {
+  const dir = path.join(root, id)
+  const saved = () => modified(path.join(dir, MAKER_DOCUMENT_FILE))
+  const { copy, document, at } = await exclusive(async () => {
+    const { document } = await readProject(id, dir)
+    const copy = await newLiveCopy(root)
+    try {
+      await hostExecFileAsync('cp', ['-a', `${dir}/.`, copy])
+    } catch (error) {
+      await removeLiveCopy(copy)
+      throw error
+    }
+    return { copy, document, at: await saved() }
+  })
+  try {
+    const { particleSettleMs, ...rest } = options
+    const frame = await renderProject({
+      ...rest,
+      projectDir: copy,
+      ...previewSize(document.width, document.height),
+      ...(document.layers.some(({ kind }) => kind === 'particle') && {
+        settleMs: particleSettleMs,
+      }),
+    })
+    await exclusive(async () => {
+      if (!document.preview && (await saved()) === at) await keep(dir, frame)
+    })
+    return frame
+  } finally {
+    await removeLiveCopy(copy)
+  }
+}
+
+/**
+ * Writes the folder a live preview plays from: the bound scene, and hard links to the project's
+ * own files, as the renderer opens nothing outside the folder it plays. It goes beside the folder
+ * of projects, as a change inside a project would make it look newly added to the library. Folders
+ * left by an app that was killed go.
+ */
+async function writeLiveCopy(root: string, id: string, document: MakerDocument, test = false) {
+  const copy = await newLiveCopy(root)
   try {
     const entries = await fs.readdir(path.join(root, id), { withFileTypes: true })
     const folders = entries.flatMap((entry) =>
@@ -1217,8 +1466,11 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument, 
     if (test) {
       // Test the same literal values as the applied wallpaper, without live bindings.
       for (const { path: name, data } of buildProject(document).files) {
-        if (name === 'project.json' || name === 'scene.json')
-          await fs.writeFile(path.join(copy, name), data)
+        // Draft layers can introduce per-layer model files for a shared texture. Copy those
+        // generated files too, while keeping the test copy's original imported assets linked.
+        if (name === MAKER_DOCUMENT_FILE) continue
+        await fs.mkdir(path.dirname(path.join(copy, name)), { recursive: true })
+        await fs.writeFile(path.join(copy, name), data)
       }
       return { dir: copy }
     }
@@ -1251,6 +1503,8 @@ export interface StreamOptions {
   pointerSession?: string
   /** A private test copy with a console, independent of the live editor. */
   testSession?: string
+  /** The preset browser owns a disposable scene, separate from the live project. */
+  preset?: boolean
   /** The preview that takes edits while this stream plays its copy, deleted when it ends. */
   live?: LivePreview
 }
@@ -1277,6 +1531,7 @@ export function streamProject({
   fps,
   pointerSession,
   testSession,
+  preset,
   live,
 }: StreamOptions): ReadableStream<Uint8Array> {
   const args = [
@@ -1294,7 +1549,7 @@ export function streamProject({
     ...(testSession && { env: { ...process.env, HOME: projectDir, LWE_SCRIPT_CONSOLE: '1' } }),
   })
   const { exited, detail } = watchRenderer(proc)
-  if (live || testSession) void exited.then(() => removeLiveCopy(projectDir))
+  if (live || testSession || preset) void exited.then(() => removeLiveCopy(projectDir))
   if (testSession) {
     const output: ScriptConsole = { errors: {}, logs: [], properties: {} }
     scriptConsoles.set(testSession, output)
@@ -1420,8 +1675,9 @@ export async function makerPreviewResponse(
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
   // Before the project is read, so an edit saved since is not taken by the preview this replaces
+  const preset = url.searchParams.get('preset')
   const live: LivePreview = { id, steady: url.searchParams.has('steady') }
-  if (!test) livePreview = live
+  if (!test && !preset) livePreview = live
   const { install, canStream, canEditLive } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
@@ -1429,6 +1685,47 @@ export async function makerPreviewResponse(
   const dir = path.join(install?.root ?? '', id)
   const project = install && (await readProject(id, dir).catch(() => null))
   if (!project) return new Response('No such project', { status: 404, headers })
+  if (preset) {
+    const asset = MAKER_PARTICLE_PRESETS.find((item) => item.id === preset)
+    if (!asset) return new Response('No such preset', { status: 404, headers })
+    const document = newDocument(asset.name, 1920, 1080, null)
+    document.layers.push({
+      kind: 'particle',
+      id: nextMakerId(document),
+      name: asset.name,
+      preset,
+      origin: [960, 540],
+      visible: true,
+    })
+    const projectDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wallpaperx-preset-'))
+    if (!process.listeners('exit').includes(removeLiveCopies)) process.on('exit', removeLiveCopies)
+    liveCopies.add(projectDir)
+    try {
+      await writeProject(projectDir, buildProject(document), install.assetsDir)
+      request.signal.throwIfAborted()
+      return new Response(
+        streamProject({
+          projectDir,
+          assetsDir: install.assetsDir,
+          width: 480,
+          height: 270,
+          fps: MAKER_PREVIEW_FPS / 2,
+          pointerSession: request.url,
+          preset: true,
+        }),
+        {
+          headers: {
+            ...headers,
+            'content-type': 'application/octet-stream',
+            'cache-control': 'no-store',
+          },
+        },
+      )
+    } catch {
+      await removeLiveCopy(projectDir)
+      return new Response('Could not preview this preset', { status: 500, headers })
+    }
+  }
   if (test) {
     const draft: unknown = await request.json().catch(() => null)
     if (!testSession || !Schema.is(MakerDocument)(draft))

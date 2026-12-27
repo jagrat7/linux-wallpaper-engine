@@ -1,4 +1,5 @@
-import { ChevronRight, Eye, EyeOff, Trash2, Volume2, VolumeX } from 'lucide-react'
+import { use } from 'react'
+import { ChevronRight, Eye, EyeOff, Lock, LockOpen, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { MAKER_FONTS, makerLayerEffects, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { Sortable, SortableHandle, SortableItem } from '@/components/ui/sortable'
@@ -15,6 +16,7 @@ import {
 import { cn } from '@/lib/utils'
 import { EffectRow } from './effect-row'
 import { LAYER_ICONS } from './layer-icons'
+import { PathContext } from './path-context'
 import { PartRow, REVEAL } from './part-row'
 
 const ROW_ICON = 'text-muted-foreground size-3.5 shrink-0'
@@ -29,8 +31,8 @@ interface LayerRowProps {
   /** Picks the layer, on one of its rows or, without one, its first. */
   onSelect: (part?: LayerPart) => void
   change: MakerChange
-  /** Absent when the layer is the last one, which a wallpaper needs. */
-  onRemove?: () => void
+  onLock: () => void
+  onRemove: () => void
   /** Indented under the group it is in. */
   nested?: boolean
   onRemoveEffect: (effectId: number) => void
@@ -49,9 +51,11 @@ export function LayerRow({
   onSelect,
   change,
   onRemove,
+  onLock,
   onRemoveEffect,
   nested,
 }: LayerRowProps) {
+  const { editing: editingPath } = use(PathContext)
   const Icon = LAYER_ICONS[layerKind(layer)]
   const label = layerLabel(layer)
   const effects = makerLayerEffects(layer)
@@ -80,6 +84,13 @@ export function LayerRow({
         onSelect={() => {
           onOpenChange(true)
           onSelect()
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Delete' && event.key !== 'Backspace') return
+          // While this path's points are edited, Delete is for the picked one
+          if (editingPath && layer.kind === 'path' && part !== null) return
+          event.preventDefault()
+          onRemove()
         }}
         handle={
           <>
@@ -115,22 +126,30 @@ export function LayerRow({
                 )
               }
             />
-            {onRemove && (
+            {layer.kind !== 'sound' && (
               <IconButton
-                icon={Trash2}
+                icon={layer.locked ? Lock : LockOpen}
                 size="sm"
-                className={cn(REVEAL, 'hover:text-destructive')}
-                aria-label={`Remove ${label}`}
-                title="Remove"
-                onClick={onRemove}
+                className={cn(!layer.locked && REVEAL)}
+                title={layer.locked ? 'Unlock' : 'Lock'}
+                aria-label={`${layer.locked ? 'Unlock' : 'Lock'} ${label}`}
+                onClick={onLock}
               />
             )}
+            <IconButton
+              icon={Trash2}
+              size="sm"
+              className={cn(REVEAL, 'hover:text-destructive')}
+              aria-label={`Remove ${label}`}
+              title="Remove"
+              onClick={onRemove}
+            />
           </>
         }
       />
 
       {open && (
-        <div className="border-border/65 mt-0.5 ml-[2.375rem] space-y-0.5 border-l pl-1">
+        <div className="border-border/65 mt-0.5 ml-6 space-y-0.5 border-l pl-1">
           <PartRow
             part={`${layer.id}:settings`}
             icon={<Icon className={ROW_ICON} aria-hidden />}
