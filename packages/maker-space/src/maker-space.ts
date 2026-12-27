@@ -33,6 +33,7 @@ const uniform = (scale: number): MakerVector => [scale, scale, scale]
 export function placeNew<L extends MakerLayer>(
   document: Pick<MakerDocument, 'space'>,
   layer: L,
+  ownSize = false,
 ): L {
   const { space } = document
   if (!space) return layer
@@ -46,7 +47,7 @@ export function placeNew<L extends MakerLayer>(
       return { ...layer, place: { ...place, scale: uniform(NEW_SIZE / 500) } }
     case 'model': {
       // Kept at its own size when that can be seen; models come in any unit
-      const fits = layer.extent > NEW_SIZE / 5 && layer.extent < NEW_SIZE * 5
+      const fits = ownSize || (layer.extent > NEW_SIZE / 5 && layer.extent < NEW_SIZE * 5)
       return { ...layer, place: { ...place, scale: uniform(fits ? 1 : NEW_SIZE / layer.extent) } }
     }
     case 'light': {
@@ -58,6 +59,8 @@ export function placeNew<L extends MakerLayer>(
         place: { ...place, origin: [x + 1.5, y + 3, z + 2] },
       }
     }
+    case 'sprite':
+      return { ...layer, place }
     case 'camera':
       return {
         ...layer,

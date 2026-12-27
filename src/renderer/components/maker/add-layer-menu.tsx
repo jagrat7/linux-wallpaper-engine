@@ -12,6 +12,7 @@ import {
   Sparkles,
   Spline,
   Square,
+  Sun,
   Type,
   Video,
 } from 'lucide-react'
@@ -28,7 +29,7 @@ interface AddLayerMenuProps {
   /** Adds a layer of a kind; a picture, model or sound one asks for its file first. */
   onAdd: (kind: NewLayerKind) => void
   addingImage: boolean
-  /** In a 3D scene, which has no canvas to draw a path on. */
+  /** In a 3D scene, which alone has sprites. */
   space?: boolean
   /** The renderer sees a scene through camera layers. */
   cameras?: boolean
@@ -121,6 +122,12 @@ export function AddLayerMenu({
             <Lightbulb className="size-4" />
             Light
           </DropdownMenuItem>
+          {space && (
+            <DropdownMenuItem onClick={() => add('sprite')}>
+              <Sun className="size-4" />
+              Sprite
+            </DropdownMenuItem>
+          )}
           {cameras && (
             <DropdownMenuItem onClick={() => add('camera')}>
               <Video className="size-4" />

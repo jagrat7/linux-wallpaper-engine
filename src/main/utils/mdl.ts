@@ -57,6 +57,8 @@ const VERTEX_BYTES: Record<number, number> = {
   0x100000: 8,
   0x200000: 12,
   0x400000: 16,
+  0x4000000: 8,
+  0x8000000: 4,
 }
 // Position, normal, tangent and uv, and the same with bones
 const MODEL_FORMATS = [0xf, 0x180000f]

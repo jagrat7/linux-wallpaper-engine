@@ -34,6 +34,7 @@ import {
   type MakerUserProperty,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
+import { MAKER_SUN, type MakerMaterial } from '@wallpaperx/contracts/maker-material'
 import { layerGroup, regroupInSpace } from './maker-space'
 export { layerGroup }
 
@@ -178,6 +179,42 @@ export type NewLayerKind = MakerLayerKind | 'composition'
 /** What a layer was added as: its kind, or a composition layer for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
   layer.kind === 'image' && layer.texture === undefined ? 'composition' : layer.kind
+
+/** Changes a material for every model that has it, as they read one file. */
+export const changeMaterial = (
+  document: MakerDocument,
+  file: string,
+  edit: Partial<MakerMaterial>,
+): MakerDocument => ({
+  ...document,
+  layers: document.layers.map((layer) => {
+    const material = layer.kind === 'model' && layer.materials?.[file]
+    if (!material) return layer
+    return { ...layer, materials: { ...layer.materials, [file]: { ...material, ...edit } } }
+  }),
+})
+
+export const addSpriteLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'sprite',
+      id: nextMakerId(document),
+      name: 'Sprite',
+      visible: true,
+      origin: [document.width / 2, document.height / 2],
+      texture: MAKER_SUN,
+      size: 1,
+      color: '1 1 1',
+      alpha: 1,
+      facing: 'screen',
+      axis: [0, 1, 0],
+      turn: 0,
+      glow: true,
+    },
+  ],
+})
 
 type GroupableLayer = Exclude<MakerLayer, { kind: 'sound' | 'path' | 'particle' }>
 
@@ -1102,6 +1139,7 @@ const SETTINGS_TITLES = {
   sound: 'Sound',
   light: 'Light',
   camera: 'Camera',
+  sprite: 'Sprite',
   group: 'Group',
 } as const
 

@@ -50,6 +50,7 @@ import {
   addParticleLayer,
   addGroupLayer,
   addSolidLayer,
+  addSpriteLayer,
   addTextLayer,
   canHaveBones,
   changeLayer,
@@ -87,6 +88,7 @@ import { Timeline } from './timeline'
 import { MakerPreview, type PreviewHandle } from './maker-preview'
 import { MaskPainter } from './mask-painter'
 import { ModelChoiceDialog } from './model-choice-dialog'
+import { ModelImportDialog, type ModelImport } from './model-import-dialog'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
 import { SceneScriptEditor } from './scene-script-editor'
@@ -164,6 +166,9 @@ export function MakerEditor({
   }
   const [dialog, setDialog] = useState<ProjectOperation['kind'] | null>(null)
   const [assets, setAssets] = useState(false)
+  const [importing, setImporting] = useState(false)
+  // What the next picked model is brought in without
+  const modelImport = useRef<ModelImport>({})
   const browse = () => setAssets(true)
   const preview = useRef<PreviewHandle>(null)
   const view = useEditorView()
@@ -389,7 +394,7 @@ export function MakerEditor({
         ? { kind: 'addImage', id: project.id, image: (await pickImage(file)).image }
         : kind === 'sound'
           ? { kind: 'addSound', id: project.id, sound: await pickSound(file) }
-          : { kind: 'addModel', id: project.id, path: pickModel(file) },
+          : { kind: 'addModel', id: project.id, path: pickModel(file), ...modelImport.current },
     )
 
   // Has the service add a layer made from a file; `read` reads it, or throws an error to show
@@ -424,7 +429,11 @@ export function MakerEditor({
 
   const addLayer = (kind: NewLayerKind, preset?: string) => {
     view.setClean(false)
-    if (kind === 'image' || kind === 'sound' || kind === 'model') {
+    if (kind === 'model') {
+      setImporting(true)
+      return
+    }
+    if (kind === 'image' || kind === 'sound') {
       fileInputs.current[kind]?.click()
       return
     }
@@ -445,7 +454,9 @@ export function MakerEditor({
                     ? addLightLayer(current)
                     : kind === 'camera'
                       ? addCameraLayer(current)
-                      : addParticleLayer(current, preset)
+                      : kind === 'sprite'
+                        ? addSpriteLayer(current)
+                        : addParticleLayer(current, preset)
       const next = {
         ...added,
         layers: added.layers.map((layer, index) =>
@@ -875,6 +886,17 @@ export function MakerEditor({
                   }}
                 />
               ))}
+              <ModelImportDialog
+                canPaint={snapshot.canPlayMotion}
+                open={importing}
+                space={document.space !== undefined}
+                onClose={() => setImporting(false)}
+                onChoose={(options) => {
+                  setImporting(false)
+                  modelImport.current = options
+                  fileInputs.current.model?.click()
+                }}
+              />
               <ModelChoiceDialog
                 models={modelChoice?.models ?? null}
                 onClose={() => setModelChoice(null)}

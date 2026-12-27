@@ -307,6 +307,12 @@ export class SpaceViewport {
         if (picked) this.shots(document, layer, path)
         if (layer.id === through) continue
       }
+      if (layer.kind === 'sprite' && layer.facing === 'screen') {
+        // Turned as the renderer turns it, to the viewer
+        const scale = new Vector3().setFromMatrixScale(object.matrix)
+        const at = new Vector3().setFromMatrixPosition(object.matrix)
+        object.matrix.compose(at, this.camera.quaternion, scale)
+      }
       const extent = this.outline(document, layer)
       if (extent) {
         const [geometry, offset] = extent
@@ -373,6 +379,7 @@ export class SpaceViewport {
     if (layer.kind === 'image' || layer.kind === 'solid') {
       return [new PlaneGeometry(...layer.size), new Vector3()]
     }
+    if (layer.kind === 'sprite') return [new PlaneGeometry(layer.size, layer.size), new Vector3()]
     if (layer.kind !== 'text') return null
     const { left, top, width, height } = layerBox(
       { ...layer, scale: undefined, origin: [0, 0], tracks: undefined, parent: undefined },

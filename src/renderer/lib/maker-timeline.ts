@@ -141,7 +141,7 @@ export function channels(
       }
       return result
     }
-    if (!space) {
+    if (!space && layer.kind !== 'sprite') {
       add(layer, 'origin', 'Position', [...layer.origin, layer.depth ?? 0], { step: 1 })
       if (layer.kind === 'model') {
         add(layer, 'angles', 'Rotation (°)', layer.rotation, { step: 1 })
@@ -151,6 +151,12 @@ export function channels(
         if (layer.shape !== 'tube') add(layer, 'angles', 'Tilt (°)', tilt, { step: 1 }, 1)
         add(layer, 'angles', 'Direction (°)', direction, { step: 1 }, 2)
       }
+    }
+    if (layer.kind === 'sprite') {
+      add(layer, 'size', 'Width', layer.size, { min: 0.001, step: 0.05 })
+      add(layer, 'color', 'Tint', layer.color, unit)
+      add(layer, 'alpha', 'Opacity', layer.alpha, unit)
+      return result
     }
     if (layer.kind === 'light') {
       add(layer, 'color', 'Color', layer.color, unit)

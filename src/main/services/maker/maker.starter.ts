@@ -6,6 +6,7 @@ import {
   MAKER_PATH_TIMING,
 } from '@wallpaperx/contracts/maker-space'
 import { viewRotation } from '@wallpaperx/maker-space'
+import { readLook } from '../../utils/maker-material'
 import { makerJson, type MakerFile } from '../../utils/maker-project'
 import { writeMdl, type ModelMesh } from '../../utils/mdl-writer'
 
@@ -13,21 +14,16 @@ import { writeMdl, type ModelMesh } from '../../utils/mdl-writer'
 // wallpaperui.dll) and ships no files for it, so this one is ours: something to light and look at.
 
 /** A flat, single-colour material that takes the scene's lights and shadows. */
-const plainMaterial = (color: string) =>
-  makerJson({
-    passes: [
-      {
-        blending: 'normal',
-        cullmode: 'normal',
-        depthtest: 'enabled',
-        depthwrite: 'enabled',
-        shader: 'generic4',
-        combos: { LIGHTING: 1, FOG: 1 },
-        constantshadervalues: { color, metallic: 0, roughness: 0.7 },
-        textures: ['util/white'],
-      },
-    ],
-  })
+const plainPass = (color: string) => ({
+  blending: 'normal',
+  cullmode: 'normal',
+  depthtest: 'enabled',
+  depthwrite: 'enabled',
+  shader: 'generic4',
+  combos: { LIGHTING: 1, FOG: 1 },
+  constantshadervalues: { color, metallic: 0, roughness: 0.7 },
+  textures: ['util/white'],
+})
 
 /** A box around the origin, each side with corners of its own so its edges stay sharp. */
 function box(material: string, [width, height, depth]: [number, number, number]): ModelMesh {
@@ -76,7 +72,7 @@ export function starterScene(
     visible: true,
     origin: [width / 2, height / 2] as [number, number],
   })
-  const layers: MakerLayer[] = solids.map(({ name, stem, size, y }, index) => ({
+  const layers: MakerLayer[] = solids.map(({ name, stem, size, y, color }, index) => ({
     ...layer(17 + index, name),
     kind: 'model',
     model: `models/${stem}.mdl`,
@@ -84,6 +80,7 @@ export function starterScene(
     bounds: [...size.map((side) => -side / 2), ...size.map((side) => side / 2)],
     size: height / 2,
     rotation: [0, 0, 0],
+    materials: { [`materials/${stem}.json`]: { values: {}, file: readLook(plainPass(color)) } },
     place: { ...MAKER_DEFAULT_PLACE, origin: [0, y, 0] },
   }))
   layers.push(
@@ -144,7 +141,7 @@ export function starterScene(
         path: `models/${stem}.mdl`,
         data: writeMdl({ meshes: [box(`materials/${stem}.json`, [...size])] }),
       },
-      { path: `materials/${stem}.json`, data: plainMaterial(color) },
+      { path: `materials/${stem}.json`, data: makerJson({ passes: [plainPass(color)] }) },
     ]),
   }
 }

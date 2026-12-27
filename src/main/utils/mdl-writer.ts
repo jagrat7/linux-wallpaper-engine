@@ -14,6 +14,8 @@ export interface ModelMesh {
   indices: ArrayLike<number>
   /** The four bones that move each vertex, and by how much of the whole. */
   joints?: ArrayLike<number>
+  /** Four per vertex from 0 to 1: red, green, blue and opacity. */
+  colors?: ArrayLike<number>
   weights?: ArrayLike<number>
 }
 
@@ -48,6 +50,8 @@ export interface ModelData {
 
 const STATIC_FORMAT = 0xf
 const SKINNED_FORMAT = 0x180000f
+/** `a_Color4u`: four bytes at the end of a vertex. */
+const COLOR_FORMAT = 0x8000000
 /** Triangles name their vertices in 16 bits. */
 export const MAX_MESH_VERTICES = 0xffff
 
@@ -103,7 +107,7 @@ function surface({ positions, normals, uvs, indices }: ModelMesh) {
 }
 
 function meshBytes(mesh: ModelMesh, skinned: boolean, puppet: boolean, version: number) {
-  const { material, positions, uvs, indices, joints, weights } = mesh
+  const { material, positions, uvs, indices, joints, weights, colors } = mesh
   const count = positions.length / 3
   if (count > MAX_MESH_VERTICES) throw new Error('One part of the model has too many points')
   const bounds = puppet
@@ -126,12 +130,15 @@ function meshBytes(mesh: ModelMesh, skinned: boolean, puppet: boolean, version: 
         ]
       : []),
     f32([uvs[index * 2], uvs[index * 2 + 1]]),
+    ...(colors
+      ? [u8(...[0, 1, 2, 3].map((part) => Math.round((colors[index * 4 + part] ?? 1) * 255)))]
+      : []),
   ])
   return Buffer.concat([
     text(material),
     u32(0),
     f32(bounds),
-    u32(skinned ? SKINNED_FORMAT : STATIC_FORMAT),
+    u32((skinned ? SKINNED_FORMAT : STATIC_FORMAT) | (colors ? COLOR_FORMAT : 0)),
     blob(Buffer.concat(vertices)),
     blob(Buffer.from(Uint16Array.from(indices).buffer)),
     // No original positions, parts or part groups

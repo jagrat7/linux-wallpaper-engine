@@ -30,7 +30,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment and progress animation. Linux 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
-| 23 | 3D scenes | [x] A 3D template, cameras and camera paths, lighting, state machines; see [3D scenes](#3d-scenes). Workshop publishing is left out: since 2.9, uploads made outside Wallpaper Engine get the uploader banned. |
+| 23 | 3D scenes | [x] A 3D template, cameras and camera paths, lighting, state machines, sprites and materials; see [3D scenes](#3d-scenes). Workshop publishing is left out: since 2.9, uploads made outside Wallpaper Engine get the uploader banned. |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -133,10 +133,15 @@ The renderer draws the scene and the editor only its outlines and handles over i
 
 **Motion of 3D models** (`MotionPlayer.cpp`): state machines, blends by one or two values, synchronization markers and root motion, by the [2.9 documentation](https://docs.wallpaperengine.io/en/scene/models/statemachines.html). Scripts have `requestTarget`, `getTarget`, `getState`, `getAvailableTargetRequests` and the four blend parameter functions on `thisLayer.getAnimationLayer(…)`, and get a state's events in `animationEvent`.
 
+**Materials** offer the options annotated in `generic4.vert` and `generic4.frag`, and how pictures repeat, mirror or stop, as flags in the `.tex` (bits 7 to 10, read from `resourcecompiler64.exe` `0x14006c140`). The file as it came stays beside the changed one as `.original`. Vertex colours are `a_Color4u`, bit 0x8000000 of a mesh's format.
+
+**Sprites** use `billboard4` and the fields of `wallpaper64.exe`'s sprite (`0x1402861b0`). How much of one shows is measured against the models' depth.
+
 Still open:
 
 - State machines, blends, markers and the root bone are saved beside the model as `lwemotion`. Wallpaper Engine keeps them inside the `.mdl` (section `MDLA0007`), so an export plays the plain animation instead, and those a model file brings are not read. No installed Workshop scene has any to check a reader against.
 - Easing curves, random transitions and root motion follow the documentation, not a comparison with Wallpaper Engine on Windows.
+- Reflections: the material option is not offered.
 - A camera path on a global timeline or the time of day.
 
 ## SceneScript

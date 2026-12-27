@@ -30,6 +30,7 @@ import {
   canGroup,
   groupsFor,
   needsSpace,
+  changeMaterial,
   layerGroup,
   setLayerGroup,
   showLayerWhen,
@@ -40,8 +41,10 @@ import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
 import { FollowSettings } from './follow-settings'
+import { MaterialSettings } from './material-settings'
 import { MotionEditor } from './motion-editor'
 import { PathSettings } from './path-settings'
+import { SpriteSettings } from './sprite-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
@@ -287,6 +290,27 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             update(field, (current) =>
               current.kind === 'light' ? { ...current, ...edit } : current,
             )
+          }
+        />
+      )}
+
+      {layer.kind === 'sprite' && (
+        <SpriteSettings
+          layer={layer}
+          update={(field, edit) =>
+            update(field, (current) =>
+              current.kind === 'sprite' ? { ...current, ...edit } : current,
+            )
+          }
+        />
+      )}
+
+      {layer.kind === 'model' && (
+        <MaterialSettings
+          layer={layer}
+          space={document.space !== undefined}
+          update={(group, file, edit) =>
+            change((current) => changeMaterial(current, file, edit), { group })
           }
         />
       )}

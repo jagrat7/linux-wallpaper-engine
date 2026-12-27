@@ -66,6 +66,14 @@ import {
 } from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
 import type { MakerMotion } from '@wallpaperx/contracts/maker-motion'
+import {
+  applyMaterials,
+  materialPatches,
+  spriteFields,
+  spriteMaterial,
+  spritePass,
+  type MaterialPatch,
+} from './maker-material'
 import { motionName, motionSource } from './maker-motion'
 import { lightCounts, lightFields } from './maker-light'
 import {
@@ -103,6 +111,7 @@ export interface MakerBuild {
   files: MakerFile[]
   copies: MakerCopy[]
   usesDepthShader: boolean
+  materials: MaterialPatch[]
 }
 
 export const MAKER_PREVIEW_FILE = 'preview.jpg'
@@ -586,6 +595,21 @@ function layerObject(
     return camera
   }
 
+  if (layer.kind === 'sprite') {
+    // Only a 3D scene has sprites
+    if (!space) return null
+    const sprite = {
+      ...base,
+      ...spriteFields(layer),
+      color: unitColor(layer.color),
+      alpha: layer.alpha,
+    }
+    for (const field of ['size', 'alpha'] as const) animate(sprite, layer, field, 1, timing, frame)
+    animate(sprite, layer, 'color', WHITE, timing, frame)
+    if (frame === undefined) finishAnimations(layer, [sprite])
+    return sprite
+  }
+
   if (layer.kind === 'model') {
     const model = {
       ...base,
@@ -926,6 +950,11 @@ export function buildProject(
         }),
       })
     }
+    if (layer.kind === 'sprite')
+      files.push({
+        path: spriteMaterial(layer.id),
+        data: makerJson({ passes: [spritePass(layer)] }),
+      })
     if (layer.kind === 'camera')
       files.push({ path: cameraPathFile(layer.id), data: makerJson(cameraPaths(layer)) })
     if (layer.kind === 'particle') {
@@ -1033,6 +1062,7 @@ export function buildProject(
   return {
     files,
     copies: [...copies.values()],
+    materials: materialPatches(document.layers),
     usesDepthShader:
       !native && document.layers.some(({ kind }) => kind === 'model' || kind === 'particle'),
   }
@@ -1113,6 +1143,7 @@ export async function writeProject(
     await fs.mkdir(path.dirname(target), { recursive: true })
     await fs.writeFile(target, file.data)
   }
+  await applyMaterials(projectDir, build.materials)
   if (!assetsDir) return
   if (build.usesDepthShader) await guardDepthShader(projectDir, assetsDir)
   for (const copy of build.copies) {
@@ -1474,6 +1505,8 @@ export function bindDocument(
         'parallaxDepth',
         'intensity',
         ...(inSpace ? ['radius', 'innercone', 'outercone', 'zoom'] : []),
+        // A picture's has two sides, and is read once
+        ...(object.sprite ? ['size'] : []),
         ...Object.keys(LIVE_LAYER),
       ])
     }
@@ -1494,6 +1527,10 @@ export function bindDocument(
   const skeletons = document.layers.flatMap((layer) =>
     layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
   )
+  // As are materials, which only a fresh start reads
+  const looks = document.layers.flatMap((layer) =>
+    layer.kind === 'sprite' ? [spritePass(layer)] : [],
+  )
   // The renderer doesn't read a path's own points: what follows it moves by its live position
   const objects = scene.objects.map(
     ({ path: _path, pathquality: _quality, lwemotion, ...object }: SceneObject) => ({
@@ -1501,7 +1538,13 @@ export function bindDocument(
       lwemotion: lwemotion && playedMotion(lwemotion),
     }),
   )
-  const shape = makerJson([{ ...scene, objects }, project.general, skeletons])
+  const shape = makerJson([
+    { ...scene, objects },
+    project.general,
+    skeletons,
+    looks,
+    materialPatches(document.layers),
+  ])
   Object.assign(project.general.properties, properties)
   return {
     shape,

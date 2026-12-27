@@ -337,13 +337,13 @@ export const writeAction = async (
   }
   await sweepMasks(dir)
   // The document on disk with one more layer on top
-  const addLayer = async (layer: (document: MakerDocument) => MakerLayer) => {
+  const addLayer = async (layer: (document: MakerDocument) => MakerLayer, ownSize = false) => {
     const { document } = await readProject(action.id, dir)
     await writeProject(
       dir,
       buildProject({
         ...document,
-        layers: [...document.layers, placeNew(document, layer(document))],
+        layers: [...document.layers, placeNew(document, layer(document), ownSize)],
       }),
       assetsDir,
     )
@@ -386,7 +386,7 @@ export const writeAction = async (
   } else if (action.kind === 'addModel') {
     const added = await addModel(dir, action, assetsDir, canAnimateModels)
     if ('models' in added) return { success: true, models: added.models }
-    await addLayer(added.layer)
+    await addLayer(added.layer, action.ownSize)
     return { success: true, project: await readProject(action.id, dir), note: added.note }
   } else {
     await writeProject(dir, buildProject(action.document), assetsDir)

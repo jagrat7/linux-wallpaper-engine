@@ -72,6 +72,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
     layer.kind !== 'group' &&
     layer.kind !== 'model' &&
     layer.kind !== 'light' &&
+    layer.kind !== 'sprite' &&
     document.scene?.values.cameraparallax === true
       ? (layer.parallaxDepth ?? [1, 1])
       : null

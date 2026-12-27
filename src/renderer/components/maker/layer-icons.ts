@@ -8,6 +8,7 @@ import {
   Music,
   Sparkles,
   Square,
+  Sun,
   Type,
   Video,
 } from 'lucide-react'
@@ -23,6 +24,7 @@ export const LAYER_ICONS = {
   sound: Music,
   light: Lightbulb,
   camera: Video,
+  sprite: Sun,
   group: Folder,
   path: Spline,
   composition: Layers,

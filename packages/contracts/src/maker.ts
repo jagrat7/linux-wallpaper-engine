@@ -1,5 +1,6 @@
 import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
 import { MakerLightFields } from './maker-light'
+import { MakerMaterial, MakerSpriteFields } from './maker-material'
 import { MakerMotion, MakerMotionSource } from './maker-motion'
 import { MakerCameraFields, MakerCameraPose, MakerPlace, MakerView } from './maker-space'
 import { Schema } from 'effect'
@@ -479,6 +480,71 @@ export const MAKER_SCENE_OPTIONS = MAKER_SCENE_SECTIONS.flatMap((section) => [
   ...section.options,
 ])
 
+// The options of a 3D model's material, from the annotations in assets/shaders/generic4.vert and .frag
+const materialCombo = (key: string, label: string, on: boolean, when?: MakerCondition[]) =>
+  ({
+    key,
+    label,
+    control: 'bool',
+    default: on,
+    target: 'combo',
+    passes: [0],
+    when,
+  }) as MakerEffectProperty
+const materialValue = (
+  key: string,
+  label: string,
+  value: number,
+  max: number,
+  when?: MakerCondition[],
+) =>
+  ({
+    ...sceneOption({
+      key,
+      label,
+      control: 'slider',
+      default: value,
+      min: 0,
+      max,
+      step: 0.01,
+      when,
+    }),
+  }) as MakerEffectProperty
+export const MAKER_MATERIAL_OPTIONS: MakerEffectProperty[] = [
+  sceneOption({ key: 'color', label: 'Tint', control: 'color', default: '1 1 1' }),
+  materialValue('alpha', 'Opacity', 1, 1),
+  materialValue('brightness', 'Brightness', 1, 10),
+  materialCombo('LIGHTING', 'Lighting', true),
+  materialValue('roughness', 'Roughness', 0.7, 1, onlyWhen('LIGHTING')),
+  materialValue('metallic', 'Metallic', 0, 1, onlyWhen('LIGHTING')),
+  materialCombo('RECEIVESHADOWS', 'Takes shadows', true, onlyWhen('LIGHTING')),
+  materialCombo('DOUBLESIDEDLIGHTING', 'Lit from both sides', false, onlyWhen('LIGHTING')),
+  materialCombo('RIMLIGHTING', 'Rim lighting', false, onlyWhen('LIGHTING')),
+  materialValue('rimamount', 'Rim amount', 2, 5, onlyWhen('RIMLIGHTING')),
+  materialValue('rimexponent', 'Rim sharpness', 4, 10, onlyWhen('RIMLIGHTING')),
+  materialCombo('SHADINGGRADIENT', 'Toon shading', false, onlyWhen('LIGHTING')),
+  materialCombo('FOG', 'Fog', true),
+  materialCombo('SOFTBLENDING', 'Fades into what is near', false),
+  materialValue(
+    'ui_editor_properties_soft_blend_distance',
+    'Fades within',
+    1,
+    4,
+    onlyWhen('SOFTBLENDING'),
+  ),
+  materialCombo('TINTMASKALPHA', 'Tint only where see-through', false),
+  materialCombo('UVSCROLLING', 'Moving picture', false),
+  sceneOption({
+    key: 'uvscrollspeed',
+    label: 'Moves by',
+    control: 'vector',
+    default: '0 0',
+    size: 2,
+    when: onlyWhen('UVSCROLLING'),
+  }),
+  materialCombo('VERTEXCOLOR', 'Vertex colors', false),
+]
+
 // ── The maker's own project document (maker.json in the project folder) ────
 
 export const MAKER_PROJECT_PREFIX = 'wpx-'
@@ -794,6 +860,8 @@ export const MakerLayer = Schema.Union([
     rotation: Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
     /** How far in front of the canvas it is, in pixels. */
     depth: Schema.optional(Schema.Finite),
+    /** The material files it uses, and what was changed of each. */
+    materials: Schema.optional(Schema.Record(Schema.String, MakerMaterial)),
     /** Whether it shades what is behind it from the lights that cast shadows. It does when left out. */
     castShadow: Schema.optional(Schema.Boolean),
     parent: Parent,
@@ -819,6 +887,15 @@ export const MakerLayer = Schema.Union([
     cone: Schema.optional(Pair),
     /** How long a tube is, in canvas pixels. */
     length: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+    parent: Parent,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
+  }),
+  /** A picture in a 3D scene that turns towards the viewer. */
+  Schema.Struct({
+    ...MakerLayerBase,
+    ...MakerSpriteFields,
+    kind: Schema.Literal('sprite'),
     parent: Parent,
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
@@ -1084,6 +1161,10 @@ export const MakerAction = Schema.Union([
     path: Schema.String,
     /** Which model of a `scene.pkg` that has several, one of the `models` it answered with. */
     model: Schema.optional(Schema.String),
+    /** Leaves out the colors painted on its points, which take the place of ambient light. */
+    plain: Schema.optional(Schema.Boolean),
+    /** Keeps the size it has in its file, rather than one that fits the view. */
+    ownSize: Schema.optional(Schema.Boolean),
   }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
@@ -1221,7 +1302,7 @@ export type MakerPath = Extract<MakerLayer, { kind: 'path' }>
 /** A layer its `rotation`, `tiltX` and `tiltY` turn and tilt, and keyframes can move. */
 export type MakerTurnableLayer = Exclude<
   MakerLayer,
-  { kind: 'sound' | 'model' | 'light' | 'path' | 'camera' }
+  { kind: 'sound' | 'model' | 'light' | 'path' | 'camera' | 'sprite' }
 >
 
 export const isMakerLayerTurnable = (layer: MakerLayer): layer is MakerTurnableLayer =>
@@ -1229,7 +1310,8 @@ export const isMakerLayerTurnable = (layer: MakerLayer): layer is MakerTurnableL
   layer.kind !== 'model' &&
   layer.kind !== 'light' &&
   layer.kind !== 'path' &&
-  layer.kind !== 'camera'
+  layer.kind !== 'camera' &&
+  layer.kind !== 'sprite'
 
 /** Whether a layer can have effects: a picture or a caption. */
 export const takesMakerEffects = (
