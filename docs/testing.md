@@ -250,7 +250,7 @@ In CI, download the `bombadil-attempt-<n>` artifact and run the same commands on
 
 ### In CI
 
-`UI checks` (`bombadil.yml`) runs `bun run package`, allows the unprivileged user namespaces Chromium's sandbox needs, then `xvfb-run -a bun run test:bombadil` for 90 s, and uploads the `bombadil-output` folder. It runs on pull requests that change `src/renderer/**`, `src/shared/**`, `src/preload/**`, `packages/contracts/**`, `index.html`, `bombadil/**`, `scripts/ci/bombadil.*`, `test/helpers/**` or the workflow, apart from `*.test.ts` and `src/renderer/design/**`. A pull request that changes only main-process code, docs, lint config, unit tests or the design page skips it. The Release workflow runs it too and waits for it before publishing.
+`UI checks` (`bombadil.yml`) runs `bun run package`, allows the unprivileged user namespaces Chromium's sandbox needs, then `xvfb-run -a bun run test:bombadil` for 90 s, and uploads the `bombadil-output` folder. It runs on pull requests that change `src/renderer/**`, `src/shared/**`, `src/preload/**`, `packages/**`, `index.html`, `bombadil/**`, `scripts/ci/bombadil.*`, `test/helpers/**` or the workflow, apart from `*.test.ts` and `src/renderer/design/**`. A pull request that changes only main-process code, docs, lint config, unit tests or the design page skips it. The Release workflow runs it too and waits for it before publishing.
 
 ## Writing a test
 

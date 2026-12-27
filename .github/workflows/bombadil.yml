@@ -9,7 +9,7 @@ on:
       - 'src/renderer/**'
       - 'src/shared/**'
       - 'src/preload/**'
-      - 'packages/contracts/**'
+      - 'packages/**'
       - 'index.html'
       - 'bombadil/**'
       - 'scripts/ci/bombadil.*'
