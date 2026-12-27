@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in contributing! For bug reports and feature requests, please use the [issue templates](https://github.com/jagrat7/linux-wallpaper-engine/issues/new/choose). This guide is for code contributions.
+Thanks for your interest in contributing! For bug reports and feature requests, please use the [issue templates](https://github.com/jagrat7/wallpaperX/issues/new/choose). This guide is for code contributions.
 
 ## Table of Contents
 
@@ -23,8 +23,8 @@ For Nix, refer to the [devshell](#nix-devshell) section.
 ### Development Setup
 
 ```bash
-git clone https://github.com/jagrat7/linux-wallpaper-engine.git
-cd linux-wallpaper-engine
+git clone https://github.com/jagrat7/wallpaperX.git
+cd wallpaperX
 ```
 
 Then, on any distro, proceed to:
@@ -84,7 +84,7 @@ Either way, CI runs the `Checks` workflow while it builds every package as that 
 As with the installation setup, flakes must be enabled. With [nix-direnv](https://github.com/nix-community/nix-direnv), it's as simple as getting in to the project root and allowing it.
 
 ```bash
-cd linux-wallpaper-engine
+cd wallpaperX
 direnv allow
 ```
 
@@ -214,8 +214,8 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 2. Clone your fork locally:
 
    ```bash
-   git clone https://github.com/your-username/linux-wallpaper-engine.git
-   cd linux-wallpaper-engine
+   git clone https://github.com/your-username/wallpaperX.git
+   cd wallpaperX
    ```
 
 3. Create a branch from `main`:
@@ -241,5 +241,5 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 
 If you're a regular contributor and/or want direct push access (no forking needed), reach out via:
 
-- A [GitHub Issue](https://github.com/jagrat7/linux-wallpaper-engine/issues) or [Discussion](https://github.com/jagrat7/linux-wallpaper-engine/discussions)
+- A [GitHub Issue](https://github.com/jagrat7/wallpaperX/issues) or [Discussion](https://github.com/jagrat7/wallpaperX/discussions)
 - Socials linked on my [Profile](https://github.com/jagrat7)

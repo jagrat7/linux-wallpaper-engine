@@ -170,7 +170,7 @@ export const APP_NAME = 'wallpaperX'
 /** The app's name in files: its data folder in `~/.config`, its caches and its autostart entry. */
 export const APP_DATA_NAME = 'wallpaperx'
 export const WALLPAPER_ENGINE_APP_ID = 431960
-export const GITHUB_REPO = 'jagrat7/linux-wallpaper-engine'
+export const GITHUB_REPO = 'jagrat7/wallpaperX'
 
 /** Pages `--page <name>` can open, mapped to their hash routes. */
 export const APP_PAGE_ROUTES = {

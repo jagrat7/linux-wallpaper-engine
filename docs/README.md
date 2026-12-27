@@ -7,7 +7,7 @@
 
 ## Overview
 
-[![GitHub Downloads](https://img.shields.io/github/downloads/jagrat7/linux-wallpaper-engine/total?style=for-the-badge&logo=linux&logoColor=white&label=Downloads)](https://github.com/jagrat7/linux-wallpaper-engine/releases) [![GitHub Release](https://img.shields.io/github/v/release/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/releases/latest) [![GitHub Stars](https://img.shields.io/github/stars/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=starship&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/stargazers)
+[![GitHub Downloads](https://img.shields.io/github/downloads/jagrat7/wallpaperX/total?style=for-the-badge&logo=linux&logoColor=white&label=Downloads)](https://github.com/jagrat7/wallpaperX/releases) [![GitHub Release](https://img.shields.io/github/v/release/jagrat7/wallpaperX?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/jagrat7/wallpaperX/releases/latest) [![GitHub Stars](https://img.shields.io/github/stars/jagrat7/wallpaperX?style=for-the-badge&logo=starship&logoColor=white)](https://github.com/jagrat7/wallpaperX/stargazers)
 
 wallpaperX aims to be a fully functional linux implementation of [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/), which offers the best dynamic wallpapers. It uses [our fork](https://github.com/jagrat7/wallpaperengine) of [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) to apply the wallpapers and [steamworks.js](https://github.com/ceifa/steamworks.js) to interact with the Steam Workshop.
 
@@ -66,7 +66,7 @@ linux-wallpaperengine --screen-root DP-2 --bg /home/$USER/.local/share/Steam/ste
 
 ### 3. wallpaperX
 
-Grab the latest package from [GitHub Releases](https://github.com/jagrat7/linux-wallpaper-engine/releases) for your distro.
+Grab the latest package from [GitHub Releases](https://github.com/jagrat7/wallpaperX/releases) for your distro.
 
 > **Coming from the Flatpak?** It isn't built anymore. Its settings stay in its sandbox, so before you first open the new install, copy them to where other installs look. This leaves an existing profile alone:
 >
@@ -94,7 +94,7 @@ sudo dnf install ./wallpaperx-<version>-x86_64.rpm
 #### AppImage (any distro)
 
 ```bash
-curl -LO https://github.com/jagrat7/linux-wallpaper-engine/releases/latest/download/wallpaperx-x86_64.AppImage
+curl -LO https://github.com/jagrat7/wallpaperX/releases/latest/download/wallpaperx-x86_64.AppImage
 chmod +x wallpaperx-x86_64.AppImage
 ./wallpaperx-x86_64.AppImage
 ```
@@ -125,7 +125,7 @@ This installs the prebuilt release, so nothing is compiled except the backend. L
 Run the app without installing (flakes must be enabled):
 
 ```bash
-nix run github:jagrat7/linux-wallpaper-engine
+nix run github:jagrat7/wallpaperX
 ```
 
 On NixOS, add the flake as an input:
@@ -134,7 +134,7 @@ On NixOS, add the flake as an input:
 # flake.nix
 {
   inputs = {
-    wallpaperx.url = "github:jagrat7/linux-wallpaper-engine";
+    wallpaperx.url = "github:jagrat7/wallpaperX";
     # ...
   }
   # your system outputs...
@@ -221,12 +221,12 @@ Then simply consume the package:
 
 ## 🤝 Contributing & Feedback
 
-Contributions and feedback are welcome! Checkout [Discussions](https://github.com/jagrat7/linux-wallpaper-engine/discussions) to vote on features, share ideas, or ask questions. You can also open an [issue](https://github.com/jagrat7/linux-wallpaper-engine/issues) or submit a pull request. See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) for more info.
+Contributions and feedback are welcome! Checkout [Discussions](https://github.com/jagrat7/wallpaperX/discussions) to vote on features, share ideas, or ask questions. You can also open an [issue](https://github.com/jagrat7/wallpaperX/issues) or submit a pull request. See [CONTRIBUTING.md](../.github/CONTRIBUTING.md) for more info.
 
 <br />
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=jagrat7/linux-wallpaper-engine&type=date&theme=dark&legend=top-left" />
-  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=jagrat7/linux-wallpaper-engine&type=date&legend=top-left" />
-  <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=jagrat7/linux-wallpaper-engine&type=date&legend=top-left" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=jagrat7/wallpaperX&type=date&theme=dark&legend=top-left" />
+  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=jagrat7/wallpaperX&type=date&legend=top-left" />
+  <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=jagrat7/wallpaperX&type=date&legend=top-left" />
 </picture>

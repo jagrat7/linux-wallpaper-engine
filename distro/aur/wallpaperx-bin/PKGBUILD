@@ -5,7 +5,7 @@ pkgver=0.4.12
 pkgrel=5 # bump for packaging-only fixes; CI resets it to 1 on a new release
 pkgdesc="Browse, manage, and apply Wallpaper Engine wallpapers on Linux"
 arch=('x86_64')
-url="https://github.com/jagrat7/linux-wallpaper-engine"
+url="https://github.com/jagrat7/wallpaperX"
 license=('MIT')
 # Libraries the bundled Electron links against directly; the rest come in through these.
 # The app downloads linux-wallpaperengine itself, from github.com/jagrat7/wallpaperengine
@@ -31,7 +31,7 @@ _wmclass=wallpaperx
 
 source=(
   "$pkgname-$pkgver.zip::$url/releases/download/v$pkgver/wallpaperx-$pkgver-x64.zip"
-  "LICENSE-$pkgver::https://raw.githubusercontent.com/jagrat7/linux-wallpaper-engine/v$pkgver/LICENSE"
+  "LICENSE-$pkgver::https://raw.githubusercontent.com/jagrat7/wallpaperX/v$pkgver/LICENSE"
 )
 sha256sums=('9355fa0c5423f5c09c70f326acedb5fe936f87ddc60f74792d08760f3f582883'
             '88c55a3ccc32252920ba0c8680bfb27403753acc93136fae042cb11595ba2147')

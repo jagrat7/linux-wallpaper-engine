@@ -91,7 +91,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
   command: 'linux-wallpaperengine',
   label: 'linux-wallpaperengine',
   docsUrl:
-    'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-linux-wallpaperengine',
+    'https://github.com/jagrat7/wallpaperX/blob/main/docs/README.md#2-install-linux-wallpaperengine',
   // Our fork, with off-screen previews, camera shake and the maker's fixes that
   // upstream Almamu/linux-wallpaperengine lacks. Its releases bundle their libraries
   packages: { release: 'jagrat7/wallpaperengine' },

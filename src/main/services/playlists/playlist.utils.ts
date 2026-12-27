@@ -217,7 +217,7 @@ function shuffle<T>(items: readonly T[], getRandomIndex: RandomIndex): T[] {
  * Why this exists: when a playlist is launched with `--playlist`, the backend
  * shuffles internally but then seeks back to `playlist.items.front()` on
  * startup, so a "random" playlist always opens on the same (first) wallpaper.
- * See jagrat7/linux-wallpaper-engine#81 and upstream Almamu/linux-wallpaperengine.
+ * See jagrat7/wallpaperX#81 and upstream Almamu/linux-wallpaperengine.
  *
  * How it works around it: for random playlists we pre-shuffle the saved item
  * order before the runner writes it into config.json, so whatever the backend

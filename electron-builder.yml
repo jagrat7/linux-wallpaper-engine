@@ -114,4 +114,4 @@ rpm:
 publish:
   provider: github
   owner: jagrat7
-  repo: linux-wallpaper-engine
+  repo: wallpaperX
