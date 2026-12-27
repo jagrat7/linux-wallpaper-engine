@@ -196,7 +196,7 @@ describe('the legacy JSON fixtures', () => {
       ['default', 'steam:2876034520', 'Random Mix', 0],
       ['eDP-1', 'steam:octagonal', 'Evenings', 1],
     ])
-    expect(await imported(db)).toEqual(['saved_screens', 'steam_playlists'])
+    expect(await imported(db)).toEqual(['renamed_data_folder', 'saved_screens', 'steam_playlists'])
     await db.close()
 
     for (const file of ['active-wallpapers.json', 'wallpaper-overrides.json']) {
@@ -233,13 +233,17 @@ describe('the legacy JSON fixtures', () => {
     fs.writeFileSync(machine.steamConfig, '{"steamuser": {')
 
     const broken = await machine.open()
-    expect(await imported(broken)).toEqual(['saved_screens'])
+    expect(await imported(broken)).toEqual(['renamed_data_folder', 'saved_screens'])
     expect((await dump(broken)).playlists).toEqual([])
     await broken.close()
 
     fs.copyFileSync(path.join(FIXTURES, 'steam-config.json'), machine.steamConfig)
     const fixed = await machine.open()
-    expect(await imported(fixed)).toEqual(['saved_screens', 'steam_playlists'])
+    expect(await imported(fixed)).toEqual([
+      'renamed_data_folder',
+      'saved_screens',
+      'steam_playlists',
+    ])
     expect((await dump(fixed)).playlists).toHaveLength(3)
     await fixed.close()
   })
@@ -678,7 +682,11 @@ describe('generated legacy files', () => {
           const db = await machine.open()
           const tables = await dump(db)
           expect(stampedBetween(tables, start, Date.now())).toEqual(expectedTables(files))
-          expect(await imported(db)).toEqual(['saved_screens', 'steam_playlists'])
+          expect(await imported(db)).toEqual([
+            'renamed_data_folder',
+            'saved_screens',
+            'steam_playlists',
+          ])
 
           // Every import again, as after a crash before it was recorded
           await query(db, 'DELETE FROM completed_imports')

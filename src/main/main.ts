@@ -28,9 +28,10 @@ import type { DevTarget } from '@wallpaperx/contracts/development'
 import { MakerService } from './services/maker/maker.ts'
 import { makerPreviewResponse } from './utils/maker-project.ts'
 import { MAKER_PREVIEW_SCHEME } from '@wallpaperx/contracts/maker'
-import { APP_DATA_NAME, APP_NAME, APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
+import { APP_NAME, APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
 import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
 import { withReleaseFolders } from './utils/host.ts'
+import { claimDataFolder } from './utils/old-name.ts'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
 
 // Global ref to tray to avoid GC
@@ -43,18 +44,15 @@ const DISPOSE_TIMEOUT_MS = 5000
 // How long a hidden window may take to save its last edit before it is shown
 const HELD_CLOSE_MS = 2000
 
-// Electron names the data folder after the app, which would leave everything saved before the
-// rename behind. Set before anything reads it: the instance lock and the settings live there too
-if (!app.commandLine.hasSwitch('user-data-dir')) {
-  app.setPath('userData', path.join(app.getPath('appData'), APP_DATA_NAME))
-}
-
 // `--page <name>` opens the app on that page, on a fresh start or in the running instance
 const launchPage = pageFromArgv(process.argv)
 
 // One instance owns every wallpaper backend. A second launch (autostart plus the
-// launcher, say) hands its page to the first instead of restoring on top of it
-const isPrimaryInstance = app.requestSingleInstanceLock({ page: launchPage })
+// launcher, say) hands its page to the first instead of restoring on top of it.
+// Before anything else reads the data folder, as an older version's is moved here
+const isPrimaryInstance = app.commandLine.hasSwitch('user-data-dir')
+  ? app.requestSingleInstanceLock({ page: launchPage })
+  : Effect.runSync(claimDataFolder(app, { page: launchPage }))
 
 // Every main-process service, built once. The RPC server, the tray and the app's
 // own events below all use these instances
