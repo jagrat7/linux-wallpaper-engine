@@ -15,6 +15,7 @@ import {
   MAKER_PARTICLE_OPTIONS,
   changeLayer,
   layerLabel,
+  layerBox,
   particleNote,
   setCaption,
   setLayerGroup,
@@ -30,10 +31,13 @@ import { PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
 
 const BLEND_OPTIONS = MAKER_BLEND_MODES.map((label, value) => ({ label, value: String(value) }))
-const IMAGE_VALUES = [
+const ANGLES = [
   { field: 'rotation', label: 'Rotation', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
   { field: 'tiltX', label: 'Tilt X', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
   { field: 'tiltY', label: 'Tilt Y', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
+] as const
+const IMAGE_VALUES = [
+  ...ANGLES,
   {
     field: 'alpha',
     label: 'Opacity',
@@ -109,16 +113,17 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
     ) : null
   }
 
+  const box = layerBox(layer, document)
   return (
     <div>
-      {layer.kind === 'image' && (
+      {layer.kind !== 'sound' && (
         <>
-          {IMAGE_VALUES.map(({ field, label, initial, ...range }) => {
-            const value = layer[field] ?? initial
+          {(layer.kind === 'image' ? IMAGE_VALUES : ANGLES).map(({ field, label, initial, ...range }) => {
+            const value = (field === 'alpha' || field === 'brightness'
+              ? layer.kind === 'image' ? layer[field] : undefined
+              : layer[field]) ?? initial
             const set = (next: number | undefined) =>
-              update(field, (current) =>
-                current.kind === 'image' ? { ...current, [field]: next } : current,
-              )
+              update(field, (current) => ({ ...current, [field]: next }))
             return (
               <InspectorRow
                 key={field}
@@ -131,15 +136,14 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          {(layer.tiltX || layer.tiltY || layer.perspective) && (
+          {layer.kind !== 'group' && (layer.kind === 'particle' || box.tiltX || box.tiltY || box.parentAxes || layer.perspective) && (
             <InspectorRow label="Perspective">
               {(labelId) => (
                 <Switch
-                  checked={layer.perspective ?? false}
+                  checked={box.perspective ?? false}
+                  disabled={box.inheritedPerspective}
                   onCheckedChange={(perspective) =>
-                    update('perspective', (current) =>
-                      current.kind === 'image' ? { ...current, perspective } : current,
-                    )
+                    update('perspective', (current) => ({ ...current, perspective }))
                   }
                   aria-labelledby={labelId}
                   className="ml-auto"
@@ -147,6 +151,10 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               )}
             </InspectorRow>
           )}
+        </>
+      )}
+      {layer.kind === 'image' && (
+        <>
           <InspectorRow label="Tint">
             {(labelId) => (
               <ColorControl

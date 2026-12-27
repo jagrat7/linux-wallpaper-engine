@@ -818,6 +818,10 @@ export interface CanvasBox {
   rotation?: number
   /** Drawn through the scene's camera, so a tilted box's near side is larger. */
   perspective?: boolean
+  inheritedPerspective?: boolean
+  /** World-space axes and centre depth after applying the parent's transform. */
+  parentAxes?: Axes
+  depth?: number
 }
 
 // The renderer draws a caption about this wide and tall per point of size and character
@@ -845,18 +849,33 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
                 Math.min(document.width, document.height) * PARTICLE_REACH * 2,
                 Math.min(document.width, document.height) * PARTICLE_REACH * 2,
               ]
-  return {
-    left: x - width / 2,
-    top: y - height / 2,
-    width,
-    height,
-    ...(layer.kind === 'image' && {
-      ...(layer.tiltX && { tiltX: layer.tiltX }),
-      ...(layer.tiltY && { tiltY: layer.tiltY }),
-      ...(layer.rotation && { rotation: layer.rotation }),
-      ...(layer.perspective && { perspective: true }),
-    }),
+  const box: CanvasBox = { left: x - width / 2, top: y - height / 2, width, height }
+  if (layer.kind === 'sound') return box
+  if (layer.tiltX) box.tiltX = layer.tiltX
+  if (layer.tiltY) box.tiltY = layer.tiltY
+  if (layer.rotation) box.rotation = layer.rotation
+  const preset = layer.kind === 'particle'
+    ? MAKER_PARTICLE_PRESETS.find(({ id }) => id === layer.preset)
+    : undefined
+  if (layer.kind !== 'group' && (layer.perspective ?? preset?.perspective)) box.perspective = true
+
+  const parent = layerGroup(layer)
+  const group = parent === undefined ? undefined : document.layers.find(({ id }) => id === parent)
+  if (group?.kind === 'group' || group?.kind === 'image') {
+    if (group.kind === 'image' && group.perspective) {
+      box.inheritedPerspective = true
+      box.perspective = true
+    }
+    if (group.rotation || group.tiltX || group.tiltY) {
+      const [gx, gy] = group.origin
+      box.parentAxes = axes(group)
+      const [dx, dy, dz] = rotate(box.parentAxes, [x - gx, y - gy, 0])
+      box.left = gx + dx - width / 2
+      box.top = gy + dy - height / 2
+      box.depth = dz
+    }
   }
+  return box
 }
 
 const textExtent = (text: string, pointSize: number): [number, number] => {
@@ -890,6 +909,7 @@ export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
   const zoom = sceneZoom(document)
   return {
     ...box,
+    ...(box.depth && { depth: box.depth * zoom }),
     left: document.width / 2 + (box.left - document.width / 2) * zoom,
     top: document.height / 2 + (box.top - document.height / 2) * zoom,
     width: box.width * zoom,
@@ -911,6 +931,7 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
   if (layer.kind !== 'image') return false
   const box = layerBox(layer, document)
   return (
+    !box.parentAxes &&
     !box.rotation &&
     !box.tiltX &&
     !box.tiltY &&
@@ -937,16 +958,13 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
 type Vector = [number, number, number]
 const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
-/**
- * The spot on a turned box that shows at a canvas point, from the box's centre along its own
- * sides. Not finite when the box is edge-on there or that spot is behind the camera.
- */
-function pointOnBox(
-  box: CanvasBox,
-  document: MakerDocument,
-  x: number,
-  y: number,
-): [number, number] {
+type Axes = [Vector, Vector, Vector]
+
+function rotate([a, b, c]: Axes, [x, y, z]: Vector): Vector {
+  return [a[0]*x + b[0]*y + c[0]*z, a[1]*x + b[1]*y + c[1]*z, a[2]*x + b[2]*y + c[2]*z]
+}
+
+function axes(box: Pick<CanvasBox, 'tiltX' | 'tiltY' | 'rotation'>): Axes {
   const [tiltX, tiltY, turn] = [box.tiltX, box.tiltY, box.rotation].map((degrees) =>
     toRadians(degrees ?? 0),
   )
@@ -962,19 +980,60 @@ function pointOnBox(
     cosX * cosY,
   ]
 
+  return [across, down, facing]
+}
+
+/** Columns of the rotation used by both CSS and canvas picking. */
+export function boxAxes(box: CanvasBox): Axes {
+  const local = axes(box)
+  const parent = box.parentAxes
+  return parent ? [rotate(parent, local[0]), rotate(parent, local[1]), rotate(parent, local[2])] : local
+}
+
+/**
+ * The spot on a turned box that shows at a canvas point, from the box's centre along its own
+ * sides. Not finite when the box is edge-on there or that spot is behind the camera.
+ */
+function pointOnBox(
+  box: CanvasBox,
+  document: MakerDocument,
+  x: number,
+  y: number,
+): [number, number] {
+  const [across, down, facing] = boxAxes(box)
   const fromCentre = [x - box.left - box.width / 2, y - box.top - box.height / 2] as const
   const distance = (cameraDistance(document) * document.height) / sceneZoom(document)
   const towardsViewer: Vector = box.perspective
     ? [document.width / 2 - x, document.height / 2 - y, distance]
     : [0, 0, 1]
-  const along = -dot(facing, [...fromCentre, 0]) / dot(facing, towardsViewer)
+  const denominator = dot(facing, towardsViewer)
+  if (Math.abs(denominator) < 1e-9) return [Infinity, Infinity]
+  const along = -dot(facing, [...fromCentre, -(box.depth ?? 0)]) / denominator
   if (box.perspective && along >= 1) return [Infinity, Infinity]
   const hit: Vector = [
     fromCentre[0] + towardsViewer[0] * along,
     fromCentre[1] + towardsViewer[1] * along,
-    towardsViewer[2] * along,
+    towardsViewer[2] * along - (box.depth ?? 0),
   ]
   return [dot(hit, across), dot(hit, down)]
+}
+
+/**
+ * The grabbed spot travels parallel to the parent's plane. Intersect each pointer ray
+ * with that plane at the spot's depth, then move by the difference in parent pixels.
+ */
+export function layerDrag(layer: MakerLayer, document: MakerDocument, start: [number, number]) {
+  const box = layerBox(layer, document)
+  const hit = pointOnBox(box, document, ...start)
+  const [dx, dy, dz] = rotate(boxAxes(box), [...hit, 0])
+  const plane: CanvasBox = {
+    left: box.left + dx, top: box.top + dy, width: box.width, height: box.height,
+    depth: (box.depth ?? 0) + dz, parentAxes: box.parentAxes, perspective: box.perspective,
+  }
+  return (x: number, y: number): [number, number] | null => {
+    const [u, v] = pointOnBox(plane, document, x, y)
+    return Number.isFinite(u) && Number.isFinite(v) ? [layer.origin[0] + u, layer.origin[1] + v] : null
+  }
 }
 
 /**
