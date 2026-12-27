@@ -28,6 +28,7 @@ import {
   setEvents,
   linkTargets,
 } from '@/lib/maker-timeline'
+import { layerLocked } from '@/lib/maker'
 import { NumberField } from './number-field'
 import { TimelineEvents } from './timeline-events'
 
@@ -72,6 +73,12 @@ export function Timeline({
     options.find((option) => option.keys.length) ??
     options[0]
   const discrete = channel?.field === 'visible.0'
+  // A locked layer's place is as fixed here as on the canvas
+  const locked =
+    layer !== null &&
+    channel !== undefined &&
+    ['origin', 'scale', 'angles', 'pathprogress'].includes(channel.property) &&
+    layerLocked(document, layer)
   const settings = channel
     ? animationFor(document, channel, canWrapLoop)
     : { timing: DEFAULT_TIMING }
@@ -124,7 +131,7 @@ export function Timeline({
     return () => clearInterval(timer)
   }, [playing, length, mode, fps])
   function configure(patch: Partial<MakerTiming>, offsets = relative) {
-    if (!layer || !channel) return
+    if (!layer || !channel || locked) return
     const next = { ...timing, ...patch }
     if (next.mode !== 'loop' || !next.wraploop) delete next.wraploop
     jump(frame, next)
@@ -133,7 +140,7 @@ export function Timeline({
     )
   }
   function write(key?: MakerKey, from = frame) {
-    if (!layer || !channel) return
+    if (!layer || !channel || locked) return
     setSelected(channel.id)
     jump(key?.frame ?? frame)
     change((doc) => editKeys(doc, layer.id, channel, from, key, settings))
@@ -207,6 +214,7 @@ export function Timeline({
           </label>
         )}
       </div>
+      {locked && <p>Unlock this layer to change its movement.</p>}
       {wraploop && !canWrapLoop && <p>Update the renderer for smooth loops on the desktop.</p>}
       {!live && <p>Live playback needs the desktop app and a renderer with live editing.</p>}
       {layer?.kind === 'image' &&
@@ -359,11 +367,18 @@ export function Timeline({
                         <NumberField
                           label={side + ' handle'}
                           className="w-14"
-                          min={0.05}
+                          min={0}
                           max={0.95}
                           step={0.05}
                           value={current.linear ? 0 : (current[side] ?? 0.5)}
-                          onChange={(n) => write({ ...current, linear: false, [side]: n })}
+                          onChange={(n) =>
+                            write({
+                              ...current,
+                              // The side left alone stays straight
+                              ...(current.linear && { linear: false, incoming: 0, outgoing: 0 }),
+                              [side]: n,
+                            })
+                          }
                         />
                       </label>
                     ))}

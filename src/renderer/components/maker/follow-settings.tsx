@@ -9,7 +9,7 @@ import { SwitchRow } from './switch-row'
 
 /** Moves a layer along a path, at a distance from it if wanted. */
 export function FollowSettings(props: PathUserProps) {
-  const { document, layer } = props
+  const { layer, change } = props
   const { edit } = use(PathContext)
   const { paths, update } = pathUser(props)
   const { follow } = layer
@@ -31,7 +31,7 @@ export function FollowSettings(props: PathUserProps) {
         label="Follow path"
         paths={paths}
         source={follow?.source}
-        onChange={(source) => update((item) => setFollower(document, item, source))}
+        onChange={(source) => change((current) => setFollower(current, layer.id, source))}
       />
       {follow && (
         <>

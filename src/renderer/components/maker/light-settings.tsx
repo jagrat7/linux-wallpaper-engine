@@ -25,12 +25,14 @@ interface LightSettingsProps {
   layer: LightLayer
   /** The canvas's longest side, which the distances go by. */
   longest: number
+  /** A locked light keeps pointing where it does. */
+  locked: boolean
   /** Changes some settings; `field` groups quick edits to one into one undo step. */
   update: (field: string, edit: Partial<LightLayer>) => void
 }
 
 /** The settings of a light layer: its shape, its colour, and what that shape has besides. */
-export function LightSettings({ layer, longest, update }: LightSettingsProps) {
+export function LightSettings({ layer, longest, locked, update }: LightSettingsProps) {
   const { direction, tilt, cone, length } = { ...MAKER_LIGHT_DEFAULTS, ...layer }
   const sliders: {
     label: string
@@ -132,7 +134,10 @@ export function LightSettings({ layer, longest, update }: LightSettingsProps) {
         )}
       </InspectorRow>
       {sliders
-        .filter(({ shapes }) => shapes.includes(layer.shape))
+        .filter(
+          ({ label, shapes }) =>
+            shapes.includes(layer.shape) && !(locked && ['Direction', 'Tilt'].includes(label)),
+        )
         .map(({ label, value, min, max, step = 1, suffix, edit }) => (
           <InspectorRow key={label} label={label}>
             {(labelId) => (

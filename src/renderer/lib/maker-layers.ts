@@ -193,7 +193,11 @@ export function pasteTransform(document: MakerDocument, layer: MakerLayer, sourc
   return changeLayer(turned, layer.id, (item) => {
     if (item.kind === 'model' && pose.kind === 'model')
       return { ...item, rotation: pose.rotation, size: pose.size }
-    if (!isMakerLayerTurnable(item) || !isMakerLayerTurnable(pose)) return item
+    if (item.kind === 'path' && 'scale' in pose) return { ...item, scale: pose.scale ?? [1, 1] }
+    if (!isMakerLayerTurnable(item)) return item
+    if (pose.kind === 'path')
+      return keyed(item, 'scale') ? item : { ...item, scale: pose.scale ?? [1, 1] }
+    if (!isMakerLayerTurnable(pose)) return item
     return {
       ...item,
       ...(!keyed(item, 'angles') && { tiltX: pose.tiltX, tiltY: pose.tiltY }),

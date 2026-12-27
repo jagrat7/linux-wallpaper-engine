@@ -248,7 +248,6 @@ async function createProject(
   await fs.mkdir(dir)
   try {
     let document: MakerDocument
-    let note: string | undefined
     if ('from' in action) {
       const source = path.join(root, action.from)
       const original = await readProject(action.from, source)
@@ -256,6 +255,8 @@ async function createProject(
       // out of the project, or put one in the copy that a later save could write through.
       await fs.cp(source, dir, {
         recursive: true,
+        // Wallpaper Engine recompiles a .tex older than its source (docs/re/native.md)
+        preserveTimestamps: true,
         filter: async (file) => {
           if (file === path.join(source, MAKER_DOCUMENT_FILE)) return false
           const stat = await fs.lstat(file)
@@ -285,20 +286,6 @@ async function createProject(
         document.layers[0] = { ...layer, animated: true }
         document = { ...document, scene: { values: { clearcolor: '0 0 0' } } }
       }
-    } else if ('path' in action) {
-      document = newDocument(action.title, action.width, action.height, null)
-      const result = await addModel(
-        dir,
-        { kind: 'addModel', id, path: action.path, model: action.model },
-        assetsDir,
-        renderer.canAnimateModels,
-      )
-      if ('models' in result) {
-        await fs.rm(dir, { recursive: true, force: true })
-        return { success: true, models: result.models }
-      }
-      document.layers.push(result.layer(document))
-      note = result.note
     } else if ('width' in action) {
       document = newDocument(action.title, action.width, action.height, null)
     } else {
@@ -317,7 +304,7 @@ async function createProject(
         : picture.image
       await writeThumbnail(dir, preview)
     }
-    return { success: true, project: await readProject(id, dir), note }
+    return { success: true, project: await readProject(id, dir) }
   } catch (error) {
     await fs.rm(dir, { recursive: true, force: true })
     throw error

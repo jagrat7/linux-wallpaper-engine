@@ -151,7 +151,7 @@ describe('MakerService', () => {
       expect(fs.readFileSync(path.join(dir, 'preview.jpg'), 'utf8')).toBe('cover')
       const text = (folder: string) =>
         JSON.parse(fs.readFileSync(path.join(folder, 'scene.json'), 'utf8')).objects[1]
-      expect(text(dir)).toMatchObject({ text: 'Two words', padding: '16.00000 16.00000' })
+      expect(text(dir)).toMatchObject({ text: 'Two words', padding: 16 })
       expect(text(project)).toMatchObject({ text: 'Two\twords', padding: 16 })
       expect((await app.run(maker.snapshot)).projects.map(({ id }) => id)).toEqual([ID])
       expect(

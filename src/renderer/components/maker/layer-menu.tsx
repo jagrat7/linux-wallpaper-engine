@@ -227,11 +227,7 @@ export function LayerMenu({
                             className={ITEM}
                             key={path?.id ?? 'none'}
                             onSelect={() =>
-                              change((current) =>
-                                changeLayer(current, layer.id, (item) =>
-                                  setFollower(current, item, path?.id),
-                                ),
-                              )
+                              change((current) => setFollower(current, layer.id, path?.id))
                             }
                           >
                             {layer.follow?.source === path?.id ? (

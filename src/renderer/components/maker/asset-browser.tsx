@@ -1,6 +1,7 @@
-import { useRef, useState, type ComponentType } from 'react'
-import { Clock, Grid2X2, List, Loader2, Search } from 'lucide-react'
-import { makerPreviewUrl, type MakerProject } from '@wallpaperx/contracts/maker'
+import { PresetPreview } from './preset-preview'
+import { useState, type ComponentType } from 'react'
+import { Clock, Grid2X2, List, Search } from 'lucide-react'
+import { type MakerProject } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,7 +13,6 @@ import {
 } from '@/components/ui/dialog'
 import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
-import { usePreviewStream } from '@/hooks/use-preview-stream'
 import { MAKER_PARTICLE_OPTIONS, particleNote, type NewLayerKind } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { LAYER_ICONS } from './layer-icons'
@@ -104,39 +104,6 @@ const assets: Asset[] = [
   }),
 ]
 
-/** The selected preset plays in its own renderer so browsing cannot change the edited scene. */
-function PresetPreview({ id, preset }: { id: string; preset: string }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const live = usePreviewStream(
-    canvas,
-    makerPreviewUrl(id, 0) + '&preset=' + encodeURIComponent(preset),
-  )
-  return (
-    <div className="bg-muted relative flex aspect-video items-center justify-center overflow-hidden rounded-md">
-      {live.starting && <Loader2 aria-label="Loading preset" className="size-5 animate-spin" />}
-      {live.error && (
-        <p role="status" className="text-muted-foreground text-xs">
-          Preview unavailable
-        </p>
-      )}
-      <canvas
-        ref={canvas}
-        className={cn('absolute inset-0 size-full', !live.showing && 'invisible')}
-        aria-label="Particle preview"
-        onPointerMove={(event) => {
-          const rect = event.currentTarget.getBoundingClientRect()
-          live.setPointer(
-            (event.clientX - rect.left) / rect.width,
-            (event.clientY - rect.top) / rect.height,
-            (event.buttons & 3) | 4,
-          )
-        }}
-        onPointerLeave={() => live.setPointer(0.5, 0.5, 0)}
-      />
-    </div>
-  )
-}
-
 /** Search the same asset catalog in a gallery or compact list. */
 export function AssetBrowser({
   project,
@@ -166,7 +133,7 @@ export function AssetBrowser({
   )
   const selected = chosen && matches.includes(chosen) ? chosen : matches[0]
   const icon = (asset: Asset) => asset.icon ?? LAYER_ICONS[asset.kind]
-  const Icon = selected && icon(selected)
+  const Icon = selected && (selected.icon ?? LAYER_ICONS[selected.kind])
   const add = (item: Asset) => {
     onClose()
     onAdd(item.kind, item.preset)

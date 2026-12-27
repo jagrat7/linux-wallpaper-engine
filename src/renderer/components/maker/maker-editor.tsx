@@ -336,7 +336,12 @@ export function MakerEditor({
       })
     }
     if (!(event.ctrlKey || event.metaKey)) {
-      if (!masks.painter && !boned && !timeline && selected && event.key === 'Delete') {
+      // A dropdown picks its choices by letter
+      const focused = event.target instanceof Element ? event.target : null
+      if (focused?.closest('[role="combobox"]')) return
+      // A focused button is not the layer: the layer list and the canvas remove their own
+      const removes = event.key === 'Delete' && !focused?.closest('button')
+      if (!masks.painter && !boned && !timeline && selected && removes) {
         event.preventDefault()
         actions.remove(selected)
         return

@@ -23,7 +23,7 @@ const textBendModes = [
 
 /** Lays a picture, solid or caption along a path instead of flat on the canvas. */
 export function BendSettings(props: PathUserProps) {
-  const { document, layer } = props
+  const { layer, change } = props
   const { edit, supported } = use(PathContext)
   const { paths, update } = pathUser(props)
   const bend = 'bend' in layer ? layer.bend : undefined
@@ -43,7 +43,7 @@ export function BendSettings(props: PathUserProps) {
         label="Bend along path"
         paths={paths}
         source={bend?.source}
-        onChange={(source) => update((item) => setBend(document, item, source))}
+        onChange={(source) => change((current) => setBend(current, layer.id, source))}
       />
       {!supported && (
         <p className="text-muted-foreground p-1 text-xs">

@@ -252,6 +252,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         <LightSettings
           layer={layer}
           longest={Math.max(document.width, document.height)}
+          locked={locked}
           update={(field, edit) =>
             update(field, (current) =>
               current.kind === 'light' ? { ...current, ...edit } : current,

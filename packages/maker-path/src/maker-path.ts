@@ -271,14 +271,27 @@ export function pathAt(path: MakerPath, seconds: number, timing: MakerTiming): M
 export const pathProperty = (id: number, side: 'position' | 'incoming' | 'outgoing') =>
   `point${id}_${side}`
 
+/** How far along its path a layer is at a frame of its animation; 1 is the end. */
+export function progressAt(
+  layer: MakerLayer,
+  property: 'pathprogress' | 'pathdeformprogress',
+  frame: number,
+): number {
+  const own =
+    property === 'pathprogress' ? 'follow' in layer && layer.follow : 'bend' in layer && layer.bend
+  if (!own || !('tracks' in layer || 'animations' in layer)) return own ? own.progress : 0
+  const settings = layer.animations?.[property]
+  const keys = curveKeys(layer.tracks?.[`${property}.0`] ?? [], settings?.timing)
+  return settings?.relative
+    ? own.progress + sampleKeys(keys, frame, 0)
+    : sampleKeys(keys, frame, own.progress)
+}
+
 /** The follower's progress, and the frame it is carried in: the path's pose, turn and size. */
 function carrier(path: MakerPath, layer: MakerLayer, frame: number) {
   if (!('follow' in layer) || !layer.follow) return undefined
   const { follow } = layer
-  const settings = layer.animations?.pathprogress
-  const keys = curveKeys(layer.tracks?.['pathprogress.0'] ?? [], settings?.timing)
-  const progress = sampleKeys(keys, frame, settings?.relative ? 0 : follow.progress)
-  const pose = samplePath(path, progress + (settings?.relative ? follow.progress : 0))
+  const pose = samplePath(path, progressAt(layer, 'pathprogress', frame))
   const rotation = (path.rotation ?? 0) + (follow.align ? pose.heading : 0)
   return { place: { ...path, origin: pose.origin, rotation }, follow }
 }

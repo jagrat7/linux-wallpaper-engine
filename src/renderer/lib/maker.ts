@@ -224,18 +224,22 @@ export const setLayerGroup = (
 })
 
 /** Removes a layer; a removed group's layers stay where they are. */
-export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
-  pruneProperties({
-    ...document,
-    layers: document.layers.flatMap((layer) => {
+export const removeLayer = (document: MakerDocument, id: number): MakerDocument => {
+  // What follows a removed path stays where it was on it, and what bends along it lies flat again
+  const free = document.layers.reduce((current, layer) => {
+    if ('follow' in layer && layer.follow?.source === id) return detachPath(current, layer.id)
+    return 'bend' in layer && layer.bend?.source === id ? setBend(current, layer.id) : current
+  }, document)
+  return pruneProperties({
+    ...free,
+    layers: free.layers.flatMap((layer) => {
       if (layer.id === id) return []
-      if ('follow' in layer && layer.follow?.source === id) return [detachPath(document, layer)]
-      if ('bend' in layer && layer.bend?.source === id) return [setBend(document, layer)]
       return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
-        ? [regroup(layer, undefined, document)]
+        ? [regroup(layer, undefined, free)]
         : [layer]
     }),
   })
+}
 
 /** The layer that takes a removed one's place: the one under it, or the one over it when it was lowest. */
 export function layerReplacing(document: MakerDocument, id: number): MakerLayer | undefined {
