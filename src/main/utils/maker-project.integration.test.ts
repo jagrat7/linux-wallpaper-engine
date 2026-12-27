@@ -2179,7 +2179,7 @@ describe('scene project generator', () => {
       expect.objectContaining({ animation: 7, blendin: true, blendout: false, blendtime: 0.5 }),
     ])
     expect(scene(playing({ frame: 1 }))).toEqual(scene(playing({})))
-    const [free, held] = [playing({}), playing({ frame: 1 })].map(bindDocument)
+    const [free, held] = [playing({}), playing({ frame: 1 })].map((document) => bindDocument(document))
     expect(held.shape).toBe(free.shape)
     expect(JSON.parse(free.values).default.WPX_31_lweframe).toBe('-1')
     expect(JSON.parse(held.values).default.WPX_31_lweframe).toBe('1')
