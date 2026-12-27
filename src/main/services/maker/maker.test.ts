@@ -14,6 +14,13 @@ import { MakerService } from './maker'
 // pictures and frames need Electron and the real renderer: `node dev/maker/verify.mjs` covers them.
 
 const ID = 'wpx-dusk'
+
+const loopingMdl = () => {
+  const data = puppetMdl('materials/background.json', 64)
+  const section = data.indexOf('MDLS0004')
+  data.writeUInt32LE(section, section + 9)
+  return data
+}
 const env = createTestEnv()
 let app: TestApp
 let maker: MakerService['Service']
@@ -255,7 +262,9 @@ describe('MakerService', () => {
           success: false,
           error: 'linux-wallpaperengine can’t draw this model: unsupported vertex layout',
         })
-        upgrade('echo ok; exit 0')
+        upgrade('echo puppet; exit 0')
+        expect(await add(flat)).toMatchObject({ error: expect.stringMatching(/as a 3D model/) })
+        upgrade('echo model; exit 0')
         expect(await add(flat)).toMatchObject({ success: true })
         expect(await add(moving)).toMatchObject({ success: true })
       } finally {
@@ -277,6 +286,8 @@ describe('MakerService', () => {
       const cases: [name: string, data: Buffer, error: RegExp][] = [
         ['text.mdl', Buffer.from('{"not": "a model"}'), /not a Wallpaper Engine model/],
         ['cut.mdl', puppetMdl('materials/background.json', 64).subarray(0, 300), /cut short/],
+        // Its first section says it ends where it starts, which would never end
+        ['loop.mdl', loopingMdl(), /cut short/],
         ['lost.mdl', puppetMdl('materials/lost.json', 64), /needs materials\/lost\.json/],
         ['away.mdl', puppetMdl('../../secret.json', 64), /outside its project/],
         ['odd.mdl', squareMdl('materials/models/odd.json', 2), /needs shaders\/its_own\.vert/],

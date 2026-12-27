@@ -186,7 +186,7 @@ async function writeModel(
   const extent = Math.max(...[0, 1, 2].map((axis) => bounds[axis + 3] - bounds[axis]))
   if (!drawable) {
     if (!canAnimateModels) throw new Error('Drawing this model takes a newer linux-wallpaperengine')
-    await checkModel(file)
+    await checkModel(file, puppet)
   }
   const fileName = path.basename(file).replace(/_puppet(?=\.mdl$)/i, '')
   const name = path.basename(fileName, path.extname(fileName))
@@ -305,13 +305,18 @@ async function writeModel(
 }
 
 /** Asks linux-wallpaperengine whether it draws a model; throws an error to show when not. */
-async function checkModel(file: string) {
-  const check = hostExecFileAsync(WALLPAPER_ENGINE_BACKEND.command, ['--check-model', file])
-  await check.catch((error: Error & { stdout?: string }) => {
+async function checkModel(file: string, puppet: boolean) {
+  const { stdout } = await hostExecFileAsync(WALLPAPER_ENGINE_BACKEND.command, [
+    '--check-model',
+    file,
+  ]).catch((error: Error & { stdout?: string }) => {
     throw new Error(
       `linux-wallpaperengine can’t draw this model: ${error.stdout?.trim() || error.message}`,
     )
   })
+  if (!puppet && stdout.trim() === 'puppet') {
+    throw new Error('linux-wallpaperengine can’t draw this model as a 3D model')
+  }
 }
 
 /** What a new model plays, so it moves as soon as it is added. */

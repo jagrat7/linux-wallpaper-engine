@@ -232,6 +232,8 @@ export function readMdl(data: Buffer): MdlInfo {
   for (let tag = version < 13 ? '' : reader.text(); tag; tag = reader.text()) {
     const sectionVersion = Number(tag.slice(4))
     const end = reader.u32()
+    if (end < reader.offset || end > data.length)
+      throw new RangeError('The model file is cut short')
     if (tag.startsWith('MDLS')) skeleton = readSkeleton(reader, sectionVersion)
     if (tag.startsWith('MDLA')) clips = readClips(reader, sectionVersion, meshCount, skeleton)
     reader.offset = end
