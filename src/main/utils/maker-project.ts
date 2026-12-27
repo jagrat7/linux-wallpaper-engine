@@ -956,7 +956,8 @@ export function buildProject(
         )
         if (!object) return []
         applyPath(object, document, layer, frame, native)
-        if (layer.kind === 'particle' && layer.links) linkParticles(object, document, layer.links)
+        if (layer.kind === 'particle' && layer.system && layer.links)
+          linkParticles(object, document, layer.links)
         return [attachScripts(object, layer)]
       }),
       version: 5,
