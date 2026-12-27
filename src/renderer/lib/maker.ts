@@ -4,12 +4,15 @@ import {
   MAKER_IMAGE_TYPES,
   MAKER_PARTICLE_PRESETS,
   MAKER_SCENE_OPTIONS,
+  MAKER_TEXT_PADDING,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
   isMakerGroup,
   makerBindingName,
   makerEffectValue,
+  makerLayerEffects,
   nextMakerId,
+  takesMakerEffects,
   type MakerBinding,
   type MakerDocument,
   type MakerEffectDefinition,
@@ -94,9 +97,7 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
     ...Object.values(document.scene?.bindings ?? {}),
     ...document.layers.flatMap((layer) => [
       ...Object.values(layer.bindings ?? {}),
-      ...(layer.kind === 'image'
-        ? layer.effects.flatMap((effect) => Object.values(effect.bindings ?? {}))
-        : []),
+      ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
     ]),
   ]
   const bound = new Set(bindings.map(makerBindingName))
@@ -204,9 +205,12 @@ export function layerReplacing(document: MakerDocument, id: number): MakerLayer 
   return document.layers[index - 1] ?? document.layers[index + 1]
 }
 
-/** A new caption's size: about a twelfth of the canvas height, so it reads at preview scale. */
+/** Canvas pixels per point: Wallpaper Engine draws text at 300 DPI whatever the canvas size. */
+export const PIXELS_PER_POINT = 300 / 72
+
+/** A new caption's size: about a ninth of the canvas height, so it reads at preview scale. */
 export const defaultTextSize = (document: MakerDocument): number =>
-  Math.max(16, Math.round(document.height / 12))
+  Math.max(4, Math.round(document.height / 9 / PIXELS_PER_POINT))
 
 // One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
 const placeOnAxis = (value: number, current: number, size: number, free: boolean) => {
@@ -339,7 +343,7 @@ const changeEffects = (
   change: (effects: MakerEffectInstance[]) => MakerEffectInstance[],
 ): MakerDocument =>
   changeLayer(document, layerId, (layer) =>
-    layer.kind === 'image' ? { ...layer, effects: change(layer.effects) } : layer,
+    takesMakerEffects(layer) ? { ...layer, effects: change(layer.effects ?? []) } : layer,
   )
 
 export const changeEffect = (
@@ -523,7 +527,7 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
     ...(document.scene && { scene: unbind(document.scene) }),
     layers: document.layers.map((layer) => {
       const unbound = unbind(layer)
-      return unbound.kind === 'image'
+      return takesMakerEffects(unbound) && unbound.effects
         ? { ...unbound, effects: unbound.effects.map(unbind) }
         : unbound
     }),
@@ -771,7 +775,7 @@ export function layerLabel(layer: MakerLayer): string {
 
 /**
  * A row under a layer in the layer list, whose settings the Effects pane shows: the layer's own
- * settings (a caption's text, a particle preset), or one of a picture's effects by its id.
+ * settings (a caption's text, a particle preset), or one of its effects by its id.
  * Where a layer sits is in its own pane, so it has no row.
  */
 export type LayerPart = 'settings' | number
@@ -786,16 +790,18 @@ const SETTINGS_TITLES = {
 } as const
 
 /**
- * A layer's rows, in the order the list shows them: a picture's effects, first applied first,
- * or a caption's or particle layer's own settings.
+ * A layer's rows, in the order the list shows them: its own settings, then its effects, first
+ * applied first.
  */
-export const layerParts = (layer: MakerLayer): LayerPart[] =>
-  layer.kind === 'image' ? ['settings', ...layer.effects.map((effect) => effect.id)] : ['settings']
+export const layerParts = (layer: MakerLayer): LayerPart[] => [
+  'settings',
+  ...makerLayerEffects(layer).map((effect) => effect.id),
+]
 
 /** What a row under a layer is called: its effect's name, or the group of settings it holds. */
 export function partTitle(layer: MakerLayer, part: LayerPart): string {
   if (typeof part === 'number') {
-    const effect = layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    const effect = makerLayerEffects(layer).find(({ id }) => id === part)
     return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
   }
   return SETTINGS_TITLES[layer.kind]
@@ -803,9 +809,10 @@ export function partTitle(layer: MakerLayer, part: LayerPart): string {
 
 /** The row picked after an effect is removed: the effect under it, else over it, else none. */
 export function partReplacing(layer: MakerLayer, effectId: number): LayerPart | null {
-  if (layer.kind !== 'image') return null
-  const index = layer.effects.findIndex(({ id }) => id === effectId)
-  return (layer.effects[index + 1] ?? layer.effects[index - 1])?.id ?? null
+  const effects = makerLayerEffects(layer)
+  const index = effects.findIndex(({ id }) => id === effectId)
+  if (index < 0) return null
+  return (effects[index + 1] ?? effects[index - 1])?.id ?? null
 }
 
 /** Shows a hidden effect, or hides a shown one. */
@@ -835,9 +842,9 @@ export interface CanvasBox {
   depth?: number
 }
 
-// The renderer draws a caption about this wide and tall per point of size and character
-const TEXT_WIDTH_PER_POINT = 0.6
-const TEXT_HEIGHT_PER_POINT = 1.3
+// A character of Roboto Mono, the default font, as shares of the font's size
+const CHARACTER_WIDTH = 0.6
+export const ROW_HEIGHT = 1.32
 // A particle layer or group has no size of its own; it is picked within this share of the canvas
 const PARTICLE_REACH = 0.04
 
@@ -845,12 +852,10 @@ const PARTICLE_REACH = 0.04
 export const presetPerspective = (preset: string): boolean =>
   MAKER_PARTICLE_PRESETS.find(({ id }) => id === preset)?.perspective ?? false
 
-/**
- * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
- * or a small square around a particle emitter or a group's centre.
- */
-export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
-  const [x, y] = layer.origin
+// The area a layer covers before it or its group turns
+function flatBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
+  if (layer.kind === 'text') return captionBox(layer)
+  const reach = Math.min(document.width, document.height) * PARTICLE_REACH * 2
   const [width, height] =
     layer.kind === 'image'
       ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
@@ -858,19 +863,31 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
         ? layer.size
         : layer.kind === 'sound'
           ? [0, 0]
-          : layer.kind === 'text'
-            ? textExtent(layer.text, layer.pointSize)
-            : [
-                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-              ]
-  const box: CanvasBox = { left: x - width / 2, top: y - height / 2, width, height }
+          : [reach, reach]
+  return { left: layer.origin[0] - width / 2, top: layer.origin[1] - height / 2, width, height }
+}
+
+/**
+ * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
+ * or a small square around a particle emitter or a group's centre.
+ */
+export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
+  const box = flatBox(layer, document)
   if (layer.kind === 'sound') return box
   if (layer.tiltX) box.tiltX = layer.tiltX
   if (layer.tiltY) box.tiltY = layer.tiltY
   if (layer.rotation) box.rotation = layer.rotation
   const preset = layer.kind === 'particle' && presetPerspective(layer.preset)
   if (layer.kind !== 'group' && (layer.perspective ?? preset)) box.perspective = true
+
+  // A caption turns about its origin, which its alignment puts off its middle
+  const [x, y] = layer.origin
+  const [offsetX, offsetY, offsetZ] = rotate(axes(box), [
+    box.left + box.width / 2 - x,
+    box.top + box.height / 2 - y,
+    0,
+  ])
+  let middle: Vector = [x + offsetX, y + offsetY, offsetZ]
 
   const parent = layerGroup(layer)
   const group = parent === undefined ? undefined : document.layers.find(({ id }) => id === parent)
@@ -882,22 +899,49 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
     if (group.rotation || group.tiltX || group.tiltY) {
       const [gx, gy] = group.origin
       box.parentAxes = axes(group)
-      const [dx, dy, dz] = rotate(box.parentAxes, [x - gx, y - gy, 0])
-      box.left = gx + dx - width / 2
-      box.top = gy + dy - height / 2
-      box.depth = dz
+      const [dx, dy, dz] = rotate(box.parentAxes, [middle[0] - gx, middle[1] - gy, middle[2]])
+      middle = [gx + dx, gy + dy, dz]
     }
   }
+  box.left = middle[0] - box.width / 2
+  box.top = middle[1] - box.height / 2
+  if (middle[2]) box.depth = middle[2]
   return box
 }
 
-const textExtent = (text: string, pointSize: number): [number, number] => {
+// Where the text is drawn around its origin, as the share of its size before the origin
+const SHARE_BEFORE = { left: 0, top: 0, center: 0.5, right: 1, bottom: 1 } as const
+
+function captionBox(layer: Extract<MakerLayer, { kind: 'text' }>): CanvasBox {
+  const fontSize = layer.pointSize * PIXELS_PER_POINT
+  const [letterSpacing, rowSpacing] = layer.spacing ?? [0, 0]
+  // Letters pushed closer than this only overlap
+  const letter = Math.max(1, fontSize * CHARACTER_WIDTH + letterSpacing)
+  const rows = captionRows(layer.text, (layer.maxWidth ?? Infinity) / letter).slice(
+    0,
+    layer.maxRows,
+  )
+  const longest = Math.max(1, ...rows.map((row) => row.length))
+  // Justified rows that wrapped fill the whole limit
+  const wrapped = rows.length > layer.text.split('\n').length
+  const width = layer.justify && layer.maxWidth && wrapped ? layer.maxWidth : longest * letter
+  const height = Math.max(fontSize, rows.length * (fontSize * ROW_HEIGHT + rowSpacing))
+  const padding = layer.background === undefined ? 0 : (layer.padding ?? MAKER_TEXT_PADDING)
+  return {
+    left: layer.origin[0] - width * SHARE_BEFORE[layer.horizontalAlign ?? 'center'] - padding,
+    top: layer.origin[1] - height * SHARE_BEFORE[layer.verticalAlign ?? 'center'] - padding,
+    width: width + padding * 2,
+    height: height + padding * 2,
+  }
+}
+
+// Wraps lines after the last word that fits, and splits a word longer than a whole row
+function captionRows(text: string, characters: number): string[] {
   const lines = text.split('\n')
-  const longest = Math.max(1, ...lines.map((line) => line.length))
-  return [
-    longest * pointSize * TEXT_WIDTH_PER_POINT,
-    lines.length * pointSize * TEXT_HEIGHT_PER_POINT,
-  ]
+  if (characters === Infinity) return lines
+  const most = Math.max(1, Math.floor(characters))
+  const row = new RegExp(`\\S.{0,${most - 1}}(?=\\s|$)|\\S{1,${most}}`, 'g')
+  return lines.flatMap((line) => line.match(row) ?? [''])
 }
 
 /** The scene's zoom: the renderer magnifies the canvas this much about its centre. */

@@ -1,5 +1,5 @@
 import { ChevronRight, Eye, EyeOff, Trash2, Volume2, VolumeX } from 'lucide-react'
-import { MAKER_FONTS, type MakerLayer } from '@wallpaperx/contracts/maker'
+import { MAKER_FONTS, makerLayerEffects, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { Sortable, SortableHandle, SortableItem } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
@@ -54,7 +54,7 @@ export function LayerRow({
 }: LayerRowProps) {
   const Icon = LAYER_ICONS[layerKind(layer)]
   const label = layerLabel(layer)
-  const effects = layer.kind === 'image' ? layer.effects : []
+  const effects = makerLayerEffects(layer)
   // A sound is muted rather than hidden
   const [show, hide, Shown, Hidden] =
     layer.kind === 'sound'
@@ -139,7 +139,7 @@ export function LayerRow({
             selected={part === 'settings'}
             onSelect={() => onSelect('settings')}
           />
-          {layer.kind === 'image' && (
+          {effects.length > 0 && (
             <Sortable
               value={effects.map((effect) => String(effect.id))}
               onValueChange={(ids) => change((document) => reorderEffects(document, layer.id, ids))}

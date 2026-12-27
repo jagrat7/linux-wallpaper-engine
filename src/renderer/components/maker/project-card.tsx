@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Layers, Monitor, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
-import type { MakerProject } from '@wallpaperx/contracts/maker'
+import { makerLayerEffects, type MakerProject } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -36,7 +36,7 @@ export function ProjectCard({
   // A preview that failed to load shows the plain tile; a newer one gets a new URL and tries again
   const [failed, setFailed] = useState<string | null>(null)
   const effects = document.layers.reduce(
-    (count, layer) => count + (layer.kind === 'image' ? layer.effects.length : 0),
+    (count, layer) => count + makerLayerEffects(layer).length,
     0,
   )
 

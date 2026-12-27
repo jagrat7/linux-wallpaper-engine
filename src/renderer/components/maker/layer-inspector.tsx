@@ -3,13 +3,14 @@ import {
   MAKER_BLEND_MODES,
   MAKER_FONTS,
   isMakerGroup,
+  makerLayerEffects,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
-import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
@@ -27,8 +28,10 @@ import {
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { EffectSettings } from './effect-settings'
 import { ExposeToggle } from './expose-toggle'
+import { FontEffectSettings } from './font-effect-settings'
 import { InspectorRow } from './inspector-row'
 import { PANEL_FIELD } from './number-field'
+import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
 import { ValueSlider } from './value-slider'
 
 const BLEND_OPTIONS = MAKER_BLEND_MODES.map((label, value) => ({ label, value: String(value) }))
@@ -51,6 +54,8 @@ const IMAGE_VALUES = [
   },
   { field: 'brightness', label: 'Brightness', initial: 1, min: 0, max: 2, step: 0.01, floor: 0 },
 ] as const
+// Wallpaper Engine draws no text bigger than this
+const MAX_POINT_SIZE = 256
 const PARTICLE_VALUES = [
   { field: 'count', label: 'Count' },
   { field: 'rate', label: 'Playback rate' },
@@ -97,18 +102,21 @@ interface LayerInspectorProps {
 }
 
 /**
- * The settings of the row picked under a layer: its own settings or one of a picture's effects.
+ * The settings of the row picked under a layer: its own settings or one of its effects.
  */
 export function LayerInspector({ document, layer, part, change, focusText }: LayerInspectorProps) {
   // `field` groups quick edits to one field, such as a slider drag, into one undo step
   const update = (field: string, edit: (layer: MakerLayer) => MakerLayer) =>
     change((current) => changeLayer(current, layer.id, edit), { group: `${layer.id}:${field}` })
+  const setText = (patch: Partial<TextLayer>) =>
+    update(Object.keys(patch).join(), (current) =>
+      current.kind === 'text' ? { ...current, ...patch } : current,
+    )
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
 
   if (typeof part === 'number') {
-    const instance =
-      layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    const instance = makerLayerEffects(layer).find(({ id }) => id === part)
     return instance ? (
       <EffectSettings layerId={layer.id} instance={instance} change={change} />
     ) : null
@@ -220,7 +228,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             }
           >
             {(labelId) => (
-              <Input
+              <Textarea
                 autoFocus={focusText}
                 onFocus={(event) => {
                   if (!selectText.current) return
@@ -236,7 +244,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                 }}
                 placeholder="Type a caption"
                 aria-labelledby={labelId}
-                className={cn(PANEL_FIELD, 'h-8')}
+                className={cn(PANEL_FIELD, 'min-h-9 py-1.5')}
               />
             )}
           </InspectorRow>
@@ -258,10 +266,11 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           <InspectorRow label="Size">
             {(labelId) => (
               <ValueSlider
-                min={8}
-                max={Math.max(64, Math.round(document.height / 3))}
+                min={1}
+                max={Math.min(MAX_POINT_SIZE, Math.round(document.height / 8))}
                 step={1}
                 floor={1}
+                ceiling={MAX_POINT_SIZE}
                 value={layer.pointSize}
                 labelledBy={labelId}
                 onChange={(pointSize) =>
@@ -291,6 +300,13 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             />
           )}
         </InspectorRow>
+      )}
+
+      {layer.kind === 'text' && (
+        <>
+          <TextLayoutSettings layer={layer} document={document} set={setText} />
+          <FontEffectSettings layer={layer} set={setText} />
+        </>
       )}
 
       {layer.kind === 'particle' && (
