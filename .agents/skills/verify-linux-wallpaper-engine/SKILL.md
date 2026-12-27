@@ -1,9 +1,9 @@
 ---
 name: verify-linux-wallpaper-engine
-description: Launch and drive the Linux Wallpaper Engine Electron app (React UI over Effect RPC) in an isolated dev instance, then capture proof that a feature works — ARIA snapshots, screenshots, and the persisted store/config files. Use when asked to verify, test, demo, or screenshot a change to the app UI or behavior (installed library, settings, applying wallpapers, playlists, workshop), or to confirm a fix in the real app rather than unit tests.
+description: Launch and drive the wallpaperX Electron app (React UI over Effect RPC) in an isolated dev instance, then capture proof that a feature works — ARIA snapshots, screenshots, and the persisted store/config files. Use when asked to verify, test, demo, or screenshot a change to the app UI or behavior (installed library, settings, applying wallpapers, playlists, workshop), or to confirm a fix in the real app rather than unit tests.
 ---
 
-# Verify Linux Wallpaper Engine
+# Verify wallpaperX
 
 The app is an Electron app: `src/main` (backend services and Effect RPC handlers), `src/renderer` (React, TanStack hash router), `src/preload`. The surface you drive is the renderer UI. Electron main runs the real backend, so it reads your real Steam library and spawns real `linux-wallpaperengine` processes.
 
