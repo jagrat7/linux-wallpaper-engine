@@ -6,7 +6,7 @@ import {
   pickRandomWallpaper,
   steamWallpaperKey,
   wallpaperKey,
-} from '@wallpaperx/contracts/utils/wallpaper-key'
+} from '@wallpaperx/wallpaper-key'
 import {
   KIND_CAPABILITIES,
   type ActiveWallpaperEntry,
@@ -95,18 +95,26 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
       })
 
     // An installed wallpaper, preferring one that is not already showing. Only what
-    // is on disk now: a wallpaper saved before its files went cannot play
+    // is on disk now: a wallpaper saved before its files went cannot play. In window
+    // mode, only one that can open in the window
     const applyRandom = (screen?: string) =>
       Effect.gen(function* () {
-        const wallpapers = yield* provider.readLibrary({ settled: true })
-        if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
+        const installed = yield* provider.readLibrary({ settled: true })
+        if (installed.length === 0) return { success: false, error: 'No wallpapers installed' }
+        const { windowMode } = yield* settings.loadSettings
+        const wallpapers = windowMode
+          ? installed.filter(({ kind }) => KIND_CAPABILITIES[kind].windowed)
+          : installed
+        if (wallpapers.length === 0) {
+          return { success: false, error: 'No installed wallpaper can open in window mode' }
+        }
 
         const showing = new Set(
           [...supervisor.screens().values()].map(({ item }) => item.wallpaperId),
         )
         const pick = pickRandomWallpaper(wallpapers, showing)
         const result = yield* showWallpaper(wallpaperKey(pick.provider, pick.id), pick.kind, screen)
-        return { ...result, wallpaperTitle: pick.title }
+        return { ...result, wallpaperTitle: pick.title, wallpaperKind: pick.kind }
       })
 
     const stop = (screen?: string | string[]) =>
@@ -229,11 +237,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
             ({ live, item }) => live && item.kind === 'wallpaper-engine',
           ),
         }),
-      'wallpaper.invalidateCache': () =>
-        Effect.sync(() => {
-          provider.refreshLibrary()
-          return success
-        }),
+      'wallpaper.invalidateCache': () => Effect.as(provider.refreshLibrary(), success),
       'wallpaper.remove': ({ id }) =>
         provider.mutate({ kind: 'remove', id }).pipe(Effect.catchTag('ProviderRejected', refused)),
       'wallpaper.getOverrides': ({ id }) => Effect.orDie(provider.readOverrides(id)),

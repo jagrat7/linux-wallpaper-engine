@@ -7,7 +7,7 @@ import {
   type BackendInstall,
   type InstallRoute,
   type RendererOption,
-} from '../provider'
+} from '@wallpaperx/contracts/provider'
 import { rendererProblem, rendererSetup } from './renderer-setup'
 
 const route: InstallRoute = { method: 'pacman', tool: 'pacman', package: 'awww', elevated: true }

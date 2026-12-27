@@ -4,7 +4,7 @@ import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   type CompatibilityResult,
   type CompatibilityStatus,

@@ -64,10 +64,12 @@ pickerTest(
     )
     await expect(rows.filter({ hasText: 'Local folders' })).toContainText('No folders added yet')
     for (const label of PROVIDERS) {
-      await expect(rows.filter({ hasText: label }).getByRole('button', 'Configure')).toBeVisible()
+      await expect(
+        rows.filter({ hasText: label }).getByRole('button', `Configure ${label}`),
+      ).toBeVisible()
     }
 
-    await rows.filter({ hasText: 'Wallhaven' }).getByRole('button', 'Configure').tap()
+    await rows.filter({ hasText: 'Wallhaven' }).getByRole('button', 'Configure Wallhaven').tap()
     const dialog = screen.getByRole('dialog')
     await expect(dialog.getByRole('heading', 'Wallhaven')).toBeVisible()
     const picker = dialog.getByRole('combobox', 'Image renderer')
@@ -102,7 +104,7 @@ pickerTest(
     await expect(dialog).toBeHidden()
 
     // Steam's backend, with where it came from
-    await rows.filter({ hasText: 'Steam Wallpaper Engine' }).getByRole('button', 'Configure').tap()
+    await rows.getByRole('button', 'Configure Steam Wallpaper Engine').tap()
     await expect(dialog.getByRole('heading', 'Steam Wallpaper Engine')).toBeVisible()
     await expect(dialog).toContainText('linux-wallpaperengine')
     await expect(dialog).toContainText('not from a package')
@@ -123,14 +125,12 @@ updateTest(
     await screen.getByRole('button', 'Settings', { exact: true }).tap()
     const rows = providerRows(electron)
     await expect(rows).toHaveCount(5)
-    await expect(
-      rows.filter({ hasText: 'Steam Wallpaper Engine' }).getByRole('button', 'Configure'),
-    ).toBeVisible()
+    await expect(rows.getByRole('button', 'Configure Steam Wallpaper Engine')).toBeVisible()
     for (const label of IMAGE_PROVIDERS) {
       const row = rows.filter({ hasText: label })
       await expect(row.getByRole('button', 'Update')).toBeVisible()
       await expect(row).toContainText('This version of swaybg cannot be used')
-      await expect(row.getByRole('button', 'Configure')).toBeHidden()
+      await expect(row.getByRole('button', `Configure ${label}`)).toBeHidden()
     }
     expect(machine.env.calls('pkexec')).toEqual([])
   },

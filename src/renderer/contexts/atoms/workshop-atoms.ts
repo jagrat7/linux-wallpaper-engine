@@ -5,7 +5,7 @@ import type { WorkshopSortBy } from '@wallpaperx/contracts/workshop'
 import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
 import type { BrowseSearch } from '@/components/workshop/browse-source.utils'
-import { localStorageAtom } from '@/lib/utils'
+import { localStorageAtom } from '@/lib/rpc'
 
 const keep = Atom.keepAlive
 
