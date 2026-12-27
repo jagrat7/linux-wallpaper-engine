@@ -14,6 +14,7 @@ import {
   type MakerDocument,
   type MakerImageInput,
   type MakerLayer,
+  type MakerPaint,
   type MakerResult,
 } from '@wallpaperx/contracts/maker'
 import {
@@ -37,7 +38,8 @@ interface Picture {
 }
 
 const THUMBNAIL_WIDTH = 512
-const MASK_SETTINGS = { clampuvs: true, format: 'r8', nomip: true, nonpoweroftwo: true }
+const PAINT_SETTINGS = { clampuvs: true, nomip: true, nonpoweroftwo: true }
+const PAINT_FORMATS = { mask: 'r8', depth: 'r8', flow: 'rg88', color: 'rgba8888' }
 // Particles need a few seconds on screen before a frame shows them
 export const NO_INSTALL_MESSAGE = 'Install Wallpaper Engine through Steam to make wallpapers'
 export const PARTICLE_SETTLE_MS = 2500
@@ -118,20 +120,34 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
 }
 
 /**
- * A painted mask's files, as `writeTexture` lays them out, but in the folder and format Wallpaper
+ * A painted texture's files, as `writeTexture` lays them out, but in the folder and format Wallpaper
  * Engine gives its own. Every stroke makes a new mask, named after its contents, so undoing one
  * only has to name the mask before it.
  */
-async function writeMask(dir: string, input: MakerImageInput, { image, file, ...size }: Picture) {
+async function writeMask(
+  dir: string,
+  input: MakerImageInput,
+  { image, file, ...size }: Picture,
+  paint: MakerPaint,
+) {
   const hash = createHash('sha1').update(file).digest('hex')
   const texture = `${MAKER_MASK_DIR}/${makerTextureStem(input.name)}_${hash}`
   const target = path.join(dir, 'materials', texture)
   await fs.mkdir(path.dirname(target), { recursive: true })
   await fs.writeFile(`${target}.png`, file)
-  await fs.writeFile(`${target}.tex-json`, makerJson(MASK_SETTINGS))
-  const bitmap = image.toBitmap()
-  const gray = Uint8Array.from({ length: bitmap.length / 4 }, (_, pixel) => bitmap[pixel * 4])
-  await fs.writeFile(`${target}.tex`, encodeTex({ ...size, gray, flags: TEX_FLAGS.clampUvs }))
+  await fs.writeFile(
+    `${target}.tex-json`,
+    makerJson({ ...PAINT_SETTINGS, format: PAINT_FORMATS[paint] }),
+  )
+  const rgba = toRgba(image)
+  const first = (channels: number) =>
+    Uint8Array.from(
+      { length: size.width * size.height * channels },
+      (_, place) => rgba[Math.floor(place / channels) * 4 + (place % channels)],
+    )
+  const pixels =
+    paint === 'color' ? { rgba } : paint === 'flow' ? { flow: first(2) } : { gray: first(1) }
+  await fs.writeFile(`${target}.tex`, encodeTex({ ...size, ...pixels, flags: TEX_FLAGS.clampUvs }))
   return texture
 }
 
@@ -231,11 +247,14 @@ export const writeAction = async (
   if (action.kind === 'addImage') {
     const picture = decodePicture(action.image)
     if ('error' in picture) return { success: false, error: picture.error }
-    if (action.target === 'mask') {
-      return { success: true, texture: await writeMask(dir, action.image, picture) }
+    if (action.target && action.target !== 'layer') {
+      const texture =
+        action.target === 'texture'
+          ? await writeTexture(dir, action.image, picture)
+          : await writeMask(dir, action.image, picture, action.target)
+      return { success: true, texture }
     }
     const texture = await writeTexture(dir, action.image, picture)
-    if (action.target === 'texture') return { success: true, texture }
     await addLayer((document) =>
       imageLayer(document, nextMakerId(document), texture, picture.width, picture.height),
     )

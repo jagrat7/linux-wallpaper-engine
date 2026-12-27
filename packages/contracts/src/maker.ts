@@ -39,8 +39,8 @@ export type MakerEffectProperty = MakerEffectPropertyBase &
         default: string
         slot: number
         combo?: string
-        /** The effect reads only how bright the texture is, so it can be painted with the brush. */
-        mask?: boolean
+        /** What the brush paints in the slot; absent when it only takes a picture. */
+        paint?: MakerPaint
       }
   )
 
@@ -565,6 +565,12 @@ export interface MakerProject {
 
 /** The folder under materials/ painted masks are in, where Wallpaper Engine keeps its own. */
 export const MAKER_MASK_DIR = 'masks'
+/**
+ * What Wallpaper Engine's brush paints: where an effect shows, how near each part of the picture is,
+ * which way it flows, or its colours.
+ */
+export const MAKER_PAINTS = ['mask', 'depth', 'flow', 'color'] as const
+export type MakerPaint = (typeof MAKER_PAINTS)[number]
 /** What an effect's texture slot holds: a texture under materials/, or a painted mask. */
 const MakerTexture = Schema.String.check(
   Schema.isPattern(new RegExp(`^(${MAKER_MASK_DIR}/)?[a-z0-9_-]+$`)),
@@ -583,12 +589,12 @@ export const MakerAction = Schema.Union([
     title: Schema.Trim.check(Schema.isNonEmpty()),
     image: MakerImageInput,
   }),
-  /** Another picture as a new image layer, a texture file for an effect slot, or a painted mask */
+  /** Another picture as a new image layer, a texture file for an effect slot, or what was painted in one */
   Schema.Struct({
     kind: Schema.Literal('addImage'),
     id: MakerProjectId,
     image: MakerImageInput,
-    target: Schema.optional(Schema.Literals(['layer', 'texture', 'mask'])),
+    target: Schema.optional(Schema.Literals(['layer', 'texture', ...MAKER_PAINTS])),
   }),
   /** The picture an effect slot's texture was made from, to paint on */
   Schema.Struct({ kind: Schema.Literal('readTexture'), id: MakerProjectId, texture: MakerTexture }),

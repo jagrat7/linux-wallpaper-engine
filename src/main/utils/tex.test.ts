@@ -12,4 +12,11 @@ describe('encodeTex', () => {
     expect(tex.subarray(-gray.length)).toEqual(Buffer.from(gray))
     expect(() => encodeTex({ width: 3, height: 3, gray })).toThrow(/Expected 9 bytes/)
   })
+
+  it('writes a flow map as RG88, two bytes per pixel', () => {
+    const flow = Uint8Array.of(127, 127, 0, 255)
+    const tex = encodeTex({ width: 2, height: 1, flow })
+    expect(tex.readUInt32LE(18)).toBe(8)
+    expect(tex.subarray(-flow.length)).toEqual(Buffer.from(flow))
+  })
 })

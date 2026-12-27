@@ -23,11 +23,16 @@ export type TexImage = {
       /** R8, 1 byte per pixel, rows top to bottom: a mask, which effects read the red of. */
       gray: Uint8Array
     }
+  | {
+      /** RG88, 2 bytes per pixel, rows top to bottom: a flow map, right and down. */
+      flow: Uint8Array
+    }
 )
 
 // What the compiler stores for images without a dominant hue: bytes R, G, B, A = 0, 0, 0, 255
 const NEUTRAL_COLOR = 0xff000000
 const FORMAT_RGBA8888 = 0
+const FORMAT_RG88 = 8
 const FORMAT_R8 = 9
 const RAW_PIXELS = -1
 // The engine's reader rejects larger textures ("Invalid texture resolution")
@@ -42,13 +47,17 @@ const u32 = (...values: number[]) => {
 }
 
 /**
- * One uncompressed RGBA8888 or R8 texture with a single mip level, laid out like the output of
+ * One uncompressed RGBA8888, RG88 or R8 texture with a single mip level, laid out like the output of
  * Wallpaper Engine's resource compiler for `{"format":"rgba8888","nomip":true}`.
  */
 export function encodeTex(image: TexImage): Buffer {
   const { width, height, flags = 0 } = image
   const [format, pixels, bytesPerPixel] =
-    'gray' in image ? [FORMAT_R8, image.gray, 1] : [FORMAT_RGBA8888, image.rgba, 4]
+    'gray' in image
+      ? [FORMAT_R8, image.gray, 1]
+      : 'flow' in image
+        ? [FORMAT_RG88, image.flow, 2]
+        : [FORMAT_RGBA8888, image.rgba, 4]
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
     throw new Error(`Invalid texture size ${width}x${height}`)
   }

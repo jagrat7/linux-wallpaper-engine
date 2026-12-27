@@ -97,6 +97,28 @@ async function verify() {
   })
   assert(painted.success && painted.texture)
   assert.match(painted.texture, /^masks\/tint_mask_[0-9a-f]{40}$/)
+  // A flow map and colours keep the channels their effects read
+  for (const [target, format, channels] of [
+    ['flow', 8, 2],
+    ['color', 0, 4],
+  ] as const) {
+    const pixel = Buffer.from([10, 20, 30, 255])
+    const png = nativeImage.createFromBitmap(pixel, { width: 1, height: 1 }).toPNG()
+    const data = png.toString('base64')
+    const name = `${target}_mask.png`
+    const saved = await mutate({
+      kind: 'addImage',
+      id: other.id,
+      target,
+      image: { name, data },
+    })
+    assert(saved.success && saved.texture)
+    const tex = await fs.readFile(path.join(other.path, 'materials', `${saved.texture}.tex`))
+    assert.equal(tex.readUInt32LE(18), format)
+    // Bitmaps are BGRA
+    assert.deepEqual([...tex.subarray(-channels)], [30, 20, 10, 255].slice(0, channels))
+  }
+
   const [tinted] = other.document.layers
   assert(tinted.kind === 'image')
   tinted.effects.push({
@@ -174,6 +196,7 @@ async function verify() {
       'real baseline render',
       'two effect render',
       'painted mask render',
+      'painted flow map and colour bytes',
       'concurrent image imports',
       'invalid save leaves files intact',
       'invalid render path',
