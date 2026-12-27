@@ -165,9 +165,13 @@ async function sweepMasks(dir: string) {
   if (swept.has(dir)) return
   swept.add(dir)
   const saved = await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')
+  // Put together from masks, so the document names those and not them
+  const { document } = await readProject(path.basename(dir), dir)
+  const surfaces = new Set(buildProject(document).surfaces.map(({ to }) => path.basename(to)))
   const masks = path.join(dir, 'materials', MAKER_MASK_DIR)
   for (const file of await fs.readdir(masks).catch(() => [])) {
     if (saved.includes(`"${MAKER_MASK_DIR}/${path.parse(file).name}"`)) continue
+    if (surfaces.has(path.parse(file).name)) continue
     await fs.rm(path.join(masks, file))
   }
 }

@@ -183,6 +183,7 @@ it('keeps pass ids apart when an effect was given more passes than its ids leave
   ]
   expect(new Set(ids).size).toBe(ids.length)
   expect(written.map((effect: { id: number }) => effect.id)).toEqual([18, 20, 21])
+})
 
 it('gives pictures that share a texture materials of their own only when they differ', () => {
   const document = newDocument('shared', WIDTH, HEIGHT, null)
@@ -331,6 +332,31 @@ describe.skipIf(!canRender)('materials in linux-wallpaperengine', () => {
   } satisfies Partial<
     Record<NonNullable<MakerPictureMaterial['blending']>, (s: number, d: number) => number>
   >
+
+  it('leaves the blending of what is drawn after it alone', async () => {
+    const caption = (blending: MakerPictureMaterial['blending']) => {
+      const document = newDocument('caption', WIDTH, HEIGHT, null)
+      const small = { size: [20, 20] as [number, number], origin: [20, 20] as [number, number] }
+      document.layers.push(picture(17, { values: {}, blending }, small), {
+        kind: 'text',
+        id: 18,
+        name: 'Caption',
+        visible: true,
+        origin: [WIDTH / 2, HEIGHT / 2],
+        text: 'MMMM',
+        font: 'fonts/RobotoMono-Regular.ttf',
+        pointSize: 24,
+        color: '1 0.5 0',
+      })
+      return document
+    }
+    const plain = await draw('caption-plain', caption(undefined), gray)
+    for (const mode of ['subtractive', 'darken'] as const) {
+      const after = await draw(`caption-${mode}`, caption(mode), gray)
+      // Only the small picture itself differs
+      expect(differingShare(plain, after)).toBeLessThan(0.02)
+    }
+  })
 
   it('blends a material over what is below it in each of the native modes', async () => {
     const modes = Object.entries(MODES)
