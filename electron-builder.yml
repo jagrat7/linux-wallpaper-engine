@@ -1,6 +1,6 @@
 # Linux packaging. `bun run make` builds every target into release/; CI builds releases.
 # https://www.electron.build/configuration
-appId: com.github.jagrat7.LinuxWallpaperEngine
+appId: com.github.jagrat7.wallpaperx
 productName: wallpaperX
 
 directories:
@@ -34,7 +34,9 @@ electronFuses:
   onlyLoadAppFromAsar: true
 
 linux:
-  executableName: linux-wallpaper-engine
+  executableName: wallpaperx
+  # Names the launcher entry and its window class after desktopName in package.json
+  syncDesktopName: true
   # Required by the .deb
   maintainer: jagrat7 <46803744+jagrat7@users.noreply.github.com>
   icon: assets/transparent-logo.png
@@ -49,21 +51,27 @@ linux:
       arch: x64
     - target: AppImage
       arch: x64
-  # No spaces, so GitHub keeps the names as-is: linux-wallpaper-engine-0.5.0-x64.zip
+  # No spaces, so GitHub keeps the names as-is: wallpaperx-0.5.0-x64.zip
   artifactName: ${name}-${version}-${arch}.${ext}
 
 # No version in the name (electron-builder calls the arch x86_64 here): electron-updater then replaces the file in place, so
 # launchers and the autostart entry keep pointing at it. A versioned name would
 # be moved to the new version's name. This also gives a stable download link:
-# /releases/latest/download/linux-wallpaper-engine-x86_64.AppImage
+# /releases/latest/download/wallpaperx-x86_64.AppImage
 appImage:
   artifactName: ${name}-${arch}.${ext}
 
 # electron-builder's default dependencies plus what Electron also loads at startup:
 # ALSA (without it the app exits with "libasound.so.2: cannot open shared object file"),
 # and the GBM/DRM libraries for GPU rendering.
+# The package was called linux-wallpaper-engine up to 0.4: replace it, and keep its command for a while.
 deb:
   artifactName: ${name}_${version}_${arch}.${ext}
+  fpm:
+    - --conflicts=linux-wallpaper-engine
+    - --replaces=linux-wallpaper-engine
+    - --provides=linux-wallpaper-engine
+    - distro/old-command.sh=/usr/bin/linux-wallpaper-engine
   depends:
     - libgtk-3-0
     - libnotify4
@@ -80,6 +88,12 @@ deb:
     - libdrm2
 
 rpm:
+  fpm:
+    # Obsoletes, in an .rpm
+    - --replaces=linux-wallpaper-engine
+    - --provides=linux-wallpaper-engine
+    - --rpm-posttrans=distro/old-folder.sh
+    - distro/old-command.sh=/usr/bin/linux-wallpaper-engine
   depends:
     - gtk3
     - libnotify

@@ -226,6 +226,11 @@ jobs:
           git tag -a "$TAG" -m "wallpaperX $TAG"
           git push origin "$TAG"
 
+      # Links to the AppImage from before the app was renamed keep working until 0.7.
+      # Installed AppImages update from latest-linux.yml, which names the new file
+      - name: Add the AppImage under its old name
+        run: cp release/wallpaperx-x86_64.AppImage release/linux-wallpaper-engine-x86_64.AppImage
+
       - name: Create the release, or add what it is missing
         run: |
           ls -l release

@@ -5,7 +5,7 @@
 # disk became the 99.0.0 build and the app started again.
 #
 # Usage: appimage-update-smoke.sh <output dir>
-# Needs `bun run build` done first, docker, node, python3 and `dev/verify/lwe setup`.
+# Needs `bun run build` done first, docker, node, python3 and `dev/verify/wpx setup`.
 set -euo pipefail
 
 out_dir="${1:?usage: $0 <output dir>}"
@@ -17,7 +17,7 @@ work="$(mktemp -d)"
 chmod 755 "$work"
 port="${SMOKE_CDP_PORT:-9444}"
 feed_port="${SMOKE_FEED_PORT:-8765}"
-name="lwe-update-smoke-$$"
+name="wpx-update-smoke-$$"
 feed_pid=""
 
 cleanup() {
@@ -76,7 +76,7 @@ docker exec -u tester -e HOME=/home/tester "$name" bash -c "cd ~ && APPIMAGE_EXT
 
 # The extracted app runs from /tmp/appimage_extracted_<hash of the AppImage>/; this
 # matches its main process (launched with or without the CDP flag), not its helpers
-app_process='/appimage_extracted_[^/ ]*/linux-wallpaper-engine( --remote-debugging-port=[0-9]+)?$'
+app_process='/appimage_extracted_[^/ ]*/wallpaperx( --remote-debugging-port=[0-9]+)?$'
 running_app() { docker exec "$name" pgrep -u tester -af "$app_process" | awk '{print $2}' | sort -u; }
 old_app=""
 for _ in $(seq 1 60); do

@@ -106,6 +106,9 @@ bun2nix.mkDerivation rec {
       --add-flags "$out/share/${pname}/app.asar" \
       --prefix PATH : ${lib.makeBinPath appRuntime}
 
+    # The command's name before the app was renamed; remove it in 0.7
+    ln -s ${pname} $out/bin/linux-wallpaper-engine
+
     runHook postInstall
   '';
 
@@ -116,7 +119,7 @@ bun2nix.mkDerivation rec {
       icon = pname;
       desktopName = package.productName;
       # Electron's window class, so the window gets this entry's icon
-      startupWMClass = package.productName;
+      startupWMClass = pname;
       comment = package.description;
       categories = [ "Utility" ];
     })
