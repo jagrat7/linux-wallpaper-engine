@@ -12,6 +12,8 @@ import {
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
+  addAnimation,
+  addBone,
   addCompositionLayer,
   addEffect,
   addGroupLayer,
@@ -24,8 +26,13 @@ import {
   isAngleProperty,
   isLayerShown,
   layerAt,
+  canHaveBones,
+  canvasToPicture,
   layerBox,
   layerDrag,
+  moveBone,
+  pictureToCanvas,
+  removeBone,
   layerParts,
   layerReplacing,
   makerEffectSummary,
@@ -673,6 +680,119 @@ describe('groups', () => {
     const hidden = changeLayer(grouped, group, (layer) => ({ ...layer, visible: false }))
     expect(isLayerShown(hidden, member)).toBe(false)
     expect(layerAt(hidden, 10, 10)).toBeNull()
+  })
+})
+
+describe('puppet animations', () => {
+  it('adds one not playing yet, over the others, with an id nothing else has', () => {
+    const [image] = structuredClone(picture).layers
+    const clips = [
+      { id: 7, name: 'Sway' },
+      { id: 9, name: 'Nod' },
+    ]
+    const puppet = { model: 'models/fox.mdl', clips, animations: [] }
+    let document: MakerDocument = {
+      ...structuredClone(picture),
+      layers: [{ ...image, puppet }],
+    }
+    for (let added = 0; added < 3; added++) document = addAnimation(document, image.id)
+    const [layer] = document.layers
+    const playing = layer.kind === 'image' ? (layer.puppet?.animations ?? []) : []
+    expect(playing.map(({ clip }) => clip)).toEqual([7, 9, 7])
+    expect(playing.map(({ additive }) => additive)).toEqual([false, true, true])
+    expect(new Set([image.id, ...playing.map(({ id }) => id)]).size).toBe(4)
+  })
+})
+
+describe('bones on a picture', () => {
+  const [image] = picture.layers
+  const bonesOf = (document: MakerDocument) => {
+    const layer = document.layers.find(({ id }) => id === image.id)
+    return layer?.kind === 'image' ? (layer.skeleton?.bones ?? []) : []
+  }
+
+  it('finds a point of a scaled, turned picture again from the canvas', () => {
+    if (image.kind !== 'image') throw new Error('expected the picture')
+    const turned: MakerLayer & { kind: 'image' } = {
+      ...image,
+      origin: [500, 300],
+      size: [200, 100],
+      scale: [2, 2],
+      rotation: 90,
+    }
+    expect(canHaveBones(turned)).toBe(true)
+    // Its right end points down
+    const document = { ...structuredClone(picture), layers: [turned] }
+    expect(pictureToCanvas(document, turned, [200, 50]).map(Math.round)).toEqual([500, 500])
+    expect(canvasToPicture(document, turned, [500, 500])).toEqual([200, 50])
+    expect(canvasToPicture(document, turned, [500, 9000])).toEqual([200, 50])
+    // Tilted away through the camera too
+    const leaning = { ...turned, tiltX: 40, tiltY: -30, perspective: true }
+    for (const point of [
+      [0, 0],
+      [200, 0],
+      [150, 80],
+    ] as const) {
+      expect(canvasToPicture(document, leaning, pictureToCanvas(document, leaning, point))).toEqual(
+        point,
+      )
+    }
+  })
+
+  it('hangs a bone on the one that ends where it starts, and keeps them joined', () => {
+    let document = addBone(structuredClone(picture), image.id, [10, 10], [110, 10])
+    document = addBone(document, image.id, [115, 12], [115, 112])
+    expect(bonesOf(document)).toMatchObject([
+      { id: 1, joint: [10, 10], tip: [110, 10] },
+      { id: 2, parent: 1, joint: [110, 10], tip: [115, 112] },
+    ])
+    document = moveBone(document, image.id, 1, 'tip', [100, 40])
+    expect(bonesOf(document).map(({ joint, tip }) => [joint, tip])).toEqual([
+      [
+        [10, 10],
+        [100, 40],
+      ],
+      [
+        [100, 40],
+        [115, 112],
+      ],
+    ])
+    document = removeBone(document, image.id, 1)
+    expect(bonesOf(document)).toMatchObject([{ id: 2, joint: [100, 40] }])
+    expect(bonesOf(document)[0].parent).toBeUndefined()
+    // Without any left it is a plain picture again
+    expect(removeBone(document, image.id, 2).layers[0]).not.toHaveProperty('skeleton.bones')
+  })
+})
+
+describe('3D models on the canvas', () => {
+  it('boxes a model the way it is turned', () => {
+    const [image] = structuredClone(picture).layers
+    const box = (rotation: [number, number, number]) => {
+      const { left, top, width, height } = layerBox(
+        {
+          id: image.id,
+          name: 'Crate',
+          visible: true,
+          kind: 'model',
+          model: 'models/crate.mdl',
+          origin: [500, 400],
+          extent: 4,
+          // Four wide, two high and one deep, standing on its place
+          bounds: [-2, 0, -0.5, 2, 2, 0.5],
+          size: 400,
+          rotation,
+        },
+        picture,
+      )
+      return [left, top, width, height].map(Math.round)
+    }
+    expect(box([0, 0, 0])).toEqual([300, 200, 400, 200])
+    // A quarter turn clockwise lays it down to the right
+    expect(box([0, 0, 90])).toEqual([500, 200, 200, 400])
+    // Seen from its side it is as wide as it is deep
+    expect(box([0, 90, 0])).toEqual([450, 200, 100, 200])
+    expect(box([90, 0, 0])).toEqual([300, 350, 400, 100])
   })
 })
 

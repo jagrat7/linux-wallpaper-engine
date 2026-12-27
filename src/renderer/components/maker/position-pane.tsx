@@ -31,6 +31,8 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
   const depth =
     layer.kind !== 'text' &&
     layer.kind !== 'group' &&
+    layer.kind !== 'model' &&
+    layer.kind !== 'light' &&
     document.scene?.values.cameraparallax === true
       ? (layer.parallaxDepth ?? [1, 1])
       : null
@@ -104,7 +106,52 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
           )}
         </InspectorRow>
       )}
-      {'size' in layer && layerKind(layer) !== 'image' && (
+      {layer.kind === 'light' && layer.shape !== 'directional' && (
+        <InspectorRow label="In front">
+          {(labelId) => (
+            <ValueSlider
+              min={-document.height}
+              max={document.height * 2}
+              step={1}
+              value={layer.depth}
+              labelledBy={labelId}
+              onChange={(depth) =>
+                change(
+                  (current) =>
+                    changeLayer(current, layer.id, (edit) =>
+                      edit.kind === 'light' ? { ...edit, depth } : edit,
+                    ),
+                  { group: `${layer.id}:depth` },
+                )
+              }
+            />
+          )}
+        </InspectorRow>
+      )}
+      {layer.kind === 'model' && (
+        <InspectorRow label="Size">
+          {(labelId) => (
+            <ValueSlider
+              min={8}
+              max={Math.max(document.width, document.height) * 2}
+              step={1}
+              floor={1}
+              value={layer.size}
+              labelledBy={labelId}
+              onChange={(size) =>
+                change(
+                  (current) =>
+                    changeLayer(current, layer.id, (edit) =>
+                      edit.kind === 'model' ? { ...edit, size } : edit,
+                    ),
+                  { group: `${layer.id}:size` },
+                )
+              }
+            />
+          )}
+        </InspectorRow>
+      )}
+      {(layer.kind === 'solid' || (layer.kind === 'image' && layerKind(layer) !== 'image')) && (
         <InspectorRow label="Width / height">
           {(labelId) => (
             <div role="group" aria-labelledby={labelId} className="flex flex-1 gap-1">
@@ -120,7 +167,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
                   onChange={(value) =>
                     change((current) =>
                       changeLayer(current, layer.id, (edit) => {
-                        if (!('size' in edit)) return edit
+                        if (edit.kind !== 'solid' && edit.kind !== 'image') return edit
                         const size: [number, number] = [...edit.size]
                         size[index] = value
                         return { ...edit, size }
@@ -142,7 +189,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
               : () =>
                   change((current) =>
                     changeLayer(current, layer.id, (edit) =>
-                      edit.kind === 'text' ? edit : { ...edit, parallaxDepth: undefined },
+                      'parallaxDepth' in edit ? { ...edit, parallaxDepth: undefined } : edit,
                     ),
                   )
           }
@@ -160,7 +207,11 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
                   onChange={(value) =>
                     change((current) =>
                       changeLayer(current, layer.id, (edit) => {
-                        if (edit.kind === 'text' || edit.kind === 'sound' || edit.kind === 'group')
+                        if (
+                          edit.kind !== 'image' &&
+                          edit.kind !== 'solid' &&
+                          edit.kind !== 'particle'
+                        )
                           return edit
                         const parallaxDepth: [number, number] = [...(edit.parallaxDepth ?? [1, 1])]
                         parallaxDepth[index] = value

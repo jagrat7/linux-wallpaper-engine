@@ -2,18 +2,23 @@ import {
   MAKER_EFFECTS,
   MAKER_FONTS,
   MAKER_IMAGE_TYPES,
+  MAKER_MODEL_EXTENSIONS,
   MAKER_PARTICLE_PRESETS,
   MAKER_SCENE_OPTIONS,
   MAKER_TEXT_PADDING,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
   isMakerGroup,
+  isMakerLayerTurnable,
   makerBindingName,
   makerEffectValue,
   makerLayerEffects,
+  makerRig,
   nextMakerId,
   takesMakerEffects,
+  type MakerAnimation,
   type MakerBinding,
+  type MakerBone,
   type MakerDocument,
   type MakerEffectDefinition,
   type MakerEffectInstance,
@@ -75,6 +80,17 @@ export async function pickSound(file: File): Promise<MakerImageInput> {
   }
   if (file.size === 0) throw new Error('That sound file is empty')
   return readImage(file)
+}
+
+/** Where a picked model is on disk; the service finds the files it uses from there. */
+export function pickModel(file: File): string {
+  const name = file.name.toLowerCase()
+  if (!MAKER_MODEL_EXTENSIONS.some((allowed) => name.endsWith(allowed))) {
+    throw new Error('Pick a .mdl, OBJ or FBX file, a puppet’s .json or a scene.pkg')
+  }
+  const path = window.electronRpc?.filePath(file)
+  if (!path) throw new Error('Models can only be added in the app window')
+  return path
 }
 
 /** A project title from a picked file's name: no extension, separators as spaces. */
@@ -282,6 +298,26 @@ export const addSolidLayer = (document: MakerDocument): MakerDocument => ({
   ],
 })
 
+/** A new light in front of the canvas, up and to the left, so it shows the shape of what it lights. */
+export const addLightLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'light',
+      id: nextMakerId(document),
+      name: 'Light',
+      visible: true,
+      origin: [Math.round(document.width / 3), Math.round(document.height / 4)],
+      shape: 'point',
+      color: '1 1 1',
+      intensity: 4,
+      radius: Math.max(document.width, document.height),
+      depth: Math.round(document.height / 2),
+    },
+  ],
+})
+
 /** A new empty composition layer on the canvas's centre, at the top of the list. */
 export const addCompositionLayer = (document: MakerDocument): MakerDocument => ({
   ...document,
@@ -371,6 +407,149 @@ export const removeEffect = (document: MakerDocument, layerId: number, effectId:
 
 export const reorderEffects = (document: MakerDocument, layerId: number, ids: string[]) =>
   changeEffects(document, layerId, (effects) => inOrder(effects, ids))
+
+/** Changes which animations a puppet or 3D model plays, and how. */
+export const changeAnimations = (
+  document: MakerDocument,
+  layerId: number,
+  change: (animations: MakerAnimation[]) => MakerAnimation[],
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) => {
+    if (layer.kind === 'image' && layer.puppet) {
+      return {
+        ...layer,
+        puppet: { ...layer.puppet, animations: change(layer.puppet.animations) },
+      }
+    }
+    if (layer.kind === 'model' && layer.rig) {
+      return { ...layer, rig: { ...layer.rig, animations: change(layer.rig.animations) } }
+    }
+    return layer
+  })
+
+/** Plays another of a layer's animations: the first one not playing yet, else its first. */
+export const addAnimation = (document: MakerDocument, layerId: number): MakerDocument => {
+  const layer = document.layers.find(({ id }) => id === layerId)
+  const rig = layer && makerRig(layer)
+  const clip =
+    rig?.clips.find(({ id }) => !rig.animations.some((playing) => playing.clip === id)) ??
+    rig?.clips[0]
+  if (!clip) return document
+  return changeAnimations(document, layerId, (animations) => [
+    ...animations,
+    {
+      id: nextMakerId(document),
+      clip: clip.id,
+      rate: 1,
+      blend: 1,
+      // Over another, it adds to its movement, or it would hide it
+      additive: animations.length > 0,
+    },
+  ])
+}
+
+// ── Bones on a picture ─────────────────────────────────────────────────────
+
+/** Whether bones can be placed on a layer: a picture, and not one that came as a puppet. */
+export const canHaveBones = (layer: MakerLayer): layer is PictureLayer =>
+  layer.kind === 'image' && layer.texture !== undefined && !layer.puppet
+
+/** Where a point of a picture, in its own pixels, shows on the canvas. */
+export function pictureToCanvas(
+  document: MakerDocument,
+  layer: PictureLayer,
+  [x, y]: readonly [number, number],
+): [number, number] {
+  const box = placedBox(document, layer)
+  return boxPoint(box, document, [
+    (x / layer.size[0] - 0.5) * box.width,
+    (y / layer.size[1] - 0.5) * box.height,
+  ])
+}
+
+/** The point of a picture, in its own pixels and never outside it, at a point on the canvas. */
+export function canvasToPicture(
+  document: MakerDocument,
+  layer: PictureLayer,
+  [x, y]: readonly [number, number],
+): [number, number] {
+  const box = placedBox(document, layer)
+  const [along, down] = pointOnBox(box, document, x, y)
+  const within = (share: number, size: number) =>
+    Math.round(Math.min(1, Math.max(0, share + 0.5)) * size)
+  return [within(along / box.width, layer.size[0]), within(down / box.height, layer.size[1])]
+}
+
+/** Changes a picture's bones; one without any left is a plain picture again. */
+export const changeBones = (
+  document: MakerDocument,
+  layerId: number,
+  change: (bones: MakerBone[]) => MakerBone[],
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) => {
+    if (!canHaveBones(layer)) return layer
+    const skeleton = layer.skeleton ?? { id: nextMakerId(document), seconds: 4, bones: [] }
+    const bones = change(skeleton.bones)
+    return { ...layer, skeleton: bones.length > 0 ? { ...skeleton, bones } : undefined }
+  })
+
+/** Places a bone from `joint` to `tip`, on the one that ends where it starts, if any. */
+export function addBone(
+  document: MakerDocument,
+  layerId: number,
+  joint: [number, number],
+  tip: [number, number],
+): MakerDocument {
+  return changeBones(document, layerId, (bones) => {
+    const length = Math.hypot(tip[0] - joint[0], tip[1] - joint[1])
+    const parent = bones.find(
+      (bone) => Math.hypot(bone.tip[0] - joint[0], bone.tip[1] - joint[1]) < length / 3,
+    )
+    const id = Math.max(0, ...bones.map((bone) => bone.id)) + 1
+    return [
+      ...bones,
+      {
+        id,
+        name: `Bone ${id}`,
+        ...(parent && { parent: parent.id }),
+        joint: parent ? parent.tip : joint,
+        tip,
+        reach: Math.max(8, Math.round(length * 0.45)),
+        swing: 10,
+        times: 1,
+        // Each follows the one it hangs on
+        delay: parent ? (parent.delay + 0.9) % 1 : 0,
+        physics: 'none',
+      },
+    ]
+  })
+}
+
+/** Removes a bone; those on it hang on what it hung on. */
+export const removeBone = (document: MakerDocument, layerId: number, id: number): MakerDocument =>
+  changeBones(document, layerId, (bones) => {
+    const removed = bones.find((bone) => bone.id === id)
+    return bones.flatMap((bone) => {
+      if (bone.id === id) return []
+      return bone.parent === id ? [{ ...bone, parent: removed?.parent }] : [bone]
+    })
+  })
+
+/** Moves a bone's end; the ends of others at the same point stay joined to it. */
+export const moveBone = (
+  document: MakerDocument,
+  layerId: number,
+  id: number,
+  end: 'joint' | 'tip',
+  to: [number, number],
+): MakerDocument =>
+  changeBones(document, layerId, (bones) => {
+    const from = bones.find((bone) => bone.id === id)?.[end]
+    if (!from) return bones
+    const follow = (point: readonly [number, number]): [number, number] =>
+      point[0] === from[0] && point[1] === from[1] ? to : [point[0], point[1]]
+    return bones.map((bone) => ({ ...bone, joint: follow(bone.joint), tip: follow(bone.tip) }))
+  })
 
 // The string a user property stores for a value: project.json keeps bools as 1 and 0
 const propertyValue = (value: MakerValue) =>
@@ -782,10 +961,12 @@ export type LayerPart = 'settings' | number
 
 const SETTINGS_TITLES = {
   image: 'Look',
+  model: '3D model',
   solid: 'Fill',
   text: 'Caption',
   particle: 'Particles',
   sound: 'Sound',
+  light: 'Light',
   group: 'Group',
 } as const
 
@@ -852,9 +1033,44 @@ const PARTICLE_REACH = 0.04
 export const presetPerspective = (preset: string): boolean =>
   MAKER_PARTICLE_PRESETS.find(({ id }) => id === preset)?.perspective ?? false
 
+// The corners of a box each edge joins, a corner being one bit per axis: high or low
+const BOX_EDGES = [0, 1, 2].flatMap((axis) =>
+  [0, 1, 2, 3, 4, 5, 6, 7].flatMap((corner) =>
+    corner & (1 << axis) ? [] : [[corner, corner | (1 << axis)] as const],
+  ),
+)
+
+/** The edges of the box around a 3D model on the canvas, turned the way the renderer turns it. */
+export function modelEdges(layer: MakerLayer & { kind: 'model' }) {
+  const half = layer.extent / 2
+  const bounds = layer.bounds ?? [-half, -half, -half, half, half, half]
+  const [pitch, yaw, roll] = layer.rotation.map((degrees) => (degrees * Math.PI) / 180)
+  const turn = (a: number, b: number, angle: number) => [
+    a * Math.cos(angle) - b * Math.sin(angle),
+    a * Math.sin(angle) + b * Math.cos(angle),
+  ]
+  // `CModel::updateMatrices` with the canvas's Y down: around X, then Y, then Z
+  const corners = Array.from({ length: 8 }, (_, corner): [number, number] => {
+    let [x, y, z] = [0, 1, 2].map(
+      (axis) => (bounds[corner & (1 << axis) ? axis + 3 : axis] * layer.size) / layer.extent,
+    )
+    ;[y, z] = turn(-y, z, -pitch)
+    ;[z, x] = turn(z, x, yaw)
+    ;[x, y] = turn(x, y, roll)
+    return [layer.origin[0] + x, layer.origin[1] + y]
+  })
+  return BOX_EDGES.map(([from, to]) => [corners[from], corners[to]] as const)
+}
+
 // The area a layer covers before it or its group turns
 function flatBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
   if (layer.kind === 'text') return captionBox(layer)
+  if (layer.kind === 'model') {
+    const points = modelEdges(layer).flat()
+    const [xs, ys] = [0, 1].map((axis) => points.map((point) => point[axis]))
+    const [left, top] = [Math.min(...xs), Math.min(...ys)]
+    return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
+  }
   const reach = Math.min(document.width, document.height) * PARTICLE_REACH * 2
   const [width, height] =
     layer.kind === 'image'
@@ -873,7 +1089,7 @@ function flatBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
  */
 export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
   const box = flatBox(layer, document)
-  if (layer.kind === 'sound') return box
+  if (!isMakerLayerTurnable(layer)) return box
   if (layer.tiltX) box.tiltX = layer.tiltX
   if (layer.tiltY) box.tiltY = layer.tiltY
   if (layer.rotation) box.rotation = layer.rotation
@@ -966,9 +1182,9 @@ export const cameraDistance = (document: MakerDocument): number => {
  * moves, scales, turns and tilts with it, and with any composition that one is in.
  */
 export function placedBox(document: MakerDocument, layer: PictureLayer): CanvasBox {
-  const box = layerBox({ ...layer, parent: undefined }, document)
   const parent = document.layers.find(({ id }) => id === layer.parent)
-  if (parent?.kind !== 'image') return box
+  if (parent?.kind !== 'image') return layerBox(layer, document)
+  const box = layerBox({ ...layer, parent: undefined }, document)
   const group = placedBox(document, parent)
   const sides = boxAxes(group)
   const [scaleX, scaleY] = [group.width / parent.size[0], group.height / parent.size[1]]
@@ -1000,6 +1216,10 @@ export function directionOnBox(box: CanvasBox, degrees: number): number {
   const [x, y] = alongGroup(boxAxes(box), Math.cos(angle), -Math.sin(angle))
   return (Math.atan2(-y, x) * 180) / Math.PI
 }
+
+// How far the camera is from the canvas, in canvas pixels
+const cameraToCanvas = (document: MakerDocument) =>
+  (cameraDistance(document) * document.height) / sceneZoom(document)
 
 /** Where a box on the canvas shows in the zoomed preview, in canvas pixels. */
 export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
@@ -1165,7 +1385,7 @@ export function pointOnBox(
 ): [number, number] {
   const [across, down, facing] = boxAxes(box)
   const fromCentre = [x - box.left - box.width / 2, y - box.top - box.height / 2] as const
-  const distance = (cameraDistance(document) * document.height) / sceneZoom(document)
+  const distance = cameraToCanvas(document)
   const towardsViewer: Vector = box.perspective
     ? [document.width / 2 - x, document.height / 2 - y, distance]
     : [0, 0, 1]
@@ -1179,6 +1399,22 @@ export function pointOnBox(
     towardsViewer[2] * along - (box.depth ?? 0),
   ]
   return [dot(hit, across), dot(hit, down)]
+}
+
+/** Where a spot on a turned box, from its centre along its own sides, shows on the canvas. */
+function boxPoint(
+  box: CanvasBox,
+  document: MakerDocument,
+  [along, down]: [number, number],
+): [number, number] {
+  const [dx, dy, dz] = rotate(boxAxes(box), [along, down, 0])
+  const x = box.left + box.width / 2 + dx
+  const y = box.top + box.height / 2 + dy
+  if (!box.perspective) return [x, y]
+  const distance = cameraToCanvas(document)
+  const larger = distance / (distance - (box.depth ?? 0) - dz)
+  const [middleX, middleY] = [document.width / 2, document.height / 2]
+  return [middleX + (x - middleX) * larger, middleY + (y - middleY) * larger]
 }
 
 /**

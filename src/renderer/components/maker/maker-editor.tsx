@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import {
   MAKER_IMAGE_TYPES,
+  MAKER_MODEL_EXTENSIONS,
   MAKER_SOUND_EXTENSIONS,
   makerLayerEffects,
   takesMakerEffects,
@@ -50,14 +51,17 @@ import { TextureContext, useMaskPainting } from '@/hooks/use-mask-painting'
 import {
   addCompositionLayer,
   addEffect,
+  addLightLayer,
   addParticleLayer,
   addGroupLayer,
   addSolidLayer,
   addTextLayer,
+  canHaveBones,
   layerParts,
   partReplacing,
   partTitle,
   pickImage,
+  pickModel,
   pickSound,
   removeEffect,
   type LayerPart,
@@ -66,6 +70,8 @@ import {
 import { call, rpcCalls, rpcMutation, useAtomCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
+import { BoneContext } from './bone-context'
+import { BoneOverlay } from './bone-overlay'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
 import { EffectsPane } from './effects-pane'
@@ -73,6 +79,7 @@ import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
 import { MaskPainter } from './mask-painter'
+import { ModelChoiceDialog } from './model-choice-dialog'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
 import { PositionPane } from './position-pane'
@@ -96,6 +103,7 @@ const isTyping = (target: EventTarget | null) =>
 const FILE_LAYERS = [
   { kind: 'image', accept: MAKER_IMAGE_TYPES.join(',') },
   { kind: 'sound', accept: MAKER_SOUND_EXTENSIONS.join(',') },
+  { kind: 'model', accept: MAKER_MODEL_EXTENSIONS.join(',') },
 ] as const
 type FileLayer = (typeof FILE_LAYERS)[number]['kind']
 
@@ -129,7 +137,11 @@ export function MakerEditor({
   const [message, setMessage] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [addingImage, setAddingImage] = useState(false)
+  // The picture whose bones are being placed, and the picked one
+  const [bones, setBones] = useState<{ layerId: number; bone: number | null } | null>(null)
   const addFileLayer = useAtomSet(addFileAtom, { mode: 'promise' })
+  // A picked scene package with several models, and which they are
+  const [modelChoice, setModelChoice] = useState<{ path: string; models: string[] } | null>(null)
   const importTextureFile = useAtomCall(importTextureCalls)
   // The picture whose effect palette replaces its settings in the side panel, while it is open
   const [browsing, setBrowsing] = useState<number | null>(null)
@@ -161,6 +173,8 @@ export function MakerEditor({
   // An undo that takes the layer away, or picks another layer, closes its palette
   const palette =
     selected && takesMakerEffects(selected) && browsing === selected.id ? selected : null
+  // Picking another layer, or an undo that takes the picture away, puts its bones away
+  const boned = bones && selected?.id === bones.layerId && canHaveBones(selected) ? selected : null
   const parts = selected ? layerParts(selected) : []
   const part = pickedPart !== null && parts.includes(pickedPart) ? pickedPart : (parts[0] ?? null)
   const addEffectUnavailable =
@@ -271,28 +285,38 @@ export function MakerEditor({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const addFile = async (file: File, kind: FileLayer) => {
-    const noun = kind === 'image' ? 'picture' : 'sound'
+  const addFile = (file: File, kind: FileLayer) =>
+    addLayerFrom(kind === 'image' ? 'picture' : kind, async () =>
+      kind === 'image'
+        ? { kind: 'addImage', id: project.id, image: (await pickImage(file)).image }
+        : kind === 'sound'
+          ? { kind: 'addSound', id: project.id, sound: await pickSound(file) }
+          : { kind: 'addModel', id: project.id, path: pickModel(file) },
+    )
+
+  // Has the service add a layer made from a file; `read` reads it, or throws an error to show
+  const addLayerFrom = async (noun: string, read: () => Promise<MakerAction>) => {
     setMessage(null)
     setAddingImage(true)
     try {
-      const picked = kind === 'image' ? (await pickImage(file)).image : await pickSound(file)
+      const added = await read()
       // The service adds the layer to the document on disk, so every edit must be there first
       if (!(await flush())) {
         setMessage(`The latest edits aren’t saved yet, so the ${noun} can’t be added`)
         return
       }
-      const result = await addFileLayer(
-        kind === 'image'
-          ? { kind: 'addImage', id: project.id, image: picked }
-          : { kind: 'addSound', id: project.id, sound: picked },
-      )
+      const result = await addFileLayer(added)
+      if (result.success && result.models && added.kind === 'addModel') {
+        setModelChoice({ path: added.path, models: result.models })
+        return
+      }
       if (!result.success || !result.project) {
         setMessage(result.success ? `The ${noun} could not be added` : result.error)
         return
       }
       editor.replace(result.project.document)
       pick(result.project.document.layers.at(-1)?.id ?? 0)
+      setMessage(result.note ?? null)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : `The ${noun} could not be added`)
     } finally {
@@ -301,7 +325,7 @@ export function MakerEditor({
   }
 
   const addLayer = (kind: NewLayerKind) => {
-    if (kind === 'image' || kind === 'sound') {
+    if (kind === 'image' || kind === 'sound' || kind === 'model') {
       fileInputs.current[kind]?.click()
       return
     }
@@ -316,7 +340,9 @@ export function MakerEditor({
               ? addCompositionLayer(current)
               : kind === 'solid'
                 ? addSolidLayer(current)
-                : addParticleLayer(current)
+                : kind === 'light'
+                  ? addLightLayer(current)
+                  : addParticleLayer(current)
       const id = next.layers.at(-1)?.id ?? null
       select(id ?? 0, 'settings')
       if (kind === 'text') setNewText(id)
@@ -349,325 +375,354 @@ export function MakerEditor({
 
   return (
     <TextureContext value={masks.context}>
-      {/* Held still while a picture is added, since the document it comes back in replaces this one */}
-      <div className="flex h-full min-h-0 flex-col" inert={addingImage}>
-        <header className={cn('flex h-12 shrink-0 items-center gap-2 border-b px-3', DIVIDER)}>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            onClick={() => void navigate({ to: '/create' })}
-            aria-label="All projects"
-            title="All projects"
-          >
-            <ArrowLeft className="size-4" />
-          </Button>
-          <Input
-            value={titleDraft ?? document.title}
-            onChange={(event) => setTitleDraft(event.target.value)}
-            onBlur={commitTitle}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') titleCancelled.current = true
-              if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
-            }}
-            aria-label="Title"
-            title="Rename"
-            className="hover:border-input focus-visible:border-ring [field-sizing:content] h-9 w-auto max-w-md min-w-24 shrink border-transparent bg-transparent px-2 text-xl font-bold shadow-none md:text-xl dark:bg-transparent"
-          />
-          <SaveStatus saving={editor.saving} error={editor.error} onRetry={editor.retry} />
-
-          <div className="ml-auto flex shrink-0 items-center gap-1">
-            <IconButton
-              icon={Undo2}
-              aria-label="Undo"
-              title="Undo (Ctrl+Z)"
-              disabled={!editor.canUndo}
-              onClick={editor.undo}
-            />
-            <IconButton
-              icon={Redo2}
-              aria-label="Redo"
-              title="Redo (Ctrl+Shift+Z)"
-              disabled={!editor.canRedo}
-              onClick={editor.redo}
-            />
-            <WallpaperSettingsMenu document={document} change={change} />
-            <IconButton
-              icon={panelOpen ? PanelRightClose : PanelRightOpen}
-              aria-label="Side panel"
-              title="Side panel"
-              aria-pressed={panelOpen}
-              onClick={() =>
-                panelOpen ? sidePanel.current?.collapse() : sidePanel.current?.expand()
-              }
-            />
-            <div className="ml-1">
-              <ApplyProjectButton project={project} flush={flush} />
-            </div>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="icon-sm" variant="ghost" aria-label="More actions">
-                  <MoreVertical className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  className="text-destructive hover:text-destructive"
-                  onClick={() => setDeleting(true)}
-                >
-                  <Trash2 className="text-destructive size-4" />
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </header>
-
-        <ErrorMessage
-          message={message}
-          setMessage={setMessage}
-          className="bg-destructive/10 mx-3 mt-3 mb-0"
-        />
-
-        <ResizablePanelGroup
-          orientation="horizontal"
-          defaultLayout={layout.defaultLayout}
-          onLayoutChanged={layout.onLayoutChanged}
-          className="min-h-0 flex-1"
-        >
-          <ResizablePanel id="preview" minSize="20rem" className="relative flex h-full min-w-0 p-4">
-            <MakerPreview
-              project={project}
-              width={document.width}
-              height={document.height}
-              canRender={snapshot.canRender}
-              version={editor.version}
-              pending={editor.behind}
-              onDropImage={(file) => void addFile(file, 'image')}
-              steady={masks.painter !== null && panelOpen}
+      <BoneContext value={{ editing: boned && bones, edit: setBones }}>
+        {/* Held still while a picture is added, since the document it comes back in replaces this one */}
+        <div className="flex h-full min-h-0 flex-col" inert={addingImage}>
+          <header className={cn('flex h-12 shrink-0 items-center gap-2 border-b px-3', DIVIDER)}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              onClick={() => void navigate({ to: '/create' })}
+              aria-label="All projects"
+              title="All projects"
             >
-              {(busy) =>
-                // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
-                panelOpen &&
-                (masks.painter && !palette ? (
-                  <MaskPainter key={masks.slot} {...masks.painter} document={document} />
-                ) : (
-                  <LayerOverlay
-                    document={document}
-                    selected={selected}
-                    onSelect={select}
-                    change={change}
-                    catchingUp={busy}
-                    saving={editor.saving}
-                  />
-                ))
-              }
-            </MakerPreview>
+              <ArrowLeft className="size-4" />
+            </Button>
+            <Input
+              value={titleDraft ?? document.title}
+              onChange={(event) => setTitleDraft(event.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') titleCancelled.current = true
+                if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+              }}
+              aria-label="Title"
+              title="Rename"
+              className="hover:border-input focus-visible:border-ring [field-sizing:content] h-9 w-auto max-w-md min-w-24 shrink border-transparent bg-transparent px-2 text-xl font-bold shadow-none md:text-xl dark:bg-transparent"
+            />
+            <SaveStatus saving={editor.saving} error={editor.error} onRetry={editor.retry} />
 
-            <AnimatePresence>
-              {editor.removed && (
-                <motion.div
-                  key={editor.removed.at}
-                  role="status"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 8 }}
-                  transition={{ duration: 0.15 }}
-                  className="bg-popover text-popover-foreground absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border py-1 pr-1 pl-4 text-sm shadow-lg"
-                >
-                  <span className="max-w-60 truncate">Removed {editor.removed.label}</span>
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    className="rounded-full"
-                    onClick={editor.undo}
-                  >
-                    <Undo2 />
-                    Undo
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <IconButton
+                icon={Undo2}
+                aria-label="Undo"
+                title="Undo (Ctrl+Z)"
+                disabled={!editor.canUndo}
+                onClick={editor.undo}
+              />
+              <IconButton
+                icon={Redo2}
+                aria-label="Redo"
+                title="Redo (Ctrl+Shift+Z)"
+                disabled={!editor.canRedo}
+                onClick={editor.redo}
+              />
+              <WallpaperSettingsMenu document={document} change={change} />
+              <IconButton
+                icon={panelOpen ? PanelRightClose : PanelRightOpen}
+                aria-label="Side panel"
+                title="Side panel"
+                aria-pressed={panelOpen}
+                onClick={() =>
+                  panelOpen ? sidePanel.current?.collapse() : sidePanel.current?.expand()
+                }
+              />
+              <div className="ml-1">
+                <ApplyProjectButton project={project} flush={flush} />
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="icon-sm" variant="ghost" aria-label="More actions">
+                    <MoreVertical className="size-4" />
                   </Button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </ResizablePanel>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => setDeleting(true)}
+                  >
+                    <Trash2 className="text-destructive size-4" />
+                    Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </header>
 
-          <ResizableHandle aria-label="Resize side panel" className={HANDLE} />
+          <ErrorMessage
+            message={message}
+            setMessage={setMessage}
+            className="bg-destructive/10 mx-3 mt-3 mb-0"
+          />
 
-          <ResizablePanel
-            id="side"
-            panelRef={sidePanel}
-            defaultSize="22rem"
-            minSize="16rem"
-            maxSize="50%"
-            collapsible
-            groupResizeBehavior="preserve-pixel-size"
-            onResize={(size) => setPanelOpen(size.inPixels > 0)}
-            className="h-full"
+          <ResizablePanelGroup
+            orientation="horizontal"
+            defaultLayout={layout.defaultLayout}
+            onLayoutChanged={layout.onLayoutChanged}
+            className="min-h-0 flex-1"
           >
-            <aside
-              ref={sidebar}
-              className="bg-sidebar flex h-full min-h-0 flex-col"
-              aria-label="Layers and settings"
-              hidden={!panelOpen}
+            <ResizablePanel
+              id="preview"
+              minSize="20rem"
+              className="relative flex h-full min-w-0 p-4"
             >
-              <ResizablePanelGroup
-                orientation="vertical"
-                groupRef={sectionGroup}
-                defaultLayout={sections.defaultLayout}
-                onLayoutChanged={sections.onLayoutChanged}
-                className="min-h-0 flex-1"
+              <MakerPreview
+                project={project}
+                width={document.width}
+                height={document.height}
+                canRender={snapshot.canRender}
+                version={editor.version}
+                pending={editor.behind}
+                onDropImage={(file) => void addFile(file, 'image')}
+                steady={masks.painter !== null && panelOpen}
               >
-                <SidePanes
-                  group={sectionGroup}
-                  panesRef={sidePanes}
-                  panes={[
-                    {
-                      id: 'effects',
-                      title: 'Effects',
-                      defaultSize: '35%',
-                      minSize: '8rem',
-                      action: (
-                        <span title={addEffectUnavailable}>
-                          <Button
-                            ref={addEffectButton}
-                            size="xs"
-                            variant="ghost"
-                            disabled={addEffectUnavailable !== undefined}
-                            onClick={() => selected && setBrowsing(selected.id)}
-                          >
-                            <Plus />
-                            Add
-                          </Button>
-                        </span>
-                      ),
-                      children: (
-                        <EffectsPane
-                          document={document}
-                          layer={selected}
-                          part={part}
-                          change={change}
-                          browsing={palette !== null}
-                          onAddEffect={(name) => {
-                            if (!palette) return
-                            // Focus follows the new effect to its row, as the palette closes
-                            let effectId: number | undefined
-                            flushSync(() =>
-                              change((current) => {
-                                const next = addEffect(current, palette.id, name)
-                                const added = next.layers.find((layer) => layer.id === palette.id)
-                                effectId = added && makerLayerEffects(added).at(-1)?.id
-                                select(palette.id, effectId)
-                                return next
-                              }),
-                            )
-                            if (effectId !== undefined) focusRow(`${palette.id}:${effectId}`)
-                          }}
-                          onClosePalette={closePalette}
-                          onRemoveEffect={(effectId) =>
-                            selected && removeEffectFrom(selected.id, effectId)
-                          }
-                          focusText={newText === selected?.id}
-                        />
-                      ),
-                    },
-                    {
-                      id: 'position',
-                      title: 'Position & size',
-                      defaultSize: '15%',
-                      minSize: '6rem',
-                      children: (
-                        <PositionPane document={document} layer={selected} change={change} />
-                      ),
-                    },
-                    {
-                      id: 'scene',
-                      title: 'Scene',
-                      defaultSize: '15%',
-                      minSize: '6rem',
-                      children: (
-                        <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
-                          <SceneSettings document={document} change={change} />
-                        </div>
-                      ),
-                    },
-                  ]}
-                />
-                <SidebarSection
-                  id="layers"
-                  label="Layers"
-                  header={
-                    // Where the fold's arrow would be stays empty, so titles line up
-                    <h3 className={cn(SECTION_TITLE, 'flex items-center gap-1.5 px-1')}>
-                      <span className="size-3.5" aria-hidden />
-                      <SectionHeading title="Layers" count={document.layers.length} />
-                    </h3>
-                  }
-                  action={<AddLayerMenu onAdd={addLayer} addingImage={addingImage} />}
-                  defaultSize="35%"
-                  minSize="6rem"
-                >
-                  <LayerList
-                    document={document}
-                    selected={selected?.id ?? null}
-                    part={part}
-                    onSelect={pick}
-                    change={change}
-                    onRemoveEffect={removeEffectFrom}
-                  />
-                </SidebarSection>
-              </ResizablePanelGroup>
-            </aside>
-          </ResizablePanel>
-        </ResizablePanelGroup>
+                {(busy) =>
+                  // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
+                  panelOpen &&
+                  (masks.painter && !palette ? (
+                    <MaskPainter key={masks.slot} {...masks.painter} document={document} />
+                  ) : boned ? (
+                    <BoneOverlay
+                      document={document}
+                      layer={boned}
+                      picked={bones?.bone ?? null}
+                      onPick={(bone) => setBones({ layerId: boned.id, bone })}
+                      change={change}
+                    />
+                  ) : (
+                    <LayerOverlay
+                      document={document}
+                      selected={selected}
+                      onSelect={select}
+                      change={change}
+                      catchingUp={busy}
+                      saving={editor.saving}
+                    />
+                  ))
+                }
+              </MakerPreview>
 
-        {FILE_LAYERS.map(({ kind, accept }) => (
-          <input
-            key={kind}
-            ref={(input) => {
-              fileInputs.current[kind] = input
-            }}
-            type="file"
-            accept={accept}
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (file) void addFile(file, kind)
-              event.target.value = ''
+              <AnimatePresence>
+                {editor.removed && (
+                  <motion.div
+                    key={editor.removed.at}
+                    role="status"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    transition={{ duration: 0.15 }}
+                    className="bg-popover text-popover-foreground absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full border py-1 pr-1 pl-4 text-sm shadow-lg"
+                  >
+                    <span className="max-w-60 truncate">Removed {editor.removed.label}</span>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      className="rounded-full"
+                      onClick={editor.undo}
+                    >
+                      <Undo2 />
+                      Undo
+                    </Button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </ResizablePanel>
+
+            <ResizableHandle aria-label="Resize side panel" className={HANDLE} />
+
+            <ResizablePanel
+              id="side"
+              panelRef={sidePanel}
+              defaultSize="22rem"
+              minSize="16rem"
+              maxSize="50%"
+              collapsible
+              groupResizeBehavior="preserve-pixel-size"
+              onResize={(size) => setPanelOpen(size.inPixels > 0)}
+              className="h-full"
+            >
+              <aside
+                ref={sidebar}
+                className="bg-sidebar flex h-full min-h-0 flex-col"
+                aria-label="Layers and settings"
+                hidden={!panelOpen}
+              >
+                <ResizablePanelGroup
+                  orientation="vertical"
+                  groupRef={sectionGroup}
+                  defaultLayout={sections.defaultLayout}
+                  onLayoutChanged={sections.onLayoutChanged}
+                  className="min-h-0 flex-1"
+                >
+                  <SidePanes
+                    group={sectionGroup}
+                    panesRef={sidePanes}
+                    panes={[
+                      {
+                        id: 'effects',
+                        title: 'Effects',
+                        defaultSize: '35%',
+                        minSize: '8rem',
+                        action: (
+                          <span title={addEffectUnavailable}>
+                            <Button
+                              ref={addEffectButton}
+                              size="xs"
+                              variant="ghost"
+                              disabled={addEffectUnavailable !== undefined}
+                              onClick={() => selected && setBrowsing(selected.id)}
+                            >
+                              <Plus />
+                              Add
+                            </Button>
+                          </span>
+                        ),
+                        children: (
+                          <EffectsPane
+                            document={document}
+                            layer={selected}
+                            part={part}
+                            change={change}
+                            browsing={palette !== null}
+                            onAddEffect={(name) => {
+                              if (!palette) return
+                              // Focus follows the new effect to its row, as the palette closes
+                              let effectId: number | undefined
+                              flushSync(() =>
+                                change((current) => {
+                                  const next = addEffect(current, palette.id, name)
+                                  const added = next.layers.find((layer) => layer.id === palette.id)
+                                  effectId = added && makerLayerEffects(added).at(-1)?.id
+                                  select(palette.id, effectId)
+                                  return next
+                                }),
+                              )
+                              if (effectId !== undefined) focusRow(`${palette.id}:${effectId}`)
+                            }}
+                            onClosePalette={closePalette}
+                            onRemoveEffect={(effectId) =>
+                              selected && removeEffectFrom(selected.id, effectId)
+                            }
+                            focusText={newText === selected?.id}
+                          />
+                        ),
+                      },
+                      {
+                        id: 'position',
+                        title: 'Position & size',
+                        defaultSize: '15%',
+                        minSize: '6rem',
+                        children: (
+                          <PositionPane document={document} layer={selected} change={change} />
+                        ),
+                      },
+                      {
+                        id: 'scene',
+                        title: 'Scene',
+                        defaultSize: '15%',
+                        minSize: '6rem',
+                        children: (
+                          <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
+                            <SceneSettings document={document} change={change} />
+                          </div>
+                        ),
+                      },
+                    ]}
+                  />
+                  <SidebarSection
+                    id="layers"
+                    label="Layers"
+                    header={
+                      // Where the fold's arrow would be stays empty, so titles line up
+                      <h3 className={cn(SECTION_TITLE, 'flex items-center gap-1.5 px-1')}>
+                        <span className="size-3.5" aria-hidden />
+                        <SectionHeading title="Layers" count={document.layers.length} />
+                      </h3>
+                    }
+                    action={<AddLayerMenu onAdd={addLayer} addingImage={addingImage} />}
+                    defaultSize="35%"
+                    minSize="6rem"
+                  >
+                    <LayerList
+                      document={document}
+                      selected={selected?.id ?? null}
+                      part={part}
+                      onSelect={pick}
+                      change={change}
+                      onRemoveEffect={removeEffectFrom}
+                    />
+                  </SidebarSection>
+                </ResizablePanelGroup>
+              </aside>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+
+          {FILE_LAYERS.map(({ kind, accept }) => (
+            <input
+              key={kind}
+              ref={(input) => {
+                fileInputs.current[kind] = input
+              }}
+              type="file"
+              accept={accept}
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file) void addFile(file, kind)
+                event.target.value = ''
+              }}
+            />
+          ))}
+          <ModelChoiceDialog
+            models={modelChoice?.models ?? null}
+            onClose={() => setModelChoice(null)}
+            onPick={(model) => {
+              setModelChoice(null)
+              if (!modelChoice) return
+              const { path } = modelChoice
+              void addLayerFrom('model', async () => ({
+                kind: 'addModel',
+                id: project.id,
+                path,
+                model,
+              }))
             }}
           />
-        ))}
-        <AlertDialog
-          open={blocker.status === 'blocked'}
-          onOpenChange={(open) => {
-            if (!open) blocker.reset?.()
-          }}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-              <AlertDialogDescription>
-                The latest edits couldn’t be saved{editor.error ? `: ${editor.error}` : ''}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel onClick={blocker.reset}>Stay</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={blocker.proceed}>
-                Leave
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+          <AlertDialog
+            open={blocker.status === 'blocked'}
+            onOpenChange={(open) => {
+              if (!open) blocker.reset?.()
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  The latest edits couldn’t be saved{editor.error ? `: ${editor.error}` : ''}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel onClick={blocker.reset}>Stay</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={blocker.proceed}>
+                  Leave
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
 
-        <DeleteProjectDialog
-          project={deleting ? project : null}
-          onClose={() => setDeleting(false)}
-          onDeleted={() => {
-            deleted.current = true
-            void navigate({ to: '/create' })
-          }}
-        />
-      </div>
-      <p role="status" className="sr-only">
-        {addingImage && 'Adding layer'}
-      </p>
+          <DeleteProjectDialog
+            project={deleting ? project : null}
+            onClose={() => setDeleting(false)}
+            onDeleted={() => {
+              deleted.current = true
+              void navigate({ to: '/create' })
+            }}
+          />
+        </div>
+        <p role="status" className="sr-only">
+          {addingImage && 'Adding layer'}
+        </p>
+      </BoneContext>
     </TextureContext>
   )
 }

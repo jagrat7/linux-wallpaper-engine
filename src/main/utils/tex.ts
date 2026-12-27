@@ -103,3 +103,11 @@ export function solidTex(
   }
   return encodeTex({ width, height, rgba, flags: TEX_FLAGS.clampUvs })
 }
+
+/** The size of the picture in a texture. Throws an error to show when it is not a `.tex` file. */
+export function readTexSize(tex: Buffer): { width: number; height: number } {
+  if (tex.toString('latin1', 0, 13) !== 'TEXV0005\0TEXI' || tex.length < 42) {
+    throw new Error('The picture is not a Wallpaper Engine texture')
+  }
+  return { width: tex.readUInt32LE(34), height: tex.readUInt32LE(38) }
+}

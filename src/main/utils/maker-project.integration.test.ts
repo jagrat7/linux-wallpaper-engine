@@ -5,11 +5,15 @@ import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   MAKER_FONTS,
+  MAKER_LIGHT_SHAPES,
   makerPreviewUrl,
   nextMakerId,
+  type MakerAnimation,
+  type MakerBone,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
+import { puppetMdl, squareMdl, writeMaterial, writeModelFile } from '#test/helpers/models'
 import { createTestEnv } from '#test/helpers/test-env'
 import { waitFor } from '#test/helpers/fake-commands'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
@@ -24,6 +28,8 @@ import {
   streamProject,
   writeProject,
 } from './maker-project'
+import { readMdl } from './mdl'
+import { skeletonModel } from './skeleton'
 import { TEX_FLAGS, encodeTex } from './tex'
 
 const assetsDir = path.join(
@@ -45,6 +51,7 @@ const help = canRender
     )
   : ''
 const canStream = /\s--headless\s/.test(help) && /\s--frame-stream\s/.test(help)
+const canAnimateModels = canStream && /\s--check-model\s/.test(help)
 
 const WIDTH = 640
 const HEIGHT = 360
@@ -57,7 +64,7 @@ afterAll(async () => {
 
 const scene = (document: MakerDocument) => {
   const file = buildProject(document).files.find((entry) => entry.path === 'scene.json')
-  return JSON.parse(file?.data ?? '{}')
+  return JSON.parse(String(file?.data ?? '{}'))
 }
 
 async function render(name: string, document: MakerDocument, headless = false) {
@@ -178,6 +185,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canRender: true,
       canStream: true,
       canEditLive: true,
+      canAnimateModels,
       projects: [],
     }
   })
@@ -695,7 +703,9 @@ describe('scene project generator', () => {
       { name: 'caption', text: 'Caption', type: 'textinput', value: 'Good evening' },
     )
     const build = buildProject(document)
-    const project = JSON.parse(build.files.find((file) => file.path === 'project.json')?.data ?? '')
+    const project = JSON.parse(
+      String(build.files.find((file) => file.path === 'project.json')?.data),
+    )
     expect(project.general.properties).toMatchObject({
       choice: { type: 'combo', value: '2', options: [{ label: 'Picture', value: '1' }, {}] },
       caption: { type: 'textinput', value: 'Good evening' },
@@ -758,6 +768,69 @@ describe('scene project generator', () => {
     ]) {
       expect(edited(edit).shape).not.toBe(shape)
     }
+  })
+
+  it('saves how an animation fades, but holds one of its frames only in the live preview', () => {
+    const document = newDocument('held', WIDTH, HEIGHT)
+    const animation = { id: 31, clip: 7, rate: 1, blend: 1, additive: false }
+    const playing = (change: Partial<MakerAnimation>): MakerDocument => ({
+      ...document,
+      layers: [
+        {
+          kind: 'model',
+          id: 30,
+          name: 'Sign',
+          visible: true,
+          origin: [320, 180],
+          model: 'models/sign.mdl',
+          extent: 2,
+          size: 100,
+          rotation: [0, 0, 0],
+          rig: {
+            clips: [{ id: 7, name: 'Right', frames: 1 }],
+            animations: [{ ...animation, ...change }],
+          },
+        },
+      ],
+    })
+    expect(scene(playing({ blendIn: true })).objects[0].animationlayers).toEqual([
+      expect.objectContaining({ animation: 7, blendin: true, blendout: false, blendtime: 0.5 }),
+    ])
+    expect(scene(playing({ frame: 1 }))).toEqual(scene(playing({})))
+    const [free, held] = [playing({}), playing({ frame: 1 })].map(bindDocument)
+    expect(held.shape).toBe(free.shape)
+    expect(JSON.parse(free.values).default.WPX_31_lweframe).toBe('-1')
+    expect(JSON.parse(held.values).default.WPX_31_lweframe).toBe('1')
+  })
+
+  it('writes a light where it is and how it points, and how many of each there are', () => {
+    const document = newDocument('lights', WIDTH, HEIGHT)
+    const light = (id: number, shape: 'spot' | 'tube'): MakerLayer => ({
+      kind: 'light',
+      id,
+      name: 'Light',
+      visible: true,
+      origin: [100, 60],
+      shape,
+      color: '1 0.5 0',
+      intensity: 2,
+      radius: 300,
+      depth: 50,
+      direction: 90,
+    })
+    document.layers.splice(0, 1, light(30, 'spot'), light(31, 'tube'))
+    const { general, objects } = scene(document)
+    expect(general.lightconfig).toEqual({ spot: 1, tube: 1 })
+    expect(objects[0]).toMatchObject({
+      light: 'lspot',
+      origin: '100.00000 300.00000 50.00000',
+      angles: '0.00000 1.57080 -1.57080',
+      intensity: 2,
+      radius: 300,
+      innercone: 45,
+      outercone: 60,
+    })
+    expect(objects[1]).toMatchObject({ light: 'ltube', controlpoint: '400.00000 0.00000 0.00000' })
   })
 
   it('opens a preview without changing its project folder, whose time is its Date Added', async () => {
@@ -863,6 +936,247 @@ describe('scene project generator', () => {
       expect(distinctColors(baseline.pixels)).toBeGreaterThan(1000)
       expect(distinctColors(effects.pixels)).toBeGreaterThan(1000)
       expect(differingShare(baseline.pixels, effects.pixels)).toBeGreaterThan(0.1)
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'plays the animations picked for a puppet, and draws a 3D model',
+    async () => {
+      const document = newDocument('models', WIDTH, HEIGHT)
+      const projectDir = path.join(projects, 'models')
+      writeMaterial(projectDir, 'hero', [255, 0, 0])
+      writeMaterial(projectDir, 'sign', [0, 255, 0], 8, 'generic4')
+      writeModelFile(projectDir, 'hero.mdl', puppetMdl('materials/hero.json', 64))
+      writeModelFile(projectDir, 'sign.mdl', squareMdl('materials/sign.json', 2))
+      const puppet = {
+        kind: 'image',
+        id: 30,
+        name: 'Hero',
+        visible: true,
+        origin: [300, 100],
+        texture: 'hero',
+        puppet: { model: 'models/hero.mdl', clips: [], animations: [] },
+        size: [64, 64],
+        scale: [1, 1],
+        effects: [],
+      } satisfies MakerLayer
+      const play = (id: number, clip: number, additive = false) => ({
+        id,
+        clip,
+        rate: 1,
+        blend: 1,
+        additive,
+      })
+      const red = async (animations: ReturnType<typeof play>[]) => {
+        document.layers.splice(1, 2, { ...puppet, puppet: { ...puppet.puppet, animations } })
+        const frame = await render('models', document, true)
+        // Its place, one size to the right, one size down, and both
+        return [
+          [300, 100],
+          [364, 100],
+          [300, 164],
+          [364, 164],
+        ].map(([x, y]) => String(at(frame, x, y)) === '255,0,0')
+      }
+      expect(await red([])).toEqual([true, false, false, false])
+      expect(await red([play(31, 7)])).toEqual([false, true, false, false])
+      expect(await red([play(31, 7), play(32, 9)])).toEqual([false, false, true, false])
+
+      document.layers.push({
+        kind: 'model',
+        id: 40,
+        name: 'Sign',
+        visible: true,
+        origin: [500, 250],
+        model: 'models/sign.mdl',
+        extent: 2,
+        size: 100,
+        rotation: [0, 0, 0],
+      })
+      const frame = await render('models', document, true)
+      const [r, g, b] = at(frame, 500, 250)
+      expect(g).toBeGreaterThan(Math.max(r, b) + 40)
+      expect(at(frame, 560, 250)).toEqual(
+        at(await render('plain', newDocument('plain', WIDTH, HEIGHT), true), 560, 250),
+      )
+    },
+    60_000,
+  )
+
+  const boned = (bone: Partial<MakerBone> = {}, seconds = 60) => {
+    const document = newDocument('wpx-boned', WIDTH, HEIGHT)
+    const picture: MakerLayer = {
+      kind: 'image',
+      id: 30,
+      name: 'Arm',
+      visible: true,
+      origin: [320, 180],
+      texture: 'arm',
+      size: [200, 40],
+      scale: [1, 1],
+      effects: [],
+      skeleton: {
+        id: 31,
+        seconds,
+        bones: [
+          {
+            id: 1,
+            name: 'Bone 1',
+            joint: [100, 20],
+            tip: [200, 20],
+            reach: 40,
+            swing: 90,
+            times: 1,
+            // At the far end of its swing to begin with
+            delay: 0.25,
+            physics: 'none',
+            ...bone,
+          },
+        ],
+      },
+    }
+    document.layers.push(picture)
+    return document
+  }
+
+  it('makes a puppet of a picture with bones, and starts the preview again for new ones', () => {
+    const files = new Map(buildProject(boned()).files.map(({ path: file, data }) => [file, data]))
+    expect(JSON.parse(String(files.get('models/arm.json'))).puppet).toBe('models/arm-bones.mdl')
+    const info = readMdl(files.get('models/arm-bones.mdl') as Buffer)
+    expect(info).toMatchObject({ puppet: true, drawable: true, clips: [{ id: 1, frames: 1800 }] })
+    expect(scene(boned()).objects[1].animationlayers).toMatchObject([{ id: 31, animation: 1 }])
+    const { shape } = bindDocument(boned())
+    expect(bindDocument(boned()).shape).toBe(shape)
+    expect(bindDocument(boned({ swing: 45 })).shape).not.toBe(shape)
+  })
+
+  it('gives every point shares of its bones that are not below nothing and add up to one', () => {
+    const chain = [0, 1, 2, 3].map((index): MakerBone => ({
+      id: index + 1,
+      name: `Bone ${index + 1}`,
+      ...(index > 0 && { parent: index }),
+      joint: [100 + index * 170, 300 + index * 90],
+      tip: [270 + index * 170, 390 + index * 90],
+      reach: 230 + index * 7,
+      swing: 10,
+      times: 1,
+      delay: 0,
+      physics: 'none',
+    }))
+    const { meshes } = skeletonModel({ id: 31, seconds: 4, bones: chain }, [1000, 1000], 'm.json')
+    const weights = Array.from(meshes[0].weights ?? [])
+    expect(Math.min(...weights)).toBe(0)
+    for (let point = 0; point < weights.length; point += 4) {
+      const total = weights.slice(point, point + 4).reduce((sum, weight) => sum + weight, 0)
+      expect(total).toBeCloseTo(1, 6)
+    }
+  })
+
+  it.skipIf(!canStream)(
+    'swings the part of a picture a bone holds, and leaves the rest',
+    async () => {
+      const projectDir = path.join(projects, 'wpx-boned')
+      await fs.mkdir(path.join(projectDir, 'materials'), { recursive: true })
+      const red = Uint8Array.from({ length: 200 * 40 * 4 }, (_, index) =>
+        index % 4 === 0 || index % 4 === 3 ? 255 : 0,
+      )
+      await fs.writeFile(
+        path.join(projectDir, 'materials/arm.tex'),
+        encodeTex({ width: 200, height: 40, rgba: red }),
+      )
+      const isRed = async (document: MakerDocument) => {
+        const frame = await render('wpx-boned', document, true)
+        // Its left end, its right end, and straight up from the middle
+        return [
+          [240, 180],
+          [400, 180],
+          [320, 110],
+        ].map(([x, y]) => String(at(frame, x, y)) === '255,0,0')
+      }
+      expect(await isRed(boned({ swing: 0 }))).toEqual([true, true, false])
+      expect(await isRed(boned())).toEqual([true, false, true])
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'lights a 3D model from each shape of light, and leaves pictures as they are',
+    async () => {
+      const document = newDocument('lit', WIDTH, HEIGHT)
+      const projectDir = path.join(projects, 'lit')
+      writeMaterial(projectDir, 'sign', [200, 200, 200], 8, 'generic4')
+      writeModelFile(projectDir, 'sign.mdl', squareMdl('materials/sign.json', 2))
+      const base = { name: 'Sign', visible: true, origin: [320, 180] as [number, number] }
+      document.layers.push({
+        ...base,
+        kind: 'model',
+        id: 30,
+        model: 'models/sign.mdl',
+        extent: 2,
+        size: 200,
+        rotation: [0, 0, 0],
+      })
+      const [picture, model] = document.layers
+      const shine = async (light?: Partial<MakerLayer & { kind: 'light' }>) => {
+        document.layers.splice(0, 3, picture, model)
+        if (light) {
+          document.layers.push({
+            ...base,
+            kind: 'light',
+            id: 40,
+            shape: 'point',
+            color: '1 0 0',
+            intensity: 4,
+            radius: 640,
+            depth: 180,
+            ...light,
+          })
+        }
+        const frame = await render('lit', document, true)
+        return { model: at(frame, 330, 190), picture: at(frame, 40, 40) }
+      }
+      const dark = await shine()
+      for (const shape of MAKER_LIGHT_SHAPES) {
+        const lit = await shine({ shape })
+        expect(lit.model[0], shape).toBeGreaterThan(dark.model[0] + 15)
+        expect(lit.model[1], shape).toBeLessThan(lit.model[0])
+        expect(lit.picture, shape).toEqual(dark.picture)
+      }
+    },
+    60_000,
+  )
+
+  it.skipIf(!canAnimateModels)(
+    'draws a 3D model without normals, and plays one’s animation',
+    async () => {
+      const document = newDocument('wpx-moving', WIDTH, HEIGHT)
+      const projectDir = path.join(projects, 'wpx-moving')
+      writeMaterial(projectDir, 'sign', [0, 255, 0], 8, 'generic4')
+      writeModelFile(projectDir, 'flat.mdl', squareMdl('materials/sign.json', 2, 0x9))
+      writeModelFile(projectDir, 'moving.mdl', puppetMdl('materials/sign.json', 2, true))
+      const model = (id: number, name: string, x: number) =>
+        ({
+          kind: 'model',
+          id,
+          name,
+          visible: true,
+          origin: [x, 180],
+          model: `models/${name}.mdl`,
+          extent: 2,
+          size: 100,
+          rotation: [0, 0, 0],
+        }) satisfies MakerLayer
+      const animation = { id: 41, clip: 7, rate: 1, blend: 1, additive: false }
+      const rig = { clips: [{ id: 7, name: 'Right', frames: 1 }], animations: [animation] }
+      document.layers.push(model(30, 'flat', 80), { ...model(40, 'moving', 300), rig })
+      const green = (frame: Awaited<ReturnType<typeof render>>, x: number) => {
+        const [r, g, b] = at(frame, x, 180)
+        return g > Math.max(r, b) + 40
+      }
+      const frame = await render('wpx-moving', document, true)
+      // The square, and the one that keeps a square to the right of its place
+      expect([80, 300, 400].map((x) => green(frame, x))).toEqual([true, false, true])
     },
     60_000,
   )

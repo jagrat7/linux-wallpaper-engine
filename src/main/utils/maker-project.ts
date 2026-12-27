@@ -3,9 +3,12 @@ import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {
+  MAKER_BLEND_TIME,
   MAKER_DOCUMENT_FILE,
   MAKER_DOCUMENT_VERSION,
   MAKER_FRAME_HEADER_BYTES,
+  MAKER_LIGHT_DEFAULTS,
+  MAKER_LIGHT_SHAPES,
   MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
   MAKER_PREVIEW_SIDE,
@@ -17,9 +20,11 @@ import {
   findMakerEffect,
   makerLayerEffects,
   isMakerGroup,
+  isMakerLayerTurnable,
   isMakerPropertyActive,
   makerBindingName,
   makerEffectValue,
+  makerRig,
   nextMakerId,
   MakerDocument,
   MakerProjectId,
@@ -27,6 +32,7 @@ import {
   type MakerEffectInstance,
   type MakerLayer,
   type MakerProject,
+  type MakerRig,
   type MakerSceneSettings,
   type MakerSnapshot,
   type MakerUserProperty,
@@ -36,6 +42,8 @@ import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
 import { Duplex } from 'node:stream'
 import { hostExecFileAsync, hostSpawn } from './host'
+import { writeMdl } from './mdl-writer'
+import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
 //
@@ -46,7 +54,7 @@ import { hostExecFileAsync, hostSpawn } from './host'
 /** A file the maker writes itself, relative to the project folder. */
 export interface MakerFile {
   path: string
-  data: string
+  data: string | Buffer
 }
 
 /** A file copied from the Wallpaper Engine assets directory. */
@@ -180,7 +188,11 @@ const layerAngles = ({
   tiltX = 0,
   tiltY = 0,
   rotation = 0,
-}: Exclude<MakerLayer, { kind: 'sound' }>) => {
+}: {
+  tiltX?: number
+  tiltY?: number
+  rotation?: number
+}) => {
   const radians = [-tiltX, tiltY, -rotation].map((degrees) => (degrees * Math.PI) / 180)
   return vector(...radians)
 }
@@ -188,6 +200,27 @@ const layerAngles = ({
 // A preset may be shared by two emitters with different projections, so each gets its own files
 const particleFolder = (id: number, perspective: boolean) =>
   `particles/wpx-${id}-${perspective ? 'deep' : 'flat'}`
+
+/** The animations a puppet or 3D model plays, as scene.json lists them. */
+const animationLayers = (rig?: MakerRig) =>
+  rig?.animations.length
+    ? {
+        animationlayers: rig.animations.map((animation) => ({
+          id: animation.id,
+          rate: animation.rate,
+          blend: animation.blend,
+          additive: animation.additive,
+          animation: animation.clip,
+          ...((animation.blendIn || animation.blendOut) && {
+            blendin: animation.blendIn ?? false,
+            blendout: animation.blendOut ?? false,
+            blendtime: animation.blendTime ?? MAKER_BLEND_TIME,
+          }),
+          name: rig.clips.find(({ id }) => id === animation.clip)?.name ?? '',
+          visible: true,
+        })),
+      }
+    : {}
 
 function layerObject(
   layer: MakerLayer,
@@ -220,7 +253,7 @@ function layerObject(
     name: layer.name,
     origin: vector(layer.origin[0] - x, y - layer.origin[1], 0),
     ...(group && { parent }),
-    ...(layer.kind !== 'sound' &&
+    ...(isMakerLayerTurnable(layer) &&
       (layer.tiltX || layer.tiltY || layer.rotation) && { angles: layerAngles(layer) }),
     ...(perspective && { perspective }),
     ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
@@ -241,6 +274,7 @@ function layerObject(
       ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
       ...(color !== WHITE && { color }),
       ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
+      ...animationLayers(layer.puppet ?? (layer.skeleton && skeletonRig(layer.skeleton))),
       ...(effects.length > 0 && { effects }),
       image:
         layer.texture === undefined
@@ -257,6 +291,42 @@ function layerObject(
       image: 'models/util/solidlayer.json',
       size: vector(...layer.size),
       color: unitColor(layer.color),
+    }
+  }
+
+  if (layer.kind === 'model') {
+    const scale = layer.size / layer.extent
+    const [pitch, yaw, roll] = layer.rotation.map((degrees) => (degrees * Math.PI) / 180)
+    return {
+      ...base,
+      // Clockwise about Z, like a picture's rotation
+      angles: vector(pitch, yaw, -roll),
+      ...animationLayers(layer.rig),
+      model: layer.model,
+      scale: vector(scale, scale, scale),
+    }
+  }
+
+  if (layer.kind === 'light') {
+    const { direction, tilt, cone, length } = { ...MAKER_LIGHT_DEFAULTS, ...layer }
+    const turned = layer.shape !== 'point'
+    return {
+      ...base,
+      origin: vector(layer.origin[0], height - layer.origin[1], layer.depth),
+      // A light points along its own X. Clockwise about Z, like a picture's rotation
+      ...(turned && {
+        angles: vector(
+          0,
+          layer.shape === 'tube' ? 0 : (tilt * Math.PI) / 180,
+          (-direction * Math.PI) / 180,
+        ),
+      }),
+      light: `l${layer.shape}`,
+      color: unitColor(layer.color),
+      intensity: layer.intensity,
+      radius: layer.radius,
+      ...(layer.shape === 'spot' && { innercone: cone[0], outercone: cone[1] }),
+      ...(layer.shape === 'tube' && { controlpoint: vector(length, 0, 0) }),
     }
   }
 
@@ -375,8 +445,19 @@ export function buildProject(document: MakerDocument): MakerBuild {
     if (layer.kind === 'image' && layer.texture !== undefined) {
       files.push({
         path: `models/${layer.texture}.json`,
-        data: makerJson({ autosize: true, material: `materials/${layer.texture}.json` }),
+        data: makerJson({
+          autosize: true,
+          material: `materials/${layer.texture}.json`,
+          ...(layer.puppet && { puppet: layer.puppet.model }),
+          ...(layer.skeleton && { puppet: skeletonFile(layer.texture) }),
+        }),
       })
+      if (layer.skeleton) {
+        const model = skeletonModel(layer.skeleton, layer.size, `materials/${layer.texture}.json`)
+        files.push({ path: skeletonFile(layer.texture), data: writeMdl(model) })
+      }
+      // A puppet keeps the material it came with, which adding it wrote
+      if (layer.puppet) continue
       files.push({
         path: `materials/${layer.texture}.json`,
         data: makerJson({
@@ -418,6 +499,15 @@ export function buildProject(document: MakerDocument): MakerBuild {
       value: '0 0 0',
     },
   }
+  // How many lights of each shape there are, which Wallpaper Engine picks its shaders by
+  const lightconfig = Object.fromEntries(
+    MAKER_LIGHT_SHAPES.flatMap((shape) => {
+      const count = document.layers.filter(
+        (layer) => layer.kind === 'light' && layer.shape === shape,
+      ).length
+      return count > 0 ? [[shape, count]] : []
+    }),
+  )
   document.properties.forEach((property, index) => {
     properties[property.name] = propertyEntry(property, index)
   })
@@ -451,6 +541,7 @@ export function buildProject(document: MakerDocument): MakerBuild {
         fov: 50,
         gravitydirection: vector(0, -1, 0),
         gravitystrength: 1,
+        ...(Object.keys(lightconfig).length > 0 && { lightconfig }),
         nearz: 0.01,
         orthogonalprojection: { height: document.height, width: document.width },
         skylightcolor: vector(0.3, 0.3, 0.3),
@@ -808,7 +899,7 @@ const LIVE_LAYER = {
 export function bindDocument(document: MakerDocument) {
   const { files } = buildProject(document)
   const [project, scene] = ['project.json', 'scene.json'].map((name) =>
-    JSON.parse(files.find((file) => file.path === name)?.data ?? ''),
+    JSON.parse(String(files.find((file) => file.path === name)?.data)),
   )
   const values: Record<string, string> = {}
   const properties: Record<string, unknown> = {}
@@ -828,6 +919,12 @@ export function bindDocument(document: MakerDocument) {
     }
   }
   bind(scene.general, 'scene', ['clearcolor'])
+  // An animation held on one frame; the renderer reads -1, and no field, as playing on
+  const held = new Map(
+    document.layers.flatMap((layer) =>
+      (makerRig(layer)?.animations ?? []).map(({ id, frame }) => [id, frame ?? -1] as const),
+    ),
+  )
   for (const object of scene.objects) {
     // Particles start at random, so nothing tells whether a live edit draws them right
     if (object.particle) continue
@@ -835,7 +932,11 @@ export function bindDocument(document: MakerDocument) {
     // Text draws its own fields anew, but its effects change live
     if (!object.font) {
       if (!object.image && !object.sound) object.angles ??= LIVE_LAYER.angles
-      bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+      bind(object, object.id, ['origin', 'intensity', ...Object.keys(LIVE_LAYER)])
+    }
+    for (const layer of object.animationlayers ?? []) {
+      layer.lweframe = held.get(layer.id)
+      bind(layer, layer.id, ['rate', 'blend', 'lweframe'])
     }
     for (const effect of object.effects ?? []) {
       // Its ripples build on the frames before
@@ -845,7 +946,11 @@ export function bindDocument(document: MakerDocument) {
       }
     }
   }
-  const shape = makerJson([scene, project.general])
+  // The renderer reads a model once, so new bones start it again
+  const skeletons = document.layers.flatMap((layer) =>
+    layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
+  )
+  const shape = makerJson([scene, project.general, skeletons])
   Object.assign(project.general.properties, properties)
   return {
     shape,
