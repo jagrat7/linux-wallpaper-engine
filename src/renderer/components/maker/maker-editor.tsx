@@ -67,7 +67,6 @@ import { call, rpcCalls, rpcMutation, useAtomCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { isElectronRenderer } from '@/lib/platform'
 import { AddLayerMenu } from './add-layer-menu'
-import { BoneContext } from './bone-context'
 import { BoneOverlay } from './bone-overlay'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
@@ -91,6 +90,7 @@ import { EditorMenus } from './editor-menus'
 import { EditorDock, useEditorLog, type Dock } from './editor-dock'
 import { AssetBrowser } from './asset-browser'
 import { PreviewTools, useEditorView } from './preview-tools'
+import { PictureTools } from './picture-tools'
 import { ProjectDialog, type ProjectOperation } from './project-dialog'
 
 // Lines between the editor's bars and the side panel's sections, as in the app's own sidebar
@@ -477,7 +477,14 @@ export function MakerEditor({
       }}
     >
       <TextureContext value={masks.context}>
-        <BoneContext value={{ editing: boned && bones, edit: setBones }}>
+        <PictureTools
+          bones={{ editing: boned && bones, edit: setBones }}
+          projectId={project.id}
+          document={document}
+          change={change}
+          importTexture={importTexture}
+          onError={setMessage}
+        >
           {/* Held still while a picture is added, since the document it comes back in replaces this one */}
           <div
             ref={sidebar}
@@ -862,7 +869,7 @@ export function MakerEditor({
           <p role="status" className="sr-only">
             {addingImage && 'Adding layer'}
           </p>
-        </BoneContext>
+        </PictureTools>
       </TextureContext>
     </PathContext>
   )

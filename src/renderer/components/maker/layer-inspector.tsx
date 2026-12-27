@@ -32,10 +32,12 @@ import {
   type LayerPart,
 } from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { AttachSettings } from './attach-settings'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
 import { FollowSettings } from './follow-settings'
 import { PathSettings } from './path-settings'
+import { PuppetButton } from './puppet/puppet-button'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
@@ -147,7 +149,11 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       {isMakerLayerTurnable(layer) && !locked && (
         <FollowSettings layer={layer} document={document} change={change} />
       )}
+      {!locked && <AttachSettings document={document} layer={layer} change={change} />}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
+      {layer.kind === 'image' && layer.puppet?.source && (
+        <PuppetButton layerId={layer.id} label="Edit puppet" />
+      )}
       {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
 
       {isMakerLayerTurnable(layer) && (

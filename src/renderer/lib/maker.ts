@@ -233,6 +233,7 @@ export const removeLayer = (document: MakerDocument, id: number): MakerDocument 
     ...free,
     layers: free.layers.flatMap((layer) => {
       if (layer.id === id) return []
+      if ('attach' in layer && layer.attach?.layer === id) return [{ ...layer, attach: undefined }]
       return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
         ? [regroup(layer, undefined, free)]
         : [layer]
@@ -348,7 +349,11 @@ export function moveLayer(
   return {
     ...document,
     layers: document.layers.map((current) => {
-      if (current.id !== id && (!isMakerGroup(layer) || layerGroup(current) !== id)) return current
+      const follows =
+        current.id === id ||
+        (isMakerGroup(layer) && layerGroup(current) === id) ||
+        ('attach' in current && current.attach?.layer === id)
+      if (!follows) return current
       return translateLayer(current, dx, dy)
     }),
   }

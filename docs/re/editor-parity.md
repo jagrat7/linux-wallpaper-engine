@@ -9,7 +9,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | # | Gap | Status |
 |---|---|---|
 | 1 | Animation over time (keyframes) | [x] Property clocks, smooth loops, relative keys, links and events for every layer the canvas shows. See [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
-| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. Light layers too. So are models from scene packages, the editor's own puppets, OBJ and FBX. So are bones placed on a picture in Create. [ ] What is left is small; see [3D models and puppets](#3d-models-and-puppets). |
+| 2 | 3D models and puppets | [x] Rigging, Photoshop files, cutting up pictures, and physics and morphs on 3D models. Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. Light layers too. So are models from scene packages, the editor's own puppets, OBJ and FBX. So are bones placed on a picture in Create. [ ] What is left is small; see [3D models and puppets](#3d-models-and-puppets). |
 | 3 | Scripts | [x] Scripts on layers, groups, sounds, particles, effects and the scene, with their settings, test runs, errors, logs and autocomplete; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [x] Done in #281; styles on top of it; see [Text layout](#text-layout) for what is left |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
@@ -31,7 +31,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
-| — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
+| — | Scene gravity and wind | Gravity moves ropes in the renderer; Create doesn't offer either. See [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
 
@@ -79,13 +79,17 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 
 ## 3D models and puppets
 
-**Puppets work.** Add takes a compiled `.mdl` from the project folder it was made in, or one inside a `scene.pkg` (`src/main/utils/pkg.ts`), or the `_puppet.json` Wallpaper Engine's editor saves, which the app compiles itself (`src/main/utils/puppet-source.ts`). It brings the picture its material names, and the material as it is: its shader, combos, values and other pictures. A puppet is a picture layer with a `puppet` (`packages/contracts/src/maker.ts`), so effects, blend modes and groups work on it. Its animations are read from the file (`src/main/utils/mdl.ts`); each has a speed, a strength, and whether it adds to the ones before it, which become scene.json's `animationlayers`. All 64 rigged puppets in the local Workshop library, versions 13 to 23, read the same as `dev/re/tools/mdl.py` reads them.
+**Puppets work.** Add takes a compiled `.mdl` from the project folder it was made in, or one inside a `scene.pkg` (`src/main/utils/pkg.ts`), or the `_puppet.json` Wallpaper Engine's editor saves, which the app compiles itself (`packages/puppet/`). It brings the picture its material names, and the material as it is: its shader, combos, values and other pictures. A puppet is a picture layer with a `puppet` (`packages/contracts/src/maker.ts`), so effects, blend modes and groups work on it. Its animations are read from the file (`src/main/utils/mdl.ts`); each has a speed, a strength, and whether it adds to the ones before it, which become scene.json's `animationlayers`. All 64 rigged puppets in the local Workshop library, versions 13 to 23, read the same as `dev/re/tools/mdl.py` reads them.
 
 **3D models work.** They get a layer kind of their own, drawn from a scene object's `model`, with a size, three rotations and the animations in the file. The renderer reads versions 4 to 26, several meshes, and meshes without normals or tangents, which it works out itself (`Render/Objects/PuppetModel.cpp`, one reader for puppets and models). A shader the model's project has comes along with the files it includes. The app asks the renderer about a file with `--check-model`; a renderer without that option (1.3.3 and before) only gets the models it could already draw. All 28 models in the Wallpaper Engine install are read, and 26 can be added; the other two name files their projects don't have.
 
 **Bones move as in `wallpaper64.exe` 2.8.52**, whose steps the renderer follows in the puppet's plane:
 
 - Springs, rigid drag and gravity (`FUN_1401fa060`, settings read by `FUN_140261cd0`). The tip of a bone stays behind as the bone moves, which turns it by up to `900 × dt` units' worth a frame; stiffness pulls it back, friction slows it, and `lamin`, `lamax`, `ltmax` and `tm` limit it. A puppet that moves across the scene drags its bones too.
+- Joint limits (`ikce`) keep the angle between two bones of a chain within `ikrminl` and `ikrmaxl`. Ropes (`ikm`) are chains of weights: friction `(tf / 100)²`, the scene's gravity times each weight, and ten rounds that keep the distances, give or take `ikse`.
+- Ties between bones pull a bone towards where another took it, wholly or only its place, by an amount each motion sets.
+- Shapes, opacity, drawing order, clipping masks and attachments. A bone's opacity counts for the ones that hang on it too.
+- 3D models swing in space with the same settings, and blend their morphs.
 - IK (`FUN_14026d9b0`): FABRIK in ten rounds. A controller of kind 0 is the target, one of kind 1 the side the joints bend to, and the last bone takes the target's angle.
 - `blendin`, `blendout` and `blendtime` (`FUN_140268950`): linear, over at most half the clip. A clip that repeats fades in once, but out at every end.
 
@@ -93,16 +97,28 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 
 **OBJ and FBX files become 3D models** (`src/main/utils/model-scene.ts`). three.js reads them, and `src/main/utils/mdl-writer.ts` writes the `.mdl`: version 19 for one that stands still, which every version of the renderer draws, and 23 for one with bones. An FBX brings its bones and animations, sampled 30 times a second. Each material gets its picture (PNG, JPEG or TGA, beside the file or inside it) or its plain colour. three.js 0.183 misreads turns whose X, Y and Z have different keys, which is how Blender writes them, so `src/main/utils/fbx-keys.ts` evens them out first.
 
-**A picture can be rigged in Create** (`src/main/utils/skeleton.ts`). Bones are dragged onto it; the app lays a grid over the picture, lets each bone move what is within its reach, less towards the edge, and writes a puppet with one motion in which every bone swings by its own angle, count and delay. A bone can also spring or hang, with Wallpaper Engine's own settings for those. This is a simpler tool than Wallpaper Engine's puppet editor, whose output it shares.
+**A picture can be rigged in Create**, in two ways. "Add bones" (`src/main/utils/skeleton.ts`) drags bones onto it and gives each a swing. "Make a puppet" opens the puppet editor (`src/renderer/components/maker/puppet/`), which also goes on from those bones, and opens puppets the Wallpaper Engine editor saved. It has a step for each part of the work:
+
+| Step | What it does |
+|---|---|
+| Mesh | Makes a mesh from the picture's outline, and moves, adds, joins, cuts off and removes points |
+| Bones | Places bones, what they hang on, springs, IK chains and ropes, joint limits, and ties to other bones |
+| Weights | Paints which bone moves what, or shares it out again |
+| Motions | Several motions, each with keys for moving, turning, scaling, fading and ordering bones, for targets, ties, shapes and drawings, and their curves |
+| Pose | Puts the parts of a character sheet together |
+| Shapes | Blend shapes, and what blends to them |
+| Drawings | Drawings that take each other's place (puppet appearances, new in 2.9) |
+| Masks | Clipping masks, painted |
+| Points | Attachments, which a layer's **Moves with** then follows. Its own position keys don't play while it does |
+
+It works on the `_puppet.json` itself (`packages/contracts/src/puppet.ts`), so fields it doesn't know stay in the file, and saves it beside the `.mdl` it compiles (`packages/puppet/`). The compiler was checked against `resourcecompiler64.exe` 2.9.74: key curves, softness, chains, limits, ties, controllers, shapes and opacity come out the same to three decimals ([formats/puppet-source.md](formats/puppet-source.md#what-29-compiles)). Drawings, masks, shapes and points need a renderer that lists `puppet-rigs` in its help; with an older one the editor leaves those steps out, and a puppet's masks are not drawn.
 
 Holding an animation on one frame is for looking at a pose in Create's preview. Scenes have no field for it, so it is not saved in scene.json.
 
 Still open:
 
-- In rigging: drawing the mesh and painting weights by hand, keyframes per bone, several motions, and IK.
-- Joint limits (`ikce`), ropes (`ikm`) and rules that tie one bone to another. No puppet at hand has them; the renderer steps over them.
-- In a puppet the editor saved: blend shapes, clipping masks, controllers, IK sets, attachments, and the curves of its keys, which are followed in straight lines.
-- Bone physics on 3D models, morphs, and bone opacity.
+- Wind on ropes. Wallpaper Engine 2.9 adds the scene's wind to them, but how was not found, so ropes hang still in it.
+- The outline and the handles of a puppet made from a character sheet are the sheet's size, not the character's.
 
 ## SceneScript
 
@@ -156,12 +172,8 @@ Still missing, in the editor and the renderer: `backgroundbrightness`, which onl
 
 ## Decision: scene gravity and wind
 
-We intentionally leave out the scene's `gravitydirection`, `gravitystrength`, `windenabled`, `winddirection` and `windstrength` options. Wallpaper Engine's editor still shows a Physics section for them, but Wallpaper Engine 2.8.52 stores these values and never reads them during playback:
+Create leaves out the scene's `gravitydirection`, `gravitystrength`, `windenabled`, `winddirection` and `windstrength` options. We first took them for unused, as in Wallpaper Engine 2.8.52 only the function that registers settings names them. Decompiling 2.9's rope physics showed otherwise: ropes (`ikm`) fall by gravity's direction times its strength, and wind pushes them. Nothing else reads the five.
 
-- The five names are referenced only from the settings-registration function `FUN_140195850` (string references at `0x140197387`–`0x14019755d`).
-- The two other functions touching those offsets use them as stack locals.
-- No precomputed FNV-1a hash of any of the five names appears.
-- The scripting typings (`IScene` in Wallpaper Engine's `ui/dist/monaco/autocomplete/lib.sceneScript.d.ts`) do not list them.
-- The 141 surveyed scenes holding them use only plain values ([data/scene-frequency.json](data/scene-frequency.json)).
+The renderer now applies gravity to ropes, so scenes that set it look right. Create doesn't offer it because a rope's weights set how it hangs, and none of the 141 surveyed scenes that hold these options changes them from a script. Wind is not played; its formula was not found.
 
 See [renderer-fork.md](renderer-fork.md#scene-general-options) ("Scene general options") for the original evidence.
