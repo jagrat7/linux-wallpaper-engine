@@ -44,6 +44,7 @@ import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
 import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
 import { NameField } from './name-field'
+import { ParticleEditor } from './particle-editor'
 import { SwitchRow } from './switch-row'
 import { ValueSlider } from './value-slider'
 
@@ -179,6 +180,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             )
           })}
           {layer.kind !== 'group' &&
+            // A system made here has its own switch for it
+            !(layer.kind === 'particle' && layer.system) &&
             (layer.kind === 'particle' ||
               box.tiltX ||
               box.tiltY ||
@@ -398,38 +401,40 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
 
       {layer.kind === 'particle' && (
         <>
-          <InspectorRow label="Preset">
-            {(labelId) => (
-              <SelectControl
-                options={MAKER_PARTICLE_OPTIONS.map((preset) => ({
-                  label: preset.label,
-                  value: preset.id,
-                }))}
-                value={layer.preset}
-                labelledBy={labelId}
-                onChange={(id) =>
-                  update('preset', (current) => {
-                    const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
-                    return current.kind === 'particle' && preset
-                      ? {
-                          ...current,
-                          preset: preset.id,
-                          name:
-                            current.name ===
-                            MAKER_PARTICLE_OPTIONS.find((entry) => entry.id === current.preset)
-                              ?.name
-                              ? preset.name
-                              : current.name,
-                          perspective: undefined,
-                        }
-                      : current
-                  })
-                }
-                triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
-              />
-            )}
-          </InspectorRow>
-          {particleNote(layer.preset) && (
+          {!layer.system && (
+            <InspectorRow label="Preset">
+              {(labelId) => (
+                <SelectControl
+                  options={MAKER_PARTICLE_OPTIONS.map((preset) => ({
+                    label: preset.label,
+                    value: preset.id,
+                  }))}
+                  value={layer.preset}
+                  labelledBy={labelId}
+                  onChange={(id) =>
+                    update('preset', (current) => {
+                      const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
+                      return current.kind === 'particle' && preset
+                        ? {
+                            ...current,
+                            preset: preset.id,
+                            name:
+                              current.name ===
+                              MAKER_PARTICLE_OPTIONS.find((entry) => entry.id === current.preset)
+                                ?.name
+                                ? preset.name
+                                : current.name,
+                            perspective: undefined,
+                          }
+                        : current
+                    })
+                  }
+                  triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
+                />
+              )}
+            </InspectorRow>
+          )}
+          {!layer.system && particleNote(layer.preset) && (
             <p className="text-muted-foreground px-1 text-xs">{particleNote(layer.preset)}</p>
           )}
           {MAKER_PARTICLE_VALUES.map(({ field, label }) => {
@@ -483,6 +488,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
+          <ParticleEditor key={layer.id} document={document} layer={layer} change={change} />
         </>
       )}
       {layer.kind === 'sound' && (

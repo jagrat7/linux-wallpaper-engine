@@ -2,6 +2,7 @@ import { PresetPreview } from './preset-preview'
 import { useState, type ComponentType } from 'react'
 import { Clock, Grid2X2, List, Search } from 'lucide-react'
 import { type MakerProject } from '@wallpaperx/contracts/maker'
+import { CUSTOM_PARTICLES } from '@wallpaperx/contracts/maker-particles'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -82,6 +83,13 @@ const assets: Asset[] = [
     name: 'Light',
     kind: 'light',
     description: 'Light a 3D model with a point, spot, directional or tube light.',
+  },
+  {
+    category: 'Utilities',
+    name: 'Particle system',
+    kind: 'particle',
+    preset: CUSTOM_PARTICLES,
+    description: 'Build a particle system of your own from a simple one.',
   },
   {
     category: 'Presets',
@@ -243,7 +251,10 @@ export function AssetBrowser({
           </div>
           {selected && Icon && (
             <div className="space-y-3">
-              {live && selected.kind === 'particle' && selected.preset ? (
+              {live &&
+              selected.kind === 'particle' &&
+              selected.preset &&
+              selected.preset !== CUSTOM_PARTICLES ? (
                 <PresetPreview key={selected.preset} id={project.id} preset={selected.preset} />
               ) : (
                 <div className="bg-muted/60 text-muted-foreground flex aspect-video items-center justify-center rounded-md">

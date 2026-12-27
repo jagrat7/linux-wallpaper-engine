@@ -12,6 +12,7 @@ import {
   type MakerLayer,
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
+import { movableParticlePoints } from '@wallpaperx/maker-particles'
 import { layerLabel, makerPropertyLabel } from '@/lib/maker'
 
 export type ScriptValues = Record<string, MakerValue>
@@ -62,6 +63,8 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
               : key[0].toUpperCase() + key.slice(1)
         add(key, label, key === 'colorn' ? 'Vec3 · RGB, 0–1' : 'Number')
       }
+      for (const { id, key } of movableParticlePoints(layer.system))
+        add(key, `Control point ${id}`, 'Vec3 · Y increases upwards')
     }
     if (layer.kind === 'text') {
       add('text', 'Text', 'String')
