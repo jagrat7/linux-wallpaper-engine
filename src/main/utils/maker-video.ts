@@ -163,12 +163,22 @@ export const videoFileName = (title: string): string =>
 
 const WORK = '.wallpaperx-video-'
 
-/** Removes what an app that was killed while rendering left in `folder`, which can be gigabytes. */
+const OURS = /^\.wallpaperx-video-(\d+)-[A-Za-z0-9]{6}$/
+const CONTENTS = /^(video\.\w+|frames|start\.raw)$/
+
+/**
+ * Removes what an app that was killed while rendering left in `folder`, which can be gigabytes: only
+ * folders named and filled as `renderVideo` does. A folder that cannot be listed is left as it is.
+ */
 async function removeLeftovers(folder: string) {
-  for (const name of await fs.readdir(folder)) {
-    const pid = name.startsWith(WORK) && /^\d+(?=-)/.exec(name.slice(WORK.length))?.[0]
-    if (pid && !existsSync(`/proc/${pid}`)) {
-      await fs.rm(path.join(folder, name), { recursive: true, force: true })
+  for (const name of await fs.readdir(folder).catch((): string[] => [])) {
+    const pid = OURS.exec(name)?.[1]
+    if (!pid || existsSync(`/proc/${pid}`)) continue
+    const left = path.join(folder, name)
+    // Fails on a file, which is not ours
+    const contents = await fs.readdir(left).catch(() => null)
+    if (contents?.every((entry) => CONTENTS.test(entry))) {
+      await fs.rm(left, { recursive: true, force: true }).catch(() => undefined)
     }
   }
 }
@@ -321,6 +331,7 @@ export async function renderVideo({
     }
 
     const file = await freePath(folder, name, extension ? `.${extension}` : ' frames')
+    signal.throwIfAborted()
     await fs.rename(built, file)
     onProgress({ frame: frames, frames, path: file })
   } finally {

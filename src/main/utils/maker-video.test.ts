@@ -112,10 +112,19 @@ describe('renderVideo', () => {
   })
 
   it('clears what a killed app left, and nothing of one still running', async () => {
-    const [dead, alive] = [2 ** 30, process.pid].map((pid) => `.wallpaperx-video-${pid}-x`)
-    for (const name of [dead, alive]) fs.mkdirSync(path.join(folder, name), { recursive: true })
+    const gone = 2 ** 30
+    const dead = `.wallpaperx-video-${gone}-aB3xYz`
+    const kept = [
+      `.wallpaperx-video-${process.pid}-aB3xYz`,
+      // Named alike, or with something else inside: someone else's
+      `.wallpaperx-video-${gone}-backup1`,
+      `.wallpaperx-video-${gone}-mine00`,
+    ]
+    for (const name of [dead, ...kept]) fs.mkdirSync(path.join(folder, name), { recursive: true })
+    fs.writeFileSync(path.join(folder, dead, 'start.raw'), 'x')
+    fs.writeFileSync(path.join(folder, kept[2], 'notes.txt'), 'x')
     await render()
-    expect(fs.readdirSync(folder).toSorted()).toEqual([alive, 'Dusk.mp4'])
+    expect(fs.readdirSync(folder).toSorted()).toEqual([...kept, 'Dusk.mp4'].toSorted())
   })
 
   it('leaves nothing behind when it is cancelled', async () => {
