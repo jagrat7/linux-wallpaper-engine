@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { IconButton } from '@/components/ui/icon-button'
 import { MAKER_PARTICLE_OPTIONS } from '@/lib/maker'
-import { addChild, newParticleSystem } from '@/lib/maker-particles'
+import { addChild, newParticleSystem, trimChildren } from '@/lib/maker-particles'
 import { InspectorSection } from './inspector-section'
 import { ParticleFields } from './particle-fields'
 import { ParticlePresetContext, type EditSystem } from './particle-context'
@@ -36,7 +36,7 @@ export function ParticleChildren({
   const [open, setOpen] = useState<number | null>(null)
   const add = (name: string, child: MakerParticleSystem) =>
     edit((current) => {
-      const next = addChild(current, name, child)
+      const next = addChild(current, name, trimChildren(child, PARTICLE_MAX_DEPTH - depth - 1))
       setOpen(next.children.at(-1)?.id ?? null)
       return next
     })

@@ -1,6 +1,7 @@
 import {
   PARTICLE_ELEMENTS,
   PARTICLE_GROUPS,
+  PARTICLE_PERSPECTIVE,
   type MakerParticleElement,
   type MakerParticleSystem,
   type ParticleElementType,
@@ -10,41 +11,13 @@ import {
   type ParticleValues,
 } from '@wallpaperx/contracts/maker-particles'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
+import { defaultFlags, findElementType } from '@wallpaperx/maker-particles'
 import { changeLayer } from './maker'
 
 export type ParticleLayer = Extract<MakerLayer, { kind: 'particle' }>
 
-/** What an element is; one from a newer Wallpaper Engine the table lacks has none. */
-export const findElementType = (group: ParticleGroup, name: string) =>
-  // An older spelling of the same element, without its ring
-  PARTICLE_ELEMENTS[group].find((type) => type.name === (name === 'vortex' ? 'vortex_v2' : name))
-
 export const elementLabel = (group: ParticleGroup, name: string): string =>
   findElementType(group, name)?.label ?? name
-
-const isOn = (value: ParticleValue | undefined) =>
-  typeof value === 'string' ? value !== '' && value !== '0' : Boolean(value)
-
-/** The bits a set of fields turns on when the file has no `flags`. */
-const defaultFlags = (fields: readonly ParticleField[]): number =>
-  fields.reduce(
-    (flags, field) =>
-      field.control === 'bool' && field.bit && field.default ? flags | field.bit : flags,
-    0,
-  )
-
-/** A field's value: a bit of the flags, else what the values hold or the default. */
-export function particleValue(
-  values: ParticleValues,
-  fields: readonly ParticleField[],
-  field: ParticleField,
-): ParticleValue {
-  if (field.control === 'bool') {
-    if (!field.bit) return isOn(values[field.key] ?? field.default)
-    return (Number(values.flags ?? defaultFlags(fields)) & field.bit) !== 0
-  }
-  return values[field.key] ?? field.default
-}
 
 export function setParticleValue(
   values: ParticleValues,
@@ -63,22 +36,6 @@ export function setParticleValue(
   }
   return { ...values, [field.key]: value }
 }
-
-export const isParticleFieldShown = (
-  values: ParticleValues,
-  fields: readonly ParticleField[],
-  field: ParticleField,
-): boolean =>
-  (field.when ?? []).every(({ key, is, bit, not }) => {
-    const source = fields.find((candidate) => candidate.key === key)
-    const value = values[key] ?? (source && particleValue(values, fields, source))
-    const holds = bit
-      ? (Number(values[key] ?? defaultFlags(fields)) & bit) !== 0
-      : is
-        ? is.some((entry) => String(entry) === String(value))
-        : isOn(value)
-    return holds !== Boolean(not)
-  })
 
 const nextId = (system: MakerParticleSystem): number =>
   Math.max(
@@ -184,6 +141,18 @@ export const addChild = (
   children: [...system.children, { id: nextId(system), name, values: {}, system: child }],
 })
 
+/** A system with no more than this many levels of children below it. */
+export const trimChildren = (system: MakerParticleSystem, levels: number): MakerParticleSystem => ({
+  ...system,
+  children:
+    levels > 0
+      ? system.children.map((child) => ({
+          ...child,
+          system: trimChildren(child.system, levels - 1),
+        }))
+      : [],
+})
+
 /** The system a list of child ids leads to; null once one of them is gone. */
 export const systemAt = (
   system: MakerParticleSystem,
@@ -208,14 +177,25 @@ export function changeSystemAt(
   }
 }
 
+const CHILD_TYPES: Record<string, string> = {
+  eventfollow: 'Event follow',
+  eventspawn: 'Event spawn',
+  eventdeath: 'Event death',
+}
+
 /** Why an element does nothing the way the system is, if it does. */
 export function elementNote(
   system: MakerParticleSystem,
   group: ParticleGroup,
   element: MakerParticleElement,
+  /** How the system starts, when it is another one's child. */
+  childType?: ParticleValue,
 ): string | undefined {
   const type = findElementType(group, element.name)
   if (!type) return 'This element can’t be edited here. It stays as it is.'
+  if (type.child && !type.child.includes(String(childType))) {
+    return `Only works in a child of type ${type.child.map((name) => CHILD_TYPES[name]).join(' or ')}.`
+  }
   const movers = system.operator.filter(
     ({ name }) => name === 'movement' || name === 'movementpath',
   )
@@ -240,7 +220,26 @@ export function neededLinks(system: MakerParticleSystem): Set<'path' | 'image'> 
   return links
 }
 
-/** Gives a particle layer a system of its own, or changes the one it has. */
+/** Sets the projection of a system and its children, each of which reads its own flag. */
+const withPerspective = (system: MakerParticleSystem, on: boolean): MakerParticleSystem => {
+  const flags = Number(system.values.flags ?? 0)
+  return {
+    ...system,
+    values: {
+      ...system.values,
+      flags: on ? flags | PARTICLE_PERSPECTIVE : flags & ~PARTICLE_PERSPECTIVE,
+    },
+    children: system.children.map((child) => ({
+      ...child,
+      system: withPerspective(child.system, on),
+    })),
+  }
+}
+
+/**
+ * Gives a particle layer a system of its own, with the projection the layer had set for its
+ * preset. The layer keeps that setting for when it goes back to the preset.
+ */
 export const setParticleSystem = (
   document: MakerDocument,
   layerId: number,
@@ -248,7 +247,10 @@ export const setParticleSystem = (
 ): MakerDocument =>
   changeLayer(document, layerId, (layer) =>
     layer.kind === 'particle'
-      ? // Its projection is one of the system's own settings from here on
-        { ...layer, system, perspective: undefined }
+      ? {
+          ...layer,
+          system:
+            layer.perspective === undefined ? system : withPerspective(system, layer.perspective),
+        }
       : layer,
   )

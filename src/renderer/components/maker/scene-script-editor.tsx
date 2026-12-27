@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAtomValue } from '@effect/atom-react'
 import { CodeXml } from 'lucide-react'
 import {
   AlertDialog,
@@ -12,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { ScriptPanel, type ScriptEditorProps } from './script-panel'
 import { scriptTargets, type ScriptValues } from './scene-scripts'
 
@@ -20,7 +22,8 @@ export function SceneScriptEditor(props: ScriptEditorProps) {
   const [discarding, setDiscarding] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [picks, setPicks] = useState<Record<string, ScriptValues>>({})
-  const targets = scriptTargets(props.document.layers, props.document.scene)
+  const canDrawParticles = useAtomValue(rpcQuery('maker.snapshot'), dataOf)?.canDrawParticles
+  const targets = scriptTargets(props.document.layers, props.document.scene, canDrawParticles)
   const count = targets.filter((target) => target.source).length
   const dirty = targets.some(
     ({ id, source, values }) =>

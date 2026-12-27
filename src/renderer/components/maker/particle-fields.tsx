@@ -4,12 +4,13 @@ import type {
   ParticleValue,
   ParticleValues,
 } from '@wallpaperx/contracts/maker-particles'
+import { isParticleFieldShown, particleValue } from '@wallpaperx/maker-particles'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { IconButton } from '@/components/ui/icon-button'
 import { Switch } from '@/components/ui/switch'
 import { toDegrees, toRadians } from '@/lib/maker'
-import { isParticleFieldShown, particleValue, setParticleValue } from '@/lib/maker-particles'
+import { setParticleValue } from '@/lib/maker-particles'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { InspectorRow } from './inspector-row'
 import { NumberField, PANEL_FIELD } from './number-field'
@@ -45,7 +46,8 @@ function FieldControl({
     case 'number': {
       const by = field.percent ? 100 : 1
       const shared = {
-        value: Number(value) * by,
+        // A range set for a vector is three numbers, and the renderer takes the first of them
+        value: (Number.parseFloat(String(value)) || 0) * by,
         onChange: (next: number) => onChange(next / by),
         step: (field.step ?? 1) * by,
         suffix: field.percent ? '%' : undefined,

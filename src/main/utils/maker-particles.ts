@@ -6,12 +6,14 @@ import {
   PARTICLE_GROUPS,
   PARTICLE_MATERIAL_FIELDS,
   PARTICLE_MAX_DEPTH,
+  PARTICLE_SYSTEM_FIELDS,
   type MakerParticleElement,
   type MakerParticleSheet,
   type MakerParticleSystem,
   type ParticleValue,
   type ParticleValues,
 } from '@wallpaperx/contracts/maker-particles'
+import { findElementType, withParticleDefaults } from '@wallpaperx/maker-particles'
 import { readTexSize } from './tex'
 
 // A layer's own particle system, to and from the files Wallpaper Engine keeps one in: a particle
@@ -72,13 +74,17 @@ export function particleSystemFiles(layer: ParticleLayer & { system: MakerPartic
     const elements = Object.fromEntries(
       PARTICLE_GROUPS.map((group) => [
         group,
-        system[group].map(({ id, name, values }) => ({ ...values, id, name })),
+        system[group].map(({ id, name, values }) => ({
+          ...withParticleDefaults(values, findElementType(group, name)?.fields ?? []),
+          id,
+          name,
+        })),
       ]),
     )
     files.push({
       path: `particles/${stem}.json`,
       content: {
-        ...system.values,
+        ...withParticleDefaults(system.values, PARTICLE_SYSTEM_FIELDS),
         ...elements,
         material: `materials/particle/${stem}.json`,
         controlpoint: Array.from({ length: 8 }, (_, id) => ({
@@ -89,7 +95,7 @@ export function particleSystemFiles(layer: ParticleLayer & { system: MakerPartic
         })),
         children: system.children.map(({ id, name, values, system: child }) => {
           add(child, `${stem}-${id}`)
-          const { scale, ...rest } = values
+          const { scale, ...rest } = withParticleDefaults(values, PARTICLE_CHILD_FIELDS)
           return {
             ...rest,
             id,
@@ -242,8 +248,13 @@ export async function readParticlePreset(
       operator,
       points: Object.fromEntries(
         records(definition.controlpoint).flatMap((point) => {
-          const values = fieldValues(point, ['id'])
-          const used = Number(values.flags) || (values.offset ?? '0 0 0') !== '0 0 0'
+          const values = { ...fieldValues(point, ['id']) } as Record<string, ParticleValue>
+          // Without any flags, naming a parent's point is enough to copy it
+          if (values.flags === undefined && values.parentcontrolpoint !== undefined)
+            values.flags = 4
+          const used =
+            Number(values.flags) ||
+            [values.offset, values.angles].some((value) => value && /[1-9]/.test(String(value)))
           return typeof point.id === 'number' && point.id >= 0 && point.id < 8 && used
             ? [[String(point.id), values]]
             : []

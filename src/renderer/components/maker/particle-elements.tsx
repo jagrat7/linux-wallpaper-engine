@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react'
-import type { MakerParticleSystem, ParticleGroup } from '@wallpaperx/contracts/maker-particles'
+import type {
+  MakerParticleSystem,
+  ParticleGroup,
+  ParticleValue,
+} from '@wallpaperx/contracts/maker-particles'
+import { findElementType } from '@wallpaperx/maker-particles'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -15,7 +20,6 @@ import {
   duplicateElement,
   elementLabel,
   elementNote,
-  findElementType,
   moveElement,
   offeredElements,
   removeElement,
@@ -36,13 +40,14 @@ const GROUP_LABELS: Record<ParticleGroup, { title: string; one: string }> = {
 export function ParticleElements({
   group,
   system,
-  isChild,
+  childType,
   canDraw,
   edit,
 }: {
   group: ParticleGroup
   system: MakerParticleSystem
-  isChild: boolean
+  /** How the system starts, when it is another one's child. */
+  childType: ParticleValue | undefined
   canDraw: boolean
   edit: EditSystem
 }) {
@@ -61,7 +66,7 @@ export function ParticleElements({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="max-h-80 w-64">
-            {offeredElements(group, canDraw, isChild).map((type) => (
+            {offeredElements(group, canDraw, childType !== undefined).map((type) => (
               <DropdownMenuItem
                 key={type.name}
                 onClick={() =>
@@ -89,7 +94,7 @@ export function ParticleElements({
           <ParticleFold
             key={element.id}
             label={label}
-            note={elementNote(system, group, element)}
+            note={elementNote(system, group, element, childType)}
             open={open === element.id}
             onOpen={(shown) => setOpen(shown ? element.id : null)}
             actions={

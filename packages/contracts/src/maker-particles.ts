@@ -59,8 +59,8 @@ export interface ParticleElementType {
   link?: 'path' | 'image'
   /** Does nothing without one of these operators. */
   needs?: readonly string[]
-  /** Only for a system that another one's particles set off. */
-  child?: boolean
+  /** Only for a system that another one's particles set off, in one of these ways. */
+  child?: readonly string[]
   /** linux-wallpaperengine draws it from the version that lists `particle-elements`. */
   recent?: boolean
 }
@@ -658,7 +658,7 @@ export const PARTICLE_ELEMENTS: Record<ParticleGroup, readonly ParticleElementTy
       name: 'inheritinitialvaluefromevent',
       label: 'Inherit initial value from event',
       description: 'Copies a value of the parent particle that set this system off.',
-      child: true,
+      child: ['eventfollow', 'eventspawn', 'eventdeath'],
       recent: true,
       fields: [inherited('setcolor')],
     },
@@ -916,7 +916,7 @@ export const PARTICLE_ELEMENTS: Record<ParticleGroup, readonly ParticleElementTy
       name: 'inheritvaluefromevent',
       label: 'Inherit value from event',
       description: 'Keeps copying a value of the parent particle this system follows.',
-      child: true,
+      child: ['eventfollow', 'eventspawn'],
       recent: true,
       fields: [inherited('setcoloropacity'), ...blending],
     },
@@ -924,6 +924,7 @@ export const PARTICLE_ELEMENTS: Record<ParticleGroup, readonly ParticleElementTy
       name: 'collisionplane',
       label: 'Collision plane',
       description: 'An endless wall particles cannot pass.',
+      recent: true,
       needs: MOVES,
       fields: [
         vector('plane', 'Plane', '0 1 0'),

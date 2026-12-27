@@ -290,6 +290,19 @@ describe('particle systems in a project', () => {
   )
 })
 
+it.skipIf(!existsSync(assetsDir))('keeps what a preset’s child takes from its parent', async () => {
+  const preset = MAKER_PARTICLE_PRESETS.find(({ particle }) =>
+    particle.endsWith('dripping_water.json'),
+  )
+  if (!preset) throw new Error('expected Dripping water')
+  const copied = (system: MakerParticleSystem): unknown[] => [
+    ...Object.values(system.points).filter((point) => point.parentcontrolpoint !== undefined),
+    ...system.children.flatMap((child) => copied(child.system)),
+  ]
+  const points = copied(await readParticlePreset(assetsDir, preset))
+  expect(points).toContainEqual({ flags: 4, parentcontrolpoint: 1 })
+})
+
 describe.skipIf(!draws)('particle elements in the real renderer', { timeout: 60_000 }, () => {
   /** A system in which an element has what it needs. */
   const using = (group: ParticleGroup, type: ParticleElementType): MakerParticleSystem => {

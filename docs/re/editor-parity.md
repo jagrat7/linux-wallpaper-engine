@@ -67,7 +67,7 @@ A system is kept in `maker.json` and written as `particles/wpx-<layer>.json` wit
 
 The layer's settings stay keyable and scriptable. So do control points that don't follow the pointer: Wallpaper Engine has them as `controlpoint1` to `controlpoint7` in `instanceoverride`. An element's own fields can be neither in Wallpaper Engine.
 
-Many elements need a renderer that lists `particle-elements` in `--help`. With an older one, Add leaves those out and the panel says so.
+Many elements need a renderer that lists `particle-elements` in `--help`. With an older one, Add leaves those out and the panel says so. Every setting shown is written to the particle file, because Wallpaper Engine and each renderer version fill in different defaults.
 
 Left out, because they could not work in a scene Create makes:
 

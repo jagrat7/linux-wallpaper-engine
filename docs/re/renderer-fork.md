@@ -182,7 +182,8 @@ What Wallpaper Engine does that the names don't tell:
 - **`disabledinstanceoverrides`** keeps an element away from the layer's settings: 1 size, 2 lifetime, 4 color, 8 speed.
 - **The numbers in a file count Y up**, and the renderer's particle space counts it down.
 - **A particle that keeps one random frame** shows only that frame. Flag 2 of the system turns blending between frames off for the others.
-- **Start time** is run through before the first frame.
+- **Start time** is run through before the first frame, in at most 900 steps.
+- **A child copies a control point of its parent** when flag 4 is set, or when the file has no flags at all and names one.
 - `vortex` is the old spelling of `vortex_v2`.
 
 Path elements read the curve the scene's path object gives (`CPath`), through `Render/Objects/ParticlePath.h`.

@@ -2,9 +2,15 @@ import {
   MakerParticleSystem,
   PARTICLE_ELEMENTS,
   PARTICLE_GROUPS,
+  PARTICLE_SYSTEM_FIELDS,
   type ParticleValues,
 } from '@wallpaperx/contracts/maker-particles'
 import type { MakerDocument } from '@wallpaperx/contracts/maker'
+import {
+  isParticleFieldShown,
+  particleValue,
+  withParticleDefaults,
+} from '@wallpaperx/maker-particles'
 import { Schema } from 'effect'
 import { describe, expect, it } from 'vite-plus/test'
 import { addParticleLayer, layerBox } from './maker'
@@ -14,14 +20,14 @@ import {
   changeSystemAt,
   duplicateElement,
   elementNote,
-  isParticleFieldShown,
   moveElement,
   neededLinks,
   newParticleSystem,
   offeredElements,
-  particleValue,
+  setParticleSystem,
   setParticleValue,
   systemAt,
+  trimChildren,
 } from './maker-particles'
 
 const blank: MakerDocument = {
@@ -66,6 +72,18 @@ describe('particle element fields', () => {
         .map(({ control }) => control)
     expect(range('distancetocamera')).toEqual(['number'])
     expect(range('velocity')).toEqual(['vector'])
+  })
+
+  it('writes out what the editor shows, as every renderer has defaults of its own', () => {
+    const { fields } = type('operator', 'colorchange')
+    expect(withParticleDefaults({}, fields)).toMatchObject({ endvalue: '0 0 0' })
+    const remap = type('operator', 'remapvalue').fields
+    expect(withParticleDefaults({ input: 'velocity' }, remap)).toMatchObject({
+      input: 'velocity',
+      inputrangemin: '0 0 0',
+      flags: 0,
+    })
+    expect(withParticleDefaults({}, PARTICLE_SYSTEM_FIELDS).maxcount).toBe(500)
   })
 
   it('lists every element once, with a default its control can show', () => {
@@ -119,6 +137,25 @@ describe('editing a particle system', () => {
     expect(elementNote(system, 'initializer', system.initializer[2])).toContain('Movement')
   })
 
+  it('says which child systems an element works in', () => {
+    const system = addElement(newParticleSystem(), 'operator', 'inheritvaluefromevent')
+    const note = (childType: string) =>
+      elementNote(system, 'operator', system.operator[2], childType)
+    expect(note('static')).toContain('Event follow')
+    expect(note('eventfollow')).toBeUndefined()
+  })
+
+  it('adds a preset only as deep as the renderer reads', () => {
+    const chain = addChild(
+      newParticleSystem(),
+      'One',
+      addChild(newParticleSystem(), 'Two', newParticleSystem()),
+    )
+    const trimmed = trimChildren(chain, 1)
+    expect(trimmed.children).toHaveLength(1)
+    expect(trimmed.children[0].system.children).toEqual([])
+  })
+
   it('offers only what the installed renderer draws', () => {
     const offered = (canDraw: boolean) =>
       offeredElements('emitter', canDraw, false).map(({ name }) => name)
@@ -126,6 +163,18 @@ describe('editing a particle system', () => {
     expect(offered(true)).toContain('layerpath')
     const events = offeredElements('operator', true, false).map(({ name }) => name)
     expect(events).not.toContain('inheritvaluefromevent')
+  })
+
+  it('keeps the projection a layer had set for its preset, both ways', () => {
+    const [layer] = addParticleLayer(blank, 'snow-1').layers
+    if (layer.kind !== 'particle') throw new Error('expected particles')
+    const document = { ...blank, layers: [{ ...layer, perspective: true }] }
+    const system = addChild(newParticleSystem(), 'Child', newParticleSystem())
+    const [own] = setParticleSystem(document, layer.id, system).layers
+    if (own.kind !== 'particle' || !own.system) throw new Error('expected a system')
+    expect(own.system.values.flags).toBe(4)
+    expect(own.system.children[0].system.values.flags).toBe(4)
+    expect(layerBox({ ...own, system: undefined }, document).perspective).toBe(true)
   })
 
   it('takes the projection from a system of its own', () => {

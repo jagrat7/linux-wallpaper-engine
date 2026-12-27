@@ -1268,12 +1268,13 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
   if (pose.tiltX) box.tiltX = pose.tiltX
   if (pose.tiltY) box.tiltY = pose.tiltY
   if (pose.rotation) box.rotation = pose.rotation
-  const preset =
-    pose.kind === 'particle' &&
-    (pose.system
-      ? (Number(pose.system.values.flags ?? 0) & PARTICLE_PERSPECTIVE) !== 0
-      : presetPerspective(pose.preset))
-  if (pose.kind !== 'group' && (pose.perspective ?? preset)) box.perspective = true
+  const deep =
+    pose.kind === 'particle' && pose.system
+      ? // A system made here has its own switch, whatever its layer had set for the preset
+        (Number(pose.system.values.flags ?? 0) & PARTICLE_PERSPECTIVE) !== 0
+      : pose.kind !== 'group' &&
+        (pose.perspective ?? (pose.kind === 'particle' && presetPerspective(pose.preset)))
+  if (deep) box.perspective = true
 
   // A caption turns about its origin, which its alignment puts off its middle
   const [x, y] = pose.origin

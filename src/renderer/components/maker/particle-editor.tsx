@@ -81,6 +81,12 @@ export function ParticleEditor({
         ),
       group ? { group: `${layer.id}:${at.join('.')}:${group}` } : undefined,
     )
+  // Files leave out a child's type while it is the first one
+  const childType =
+    at.length > 0
+      ? (systemAt(layer.system, at.slice(0, -1))?.children.find(({ id }) => id === at.at(-1))
+          ?.values.type ?? 'static')
+      : undefined
   const names = at.map(
     (id, depth) =>
       systemAt(layer.system!, at.slice(0, depth))?.children.find((child) => child.id === id)
@@ -133,7 +139,7 @@ export function ParticleEditor({
             key={group}
             group={group}
             system={system}
-            isChild={at.length > 0}
+            childType={childType}
             canDraw={canDraw}
             edit={edit}
           />
@@ -149,7 +155,7 @@ export function ParticleEditor({
       {!canDraw && (
         <p className="text-muted-foreground px-1 text-xs">
           Your version of linux-wallpaperengine draws only some elements, so Add leaves the rest
-          out. Update it to use them all.
+          out, and it ignores some settings. Update it to use them all.
         </p>
       )}
       {at.length === 0 && layer.preset !== CUSTOM_PARTICLES && (
