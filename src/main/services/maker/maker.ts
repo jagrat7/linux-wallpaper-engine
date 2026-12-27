@@ -152,9 +152,7 @@ export class MakerService extends Context.Service<
           const { root, assetsDir } = yield* folders
           // Only a model asks what the renderer can do, as that takes running it
           const { canAnimateModels } =
-            action.kind === 'addModel' || (action.kind === 'create' && 'path' in action)
-              ? yield* engine
-              : { canAnimateModels: false }
+            action.kind === 'addModel' ? yield* engine : { canAnimateModels: false }
           const result = yield* files.withPermit(
             fromPromise(() => writeAction(action, root, assetsDir, canAnimateModels)),
           )

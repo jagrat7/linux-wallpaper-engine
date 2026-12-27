@@ -82,6 +82,11 @@ export function LayerRow({
           onOpenChange(true)
           onSelect()
         }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Delete' && event.key !== 'Backspace') return
+          event.preventDefault()
+          onRemove()
+        }}
         handle={
           <>
             <SortableHandle aria-label={`Move ${label}`} />

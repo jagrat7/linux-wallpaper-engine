@@ -64,6 +64,8 @@ interface Drag {
   original: MakerLayer
   box: CanvasBox
   start: [number, number]
+  /** Where the press was on the canvas, in canvas pixels. */
+  point: [number, number]
   id: number
   startX: number
   startY: number
@@ -187,6 +189,7 @@ export function LayerOverlay({
           box,
           tool: operation,
           start: pointOnBox(box, document, ...point),
+          point,
           id: layer.id,
           startX: event.clientX,
           startY: event.clientY,
@@ -236,20 +239,24 @@ export function LayerOverlay({
           }
           return
         }
-        const target = current.target(x, y)
+        // Shift keeps the drag level or upright on the canvas, however the layer's group is turned
+        const across =
+          Math.abs(event.clientX - current.startX) > Math.abs(event.clientY - current.startY)
+        const held = event.shiftKey ? (across ? 1 : 0) : null
+        const target = current.target(
+          held === 0 ? current.point[0] : x,
+          held === 1 ? current.point[1] : y,
+        )
         if (!target) return
-        if (event.shiftKey) {
-          const axis =
-            Math.abs(event.clientX - current.startX) > Math.abs(event.clientY - current.startY)
-              ? 1
-              : 0
-          target[axis] = firstPose(current.original, document).origin[axis]
-        }
         // Near the canvas's centre lines the layer snaps to them, unless Alt is held
         const snaps = current.snaps && !event.altKey
         const snap = {
-          x: snaps && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
-          y: snaps && Math.abs(target[1] - document.height / 2) < document.height * SNAP,
+          x:
+            snaps && held !== 0 && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
+          y:
+            snaps &&
+            held !== 1 &&
+            Math.abs(target[1] - document.height / 2) < document.height * SNAP,
         }
         if (snap.x) target[0] = document.width / 2
         if (snap.y) target[1] = document.height / 2

@@ -76,7 +76,7 @@ import { LayerList } from './layer-list'
 import { useLayerActions } from './layer-menu'
 import { LayerOverlay } from './layer-overlay'
 import { PathOverlay } from './path-overlay'
-import { PathContext } from './path-settings'
+import { PathContext } from './path-context'
 import { Timeline } from './timeline'
 import { MakerPreview, type PreviewHandle } from './maker-preview'
 import { MaskPainter } from './mask-painter'
@@ -334,7 +334,12 @@ export function MakerEditor({
       })
     }
     if (!(event.ctrlKey || event.metaKey)) {
-      if (!masks.painter && !boned && !timeline && selected && event.key === 'Delete') {
+      // A dropdown picks its choices by letter
+      const focused = event.target instanceof Element ? event.target : null
+      if (focused?.closest('[role="combobox"]')) return
+      // A focused button is not the layer: the layer list and the canvas remove their own
+      const removes = event.key === 'Delete' && !focused?.closest('button')
+      if (!masks.painter && !boned && !timeline && selected && removes) {
         event.preventDefault()
         actions.remove(selected)
         return

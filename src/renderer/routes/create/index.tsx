@@ -12,7 +12,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
-import { MAKER_IMAGE_TYPES, type MakerProject } from '@wallpaperx/contracts/maker'
+import { MAKER_LAYER_IMAGES, type MakerProject } from '@wallpaperx/contracts/maker'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorMessage } from '@/components/error-message'
 import { DeleteProjectDialog } from '@/components/maker/delete-project-dialog'
@@ -218,7 +218,7 @@ function CreatePage() {
       <input
         ref={input}
         type="file"
-        accept={MAKER_IMAGE_TYPES.join(',')}
+        accept={MAKER_LAYER_IMAGES.join(',')}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0]

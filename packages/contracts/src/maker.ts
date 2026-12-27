@@ -937,15 +937,6 @@ export const MakerAction = Schema.Union([
     image: MakerImageInput,
     template: Schema.optional(Schema.Literal('flag')),
   }),
-  /** Import a model as the first layer, without leaving a blank project on failure. */
-  Schema.Struct({
-    kind: Schema.Literal('create'),
-    title: Schema.Trim.check(Schema.isNonEmpty()),
-    path: Schema.String,
-    model: Schema.optional(Schema.String),
-    width: CanvasSide,
-    height: CanvasSide,
-  }),
   /** A blank 2D scene, with no imported files and no layers. */
   Schema.Struct({
     kind: Schema.Literal('create'),

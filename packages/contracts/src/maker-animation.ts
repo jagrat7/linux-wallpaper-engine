@@ -43,7 +43,7 @@ export function playbackFrame(elapsed: number, { length, mode }: MakerTiming) {
   return length - Math.abs((elapsed % (2 * length)) - length)
 }
 
-const Handle = Schema.Finite.check(Schema.isBetween({ minimum: 0.05, maximum: 0.95 }))
+const Handle = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 0.95 }))
 const Key = Schema.Struct({
   frame: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 36000 })),
   value: Schema.Finite,

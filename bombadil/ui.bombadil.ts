@@ -62,6 +62,10 @@ const ui = extract((state) => {
     menuButtons: buttons.length,
     stablePages: STABLE_PAGES.every((page) => labels.includes(page)),
     hasMain: doc.querySelector('main') !== null,
+    leavesEditor: [...doc.querySelectorAll('main button')].some(
+      (button) =>
+        (button.getAttribute('aria-label') ?? button.textContent?.trim()) === 'All projects',
+    ),
     h1s: doc.querySelectorAll('main h1').length,
     crashed: routerErrorScreen || reactUnmounted,
     source: sourceButton?.getAttribute('aria-label')?.slice('Provider: '.length) ?? null,
@@ -74,10 +78,14 @@ const ui = extract((state) => {
   }
 })
 
+// The project editor fills the window, with a way back to the projects instead of the bottom bar
 const shellOk = () =>
-  ui.current.menuButtons === BAR_PAGES && ui.current.stablePages && ui.current.hasMain
+  ui.current.hasMain &&
+  (ui.current.route === '/create/editor'
+    ? ui.current.leavesEditor
+    : ui.current.menuButtons === BAR_PAGES && ui.current.stablePages)
 
-/** After any action, the bottom bar with its six pages and the page area are back within 10 s. */
+/** After any action, the page area and a way to the other pages are back within 10 s. */
 export const shellRendersAfterEveryAction = always(eventually(shellOk).within(10, 'seconds'))
 
 /** The window only ever shows one of the app's own pages. */

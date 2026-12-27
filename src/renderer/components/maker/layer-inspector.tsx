@@ -34,7 +34,8 @@ import {
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
-import { FollowSettings, PathSettings } from './path-settings'
+import { FollowSettings } from './follow-settings'
+import { PathSettings } from './path-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
@@ -248,6 +249,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         <LightSettings
           layer={layer}
           longest={Math.max(document.width, document.height)}
+          locked={locked}
           update={(field, edit) =>
             update(field, (current) =>
               current.kind === 'light' ? { ...current, ...edit } : current,

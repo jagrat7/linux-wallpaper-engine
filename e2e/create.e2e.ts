@@ -55,6 +55,8 @@ test('creates a scene with a path and exposes path animation controls', async ({
   await screen.getByRole('menuitem', 'Path').tap()
   await expect(electron.locator('button').filter({ hasText: 'Path editing' })).toBeVisible()
   await expect(electron.locator('button').filter({ hasText: 'Finish editing path' })).toBeVisible()
+  // The menu fades out; pressed before that, Quick add closes instead of opening
+  await expect(electron.locator('[role="menu"]')).not.toBeVisible()
 
   await screen.getByRole('button', 'Quick add').tap()
   await screen.getByRole('menuitem', 'Caption').tap()

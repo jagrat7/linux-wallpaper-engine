@@ -123,12 +123,21 @@ export function followedPath(document: MakerDocument, layer: MakerLayer): MakerP
     : document.layers.find((item): item is MakerPath => item.kind === 'path' && item.id === source)
 }
 
+/** How far along its path a follower is at a frame of its animation, from 0 to 1. */
+export function followProgress(layer: MakerLayer, frame: number): number {
+  if (!('follow' in layer) || !layer.follow) return 0
+  const settings = layer.animations?.pathprogress
+  const keys = curveKeys(layer.tracks?.['pathprogress.0'] ?? [], settings?.timing)
+  const base = layer.follow.progress
+  const progress = settings?.relative
+    ? base + sampleKeys(keys, frame, 0)
+    : sampleKeys(keys, frame, base)
+  return Math.max(0, Math.min(1, progress))
+}
+
 /** The tangent supplies the rotation only when the follower asks to face along the path. */
 export function followPose(path: MakerPath, layer: MakerLayer, frame: number) {
   if (!('follow' in layer) || !layer.follow) return layer
-  const settings = layer.animations?.pathprogress
-  const keys = curveKeys(layer.tracks?.['pathprogress.0'] ?? [], settings?.timing)
-  const progress = sampleKeys(keys, frame, settings?.relative ? 0 : layer.follow.progress)
-  const pose = samplePath(path, progress + (settings?.relative ? layer.follow.progress : 0))
+  const pose = samplePath(path, followProgress(layer, frame))
   return { ...layer, origin: pose.origin, ...(layer.follow.align && { rotation: pose.rotation }) }
 }

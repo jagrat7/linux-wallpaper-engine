@@ -563,7 +563,6 @@ function layerObject(
   }
 
   if (layer.kind === 'text') {
-    const padding = layer.padding ?? MAKER_TEXT_PADDING
     const text = {
       ...base,
       ...(layer.alpha !== undefined && { alpha: bound(layer.alpha, layer.bindings?.alpha, known) }),
@@ -583,8 +582,9 @@ function layerObject(
       maxwidth: layer.maxWidth ?? 500,
       opaquebackground: layer.background !== undefined,
       // The editor writes a two-component string here ("32.00000 32.00000"); the installed
-      // renderer aborts on anything but a number, and older editor projects use one too
-      padding: native ? vector(padding, padding) : padding,
+      // renderer aborts on anything but a number, which the editor's own older projects use. An
+      // export is in the library too, so it has a number as well
+      padding: layer.padding ?? MAKER_TEXT_PADDING,
       pointsize: layer.pointSize,
       spacing: vector(...(layer.spacing ?? ([0, 0] as const))),
       text: bound(
@@ -713,9 +713,22 @@ function applyPath(
       turns.push({ frame, value: angle, linear: true })
     }
   }
+  // The baked position takes the progress animation's place, events and links included
+  const baked = (key?: string) => (key === 'pathprogress' ? 'origin' : key)
+  const { pathprogress: _progress, ...others } = layer.animations ?? {}
+  const parent = baked(settings?.parent)
   const motion = {
     tracks: { 'origin.0': xs, 'origin.1': ys, 'angles.2': turns },
-    animations: { origin: { timing: clock, events: settings?.events }, angles: { timing: clock } },
+    animations: {
+      ...Object.fromEntries(
+        Object.entries(others).map(([key, other]) => [
+          key,
+          { ...other, parent: baked(other.parent) },
+        ]),
+      ),
+      origin: { timing: clock, events: settings?.events, parent },
+      ...(align && { angles: { timing: clock, parent: parent ?? 'origin' } }),
+    },
   }
   animate(object, motion, 'origin', vector(0, 0, 0), clock)
   if (align) animate(object, motion, 'angles', vector(0, 0, 0), clock)
@@ -1335,7 +1348,11 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
   const skeletons = document.layers.flatMap((layer) =>
     layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
   )
-  const shape = makerJson([scene, project.general, skeletons])
+  // The renderer doesn't read a path's own points: what follows it moves by its live position
+  const objects = scene.objects.map(
+    ({ path: _path, pathquality: _quality, ...object }: Record<string, unknown>) => object,
+  )
+  const shape = makerJson([{ ...scene, objects }, project.general, skeletons])
   Object.assign(project.general.properties, properties)
   return {
     shape,

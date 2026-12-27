@@ -170,7 +170,7 @@ export function ProjectDialog({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="scrollbar-styled max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {operation.kind === 'new'
