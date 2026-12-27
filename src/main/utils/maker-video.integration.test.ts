@@ -61,7 +61,8 @@ const render = async (format: MakerVideoFormat, options = {}) => {
     projectDir: await movingBar(),
     assetsDir,
     title: format,
-    folder: scratch,
+    // ffmpeg reads a % in the name it writes to as a pattern
+    folder: path.join(scratch, '100% done'),
     encoders,
     video: {
       format,

@@ -88,7 +88,34 @@ describe('renderVideo', () => {
     const first = await render()
     const second = await render({ duration: 0.2 })
     expect(second.file).toBe(path.join(folder, 'Dusk 2.mp4'))
+    fs.symlinkSync('/nowhere', path.join(folder, 'Dusk 3.mp4'))
+    expect((await render()).file).toBe(path.join(folder, 'Dusk 4.mp4'))
     expect(fs.statSync(first.file).size).toBe(10 * FRAME_BYTES)
+  })
+
+  it('writes a picture for each frame into a folder, whatever its path', async () => {
+    const percent = path.join(folder, '100% done')
+    const progress: MakerVideoProgress[] = []
+    await renderVideo({
+      projectDir: '/nowhere',
+      assetsDir: '/nowhere',
+      title: 'Dusk',
+      folder: percent,
+      encoders: ['png'],
+      video: { ...VIDEO, format: 'png' },
+      signal: new AbortController().signal,
+      onProgress: (state) => progress.push(state),
+    })
+    expect(progress.at(-1)?.path).toBe(path.join(percent, 'Dusk frames'))
+    // ffmpeg numbers them itself; the fake one writes them all under the pattern's name
+    expect(fs.readdirSync(path.join(percent, 'Dusk frames'))).toEqual(['%06d.png'])
+  })
+
+  it('clears what a killed app left, and nothing of one still running', async () => {
+    const [dead, alive] = [2 ** 30, process.pid].map((pid) => `.wallpaperx-video-${pid}-x`)
+    for (const name of [dead, alive]) fs.mkdirSync(path.join(folder, name), { recursive: true })
+    await render()
+    expect(fs.readdirSync(folder).toSorted()).toEqual([alive, 'Dusk.mp4'])
   })
 
   it('leaves nothing behind when it is cancelled', async () => {

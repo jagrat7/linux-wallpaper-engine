@@ -139,10 +139,15 @@ const send = (stream: Writable, frame: Uint8Array) =>
 // ── The video ──────────────────────────────────────────────────────────────
 
 /** `name` in `folder`, numbered when something is there already, so nothing is overwritten. */
-function freePath(folder: string, name: string, extension: string) {
+async function freePath(folder: string, name: string, extension: string) {
   for (let count = 1; ; count++) {
     const file = path.join(folder, `${name}${count > 1 ? ` ${count}` : ''}${extension}`)
-    if (!existsSync(file)) return file
+    // `lstat`, as a link to nothing is still something
+    const taken = await fs.lstat(file).then(
+      () => true,
+      () => false,
+    )
+    if (!taken) return file
   }
 }
 
@@ -155,6 +160,18 @@ export const videoFileName = (title: string): string =>
     .replace(/^[. ]+|[. ]+$/g, '')
     .slice(0, 60)
     .trim() || 'wallpaper'
+
+const WORK = '.wallpaperx-video-'
+
+/** Removes what an app that was killed while rendering left in `folder`, which can be gigabytes. */
+async function removeLeftovers(folder: string) {
+  for (const name of await fs.readdir(folder)) {
+    const pid = name.startsWith(WORK) && /^\d+(?=-)/.exec(name.slice(WORK.length))?.[0]
+    if (pid && !existsSync(`/proc/${pid}`)) {
+      await fs.rm(path.join(folder, name), { recursive: true, force: true })
+    }
+  }
+}
 
 /**
  * Renders the project in `projectDir` to a new file in `folder`, and reports its path last. Aborting
@@ -194,18 +211,23 @@ export async function renderVideo({
 
   await fs.mkdir(folder, { recursive: true })
   // Built beside the result, so a video that did not finish never looks like one that did
-  const work = await fs.mkdtemp(path.join(folder, '.wallpaperx-video-'))
+  await removeLeftovers(folder)
+  const work = await fs.mkdtemp(path.join(folder, `${WORK}${process.pid}-`))
   try {
     const built = path.join(work, extension ? `video.${extension}` : 'frames')
     if (!extension) await fs.mkdir(built)
     const args = ffmpegArgs(
       { ...video, width, height },
       encoders,
-      extension ? built : path.join(built, '%06d.png'),
+      // A pattern, so the folder goes in `cwd`, where a % in its name means nothing
+      extension ? built : '%06d.png',
     )
     signal.throwIfAborted()
 
-    const encoder = hostSpawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] })
+    const encoder = hostSpawn('ffmpeg', args, {
+      stdio: ['pipe', 'ignore', 'pipe'],
+      cwd: extension ? work : built,
+    })
     const encoding = watchRenderer(encoder)
     // After its exit, once everything it said has arrived
     const encoded = new Promise<number | null>((resolve) => encoder.once('close', resolve))
@@ -298,7 +320,7 @@ export async function renderVideo({
       )
     }
 
-    const file = freePath(folder, name, extension ? `.${extension}` : ' frames')
+    const file = await freePath(folder, name, extension ? `.${extension}` : ' frames')
     await fs.rename(built, file)
     onProgress({ frame: frames, frames, path: file })
   } finally {

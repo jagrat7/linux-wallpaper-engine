@@ -114,8 +114,9 @@ export function VideoDialog({
       fps: settings.fps,
       duration: settings.duration,
       blend: settings.blend,
-      bitrate: Math.round(settings.bitrate * 1e6),
-      ...(settings.folder.trim() && { folder: settings.folder.trim() }),
+      // Unused by the others, whose form cannot show what is wrong with it
+      bitrate: format.bitrate ? Math.round(settings.bitrate * 1e6) : 1e6,
+      ...(settings.folder && { folder: settings.folder }),
     })
   }
 
@@ -130,8 +131,9 @@ export function VideoDialog({
     >
       <DialogContent
         className="scrollbar-styled max-h-[90vh] overflow-y-auto"
-        // A stray click outside never throws a render away
+        // A stray click outside or an Escape never throws a render away
         onInteractOutside={(event) => rendering && event.preventDefault()}
+        onEscapeKeyDown={(event) => rendering && event.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle>Render video</DialogTitle>
@@ -268,7 +270,8 @@ export function VideoDialog({
                 label="Frames per second"
                 value={settings.fps}
                 min={1}
-                max={MAKER_MAX_VIDEO_FPS}
+                // GIF counts in hundredths of a second, and players slow down one faster than this
+                max={format.id === 'gif' ? 50 : MAKER_MAX_VIDEO_FPS}
                 onChange={(fps) => change({ fps })}
               />
               <VideoNumber
