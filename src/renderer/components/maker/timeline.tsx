@@ -43,6 +43,7 @@ export function Timeline({
   layer,
   change,
   seek,
+  showPathAt,
   live,
   canWrapLoop,
   canAnimateLayers,
@@ -52,6 +53,8 @@ export function Timeline({
   layer: MakerLayer | null
   change: MakerChange
   seek: (frame: MakerPlayhead) => void
+  /** Shows the selected path as it is at a time of the scene, for its points to be edited there. */
+  showPathAt: (seconds: number) => void
   live: boolean
   canWrapLoop: boolean
   canAnimateLayers: boolean
@@ -115,6 +118,12 @@ export function Timeline({
   useEffect(() => {
     if (live) preview({ seconds, end })
   }, [seconds, end, live])
+  // A path's points are drawn and keyed where the timeline is, also when the path is picked later
+  const showPath = useEffectEvent(showPathAt)
+  const isPath = layer?.kind === 'path'
+  useEffect(() => {
+    if (isPath) showPath(seconds)
+  }, [seconds, isPath])
   const startTime = useEffectEvent(() => seconds)
   useEffect(() => {
     if (!playing) return undefined

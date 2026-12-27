@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vite-plus/test'
-import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
+import type { MakerDocument, MakerLayer, MakerPath } from '@wallpaperx/contracts/maker'
 import { DEFAULT_TIMING } from '@wallpaperx/contracts/maker-animation'
 import { bindDocument, buildProject } from '../../main/utils/maker-project'
 import { removeLayer } from './maker'
 import { pasteTransform } from './maker-layers'
-import { animateProgress, setFollower, stopProgress } from './maker-paths'
+import {
+  animateProgress,
+  appendPoint,
+  removePoint,
+  reversePath,
+  setFollower,
+  stopProgress,
+} from './maker-paths'
 
 const base = { visible: true, origin: [0, 0] as [number, number] }
 const path = {
@@ -126,4 +133,55 @@ describe('a layer that follows a path', () => {
 it('pastes the size of one path onto another', () => {
   const wide = { ...path, id: 9, scale: [2, 3] as [number, number] }
   expect(pasteTransform(scene(wide), path, wide).layers[0]).toMatchObject({ scale: [2, 3] })
+})
+
+describe('a path whose points have keys', () => {
+  const at = (value: number) => [{ frame: 0, value }]
+  const animated: MakerPath = {
+    ...path,
+    points: [
+      { id: 1, mode: 'Independent', position: [0, 0], incoming: [-10, 0], outgoing: [30, 5] },
+      ...path.points.slice(1),
+      { id: 3, mode: 'Corner', position: [300, 0] },
+    ],
+    tracks: { 'point3_position.0': at(1), 'point1_outgoing.0': at(2), 'point2_position.0': at(3) },
+    animations: {
+      point3_position: { timing, events: [{ name: 'turn', frame: 5 }] },
+      point1_outgoing: { timing, parent: 'point3_position' },
+      point2_position: { timing, parent: 'point3_position' },
+    },
+  }
+
+  it('loses the keys of a removed point, so the next one starts without them', () => {
+    const shorter = removePoint(animated, 2)
+    const again = appendPoint(shorter, [400, 0])
+    expect(again.points.at(-1)?.id).toBe(3)
+    expect(Object.keys(again.tracks ?? {})).toEqual(['point1_outgoing.0', 'point2_position.0'])
+    // The clock the others shared stays, led by one of them
+    expect(again.animations).toEqual({
+      point1_outgoing: { timing, parent: undefined, events: [{ name: 'turn', frame: 5 }] },
+      point2_position: { timing, parent: 'point1_outgoing' },
+    })
+  })
+
+  it('swaps keyed handles along with the others when reversed', () => {
+    const back = reversePath(animated)
+    expect(back.points.at(-1)).toMatchObject({ incoming: [30, 5], outgoing: [-10, 0] })
+    expect(back.tracks).toHaveProperty(['point1_incoming.0'])
+    expect(reversePath(back)).toEqual(animated)
+  })
+})
+
+it('leaves a bent layer where it was for a renderer that cannot bend it', () => {
+  const bend = { source: 1, mode: 'fixed', progress: 0.5 } as const
+  const document = scene({ ...solid, origin: [500, 80], bend })
+  const saved = (format: 'linux' | 'paths') => {
+    const file = buildProject(document, undefined, format).files.find(
+      ({ path }) => path === 'scene.json',
+    )
+    return JSON.parse(String(file?.data)).objects[1]
+  }
+  expect(saved('linux').origin).toBe('500.00000 1000.00000 0.00000')
+  expect(saved('linux')).not.toHaveProperty('pathdeform')
+  expect(saved('paths')).toMatchObject({ pathdeform: true, origin: '0.00000 0.00000 0.00000' })
 })
