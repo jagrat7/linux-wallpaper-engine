@@ -641,6 +641,8 @@ export interface MakerSnapshot {
   canWrapLoop: boolean
   /** Whether saved brightness, text color and particle position keys play on this renderer. */
   canAnimateLayers: boolean
+  /** Whether the renderer calls `animationEvent` in a layer's scripts. */
+  canRunEvents: boolean
   projects: MakerProject[]
 }
 

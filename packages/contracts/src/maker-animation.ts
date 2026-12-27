@@ -20,11 +20,19 @@ export const MakerPlayhead = Schema.Union([
 ])
 export type MakerPlayhead = typeof MakerPlayhead.Type
 
+const AnimationEvent = Schema.Struct({
+  name: Schema.NonEmptyString,
+  frame: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 36000 })),
+})
+export type MakerAnimationEvent = typeof AnimationEvent.Type
+
 const Animation = Schema.Struct({
   timing: MakerTiming,
   relative: Schema.optional(Schema.Boolean),
   /** A sibling property on the same layer or effect. Children keep a copy of its timing. */
   parent: Schema.optional(Schema.NonEmptyString),
+  /** Frames that call `animationEvent` in the layer's scripts. Linked properties keep them on the parent. */
+  events: Schema.optional(Schema.Array(AnimationEvent)),
 })
 export type MakerAnimation = typeof Animation.Type
 export const MakerAnimations = Schema.Record(Schema.String, Animation)

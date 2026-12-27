@@ -24,9 +24,12 @@ import {
   moveKey,
   animationFor,
   configureAnimation,
+  eventsOf,
+  setEvents,
   linkTargets,
 } from '@/lib/maker-timeline'
 import { NumberField } from './number-field'
+import { TimelineEvents } from './timeline-events'
 
 const modes = [
   { value: 'loop', label: 'Loop' },
@@ -42,6 +45,7 @@ export function Timeline({
   live,
   canWrapLoop,
   canAnimateLayers,
+  canRunEvents,
 }: {
   document: MakerDocument
   layer: MakerLayer | null
@@ -50,6 +54,7 @@ export function Timeline({
   live: boolean
   canWrapLoop: boolean
   canAnimateLayers: boolean
+  canRunEvents: boolean
 }) {
   const [seconds, setSeconds] = useState(0)
   const [end, setEnd] = useState(false)
@@ -79,6 +84,7 @@ export function Timeline({
   const frame = Math.min(maximum, Math.round(sample))
   const keys = moveKey(channel?.keys ?? [], drag)
   const curve = curveKeys(keys, timing)
+  const events = channel ? eventsOf(channel) : []
   const current = keys.find((key) => key.frame === frame)
   const value = discrete
     ? ((curve.findLast((key) => key.frame <= frame) ?? curve[0])?.value ?? channel.base)
@@ -217,6 +223,7 @@ export function Timeline({
         curve={curve}
         discrete={discrete}
         keys={keys}
+        events={events}
         length={length}
         frame={frame}
         seek={jump}
@@ -374,6 +381,16 @@ export function Timeline({
         <p className="p-2">
           {layer ? 'A sound has nothing to animate.' : 'Select a layer to animate it.'}
         </p>
+      )}
+      {layer && channel && !channel.bound && (keys.length > 0 || events.length > 0) && (
+        <TimelineEvents
+          key={channel.id}
+          events={events}
+          frame={frame}
+          canRun={canRunEvents}
+          seek={jump}
+          onChange={(next) => change((doc) => setEvents(doc, layer.id, channel, next))}
+        />
       )}
     </section>
   )

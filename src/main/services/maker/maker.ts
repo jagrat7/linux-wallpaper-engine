@@ -115,6 +115,7 @@ export class MakerService extends Context.Service<
           canEditLive: accepts.includes('--properties-file'),
           canWrapLoop: accepts.includes('wraploop'),
           canAnimateLayers: accepts.includes('layer-keyframes'),
+          canRunEvents: accepts.includes('animation-events'),
           projects,
         } satisfies MakerSnapshot
       })

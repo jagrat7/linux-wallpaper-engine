@@ -16,6 +16,8 @@ import {
   configureAnimation,
   animationFor,
   linkTargets,
+  eventsOf,
+  setEvents,
 } from './maker-timeline'
 
 const scene: MakerDocument = {
@@ -384,4 +386,31 @@ it('places, picks and drags a layer where its animated group shows it', () => {
   const group = moveLayer(document, 30, [90, 100])
   expect(canvasPose(group, group.layers[0]).origin[0]).toBeCloseTo(90)
   expect(canvasPose(group, group.layers[0]).origin[1]).toBeCloseTo(140)
+})
+
+it('keeps events in frame order and hands them to the parent when properties are linked', () => {
+  const x = channels(scene.layers[0])[0]
+  let document = editKeys(scene, 17, x, 0, { frame: 0, value: 15 })
+  const at = (property: string) =>
+    channels(document.layers[0]).find((c) => c.effect === undefined && c.property === property)!
+  document = setEvents(document, 17, at('origin'), [
+    { name: 'land', frame: 40 },
+    { name: 'jump', frame: 5 },
+  ])
+  expect(eventsOf(at('origin')).map((event) => event.name)).toEqual(['jump', 'land'])
+  document = editKeys(document, 17, at('scale'), 0, { frame: 0, value: 2 })
+  document = setEvents(document, 17, at('scale'), [{ name: 'grow', frame: 20 }])
+  document = configureAnimation(document, 17, at('scale'), {
+    ...animationFor(document, at('scale'), false),
+    parent: 'origin',
+  })
+  expect(eventsOf(at('scale')).map((event) => event.name)).toEqual(['jump', 'grow', 'land'])
+  expect(at('scale').owner.animations?.scale.events).toBeUndefined()
+  const orphaned = editKeys(document, 17, at('origin'), 0)
+  const { scale, origin } = channels(orphaned.layers[0])[0].owner.animations!
+  expect(scale).toMatchObject({ parent: undefined, events: eventsOf(at('origin')) })
+  expect(origin.events).toBeUndefined()
+  document = setEvents(document, 17, at('scale'), [])
+  expect(eventsOf(at('origin'))).toEqual([])
+  expect(at('origin').keys).toHaveLength(1)
 })

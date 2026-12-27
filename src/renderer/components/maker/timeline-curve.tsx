@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { MakerKey } from '@wallpaperx/contracts/maker-animation'
+import type { MakerAnimationEvent, MakerKey } from '@wallpaperx/contracts/maker-animation'
 
 // How far the pointer travels before a press on a key becomes a drag, in screen pixels
 const DRAG_THRESHOLD = 3
@@ -13,6 +13,7 @@ export interface KeyDrag {
 export function Curve({
   discrete,
   keys,
+  events,
   curve,
   length,
   frame,
@@ -23,6 +24,7 @@ export function Curve({
 }: {
   discrete: boolean
   keys: readonly MakerKey[]
+  events: readonly MakerAnimationEvent[]
   curve: readonly MakerKey[]
   length: number
   frame: number
@@ -104,6 +106,16 @@ export function Curve({
           )}
         </svg>
         <div className="bg-foreground absolute inset-y-0 w-px" style={{ left: x(frame) + '%' }} />
+        {events
+          .filter((event) => event.frame <= length)
+          .map((event, i) => (
+            <span
+              key={i}
+              title={event.name}
+              className="bg-foreground absolute top-0 size-1.5 -translate-1/2 rounded-full"
+              style={{ left: x(event.frame) + '%' }}
+            />
+          ))}
         <input
           type="range"
           aria-label="Scrub timeline"

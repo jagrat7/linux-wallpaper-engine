@@ -34,6 +34,7 @@ import {
 import {
   DEFAULT_TIMING,
   sampleKeys,
+  type MakerAnimation,
   type MakerTiming,
   type MakerPlayhead,
   curveKeys,
@@ -208,8 +209,8 @@ function animate(
   target[property] = { value: raw, animation }
 }
 
-/** Link only wrappers that made it into the scene. Bindings or a hidden layer can suppress one. */
-function linkAnimations(
+/** Add events and links to the wrappers that made it into the scene. Bindings or a hidden layer can suppress one. */
+function finishAnimations(
   owner: Pick<MakerEffectInstance, 'animations'>,
   targets: Record<string, unknown>[],
 ) {
@@ -222,10 +223,16 @@ function linkAnimations(
         options: MakerTiming & {
           children?: { key: string }[]
           parent?: { key: string }
+          events?: MakerAnimation['events']
         }
       }
       return [options]
     })
+  for (const [key, { events }] of Object.entries(owner.animations)) {
+    // An effect value in several passes would run its events once for each
+    const [clock] = options(key)
+    if (clock && events?.length) clock.events = events
+  }
   for (const [child, { parent }] of Object.entries(owner.animations)) {
     if (!parent || parent === child || owner.animations[parent]?.parent) continue
     const parents = options(parent)
@@ -282,7 +289,7 @@ function effectObject(
   })
 
   if (frame === undefined)
-    linkAnimations(
+    finishAnimations(
       instance,
       passes.map((pass) => pass.constantshadervalues ?? {}),
     )
@@ -340,7 +347,7 @@ function layerObject(
       apply('scale', vector(1, 1, 1))
       apply('angles', vector(0, 0, 0), (v) => (-v * Math.PI) / 180)
     }
-    if (layer.kind === 'group' && frame === undefined) linkAnimations(layer, [base])
+    if (layer.kind === 'group' && frame === undefined) finishAnimations(layer, [base])
   }
   if (layer.kind === 'image') {
     const effects = layer.effects.flatMap(
@@ -369,7 +376,7 @@ function layerObject(
     animate(image, layer, 'angles', vector(0, 0, 0), timing, frame, (v) => (-v * Math.PI) / 180)
     animate(image, layer, 'scale', vector(1, 1, 1), timing, frame)
     animate(image, layer, 'color', WHITE, timing, frame)
-    if (frame === undefined) linkAnimations(layer, [image])
+    if (frame === undefined) finishAnimations(layer, [image])
     return image
   }
 
@@ -381,7 +388,7 @@ function layerObject(
       color: unitColor(layer.color),
     }
     animate(solid, layer, 'color', WHITE, timing, frame)
-    if (frame === undefined) linkAnimations(layer, [solid])
+    if (frame === undefined) finishAnimations(layer, [solid])
     return solid
   }
 
@@ -422,7 +429,7 @@ function layerObject(
     }
     animate(text, layer, 'pointsize', layer.pointSize, timing, frame)
     animate(text, layer, 'color', WHITE, timing, frame)
-    if (frame === undefined) linkAnimations(layer, [text])
+    if (frame === undefined) finishAnimations(layer, [text])
     return text
   }
 
@@ -439,7 +446,7 @@ function layerObject(
   for (const { field } of MAKER_PARTICLE_VALUES)
     animate(instanceoverride, layer, field, 1, timing, frame)
   animate(instanceoverride, layer, 'colorn', WHITE, timing, frame)
-  if (frame === undefined) linkAnimations(layer, [base, instanceoverride])
+  if (frame === undefined) finishAnimations(layer, [base, instanceoverride])
   return {
     ...base,
     particle: preset.particle,

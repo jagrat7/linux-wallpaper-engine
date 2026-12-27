@@ -11,6 +11,7 @@ import {
 import {
   DEFAULT_TIMING,
   type MakerAnimation,
+  type MakerAnimationEvent,
   type MakerKey,
   type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
@@ -188,6 +189,29 @@ function groupOf(owner: Owner, property: string) {
   return owner.animations?.[property]?.parent ?? property
 }
 
+const inFrameOrder = (events: readonly MakerAnimationEvent[]) =>
+  events.length ? events.toSorted((a, b) => a.frame - b.frame) : undefined
+
+/** The events of a property's animation, which its parent holds when it is linked. */
+export const eventsOf = ({ owner, property }: Channel): readonly MakerAnimationEvent[] =>
+  owner.animations?.[groupOf(owner, property)]?.events ?? []
+
+export function setEvents(
+  document: MakerDocument,
+  layerId: number,
+  channel: Channel,
+  events: readonly MakerAnimationEvent[],
+) {
+  const root = groupOf(channel.owner, channel.property)
+  const settings =
+    channel.owner.animations?.[root] ??
+    animationFor(document, { ...channel, property: root }, false)
+  return changeOwner(document, layerId, channel, (owner) => ({
+    tracks: owner.tracks,
+    animations: { ...owner.animations, [root]: { ...settings, events: inFrameOrder(events) } },
+  }))
+}
+
 export function configureAnimation(
   document: MakerDocument,
   layerId: number,
@@ -206,7 +230,8 @@ export function configureAnimation(
     const { timing } = animationFor(document, target, false)
     // An existing path must fit before it can join a shorter clock.
     if (!fitsClock(channel, timing)) return document
-    settings = { ...settings, timing }
+    // The parent runs the events of everything linked to it
+    settings = { ...settings, timing, events: undefined }
   }
   return changeOwner(document, layerId, channel, (owner) => {
     const tracks = { ...owner.tracks }
@@ -224,6 +249,14 @@ export function configureAnimation(
     }
     // Copy the clock to every member, including inactive effect parameters.
     animations[root] = { ...animations[root], timing: settings.timing }
+    if (linking)
+      animations[root] = {
+        ...animations[root],
+        events: inFrameOrder([
+          ...(animations[root].events ?? []),
+          ...(owner.animations?.[property]?.events ?? []),
+        ]),
+      }
     for (const [key, animation] of Object.entries(animations)) {
       if (animation.parent === root) animations[key] = { ...animation, timing: settings.timing }
     }
@@ -258,8 +291,17 @@ export function editKeys(
     else delete tracks[channel.field]
     const animations = { ...owner.animations, [channel.property]: settings }
     if (!Object.keys(tracks).some((field) => field.startsWith(channel.property + '.'))) {
-      for (const [name, child] of Object.entries(animations)) {
-        if (child.parent === channel.property) animations[name] = { ...child, parent: undefined }
+      const children = Object.keys(animations).filter(
+        (name) => animations[name].parent === channel.property,
+      )
+      for (const name of children) animations[name] = { ...animations[name], parent: undefined }
+      // An animation without keys is not saved, so one that still plays takes over the events
+      const heir = children.find((name) =>
+        Object.keys(tracks).some((field) => field.startsWith(name + '.')),
+      )
+      if (heir) {
+        animations[heir] = { ...animations[heir], events: settings.events }
+        animations[channel.property] = { ...settings, events: undefined }
       }
     }
     return { tracks: Object.keys(tracks).length ? tracks : undefined, animations }

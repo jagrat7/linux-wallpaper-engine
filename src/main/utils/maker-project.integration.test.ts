@@ -151,6 +151,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve())
       canEditLive: true,
       canWrapLoop: help.includes('wraploop'),
       canAnimateLayers: help.includes('layer-keyframes'),
+      canRunEvents: help.includes('animation-events'),
       projects: [],
     }
   })
@@ -295,6 +296,63 @@ describe('scene project generator', () => {
     doc.layers[0] = { ...doc.layers[0], visible: false }
     expect(scene(doc).objects[0].origin.animation.options.children).toEqual([{ key: 'alpha' }])
   })
+
+  it.skipIf(!canStream || !help.includes('animation-events'))(
+    "runs a layer's animationEvent script at the event's frame",
+    async () => {
+      const document = composed(0)
+      const layer = document.layers[2]
+      if (layer.kind !== 'solid') throw new Error('expected solid')
+      const timing = { fps: 4, length: 8, mode: 'loop' as const }
+      document.layers[2] = {
+        ...layer,
+        tracks: { 'parallaxDepth.0': [{ frame: 0, value: 1 }] },
+        animations: { parallaxDepth: { timing, events: [{ name: 'paint', frame: 4 }] } },
+      }
+      const projectDir = await write('wpx-event', document)
+      const file = path.join(projectDir, 'scene.json')
+      const saved = JSON.parse(await fs.readFile(file, 'utf8'))
+      const solid = saved.objects.find((object: { id: number }) => object.id === 31)
+      expect(solid.parallaxDepth.animation.options.events).toEqual([{ name: 'paint', frame: 4 }])
+      solid.color = {
+        value: solid.color,
+        script:
+          "export function animationEvent(event, value) { if (event.name === 'paint' && event.frame === 4) { value.x = 0; value.y = 1 } return value }",
+      }
+      // The event must not leave this layer's update() with the other layer as thisLayer
+      const blue = saved.objects.find((object: { id: number }) => object.id === 32)
+      blue.color = {
+        value: blue.color,
+        script:
+          'export function update(value) { value.z = thisLayer.origin.x > 0 ? 1 : 0; return value }',
+      }
+      await fs.writeFile(file, JSON.stringify(saved))
+      const reader = streamProject({
+        projectDir,
+        assetsDir,
+        width: WIDTH,
+        height: HEIGHT,
+        fps: 30,
+      }).getReader()
+      // The square's middle goes from red to green a second in
+      const colors: string[] = []
+      const other = new Set<string>()
+      const color = (pixels: Buffer, x: number, y: number) =>
+        [...pixels.subarray((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3)].join()
+      try {
+        while (colors.at(-5) !== '0,255,0' && colors.length < 120) {
+          const pixels = Buffer.from((await reader.read()).value!).subarray(16)
+          colors.push(color(pixels, 270, 160))
+          other.add(color(pixels, 400, 180))
+        }
+      } finally {
+        await reader.cancel()
+      }
+      expect(new Set(colors)).toEqual(new Set(['255,0,0', '0,255,0']))
+      expect(other).toEqual(new Set(['0,0,255']))
+    },
+    30000,
+  )
 
   it('samples simultaneous property clocks and relative Y without translating offsets twice', () => {
     const doc = animatedChild()
