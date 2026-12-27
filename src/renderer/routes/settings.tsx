@@ -45,6 +45,10 @@ export const Route = createFileRoute('/settings')({
   validateSearch: settingsSearchSchema,
 })
 
+// Sections that start a column at each width, where the line above them would divide nothing
+const STARTS_COLUMN_OF_TWO = 'md:max-lg:break-before-column md:max-lg:border-t-0 md:max-lg:pt-0'
+const STARTS_COLUMN_OF_THREE = 'lg:break-before-column lg:border-t-0 lg:pt-0'
+
 const updateAtom = rpcMutation('settings.update', { invalidates: ['settings.get'] })
 const resetAtom = rpcMutation('settings.reset', { invalidates: ['settings.get'] })
 
@@ -109,7 +113,7 @@ function SettingsPage() {
     <div className="mx-auto max-w-7xl p-6">
       <h1 className="sr-only">Settings</h1>
 
-      <div className="gap-x-14 md:columns-2 lg:columns-3 [&>*]:mb-6 [&>*]:break-inside-avoid">
+      <div className="gap-x-14 [column-rule:1px_solid_var(--border)] md:columns-2 lg:columns-3 [&>*]:mb-4 [&>*]:break-inside-avoid">
         <ProvidersSection />
 
         <SettingsSection title="Compatibility">
@@ -166,7 +170,7 @@ function SettingsPage() {
           </SettingRow>
         </SettingsSection>
 
-        <SettingsSection title="General" className="lg:break-before-column">
+        <SettingsSection title="General" className={STARTS_COLUMN_OF_THREE}>
           <SettingSwitch label="Pause on fullscreen apps" setting="pauseOnFullscreen" />
           <SettingSwitch label="Launch on startup" setting="launchOnLogin" />
           <SettingSwitch label="System tray" setting="enableSystemTray" />
@@ -182,7 +186,7 @@ function SettingsPage() {
           )}
         </SettingsSection>
 
-        <SettingsSection title="Audio">
+        <SettingsSection title="Audio" className={STARTS_COLUMN_OF_TWO}>
           <SettingRow label="Volume">
             <SliderControl
               min={0}
@@ -198,7 +202,7 @@ function SettingsPage() {
           <SettingSwitch label="React to music" setting="audioProcessing" />
         </SettingsSection>
 
-        <SettingsSection title="Display" className="lg:break-before-column">
+        <SettingsSection title="Display" className={STARTS_COLUMN_OF_THREE}>
           <SettingRow label="Maximum FPS">
             <SelectControl
               options={getFpsOptions(maxRefreshData?.maxRefreshRate ?? 60, settings.fps).map(

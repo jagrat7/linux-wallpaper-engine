@@ -1,6 +1,6 @@
 # Settings
 
-The Settings page holds the global preferences that apply to every wallpaper (performance, audio, display, appearance) and the app's own behavior (tray, startup, debug, window mode). It has no visible title. Its sections sit in three columns from 1024px wide, two from 768px and one below that, and at the app's starting size (1200x800) it all fits above the bottom bar. Every change saves to the store immediately and survives a restart. `Reset to defaults`, under the last column, restores everything.
+The Settings page holds the global preferences that apply to every wallpaper (performance, audio, display, appearance) and the app's own behavior (tray, startup, debug, window mode). It has no visible title. Its sections sit in three columns from 1024px wide, two from 768px and one below that, with thin lines between columns and sections, and at the app's starting size (1200x800) it all fits above the bottom bar. Every change saves to the store immediately and survives a restart. `Reset to defaults`, under the last column, restores everything.
 
 ## Sub-features
 
