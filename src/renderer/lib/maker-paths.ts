@@ -7,8 +7,20 @@ import {
   type MakerPathPoint,
   type MakerTurnableLayer,
 } from '@wallpaperx/contracts/maker'
-import type { MakerTiming } from '@wallpaperx/contracts/maker-animation'
-import { followedPath, followPose, pathHandles } from '@wallpaperx/maker-path'
+import {
+  DEFAULT_TIMING,
+  playbackFrame,
+  type MakerKey,
+  type MakerTiming,
+} from '@wallpaperx/contracts/maker-animation'
+import {
+  followedPath,
+  followPose,
+  pathAt,
+  pathHandles,
+  pathProperty,
+  usedPath,
+} from '@wallpaperx/maker-path'
 
 export function addPath(document: MakerDocument): MakerDocument {
   const path: MakerPath = {
@@ -65,6 +77,93 @@ export function movePathHandle(
   return { ...path, points: path.points.toSpliced(index, 1, next) }
 }
 
+/** Where a path is at the start of the scene, with its points where their first keys put them. */
+export const pathAtStart = (document: MakerDocument, layer: MakerLayer) => {
+  const path = usedPath(document, layer)
+  return path && pathAt(path, 0, document.timing ?? DEFAULT_TIMING)
+}
+
+/**
+ * Keys a point or handle where it is dragged to while the timeline is open. All of a path's points share
+ * one clock, so its whole shape loops together.
+ */
+export function keyPathPoint(
+  path: MakerPath,
+  index: number,
+  side: 'position' | 'incoming' | 'outgoing',
+  value: MakerPathPoint['position'],
+  seconds: number,
+): MakerPath {
+  const point = path.points[index]
+  if (!point) return path
+  const lead = Object.entries(path.animations ?? {}).find(([, item]) => !item.parent)
+  const timing: MakerTiming = lead?.[1].timing ?? { ...DEFAULT_TIMING, wraploop: true }
+  const at = Math.round(playbackFrame(seconds * timing.fps, timing))
+  const frame = Math.min(at, timing.length - Number(!!timing.wraploop))
+  const tracks = { ...path.tracks }
+  const animations = { ...path.animations }
+  const set = (side: 'position' | 'incoming' | 'outgoing', value: MakerPathPoint['position']) => {
+    const property = pathProperty(point.id, side)
+    const base = side === 'position' ? point.position : pathHandles(path, index)[side]
+    for (const axis of [0, 1] as const) {
+      const field = `${property}.${axis}`
+      const keys: readonly MakerKey[] =
+        tracks[field] ?? (frame ? [{ frame: 0, value: base[axis] }] : [])
+      const key = { ...keys.find((item) => item.frame === frame), frame, value: value[axis] }
+      tracks[field] = [...keys.filter((item) => item.frame !== frame), key].toSorted(
+        (a, b) => a.frame - b.frame,
+      )
+    }
+    animations[property] ??= {
+      timing,
+      ...(lead && lead[0] !== property && { parent: lead[0] }),
+    }
+  }
+  set(side, value)
+  // The renderer mirrors the outgoing handle by itself, so both sides are keyed for an even curve
+  if (side !== 'position' && point.mode === 'Mirror')
+    set(side === 'incoming' ? 'outgoing' : 'incoming', [-value[0], -value[1]])
+  return { ...path, tracks, animations }
+}
+
+/** Takes a path's keys away, leaving its points where they were set. */
+export const stillPath = (path: MakerPath): MakerPath => ({
+  ...path,
+  tracks: undefined,
+  animations: undefined,
+})
+
+/** Whether a layer can lie along a path. One that sits in a group is placed by it instead. */
+export const canBend = (layer: MakerLayer): layer is MakerBendableLayer =>
+  (layer.kind === 'image' || layer.kind === 'solid' || layer.kind === 'text') &&
+  !('parent' in layer && layer.parent !== undefined) &&
+  !('puppet' in layer && layer.puppet) &&
+  !('skeleton' in layer && layer.skeleton)
+
+export type MakerBendableLayer = Extract<MakerLayer, { kind: 'image' | 'solid' | 'text' }>
+
+/** Lays a layer along a path, or flat again. A layer either bends along a path or follows one. */
+export function setBend(document: MakerDocument, layer: MakerLayer, source?: number): MakerLayer {
+  if (!canBend(layer) || layer.locked) return layer
+  if (source === undefined) {
+    const { tracks, animations } = stopProgress(layer, 'pathdeformprogress')
+    return { ...layer, tracks, animations, bend: undefined }
+  }
+  const path = document.layers.find((item) => item.kind === 'path' && item.id === source)
+  if (!path) return layer
+  const flat = detachPath(document, layer)
+  if (!canBend(flat)) return layer
+  return {
+    ...flat,
+    bend: {
+      mode: layer.kind === 'text' ? 'characters' : 'fixed',
+      progress: 0.5,
+      ...layer.bend,
+      source,
+    },
+  }
+}
+
 export function canFollow(layer: MakerLayer) {
   return (
     isMakerLayerTurnable(layer) &&
@@ -91,45 +190,55 @@ export function setFollower(
     return layer
   return {
     ...layer,
-    follow: { source, progress: layer.follow?.progress ?? 0, align: layer.follow?.align ?? false },
+    ...('bend' in layer && { bend: undefined }),
+    follow: { progress: 0, align: false, ...layer.follow, source },
   }
 }
 
 /** Detaching leaves the layer at its first visible pose and removes only path-owned keys. */
 export function detachPath(document: MakerDocument, layer: MakerLayer): MakerLayer {
   if (!isMakerLayerTurnable(layer) || !layer.follow) return layer
-  const path = followedPath(document, layer)
+  const path = followedPath(document, layer) && pathAtStart(document, layer)
   const pose = path ? followPose(path, layer, 0) : layer
-  return isMakerLayerTurnable(pose) ? { ...stopFollower(pose), follow: undefined } : layer
+  return isMakerLayerTurnable(pose)
+    ? { ...stopProgress(pose, 'pathprogress'), follow: undefined }
+    : layer
 }
 
-export function stopFollower(layer: MakerTurnableLayer) {
-  const { 'pathprogress.0': _keys, ...tracks } = layer.tracks ?? {}
-  const { pathprogress: _clock, ...animations } = layer.animations ?? {}
-  const detached = Object.fromEntries(
-    Object.entries(animations).map(([key, settings]) => [
-      key,
-      settings.parent === 'pathprogress' ? { ...settings, parent: undefined } : settings,
-    ]),
-  )
-  return { ...layer, tracks, animations: detached }
-}
-
-/** A traversal uses the existing property clock, so it plays and scrubs with the timeline. */
-export function animateFollower(
+/**
+ * A traversal uses the existing property clock, so it plays and scrubs with the timeline. `property` is
+ * the layer's progress along the path it follows or bends along.
+ */
+export function animateProgress(
   layer: MakerLayer,
+  property: 'pathprogress' | 'pathdeformprogress',
   timing: MakerTiming,
   reverse: boolean,
   linear: boolean,
 ): MakerLayer {
-  if (!isMakerLayerTurnable(layer) || !layer.follow) return layer
+  if (!isMakerLayerTurnable(layer)) return layer
   const keys = [
     { frame: 0, value: Number(reverse), linear },
     { frame: timing.length, value: Number(!reverse), linear },
   ]
   return {
     ...layer,
-    tracks: { ...layer.tracks, 'pathprogress.0': keys },
-    animations: { ...layer.animations, pathprogress: { timing } },
+    tracks: { ...layer.tracks, [`${property}.0`]: keys },
+    animations: { ...layer.animations, [property]: { timing } },
   }
+}
+
+export function stopProgress(
+  layer: MakerTurnableLayer,
+  property: 'pathprogress' | 'pathdeformprogress',
+): MakerTurnableLayer {
+  const { [`${property}.0`]: _keys, ...tracks } = layer.tracks ?? {}
+  const { [property]: _clock, ...animations } = layer.animations ?? {}
+  const detached = Object.fromEntries(
+    Object.entries(animations).map(([key, settings]) => [
+      key,
+      settings.parent === property ? { ...settings, parent: undefined } : settings,
+    ]),
+  )
+  return { ...layer, tracks, animations: detached }
 }

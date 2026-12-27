@@ -34,7 +34,9 @@ import {
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
-import { FollowSettings, PathSettings } from './path-settings'
+import { BendSettings } from './bend-settings'
+import { FollowSettings } from './follow-settings'
+import { PathSettings } from './path-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
@@ -144,7 +146,10 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       </InspectorRow>
       {layer.kind === 'path' && <PathSettings path={layer} change={change} />}
       {isMakerLayerTurnable(layer) && !locked && (
-        <FollowSettings layer={layer} document={document} change={change} />
+        <>
+          <FollowSettings layer={layer} document={document} change={change} />
+          <BendSettings layer={layer} document={document} change={change} />
+        </>
       )}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
       {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
@@ -154,7 +159,6 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           {IMAGE_VALUES.filter(({ field }) => {
             if (field === 'alpha') return ['image', 'text', 'solid'].includes(layer.kind)
             if (field === 'brightness') return layer.kind === 'image'
-            if (field === 'rotation' && layer.follow?.align) return false
             return !locked
           }).map(({ field, label, initial, ...range }) => {
             const value = numbers[field] ?? initial

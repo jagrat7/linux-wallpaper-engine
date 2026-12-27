@@ -25,7 +25,7 @@ import {
   type MakerSnapshot,
   type MakerPaint,
 } from '@wallpaperx/contracts/maker'
-import { followedPath } from '@wallpaperx/maker-path'
+import { usedPath } from '@wallpaperx/maker-path'
 import { addPath, removePoint } from '@/lib/maker-paths'
 import { ErrorMessage } from '@/components/error-message'
 import {
@@ -76,7 +76,7 @@ import { LayerList } from './layer-list'
 import { useLayerActions } from './layer-menu'
 import { LayerOverlay } from './layer-overlay'
 import { PathOverlay } from './path-overlay'
-import { PathContext } from './path-settings'
+import { PathContext } from './path-context'
 import { Timeline } from './timeline'
 import { MakerPreview, type PreviewHandle } from './maker-preview'
 import { MaskPainter } from './mask-painter'
@@ -148,6 +148,8 @@ export function MakerEditor({
   const [point, pickPoint] = useState(0)
   const [dock, setDock] = useState<Dock | null>(null)
   const timeline = dock === 'timeline'
+  // Where the timeline is while a path is selected, whose points can then be dragged at that frame
+  const [playhead, setPlayhead] = useState(0)
   const openDock = (next: Dock | null) => {
     if (timeline || next === 'timeline') editor.seek(0)
     if (next === 'timeline') setPathEdit(undefined)
@@ -214,7 +216,7 @@ export function MakerEditor({
     select(id, nextPart)
   }
 
-  const path = selected?.kind === 'path' ? selected : selected && followedPath(document, selected)
+  const path = selected?.kind === 'path' ? selected : selected && usedPath(document, selected)
   const index = path ? Math.min(point, path.points.length - 1) : 0
   const editingPath =
     !!path && path.id === selected?.id && pathEdit === path.id && !path.locked && !view.clean
@@ -469,6 +471,7 @@ export function MakerEditor({
         index,
         pick: pickPoint,
         timeline: () => openDock('timeline'),
+        supported: snapshot.canUsePaths,
       }}
     >
       <TextureContext value={masks.context}>
@@ -667,7 +670,11 @@ export function MakerEditor({
                     document={document}
                     layer={selected}
                     change={change}
-                    seek={editor.seek}
+                    seek={(position) => {
+                      editor.seek(position)
+                      if (selected?.kind === 'path')
+                        setPlayhead(typeof position === 'number' ? 0 : position.seconds)
+                    }}
                     canWrapLoop={snapshot.canWrapLoop}
                     canAnimateLayers={snapshot.canAnimateLayers}
                     canRunEvents={snapshot.canRunEvents}
@@ -699,8 +706,20 @@ export function MakerEditor({
                   {(busy) =>
                     // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
                     !view.clean &&
-                    !timeline &&
-                    (masks.painter && !palette ? (
+                    (timeline ? (
+                      selected?.kind === 'path' &&
+                      snapshot.canUsePaths && (
+                        <PathOverlay
+                          path={selected}
+                          document={document}
+                          change={change}
+                          editing={!selected.locked}
+                          index={index}
+                          pick={pickPoint}
+                          seconds={playhead}
+                        />
+                      )
+                    ) : masks.painter && !palette ? (
                       <MaskPainter key={masks.slot} {...masks.painter} document={document} />
                     ) : boned ? (
                       <BoneOverlay

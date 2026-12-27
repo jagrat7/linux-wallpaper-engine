@@ -16,6 +16,7 @@ import {
   type MakerLayer,
   type MakerPaint,
   type MakerResult,
+  type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
 import {
   MAKER_PREVIEW_FILE,
@@ -227,12 +228,16 @@ async function writeFlagTextures(dir: string, assetsDir: string) {
   }
 }
 
+/** What the installed linux-wallpaperengine can do; see `MakerSnapshot`. */
+export type MakerRenderer = Pick<MakerSnapshot, 'canAnimateModels' | 'canUsePaths'>
+const savedFormat = ({ canUsePaths }: MakerRenderer) => (canUsePaths ? 'paths' : 'linux')
+
 /** Reserves a fresh folder. A failed import must never leave a half-built project in Create. */
 async function createProject(
   action: Extract<MakerAction, { kind: 'create' }>,
   root: string,
   assetsDir: string,
-  canAnimateModels: boolean,
+  renderer: MakerRenderer,
 ): Promise<MakerResult> {
   const native = 'from' in action && action.format === 'native'
   const picture = 'image' in action ? decodePicture(action.image) : null
@@ -286,7 +291,7 @@ async function createProject(
         dir,
         { kind: 'addModel', id, path: action.path, model: action.model },
         assetsDir,
-        canAnimateModels,
+        renderer.canAnimateModels,
       )
       if ('models' in result) {
         await fs.rm(dir, { recursive: true, force: true })
@@ -301,7 +306,7 @@ async function createProject(
     }
     await writeProject(
       dir,
-      buildProject(document, undefined, native ? 'native' : 'linux'),
+      buildProject(document, undefined, native ? 'native' : savedFormat(renderer)),
       assetsDir,
     )
     if (native) return { success: true, exported: dir }
@@ -324,10 +329,9 @@ export const writeAction = async (
   action: Exclude<MakerAction, { kind: 'preview' }>,
   root: string,
   assetsDir: string,
-  /** Whether linux-wallpaperengine does; see `MakerSnapshot`. */
-  canAnimateModels: boolean,
+  renderer: MakerRenderer,
 ): Promise<MakerResult> => {
-  if (action.kind === 'create') return createProject(action, root, assetsDir, canAnimateModels)
+  if (action.kind === 'create') return createProject(action, root, assetsDir, renderer)
 
   const dir = path.join(root, action.id)
   await fs.access(path.join(dir, MAKER_DOCUMENT_FILE))
@@ -345,7 +349,11 @@ export const writeAction = async (
     const { document } = await readProject(action.id, dir)
     await writeProject(
       dir,
-      buildProject({ ...document, layers: [...document.layers, layer(document)] }),
+      buildProject(
+        { ...document, layers: [...document.layers, layer(document)] },
+        undefined,
+        savedFormat(renderer),
+      ),
       assetsDir,
     )
   }
@@ -385,12 +393,16 @@ export const writeAction = async (
       volume: 1,
     }))
   } else if (action.kind === 'addModel') {
-    const added = await addModel(dir, action, assetsDir, canAnimateModels)
+    const added = await addModel(dir, action, assetsDir, renderer.canAnimateModels)
     if ('models' in added) return { success: true, models: added.models }
     await addLayer(added.layer)
     return { success: true, project: await readProject(action.id, dir), note: added.note }
   } else {
-    await writeProject(dir, buildProject(action.document), assetsDir)
+    await writeProject(
+      dir,
+      buildProject(action.document, undefined, savedFormat(renderer)),
+      assetsDir,
+    )
     const live = await showInPreview(action.id, action.document)
     return { success: true, project: await readProject(action.id, dir), live }
   }

@@ -1,6 +1,6 @@
-import { followedPath, followPose } from '@wallpaperx/maker-path'
+import { followPose, offsetFollower, samplePath, usedPath } from '@wallpaperx/maker-path'
 import { gifSheet, targa } from './maker-images'
-import { detachPath } from './maker-paths'
+import { detachPath, pathAtStart, setBend } from './maker-paths'
 import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
   MAKER_EFFECTS,
@@ -215,7 +215,7 @@ export const setLayerGroup = (
     document.layers.map((layer) =>
       layer.id === id &&
       !layerLocked(document, layer) &&
-      !followedPath(document, layer) &&
+      !usedPath(document, layer) &&
       (layer.kind === 'image' || layer.kind === 'solid')
         ? regroup(layer, parent, document)
         : layer,
@@ -230,6 +230,7 @@ export const removeLayer = (document: MakerDocument, id: number): MakerDocument 
     layers: document.layers.flatMap((layer) => {
       if (layer.id === id) return []
       if ('follow' in layer && layer.follow?.source === id) return [detachPath(document, layer)]
+      if ('bend' in layer && layer.bend?.source === id) return [setBend(document, layer)]
       return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
         ? [regroup(layer, undefined, document)]
         : [layer]
@@ -273,8 +274,10 @@ function startValue(
 
 /** A layer at the start of its animation, still in its group's space. */
 export function firstPose(layer: MakerLayer, document?: MakerDocument): MakerLayer {
-  const path = document && followedPath(document, layer)
-  if (path) layer = followPose(path, layer, 0)
+  const path = document && pathAtStart(document, layer)
+  if (path && 'bend' in layer && layer.bend)
+    layer = { ...layer, origin: samplePath(path, 0.5).origin }
+  else if (path) layer = followPose(path, layer, 0)
   if (!('tracks' in layer) || !layer.tracks) return layer
   const first = (field: string, base: number) => startValue(layer, field, base)
   const origin: [number, number] = [
@@ -334,7 +337,12 @@ export function moveLayer(
   origin: readonly [number, number],
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
-  if (!layer || layerLocked(document, layer) || followedPath(document, layer)) return document
+  if (!layer || layerLocked(document, layer)) return document
+  if (usedPath(document, layer)) {
+    const path = pathAtStart(document, layer)
+    if (!path || ('bend' in layer && layer.bend)) return document
+    return changeLayer(document, id, (item) => offsetFollower(path, item, [origin[0], origin[1]]))
+  }
   const start = firstPose(layer, document).origin
   // In a group that moves, scales or turns it, a layer's own place can lie past the canvas
   const free = layerBox(layer, document).parentAxes !== undefined

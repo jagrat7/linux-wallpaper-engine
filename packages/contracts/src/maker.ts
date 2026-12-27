@@ -616,6 +616,30 @@ const Follow = Schema.optional(
     source: ObjectId,
     progress: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
     align: Schema.Boolean,
+    /** Pixels beside the path, along its heading when aligned. */
+    offset: Schema.optional(Pair),
+  }),
+)
+
+/** How a layer bends along a path, in the order of scene.json's `pathdeformmode`. */
+export const MAKER_BEND_MODES = ['fixed', 'stretch', 'reveal', 'characters', 'words'] as const
+const Bend = Schema.optional(
+  Schema.Struct({
+    source: ObjectId,
+    /** `characters` and `words` are for captions. */
+    mode: Schema.Literals(MAKER_BEND_MODES),
+    /** A fraction. Its optional timeline is pathdeformprogress.0. */
+    progress: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+    /** On an open path, slides in from before its start, or out past its end. */
+    slideIn: Schema.optional(Schema.Boolean),
+    slideOut: Schema.optional(Schema.Boolean),
+    /** Pixels across the path and along it; the layer's own height and width when omitted. */
+    width: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+    length: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+    /** Pixels over which the end of a revealed layer fades. */
+    feather: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+    /** Keeps characters and words level instead of turning them along the path. */
+    level: Schema.optional(Schema.Boolean),
   }),
 )
 
@@ -651,9 +675,13 @@ export const MakerLayer = Schema.Union([
     ),
     closed: Schema.Boolean,
     quality: Schema.Literals([0, 1, 2]),
+    /** Keys for its points, under Wallpaper Engine's names such as `point2_position.0`. */
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
   }),
   Schema.Struct({
     ...DrawnLayer,
+    bend: Bend,
     kind: Schema.Literal('image'),
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
@@ -684,6 +712,7 @@ export const MakerLayer = Schema.Union([
   }),
   Schema.Struct({
     ...DrawnLayer,
+    bend: Bend,
     kind: Schema.Literal('solid'),
     alpha: Opacity,
     tracks: Schema.optional(MakerTracks),
@@ -749,6 +778,7 @@ export const MakerLayer = Schema.Union([
   }),
   Schema.Struct({
     ...DrawnLayer,
+    bend: Bend,
     kind: Schema.Literal('text'),
     alpha: Opacity,
     /** Render the outline of each glyph at the display scale. */
@@ -1029,6 +1059,8 @@ export interface MakerSnapshot {
   canAnimateLayers: boolean
   /** Whether the renderer calls `animationEvent` in a layer's scripts. */
   canRunEvents: boolean
+  /** Whether it moves layers along paths itself, bends them, and plays keys on a path's points. */
+  canUsePaths: boolean
   projects: MakerProject[]
 }
 

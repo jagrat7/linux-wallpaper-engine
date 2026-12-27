@@ -107,12 +107,13 @@ export class MakerService extends Context.Service<
           installed: state?.installed ?? false,
           accepts,
           canAnimateModels: accepts.includes('--check-model'),
+          canUsePaths: accepts.includes('paths'),
         }
       })
 
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const [{ installed, accepts, canAnimateModels }, projects] = yield* Effect.all(
+        const [{ installed, accepts, canAnimateModels, canUsePaths }, projects] = yield* Effect.all(
           [
             engine,
             files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
@@ -128,6 +129,7 @@ export class MakerService extends Context.Service<
           canWrapLoop: accepts.includes('wraploop'),
           canAnimateLayers: accepts.includes('layer-keyframes'),
           canRunEvents: accepts.includes('animation-events'),
+          canUsePaths,
           projects,
         } satisfies MakerSnapshot
       })
@@ -150,13 +152,10 @@ export class MakerService extends Context.Service<
             return { success: true, live } satisfies MakerResult
           }
           const { root, assetsDir } = yield* folders
-          // Only a model asks what the renderer can do, as that takes running it
-          const { canAnimateModels } =
-            action.kind === 'addModel' || (action.kind === 'create' && 'path' in action)
-              ? yield* engine
-              : { canAnimateModels: false }
+          // What goes into scene.json depends on what the renderer can play
+          const renderer = yield* engine
           const result = yield* files.withPermit(
-            fromPromise(() => writeAction(action, root, assetsDir, canAnimateModels)),
+            fromPromise(() => writeAction(action, root, assetsDir, renderer)),
           )
           if (result.success && (action.kind === 'create' || action.kind === 'delete')) {
             invalidation.emit('wallpaper.getWallpapers')

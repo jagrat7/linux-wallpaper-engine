@@ -9,6 +9,7 @@ import {
   type MakerDocument,
   type MakerValue,
   type MakerEffectInstance,
+  type MakerPath,
   type MakerTurnableLayer,
 } from '@wallpaperx/contracts/maker'
 import {
@@ -18,6 +19,7 @@ import {
   type MakerKey,
   type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
+import { pathHandles, pathProperty } from '@wallpaperx/maker-path'
 import { changeEffect, changeLayer } from './maker'
 
 type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
@@ -40,9 +42,9 @@ interface Channel {
 
 export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   const result: Channel[] = []
-  if (!layer || !isMakerLayerTurnable(layer)) return result
+  if (!layer || (layer.kind !== 'path' && !isMakerLayerTurnable(layer))) return result
   function add(
-    owner: MakerTurnableLayer | MakerEffectInstance,
+    owner: MakerTurnableLayer | MakerPath | MakerEffectInstance,
     property: string,
     label: string,
     value: MakerValue | readonly number[],
@@ -76,7 +78,20 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
     })
   }
   const unit = { min: 0, max: 1, step: 0.01 }
-  if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
+  if (layer.kind === 'path') {
+    layer.points.forEach((point, index) => {
+      const name = `Point ${index + 1}`
+      add(layer, pathProperty(point.id, 'position'), name, point.position, { step: 1 })
+      if (point.mode !== 'Mirror' && point.mode !== 'Independent') return
+      const { incoming, outgoing } = pathHandles(layer, index)
+      add(layer, pathProperty(point.id, 'incoming'), `${name} in`, incoming, { step: 1 })
+      add(layer, pathProperty(point.id, 'outgoing'), `${name} out`, outgoing, { step: 1 })
+    })
+    return result
+  }
+  if ('bend' in layer && layer.bend)
+    add(layer, 'pathdeformprogress', 'Path progress', layer.bend.progress, unit)
+  else if (layer.follow) add(layer, 'pathprogress', 'Path progress', layer.follow.progress, unit)
   else if (layer.kind !== 'particle' || canAnimateLayers)
     add(layer, 'origin', 'Position', layer.origin, { step: 1 })
   if (layer.kind === 'text') {
@@ -85,14 +100,12 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   }
   if (canAnimateLayers && (layer.kind === 'text' || layer.kind === 'solid')) {
     add(layer, 'scale', 'Scale', layer.scale ?? [1, 1], { min: 0.01, step: 0.01 })
-    if (!layer.follow?.align)
-      add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
   }
   if (layer.kind === 'group' || layer.kind === 'particle') {
     add(layer, 'scale', 'Scale', layer.scale ?? [1, 1], { min: 0.01, step: 0.01 })
-    if (!layer.follow?.align)
-      add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     if (layer.kind === 'group') return result
     add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
     for (const { field, label } of MAKER_PARTICLE_VALUES) {
@@ -105,8 +118,7 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   }
   if (layer.kind === 'image') {
     add(layer, 'scale', 'Scale', layer.scale)
-    if (!layer.follow?.align)
-      add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
+    add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
     if (canAnimateLayers)
       add(layer, 'brightness', 'Brightness', layer.brightness ?? 1, { min: 0, step: 0.01 })
@@ -151,7 +163,9 @@ function changeOwner(
 ) {
   return channel.effect === undefined
     ? changeLayer(document, layerId, (layer) =>
-        isMakerLayerTurnable(layer) ? { ...layer, ...update(layer) } : layer,
+        layer.kind === 'path' || isMakerLayerTurnable(layer)
+          ? { ...layer, ...update(layer) }
+          : layer,
       )
     : changeEffect(document, layerId, channel.effect, (effect) => ({
         ...effect,

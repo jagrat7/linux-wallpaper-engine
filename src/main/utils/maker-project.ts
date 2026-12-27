@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   MAKER_BLEND_TIME,
+  MAKER_BEND_MODES,
   MAKER_HANDLE_MODES,
   PARTICLE_SCRIPT_KEYS,
   type ScriptConsole,
@@ -52,7 +53,14 @@ import {
   curveKeys,
   playbackFrame,
 } from '@wallpaperx/contracts/maker-animation'
-import { followedPath, followPose, pathHandles } from '@wallpaperx/maker-path'
+import {
+  followedPath,
+  followPose,
+  pathAt,
+  pathHandles,
+  pathLayer,
+  pathProperty,
+} from '@wallpaperx/maker-path'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
 import { Duplex } from 'node:stream'
@@ -159,6 +167,10 @@ function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<
   )
 }
 
+/** The seconds a preview is at. A plain number counts frames of the document's clock. */
+const playheadSeconds = (frame: MakerPlayhead | undefined, timing: MakerTiming) =>
+  typeof frame === 'number' ? frame / timing.fps : (frame?.seconds ?? 0)
+
 /** Write native channels on disk, or their sampled values for the editable preview. */
 function animate(
   target: Record<string, unknown>,
@@ -201,8 +213,7 @@ function animate(
   })
   if (!channels.some((keys) => keys.length)) return
   if (frame !== undefined) {
-    const seconds = typeof frame === 'number' ? frame / timing.fps : frame.seconds
-    const elapsed = seconds * clock.fps
+    const elapsed = playheadSeconds(frame, timing) * clock.fps
     const end = typeof frame === 'number' || frame.end
     const at =
       end && Math.abs(elapsed - clock.length) < 1e-7 ? clock.length : playbackFrame(elapsed, clock)
@@ -525,7 +536,24 @@ function layerObject(
 
   if (layer.kind === 'path') {
     // Unlike a layer's origin these values are relative to the path, including the handles.
-    const local = ([x, y]: [number, number]) => vector(x, -y, 0)
+    const keyed: Record<string, unknown> = {}
+    const read = (id: number, side: 'position' | 'incoming' | 'outgoing', at: [number, number]) => {
+      const name = pathProperty(id, side)
+      const value = vector(at[0], -at[1], 0)
+      keyed[name] = value
+      animate(keyed, layer, name, value, timing, frame, (v, axis) => (axis ? -v : v))
+      return () => ({ [side]: keyed[name] })
+    }
+    const points = layer.points.map(({ id, mode, position }, index) => {
+      const manual = mode === 'Mirror' || mode === 'Independent'
+      const { incoming, outgoing } = pathHandles(layer, index)
+      const values = [
+        read(id, 'position', position),
+        ...(manual ? [read(id, 'incoming', incoming), read(id, 'outgoing', outgoing)] : []),
+      ]
+      return { id, mode: MAKER_HANDLE_MODES.indexOf(mode), values }
+    })
+    if (frame === undefined) finishAnimations(layer, [keyed])
     return {
       ...base,
       solid: false,
@@ -534,16 +562,9 @@ function layerObject(
       pathquality: layer.quality,
       path: {
         closed: layer.closed,
-        points: layer.points.map((point, index) => {
-          const { incoming, outgoing } = pathHandles(layer, index)
-          const manual = point.mode === 'Mirror' || point.mode === 'Independent'
-          return {
-            id: point.id,
-            mode: MAKER_HANDLE_MODES.indexOf(point.mode),
-            position: local(point.position),
-            ...(manual && { incoming: local(incoming), outgoing: local(outgoing) }),
-          }
-        }),
+        points: points.map(({ values, ...point }) =>
+          Object.assign(point, ...values.map((value) => value())),
+        ),
       },
     }
   }
@@ -648,10 +669,38 @@ function layerObject(
   }
 }
 
+/** How a layer bends along a path. An older renderer draws it flat. */
+function applyBend(
+  object: Record<string, unknown>,
+  document: MakerDocument,
+  layer: MakerLayer,
+  frame: MakerPlayhead | undefined,
+) {
+  if (!('bend' in layer) || !layer.bend || !pathLayer(document, layer.bend.source)) return
+  const { bend } = layer
+  Object.assign(object, {
+    pathdeform: true,
+    pathdeformsource: bend.source,
+    pathdeformmode: MAKER_BEND_MODES.indexOf(bend.mode),
+    pathdeformprogress: bend.progress,
+    pathdeformalignstart: !bend.slideIn,
+    pathdeformalignend: !bend.slideOut,
+    pathdeformwidth: bend.width ?? 0,
+    pathdeformlength: bend.length ?? 0,
+    pathdeformfeather: bend.feather ?? 0,
+    ...(layer.kind === 'text' && { pathdeformalign: !bend.level }),
+    // The layer lies on the path, so where it was on the canvas no longer counts
+    origin: vector(0, 0, 0),
+  })
+  const timing = document.timing ?? DEFAULT_TIMING
+  animate(object, layer, 'pathdeformprogress', bend.progress, timing, frame)
+  if (frame === undefined) finishAnimations(layer, [object])
+}
+
 /**
- * Linux 1.4 plays position and angle channels but doesn't evaluate 2.9 path sources. Keep the
- * editable curve in the document, sample just one pose for a seek and bake only on save.
- * A native export keeps the original relationship instead of applying its motion twice.
+ * A renderer without `paths` plays position and angle keys but doesn't evaluate 2.9 path sources, so for
+ * it a save samples the traversal into keys, along the shape the path starts with. The editable curve
+ * stays in the document, and a preview samples one pose for a seek.
  */
 function applyPath(
   object: Record<string, unknown>,
@@ -661,36 +710,38 @@ function applyPath(
   native: boolean,
 ) {
   if (!isMakerLayerTurnable(layer) || !layer.follow) return
-  const path = followedPath(document, layer)
-  if (!path) return
-  const { align, progress } = layer.follow
+  const source = followedPath(document, layer)
+  if (!source) return
+  const { align, progress, offset } = layer.follow
   const timing = document.timing ?? DEFAULT_TIMING
   const settings = layer.animations?.pathprogress
   const clock = settings?.timing ?? timing
   const keys = layer.tracks?.['pathprogress.0'] ?? []
-  if (native) {
+  if (native && frame === undefined) {
     Object.assign(object, {
-      origin: vector(0, 0, 0),
-      pathsource: path.id,
+      origin: vector(offset?.[0] ?? 0, -(offset?.[1] ?? 0), 0),
+      pathsource: source.id,
       pathfollow: true,
       pathalign: align,
       pathprogress: progress,
     })
-    if (align) object.angles = layerAngles({ ...layer, rotation: 0 })
     animate(object, layer, 'pathprogress', progress, timing)
     finishAnimations(layer, [object])
     return
   }
 
+  const path = pathAt(source, playheadSeconds(frame, timing), timing)
   const poseAt = (at: number) => followPose(path, layer, at)
-  const seconds = typeof frame === 'number' ? frame / timing.fps : (frame?.seconds ?? 0)
-  const elapsed = seconds * clock.fps
+  const elapsed = playheadSeconds(frame, timing) * clock.fps
   const end = typeof frame === 'number' || frame?.end
   const first = poseAt(
     end && Math.abs(elapsed - clock.length) < 1e-7 ? clock.length : playbackFrame(elapsed, clock),
   )
   object.origin = vector(first.origin[0], document.height - first.origin[1], 0)
-  if (align && isMakerLayerTurnable(first)) object.angles = layerAngles(first)
+  // Keys of the layer's own size or turn already play on top of the pose it starts in
+  if (typeof object.scale !== 'object' && first.scale) object.scale = vector(...first.scale, 1)
+  const turns = align || !!path.rotation
+  if (turns && typeof object.angles !== 'object') object.angles = layerAngles(first)
   if (frame !== undefined || keys.length === 0) return
 
   // Preserve authored key positions. Cap the number of intermediate keys on long traversals.
@@ -701,20 +752,20 @@ function applyPath(
   for (const key of keys) frames.add(key.frame)
   const xs: MakerKey[] = [],
     ys: MakerKey[] = [],
-    turns: MakerKey[] = []
+    angles: MakerKey[] = []
   for (const frame of [...frames].sort((a, b) => a - b)) {
     const pose = poseAt(frame)
     xs.push({ frame, value: pose.origin[0], linear: true })
     ys.push({ frame, value: document.height - pose.origin[1], linear: true })
-    if (align && isMakerLayerTurnable(pose)) {
+    if (align) {
       let angle = turnAngle(pose.rotation ?? 0, 2)
-      const before = turns.at(-1)?.value ?? angle
+      const before = angles.at(-1)?.value ?? angle
       angle += Math.round((before - angle) / (2 * Math.PI)) * (2 * Math.PI)
-      turns.push({ frame, value: angle, linear: true })
+      angles.push({ frame, value: angle, linear: true })
     }
   }
   const motion = {
-    tracks: { 'origin.0': xs, 'origin.1': ys, 'angles.2': turns },
+    tracks: { 'origin.0': xs, 'origin.1': ys, 'angles.2': angles },
     animations: { origin: { timing: clock, events: settings?.events }, angles: { timing: clock } },
   }
   animate(object, motion, 'origin', vector(0, 0, 0), clock)
@@ -747,7 +798,8 @@ function propertyEntry(property: MakerUserProperty, index: number) {
 export function buildProject(
   document: MakerDocument,
   frame?: MakerPlayhead,
-  format: 'linux' | 'native' = 'linux',
+  /** `paths` for a renderer that evaluates path sources, `native` for Wallpaper Engine itself. */
+  format: 'linux' | 'paths' | 'native' = 'linux',
 ): MakerBuild {
   const native = format === 'native'
   const known = new Set(document.properties.map((property) => property.name))
@@ -903,7 +955,8 @@ export function buildProject(
           native,
         )
         if (!object) return []
-        applyPath(object, document, layer, frame, native)
+        applyPath(object, document, layer, frame, format !== 'linux')
+        applyBend(object, document, layer, frame)
         return [attachScripts(object, layer)]
       }),
       version: 5,
@@ -1259,6 +1312,8 @@ const removeLiveCopies = () => {
   for (const dir of liveCopies) rmSync(dir, { recursive: true, force: true })
 }
 
+const BEND_VALUES = ['progress', 'width', 'length', 'feather'].map((name) => `pathdeform${name}`)
+
 const LIVE_VALUES = 'values.json'
 /**
  * A document's scene with the values that can change live moved to hidden user properties, which
@@ -1320,6 +1375,9 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
       }
       bind(object, object.id, ['origin', 'parallaxDepth', 'intensity', ...Object.keys(LIVE_LAYER)])
     }
+    bind(object, object.id, BEND_VALUES)
+    for (const point of object.path?.points ?? [])
+      bind(point, `${object.id}_${point.id}`, ['position', 'incoming', 'outgoing'])
     for (const layer of object.animationlayers ?? []) {
       layer.lweframe = held.get(layer.id)
       bind(layer, layer.id, ['rate', 'blend', 'lweframe'])
@@ -1379,7 +1437,13 @@ export async function showInPreview(
  * of projects, as a change inside a project would make it look newly added to the library. Folders
  * left by an app that was killed go.
  */
-async function writeLiveCopy(root: string, id: string, document: MakerDocument, test = false) {
+async function writeLiveCopy(
+  root: string,
+  id: string,
+  document: MakerDocument,
+  /** What a script test is written for. */
+  test?: 'linux' | 'paths',
+) {
   const beside = path.dirname(root)
   for (const name of await fs.readdir(beside)) {
     const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
@@ -1396,7 +1460,7 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument, 
     if (folders.length) await hostExecFileAsync('cp', [test ? '-a' : '-al', ...folders, copy])
     if (test) {
       // Test the same literal values as the applied wallpaper, without live bindings.
-      for (const { path: name, data } of buildProject(document).files) {
+      for (const { path: name, data } of buildProject(document, undefined, test).files) {
         // Draft layers can introduce per-layer model files for a shared texture. Copy those
         // generated files too, while keeping the test copy's original imported assets linked.
         if (name === MAKER_DOCUMENT_FILE) continue
@@ -1609,7 +1673,7 @@ export async function makerPreviewResponse(
   const preset = url.searchParams.get('preset')
   const live: LivePreview = { id, steady: url.searchParams.has('steady') }
   if (!test && !preset) livePreview = live
-  const { install, canStream, canEditLive } = await snapshot()
+  const { install, canStream, canEditLive, canUsePaths } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
@@ -1661,7 +1725,12 @@ export async function makerPreviewResponse(
     const draft: unknown = await request.json().catch(() => null)
     if (!testSession || !Schema.is(MakerDocument)(draft))
       return new Response('Invalid test document', { status: 400, headers })
-    const copy = await writeLiveCopy(install.root, id, draft, true).catch(() => null)
+    const copy = await writeLiveCopy(
+      install.root,
+      id,
+      draft,
+      canUsePaths ? 'paths' : 'linux',
+    ).catch(() => null)
     if (!copy)
       return new Response('Could not prepare a temporary preview', { status: 500, headers })
     url.searchParams.delete('draft')
