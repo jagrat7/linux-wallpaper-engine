@@ -315,7 +315,7 @@ describe.skipIf(!draws)('particle elements in the real renderer', { timeout: 60_
     const own = element(type.name, values)
     const system = dots()
     // A trail is as long as its particle is fast
-    if (type.name === 'spritetrail')
+    if (type.name.endsWith('trail'))
       return {
         ...dots({ renderer: [own] }),
         emitter: [element('sphererandom', { rate: 60, speedmin: 100, speedmax: 100 })],
