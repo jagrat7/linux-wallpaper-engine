@@ -51,7 +51,7 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
             expose={(document) => toggleBinding(document, layerId, instance, property)}
             group={`${instance.id}:${property.key}`}
           />
-          {painting === property.key && <BrushSettings />}
+          {painting?.key === property.key && <BrushSettings paint={painting.paint} />}
         </Fragment>
       ))}
       {properties.length === 0 && !note && (

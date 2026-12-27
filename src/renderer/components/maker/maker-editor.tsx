@@ -20,6 +20,7 @@ import {
   type MakerAction,
   type MakerProject,
   type MakerSnapshot,
+  type MakerPaint,
 } from '@wallpaperx/contracts/maker'
 import { ErrorMessage } from '@/components/error-message'
 import {
@@ -203,7 +204,7 @@ export function MakerEditor({
 
   const importTexture = async (
     file: File,
-    target: 'texture' | 'mask' = 'texture',
+    target: 'texture' | MakerPaint = 'texture',
   ): Promise<string | null> => {
     setMessage(null)
     try {

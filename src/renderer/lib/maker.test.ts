@@ -144,9 +144,6 @@ describe('what the editor offers', () => {
     expect(reflection && makerEffectSummary(reflection)).toBe(
       'Adds a reflection effect to the image. Draw a mask to define where the reflection should appear.',
     )
-    // The editor has no brush for flow maps, so it does not promise one
-    const flow = MAKER_EFFECTS.find(({ id }) => id === 'waterflow')
-    expect(flow && makerEffectSummary(flow)).toBe('Adds a flow animation.')
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
   })
 

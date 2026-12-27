@@ -1,25 +1,50 @@
 import { use } from 'react'
-import { Brush, Droplet, Eraser, Pipette } from 'lucide-react'
+import {
+  Brush,
+  Droplet,
+  Eraser,
+  Maximize2,
+  Minimize2,
+  MoveRight,
+  Pipette,
+  RotateCcw,
+  type LucideIcon,
+} from 'lucide-react'
+import type { MakerPaint } from '@wallpaperx/contracts/maker'
+import { ColorControl } from '@/components/settings/controls/color-control'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Switch } from '@/components/ui/switch'
 import { TextureContext } from '@/hooks/use-mask-painting'
+import { BRUSH_MODES, type BrushMode } from '@/lib/mask-brush'
 import { InspectorRow } from './inspector-row'
 import { ValueSlider } from './value-slider'
 
-const MODES = [
-  { mode: 'paint', label: 'Paint', icon: Brush },
-  { mode: 'erase', label: 'Erase', icon: Eraser },
-  { mode: 'smooth', label: 'Smooth', icon: Droplet },
-] as const
+const MODES: Record<BrushMode, { label: string; icon: LucideIcon }> = {
+  paint: { label: 'Paint', icon: Brush },
+  erase: { label: 'Erase', icon: Eraser },
+  smooth: { label: 'Smooth', icon: Droplet },
+  fixed: { label: 'Fixed', icon: MoveRight },
+  spin: { label: 'Spin', icon: RotateCcw },
+  spread: { label: 'Spread', icon: Maximize2 },
+  pinch: { label: 'Pinch', icon: Minimize2 },
+}
+
+const HINTS: Record<MakerPaint, string> = {
+  mask: 'Paint where the effect shows.',
+  depth: 'Paint near parts light and far parts dark.',
+  flow: 'Drag the way the picture should move.',
+  color: 'Paint the colors the effect uses.',
+}
 
 const showBrush = (element: HTMLElement | null) => element?.scrollIntoView({ block: 'nearest' })
 
 const toPercent = (share: number) => Math.round(share * 100)
 
-/** The brush a mask is painted with, under the mask's own row while it is being painted. */
-export function BrushSettings() {
+/** The brush a texture is painted with, under the texture's own row while it is being painted. */
+export function BrushSettings({ paint }: { paint: MakerPaint }) {
   const { brush, maxSize, setBrush, picking, togglePicking } = use(TextureContext)
+  const modes = BRUSH_MODES[paint]
 
   return (
     <div
@@ -30,52 +55,87 @@ export function BrushSettings() {
       className="bg-muted/40 my-1 rounded-md py-1"
     >
       <p className="text-muted-foreground px-1 pb-1 text-xs">
-        Paint where the effect shows. <kbd>[</kbd> and <kbd>]</kbd> resize the brush, <kbd>Esc</kbd>{' '}
-        stops
+        {HINTS[paint]} <kbd>[</kbd> and <kbd>]</kbd> resize the brush, <kbd>Esc</kbd> stops
       </p>
-      <div role="group" aria-label="Brush mode" className="flex gap-1 px-1 pb-1">
-        {MODES.map(({ mode, label, icon: Icon }) => (
-          <Button
-            key={mode}
-            type="button"
-            size="xs"
-            variant={brush.mode === mode ? 'default' : 'outline'}
-            aria-pressed={brush.mode === mode}
-            className="flex-1"
-            onClick={() => setBrush({ mode })}
-          >
-            <Icon />
-            {label}
-          </Button>
-        ))}
-      </div>
-      {brush.mode !== 'erase' && (
-        <InspectorRow
-          label="Amount"
-          trailing={
-            <IconButton
-              icon={Pipette}
-              size="sm"
-              pressed={picking}
-              aria-label="Pick up the amount from the mask"
-              title="Pick up the amount from the mask (I)"
-              onClick={togglePicking}
-            />
-          }
-        >
+      {modes.length > 1 && (
+        <div role="group" aria-label="Brush mode" className="flex flex-wrap gap-1 px-1 pb-1">
+          {modes.map((mode) => {
+            const { label, icon: Icon } = MODES[mode]
+            return (
+              <Button
+                key={mode}
+                type="button"
+                size="xs"
+                variant={brush.mode === mode ? 'default' : 'outline'}
+                aria-pressed={brush.mode === mode}
+                className="flex-1"
+                onClick={() => setBrush({ mode })}
+              >
+                <Icon />
+                {label}
+              </Button>
+            )
+          })}
+        </div>
+      )}
+      {brush.mode === 'fixed' && (
+        <InspectorRow label="Angle">
           {(labelId) => (
             <ValueSlider
               min={0}
-              max={255}
+              max={360}
               step={1}
-              floor={0}
-              ceiling={255}
-              value={brush.amount}
+              suffix="°"
+              value={brush.angle}
               labelledBy={labelId}
-              onChange={(amount) => setBrush({ amount })}
+              onChange={(angle) => setBrush({ angle })}
             />
           )}
         </InspectorRow>
+      )}
+      {paint === 'color' ? (
+        <InspectorRow label="Color">
+          {(labelId) => (
+            <div className="ml-auto">
+              <ColorControl
+                value={brush.color}
+                onChange={(color) => setBrush({ color })}
+                labelledBy={labelId}
+              />
+            </div>
+          )}
+        </InspectorRow>
+      ) : (
+        brush.mode !== 'erase' && (
+          <InspectorRow
+            label={paint === 'flow' ? 'Strength' : 'Amount'}
+            trailing={
+              paint !== 'flow' && (
+                <IconButton
+                  icon={Pipette}
+                  size="sm"
+                  pressed={picking}
+                  aria-label="Pick up the amount from the mask"
+                  title="Pick up the amount from the mask (I)"
+                  onClick={togglePicking}
+                />
+              )
+            }
+          >
+            {(labelId) => (
+              <ValueSlider
+                min={0}
+                max={255}
+                step={1}
+                floor={0}
+                ceiling={255}
+                value={brush.amount}
+                labelledBy={labelId}
+                onChange={(amount) => setBrush({ amount })}
+              />
+            )}
+          </InspectorRow>
+        )
       )}
       <InspectorRow label="Size">
         {(labelId) => (

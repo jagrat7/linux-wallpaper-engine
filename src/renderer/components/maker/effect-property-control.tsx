@@ -132,7 +132,7 @@ export function EffectPropertyControl({
           value={String(value)}
           onChange={onChange}
           labelledBy={labelledBy}
-          mask={property.mask ? property.key : undefined}
+          paint={property.paint && { key: property.key, kind: property.paint }}
         />
       )
     default:

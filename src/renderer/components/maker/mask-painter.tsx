@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from 'react'
-import type { MakerDocument } from '@wallpaperx/contracts/maker'
+import type { MakerDocument, MakerPaint } from '@wallpaperx/contracts/maker'
 import { layerBox, layerPoint, sceneZoom, unzoomPoint, type PictureLayer } from '@/lib/maker'
 import {
   blankMask,
+  flowDirection,
+  maskFrom,
   maskImage,
   maskValue,
   startStroke,
@@ -15,6 +17,8 @@ import { asPercent } from './layer-overlay'
 
 interface MaskPainterProps {
   document: MakerDocument
+  /** What the slot's texture holds. */
+  paint: MakerPaint
   /** The picture as the preview draws it; see `placedPicture`. */
   layer: PictureLayer
   /** The texture in the effect's mask slot; empty while the effect has no mask. */
@@ -49,26 +53,63 @@ const encodeMask = (mask: Mask): Promise<Blob | null> => {
 }
 
 /** A texture's picture as a mask for a picture of `size`, stretched over it as effects do. */
-async function decodeMask(source: string, size: readonly [number, number]): Promise<Mask> {
+async function decodeMask(
+  source: string,
+  size: readonly [number, number],
+  paint: MakerPaint,
+): Promise<Mask> {
   const image = new Image()
   image.src = source
   await image.decode()
-  const mask = blankMask(size)
+  const mask = blankMask(size, paint)
   const { context } = canvasOf(mask)
   if (!context) return mask
   context.drawImage(image, 0, 0, mask.width, mask.height)
-  const { data } = context.getImageData(0, 0, mask.width, mask.height)
-  return { ...mask, pixels: mask.pixels.map((_, pixel) => data[pixel * 4]) }
+  return maskFrom(mask, context.getImageData(0, 0, mask.width, mask.height).data)
+}
+
+/** Draws which way a flow map moves the picture, as arrows that grow with its speed. */
+function drawFlow(context: CanvasRenderingContext2D, mask: Mask) {
+  const { width, height } = mask
+  const spacing = Math.max(8, Math.max(width, height) / 40)
+  context.clearRect(0, 0, width, height)
+  context.beginPath()
+  for (let y = spacing / 2; y < height; y += spacing) {
+    for (let x = spacing / 2; x < width; x += spacing) {
+      const [flowX, flowY] = flowDirection(mask, Math.floor(x), Math.floor(y))
+      const speed = Math.hypot(flowX, flowY)
+      if (speed < 0.05) continue
+      // Even a slow flow's arrow is long enough to read
+      const reach = (spacing * (0.2 + 0.25 * Math.min(1, speed))) / speed
+      const [reachX, reachY] = [flowX * reach, flowY * reach]
+      const [tipX, tipY] = [x + reachX, y + reachY]
+      context.moveTo(x - reachX, y - reachY)
+      context.lineTo(tipX, tipY)
+      context.moveTo(tipX - (reachX + reachY) * 0.6, tipY - (reachY - reachX) * 0.6)
+      context.lineTo(tipX, tipY)
+      context.lineTo(tipX - (reachX - reachY) * 0.6, tipY - (reachY + reachX) * 0.6)
+    }
+  }
+  context.lineCap = 'round'
+  for (const [color, share] of [
+    ['rgb(0 0 0 / 0.6)', 0.16],
+    ['white', 0.07],
+  ] as const) {
+    context.strokeStyle = color
+    context.lineWidth = spacing * share
+    context.stroke()
+  }
 }
 
 /**
- * Lies over the preview while an effect's mask is painted: a drag strokes the brush over the
+ * Lies over the preview while an effect's texture is painted: a drag strokes the brush over the
  * picture, wherever it is moved, scaled or turned. Each stroke is saved as it ends and is one undo
- * step. Without a mask an effect is everywhere, so painting first starts from nowhere, and any
+ * step. Without a mask an effect is everywhere, so painting one first starts from nowhere, and any
  * other mode from everywhere.
  */
 export function MaskPainter({
   document,
+  paint,
   layer,
   texture,
   brush,
@@ -80,6 +121,8 @@ export function MaskPainter({
   const canvas = useRef<HTMLCanvasElement>(null)
   const ring = useRef<HTMLDivElement>(null)
   const mask = useRef<Mask | null>(null)
+  // The slot was empty when the mask was made, and no stroke has changed it yet
+  const blank = useRef(false)
   const stroke = useRef<ReturnType<typeof startStroke> | null>(null)
   // The texture the canvas shows, and which load of one it came from: a stroke whose mask was
   // replaced while it was being saved, as by an undo, is dropped
@@ -98,6 +141,7 @@ export function MaskPainter({
     }
     const changed = area ?? (current && wholeMask(current))
     if (!current || !changed?.width || !changed.height) return
+    if (paint === 'flow') return drawFlow(context, current)
     context.putImageData(maskImage(current, changed, true), changed.x, changed.y)
   }
 
@@ -107,7 +151,7 @@ export function MaskPainter({
     stroke.current = null
     setLoading(true)
     const source = next ? await readTexture(next) : null
-    const loaded = source ? await decodeMask(source, layer.size).catch(() => null) : null
+    const loaded = source ? await decodeMask(source, layer.size, paint).catch(() => null) : null
     if (id !== load.current) return
     mask.current = loaded
     draw()
@@ -149,16 +193,24 @@ export function MaskPainter({
         if (event.button !== 0 || loading) return
         if (onPick) {
           const point = pointOn(event, event.currentTarget)
-          const value = mask.current ? maskValue(mask.current, [box.width, box.height], point) : 255
+          const value = mask.current
+            ? maskValue(mask.current, [box.width, box.height], point)
+            : paint === 'mask'
+              ? 255
+              : 0
           if (value !== null) onPick(value)
           return
         }
         event.currentTarget.setPointerCapture(event.pointerId)
         if (!mask.current) {
-          mask.current = blankMask(layer.size, brush.mode === 'paint' ? 0 : 255)
+          blank.current = true
+          mask.current = blankMask(layer.size, paint, brush.mode === 'paint' ? 0 : 255)
           draw()
         }
-        stroke.current = startStroke(mask.current, brush, [box.width, box.height])
+        // A fixed direction is the canvas's, and strokes run along the picture's own axes
+        const angle = brush.angle + (layer.rotation ?? 0)
+        const size = [box.width, box.height] as const
+        stroke.current = startStroke(mask.current, { ...brush, angle }, size)
         draw(stroke.current(pointOn(event, event.currentTarget)))
       }}
       onPointerMove={(event) => {
@@ -172,6 +224,14 @@ export function MaskPainter({
       onLostPointerCapture={() => {
         if (!stroke.current || !mask.current) return
         stroke.current = null
+        // A press that left an empty slot's mask as it was, such as one a flow has no way to follow
+        const [first] = mask.current.pixels
+        if (blank.current && mask.current.pixels.every((value) => value === first)) {
+          mask.current = null
+          draw()
+          return
+        }
+        blank.current = false
         const id = load.current
         saveStroke(encodeMask(mask.current), (saved) => {
           if (id !== load.current) return false

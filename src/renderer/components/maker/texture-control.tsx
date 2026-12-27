@@ -1,27 +1,39 @@
 import { use, useRef, useState } from 'react'
 import { Brush, Image } from 'lucide-react'
-import { MAKER_IMAGE_TYPES, MAKER_MASK_DIR, type MakerValue } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_IMAGE_TYPES,
+  MAKER_MASK_DIR,
+  type MakerPaint,
+  type MakerValue,
+} from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { TextureContext } from '@/hooks/use-mask-painting'
 import { cn } from '@/lib/utils'
 import { PANEL_FIELD } from './number-field'
 
+const PAINT_LABELS: Record<MakerPaint, string> = {
+  mask: 'mask',
+  depth: 'depth map',
+  flow: 'flow map',
+  color: 'colors',
+}
+
 /**
- * Picture picker for an effect's texture slot: imports a PNG or JPEG into the project. A mask can
+ * Picture picker for an effect's texture slot: imports a PNG or JPEG into the project. Most can
  * be painted over the preview instead, starting from the picture picked, if any.
  */
 export function TextureControl({
   value,
   onChange,
   labelledBy,
-  mask,
+  paint,
 }: {
   value: string
   onChange: (value: MakerValue) => void
   labelledBy: string
-  /** The slot's key, when it takes a mask. */
-  mask?: string
+  /** The slot's key and what the brush paints in it, when it can be painted. */
+  paint?: { key: string; kind: MakerPaint }
 }) {
   const { importTexture, painting, toggle } = use(TextureContext)
   const input = useRef<HTMLInputElement>(null)
@@ -37,7 +49,7 @@ export function TextureControl({
     }
   }
 
-  const name = value.startsWith(`${MAKER_MASK_DIR}/`) ? 'Painted mask' : value
+  const name = value.startsWith(`${MAKER_MASK_DIR}/`) ? 'Painted' : value
 
   return (
     <>
@@ -56,14 +68,14 @@ export function TextureControl({
           {importing ? 'Adding…' : name || 'Choose picture'}
         </span>
       </Button>
-      {mask && (
+      {paint && (
         <IconButton
           icon={Brush}
           size="sm"
-          pressed={painting === mask}
-          aria-label="Paint mask"
-          title={painting === mask ? 'Stop painting' : 'Paint on the preview'}
-          onClick={() => toggle(mask)}
+          pressed={painting?.key === paint.key}
+          aria-label={`Paint ${PAINT_LABELS[paint.kind]}`}
+          title={painting?.key === paint.key ? 'Stop painting' : 'Paint on the preview'}
+          onClick={() => toggle(paint.key, paint.kind)}
         />
       )}
       <input

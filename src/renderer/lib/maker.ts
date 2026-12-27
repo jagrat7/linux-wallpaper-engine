@@ -630,21 +630,27 @@ const UNCHANGED = 'No visible change until you adjust it'
 // What to expect from effects that show nothing in the preview at first
 const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean; untilPicked?: string }> =
   {
-    blend: { text: 'Pick a blend texture to blend over the picture', untilPicked: 'texture_1' },
-    blendgradient: {
-      text: 'Pick a blend texture to reveal over the picture',
+    blend: {
+      text: 'Paint or pick a blend texture to blend over the picture',
       untilPicked: 'texture_1',
     },
-    fire: { text: 'Pick a flow map to place the fire', untilPicked: 'texture_1' },
+    blendgradient: {
+      text: 'Paint or pick a blend texture to reveal over the picture',
+      untilPicked: 'texture_1',
+    },
+    fire: { text: 'Paint or pick a flow map to place the fire', untilPicked: 'texture_1' },
     opacity: { text: UNCHANGED, untilChanged: true },
     perspective: { text: UNCHANGED, untilChanged: true },
     shake: {
-      text: 'Pick a shake direction map to move part of the picture',
+      text: 'Paint or pick a shake direction map to move part of the picture',
       untilPicked: 'texture_1',
     },
     skew: { text: UNCHANGED, untilChanged: true },
     transform: { text: UNCHANGED, untilChanged: true },
-    waterflow: { text: 'Pick a flow map to animate water movement', untilPicked: 'texture_1' },
+    waterflow: {
+      text: 'Paint or pick a flow map to animate water movement',
+      untilPicked: 'texture_1',
+    },
     colorkey: { text: UNCHANGED, untilChanged: true },
     motionblur: { text: 'Only shows on a picture that moves' },
   }
@@ -701,19 +707,12 @@ export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDef
 /** A catalog group's name as a heading: `colorize` → `Colorize`. */
 export const groupLabel = (group: string): string => group.charAt(0).toUpperCase() + group.slice(1)
 
-// Sentences about painting a flow map, which the editor has no tool for
-const FLOW_SENTENCE = /[^.]*\b(masked areas|paint in the editor)\b[^.]*\.\s*/gi
-
-/**
- * An effect's description as plain text, without the catalog's HTML tags or its sentences about
- * painting a flow map.
- */
+/** An effect's description as plain text, without the catalog's HTML tags. */
 export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
   effect.description
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ')
-    .replace(FLOW_SENTENCE, '')
     .trim()
 
 /**
