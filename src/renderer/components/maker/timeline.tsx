@@ -15,6 +15,7 @@ import {
   type MakerKey,
 } from '@wallpaperx/contracts/maker-animation'
 import { IconButton } from '@/components/ui/icon-button'
+import { useCanDrawSpace } from '@/hooks/use-can-draw-space'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   channels,
@@ -28,7 +29,8 @@ import {
   setEvents,
   linkTargets,
 } from '@/lib/maker-timeline'
-import { layerLocked } from '@/lib/maker'
+import { cn } from '@/lib/utils'
+import { layerLocked, needsSpace } from '@/lib/maker'
 import { NumberField } from './number-field'
 import { TimelineEvents } from './timeline-events'
 
@@ -41,6 +43,7 @@ const modes = [
 export function Timeline({
   document,
   layer,
+  path,
   change,
   seek,
   live,
@@ -50,6 +53,8 @@ export function Timeline({
 }: {
   document: MakerDocument
   layer: MakerLayer | null
+  /** The camera path to key, rather than the camera itself. */
+  path?: number
   change: MakerChange
   seek: (frame: MakerPlayhead) => void
   live: boolean
@@ -65,9 +70,12 @@ export function Timeline({
   const [drag, setDrag] = useState<KeyDrag | null>(null)
   // As in the inspector, depth has nothing to act on while camera parallax is off
   const parallax = document.scene?.values.cameraparallax === true
-  const options = channels(layer, canAnimateLayers).filter(
-    ({ field }) => parallax || !field.startsWith('parallaxDepth.'),
-  )
+  const canDrawSpace = useCanDrawSpace()
+  const moves = layer && (canDrawSpace || !needsSpace(layer)) ? layer : null
+  const options = channels(moves, canAnimateLayers, {
+    space: document.space !== undefined,
+    path,
+  }).filter(({ field }) => parallax || !field.startsWith('parallaxDepth.'))
   const channel =
     options.find((option) => option.id === selected) ??
     options.find((option) => option.keys.length) ??
@@ -320,7 +328,12 @@ export function Timeline({
                 />
               ) : (
                 <>
-                  <label className="flex items-center gap-1">
+                  <label
+                    className={cn(
+                      'flex items-center gap-1',
+                      channel.path !== undefined && 'hidden',
+                    )}
+                  >
                     <Switch
                       checked={!!relative}
                       onCheckedChange={(checked) => configure({}, checked)}

@@ -45,7 +45,7 @@ export function FollowSettings({
   const [reverse, setReverse] = useState((keys[0]?.value ?? 0) > (keys.at(-1)?.value ?? 1))
   const [linear, setLinear] = useState(keys[0]?.linear ?? true)
   const paths = document.layers.filter((item) => item.kind === 'path')
-  if ((!paths.length && !follow) || layer.locked) return null
+  if (document.space || (!paths.length && !follow) || layer.locked) return null
   const update = (edit: (item: MakerTurnableLayer) => MakerLayer, group?: string) =>
     change(
       (current) =>

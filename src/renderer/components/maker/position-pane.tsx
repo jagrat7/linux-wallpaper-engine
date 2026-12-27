@@ -17,7 +17,9 @@ import {
   moveLayer,
 } from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
+import { CameraPosition } from './camera-position'
 import { NumberField } from './number-field'
+import { PlaceSettings } from './place-settings'
 import { ValueSlider } from './value-slider'
 
 interface PositionPaneProps {
@@ -50,6 +52,15 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
           : 'Unlock its parent to transform this layer'}
       </div>
     )
+
+  if (document.space && layer.kind !== 'path')
+    return (
+      <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
+        <PlaceSettings layer={layer} change={change} />
+      </div>
+    )
+  // A camera of a 2D scene is moved while looking through it
+  if (layer.kind === 'camera') return <CameraPosition layer={layer} change={change} />
 
   // In a turned group a layer's own place can lie past the canvas
   const free = layerBox(layer, document).parentAxes !== undefined

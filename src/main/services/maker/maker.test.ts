@@ -201,9 +201,29 @@ describe('MakerService', () => {
       canWrapLoop: false,
       canAnimateLayers: false,
       canRunEvents: false,
+      canDrawSpace: false,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })
+  })
+
+  it('offers what a newer renderer lists in its help', async () => {
+    const engine = path.join(env.bin.binDir, 'linux-wallpaperengine')
+    const old = fs.readFileSync(engine, 'utf8')
+    const features =
+      'wraploop, layer-keyframes, animation-events, camera-layers, state-machines, sprites'
+    const help = `if [ "$*" = --help ]; then echo '  Scene animation features: ${features}'; fi`
+    fs.writeFileSync(engine, old.replace('\n', `\n${help}\n`))
+    try {
+      expect(await app.run(maker.snapshot)).toMatchObject({
+        canWrapLoop: true,
+        canAnimateLayers: true,
+        canRunEvents: true,
+        canDrawSpace: true,
+      })
+    } finally {
+      fs.writeFileSync(engine, old)
+    }
   })
 
   it('saves in the order asked for, and finishes a save whose caller goes away', async () => {

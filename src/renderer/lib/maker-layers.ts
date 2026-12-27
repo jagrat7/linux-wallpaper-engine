@@ -77,11 +77,17 @@ export function duplicateLayer(document: MakerDocument, id: number) {
     return layer
   }
   const duplicate = { ...copy(source), name: layerLabel(source) + ' copy' }
-  const members = isMakerGroup(source)
-    ? document.layers
-        .filter((layer) => layerGroup(layer) === id)
-        .map((member) => ({ ...copy(member), parent: duplicate.id }))
-    : []
+  // A group in a 3D scene can hold groups
+  const membersOf = (group: MakerLayer, into: number): MakerLayer[] =>
+    isMakerGroup(group)
+      ? document.layers
+          .filter((layer) => layerGroup(layer) === group.id)
+          .flatMap((member) => {
+            const own = { ...copy(member), parent: into }
+            return [...membersOf(member, own.id), own]
+          })
+      : []
+  const members = membersOf(source, duplicate.id)
   return { ...document, layers: document.layers.toSpliced(index + 1, 0, ...members, duplicate) }
 }
 

@@ -46,7 +46,7 @@ test('creates a scene with a path and exposes path animation controls', async ({
   electron,
 }) => {
   await screen.getByRole('button', 'Create').tap()
-  await screen.getByRole('button', 'New 2D scene').tap()
+  await screen.getByRole('button', 'New scene').tap()
   const dialog = electron.locator('[role="dialog"]')
   await dialog.getByRole('textbox', 'Project name').fill('Path parity')
   await dialog.getByRole('button', 'Create scene').tap()

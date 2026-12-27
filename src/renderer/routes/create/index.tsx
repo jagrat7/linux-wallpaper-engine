@@ -129,7 +129,7 @@ function CreatePage() {
   const template = (
     <Button size="sm" variant="outline" onClick={() => setDialog('new')}>
       <PanelsTopLeft />
-      New 2D scene
+      New scene
     </Button>
   )
 

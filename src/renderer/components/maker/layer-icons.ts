@@ -9,6 +9,7 @@ import {
   Sparkles,
   Square,
   Type,
+  Video,
 } from 'lucide-react'
 import type { NewLayerKind } from '@/lib/maker'
 
@@ -21,6 +22,7 @@ export const LAYER_ICONS = {
   particle: Sparkles,
   sound: Music,
   light: Lightbulb,
+  camera: Video,
   group: Folder,
   path: Spline,
   composition: Layers,

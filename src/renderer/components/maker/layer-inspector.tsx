@@ -14,6 +14,7 @@ import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { useCanDrawSpace } from '@/hooks/use-can-draw-space'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
@@ -26,6 +27,10 @@ import {
   particleNote,
   presetPerspective,
   setCaption,
+  canGroup,
+  groupsFor,
+  needsSpace,
+  layerGroup,
   setLayerGroup,
   showLayerWhen,
   toggleCaptionInput,
@@ -39,6 +44,7 @@ import { PathSettings } from './path-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
+import { CameraSettings } from './camera-settings'
 import { InspectorRow } from './inspector-row'
 import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
@@ -120,6 +126,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
   const rig = makerRig(layer)
+  const canDrawSpace = useCanDrawSpace()
 
   if (typeof part === 'number') {
     const instance = makerLayerEffects(layer).find(({ id }) => id === part)
@@ -155,6 +162,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           {IMAGE_VALUES.filter(({ field }) => {
             if (field === 'alpha') return ['image', 'text', 'solid'].includes(layer.kind)
             if (field === 'brightness') return layer.kind === 'image'
+            // In a 3D scene it turns on three axes under Position
+            if (document.space) return false
             if (field === 'rotation' && layer.follow?.align) return false
             return !locked
           }).map(({ field, label, initial, ...range }) => {
@@ -178,7 +187,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          {layer.kind !== 'group' &&
+          {!document.space &&
+            layer.kind !== 'group' &&
             (layer.kind === 'particle' ||
               box.tiltX ||
               box.tiltY ||
@@ -248,7 +258,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       {layer.kind === 'light' && (
         <LightSettings
           layer={layer}
-          longest={Math.max(document.width, document.height)}
+          longest={document.space ? 30 : Math.max(document.width, document.height)}
+          space={document.space !== undefined}
           locked={locked}
           update={(field, edit) =>
             update(field, (current) =>
@@ -258,12 +269,17 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         />
       )}
 
+      {layer.kind === 'camera' && (
+        <CameraSettings document={document} layer={layer} change={change} />
+      )}
+
       {layer.kind === 'model' && (
         <p className="text-muted-foreground px-1 pb-1 text-xs">
           Lit by light layers, and by Ambient under Scene
         </p>
       )}
       {layer.kind === 'model' &&
+        !document.space &&
         !locked &&
         (['X', 'Y', 'Z'] as const).map((axis, index) => {
           const set = (degrees: number) =>
@@ -526,13 +542,18 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       {isMakerGroup(layer) &&
         document.layers.toReversed().map(
           (member) =>
-            (member.kind === 'image' || member.kind === 'solid') &&
-            !isMakerGroup(member) && (
+            canGroup(document, member) &&
+            (canDrawSpace || !needsSpace(member)) &&
+            groupsFor(document, member).some(({ id }) => id === layer.id) && (
               <InspectorRow key={member.id} label={layerLabel(member)}>
                 {(labelId) => (
                   <Switch
-                    checked={member.parent === layer.id}
-                    disabled={locked || layerLocked(document, member) || !!member.follow}
+                    checked={layerGroup(member) === layer.id}
+                    disabled={
+                      locked ||
+                      layerLocked(document, member) ||
+                      ('follow' in member && !!member.follow)
+                    }
                     onCheckedChange={(inGroup) =>
                       change((current) =>
                         setLayerGroup(current, member.id, inGroup ? layer.id : undefined),

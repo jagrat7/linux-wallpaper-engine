@@ -30,6 +30,8 @@ import {
 } from '../../utils/maker-project'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { freeAsset, freeName, toRgba } from './maker.files'
+import { starterScene } from './maker.starter'
+import { placeNew } from '@wallpaperx/maker-space'
 import { addModel } from './maker.models'
 
 interface Picture {
@@ -282,6 +284,14 @@ async function createProject(
       }
     } else if ('width' in action) {
       document = newDocument(action.title, action.width, action.height, null)
+      if (action.template === '3d') {
+        const starter = starterScene(action.title, action.width, action.height)
+        document = starter.document
+        for (const file of starter.files) {
+          await fs.mkdir(path.dirname(path.join(dir, file.path)), { recursive: true })
+          await fs.writeFile(path.join(dir, file.path), file.data)
+        }
+      }
     } else {
       throw new Error('The picture could not be read')
     }
@@ -331,7 +341,10 @@ export const writeAction = async (
     const { document } = await readProject(action.id, dir)
     await writeProject(
       dir,
-      buildProject({ ...document, layers: [...document.layers, layer(document)] }),
+      buildProject({
+        ...document,
+        layers: [...document.layers, placeNew(document, layer(document))],
+      }),
       assetsDir,
     )
   }

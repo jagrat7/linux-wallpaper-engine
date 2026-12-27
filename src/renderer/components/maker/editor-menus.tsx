@@ -41,6 +41,7 @@ const openExternalAtom = rpcMutation('window.openExternal')
 
 /** The editor menus share commands with the toolbar and layer list. */
 export function EditorMenus({
+  cameras,
   project,
   projects,
   editor,
@@ -58,6 +59,8 @@ export function EditorMenus({
   onStacked,
   canSplit,
 }: {
+  /** The renderer sees a scene through camera layers. */
+  cameras: boolean
   project: MakerProject
   projects: MakerProject[]
   editor: ReturnType<typeof useMakerEditor>
@@ -185,6 +188,11 @@ export function EditorMenus({
           <DropdownMenuItem inset onSelect={() => add('light')}>
             Add light
           </DropdownMenuItem>
+          {cameras && (
+            <DropdownMenuItem inset onSelect={() => add('camera')}>
+              Add camera
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={!selected}

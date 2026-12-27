@@ -23,8 +23,10 @@ const SHAPE_OPTIONS = MAKER_LIGHT_SHAPES.map((value) => ({ value, label: SHAPE_L
 
 interface LightSettingsProps {
   layer: LightLayer
-  /** The canvas's longest side, which the distances go by. */
+  /** The canvas's longest side, or as many scene units, which the distances go by. */
   longest: number
+  /** In a 3D scene, where it is turned like any other layer. */
+  space?: boolean
   /** A locked light keeps pointing where it does. */
   locked: boolean
   /** Changes some settings; `field` groups quick edits to one into one undo step. */
@@ -32,7 +34,13 @@ interface LightSettingsProps {
 }
 
 /** The settings of a light layer: its shape, its colour, and what that shape has besides. */
-export function LightSettings({ layer, longest, locked, update }: LightSettingsProps) {
+export function LightSettings({
+  layer,
+  longest,
+  space = false,
+  locked,
+  update,
+}: LightSettingsProps) {
   const { direction, tilt, cone, length } = { ...MAKER_LIGHT_DEFAULTS, ...layer }
   const sliders: {
     label: string
@@ -56,8 +64,9 @@ export function LightSettings({ layer, longest, locked, update }: LightSettingsP
     {
       label: 'Reach',
       value: layer.radius,
-      min: 1,
-      max: longest * 3,
+      min: space ? 0.1 : 1,
+      max: space ? longest : longest * 3,
+      step: space ? 0.1 : 1,
       shapes: ['point', 'spot', 'tube'],
       edit: (radius) => ({ radius }),
     },
@@ -67,7 +76,7 @@ export function LightSettings({ layer, longest, locked, update }: LightSettingsP
       min: -180,
       max: 180,
       suffix: '°',
-      shapes: ['spot', 'directional', 'tube'],
+      shapes: space ? [] : ['spot', 'directional', 'tube'],
       edit: (value) => ({ direction: value }),
     },
     {
@@ -76,7 +85,7 @@ export function LightSettings({ layer, longest, locked, update }: LightSettingsP
       min: 0,
       max: 90,
       suffix: '°',
-      shapes: ['spot', 'directional'],
+      shapes: space ? [] : ['spot', 'directional'],
       edit: (value) => ({ tilt: value }),
     },
     {
@@ -100,8 +109,9 @@ export function LightSettings({ layer, longest, locked, update }: LightSettingsP
     {
       label: 'Length',
       value: length,
-      min: 1,
+      min: space ? 0.1 : 1,
       max: longest,
+      step: space ? 0.1 : 1,
       shapes: ['tube'],
       edit: (value) => ({ length: value }),
     },

@@ -1,4 +1,5 @@
 import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
+import { MakerCameraFields, MakerCameraPose, MakerPlace, MakerView } from './maker-space'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
 import { PROPERTY_CONTROL_TYPES } from './wallpaper'
@@ -182,6 +183,8 @@ const HDR_BLOOM = [...BLOOM, { key: 'hdr', value: 1 }]
 
 export interface MakerSceneSection {
   title: string
+  /** Only in one kind of scene; both have it when left out. */
+  only?: '2d' | '3d'
   /** The option that turns the section on; the rest show only while it is on. */
   toggle?: MakerEffectProperty
   options: MakerEffectProperty[]
@@ -401,6 +404,31 @@ export const MAKER_SCENE_SECTIONS: MakerSceneSection[] = [
   },
 ]
 
+// The view of a 3D scene (IScene in lib.sceneScript.d.ts), with the ranges its editor offers
+MAKER_SCENE_SECTIONS.push({
+  title: 'View',
+  only: '3d',
+  options: [
+    sceneOption({
+      key: 'fov',
+      label: 'Field of view',
+      control: 'slider',
+      default: 50,
+      min: 5,
+      max: 150,
+      step: 1,
+    }),
+    sceneOption({ key: 'nearz', label: 'Nearest drawn', control: 'number', default: 0.1 }),
+    sceneOption({ key: 'farz', label: 'Farthest drawn', control: 'number', default: 10000 }),
+    sceneOption({
+      key: 'transparentsorting',
+      label: 'Sort see-through layers',
+      control: 'bool',
+      default: false,
+    }),
+  ],
+})
+
 /** Every scene option, toggles included. */
 export const MAKER_SCENE_OPTIONS = MAKER_SCENE_SECTIONS.flatMap((section) => [
   ...(section.toggle ? [section.toggle] : []),
@@ -594,6 +622,8 @@ const MakerLayerBase = {
   locked: Schema.optional(Schema.Boolean),
   /** Centre of the layer in canvas pixels from the top left; scene.json counts Y up from the bottom. */
   origin: Pair,
+  /** Where it is in a 3D scene, which has no canvas: it goes by this rather than `origin`. */
+  place: Schema.optional(MakerPlace),
   ...ScriptFields,
   /** Layer field (`visible`, a text layer's `color` or `text`) to the user property that drives it. */
   bindings: Bindings,
@@ -709,6 +739,11 @@ export const MakerLayer = Schema.Union([
     size: Schema.Finite.check(Schema.isGreaterThan(0)),
     /** Degrees around X, Y and Z. */
     rotation: Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
+    /** How far in front of the canvas it is, in pixels. */
+    depth: Schema.optional(Schema.Finite),
+    parent: Parent,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
   }),
   /** A light, which 3D models are lit by. Pictures are not. */
   Schema.Struct({
@@ -728,6 +763,18 @@ export const MakerLayer = Schema.Union([
     cone: Schema.optional(Pair),
     /** How long a tube is, in canvas pixels. */
     length: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+    parent: Parent,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
+  }),
+  /** What the scene is seen through: the topmost visible one, along its paths when it has any. */
+  Schema.Struct({
+    ...MakerLayerBase,
+    ...MakerCameraFields,
+    kind: Schema.Literal('camera'),
+    parent: Parent,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
   }),
   /** An empty layer the pictures and solids in it move with. */
   Schema.Struct({
@@ -735,6 +782,8 @@ export const MakerLayer = Schema.Union([
     ...LayerAngles,
     kind: Schema.Literal('group'),
     follow: Follow,
+    /** Groups go in groups in a 3D scene only. */
+    parent: Parent,
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
   }),
@@ -751,6 +800,8 @@ export const MakerLayer = Schema.Union([
     ...DrawnLayer,
     kind: Schema.Literal('text'),
     alpha: Opacity,
+    /** In a 3D scene only. */
+    parent: Parent,
     /** Render the outline of each glyph at the display scale. */
     smooth: Schema.optional(Schema.Boolean),
     tracks: Schema.optional(MakerTracks),
@@ -868,6 +919,8 @@ export const MakerDocument = Schema.Struct({
   /** Canvas size in pixels: the scene's orthogonal projection. */
   width: Schema.Int.check(Schema.isGreaterThan(0)),
   height: Schema.Int.check(Schema.isGreaterThan(0)),
+  /** A 3D scene's view. A 2D scene, laid out on the canvas, has none. */
+  space: Schema.optional(MakerView),
   /** Bottom layer first, the order scene.json draws them in. */
   layers: Schema.mutable(Schema.Array(MakerLayer)),
   properties: Schema.mutable(Schema.Array(MakerUserProperty)),
@@ -937,12 +990,13 @@ export const MakerAction = Schema.Union([
     image: MakerImageInput,
     template: Schema.optional(Schema.Literal('flag')),
   }),
-  /** A blank 2D scene, with no imported files and no layers. */
+  /** A blank 2D scene, with no imported files and no layers, or the 3D template. */
   Schema.Struct({
     kind: Schema.Literal('create'),
     title: Schema.Trim.check(Schema.isNonEmpty()),
     width: CanvasSide,
     height: CanvasSide,
+    template: Schema.optional(Schema.Literal('3d')),
   }),
   /** Save As copies the entire source project, so edits to either stay independent. */
   Schema.Struct({
@@ -981,6 +1035,8 @@ export const MakerAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal('preview'),
     frame: Schema.optional(MakerPlayhead),
+    /** Where to look from, kept until told otherwise; null goes back to the scene's own view. */
+    view: Schema.optional(Schema.NullOr(MakerCameraPose)),
     id: MakerProjectId,
     document: MakerDocument,
   }),
@@ -1020,6 +1076,8 @@ export interface MakerSnapshot {
   canAnimateLayers: boolean
   /** Whether the renderer calls `animationEvent` in a layer's scripts. */
   canRunEvents: boolean
+  /** Whether it places every layer in a 3D scene, groups models and lights, and plays camera layers. */
+  canDrawSpace: boolean
   projects: MakerProject[]
 }
 
@@ -1103,13 +1161,17 @@ const FIRST_MAKER_ID = 17
 export type MakerPath = Extract<MakerLayer, { kind: 'path' }>
 
 /** A layer its `rotation`, `tiltX` and `tiltY` turn and tilt, and keyframes can move. */
-export type MakerTurnableLayer = Exclude<MakerLayer, { kind: 'sound' | 'model' | 'light' | 'path' }>
+export type MakerTurnableLayer = Exclude<
+  MakerLayer,
+  { kind: 'sound' | 'model' | 'light' | 'path' | 'camera' }
+>
 
 export const isMakerLayerTurnable = (layer: MakerLayer): layer is MakerTurnableLayer =>
   layer.kind !== 'sound' &&
   layer.kind !== 'model' &&
   layer.kind !== 'light' &&
-  layer.kind !== 'path'
+  layer.kind !== 'path' &&
+  layer.kind !== 'camera'
 
 /** Whether a layer can have effects: a picture or a caption. */
 export const takesMakerEffects = (
@@ -1136,6 +1198,7 @@ export const nextMakerId = (document: MakerDocument): number =>
       ),
       ...(makerRig(layer)?.animations ?? []).map(({ id }) => id),
       ...(layer.kind === 'image' && layer.skeleton ? [layer.skeleton.id] : []),
+      ...(layer.kind === 'camera' ? layer.paths.map(({ id }) => id) : []),
     ]),
   ) + 1
 

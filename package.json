@@ -88,6 +88,7 @@
     "@uidotdev/usehooks": "^2.4.1",
     "@wallpaperx/contracts": "workspace:*",
     "@wallpaperx/maker-path": "workspace:*",
+    "@wallpaperx/maker-space": "workspace:*",
     "@wallpaperx/provider-setup": "workspace:*",
     "@wallpaperx/wallpaper-key": "workspace:*",
     "@wallpaperx/workshop-cursor": "workspace:*",

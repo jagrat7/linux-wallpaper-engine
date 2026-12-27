@@ -30,7 +30,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment and progress animation. Linux 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
-| 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
+| 23 | 3D scenes | [x] A 3D template, cameras and camera paths; see [3D scenes](#3d-scenes). Workshop publishing is left out: since 2.9, uploads made outside Wallpaper Engine get the uploader banned. |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -89,7 +89,7 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 - IK (`FUN_14026d9b0`): FABRIK in ten rounds. A controller of kind 0 is the target, one of kind 1 the side the joints bend to, and the last bone takes the target's angle.
 - `blendin`, `blendout` and `blendtime` (`FUN_140268950`): linear, over at most half the clip. A clip that repeats fades in once, but out at every end.
 
-**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. `general.lightconfig` counts them, as Wallpaper Engine picks its shaders by it. They light 3D models only: a picture takes light in Wallpaper Engine when its material turns `LIGHTING` on, which Create doesn't offer. Shadows, volumetric light and light cookies are left out.
+**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. They light 3D models only: a picture takes light in Wallpaper Engine when its material turns `LIGHTING` on, which Create doesn't offer. Shadows, volumetric light and light cookies are left out.
 
 **OBJ and FBX files become 3D models** (`src/main/utils/model-scene.ts`). three.js reads them, and `src/main/utils/mdl-writer.ts` writes the `.mdl`: version 19 for one that stands still, which every version of the renderer draws, and 23 for one with bones. An FBX brings its bones and animations, sampled 30 times a second. Each material gets its picture (PNG, JPEG or TGA, beside the file or inside it) or its plain colour. three.js 0.183 misreads turns whose X, Y and Z have different keys, which is how Blender writes them, so `src/main/utils/fbx-keys.ts` evens them out first.
 
@@ -103,6 +103,24 @@ Still open:
 - Joint limits (`ikce`), ropes (`ikm`) and rules that tie one bone to another. No puppet at hand has them; the renderer steps over them.
 - In a puppet the editor saved: blend shapes, clipping masks, controllers, IK sets, attachments, and the curves of its keys, which are followed in straight lines.
 - Bone physics on 3D models, morphs, and bone opacity.
+
+## 3D scenes
+
+**File → New → 3D scene** starts from a cube on a floor with a light and a camera. It is ours: Wallpaper Engine 2.9 builds its own template in code (`USE_TEMPLATE_3D` in `wallpaperui.dll`) and ships no files for it. A 3D scene has `orthogonalprojection: null`, and every layer has a `place` in `maker.json`: position, rotation and scale on three axes, in scene units with Y up.
+
+| In the view | What it does |
+|---|---|
+| Right-drag, with W A S D Q E | Looks around and flies. The wheel then sets the speed, as in Wallpaper Engine |
+| Alt-drag, middle-drag, wheel | Circles what is looked at, slides, goes nearer |
+| Move, Rotate, Scale | Handles along the scene's axes or the layer's own |
+
+The renderer draws the scene and the editor only its outlines and handles over it, from the same view. Layers go in groups, and groups in groups. Particles do not, as the renderer draws them apart from their group.
+
+**Cameras** (`CameraSequence.cpp`) follow the [2.9 documentation](https://docs.wallpaperengine.io/en/scene/models/camera.html): the topmost visible one has the view; its paths play at random or in order, repeat or not, and can switch the camera off at the end. A path is written to `scripts/camera_paths_<id>.json` with the channels `center`, `eye`, `up`, `fov` and `zoom` beside shared `options`, as `wallpaper64.exe` 2.9.74 reads it (`0x1402508d0`). The older form with timed `transforms` (`0x14018e0ef`), which the installed default projects use, plays too. Between its timestamps we go straight; how Wallpaper Engine eases there was not read.
+
+Still open:
+
+- A camera path on a global timeline or the time of day.
 
 ## SceneScript
 

@@ -13,6 +13,7 @@ import {
   Spline,
   Square,
   Type,
+  Video,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,11 +28,21 @@ interface AddLayerMenuProps {
   /** Adds a layer of a kind; a picture, model or sound one asks for its file first. */
   onAdd: (kind: NewLayerKind) => void
   addingImage: boolean
+  /** In a 3D scene, which has no canvas to draw a path on. */
+  space?: boolean
+  /** The renderer sees a scene through camera layers. */
+  cameras?: boolean
   browse: () => void
 }
 
 /** Adds a layer; it spins while a picture or sound is being added. */
-export function AddLayerMenu({ onAdd, addingImage, browse }: AddLayerMenuProps) {
+export function AddLayerMenu({
+  onAdd,
+  addingImage,
+  browse,
+  space = false,
+  cameras = false,
+}: AddLayerMenuProps) {
   // A caption is added once the menu has closed, so focus can go to its text and stay: added
   // straight away, it can unfold Effects and move the closing menu under the pointer, which takes
   // focus back. Other kinds put focus nowhere, so it goes back to Add
@@ -100,14 +111,22 @@ export function AddLayerMenu({ onAdd, addingImage, browse }: AddLayerMenuProps) 
             <Layers className="size-4" />
             Composition
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => add('path')}>
-            <Spline className="size-4" />
-            Path
-          </DropdownMenuItem>
+          {!space && (
+            <DropdownMenuItem onClick={() => add('path')}>
+              <Spline className="size-4" />
+              Path
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onClick={() => add('light')}>
             <Lightbulb className="size-4" />
             Light
           </DropdownMenuItem>
+          {cameras && (
+            <DropdownMenuItem onClick={() => add('camera')}>
+              <Video className="size-4" />
+              Camera
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onClick={() => add('sound')}>
             <Music className="size-4" />
             Sound

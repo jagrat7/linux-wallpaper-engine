@@ -128,6 +128,7 @@ export class MakerService extends Context.Service<
           canWrapLoop: accepts.includes('wraploop'),
           canAnimateLayers: accepts.includes('layer-keyframes'),
           canRunEvents: accepts.includes('animation-events'),
+          canDrawSpace: accepts.includes('camera-layers'),
           projects,
         } satisfies MakerSnapshot
       })
@@ -145,7 +146,7 @@ export class MakerService extends Context.Service<
           const action = yield* Schema.decodeUnknownEffect(MakerAction)(input)
           if (action.kind === 'preview') {
             const live = yield* fromPromise(() =>
-              showInPreview(action.id, action.document, action.frame),
+              showInPreview(action.id, action.document, action.frame, action.view),
             )
             return { success: true, live } satisfies MakerResult
           }

@@ -84,6 +84,12 @@ const assets: Asset[] = [
     description: 'Light a 3D model with a point, spot, directional or tube light.',
   },
   {
+    category: 'Utilities',
+    name: 'Camera',
+    kind: 'camera',
+    description: 'Show the scene from another place, or fly through it along paths.',
+  },
+  {
     category: 'Presets',
     name: 'Clock',
     kind: 'text',
@@ -106,11 +112,14 @@ const assets: Asset[] = [
 
 /** Search the same asset catalog in a gallery or compact list. */
 export function AssetBrowser({
+  cameras,
   project,
   live,
   onAdd,
   onClose,
 }: {
+  /** The renderer sees a scene through camera layers. */
+  cameras: boolean
   project: MakerProject
   live: boolean
   onAdd: AddAsset
@@ -119,18 +128,22 @@ export function AssetBrowser({
   const [query, setQuery] = useState('')
   const [chosen, setChosen] = useState<Asset>()
   const [list, setList] = useState(false)
-  const matches = assets.filter((item) =>
-    query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .every((word) =>
-        [item.category, item.name, item.kind, item.description]
-          .join(' ')
-          .toLowerCase()
-          .includes(word),
-      ),
-  )
+  const matches = assets
+    .filter(({ kind }) => cameras || kind !== 'camera')
+    // A path is drawn on the canvas
+    .filter(({ kind }) => !project.document.space || kind !== 'path')
+    .filter((item) =>
+      query
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .every((word) =>
+          [item.category, item.name, item.kind, item.description]
+            .join(' ')
+            .toLowerCase()
+            .includes(word),
+        ),
+    )
   const selected = chosen && matches.includes(chosen) ? chosen : matches[0]
   const icon = (asset: Asset) => asset.icon ?? LAYER_ICONS[asset.kind]
   const Icon = selected && (selected.icon ?? LAYER_ICONS[selected.kind])

@@ -1,3 +1,4 @@
+import type { MakerCameraPose } from '@wallpaperx/contracts/maker-space'
 import type { MakerPlayhead } from '@wallpaperx/contracts/maker-animation'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useAtomSet } from '@effect/atom-react'
@@ -46,10 +47,11 @@ const refreshProjectAtom = rpcAction((id: MakerProject['id'], get) =>
  * Applies an edit to the document being edited; the editor shows it and saves it. Every edit is
  * its own undo step, except edits to the same `group` in one pointer gesture, such as a slider
  * or a layer dragged, or in quick succession, such as typing. `removed` names what the edit took away, so the editor can offer it back.
+ * A `quiet` one is saved without an undo step of its own.
  */
 export type MakerChange = (
   edit: (document: MakerDocument) => MakerDocument,
-  options?: { removed?: string; group?: string },
+  options?: { removed?: string; group?: string; quiet?: boolean },
 ) => void
 
 interface History {
@@ -80,6 +82,8 @@ export function useMakerEditor(project: MakerProject) {
   const [shownLive, setShownLive] = useState(true)
   const sending = useRef(false)
   const frame = useRef<MakerPlayhead>(0)
+  // Where the preview is looked at from, when not from the scene's own view
+  const view = useRef<MakerCameraPose | null>(null)
   const previewPending = useRef(false)
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -138,6 +142,7 @@ export function useMakerEditor(project: MakerProject) {
       const action = {
         kind: 'preview',
         frame: frame.current,
+        view: view.current,
         id: project.id,
         document: latest.current,
       } as const
@@ -198,6 +203,7 @@ export function useMakerEditor(project: MakerProject) {
     const previous = latest.current
     const next = edit(previous)
     if (next === previous) return
+    if (options?.quiet) return show(next)
     record(previous, options?.group)
     if (options?.removed) {
       const notice = { label: options.removed, at: Date.now() }
@@ -223,7 +229,8 @@ export function useMakerEditor(project: MakerProject) {
     }
     setSteps({ undo: history.current.past.length, redo: history.current.future.length })
     setRemoved(null)
-    show(target)
+    // The view stays where the user looks from
+    show(target.space && current.space ? { ...target, space: current.space } : target)
   }
 
   // The app window stays open until the newest edit is saved, then closes; when the save fails it
@@ -283,8 +290,13 @@ export function useMakerEditor(project: MakerProject) {
       frame.current = position
       void showLatestLive()
     },
+    look: (pose: MakerCameraPose | null) => {
+      if (pose === view.current) return
+      view.current = pose
+      void showLatestLive()
+    },
     restoreFrame: () => {
-      if (frame.current !== 0) void showLatestLive()
+      if (frame.current !== 0 || view.current) void showLatestLive()
     },
     flush,
     retry,

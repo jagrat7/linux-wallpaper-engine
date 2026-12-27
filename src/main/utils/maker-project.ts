@@ -20,7 +20,6 @@ import {
   MAKER_TEXT_PADDING,
   MAKER_PARTICLE_VALUES,
   MAKER_PROJECT_PREFIX,
-  MAKER_SCENE_OPTIONS,
   findMakerEffect,
   makerLayerEffects,
   isMakerGroup,
@@ -52,6 +51,8 @@ import {
   curveKeys,
   playbackFrame,
 } from '@wallpaperx/contracts/maker-animation'
+import { MAKER_CAMERA_FOV, type MakerCameraPose } from '@wallpaperx/contracts/maker-space'
+import { makerSceneSections } from '@wallpaperx/maker-space'
 import { followedPath, followPose, pathHandles } from '@wallpaperx/maker-path'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
@@ -65,6 +66,14 @@ import {
   collectScriptOutput,
 } from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
+import {
+  cameraFields,
+  cameraPathFile,
+  cameraPaths,
+  lookFrom,
+  placeFields,
+  toRadians,
+} from './maker-space'
 import { writeMdl } from './mdl-writer'
 import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
 
@@ -145,10 +154,18 @@ const bound = (value: MakerValue, binding: MakerBinding | undefined, known: Read
   binding && known.has(makerBindingName(binding)) ? { user: binding, value } : value
 
 /** Every scene option as scene.json's `general` block writes it, defaults included. */
-function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<string>) {
+function sceneOptions(
+  scene: MakerSceneSettings | undefined,
+  known: ReadonlySet<string>,
+  space: boolean,
+) {
   const settings = scene ?? { values: {} }
+  const options = makerSceneSections(space).flatMap(({ toggle, options }) => [
+    ...(toggle ? [toggle] : []),
+    ...options,
+  ])
   return Object.fromEntries(
-    MAKER_SCENE_OPTIONS.map((option) => {
+    options.map((option) => {
       const value = makerEffectValue(settings, option)
       const written = option.control === 'color' ? unitColor(String(value)) : value
       return [
@@ -389,6 +406,60 @@ const animationLayers = (rig?: MakerRig) =>
       }
     : {}
 
+type Kind<K extends MakerLayer['kind']> = Extract<MakerLayer, { kind: K }>
+
+/** Wallpaper Engine's own layer models; in a 3D scene, those that what is nearer covers. */
+const utilModel = (name: string, space: boolean) =>
+  `models/util/${name}${space ? '_depthtest' : ''}.json`
+
+/** Places a model on a 2D scene's canvas: by its size in pixels, `x` and `y` being its group's corner. */
+function flatModel(
+  object: Record<string, unknown>,
+  layer: Kind<'model'>,
+  y: number,
+  x: number,
+  timing: MakerTiming,
+  frame?: MakerPlayhead,
+) {
+  const [pitch, yaw, roll] = layer.rotation.map(toRadians)
+  const scale = layer.size / layer.extent
+  Object.assign(object, {
+    origin: vector(layer.origin[0] - x, y - layer.origin[1], layer.depth ?? 0),
+    // Clockwise about Z, like a picture's rotation
+    angles: vector(pitch, yaw, -roll),
+    scale: vector(scale, scale, scale),
+  })
+  animate(object, layer, 'origin', 0, timing, frame, (v, axis) =>
+    axis === 0 ? v - x : axis === 1 ? y - v : v,
+  )
+  animate(object, layer, 'angles', 0, timing, frame, (v, axis) => toRadians(axis === 2 ? -v : v))
+  // One size keys all three axes
+  const sizes = layer.tracks?.['scale.0']
+  if (!sizes) return
+  const tracks = { 'scale.0': sizes, 'scale.1': sizes, 'scale.2': sizes }
+  animate(object, { ...layer, tracks }, 'scale', 0, timing, frame, (v) => v / layer.extent)
+}
+
+/** Places a light on a 2D scene's canvas. */
+function flatLight(
+  object: Record<string, unknown>,
+  layer: Kind<'light'>,
+  y: number,
+  x: number,
+  timing: MakerTiming,
+  frame?: MakerPlayhead,
+) {
+  const { direction, tilt } = { ...MAKER_LIGHT_DEFAULTS, ...layer }
+  object.origin = vector(layer.origin[0] - x, y - layer.origin[1], layer.depth)
+  animate(object, layer, 'origin', 0, timing, frame, (v, axis) =>
+    axis === 0 ? v - x : axis === 1 ? y - v : v,
+  )
+  if (layer.shape === 'point') return
+  // A light points along its own X. Clockwise about Z, like a picture's rotation
+  object.angles = vector(0, layer.shape === 'tube' ? 0 : toRadians(tilt), toRadians(-direction))
+  animate(object, layer, 'angles', 0, timing, frame, (v, axis) => toRadians(axis === 2 ? -v : v))
+}
+
 function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
@@ -398,6 +469,7 @@ function layerObject(
   frame?: MakerPlayhead,
   modelStem?: string,
   native = false,
+  space = false,
 ): Record<string, unknown> | null {
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
@@ -416,8 +488,9 @@ function layerObject(
   // Wallpaper Engine picks the camera layer by layer, so a composition's has to be set on the
   // layers in it too
   const perspective =
-    (layer.kind !== 'particle' && 'perspective' in layer && layer.perspective) ||
-    (group?.kind === 'image' && group.perspective)
+    !space &&
+    ((layer.kind !== 'particle' && 'perspective' in layer && layer.perspective) ||
+      (group?.kind === 'image' && group.perspective))
   const scale = isMakerLayerTurnable(layer) && layer.scale
   const base = {
     disablepropagation: false,
@@ -432,6 +505,7 @@ function layerObject(
     ...(perspective && { perspective }),
     ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
     ...(visible !== true && { visible }),
+    ...(space && placeFields(layer.place)),
   }
 
   const effects = makerLayerEffects(layer).flatMap(
@@ -444,11 +518,20 @@ function layerObject(
       value: MakerValue,
       convert?: (value: number, axis: number) => number,
     ) => animate(base, layer, key, value, timing, frame, convert)
-    apply('origin', base.origin, (v, axis) => (axis === 0 ? v - x : y - v))
+    const placed = isMakerLayerTurnable(layer)
+    if (placed || space)
+      apply(
+        'origin',
+        base.origin,
+        space ? undefined : (v, axis) => (axis === 0 ? v - x : axis === 1 ? y - v : v),
+      )
     if ((layer.kind === 'image' || layer.kind === 'solid') && layer.visible) apply('visible', true)
-    if (layer.kind !== 'group' && layer.kind !== 'text') apply('parallaxDepth', vector(1, 1))
-    apply('scale', vector(1, 1, 1))
-    apply('angles', vector(0, 0, 0), turnAngle)
+    if (placed && layer.kind !== 'group' && layer.kind !== 'text')
+      apply('parallaxDepth', vector(1, 1))
+    if (placed || space) {
+      apply('scale', vector(1, 1, 1))
+      apply('angles', vector(0, 0, 0), space ? toRadians : turnAngle)
+    }
     if (layer.kind === 'group' && frame === undefined) finishAnimations(layer, [base])
   }
   if (layer.kind === 'image') {
@@ -463,7 +546,7 @@ function layerObject(
       ...animationLayers(layer.puppet ?? (layer.skeleton && skeletonRig(layer.skeleton))),
       ...(effects.length > 0 && { effects }),
       image:
-        layer.texture === undefined ? 'models/util/composelayer.json' : `models/${modelStem}.json`,
+        layer.texture === undefined ? utilModel('composelayer', space) : `models/${modelStem}.json`,
       size: vector(layer.size[0], layer.size[1]),
     }
     animate(image, layer, 'alpha', 1, timing, frame)
@@ -477,7 +560,7 @@ function layerObject(
     const solid = {
       ...base,
       ...(layer.alpha !== undefined && { alpha: bound(layer.alpha, layer.bindings?.alpha, known) }),
-      image: 'models/util/solidlayer.json',
+      image: utilModel('solidlayer', space),
       size: vector(...layer.size),
       color: unitColor(layer.color),
     }
@@ -487,33 +570,35 @@ function layerObject(
     return solid
   }
 
-  if (layer.kind === 'model') {
-    const scale = layer.size / layer.extent
-    const [pitch, yaw, roll] = layer.rotation.map((degrees) => (degrees * Math.PI) / 180)
-    return {
+  if (layer.kind === 'camera') {
+    const camera = {
       ...base,
-      // Clockwise about Z, like a picture's rotation
-      angles: vector(pitch, yaw, -roll),
+      // A 2D scene's camera is where it is off the middle of the canvas, with Y up
+      ...(!space && { origin: vector(...layer.origin, 0) }),
+      ...cameraFields(layer),
+    }
+    if (!space) animate(camera, layer, 'origin', 0, timing, frame)
+    animate(camera, layer, 'fov', layer.fov, timing, frame)
+    animate(camera, layer, 'zoom', layer.zoom, timing, frame)
+    if (frame === undefined) finishAnimations(layer, [camera])
+    return camera
+  }
+
+  if (layer.kind === 'model') {
+    const model = {
+      ...base,
       ...animationLayers(layer.rig),
       model: layer.model,
-      scale: vector(scale, scale, scale),
     }
+    if (!space) flatModel(model, layer, y, x, timing, frame)
+    if (frame === undefined) finishAnimations(layer, [model])
+    return model
   }
 
   if (layer.kind === 'light') {
-    const { direction, tilt, cone, length } = { ...MAKER_LIGHT_DEFAULTS, ...layer }
-    const turned = layer.shape !== 'point'
-    return {
+    const { cone, length } = { ...MAKER_LIGHT_DEFAULTS, ...layer }
+    const light = {
       ...base,
-      origin: vector(layer.origin[0], height - layer.origin[1], layer.depth),
-      // A light points along its own X. Clockwise about Z, like a picture's rotation
-      ...(turned && {
-        angles: vector(
-          0,
-          layer.shape === 'tube' ? 0 : (tilt * Math.PI) / 180,
-          (-direction * Math.PI) / 180,
-        ),
-      }),
       light: `l${layer.shape}`,
       color: unitColor(layer.color),
       intensity: layer.intensity,
@@ -521,6 +606,14 @@ function layerObject(
       ...(layer.shape === 'spot' && { innercone: cone[0], outercone: cone[1] }),
       ...(layer.shape === 'tube' && { controlpoint: vector(length, 0, 0) }),
     }
+    if (!space) flatLight(light, layer, y, x, timing, frame)
+    animate(light, layer, 'color', WHITE, timing, frame)
+    animate(light, layer, 'intensity', 1, timing, frame)
+    animate(light, layer, 'radius', 1, timing, frame)
+    animate(light, layer, 'innercone', cone[0], timing, frame)
+    animate(light, layer, 'outercone', cone[1], timing, frame)
+    if (frame === undefined) finishAnimations(layer, [light])
+    return light
   }
 
   if (layer.kind === 'path') {
@@ -804,7 +897,8 @@ export function buildProject(
             {
               blending: 'translucent',
               cullmode: 'nocull',
-              depthtest: 'disabled',
+              // In a 3D scene what is nearer covers it
+              depthtest: document.space ? 'enabled' : 'disabled',
               depthwrite: 'disabled',
               ...(layer.flag
                 ? {
@@ -826,6 +920,8 @@ export function buildProject(
         }),
       })
     }
+    if (layer.kind === 'camera')
+      files.push({ path: cameraPathFile(layer.id), data: makerJson(cameraPaths(layer)) })
     if (layer.kind === 'particle') {
       const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
       for (const file of preset?.files ?? []) {
@@ -883,7 +979,13 @@ export function buildProject(
   files.push({
     path: 'scene.json',
     data: makerJson({
-      camera: { center: vector(0, 0, 0), eye: vector(0, 0, 1), up: vector(0, 1, 0) },
+      camera: document.space
+        ? {
+            center: vector(...document.space.center),
+            eye: vector(...document.space.eye),
+            up: vector(...document.space.up),
+          }
+        : { center: vector(0, 0, 0), eye: vector(0, 0, 1), up: vector(0, 1, 0) },
       general: {
         camerafade: true,
         ...(document.layers.some((layer) => layer.kind === 'image' && layer.animated) && {
@@ -897,12 +999,14 @@ export function buildProject(
         gravitystrength: 1,
         ...(Object.keys(lightconfig).length > 0 && { lightconfig }),
         nearz: 0.01,
-        orthogonalprojection: { height: document.height, width: document.width },
+        orthogonalprojection: document.space
+          ? null
+          : { height: document.height, width: document.width },
         skylightcolor: vector(0.3, 0.3, 0.3),
         winddirection: '0.70700 0.70700 0.00000',
         windenabled: false,
         windstrength: 1,
-        ...sceneOptions(document.scene, known),
+        ...sceneOptions(document.scene, known, document.space !== undefined),
       },
       objects: document.layers.flatMap((layer) => {
         const object = layerObject(
@@ -914,9 +1018,11 @@ export function buildProject(
           frame,
           models.get(layer.id),
           native,
+          document.space !== undefined,
         )
         if (!object) return []
-        applyPath(object, document, layer, frame, native)
+        // A path is drawn on the canvas, which a 3D scene has none of
+        if (!document.space) applyPath(object, document, layer, frame, native)
         return [attachScripts(object, layer)]
       }),
       version: 5,
@@ -1254,6 +1360,10 @@ interface LivePreview {
   /** Plays without the scene's camera shake, so a mask can be painted where the picture is. */
   steady: boolean
   frame?: MakerPlayhead
+  /** Where it is seen from, when not from the scene's own view. */
+  view?: MakerCameraPose
+  /** Whether its renderer draws 3D scenes (`bindDocument`). */
+  inSpace: boolean
   /** Set once the renderer has drawn a frame and listens for SIGUSR1. */
   renderer?: ChildProcess
 }
@@ -1273,12 +1383,28 @@ const removeLiveCopies = () => {
 }
 
 const LIVE_VALUES = 'values.json'
+/** What the editor shows when nothing else is asked for: the scene's own view, or the whole canvas. */
+const documentView = ({ space, scene }: MakerDocument): MakerCameraPose => {
+  const value = (key: string, otherwise: number) => Number(scene?.values[key] ?? otherwise)
+  return {
+    ...(space ?? { eye: [0, 0, 0], center: [0, 0, -1], up: [0, 1, 0] }),
+    fov: value('fov', MAKER_CAMERA_FOV),
+    zoom: value('zoom', 1),
+  }
+}
+
 /**
  * A document's scene with the values that can change live moved to hidden user properties, which
  * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
  * anything not bound here, needs a fresh start.
  */
-export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) {
+export function bindDocument(
+  document: MakerDocument,
+  frame: MakerPlayhead = 0,
+  view: MakerCameraPose = documentView(document),
+  /** Whether the renderer draws 3D scenes. One that doesn't reads fewer fields as a user property. */
+  inSpace = true,
+) {
   const { files } = buildProject(document, frame)
   const [project, scene] = ['project.json', 'scene.json'].map((name) =>
     JSON.parse(String(files.find((file) => file.path === name)?.data)),
@@ -1300,7 +1426,10 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
       owner[key] = { user: name, value: null }
     }
   }
-  bind(scene.general, 'scene', ['clearcolor'])
+  lookFrom(scene, view, !document.space)
+  const live = document.space !== undefined && inSpace
+  bind(scene.general, 'scene', ['clearcolor', ...(live ? ['fov'] : [])])
+  if (live) bind(scene.camera, 'view', ['eye', 'center', 'up'])
   // An animation held on one frame; the renderer reads -1, and no field, as playing on
   const held = new Map(
     document.layers.flatMap((layer) =>
@@ -1331,7 +1460,13 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
         else if (typeof object.alpha === 'object') object.alpha = object.alpha.value
         delete object.visible
       }
-      bind(object, object.id, ['origin', 'parallaxDepth', 'intensity', ...Object.keys(LIVE_LAYER)])
+      bind(object, object.id, [
+        'origin',
+        'parallaxDepth',
+        'intensity',
+        ...(inSpace ? ['radius', 'innercone', 'outercone', 'zoom'] : []),
+        ...Object.keys(LIVE_LAYER),
+      ])
     }
     for (const layer of object.animationlayers ?? []) {
       layer.lweframe = held.get(layer.id)
@@ -1372,12 +1507,19 @@ export async function showInPreview(
   id: string,
   document: MakerDocument,
   frame?: MakerPlayhead,
+  view?: MakerCameraPose | null,
 ): Promise<boolean> {
   if (livePreview?.id !== id) return false
   if (frame !== undefined) livePreview.frame = frame
+  if (view !== undefined) livePreview.view = view ?? undefined
   const { dir, renderer, shape, steady } = livePreview
   if (!dir || !renderer) return false
-  const next = bindDocument(steady ? withoutShake(document) : document, livePreview.frame)
+  const next = bindDocument(
+    steady ? withoutShake(document) : document,
+    livePreview.frame,
+    livePreview.view,
+    livePreview.inSpace,
+  )
   if (next.shape !== shape) return false
   const file = path.join(dir, LIVE_VALUES)
   try {
@@ -1455,7 +1597,12 @@ export async function captureProject(
  * of projects, as a change inside a project would make it look newly added to the library. Folders
  * left by an app that was killed go.
  */
-async function writeLiveCopy(root: string, id: string, document: MakerDocument, test = false) {
+async function writeLiveCopy(
+  root: string,
+  id: string,
+  document: MakerDocument,
+  { test = false, inSpace = true } = {},
+) {
   const copy = await newLiveCopy(root)
   try {
     const entries = await fs.readdir(path.join(root, id), { withFileTypes: true })
@@ -1474,7 +1621,7 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument, 
       }
       return { dir: copy }
     }
-    const { shape, values, files } = bindDocument(document)
+    const { shape, values, files } = bindDocument(document, 0, undefined, inSpace)
     for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
       await fs.writeFile(path.join(copy, name), data)
     }
@@ -1676,9 +1823,10 @@ export async function makerPreviewResponse(
     return new Response('Not a maker project', { status: 400, headers })
   // Before the project is read, so an edit saved since is not taken by the preview this replaces
   const preset = url.searchParams.get('preset')
-  const live: LivePreview = { id, steady: url.searchParams.has('steady') }
+  const live: LivePreview = { id, steady: url.searchParams.has('steady'), inSpace: false }
   if (!test && !preset) livePreview = live
-  const { install, canStream, canEditLive } = await snapshot()
+  const { install, canStream, canEditLive, canDrawSpace } = await snapshot()
+  live.inSpace = canDrawSpace
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
@@ -1730,7 +1878,7 @@ export async function makerPreviewResponse(
     const draft: unknown = await request.json().catch(() => null)
     if (!testSession || !Schema.is(MakerDocument)(draft))
       return new Response('Invalid test document', { status: 400, headers })
-    const copy = await writeLiveCopy(install.root, id, draft, true).catch(() => null)
+    const copy = await writeLiveCopy(install.root, id, draft, { test: true }).catch(() => null)
     if (!copy)
       return new Response('Could not prepare a temporary preview', { status: 500, headers })
     url.searchParams.delete('draft')
@@ -1758,7 +1906,8 @@ export async function makerPreviewResponse(
   // every edit restarts it
   if (canEditLive) {
     const document = live.steady ? withoutShake(project.document) : project.document
-    Object.assign(live, await writeLiveCopy(install.root, id, document).catch(() => undefined))
+    const copy = writeLiveCopy(install.root, id, document, { inSpace: canDrawSpace })
+    Object.assign(live, await copy.catch(() => undefined))
   }
   if (livePreview !== live) {
     if (live.dir) await removeLiveCopy(live.dir)
