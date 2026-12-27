@@ -1,3 +1,4 @@
+import { use } from 'react'
 import { ChevronRight, Eye, EyeOff, Lock, LockOpen, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { MAKER_FONTS, makerLayerEffects, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
@@ -15,6 +16,7 @@ import {
 import { cn } from '@/lib/utils'
 import { EffectRow } from './effect-row'
 import { LAYER_ICONS } from './layer-icons'
+import { PathContext } from './path-context'
 import { PartRow, REVEAL } from './part-row'
 
 const ROW_ICON = 'text-muted-foreground size-3.5 shrink-0'
@@ -53,6 +55,7 @@ export function LayerRow({
   onRemoveEffect,
   nested,
 }: LayerRowProps) {
+  const { editing: editingPath } = use(PathContext)
   const Icon = LAYER_ICONS[layerKind(layer)]
   const label = layerLabel(layer)
   const effects = makerLayerEffects(layer)
@@ -84,6 +87,8 @@ export function LayerRow({
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Delete' && event.key !== 'Backspace') return
+          // While its points are edited, Delete is for the picked one
+          if (editingPath && layer.kind === 'path') return
           event.preventDefault()
           onRemove()
         }}
