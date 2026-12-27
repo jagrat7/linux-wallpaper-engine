@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which moves the saved screens into `screen_state`. Issues: JAG-72, JAG-199, JAG-77. Amended 2026-11-30 by ADR 0008: the supervisor gains `restart`, works out which screens a command means, and announces every change; the wallpaper service is gone. Amended 2026-12-24, after ADR 0015: `dispatch` returns an Effect. The queue is a one-permit semaphore, and each command runs in a fiber of the supervisor's own, so a caller that stops waiting does not cut it short; `shutdown` interrupts the running and waiting commands, which fail with `SupervisorQuitting`. One fiber writes the saves, in the order they were asked for.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 Today the supervisor has nine members and owns every process. The wallpaper service drives it step by step: stop, regroup the screens that shared a backend, start, pause again. With the renderer now owning the backend (ADR 0002), we needed to decide what is left for the supervisor and how callers talk to it.

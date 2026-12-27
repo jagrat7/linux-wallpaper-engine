@@ -110,7 +110,7 @@ Recommended OS-specific installations:
 yay -S wallpaperx-bin
 ```
 
-This installs the prebuilt release, so nothing is compiled except the backend. Launch it as **wallpaperX** from your app launcher, or run `wallpaperx`. The old `linux-wallpaper-engine-ux` package is no longer maintained; the command above replaces it.
+This installs the prebuilt release, so nothing is compiled except the host program. Launch it as **wallpaperX** from your app launcher, or run `wallpaperx`. The old `linux-wallpaper-engine-ux` package is no longer maintained; the command above replaces it.
 
 #### Nix / NixOS (Flakes)
 
@@ -207,7 +207,7 @@ Then simply consume the package:
 
 ## 🔮 Future Features
 
-- A single installation for both the backend and the UI.
+- A single installation for both the host program and the UI.
 - Make per-wallpaper settings dynamic.
 
 

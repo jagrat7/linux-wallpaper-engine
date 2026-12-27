@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-30. Builds on ADRs 0001 and 0007. Issue: JAG-239. Amended 2026-11-30 by ADR 0010: apt-get on Debian and Ubuntu and dnf on Fedora, through `pkexec`, for a backend that names a package there, as swaybg does. Amended 2026-12-07 by ADR 0017: `linux-wallpaperengine` is downloaded from our fork's GitHub release, the binary download this ADR gave up.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 A provider needs the backends of its kinds, such as `linux-wallpaperengine` for Steam. Settings → Providers shows each provider with one button, Configure. When a backend was missing, all the app could do was link the install docs. JAG-239 asks the app to install it, ask for admin rights when needed, show progress, and offer a reinstall when a backend is broken.

@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-30. Builds on ADRs 0002, 0008 and 0009; checks its program as ADR 0014 says. Issues: JAG-73, JAG-227.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 Wallhaven, the index catalogs (dharmx and bjarneo) and local folders give still images, so the app needs a second renderer beside the Wallpaper Engine one. JAG-73 left the backend open: awww (formerly swww), hyprpaper or swaybg. The renderer has to:

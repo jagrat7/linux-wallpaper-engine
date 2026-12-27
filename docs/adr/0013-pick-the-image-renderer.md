@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-30; amended 2026-12-01 after awww 0.12.1 refused `img --no-cache`. Builds on ADRs 0002, 0003, 0009 and 0010. Issues: JAG-73, JAG-265.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 ADR 0010 chose swaybg to draw still images and rejected awww (formerly swww). awww has fades and plays animated GIFs, but it is packaged only in Arch and nixpkgs, and its daemon was thought to draw on every screen, over a `linux-wallpaperengine` on another one. ADR 0010 left a second image backend open: "another renderer for `image`, picked by a setting".

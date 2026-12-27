@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-30. Builds on ADRs 0001, 0008 and 0010. Issues: JAG-73, JAG-228.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 JAG-228 lets users bring their own images into the library. ADR 0001 already decided the outline: one `local` provider reads every folder the user adds, in place; the list of folders lives in settings; there is no collection table, because a wallpaper's id says which folder it came from. It left open how a folder is added, what adding a single file means, what removing does to files the app does not own, and how far a scan reaches.

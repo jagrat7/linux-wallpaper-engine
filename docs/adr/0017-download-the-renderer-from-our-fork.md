@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-12-07. Builds on ADRs 0009 and 0014.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 The app drove whatever `linux-wallpaperengine` was on PATH, and installed upstream's `linux-wallpaperengine-git` through an AUR helper or nixpkgs (ADR 0009). The wallpaper maker needs things upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks: off-screen previews (`--headless`, `--frame-stream`), camera shake and the zoom fixes. They are commits on our fork, [jagrat7/wallpaperengine](https://github.com/jagrat7/wallpaperengine).

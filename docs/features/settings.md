@@ -40,5 +40,5 @@ Preconditions:
 - `Launch on startup` writes `~/.config/autostart/<name>.desktop` in the **real** home (it uses `app.getPath('home')`, not XDG). Don't toggle it unless that is the feature under test, and turn it back off before cleanup.
 - `System tray`, `Close to tray` and the tray menu only exist in the desktop target. In the web target they save but have no visible effect.
 - `Scan` in Compatibility launches `linux-wallpaperengine` once per wallpaper. That is slow and puts windows on the screen. Treat it as its own heavy feature, not a settings smoke test.
-- `Window mode` changes how Apply and Stop behave. With it on, any Stop kills every backend on the machine. See `wallpaper-apply.md`.
+- `Window mode` changes how Apply and Stop behave. With it on, any Stop kills every host program on the machine. See `wallpaper-apply.md`.
 - The theme default `System` follows the desktop (Omarchy/Hyprland/KDE/COSMIC) palette, so screenshots vary between machines.

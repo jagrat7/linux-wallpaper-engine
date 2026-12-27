@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-28. Issues: JAG-72, JAG-199, JAG-73. The online catalog moved out to its own service in ADR 0004. Amended 2026-11-30 by ADR 0008: the library read moved from the wallpaper service, which is gone, to `readLibrary` beside the providers. Amended 2026-11-30 by ADR 0011: `mutate` also takes `add-folder` and `remove-folder`, which only the local provider accepts, and the local provider moves a removed image to the trash. Amended 2026-12-01 by ADR 0012: the git repositories are two index catalogs, dharmx and bjarneo, each a provider of its own, in place of one `git` provider.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 wallpaperX is growing from Steam Workshop only to several providers: Steam Workshop, Wallhaven, the dharmx and bjarneo index catalogs, and local folders. All but local folders have an online catalog. The Workshop page becomes a Browse page that serves all of them.

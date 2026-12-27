@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-12-07. Replaces how ADRs 0003, 0004, 0005 and 0009 declare their services (module singletons, `I*Service` interfaces); what each service does is unchanged.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 Every main-process service was a module singleton: a plain object (`export const settingsService = { ... } satisfies ISettingsService`) or a class with its one instance (`export const supervisorService = new SupervisorService()`). A service reached another by importing its instance. Three things followed:

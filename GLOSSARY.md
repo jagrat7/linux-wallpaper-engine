@@ -37,7 +37,7 @@ Whether a provider can be used right now, and the reason when it cannot. What is
 _Avoid_: Snapshot, connection state
 
 **Installed provider**:
-A provider this version has whose backends are on this machine. Until the app installs providers itself, nothing else decides it. One that is installed but cannot be used right now, such as Steam with no library folder, is still installed and shows why.
+A provider this version has whose host programs are on this machine. Until the app installs providers itself, nothing else decides it. One that is installed but cannot be used right now, such as Steam with no library folder, is still installed and shows why.
 _Avoid_: Enabled provider
 
 **Providers section**:
@@ -55,23 +55,23 @@ What a wallpaper file is, which decides the renderer that shows it: a Wallpaper 
 _Avoid_: Format, media type, type (type is the filter shown in the UI)
 
 **Renderer**:
-The part that knows how to show wallpapers of one or more kinds using one backend.
+The part that knows how to show wallpapers of one or more kinds using one host program.
 _Avoid_: Player, engine
 
-**Backend**:
+**Host program**:
 The outside program that draws a wallpaper on a screen, such as `linux-wallpaperengine`, swaybg or awww.
-_Avoid_: Engine, daemon (as a general word)
+_Avoid_: Backend, engine, daemon (as a general word)
 
 **Renderer choice**:
 The renderer the user picks for a wallpaper kind that has more than one, such as swaybg or awww for images. When it cannot work on the machine, another one that can draws the kind instead.
-_Avoid_: Backend setting, image engine
+_Avoid_: Host program setting, image engine
 
 **Session**:
-One running backend and the screens it draws, together with the means to stop, pause and resume it.
+One running host program and the screens it draws, together with the means to stop, pause and resume it.
 _Avoid_: Process, instance
 
 **Supervisor**:
-The part that tracks every session, remembers what each screen shows, and picks the renderer for each item. It never starts or stops a backend itself.
+The part that tracks every session, remembers what each screen shows, and picks the renderer for each item. It never starts or stops a host program itself.
 _Avoid_: Process manager, orchestrator
 
 **Screen**:

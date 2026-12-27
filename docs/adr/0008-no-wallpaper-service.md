@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-30. Amends ADRs 0001, 0002, 0003 and 0005. Issues: JAG-72, JAG-253.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 ADRs 0001 to 0004 gave providers, renderers, the supervisor and remotes their interfaces, and left the wallpaper service in the middle without deciding what it was for. It ended up with two unrelated jobs, the library and the screens, and it kept the app tied to one backend:

@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-12-01. Builds on ADRs 0002 and 0009. ADRs 0010 and 0013, above it in the stack, fill in their renderers' parts. Issues: JAG-73, JAG-269.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 Users often have a renderer's program before they open the app. It may come from pacman, an AUR `-git` build, Nix, or a build copied onto PATH by hand. It may be a version the app cannot drive. Before this, the app looked only at whether the command was on PATH and whether `--help` started (ADR 0009). An old build then failed at each start with its own error, such as `Unknown argument: --playlist`.

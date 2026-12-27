@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-11-28; amended 2026-11-29 by ADR 0005's screen-state step, which names a screen's wallpaper and playlist by id. Issues: JAG-72, JAG-199, JAG-73, JAG-77. Amended 2026-11-30 by ADR 0008: a screen item holds only ids, and the renderer finds the folder, settings and overrides when it starts. Amended 2026-12-24, after ADR 0015: `start`, `clear` and a session's `stop`, `pause` and `resume` are Effects, a failed start is one of four tagged errors (`MissingBackend`, `UnusableBackend`, `ExitedEarly`, `StartFailed`) that carry the `reason` below, and a backend a start spawns is a resource of the start, so it dies when the start fails or is interrupted.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 Today the wallpaper service builds the `linux-wallpaperengine` command line, and the supervisor starts, freezes and kills the process. Both know about one backend only.

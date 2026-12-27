@@ -8,7 +8,7 @@ This directory is the maintained source for verifying what users can do in Linux
 - Each run starts with default settings in an isolated store: `XDG_CONFIG_HOME=/tmp/lwe-verify/<run>/config`.
 - The Installed library is the user's real Steam Wallpaper Engine library. Don't hardcode a title from one machine as a precondition. Pick one from `$LWE drive snapshot --css main`, such as the first `heading [level=3]`, and record which one you used.
 - Playlists come from the user's real Steam `wallpaper_engine/config.json`. Create only playlists named `lwe-verify-<run-id>`.
-- `$LWE backends` must show `existed before launch: 0` before any recipe applies or stops a wallpaper. Otherwise ask the user first: those actions kill backends on the same screen.
+- `$LWE host-programs` must show `existed before launch: 0` before any recipe applies or stops a wallpaper. Otherwise ask the user first: those actions kill host programs on the same screen.
 - Never drive an instance this run did not launch.
 
 ## Driving conventions
@@ -40,7 +40,7 @@ Each feature file starts with an H1 title and one paragraph describing the behav
 
 - [Installed library](./installed-library.md): browse, search, filter, sort and open the details panel for local wallpapers.
 - [Settings](./settings.md): global preferences that persist to the store, plus reset to defaults.
-- [Apply wallpaper](./wallpaper-apply.md): apply, stop, pause, mute and per-wallpaper overrides, from the details panel, the status bar and Displays. Spawns real backend processes.
+- [Apply wallpaper](./wallpaper-apply.md): apply, stop, pause, mute and per-wallpaper overrides, from the details panel, the status bar and Displays. Spawns real host program processes.
 - [Playlists](./playlists.md): create, apply, edit and delete wallpaper rotations stored in Steam's `config.json`.
 - [Local folders](./local-folders.md): add folders of images from disk, read in place, and apply them with swaybg.
 - [Providers](./providers.md): Settings → Providers, the Browse page's provider dropdown, and each wallpaper's source on its card and in the details panel.

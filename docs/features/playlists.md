@@ -1,6 +1,6 @@
 # Playlists
 
-Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On first launch of this release, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`. `linux-wallpaperengine --playlist` still reads Steam's `config.json`, so applying a playlist writes that one playlist there, under its name, just before the backend starts.
+Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On first launch of this release, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`. `linux-wallpaperengine --playlist` still reads Steam's `config.json`, so applying a playlist writes that one playlist there, under its name, just before the host program starts.
 
 ## Sub-features
 
@@ -9,7 +9,7 @@ Playlists rotate through a set of wallpapers on a timer. Users create them in an
 - `playlist-create`: `New Playlist` → the editor (`/playlists/editor`) → name, interval, order, select wallpapers → `Save Playlist`.
 - `playlist-edit`: the row's actions menu → `Edit` opens the editor with `?id=<playlist id>` and saves changes. A wallpaper that is no longer installed shows as a dashed `Not installed` chip, which can be removed.
 - `playlist-delete`: the row's actions menu → `Delete` removes the playlist immediately, with no confirmation.
-- `playlist-apply`: the row's `Apply` (or chevron → display) starts the rotation, which writes the playlist into Steam's `config.json` and spawns a backend like a single wallpaper does.
+- `playlist-apply`: the row's `Apply` (or chevron → display) starts the rotation, which writes the playlist into Steam's `config.json` and spawns a host program like a single wallpaper does.
 - `playlist-cancel`: `Cancel` in the editor discards the draft.
 
 ## How to get to it (user POV)
@@ -31,7 +31,7 @@ Preconditions:
 - **Side effect.** Run `$LWE db "SELECT name, delay FROM playlists WHERE name = '$P'"` and `$LWE db "SELECT i.position, i.wallpaper_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id WHERE p.name = '$P' ORDER BY i.position"`: one row with `delay` 1, two items. `$LWE steam-config diff` prints `unchanged since launch`: saving never writes Steam's config.
 - **Persist.** Run `$LWE drive reload`, then `$LWE drive wait --role heading --name "$P" --exact`.
 - **Edit.** Run `$LWE drive click --css "$ROW" --nth 1`, then `$LWE drive click --role menuitem --name Edit`. The editor opens with the name prefilled. Change the interval, save, and confirm the row and the `playlists` row both show the new delay.
-- **Apply (optional, follows the `wallpaper-apply.md` preconditions).** Run `$LWE drive click --css "$ROW" --nth 0`, then `$LWE drive click --role menuitem --name DP-1 --exact`. The footer shows the playlist, and a backend process appears with `--playlist $P`. `$LWE steam-config diff` now shows one entry named `$P` whose `items` are the wallpapers' folders. Stop it from the footer `Stop wallpaper`.
+- **Apply (optional, follows the `wallpaper-apply.md` preconditions).** Run `$LWE drive click --css "$ROW" --nth 0`, then `$LWE drive click --role menuitem --name DP-1 --exact`. The footer shows the playlist, and a host program process appears with `--playlist $P`. `$LWE steam-config diff` now shows one entry named `$P` whose `items` are the wallpapers' folders. Stop it from the footer `Stop wallpaper`.
 - **Delete (also the fixture cleanup).** Run `$LWE drive click --css "$ROW" --nth 1`, then `$LWE drive click --role menuitem --name Delete`. `$LWE drive wait --role heading --name "$P" --exact --state hidden` succeeds, and the `playlists` row is gone. Deleting does not touch Steam's config: if you applied the playlist, its entry stays there, so restore it with `$LWE steam-config restore` only when this run made the only change.
 - **Proof.** Capture `$LWE drive snapshot --css main --path $A/<step>.aria.txt` and `$LWE drive screenshot --path $A/<step>.png` after create, edit and delete, plus the diffs above.
 

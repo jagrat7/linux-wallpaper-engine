@@ -2,6 +2,8 @@
 
 Status: accepted, 2026-12-01. Builds on ADRs 0001, 0004, 0010 and 0011, and amends ADR 0001's "one provider per kind of source" for them. Issues: JAG-73, JAG-231.
 
+Note, 2026-12-27: the code now calls a backend a host program (`HostProgramService` in `src/main/services/host-programs/`, `HostProgram`, `HostProgramState`, `missing-host-program`, ...). This ADR keeps the names it was written with.
+
 ## Context
 
 JAG-73 picked two wallpaper collections on GitHub to browse in the app, dharmx/walls and bjarneo/wallpapers. Users pick single wallpapers, and each one is downloaded into the library. JAG-73 left five questions open. They were answered from the repositories on 2026-11-30.
