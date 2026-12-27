@@ -36,7 +36,7 @@ const scan = async (present: ReadonlySet<string>) => {
     if (present.has(id)) env.steam.add({ id, title: `Wallpaper ${id}` })
     else env.steam.remove({ id })
   }
-  providers.refreshLibrary()
+  await app.run(providers.refreshLibrary())
   return app.run(providers.readLibrary({ settled: true }))
 }
 
@@ -101,7 +101,7 @@ describe('the library', () => {
     const folder = env.steam.add({ id, title: 'First', type: 'video' })
     const video = path.join(folder, 'clip.mp4')
     const read = async () => {
-      providers.refreshLibrary()
+      await app.run(providers.refreshLibrary())
       const library = await app.run(providers.readLibrary({ settled: true }))
       const found = library.find((wallpaper) => wallpaper.id === id)
       return { title: found?.title, resolution: found?.resolution, size: found?.fileSize }

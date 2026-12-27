@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAtomSet, useAtomValue } from '@effect/atom-react'
 import { Effect, Schedule } from 'effect'
-import { cachedData, call, dataOf, refetch, registry, rpcQuery, run } from '@/lib/rpc'
+import type { AtomRegistry } from 'effect/reactivity'
+import {
+  cachedData,
+  call,
+  dataOf,
+  refetch,
+  rpcAction,
+  rpcCalls,
+  rpcQuery,
+  useAtomCall,
+} from '@/lib/rpc'
+import type { AppRpc, RpcInput } from '../../shared/rpc'
 import { lastAppliedTargetAtom } from '@/contexts/atoms/display-atoms'
 import {
   removeUnsubscribedWorkshopIdAtom,
@@ -28,10 +39,11 @@ const including = (key: string) => (keys: ReadonlySet<string>) => new Set(keys).
 const excluding = (key: string) => (keys: ReadonlySet<string>) =>
   new Set([...keys].filter((other) => other !== key))
 
-const refreshScreens = refetch(registry, ['wallpaper.getActiveWallpaper', 'playlist.active'])
+const refreshScreens = (registry: AtomRegistry.AtomRegistry) =>
+  refetch(registry, ['wallpaper.getActiveWallpaper', 'playlist.active'])
 
 /** Ends once the library lists wallpaper `key`, or after ten seconds. */
-const listedInLibrary = (key: string) =>
+const listedInLibrary = (registry: AtomRegistry.AtomRegistry, key: string) =>
   Effect.sync(() =>
     cachedData(registry, 'wallpaper.getWallpapers').some(({ wallpapers }) =>
       wallpapers.some((one) => keyOf(one) === key),
@@ -42,8 +54,32 @@ const listedInLibrary = (key: string) =>
     Effect.asVoid,
   )
 
-const stop = (screen?: string | string[]) =>
-  run(Effect.andThen(call('wallpaper.stopWalpaper', { screen }), refreshScreens))
+const stopAtom = rpcAction((screen: RpcInput<AppRpc, 'wallpaper.stopWalpaper'>['screen'], get) =>
+  Effect.andThen(call('wallpaper.stopWalpaper', { screen }), refreshScreens(get.registry)),
+)
+
+// A grid applies and downloads several wallpapers at once, so each call answers on its own
+const applyCalls = rpcCalls((input: RpcInput<AppRpc, 'wallpaper.setWallpaper'>, get) =>
+  Effect.tap(call('wallpaper.setWallpaper', input), () => refreshScreens(get.registry)),
+)
+
+const downloadCalls = rpcCalls(
+  ({ remote, wallpaper }: { remote: RemoteId; wallpaper: Wallpaper }, get) =>
+    Effect.tap(
+      call('remote.mutate', { remote, action: { kind: 'download', id: wallpaper.id } }),
+      (result) =>
+        result.success
+          ? Effect.andThen(
+              Effect.sync(() => get.registry.set(removeUnsubscribedWorkshopIdAtom, wallpaper.id)),
+              // Steam answers when its download starts, and `remote.status` follows it from there.
+              // The others answer once the file is saved, a moment before the library lists it
+              remote === 'steam'
+                ? refetch(get.registry, ['remote.status'])
+                : listedInLibrary(get.registry, keyOf(wallpaper)),
+            )
+          : Effect.void,
+    ),
+)
 
 /**
  * Applies, stops and downloads wallpapers for one page. Its grid and its details
@@ -63,7 +99,9 @@ export function useWallpaperActions(remote?: RemoteId) {
 
   const lastApplied = useAtomValue(lastAppliedTargetAtom)
   const unsubscribedWorkshopIds = useAtomValue(unsubscribedWorkshopIdsAtom)
-  const removeUnsubscribedWorkshopId = useAtomSet(removeUnsubscribedWorkshopIdAtom)
+  const stop = useAtomSet(stopAtom, { mode: 'promise' })
+  const setWallpaper = useAtomCall(applyCalls)
+  const startDownload = useAtomCall(downloadCalls)
 
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
   const displays = useAtomValue(rpcQuery('display.list'), dataOf)
@@ -117,12 +155,7 @@ export function useWallpaperActions(remote?: RemoteId) {
     setApplying(including(key))
     clearError(wallpaper)
     try {
-      const result = await run(
-        Effect.tap(
-          call('wallpaper.setWallpaper', { backgroundId: path, screen }),
-          () => refreshScreens,
-        ),
-      )
+      const result = await setWallpaper({ backgroundId: path, screen })
       if (result.success) {
         if (!settings?.debugMode) return
         // The log is kept under the first screen it started on, which in window mode is no monitor
@@ -151,17 +184,8 @@ export function useWallpaperActions(remote?: RemoteId) {
     setDownloading(including(key))
     clearError(wallpaper)
     try {
-      const result = await run(
-        call('remote.mutate', { remote, action: { kind: 'download', id: wallpaper.id } }),
-      )
-      if (!result.success) {
-        fail(wallpaper, result.error ?? 'Failed to download wallpaper.')
-        return
-      }
-      removeUnsubscribedWorkshopId(wallpaper.id)
-      // Steam answers when its download starts, and `remote.status` follows it from there.
-      // The others answer once the file is saved, a moment before the library lists it
-      await run(remote === 'steam' ? refetch(registry, ['remote.status']) : listedInLibrary(key))
+      const result = await startDownload({ remote, wallpaper })
+      if (!result.success) fail(wallpaper, result.error ?? 'Failed to download wallpaper.')
     } catch (error) {
       fail(wallpaper, error instanceof Error ? error.message : String(error))
     } finally {

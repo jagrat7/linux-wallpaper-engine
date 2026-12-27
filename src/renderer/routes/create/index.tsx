@@ -3,7 +3,7 @@ import { useAtomRefresh, useAtomSet, useAtomValue } from '@effect/atom-react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { AlertCircle, ExternalLink, ImagePlus, Loader2, Package, RotateCcw } from 'lucide-react'
 import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
-import { MAKER_IMAGE_TYPES, type MakerProject } from '@wallpaperx/contracts/maker'
+import { MAKER_IMAGE_TYPES, type MakerAction, type MakerProject } from '@wallpaperx/contracts/maker'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorMessage } from '@/components/error-message'
 import { DeleteProjectDialog } from '@/components/maker/delete-project-dialog'
@@ -18,17 +18,21 @@ import {
   call,
   dataOf,
   errorOf,
+  invalidateAtom,
   isLoading,
-  refetch,
-  registry,
+  rpcCalls,
   rpcMutation,
   rpcQuery,
-  run,
+  useAtomCall,
 } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 
 const snapshotQuery = rpcQuery('maker.snapshot')
 const openExternalAtom = rpcMutation('window.openExternal')
+// A picture dropped while another is becoming a project starts a second one
+const createCalls = rpcCalls((action: Extract<MakerAction, { kind: 'create' }>) =>
+  call('maker.mutate', action),
+)
 const STEAM_PAGE = `https://store.steampowered.com/app/${WALLPAPER_ENGINE_APP_ID}`
 
 export const Route = createFileRoute('/create/')({
@@ -41,6 +45,8 @@ function CreatePage() {
   const result = useAtomValue(snapshotQuery)
   const reload = useAtomRefresh(snapshotQuery)
   const openExternal = useAtomSet(openExternalAtom)
+  const createProject = useAtomCall(createCalls)
+  const refreshProjects = useAtomSet(invalidateAtom, { mode: 'promise' })
   const snapshot = dataOf(result)
   const active = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
   const [creating, setCreating] = useState(false)
@@ -54,18 +60,16 @@ function CreatePage() {
     try {
       const picked = await pickImage(file)
       setCreating(true)
-      const created = await run(
-        call('maker.mutate', {
-          kind: 'create',
-          title: picked.title || 'Untitled',
-          image: picked.image,
-        }),
-      )
+      const created = await createProject({
+        kind: 'create',
+        title: picked.title || 'Untitled',
+        image: picked.image,
+      })
       if (!created.success || !created.project) {
         setError(created.success ? 'The wallpaper could not be created' : created.error)
         return
       }
-      await run(refetch(registry, ['maker.snapshot']))
+      await refreshProjects(['maker.snapshot'])
       void navigate({ to: '/create/editor', search: { id: created.project.id } })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The wallpaper could not be created')

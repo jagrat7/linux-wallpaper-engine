@@ -1,7 +1,5 @@
 import { clsx, type ClassValue } from 'clsx'
-import { Predicate, type Schema } from 'effect'
-import { KeyValueStore } from 'effect/persistence'
-import { Atom } from 'effect/reactivity'
+import { Predicate } from 'effect'
 import { twMerge } from 'tailwind-merge'
 import { BASE_FPS_OPTIONS } from '@wallpaperx/contracts/display'
 import {
@@ -228,15 +226,3 @@ const isPlainObject = (value: unknown): value is Record<PropertyKey, unknown> =>
   const prototype: unknown = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
 }
-
-const localStorageRuntime = Atom.runtime(KeyValueStore.layerStorage(() => localStorage))
-
-/** A state atom saved in localStorage under `key` as JSON, read back on the next launch. */
-export const localStorageAtom = <S extends Schema.ConstraintCodec<unknown, unknown>>(
-  key: string,
-  schema: S,
-  defaultValue: S['Type'],
-) =>
-  Atom.kvs({ runtime: localStorageRuntime, key, schema, defaultValue: () => defaultValue }).pipe(
-    Atom.keepAlive,
-  )

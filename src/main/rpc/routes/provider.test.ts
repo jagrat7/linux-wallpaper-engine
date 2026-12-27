@@ -38,7 +38,7 @@ describe('provider.mutate and the catalog', () => {
       github.publish(repo, 'linux-wallpaperengine', { tag: `v${version}` })
       github.hold()
       const app = await bootApp(env)
-      const { inProcessCaller } = await import('../client')
+      const { inProcessCaller } = await import('#test/helpers/rpc')
       const { ProviderRpcs } = await import('../../../shared/rpc/provider')
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { ProviderHandlers } = await import('./provider')
@@ -131,7 +131,7 @@ describe('provider.mutate and the catalog', () => {
     'hands a folder action to the provider: Steam, Wallhaven, dharmx and bjarneo refuse it, and an empty path never reaches one',
     async () => {
       const app = await bootApp(env)
-      const { inProcessCaller } = await import('../client')
+      const { inProcessCaller } = await import('#test/helpers/rpc')
       const { ProviderRpcs } = await import('../../../shared/rpc/provider')
       const { SettingsRpcs } = await import('../../../shared/rpc/settings')
       const { ProviderHandlers } = await import('./provider')
@@ -238,7 +238,7 @@ describe('the catalog for the image providers', () => {
     'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
     async () => {
       const app = await bootApp(env)
-      const { inProcessCaller } = await import('../client')
+      const { inProcessCaller } = await import('#test/helpers/rpc')
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { WallpaperHandlers } = await import('./wallpaper')
       const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
@@ -317,7 +317,7 @@ describe('the image renderer the user picks', () => {
       process.env.WAYLAND_DISPLAY = 'wayland-lwe-test'
       process.env.XDG_CURRENT_DESKTOP = 'Hyprland'
       const app = await bootApp(env)
-      const { inProcessCaller } = await import('../client')
+      const { inProcessCaller } = await import('#test/helpers/rpc')
       const { ProviderRpcs } = await import('../../../shared/rpc/provider')
       const { SettingsRpcs } = await import('../../../shared/rpc/settings')
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
