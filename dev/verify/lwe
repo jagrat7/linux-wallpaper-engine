@@ -60,7 +60,8 @@ electron_main_pid() {
   for pid in $(pgrep -g "$DEV_PGID" -f 'electron/dist/electron' || true); do
     [[ -r "/proc/$pid/cmdline" ]] || continue
     mapfile -d '' -t argv < "/proc/$pid/cmdline" || continue
-    [[ "${argv[0]:-}" == "$REPO_DIR/node_modules/electron/dist/electron" ]] || continue
+    # bun links node_modules/electron into node_modules/.bun, and Electron runs from the resolved path
+    [[ "$(readlink -m "${argv[0]:-}")" == "$(readlink -m "$REPO_DIR/node_modules/electron/dist/electron")" ]] || continue
     is_main=true
     for arg in "${argv[@]}"; do
       [[ "$arg" == --type=* ]] && is_main=false

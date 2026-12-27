@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, rm, access } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const repo = path.resolve(import.meta.dirname, '../..')
 const harness = process.env.LWE_TEST_HARNESS ?? path.join(repo, 'dev/verify/lwe')
+// The real folder behind bun's link, which is where Electron runs from
+const electronPackage = realpathSync(path.join(repo, 'node_modules/electron'))
 const fixtures: { root: string; children: ChildProcess[] }[] = []
 
 const waitForExit = (child: ChildProcess) =>
@@ -55,7 +58,7 @@ setInterval(() => {}, 1000)
 `,
   )
   const parent = spawn(process.execPath, [script], {
-    argv0: path.join(repo, 'node_modules/electron/dist/electron'),
+    argv0: path.join(electronPackage, 'dist/electron'),
     detached: true,
     env: { ...process.env, FIXTURE_ROOT: root, FIXTURE_MODE: mode },
     stdio: 'ignore',
