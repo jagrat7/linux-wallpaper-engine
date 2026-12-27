@@ -20,7 +20,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 10 | Parallax depth per layer | [x] Done in #231 |
 | 11 | Sound-reactive effects (Pulse, Shake) don't move in the preview | [x] Done in #223 |
 | 12 | The editor's labels for which effects work are out of date | [x] Done in #228 |
-| 13 | Particle settings beyond picking a preset | [x] Done in #233 |
+| 13 | Particle settings beyond picking a preset | [x] Settings on top of a preset done in #233. Building a system from scratch or from any preset, with 2.9's new elements; see [Particle systems](#particle-systems) |
 | 14 | An applied wallpaper ignores the mouse under windows on Hyprland | [x] Done in #236 |
 | 15 | Solid colour layer | [x] Done in #232 |
 | 16 | Sound layer | [x] Done in #238 |
@@ -51,11 +51,34 @@ Open **Timeline** in Create and choose a channel. Add a diamond or edit Value to
 
 New animations loop over 60 frames at 30 fps. With a renderer advertising `wraploop`, Smooth loop is on by default. It eases from the last key back to the first, removing keys at or beyond the length. Without it the last value holds. [Position, rotation and scale](https://docs.wallpaperengine.io/en/scene/timeline/introduction.html) start relative. The Offset field adds to the property's base value. Switching Relative converts every axis without moving the animation.
 
-Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth (while camera parallax is on) and active effect values. Solids support position, tint, visibility and parallax depth. Moving a layer or group offsets its whole path. The eye hides a layer even when it has visibility keys. A user property binding takes precedence. Captions support position, size and color. Groups support position, scale and rotation, and the canvas shows, picks and drags their layers where the first frame puts them. Particles support position, scale, rotation, parallax depth and every number and color in their settings. Scrubbing changes the settings but does not rewind the particles. As in the editor's menu, a caption's words and font cannot be keyed. Caption color and particle position need a renderer that lists `layer-keyframes`. So does brightness. Cursor Ripple's settings can be keyed too, but its ripples build on the frames before, so scrubbing changes the settings while the ripples keep moving.
+Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth (while camera parallax is on) and active effect values. Solids support position, tint, visibility and parallax depth. Moving a layer or group offsets its whole path. The eye hides a layer even when it has visibility keys. A user property binding takes precedence. Captions support position, size and color. Groups support position, scale and rotation, and the canvas shows, picks and drags their layers where the first frame puts them. Particles support position, scale, rotation, parallax depth, every number and color in their settings, and the control points of a system edited in Create. Scrubbing changes the settings but does not rewind the particles. As in the editor's menu, a caption's words and font cannot be keyed. Caption color and particle position need a renderer that lists `layer-keyframes`. So does brightness. Cursor Ripple's settings can be keyed too, but its ripples build on the frames before, so scrubbing changes the settings while the ripples keep moving.
 
 Choose an animated sibling under **Clock** to combine properties on one layer or effect. Editing timing through any member updates them all. Independent detaches a property and keeps the current timing. Each property keeps its own values, handles and Relative setting. The saved scene has reciprocal `parent` and `children` references by property key and the same timing on every member, as in the [editor](editor-ui.md#scenescript-and-property-animations).
 
 **Events** name a frame of an animation. Type a name to add one at the current frame. When the animation passes it, the renderer calls [`animationEvent(event, value)`](https://docs.wallpaperengine.io/en/scene/scenescript/reference/event/animationEvent.html) in every script on the same layer, and what the function returns becomes that script's property. Linked properties keep their events on the parent. Events need a renderer that lists `animation-events`, and they do nothing until a script listens. The live preview samples values instead of running the animation, so events run only in the saved wallpaper. If several cycles pass in one frame, an event runs once.
+
+## Particle systems
+
+**Add asset → Particle system** starts one from scratch, and **Edit particle system** opens any of the shipped presets. The inspector then edits the whole definition: the material (picture, sprite sheet, blending, refraction, lighting), the system's settings, its renderer, emitters, initializers, operators, eight control points and child systems, four levels deep. The preset's own files stay as they are, and **Back to the preset** drops the changes.
+
+One table describes every element kind, `PARTICLE_ELEMENTS` in `packages/contracts/src/maker-particles.ts`: 49 kinds with each field's label, control, default and the condition it is shown under. The inspector, the files the app writes and the tests all read it, so a new kind is a new entry. Names, labels and defaults come from Wallpaper Engine 2.9.74's `wallpaper64.exe`, its editor's locale and descriptors, its shipped particle files and installed Workshop scenes. A test opens all shipped presets and fails when one holds an element the table lacks.
+
+A system is kept in `maker.json` and written as `particles/wpx-<layer>.json` with its material beside it, children included. A project's own picture can be the particle texture. Its frames go into the picture's `.tex-json` as `spritesheetsequences`, the way Wallpaper Engine keeps them. Layer path, Layer image, Move along path and Force along path take their path or picture from another layer, saved as the object's `dependencies`.
+
+The layer's settings stay keyable and scriptable. So do control points that don't follow the pointer: Wallpaper Engine has them as `controlpoint1` to `controlpoint7` in `instanceoverride`. An element's own fields can be neither in Wallpaper Engine.
+
+Many elements need a renderer that lists `particle-elements` in `--help`. With an older one, Add leaves those out and the panel says so.
+
+Left out, because they could not work in a scene Create makes:
+
+| Wallpaper Engine has | Why not here |
+| --- | --- |
+| Soft particles (`SOFTBLENDING`) and depth offset | They compare a particle with the depth of 3D models. [Wallpaper Engine's documentation](https://docs.wallpaperengine.io/en/scene/particles/component/general.html) keeps them to 3D scenes, and Create makes 2D ones |
+| Colliding with a 3D model or a puppet's hitboxes | Create's models have no hitboxes |
+| `orientation: upright`, and fog | Only a 3D camera shows a difference |
+| Alpha to coverage blending | Needs a multisampled target, which the renderer doesn't have |
+| Update emission bitmap periodically | The renderer reads a picture layer's pixels once |
+| Layer time as a remap input | The renderer has no clock per layer to read |
 
 ## Painting masks
 
