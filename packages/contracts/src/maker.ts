@@ -73,6 +73,8 @@ export interface MakerParticlePreset {
   name: string
   /** The particle definition, relative to the project folder. */
   particle: string
+  /** Bit 4 of the particle definition’s flags is set. */
+  perspective?: boolean
   /** Files the project needs, copied from the Wallpaper Engine assets directory. */
   files: Array<{ from: string; to: string }>
   support: MakerEffectSupport
@@ -425,9 +427,25 @@ const MakerLayerBase = {
   bindings: Bindings,
 }
 
+const LayerAngles = {
+  /** Clockwise, in degrees. */
+  rotation: Schema.optional(Schema.Finite),
+  /** Degrees about the layer's X axis. Positive sends the top edge away. */
+  tiltX: Schema.optional(Schema.Finite),
+  /** Degrees about the layer's Y axis. Positive sends the right edge away. */
+  tiltY: Schema.optional(Schema.Finite),
+}
+
+const DrawnLayer = {
+  ...MakerLayerBase,
+  ...LayerAngles,
+  /** Draws the near side larger. Particles default to their preset's projection. */
+  perspective: Schema.optional(Schema.Boolean),
+}
+
 export const MakerLayer = Schema.Union([
   Schema.Struct({
-    ...MakerLayerBase,
+    ...DrawnLayer,
     kind: Schema.Literal('image'),
     parent: Parent,
     /**
@@ -439,14 +457,6 @@ export const MakerLayer = Schema.Union([
     size: Pair,
     scale: Pair,
     parallaxDepth: Schema.optional(Pair),
-    /** Clockwise, in degrees. */
-    rotation: Schema.optional(Schema.Finite),
-    /** Degrees about the picture's own X axis; positive sends its top edge away. */
-    tiltX: Schema.optional(Schema.Finite),
-    /** Degrees about the picture's own Y axis; positive sends its right edge away. */
-    tiltY: Schema.optional(Schema.Finite),
-    /** Draws a tilted picture's near side larger, instead of only narrowing it. */
-    perspective: Schema.optional(Schema.Boolean),
     alpha: Opacity,
     brightness: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
     color: Schema.optional(Schema.String),
@@ -456,7 +466,7 @@ export const MakerLayer = Schema.Union([
     effects: Schema.mutable(Schema.Array(MakerEffectInstance)),
   }),
   Schema.Struct({
-    ...MakerLayerBase,
+    ...DrawnLayer,
     kind: Schema.Literal('solid'),
     parent: Parent,
     size: Pair,
@@ -464,7 +474,7 @@ export const MakerLayer = Schema.Union([
     parallaxDepth: Schema.optional(Pair),
   }),
   /** An empty layer the pictures and solids in it move with. */
-  Schema.Struct({ ...MakerLayerBase, kind: Schema.Literal('group') }),
+  Schema.Struct({ ...MakerLayerBase, ...LayerAngles, kind: Schema.Literal('group') }),
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('sound'),
@@ -475,7 +485,7 @@ export const MakerLayer = Schema.Union([
     volume: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
   }),
   Schema.Struct({
-    ...MakerLayerBase,
+    ...DrawnLayer,
     kind: Schema.Literal('text'),
     text: Schema.String,
     font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
@@ -483,7 +493,7 @@ export const MakerLayer = Schema.Union([
     color: Schema.String,
   }),
   Schema.Struct({
-    ...MakerLayerBase,
+    ...DrawnLayer,
     kind: Schema.Literal('particle'),
     preset: Stem,
     parallaxDepth: Schema.optional(Pair),

@@ -47,10 +47,11 @@ export interface MakerFile {
   data: string
 }
 
-/** A file copied as is from the Wallpaper Engine assets directory. */
+/** A file copied from the Wallpaper Engine assets directory. */
 export interface MakerCopy {
   from: string
   to: string
+  particlePerspective?: boolean
 }
 
 export interface MakerBuild {
@@ -172,10 +173,14 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
 }
 
 // The editor's Y runs down and scene.json's runs up, which reverses turns about X and Z
-const layerAngles = ({ tiltX = 0, tiltY = 0, rotation = 0 }: MakerLayer & { kind: 'image' }) => {
+const layerAngles = ({ tiltX = 0, tiltY = 0, rotation = 0 }: Exclude<MakerLayer, { kind: 'sound' }>) => {
   const radians = [-tiltX, tiltY, -rotation].map((degrees) => (degrees * Math.PI) / 180)
   return vector(...radians)
 }
+
+// A preset may be shared by two emitters with different projections.
+const particlePath = (id: number, preset: string, perspective: boolean) =>
+  `particles/wpx-${id}-${preset}-${perspective ? 'deep' : 'flat'}.json`
 
 function layerObject(
   layer: MakerLayer,
@@ -199,13 +204,15 @@ function layerObject(
   const [x, y] = group?.origin ?? [0, height]
   // Wallpaper Engine picks the camera layer by layer, so a composition's has to be set on the
   // layers in it too
-  const perspective = [layer, group].some((drawn) => drawn?.kind === 'image' && drawn.perspective)
+  const perspective = (layer.kind !== 'particle' && 'perspective' in layer && layer.perspective) ||
+    (group?.kind === 'image' && group.perspective)
   const base = {
     disablepropagation: false,
     id: layer.id,
     name: layer.name,
     origin: vector(layer.origin[0] - x, y - layer.origin[1], 0),
     ...(group && { parent }),
+    ...(layer.kind !== 'sound' && (layer.tiltX || layer.tiltY || layer.rotation) && { angles: layerAngles(layer) }),
     ...(perspective && { perspective }),
     ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
     ...(visible !== true && { visible }),
@@ -219,7 +226,6 @@ function layerObject(
     return {
       ...base,
       ...(alpha !== 1 && { alpha }),
-      ...((layer.tiltX || layer.tiltY || layer.rotation) && { angles: layerAngles(layer) }),
       ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
       ...(color !== WHITE && { color }),
       ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
@@ -291,7 +297,7 @@ function layerObject(
   }
   return {
     ...base,
-    particle: preset.particle,
+    particle: layer.perspective === undefined ? preset.particle : particlePath(layer.id, layer.preset, layer.perspective),
     solid: true,
     ...(Object.keys(instanceoverride).length > 0 && { instanceoverride }),
   }
@@ -357,7 +363,12 @@ export function buildProject(document: MakerDocument): MakerBuild {
     }
     if (layer.kind === 'particle') {
       const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
-      for (const file of preset?.files ?? []) copies.set(file.to, file)
+      for (const file of preset?.files ?? []) {
+        if (file.to === preset?.particle && layer.perspective !== undefined) {
+          const to = particlePath(layer.id, layer.preset, layer.perspective)
+          copies.set(to, { from: file.from, to, particlePerspective: layer.perspective })
+        } else copies.set(file.to, file)
+      }
     }
   }
 
@@ -485,7 +496,13 @@ export async function writeProject(
   for (const copy of build.copies) {
     const target = path.join(projectDir, copy.to)
     await fs.mkdir(path.dirname(target), { recursive: true })
-    await fs.copyFile(path.join(assetsDir, copy.from), target)
+    const source = path.join(assetsDir, copy.from)
+    if (copy.particlePerspective === undefined) await fs.copyFile(source, target)
+    else {
+      const definition = JSON.parse(await fs.readFile(source, 'utf8'))
+      definition.flags = copy.particlePerspective ? definition.flags | 4 : definition.flags & ~4
+      await fs.writeFile(target, makerJson(definition))
+    }
   }
 }
 

@@ -400,6 +400,7 @@ function particlePresets(): Array<Omit<MakerParticlePreset, 'support'>> {
         })),
       ]
       if (files.some((entry) => !existsSync(join(assets, entry.from)))) return
+      const definition = parseLoose(readFileSync(join(assets, 'presets', directory, object.particle), 'utf8'))
       const variantLabel = labels[index]?.label
       const suffix = variantLabel ? (locale[variantLabel] ?? variantLabel) : ''
       presets.push({
@@ -407,6 +408,7 @@ function particlePresets(): Array<Omit<MakerParticlePreset, 'support'>> {
         label: suffix && suffix !== title ? `${title}: ${suffix}` : title,
         name: typeof object.name === 'string' ? object.name : title,
         particle: object.particle,
+        ...((definition.flags & 4) !== 0 && { perspective: true }),
         files,
       })
     })
