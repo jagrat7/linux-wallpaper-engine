@@ -89,7 +89,7 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 
 `src/main/utils/effect-source.ts` reads what the shaders declare: uniforms with an annotation and `// [COMBO]` lines, the `#if`s they are in, and what a sampler is painted with. `scripts/maker-catalog.ts` uses the same reader for the shipped effects, so both get the same settings, which can be keyed, scripted and exposed. The definitions are kept in the document's `effects`.
 
-**Import effects** lists the effects in the Workshop items Steam has downloaded, or in any folder, and copies one with the materials, shaders, includes and textures that come with it. Those get names of their own in the project: `workshop/<item>/…`, where Wallpaper Engine puts them, or `effects/<name>/…`. No asset item was installed to try this on; the layout is that of the effects inside installed scenes.
+**Import effects** lists the effects in the Workshop items Steam has downloaded, or in any folder, and copies one with the materials, shaders, includes and textures that come with it. Those get names of their own in the project, under `workshop/<item>/<name>/` or `effects/<name>/`, so no import writes over another or over an edited one. No asset item was installed to try this on; the layout is that of the effects inside installed scenes.
 
 ## 3D models and puppets
 

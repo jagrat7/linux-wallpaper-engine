@@ -174,7 +174,8 @@ export function EffectEditor({
               {definition.name}
             </DialogTitle>
             <DialogDescription className="mt-1">
-              Uniforms and combos with an annotation become the effect’s settings.
+              Uniforms and combos with an annotation become the effect’s settings. Saving can’t be
+              undone.
             </DialogDescription>
           </header>
           <div className="grid h-[min(62vh,560px)] grid-cols-[minmax(9rem,16%)_1fr] grid-rows-[minmax(0,1fr)]">

@@ -1,11 +1,13 @@
 import { nativeImage } from 'electron'
 import * as fs from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import * as path from 'node:path'
+import { Schema } from 'effect'
 import {
   MAKER_EFFECTS,
+  MakerEffectDefinition,
   type MakerAction,
   type MakerDocument,
-  type MakerEffectDefinition,
   type MakerEffectFile,
   type MakerFoundEffect,
 } from '@wallpaperx/contracts/maker'
@@ -26,11 +28,26 @@ const SAMPLER_DEFAULT = /(\buniform\s+sampler\w+\s.*"default"\s*:\s*")([^"]+)(")
 
 const words = (value: string) => value.replace(/[_-]+/g, ' ').trim()
 /** A name for files: letters, digits, dashes and underscores. */
-const stemOf = (name: string) =>
-  name
-    .trim()
-    .replace(/[^A-Za-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'effect'
+const stemOf = (name: string) => {
+  const plain =
+    name
+      .trim()
+      .replace(/[^A-Za-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'effect'
+  // Other scripts leave nothing to tell two names apart by
+  return /[^\x20-\x7e]/.test(name) ? `${plain}_${shortHash(name)}` : plain
+}
+const shortHash = (name: string) => createHash('sha1').update(name).digest('hex').slice(0, 6)
+/** A path with only such names in it, still another one for every other path. */
+const plainPath = (file: string) =>
+  file
+    .split('/')
+    .map((name) =>
+      /^[A-Za-z0-9_-]+$/.test(name)
+        ? name
+        : `${name.replace(/[^A-Za-z0-9_-]+/g, '_')}_${shortHash(name)}`,
+    )
+    .join('/')
 
 /** Wallpaper Engine's words for the `ui_…` keys effects are labelled with. */
 const readLocale = async (assetsDir: string): Promise<EffectLocale> =>
@@ -74,7 +91,12 @@ async function describeEffect(
     if (missing.size === 0) {
       if (!effect) throw failure
       const { dependencies: _dependencies, ...definition } = effect
-      return { ...definition, files: [], support: 'works' }
+      // As it is read back from the document, which one that does not fit would make unreadable
+      return Schema.decodeUnknownSync(MakerEffectDefinition)({
+        ...definition,
+        files: [],
+        support: 'works',
+      })
     }
     await Promise.all(
       [...missing].map(async (file) =>
@@ -161,7 +183,7 @@ async function copyEffect(
     materials.push(material.replace(/^materials\//, '').replace(/\.json$/, ''))
   }
   // Renamed only where the name would not do in a project
-  const placed = (stem: string) => place(stem, materials[0] ?? '').replace(/[^A-Za-z0-9_/-]+/g, '_')
+  const placed = (stem: string) => plainPath(place(stem, materials[0] ?? ''))
 
   const copyTexture = async (stem: string): Promise<string> => {
     const source = `materials/${stem}`
@@ -236,12 +258,20 @@ async function copyEffect(
     makerJson({ ...rest, dependencies, ...(name && { name }) }),
   )
 
+  // Read before anything is on disk, so one that makes no effect leaves nothing behind
+  const texts = [...written].filter(([file]) => /\.(json|vert|frag|geom|h)$/.test(file))
+  const definition = await describeEffect(
+    dir,
+    assetsDir,
+    id,
+    new Map(texts.map(([file, data]) => [file, data.toString()])),
+  )
   for (const [file, data] of written) {
     const target = path.join(dir, file)
     await fs.mkdir(path.dirname(target), { recursive: true })
     await fs.writeFile(target, data)
   }
-  return describeEffect(dir, assetsDir, id)
+  return definition
 }
 
 // `…/workshop/content/431960/<item>/effects/<name>/effect.json`
@@ -276,15 +306,15 @@ export async function addEffect(
     const root = file.slice(0, Math.max(0, file.lastIndexOf('/effects/')))
     const item = WORKSHOP_ITEM.exec(file)?.[1]
     const stem = stemOf(path.basename(folder))
-    // Workshop effects go where Wallpaper Engine puts them, so importing one again updates it
-    const id = item ? `workshop/${item}/${stem}` : await freeEffect(dir, stem)
+    // A second import is another copy, as the first may have been edited since
+    const id = item
+      ? `workshop/${item}/${await freeName(path.join(effects, 'workshop', item), stem)}`
+      : await freeEffect(dir, stem)
     return copyEffect(dir, assetsDir, {
       from: 'effect.json',
       folders: [folder, ...(root ? [root] : []), path.join(folder, 'preview')],
       id,
-      place: item
-        ? (texture) => (texture.startsWith('workshop/') ? texture : `workshop/${item}/${texture}`)
-        : placeUnder(id),
+      place: item ? (stem) => `${id}/${stem}` : placeUnder(id),
       name,
     })
   }
@@ -365,7 +395,15 @@ export async function writeEffectFiles(
 // How deep effects are looked for in a picked folder: `<project>/effects/workshop/<item>/<name>`
 const DEPTH = 6
 
-async function* effectFilesIn(folder: string, depth = DEPTH): AsyncGenerator<string> {
+// A picked folder can be a whole disk
+const MOST_FOLDERS = 20_000
+
+async function* effectFilesIn(
+  folder: string,
+  depth = DEPTH,
+  left = { folders: MOST_FOLDERS },
+): AsyncGenerator<string> {
+  if (left.folders-- <= 0) return
   const entries = await fs.readdir(folder, { withFileTypes: true }).catch(() => [])
   if (entries.some((entry) => entry.isFile() && entry.name === 'effect.json')) {
     yield path.join(folder, 'effect.json')
@@ -373,7 +411,8 @@ async function* effectFilesIn(folder: string, depth = DEPTH): AsyncGenerator<str
   }
   if (depth === 0) return
   for (const entry of entries) {
-    if (entry.isDirectory()) yield* effectFilesIn(path.join(folder, entry.name), depth - 1)
+    if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
+      yield* effectFilesIn(path.join(folder, entry.name), depth - 1, left)
   }
 }
 

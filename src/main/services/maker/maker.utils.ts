@@ -29,13 +29,7 @@ import {
   writeProject,
 } from '../../utils/maker-project'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
-import {
-  addEffect,
-  findEffects,
-  readEffectFiles,
-  withEffect,
-  writeEffectFiles,
-} from './maker.effects'
+import { addEffect, readEffectFiles, withEffect, writeEffectFiles } from './maker.effects'
 import { channels, freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
 
@@ -330,16 +324,13 @@ async function createProject(
 
 /** Writes a create, save, added layer or delete to the project folders under `root`, or reads a texture. */
 export const writeAction = async (
-  action: Exclude<MakerAction, { kind: 'preview' }>,
+  action: Exclude<MakerAction, { kind: 'preview' | 'findEffects' }>,
   root: string,
   assetsDir: string,
   /** Whether linux-wallpaperengine does; see `MakerSnapshot`. */
   canAnimateModels: boolean,
 ): Promise<MakerResult> => {
   if (action.kind === 'create') return createProject(action, root, assetsDir)
-  if (action.kind === 'findEffects') {
-    return { success: true, found: await findEffects(action.folder, assetsDir) }
-  }
 
   const dir = path.join(root, action.id)
   await fs.access(path.join(dir, MAKER_DOCUMENT_FILE))

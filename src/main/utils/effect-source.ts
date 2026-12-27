@@ -75,6 +75,46 @@ const prettify = (key: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+const isNumber = (value: unknown): value is number => Number.isFinite(value)
+const isText = (value: unknown): value is string => typeof value === 'string'
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const numbersIn = (value: unknown) =>
+  isRecord(value)
+    ? Object.fromEntries(
+        Object.entries(value).filter((entry): entry is [string, number] => isNumber(entry[1])),
+      )
+    : undefined
+
+/** An annotation with only the fields that are what they should be, or null when it is not one. */
+function readMetadata(json: string): Metadata | null {
+  let found: unknown
+  try {
+    found = parseLoose(json)
+  } catch {
+    return null
+  }
+  if (!isRecord(found)) return null
+  const { default: initial, range } = found
+  const texts = Object.fromEntries(
+    ['material', 'label', 'type', 'combo', 'mode', 'format'].flatMap((key) =>
+      isText(found[key]) ? [[key, found[key]]] : [],
+    ),
+  )
+  return {
+    ...texts,
+    ...((isNumber(initial) || isText(initial)) && { default: initial }),
+    ...(Array.isArray(range) &&
+      isNumber(range[0]) &&
+      isNumber(range[1]) &&
+      range[1] > range[0] && { range: [range[0], range[1]] }),
+    int: found.int === true,
+    hidden: found.hidden === true,
+    options: numbersIn(found.options),
+    require: numbersIn(found.require),
+  }
+}
+
 /** Every annotation of a shader file and the files it includes, in the order they are read. */
 function* annotations(
   read: EffectReader,
@@ -99,13 +139,9 @@ function* annotations(
     const combo = COMBO.exec(line)
     const uniform = combo || /^\s*\/\//.test(line) ? null : UNIFORM.exec(line)
     if (!combo && !uniform) continue
-    let metadata: Metadata
-    try {
-      metadata = parseLoose((combo?.[2] ?? uniform?.[3])!)
-    } catch {
-      // The engine skips one it cannot read, and so is half-typed while a shader is edited
-      continue
-    }
+    // The engine skips one it cannot read, and so is half-typed while a shader is edited
+    const metadata = readMetadata((combo?.[2] ?? uniform?.[3])!)
+    if (!metadata) continue
     yield {
       file,
       branches: active,
@@ -178,6 +214,12 @@ type ControlShape = MakerEffectProperty extends infer Property
     : never
   : never
 
+/** A default that should be a number, which is 0 in the engine when it is not. */
+const numeric = (value: unknown) => {
+  const number = Number(value ?? 0)
+  return Number.isFinite(number) ? number : 0
+}
+
 const VECTORS: Partial<Record<string, number>> = { vec2: 2, vec3: 3, vec4: 4 }
 
 function control(
@@ -188,7 +230,7 @@ function control(
   if (directive) {
     // Commented-out combos (COMBO_OFF, OFF_COMBO) are not offered by the editor
     if (directive !== 'COMBO') return null
-    const fallback = Number(value ?? 0)
+    const fallback = numeric(value)
     if (metadata.type === 'imageblending') {
       return {
         control: 'combo',
@@ -224,7 +266,7 @@ function control(
     return { control: 'vector', default: String(value ?? zero), size }
   }
   if (type === 'float' || type === 'int' || type === 'integer') {
-    const fallback = Number(value ?? 0)
+    const fallback = numeric(value)
     if (!metadata.range) return { control: 'number', default: fallback }
     const [min, max] = metadata.range
     return {
@@ -437,7 +479,9 @@ export function readEffect(
     group: effect.group ?? 'other',
     // The texture slots its material fills, which an instance repeats
     passes: materials.map(([{ material }]) =>
-      material.textures?.some((texture) => texture !== null) ? { textures: material.textures } : {},
+      material.textures?.some((texture) => texture !== null)
+        ? { textures: material.textures.map((texture) => (isText(texture) ? texture : null)) }
+        : {},
     ),
     properties: properties(
       read,

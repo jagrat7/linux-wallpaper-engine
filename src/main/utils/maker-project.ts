@@ -284,6 +284,24 @@ function finishAnimations(
   }
 }
 
+/**
+ * Gives effect passes whose id is taken another. A pass takes the ids after its effect's, and an
+ * effect that was given more passes since would run into the next one's.
+ */
+function separatePasses(objects: Record<string, unknown>[]) {
+  const effects = objects.flatMap(
+    (object) => (object.effects ?? []) as { id: number; passes: { id: number }[] }[],
+  )
+  const used = new Set([...objects, ...effects].map(({ id }) => Number(id)))
+  let free =
+    Math.max(0, ...used, ...effects.flatMap(({ passes }) => passes.map(({ id }) => id))) + 1
+  for (const pass of effects.flatMap(({ passes }) => passes)) {
+    if (used.has(pass.id)) pass.id = free++
+    used.add(pass.id)
+  }
+  return objects
+}
+
 function effectObject(
   instance: MakerEffectInstance,
   own: MakerDocument['effects'],
@@ -919,21 +937,23 @@ export function buildProject(
         windstrength: 1,
         ...sceneOptions(document.scene, known),
       },
-      objects: document.layers.flatMap((layer) => {
-        const object = layerObject(
-          layer,
-          known,
-          groups,
-          document,
-          document.timing ?? DEFAULT_TIMING,
-          frame,
-          models.get(layer.id),
-          native,
-        )
-        if (!object) return []
-        applyPath(object, document, layer, frame, native)
-        return [attachScripts(object, layer)]
-      }),
+      objects: separatePasses(
+        document.layers.flatMap((layer) => {
+          const object = layerObject(
+            layer,
+            known,
+            groups,
+            document,
+            document.timing ?? DEFAULT_TIMING,
+            frame,
+            models.get(layer.id),
+            native,
+          )
+          if (!object) return []
+          applyPath(object, document, layer, frame, native)
+          return [attachScripts(object, layer)]
+        }),
+      ),
       version: 5,
     }),
   })

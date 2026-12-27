@@ -124,6 +124,41 @@ const colorAt = ({ width, height, rgba }: Pixels, x: number, y = 0.5) => {
   return [rgba[at], rgba[at + 1], rgba[at + 2]]
 }
 
+it('keeps pass ids apart when an effect was given more passes than its ids leave room for', () => {
+  const document = withEffect('tint', {})
+  const [layer] = document.layers
+  if (layer.kind === 'image')
+    layer.effects.push(
+      { id: 20, effect: 'mine', visible: true, values: {} },
+      { id: 21, effect: 'tint', visible: true, values: {} },
+    )
+  const effects: MakerDocument['effects'] = [
+    {
+      id: 'mine',
+      name: 'Mine',
+      description: '',
+      group: '',
+      passes: [{}, {}, {}],
+      files: [],
+      properties: [],
+      support: 'works',
+    },
+  ]
+  const scene = buildProject({ ...document, effects }).files.find(
+    (file) => file.path === 'scene.json',
+  )
+  const [{ id, effects: written }] = JSON.parse(String(scene?.data)).objects
+  const ids = [
+    id,
+    ...written.flatMap((effect: { id: number; passes: { id: number }[] }) => [
+      effect.id,
+      ...effect.passes.map((pass) => pass.id),
+    ]),
+  ]
+  expect(new Set(ids).size).toBe(ids.length)
+  expect(written.map((effect: { id: number }) => effect.id)).toEqual([18, 20, 21])
+})
+
 describe.skipIf(!canRender)('a project’s own effect in linux-wallpaperengine', () => {
   const frag = (body: string) => `uniform sampler2D g_Texture0; // {"hidden":true}
 uniform vec3 u_Color; // {"material":"color","label":"Color","type":"color","default":"0 0 1"}

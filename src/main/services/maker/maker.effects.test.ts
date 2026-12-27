@@ -99,7 +99,7 @@ describe('a project’s own effects', () => {
     expect((await app.run(maker.mutate({ ...edit, files: [outside] }))).success).toBe(false)
   })
 
-  it('finds and imports effects of installed Workshop items, where Wallpaper Engine puts them', async () => {
+  it('finds and imports effects of installed Workshop items, and never over an edited one', async () => {
     const item = path.join(assets, '../../../workshop/content/431960/42')
     write(item, {
       'project.json': { title: 'Bars pack' },
@@ -121,17 +121,25 @@ describe('a project’s own effects', () => {
 
     const added = await run({ kind: 'addEffect', id: ID, from: { path: found?.[0].path ?? '' } })
     expect(added.effect).toBe('workshop/42/Bars')
-    expect(JSON.parse(text('materials/workshop/42/effects/bars.json')).passes[0]).toMatchObject({
-      shader: 'workshop/42/effects/bars',
-      textures: [null, 'workshop/42/noise', 'util/white'],
+    expect(
+      JSON.parse(text('materials/workshop/42/Bars/effects/bars.json')).passes[0],
+    ).toMatchObject({
+      shader: 'workshop/42/Bars/effects/bars',
+      textures: [null, 'workshop/42/Bars/noise', 'util/white'],
     })
-    const shader = text('shaders/workshop/42/effects/bars.frag')
+    const shader = text('shaders/workshop/42/Bars/effects/bars.frag')
     expect(shader).toContain('#include "common.h"')
-    expect(shader).toContain('#include "workshop/42/own.h"')
-    expect(shader).toContain('"default":"workshop/42/noise"')
-    expect(text('materials/workshop/42/noise.tex')).toBe('noise')
+    expect(shader).toContain('#include "workshop/42/Bars/own.h"')
+    expect(shader).toContain('"default":"workshop/42/Bars/noise"')
+    expect(text('materials/workshop/42/Bars/noise.tex')).toBe('noise')
     const [definition] = added.project?.document.effects ?? []
     expect(definition.properties.map(({ key }) => key)).toEqual(['count', 'texture_3'])
+
+    const own = 'shaders/workshop/42/Bars/own.h'
+    fs.writeFileSync(path.join(project, own), 'edited')
+    const again = await run({ kind: 'addEffect', id: ID, from: { path: found?.[0].path ?? '' } })
+    expect(again.effect).toBe('workshop/42/Bars-2')
+    expect(text(own)).toBe('edited')
   })
 
   it('imports nothing when a shader is missing', async () => {
@@ -146,5 +154,39 @@ describe('a project’s own effects', () => {
       error: 'shaders/effects/half.frag is missing',
     })
     expect(fs.existsSync(path.join(project, 'effects'))).toBe(false)
+  })
+
+  it('keeps the project readable whatever an annotation says', async () => {
+    await run({ kind: 'addEffect', id: ID, name: 'Typo', from: { effect: '_empty' } })
+    const text =
+      'uniform float u_a; // {"material":"a","default":"soft","range":[0]}\n' +
+      'uniform vec2 u_b; // {"material":"b","default":[1,2],"label":7}\n' +
+      'uniform float u_c; // ["material"]\n' +
+      '// [COMBO] {"combo":"MODE","options":{"One":"1","Two":2}}\n'
+    const files = [{ path: 'shaders/effects/typo.frag', text }]
+    const saved = await run({ kind: 'editEffect', id: ID, effect: 'typo', files })
+    expect(saved.project?.document.effects?.[0].properties).toMatchObject([
+      { key: 'a', control: 'number', default: 0 },
+      { key: 'b', control: 'vector', default: '0 0' },
+      { key: 'MODE', options: [{ label: 'Two', value: 2 }] },
+    ])
+    const { projects } = await app.run(maker.snapshot)
+    expect(projects.map(({ id }) => id)).toContain(ID)
+  })
+
+  it('keeps files apart whose names have no Latin letters', async () => {
+    const folder = path.join(env.root, '频谱')
+    const passes = ['模糊', '合成'].map((name) => ({ material: `materials/${name}.json` }))
+    write(folder, {
+      'effect.json': { passes },
+      'materials/模糊.json': material('effects/模糊'),
+      'materials/合成.json': material('effects/合成'),
+      'shaders/effects/模糊.frag': 'blur',
+      'shaders/effects/合成.frag': 'mix',
+    })
+    const added = await run({ kind: 'addEffect', id: ID, from: { path: `${folder}/effect.json` } })
+    const { files = [] } = await run({ kind: 'editEffect', id: ID, effect: added.effect ?? '' })
+    const shaders = files.filter((file) => file.path.endsWith('.frag'))
+    expect(shaders.map((file) => file.text).toSorted()).toEqual(['blur', 'mix'])
   })
 })
