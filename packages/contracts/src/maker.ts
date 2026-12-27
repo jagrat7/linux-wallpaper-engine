@@ -542,6 +542,24 @@ const Rig = {
   /** The ones that play, applied in order. */
   animations: Schema.mutable(Schema.Array(MakerAnimation)),
 }
+/** What a Photoshop file is added as: one picture, a picture for each layer, or a character. */
+export const MAKER_PHOTOSHOP_MODES = ['picture', 'layers', 'puppet'] as const
+export type MakerPhotoshopMode = (typeof MAKER_PHOTOSHOP_MODES)[number]
+
+/** Which part of which Photoshop file a picture is. */
+const MakerPhotoshopLink = Schema.Struct({
+  path: Schema.String,
+  as: Schema.Literals(MAKER_PHOTOSHOP_MODES),
+  /** The layer it is, with the groups it is in; none when it is the whole file. */
+  layer: Schema.optional(Schema.String),
+  /** Where its middle is in the file, to follow it when it moves there. */
+  place: Schema.optional(Pair),
+  /** How it looked there, to tell what changed there from what was changed here. */
+  look: Schema.optional(
+    Schema.Struct({ opacity: Schema.Finite, blend: Schema.String, visible: Schema.Boolean }),
+  ),
+})
+
 export const MakerRig = Schema.Struct(Rig)
 export type MakerRig = typeof MakerRig.Type
 
@@ -689,6 +707,8 @@ export const MakerLayer = Schema.Union([
     /** Wallpaper Engine's flag material, applied to the supplied image. */
     flag: Schema.optional(Schema.Struct({ speed: Schema.Finite, strength: Schema.Finite })),
     puppet: Schema.optional(MakerPuppet),
+    /** The Photoshop file it came from, to bring changes in it over. */
+    photoshop: Schema.optional(MakerPhotoshopLink),
     /** Bones placed on it here; a picture that came as a puppet has its own. */
     skeleton: Schema.optional(MakerSkeleton),
     /** The picture's size in pixels. */
@@ -958,6 +978,13 @@ export const MakerAction = Schema.Union([
     image: MakerImageInput,
     template: Schema.optional(Schema.Literal('flag')),
   }),
+  /** A Photoshop file as a scene of its own size. */
+  Schema.Struct({
+    kind: Schema.Literal('create'),
+    title: Schema.Trim.check(Schema.isNonEmpty()),
+    photoshop: Schema.String,
+    as: Schema.Literals(MAKER_PHOTOSHOP_MODES),
+  }),
   /** A blank 2D scene, with no imported files and no layers. */
   Schema.Struct({
     kind: Schema.Literal('create'),
@@ -995,6 +1022,16 @@ export const MakerAction = Schema.Union([
     path: Schema.String,
     /** Which model of a `scene.pkg` that has several, one of the `models` it answered with. */
     model: Schema.optional(Schema.String),
+  }),
+  /** What is in a Photoshop file, to choose what to add it as. */
+  Schema.Struct({ kind: Schema.Literal('readPhotoshop'), path: Schema.String }),
+  /** A Photoshop file as new layers, or its changes for the layers that `replace` came with. */
+  Schema.Struct({
+    kind: Schema.Literal('addPhotoshop'),
+    id: MakerProjectId,
+    path: Schema.String,
+    as: Schema.Literals(MAKER_PHOTOSHOP_MODES),
+    replace: Schema.optional(ObjectId),
   }),
   /**
    * A picture's puppet to edit: the `_puppet.json` of `model`, and the picture. With a `source`, a
@@ -1066,6 +1103,22 @@ export interface MakerPuppetFile {
   points?: MakerPuppet['points']
 }
 
+/** What a Photoshop file holds. */
+export interface MakerPhotoshop {
+  width: number
+  height: number
+  /** How many of its layers have something drawn on them. */
+  layers: number
+  /** The character in its `Rig` group. */
+  rig?: {
+    joints: number
+    /** What comes out different from the file. */
+    warnings: string[]
+    /** What has to be put right in the file first. */
+    blocking: string[]
+  }
+}
+
 export type MakerResult =
   /**
    * The project as it is on disk now (absent after a preview, a delete or texture import), the
@@ -1085,6 +1138,7 @@ export type MakerResult =
       models?: string[]
       note?: string
       puppet?: MakerPuppetFile
+      photoshop?: MakerPhotoshop
     }
   | { success: false; error: string }
 
@@ -1118,6 +1172,9 @@ export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg', '.tga'] as const
 export const MAKER_LAYER_IMAGES = [...MAKER_IMAGE_TYPES, 'image/gif'] as const
 /** Files a puppet or 3D model can be added from. */
 export const MAKER_MODEL_EXTENSIONS = ['.mdl', '.pkg', '.json', '.obj', '.fbx'] as const
+
+/** Photoshop files, small and large. */
+export const MAKER_PHOTOSHOP_EXTENSIONS = ['.psd', '.psb'] as const
 
 /** Audio a sound layer takes, by file extension: what Wallpaper Engine imports. */
 export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav'] as const

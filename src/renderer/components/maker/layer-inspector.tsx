@@ -37,6 +37,7 @@ import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
 import { FollowSettings } from './follow-settings'
 import { PathSettings } from './path-settings'
+import { PictureActions } from './picture-actions'
 import { PuppetButton } from './puppet/puppet-button'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
@@ -150,6 +151,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         <FollowSettings layer={layer} document={document} change={change} />
       )}
       {!locked && <AttachSettings document={document} layer={layer} change={change} />}
+      {!locked && <PictureActions layer={layer} />}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
       {layer.kind === 'image' && layer.puppet?.source && (
         <PuppetButton layerId={layer.id} label="Edit puppet" />

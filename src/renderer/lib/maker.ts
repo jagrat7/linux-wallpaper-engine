@@ -99,15 +99,20 @@ export async function pickSound(file: File): Promise<MakerImageInput> {
   return readImage(file)
 }
 
+/** Where a picked file is on disk, for the service to read. */
+export function pathOf(file: File, noun: string): string {
+  const path = window.electronRpc?.filePath(file)
+  if (!path) throw new Error(`${noun} can only be added in the app window`)
+  return path
+}
+
 /** Where a picked model is on disk; the service finds the files it uses from there. */
 export function pickModel(file: File): string {
   const name = file.name.toLowerCase()
   if (!MAKER_MODEL_EXTENSIONS.some((allowed) => name.endsWith(allowed))) {
     throw new Error('Pick a .mdl, OBJ or FBX file, a puppet’s .json or a scene.pkg')
   }
-  const path = window.electronRpc?.filePath(file)
-  if (!path) throw new Error('Models can only be added in the app window')
-  return path
+  return pathOf(file, 'Models')
 }
 
 /** A project title from a picked file's name: no extension, separators as spaces. */

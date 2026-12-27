@@ -32,6 +32,7 @@ import { readMdl } from '../../utils/mdl'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
+import { addPhotoshop, describePhotoshop, openPhotoshop } from './maker.photoshop'
 import { dropFoldedSources, editPuppet, sweepPuppets } from './maker.puppets'
 
 interface Picture {
@@ -293,6 +294,11 @@ async function createProject(
         document.layers[0] = { ...layer, animated: true }
         document = { ...document, scene: { values: { clearcolor: '0 0 0' } } }
       }
+    } else if ('photoshop' in action) {
+      const psd = await openPhotoshop(action.photoshop)
+      const blank = newDocument(action.title, psd.width, psd.height, null)
+      const source = { path: action.photoshop, as: action.as }
+      document = (await addPhotoshop(dir, blank, source, psd)).document
     } else if ('width' in action) {
       document = newDocument(action.title, action.width, action.height, null)
     } else {
@@ -328,6 +334,10 @@ export const writeAction = async (
   canRigPuppets = true,
 ): Promise<MakerResult> => {
   if (action.kind === 'create') return createProject(action, root, assetsDir)
+
+  if (action.kind === 'readPhotoshop') {
+    return { success: true, photoshop: describePhotoshop(await openPhotoshop(action.path)) }
+  }
 
   const dir = path.join(root, action.id)
   await fs.access(path.join(dir, MAKER_DOCUMENT_FILE))
@@ -391,6 +401,11 @@ export const writeAction = async (
     const added = await addModel(dir, action, assetsDir, canAnimateModels, canRigPuppets)
     if ('models' in added) return { success: true, models: added.models }
     await addLayer(added.layer)
+    return { success: true, project: await readProject(action.id, dir), note: added.note }
+  } else if (action.kind === 'addPhotoshop') {
+    const { document } = await readProject(action.id, dir)
+    const added = await addPhotoshop(dir, document, action, await openPhotoshop(action.path))
+    await writeProject(dir, buildProject(added.document), assetsDir)
     return { success: true, project: await readProject(action.id, dir), note: added.note }
   } else {
     await writeProject(dir, buildProject(action.document), assetsDir)

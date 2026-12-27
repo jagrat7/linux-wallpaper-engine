@@ -92,6 +92,7 @@
     "@wallpaperx/puppet": "workspace:*",
     "@wallpaperx/wallpaper-key": "workspace:*",
     "@wallpaperx/workshop-cursor": "workspace:*",
+    "ag-psd": "34.4.1",
     "better-result": "^2.8.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

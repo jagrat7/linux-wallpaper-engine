@@ -113,6 +113,8 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 
 It works on the `_puppet.json` itself (`packages/contracts/src/puppet.ts`), so fields it doesn't know stay in the file, and saves it beside the `.mdl` it compiles (`packages/puppet/`). The compiler was checked against `resourcecompiler64.exe` 2.9.74: key curves, softness, chains, limits, ties, controllers, shapes and opacity come out the same to three decimals ([formats/puppet-source.md](formats/puppet-source.md#what-29-compiles)). Drawings, masks, shapes and points need a renderer that lists `puppet-rigs` in its help; with an older one the editor leaves those steps out, and a puppet's masks are not drawn.
 
+**Photoshop files** (`src/main/utils/psd.ts`) become one picture, a layer for each of theirs, or a puppet. The puppet follows Wallpaper Engine 2.9's convention: a top-level `Rig` group holds a group for each joint, one inside the other; `Artwork` holds a joint's drawing, `Appearances` its alternatives, and a painted layer whose name starts with `joint` marks where it turns. **Update from Photoshop file** reads the file again: layers keep their effects and place, puppets their motions, and the page says what changed. Shapes, masks, painted weights and changes to the mesh or pose can't be carried over, and it says so. A picture that was made a puppet in Create is left as it is.
+
 Holding an animation on one frame is for looking at a pose in Create's preview. Scenes have no field for it, so it is not saved in scene.json.
 
 Still open:
