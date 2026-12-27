@@ -279,23 +279,22 @@ export class RotationService extends Context.Service<
             }),
             state.revision,
           )
-          // A wallpaper that was tried and died took the place of the one before, which comes back
-          const { parked } = state
-          if (parked && supervisor.screens().get(screen)?.live !== true) {
-            const id = parked.sequence[Math.max(0, parked.position)]
-            const found = yield* locate(id)
-            if (found) {
-              yield* show([
-                {
-                  state,
-                  item: { kind: found.kind, wallpaperId: id, playlistId: playlist.id },
-                  delay: DAY_MS,
-                  overrides: '',
-                },
-              ])
-            }
-          }
           // It goes on naming what the screen shows, not what was tried
+          yield* announce
+        })
+
+      /**
+       * Shows the other list's last item again, once every item of this one was tried and died: the
+       * first of them already took its place. Never inside the supervisor's `restart`, which it would wait for.
+       */
+      const bringBack = ({ parked, ...state }: RotationState, playlist: Playlist) =>
+        Effect.gen(function* () {
+          if (!parked || supervisor.screens().get(state.screen)?.live === true) return
+          const id = parked.sequence[Math.max(0, parked.position)]
+          const found = yield* locate(id)
+          if (!found) return
+          const item = { kind: found.kind, wallpaperId: id, playlistId: playlist.id }
+          yield* show([{ state: { ...state, parked }, item, delay: DAY_MS, overrides: '' }])
           yield* announce
         })
 
@@ -367,6 +366,7 @@ export class RotationService extends Context.Service<
             const playlist = yield* playlistOf(state)
             if (playlist && hasTwoLists(playlist)) {
               yield* endUnplayable(state, playlist)
+              yield* bringBack(state, playlist)
               return waitLeft(screen)
             }
             if (outcome.reason === 'missing-backend' || outcome.reason === 'unusable-backend') {

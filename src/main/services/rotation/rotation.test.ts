@@ -925,6 +925,24 @@ describe('a day and night playlist', () => {
     await after(30, 0)
   })
 
+  it('comes back on the day’s wallpaper when the app is opened at night with nothing of it installed', async () => {
+    env.steam.remove({ id: IDS[3] })
+    await play(split([0, 1], [3]))
+    await settledRows(waiting)
+    await real.advance(25 * MINUTE)
+    await eventually(async () => (await settledRows(waiting))[0]?.half, 'night')
+    await shows({ [A]: 0 })
+    await quit()
+    real = await launch(START + 30 * MINUTE)
+    await real.restore()
+    await shows({ [A]: 0 })
+    // Commands still get through
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(4), screen: B })
+    await shows({ [A]: 0, [B]: 4 })
+    await real.advance(25 * MINUTE)
+    await shows({ [A]: 1, [B]: 4 })
+  })
+
   it('brings the day’s wallpaper back when the night’s cannot start', async () => {
     fs.writeFileSync(path.join(folderOf(3), 'backend-exits'), '')
     await play(split([0, 1], [3]))
