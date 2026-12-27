@@ -106,7 +106,7 @@ bun2nix.mkDerivation rec {
       --add-flags "$out/share/${pname}/app.asar" \
       --prefix PATH : ${lib.makeBinPath appRuntime}
 
-    # The command's name before the app was renamed; remove it in 0.7
+    # The command's name before the app was renamed; temporary, see ADR 0018
     ln -s ${pname} $out/bin/linux-wallpaper-engine
 
     runHook postInstall

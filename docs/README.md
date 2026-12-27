@@ -77,7 +77,7 @@ Grab the latest package from [GitHub Releases](https://github.com/jagrat7/linux-
 > fi
 > ```
 
-> **Coming from Linux Wallpaper Engine 0.4?** That is this app under its old name. The new package replaces the old one, and the first start moves your settings and library to `~/.config/wallpaperx`. Quit the old version first if it is still running. The `linux-wallpaper-engine` command keeps working until 0.7. A launcher you pinned to a dock may need pinning again.
+> **Coming from Linux Wallpaper Engine 0.4?** That is this app under its old name. The new package replaces the old one, and the first start moves your settings and library to `~/.config/wallpaperx`. Quit the old version first if it is still running. The `linux-wallpaper-engine` command keeps working for now. A launcher you pinned to a dock may need pinning again.
 
 #### Debian / Ubuntu (.deb)
 

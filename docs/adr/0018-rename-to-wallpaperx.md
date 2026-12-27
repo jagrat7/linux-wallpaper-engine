@@ -16,7 +16,7 @@ The app was called Linux Wallpaper Engine up to 0.4. The display name became wal
 
 Packages: the `.deb` and `.rpm` declare that they replace `linux-wallpaper-engine`, so installing the new one removes the old one. There is no apt or dnf repository, so users get there from the app's update notice, as with any release. AppImages update from `latest-linux.yml`, which names the new file, and electron-updater writes it over the file the user has, whatever that is called.
 
-## What stays until 0.7
+## What stays for now
 
 | Old name | Why |
 | --- | --- |
@@ -24,7 +24,7 @@ Packages: the `.deb` and `.rpm` declare that they replace `linux-wallpaper-engin
 | `linux-wallpaper-engine-x86_64.AppImage` on each release | Existing download links |
 | `conflicts`/`replaces`/`provides` in the packages | How the new package replaces the old one |
 
-To remove it all, delete `old-name.ts`, `distro/old-command.sh`, `distro/old-folder.sh` and what refers to them, and the lines that say 0.7. Keep `renamed_data_folder` out of the imports then too.
+To remove it all, delete `old-name.ts`, `distro/old-command.sh`, `distro/old-folder.sh` and what refers to them. Keep `renamed_data_folder` out of the imports then too.
 
 ## Consequences
 
