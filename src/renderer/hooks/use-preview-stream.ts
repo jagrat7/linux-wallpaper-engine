@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { MAKER_POINTER_SAMPLE_BYTES, MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_POINTER_SAMPLE_BYTES,
+  MAKER_PREVIEW_FPS,
+  type MakerDocument,
+} from '@wallpaperx/contracts/maker'
 import { frameSplitter } from '@/lib/frame-stream'
 
 interface PreviewStream {
@@ -18,11 +22,12 @@ interface PreviewStream {
  * frames, drawn as they arrive. Reading stops while the window is hidden or the canvas is off
  * screen, and a renderer whose frames are not read waits without drawing. A new `url` (after a
  * save) or unmounting cancels the fetch, which stops the renderer. The canvas keeps the last
- * frame until the next stream draws over it.
+ * frame until the next stream draws over it. A `draft` plays instead of the saved project.
  */
 export function usePreviewStream(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   url: string | null,
+  draft?: MakerDocument,
 ): PreviewStream {
   const [drawn, setDrawn] = useState<{ url: string | null; any: boolean }>({
     url: null,
@@ -110,7 +115,11 @@ export function usePreviewStream(
     }
 
     const play = async () => {
-      const response = await fetch(session, { signal, cache: 'no-store' })
+      const response = await fetch(draft ? `${session}&draft` : session, {
+        signal,
+        cache: 'no-store',
+        ...(draft && { method: 'POST', body: JSON.stringify(draft) }),
+      })
       if (!response.ok || !response.body) throw new Error(await response.text())
       const reader = response.body.getReader()
       input.send = () => void sendPointer()
@@ -137,7 +146,7 @@ export function usePreviewStream(
       observer.disconnect()
       input.edges.length = 0
     }
-  }, [canvasRef, url])
+  }, [canvasRef, url, draft])
 
   const error = failure && failure.url === url ? failure.error : null
   return {
