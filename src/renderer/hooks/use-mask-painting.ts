@@ -137,11 +137,13 @@ export function useMaskPainting({
         return { ...next, size: Math.min(maxSize, Math.max(1, Math.round(next.size))) }
       }),
     picking,
-    togglePicking: () => setPicking(!picking),
+    togglePicking: () => setPicking(!picking && brush.mode !== 'erase'),
   }
 
   return {
     context,
+    /** Names the slot being painted: a new one gets a painter of its own. */
+    slot: effect && property ? `${effect.id}:${property.key}` : undefined,
     /** What the painter over the preview needs, while a mask is being painted. */
     painter:
       picture && effect && property

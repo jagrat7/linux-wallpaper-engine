@@ -122,7 +122,7 @@ export function MakerPreview({
   const live = usePreviewStream(
     canvas,
     canStream
-      ? `${makerPreviewUrl(project.id, version, steady && shakes)}&attempt=${attempt}&detail=${detail}`
+      ? `${makerPreviewUrl(project.id, version, steady && shakes && snapshot?.canEditLive)}&attempt=${attempt}&detail=${detail}`
       : null,
   )
   const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {

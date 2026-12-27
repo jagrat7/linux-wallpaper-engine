@@ -104,8 +104,12 @@ export function startStroke(mask: Mask, brush: Brush, size: Point): (point: Poin
   }
 
   const blur = Math.round((BLUR * brush.amount) / 255)
+  const source = pixels.slice()
   const smooth = (point: Point) => {
-    const source = pixels.slice()
+    // What is there now, as far around the brush as the blur reads
+    const { y: top, height: rows } = areaBetween(point, point)
+    const from = Math.max(0, top - blur) * width
+    source.set(pixels.subarray(from, (top + rows + blur) * width), from)
     sweep(point, point, (index, cover, x, y) => {
       const [left, right] = [Math.max(0, x - blur), Math.min(width - 1, x + blur)]
       const [top, bottom] = [Math.max(0, y - blur) * width, Math.min(height - 1, y + blur) * width]

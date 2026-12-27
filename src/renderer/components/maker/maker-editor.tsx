@@ -444,7 +444,7 @@ export function MakerEditor({
                 // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
                 panelOpen &&
                 (masks.painter && !palette ? (
-                  <MaskPainter {...masks.painter} document={document} />
+                  <MaskPainter key={masks.slot} {...masks.painter} document={document} />
                 ) : (
                   <LayerOverlay
                     document={document}
