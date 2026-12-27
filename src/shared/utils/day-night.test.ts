@@ -23,14 +23,17 @@ describe('the sun', () => {
     ['London, midwinter', 51.5074, -0.1278, '2024-12-21', '08:04', '15:54'],
     ['Sydney, midsummer', -33.8688, 151.2093, '2024-12-21', '18:41', '09:06'],
     ['Quito, the equator', -0.1807, -78.4678, '2024-03-20', '11:18', '23:24'],
-  ])('rises and sets over %s when the almanac says', (_name, latitude, longitude, day, rise, set) => {
-    const place = { latitude, longitude }
-    for (const time of [rise, set]) {
-      const known = at(`${day}T${time}:00Z`)
-      const change = nextChange(SUN, place, known - 30 * 60_000)
-      expect(Math.abs((change ?? 0) - known)).toBeLessThan(60_000)
-    }
-  })
+  ])(
+    'rises and sets over %s when the almanac says',
+    (_name, latitude, longitude, day, rise, set) => {
+      const place = { latitude, longitude }
+      for (const time of [rise, set]) {
+        const known = at(`${day}T${time}:00Z`)
+        const change = nextChange(SUN, place, known - 30 * 60_000)
+        expect(Math.abs((change ?? 0) - known)).toBeLessThan(60_000)
+      }
+    },
+  )
 
   it('never sets under the midnight sun, nor rises in the polar night', () => {
     const tromso = { latitude: 69.65, longitude: 18.96 }
