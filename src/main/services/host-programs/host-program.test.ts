@@ -2612,15 +2612,15 @@ describe('a host program downloaded from its release', () => {
   })
 
   it('accepts a current fork build on PATH and catches an outdated packaged fork build', async () => {
-    writeHostProgram(forkBuild('1.3.3'))
+    writeHostProgram(forkBuild('1.4.0'))
     const currentOnPath = await engineState(service())
     expect(currentOnPath).toMatchObject({
       installed: true,
       source: { kind: 'path' },
-      version: '1.3.3',
+      version: '1.4.0',
     })
     expect(currentOnPath.unusable).toBeUndefined()
-    expect(hostProgramOrigin(currentOnPath)).toBe('1.3.3 · not from a package')
+    expect(hostProgramOrigin(currentOnPath)).toBe('1.4.0 · not from a package')
 
     // A packaged fork build (e.g. AUR -git) older than requires.since is caught via --version
     writeHostProgram(forkBuild('1.1.9'))
