@@ -3,7 +3,12 @@ import { existsSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_FONTS,
+  nextMakerId,
+  type MakerDocument,
+  type MakerLayer,
+} from '@wallpaperx/contracts/maker'
 import { createTestEnv } from '#test/helpers/test-env'
 import { waitFor } from '#test/helpers/fake-commands'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
@@ -63,6 +68,7 @@ async function render(name: string, document: MakerDocument, headless = false) {
 async function write(name: string, document: MakerDocument) {
   const projectDir = path.join(projects, name)
   await writeProject(projectDir, buildProject(document), assetsDir)
+  await fs.mkdir(path.join(projectDir, 'materials'), { recursive: true })
   await fs.writeFile(
     path.join(projectDir, 'materials/background.tex'),
     encodeTex({
@@ -110,6 +116,31 @@ const tiltedDocument = (perspective: boolean): MakerDocument => {
   const document = newDocument('tilted', WIDTH, HEIGHT)
   Object.assign(document.layers[0], { size: [200, 120], tiltY: 60, perspective })
   return { ...document, scene: { values: { clearcolor: '0 0 0' } } }
+}
+
+const captionLayer = (turn: Partial<MakerLayer>): MakerLayer => ({
+  kind: 'text',
+  id: 22,
+  name: 'Caption',
+  visible: true,
+  origin: [WIDTH / 2, HEIGHT / 2],
+  text: 'HHHHHH',
+  font: MAKER_FONTS[0].value,
+  pointSize: 60,
+  color: '1 1 1',
+  ...(turn as object),
+})
+
+/** The lit area of a frame on black, and how tall it is at its left and right ends. */
+const lit = ({ pixels }: { pixels: ReturnType<typeof decodePng> }) => {
+  const columns = [...Array(WIDTH).keys()]
+    .map((x) => {
+      const rows = [...Array(HEIGHT).keys()].filter((y) => pixels.rgba[(y * WIDTH + x) * 4] > 100)
+      return rows.length === 0 ? null : { x, height: rows.at(-1)! - rows[0] + 1 }
+    })
+    .filter((column) => column !== null)
+  const [first, last] = [columns[0], columns.at(-1)!]
+  return { left: first.x, width: last.x - first.x + 1, near: first.height, far: last.height }
 }
 
 const at = ({ pixels }: { pixels: ReturnType<typeof decodePng> }, x: number, y: number) => [
@@ -299,6 +330,63 @@ describe('scene project generator', () => {
     Object.assign(composition ?? {}, { perspective: true })
     const drawn = scene(document).objects.filter((object: any) => object.perspective)
     expect(drawn.map(({ id }: MakerLayer) => id)).toEqual([31, 32, 30])
+  })
+
+  it('writes the angles of every layer drawn on the canvas, and of a group', () => {
+    const shared = { name: 'Turned', visible: true, origin: [320, 180] as [number, number] }
+    const turn = { rotation: 90, tiltX: 90, tiltY: 180 }
+    const layers: MakerLayer[] = [
+      { ...shared, ...turn, kind: 'solid', id: 20, size: [10, 10], color: '1 1 1' },
+      { ...shared, ...turn, kind: 'group', id: 21 },
+      captionLayer({ ...turn, perspective: true }),
+      { ...shared, ...turn, kind: 'particle', id: 23, preset: 'leaves-0' },
+    ]
+    const { objects } = scene({ ...newDocument('turned', WIDTH, HEIGHT), layers })
+    expect(objects.map(({ angles }: { angles: string }) => angles)).toEqual(
+      Array(4).fill('-1.57080 3.14159 -1.57080'),
+    )
+    expect(objects.map((object: object) => 'perspective' in object)).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ])
+  })
+
+  it('gives an emitter with its own projection its own copy of the preset, children included', async () => {
+    const assets = path.join(scratch, 'fake-assets')
+    const layers = [undefined, false, true].map((perspective, index): MakerLayer => ({
+      kind: 'particle',
+      id: 20 + index,
+      name: 'Leaves',
+      visible: true,
+      origin: [320, 180],
+      preset: 'leaves-0',
+      perspective,
+    }))
+    const document = { ...newDocument('emitters', WIDTH, HEIGHT), layers }
+    const build = buildProject(document)
+    for (const { from } of build.copies) {
+      const name = path.basename(from)
+      const children = name === 'leaves1.json' ? [{ name: 'particles/presets/leaves1b.json' }] : []
+      await fs.mkdir(path.dirname(path.join(assets, from)), { recursive: true })
+      await fs.writeFile(path.join(assets, from), JSON.stringify({ flags: 5, children }))
+    }
+    const project = path.join(projects, 'emitters')
+    await writeProject(project, build, assets)
+    const read = async (file: string) =>
+      JSON.parse(await fs.readFile(path.join(project, file), 'utf8'))
+    const flags = await Promise.all(
+      scene(document).objects.map(async ({ particle }: { particle: string }) => {
+        const own = await read(particle)
+        return [own.flags, (await read(own.children[0].name)).flags]
+      }),
+    )
+    expect(flags).toEqual([
+      [5, 5],
+      [1, 1],
+      [5, 5],
+    ])
   })
 
   it('writes the editor’s scene defaults for a document with no scene options', () => {
@@ -513,7 +601,13 @@ describe('scene project generator', () => {
 
   it('gives edits that can be shown live the same shape, and any other a new one', () => {
     const document = rippling()
-    document.layers.push(...composed(0).layers.slice(2))
+    document.layers.push(...composed(0).layers.slice(2), {
+      kind: 'group',
+      id: 60,
+      name: 'Group',
+      visible: true,
+      origin: [320, 180],
+    })
     const { shape, values } = bindDocument(document)
     const edited = (edit: (layers: any[]) => void) => {
       const copy = structuredClone(document)
@@ -523,6 +617,7 @@ describe('scene project generator', () => {
     for (const edit of [
       ([picture]: any[]) => (picture.rotation = 30),
       ([picture]: any[]) => (picture.tiltY = 30),
+      (layers: any[]) => (layers.at(-1).tiltY = 30),
       ([picture]: any[]) => (picture.effects[0].values.ripplestrength = 0.1),
       ([, solid]: any[]) => Object.assign(solid, { origin: [10, 20], color: '0 1 0' }),
     ]) {
@@ -698,6 +793,52 @@ describe('scene project generator', () => {
           [351, 146],
         ]),
       ).toEqual([true, true, true, true])
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'turns captions, and solids in a turned group, flat or in perspective',
+    async () => {
+      const draw = async (name: string, layers: MakerLayer[]) => {
+        const document = newDocument(name, WIDTH, HEIGHT)
+        return lit(
+          await render(
+            name,
+            { ...document, layers, scene: { values: { clearcolor: '0 0 0' } } },
+            true,
+          ),
+        )
+      }
+      const plain = await draw('caption', [captionLayer({})])
+      const flat = await draw('caption-flat', [captionLayer({ tiltY: 60 })])
+      expect(flat.width / plain.width).toBeCloseTo(0.5, 1)
+      expect(Math.abs(flat.near - flat.far)).toBeLessThanOrEqual(1)
+      const deep = await draw('caption-deep', [captionLayer({ tiltY: 60, perspective: true })])
+      expect(deep.near).toBeGreaterThan(deep.far * 1.3)
+
+      // 100 px right of the group's centre, which its turn brings to 50 px right, half as wide
+      const solid = await draw('turned-group', [
+        {
+          kind: 'solid',
+          id: 20,
+          name: 'Solid color',
+          visible: true,
+          origin: [420, 180],
+          size: [80, 60],
+          color: '1 1 1',
+          parent: 21,
+        },
+        {
+          kind: 'group',
+          id: 21,
+          name: 'Group',
+          visible: true,
+          origin: [320, 180],
+          tiltY: 60,
+        },
+      ])
+      expect(solid).toEqual({ left: 350, width: 40, near: 60, far: 60 })
     },
     60_000,
   )

@@ -2,15 +2,18 @@ import { useRef, useState, type PointerEvent } from 'react'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
+  boxAxes,
   cameraDistance,
   coversCanvas,
   isLayerShown,
   layerAt,
   layerBox,
+  layerDrag,
   layerLabel,
   layerReplacing,
   moveLayer,
   removeLayer,
+  stepLayer,
   unzoomPoint,
   zoomBox,
   type CanvasBox,
@@ -46,8 +49,9 @@ interface Drag {
   id: number
   startX: number
   startY: number
-  /** From the pressed point to the layer's centre, in canvas pixels. */
-  offset: [number, number]
+  target: ReturnType<typeof layerDrag>
+  /** A turned group's layers move along its axes, not the canvas's centre lines. */
+  snaps: boolean
   /** A press on a full-canvas picture that was not picked yet only picks it. */
   movable: boolean
 }
@@ -55,7 +59,9 @@ interface Drag {
 // Where a canvas box shows over the preview, which the scene's zoom magnifies about its centre
 const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
   const box = zoomBox(canvasBox, document)
-  const turn = `rotateZ(${box.rotation ?? 0}deg) rotateY(${box.tiltY ?? 0}deg) rotateX(${box.tiltX ?? 0}deg)`
+  const columns = boxAxes(box).flatMap((axis) => [...axis, 0])
+  const depth = ((box.depth ?? 0) / document.height) * 100
+  const turn = `translateZ(${depth}cqh) matrix3d(${columns.join(',')},0,0,0,1)`
   // The scene's camera looks at the canvas's centre, not the box's
   const x = ((box.left + box.width / 2) / document.width - 0.5) * 100
   const y = ((box.top + box.height / 2) / document.height - 0.5) * 100
@@ -153,7 +159,8 @@ export function LayerOverlay({
           id: layer.id,
           startX: event.clientX,
           startY: event.clientY,
-          offset: [layer.origin[0] - point[0], layer.origin[1] - point[1]],
+          target: layerDrag(layer, document, point),
+          snaps: !layerBox(layer, document).parentAxes,
           movable: movable(layer),
         }
       }}
@@ -175,11 +182,13 @@ export function LayerOverlay({
         }
         setDragging(current.id)
         const [x, y] = canvasPoint(event)
-        const target: [number, number] = [x + current.offset[0], y + current.offset[1]]
+        const target = current.target(x, y)
+        if (!target) return
         // Near the canvas's centre lines the layer snaps to them, unless Alt is held
+        const snaps = current.snaps && !event.altKey
         const snap = {
-          x: !event.altKey && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
-          y: !event.altKey && Math.abs(target[1] - document.height / 2) < document.height * SNAP,
+          x: snaps && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
+          y: snaps && Math.abs(target[1] - document.height / 2) < document.height * SNAP,
         }
         if (snap.x) target[0] = document.width / 2
         if (snap.y) target[1] = document.height / 2
@@ -234,10 +243,11 @@ export function LayerOverlay({
             const step = event.shiftKey ? NUDGE.large : NUDGE.small
             change(
               (next) =>
-                moveLayer(next, selected.id, [
-                  selected.origin[0] + arrow[0] * step,
-                  selected.origin[1] + arrow[1] * step,
-                ]),
+                moveLayer(
+                  next,
+                  selected.id,
+                  stepLayer(selected, document, arrow[0] * step, arrow[1] * step),
+                ),
               { group: `nudge:${selected.id}` },
             )
           }}

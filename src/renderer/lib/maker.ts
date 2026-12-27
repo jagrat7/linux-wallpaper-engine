@@ -167,7 +167,10 @@ export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocu
   layers: keepGroupsTogether(inOrder(document.layers, ids.toReversed())),
 })
 
-/** Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`). */
+/**
+ * Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`).
+ * It keeps its place and turn on the canvas, whichever way the groups are turned.
+ */
 export const setLayerGroup = (
   document: MakerDocument,
   id: number,
@@ -177,7 +180,7 @@ export const setLayerGroup = (
   layers: keepGroupsTogether(
     document.layers.map((layer) =>
       layer.id === id && (layer.kind === 'image' || layer.kind === 'solid')
-        ? { ...layer, parent }
+        ? regroup(layer, parent, document)
         : layer,
     ),
   ),
@@ -189,7 +192,9 @@ export const removeLayer = (document: MakerDocument, id: number): MakerDocument 
     ...document,
     layers: document.layers.flatMap((layer) => {
       if (layer.id === id) return []
-      return layerGroup(layer) === id ? [{ ...layer, parent: undefined }] : [layer]
+      return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
+        ? [regroup(layer, undefined, document)]
+        : [layer]
     }),
   })
 
@@ -204,13 +209,17 @@ export const defaultTextSize = (document: MakerDocument): number =>
   Math.max(16, Math.round(document.height / 12))
 
 // One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
-const placeOnAxis = (value: number, current: number, size: number) =>
-  value === current || value === size / 2 ? value : Math.round(Math.min(size, Math.max(0, value)))
+const placeOnAxis = (value: number, current: number, size: number, free: boolean) => {
+  if (value === current || value === size / 2) return value
+  // Adding 0 turns the -0 a turned group can give into 0
+  return Math.round(free ? value : Math.min(size, Math.max(0, value))) + 0
+}
 
 /**
  * Moves a layer's centre to a point on the canvas, in whole pixels from the top left. The exact
  * centre and an axis left as it was are kept, even off the pixel grid on an odd-sized canvas. A
- * move that changes nothing returns the same document, so it is not an edit.
+ * move that changes nothing returns the same document, so it is not an edit. In a turned group a
+ * layer's own place can lie past the canvas while it shows on it, so there it is not a limit.
  */
 export function moveLayer(
   document: MakerDocument,
@@ -219,8 +228,9 @@ export function moveLayer(
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
   if (!layer) return document
-  const x = placeOnAxis(origin[0], layer.origin[0], document.width)
-  const y = placeOnAxis(origin[1], layer.origin[1], document.height)
+  const free = layerBox(layer, document).parentAxes !== undefined
+  const x = placeOnAxis(origin[0], layer.origin[0], document.width, free)
+  const y = placeOnAxis(origin[1], layer.origin[1], document.height, free)
   if (x === layer.origin[0] && y === layer.origin[1]) return document
   // A group's layers move by as much as it does
   const [dx, dy] = [x - layer.origin[0], y - layer.origin[1]]
@@ -818,6 +828,10 @@ export interface CanvasBox {
   rotation?: number
   /** Drawn through the scene's camera, so a tilted box's near side is larger. */
   perspective?: boolean
+  inheritedPerspective?: boolean
+  /** World-space axes and centre depth after applying the parent's transform. */
+  parentAxes?: Axes
+  depth?: number
 }
 
 // The renderer draws a caption about this wide and tall per point of size and character
@@ -825,6 +839,10 @@ const TEXT_WIDTH_PER_POINT = 0.6
 const TEXT_HEIGHT_PER_POINT = 1.3
 // A particle layer or group has no size of its own; it is picked within this share of the canvas
 const PARTICLE_REACH = 0.04
+
+/** Whether a particle preset draws its near side larger by itself. */
+export const presetPerspective = (preset: string): boolean =>
+  MAKER_PARTICLE_PRESETS.find(({ id }) => id === preset)?.perspective ?? false
 
 /**
  * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
@@ -845,18 +863,31 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
                 Math.min(document.width, document.height) * PARTICLE_REACH * 2,
                 Math.min(document.width, document.height) * PARTICLE_REACH * 2,
               ]
-  return {
-    left: x - width / 2,
-    top: y - height / 2,
-    width,
-    height,
-    ...(layer.kind === 'image' && {
-      ...(layer.tiltX && { tiltX: layer.tiltX }),
-      ...(layer.tiltY && { tiltY: layer.tiltY }),
-      ...(layer.rotation && { rotation: layer.rotation }),
-      ...(layer.perspective && { perspective: true }),
-    }),
+  const box: CanvasBox = { left: x - width / 2, top: y - height / 2, width, height }
+  if (layer.kind === 'sound') return box
+  if (layer.tiltX) box.tiltX = layer.tiltX
+  if (layer.tiltY) box.tiltY = layer.tiltY
+  if (layer.rotation) box.rotation = layer.rotation
+  const preset = layer.kind === 'particle' && presetPerspective(layer.preset)
+  if (layer.kind !== 'group' && (layer.perspective ?? preset)) box.perspective = true
+
+  const parent = layerGroup(layer)
+  const group = parent === undefined ? undefined : document.layers.find(({ id }) => id === parent)
+  if (group?.kind === 'group' || group?.kind === 'image') {
+    if (group.kind === 'image' && group.perspective) {
+      box.inheritedPerspective = true
+      box.perspective = true
+    }
+    if (group.rotation || group.tiltX || group.tiltY) {
+      const [gx, gy] = group.origin
+      box.parentAxes = axes(group)
+      const [dx, dy, dz] = rotate(box.parentAxes, [x - gx, y - gy, 0])
+      box.left = gx + dx - width / 2
+      box.top = gy + dy - height / 2
+      box.depth = dz
+    }
   }
+  return box
 }
 
 const textExtent = (text: string, pointSize: number): [number, number] => {
@@ -890,6 +921,7 @@ export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
   const zoom = sceneZoom(document)
   return {
     ...box,
+    ...(box.depth && { depth: box.depth * zoom }),
     left: document.width / 2 + (box.left - document.width / 2) * zoom,
     top: document.height / 2 + (box.top - document.height / 2) * zoom,
     width: box.width * zoom,
@@ -911,6 +943,7 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
   if (layer.kind !== 'image') return false
   const box = layerBox(layer, document)
   return (
+    !box.parentAxes &&
     !box.rotation &&
     !box.tiltX &&
     !box.tiltY &&
@@ -937,16 +970,17 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
 type Vector = [number, number, number]
 const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
-/**
- * The spot on a turned box that shows at a canvas point, from the box's centre along its own
- * sides. Not finite when the box is edge-on there or that spot is behind the camera.
- */
-function pointOnBox(
-  box: CanvasBox,
-  document: MakerDocument,
-  x: number,
-  y: number,
-): [number, number] {
+type Axes = [Vector, Vector, Vector]
+
+function rotate([a, b, c]: Axes, [x, y, z]: Vector): Vector {
+  return [
+    a[0] * x + b[0] * y + c[0] * z,
+    a[1] * x + b[1] * y + c[1] * z,
+    a[2] * x + b[2] * y + c[2] * z,
+  ]
+}
+
+function axes(box: Pick<CanvasBox, 'tiltX' | 'tiltY' | 'rotation'>): Axes {
   const [tiltX, tiltY, turn] = [box.tiltX, box.tiltY, box.rotation].map((degrees) =>
     toRadians(degrees ?? 0),
   )
@@ -962,19 +996,129 @@ function pointOnBox(
     cosX * cosY,
   ]
 
+  return [across, down, facing]
+}
+
+/** Columns of the rotation used by both CSS and canvas picking. */
+export function boxAxes(box: CanvasBox): Axes {
+  const local = axes(box)
+  const parent = box.parentAxes
+  return parent
+    ? [rotate(parent, local[0]), rotate(parent, local[1]), rotate(parent, local[2])]
+    : local
+}
+
+// How far along a turned group's sides goes that far across and down the canvas, seen flat. A
+// group seen edge-on has no such distance, so it counts as not turned
+function alongGroup([across, down]: Axes, dx: number, dy: number): [number, number] {
+  const area = across[0] * down[1] - down[0] * across[1]
+  if (Math.abs(area) < 1e-6) return [dx, dy]
+  return [(dx * down[1] - dy * down[0]) / area, (dy * across[0] - dx * across[1]) / area]
+}
+
+/** A layer's place after a step across the canvas, which a turned group's layers show turned. */
+export function stepLayer(layer: MakerLayer, document: MakerDocument, dx: number, dy: number) {
+  const group = layerBox(layer, document).parentAxes
+  const [x, y] = group ? alongGroup(group, dx, dy) : [dx, dy]
+  return [layer.origin[0] + x, layer.origin[1] + y] as const
+}
+
+// The angles `axes` would build these from
+function anglesOf([across, down, facing]: Axes) {
+  const edgeOn = Math.abs(across[2]) > 1 - 1e-9
+  const degrees = [
+    edgeOn ? Math.atan2(-facing[1], down[1]) : Math.atan2(down[2], facing[2]),
+    Math.asin(Math.max(-1, Math.min(1, -across[2]))),
+    edgeOn ? 0 : Math.atan2(across[1], across[0]),
+  ]
+  const [tiltX, tiltY, rotation] = degrees.map(
+    (radians) => Math.round((radians * 180_000) / Math.PI) / 1000 || undefined,
+  )
+  return { tiltX, tiltY, rotation }
+}
+
+/** A layer moved to another group, or out of one, that still shows where and how it did. */
+function regroup(
+  layer: MakerLayer & { kind: 'image' | 'solid' },
+  parent: number | undefined,
+  document: MakerDocument,
+): MakerLayer {
+  const box = layerBox(layer, document)
+  const group = document.layers.find(({ id }) => id === parent)
+  const turned =
+    (group?.kind === 'group' || group?.kind === 'image') &&
+    (group.rotation || group.tiltX || group.tiltY)
+      ? group
+      : null
+  if (!turned && !box.parentAxes) return { ...layer, parent }
+  const sides = axes(turned ?? {})
+  const [gx, gy] = turned?.origin ?? [0, 0]
+  const [x, y] = alongGroup(sides, box.left + box.width / 2 - gx, box.top + box.height / 2 - gy)
+  const within = ([a, b, c]: Axes, side: Vector): Vector => [
+    dot(a, side),
+    dot(b, side),
+    dot(c, side),
+  ]
+  const [across, down, facing] = boxAxes(box)
+  return {
+    ...layer,
+    parent,
+    origin: [Math.round(gx + x) + 0, Math.round(gy + y) + 0],
+    ...anglesOf([within(sides, across), within(sides, down), within(sides, facing)]),
+  }
+}
+
+/**
+ * The spot on a turned box that shows at a canvas point, from the box's centre along its own
+ * sides. Not finite when the box is edge-on there or that spot is behind the camera.
+ */
+function pointOnBox(
+  box: CanvasBox,
+  document: MakerDocument,
+  x: number,
+  y: number,
+): [number, number] {
+  const [across, down, facing] = boxAxes(box)
   const fromCentre = [x - box.left - box.width / 2, y - box.top - box.height / 2] as const
   const distance = (cameraDistance(document) * document.height) / sceneZoom(document)
   const towardsViewer: Vector = box.perspective
     ? [document.width / 2 - x, document.height / 2 - y, distance]
     : [0, 0, 1]
-  const along = -dot(facing, [...fromCentre, 0]) / dot(facing, towardsViewer)
+  const denominator = dot(facing, towardsViewer)
+  if (Math.abs(denominator) < 1e-9) return [Infinity, Infinity]
+  const along = -dot(facing, [...fromCentre, -(box.depth ?? 0)]) / denominator
   if (box.perspective && along >= 1) return [Infinity, Infinity]
   const hit: Vector = [
     fromCentre[0] + towardsViewer[0] * along,
     fromCentre[1] + towardsViewer[1] * along,
-    towardsViewer[2] * along,
+    towardsViewer[2] * along - (box.depth ?? 0),
   ]
   return [dot(hit, across), dot(hit, down)]
+}
+
+/**
+ * The grabbed spot travels parallel to the parent's plane. Intersect each pointer ray
+ * with that plane at the spot's depth, then move by the difference in parent pixels.
+ */
+export function layerDrag(layer: MakerLayer, document: MakerDocument, start: [number, number]) {
+  const box = layerBox(layer, document)
+  const hit = pointOnBox(box, document, ...start)
+  const [dx, dy, dz] = rotate(boxAxes(box), [...hit, 0])
+  const plane: CanvasBox = {
+    left: box.left + dx,
+    top: box.top + dy,
+    width: box.width,
+    height: box.height,
+    depth: (box.depth ?? 0) + dz,
+    parentAxes: box.parentAxes,
+    perspective: box.perspective,
+  }
+  return (x: number, y: number): [number, number] | null => {
+    const [u, v] = pointOnBox(plane, document, x, y)
+    return Number.isFinite(u) && Number.isFinite(v)
+      ? [layer.origin[0] + u, layer.origin[1] + v]
+      : null
+  }
 }
 
 /**

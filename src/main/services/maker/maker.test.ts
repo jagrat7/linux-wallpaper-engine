@@ -39,6 +39,19 @@ beforeEach(async () => {
 })
 
 describe('MakerService', () => {
+  it('lists a project while it is being saved, so its editor stays open', async () => {
+    // A long title keeps the file half written for longer
+    const title = 'Dusk '.repeat(200_000)
+    let saving = true
+    const saves = app
+      .run(Effect.all(Array.from({ length: 20 }, () => save(title))))
+      .finally(() => (saving = false))
+    while (saving) {
+      expect((await app.run(maker.snapshot)).projects.map(({ id }) => id)).toEqual([ID])
+    }
+    expect((await saves).every(({ success }) => success)).toBe(true)
+  })
+
   it('lists the readable projects and what the installed renderer can preview', async () => {
     const broken = path.join(path.dirname(project), 'wpx-broken')
     fs.mkdirSync(broken)

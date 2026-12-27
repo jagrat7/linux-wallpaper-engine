@@ -6,6 +6,8 @@ import {
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
   isMakerPropertyActive,
+  type MakerDocument,
+  type MakerLayer,
 } from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
@@ -14,13 +16,16 @@ import {
   addEffect,
   addGroupLayer,
   addParticleLayer,
+  addSolidLayer,
   addTextLayer,
+  boxAxes,
   editedAgo,
   effectNote,
   isAngleProperty,
   isLayerShown,
   layerAt,
   layerBox,
+  layerDrag,
   layerParts,
   layerReplacing,
   makerEffectSummary,
@@ -38,6 +43,7 @@ import {
   setCaption,
   setLayerGroup,
   showLayerWhen,
+  stepLayer,
   toggleCaptionInput,
   searchMakerEffects,
   setSceneValue,
@@ -48,9 +54,19 @@ import {
   zoomBox,
 } from './maker'
 
+type Turn = { tiltX: number; tiltY: number; rotation: number }
+
 const turned = (degreesTurned: number, a: number, b: number) => {
   const angle = (degreesTurned * Math.PI) / 180
   return [a * Math.cos(angle) - b * Math.sin(angle), a * Math.sin(angle) + b * Math.cos(angle)]
+}
+
+// Turns a spot about X, then Y, then Z, with Z towards the viewer
+const tilted = (turn: Turn, [x, y, z]: number[]) => {
+  ;[y, z] = turned(turn.tiltX, y, z)
+  ;[z, x] = turned(turn.tiltY, z, x)
+  ;[x, y] = turned(turn.rotation, x, y)
+  return [x, y, z]
 }
 
 const picture = {
@@ -285,8 +301,140 @@ describe('layers on the canvas', () => {
     expect(layerAt(document, 995, 505)).toBeNull()
   })
 
+  const degrees = fc.integer({ min: -180, max: 180 })
+  const angles = fc.record({ tiltX: degrees, tiltY: degrees, rotation: degrees })
+  // A 120 x 40 solid in a turned group, and where a spot of it shows on the canvas
+  const member = (group: Turn, own: Turn & { perspective: boolean }, origin: [number, number]) => {
+    const document = setLayerGroup(addSolidLayer(addGroupLayer(structuredClone(picture))), 19, 18)
+    const at: [number, number] = [860, 600]
+    const layers = document.layers.map((layer) =>
+      layer.id === 18
+        ? { ...layer, ...group, origin: at }
+        : layer.id === 19
+          ? { ...layer, ...own, origin, size: [120, 40] as [number, number] }
+          : layer,
+    )
+    const shows = (from: readonly number[], across: number, down: number) => {
+      const spot = tilted(own, [across, down, 0])
+      const [x, y, z] = tilted(group, [
+        from[0] - at[0] + spot[0],
+        from[1] - at[1] + spot[1],
+        spot[2],
+      ])
+      const nearer = own.perspective ? 540 / (540 - z) : 1
+      const point: [number, number] = [
+        960 + (at[0] + x - 960) * nearer,
+        540 + (at[1] + y - 540) * nearer,
+      ]
+      return { point, behind: z > 500 }
+    }
+    // How squarely a plane with these turns faces the viewer
+    const facing = Math.abs(tilted(group, tilted(own, [0, 0, 1]))[2])
+    return { document: { ...document, layers } as MakerDocument, shows, facing }
+  }
+
+  it('picks a layer in a turned group where the renderer draws it, and nowhere past its sides', () => {
+    const share = fc.double({ min: -1.5, max: 1.5, noNaN: true })
+    fc.assert(
+      fc.property(angles, angles, fc.boolean(), share, share, (group, own, perspective, u, v) => {
+        const { document, shows, facing } = member(group, { ...own, perspective }, [980, 500])
+        const { point, behind } = shows([980, 500], u * 60, v * 20)
+        fc.pre(facing > 0.1 && !behind)
+        fc.pre([u, v].every((side) => Math.abs(Math.abs(side) - 1) > 0.01))
+        const inside = Math.abs(u) < 1 && Math.abs(v) < 1
+        expect(layerAt(document, ...point)?.id === 19).toBe(inside)
+      }),
+      params(300),
+    )
+  })
+
+  it('keeps the grabbed spot of a layer in a turned group under the pointer', () => {
+    const across = fc.integer({ min: -50, max: 50 })
+    const down = fc.integer({ min: -15, max: 15 })
+    // Far enough that the layer's own place leaves the canvas
+    const move = fc.integer({ min: -1500, max: 1500 })
+    fc.assert(
+      fc.property(
+        fc.tuple(angles, angles, fc.boolean()),
+        fc.tuple(across, down),
+        fc.tuple(move, move),
+        ([group, own, perspective], spot, [dx, dy]) => {
+          const { document, shows, facing } = member(group, { ...own, perspective }, [900, 560])
+          const layer = document.layers.find(({ id }) => id === 19)!
+          const before = shows([900, 560], ...spot)
+          const after = shows([900 + dx, 560 + dy], ...spot)
+          fc.pre(facing > 0.1 && Math.abs(tilted(group, [0, 0, 1])[2]) > 0.1)
+          fc.pre(!before.behind && !after.behind)
+          const target = layerDrag(layer, document, before.point)(...after.point)!
+          const moved = moveLayer(document, 19, target).layers.find(({ id }) => id === 19)
+          expect(moved?.origin).toEqual([900 + dx, 560 + dy])
+        },
+      ),
+      params(300),
+    )
+  })
+
+  it('steps a layer in a turned group across the canvas, not along the group', () => {
+    const turn = { rotation: 180, tiltX: 0, tiltY: 0 }
+    const flat = { rotation: 0, tiltX: 0, tiltY: 0, perspective: false }
+    const { document } = member(turn, flat, [900, 560])
+    const before = layerBox(document.layers.at(-2)!, document)
+    const layer = document.layers.find(({ id }) => id === 19)!
+    const moved = moveLayer(document, 19, stepLayer(layer, document, 10, 0))
+    const after = layerBox(
+      moved.layers.find(({ id }) => id === 19)!,
+      moved,
+    )
+    expect(after.left - before.left).toBeCloseTo(10)
+    expect(after.top - before.top).toBeCloseTo(0)
+  })
+
+  it('keeps a layer’s place and turn when it leaves, joins or outlives a turned group', () => {
+    const place = (document: MakerDocument) => {
+      const box = layerBox(
+        document.layers.find(({ id }) => id === 19)!,
+        document,
+      )
+      return {
+        at: [box.left + box.width / 2, box.top + box.height / 2],
+        sides: boxAxes(box).flat(),
+      }
+    }
+    fc.assert(
+      fc.property(angles, angles, (group, own) => {
+        const { document } = member(group, { ...own, perspective: false }, [900, 560])
+        fc.pre(Math.abs(tilted(group, [0, 0, 1])[2]) > 0.1)
+        const before = place(document)
+        const out = setLayerGroup(document, 19, undefined)
+        for (const next of [out, setLayerGroup(out, 19, 18), removeLayer(document, 18)]) {
+          const after = place(next)
+          // Places are whole pixels, which a turned group shows up to a pixel off
+          after.at.forEach((value, axis) =>
+            expect(Math.abs(value - before.at[axis])).toBeLessThan(2),
+          )
+          after.sides.forEach((value, index) => expect(value).toBeCloseTo(before.sides[index], 3))
+        }
+      }),
+      params(300),
+    )
+  })
+
+  it('shows a particle preset’s own projection until the layer sets one', () => {
+    const document = structuredClone(picture)
+    const leaves: MakerLayer = {
+      kind: 'particle',
+      id: 20,
+      name: 'Leaves',
+      visible: true,
+      origin: [960, 540],
+      preset: 'leaves-0',
+    }
+    expect(layerBox(leaves, document).perspective).toBe(true)
+    expect(layerBox({ ...leaves, perspective: false }, document).perspective).toBeUndefined()
+    expect(layerBox({ ...leaves, preset: 'ember-0' }, document).perspective).toBeUndefined()
+  })
+
   it('picks a tilted picture where the renderer draws it, flat or in perspective', () => {
-    const degrees = fc.integer({ min: -180, max: 180 })
     const share = fc.double({ min: -1.5, max: 1.5, noNaN: true })
     fc.assert(
       fc.property(
@@ -296,11 +444,7 @@ describe('layers on the canvas', () => {
         share,
         share,
         (turn, origin, fov, across, down) => {
-          // Turn a spot of a 120 x 40 picture about X, then Y, then Z, with Z towards the viewer
-          let [x, y, z] = [across * 60, down * 20, 0]
-          ;[y, z] = turned(turn.tiltX, y, z)
-          ;[z, x] = turned(turn.tiltY, z, x)
-          ;[x, y] = turned(turn.rotation, x, y)
+          const [x, y, z] = tilted(turn, [across * 60, down * 20, 0])
           const facing =
             Math.cos((turn.tiltX * Math.PI) / 180) * Math.cos((turn.tiltY * Math.PI) / 180)
           const camera = 540 / Math.tan((fov * Math.PI) / 360)

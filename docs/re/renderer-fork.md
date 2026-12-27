@@ -154,7 +154,22 @@ The flag is read layer by layer, so the maker writes a composition layer's `pers
 
 Headless 640×360 renders of 13 pictures (each axis, all three together, past 90°, perspective, FOV 40 with zoom 1.4, a side behind the camera, and Water Ripple) were compared pixel by pixel with the shape the editor picks. At most 47 edge pixels differed. In 11 Workshop scenes, the old and new renderer differed about as much as two runs of the old one did.
 
-Not covered: text, particles and lights take only the Z rotation of a tilted parent, and a script's cursor events use the untilted rectangle.
+### Layers other than pictures
+
+The installed Workshop scenes show which layers Wallpaper Engine's editor turns:
+
+| Layer | In these scenes | `angles` not zero | X or Y not zero | `perspective` |
+|---|---|---|---|---|
+| Caption | 330 | 40 | 5 | on the layer, true in 1 |
+| Solid | 120 | 7 | 1 | on the layer, never true |
+| Particle | 903 | 451 | 20 | flag 4 in the particle definition |
+| Plain group | 50 | 5 | 0 | none: a group draws nothing |
+
+- Captions take the same transform chain and camera as pictures (`CObject::resolveTransform` and `layerProjection`). That includes a parent's scale, which captions used to ignore: of 15 Workshop scenes compared, the captions of four got smaller, and their title and date stopped overlapping, as in the authors' previews.
+- An emitter's projection belongs to its definition file, which other emitters may share. Once a layer sets its own, the maker writes copies under `particles/wpx-<id>-deep` or `-flat`, children included, because each child system reads its own flag.
+- The pointer and world-space control points are turned back into a turned emitter's space, so an emitter that follows the pointer still does.
+
+Not covered: a particle system ignores its parent's transform altogether, lights take only the Z rotation of a tilted parent, and a script's cursor events use the untilted rectangle. The maker only puts pictures and solids in groups, so its projects don't meet the first two.
 
 ## Reproduce
 
