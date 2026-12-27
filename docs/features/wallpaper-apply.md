@@ -10,7 +10,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 - `apply-stop`: once the wallpaper is active, the same button reads Stop and the chevron offers `Stop on <screen>` / `Stop all`.
 - `statusbar-controls`: the footer has a `group` per screen with the active title or playlist, `Pause wallpaper`/`Resume wallpaper` and `Stop wallpaper`, and one `Mute`/`Unmute` for all of them.
 - `apply-overrides`: the details panel's Settings section (Scaling, Volume, mouse, parallax and particle switches, plus custom properties) saves to the `wallpaper_overrides` table in `library.db`, by wallpaper id, and changes the next spawn's argv.
-- `apply-window-mode`: with Settings → `Run in window mode` on, the wallpaper opens as a normal window (`--window WxHxXxY`) instead of `--screen-root`.
+- `apply-window-mode`: with Settings → `Window mode` on, the wallpaper opens as a normal window (`--window WxHxXxY`) instead of `--screen-root`.
 - `displays-view`: `/displays` draws the monitors to scale, where they are, each with its wallpaper. When positions are not known (a detection fallback, or monitors on top of each other) they are in a row.
 - `displays-control`: click a monitor, or `All displays`, then `Choose wallpaper`, `Playlist`, `Random`, `Pause`/`Resume` or `Stop` in the panel below. The panel also has the wallpaper's overrides, which apply wherever that wallpaper shows, or `Edit playlist` on a monitor that plays one. `?screen=<name>` (or `all`) keeps the selection. In window mode, one `Window` stands in for the monitors, and the picker and `Random` leave out still images, which cannot open in it.
 - `apply-image`: an image wallpaper (`kind` `image`, from the local, Wallhaven, dharmx or bjarneo providers) is shown with `swaybg --output <screen> --image <file> --mode <fill|fit|stretch>`, one process per screen, so the other screens keep what they show. Its details panel shows only the Scaling override: no audio, mouse, parallax, particle or custom property rows, and no compatibility section. Window mode refuses images. See `docs/adr/0010-swaybg-draws-images.md`.
@@ -22,7 +22,7 @@ Applying a wallpaper launches a `linux-wallpaperengine` process that renders it 
 - Installed → click a card → `Apply` in the details panel, or its chevron → a display.
 - The status bar at the bottom of every page, for an active wallpaper.
 - Bottom bar `Displays` → a monitor → the panel's buttons.
-- The system tray menu, only when `Enable system tray` is on, in the desktop target.
+- The system tray menu, only when `System tray` is on, in the desktop target.
 
 ## Driving it with lwe
 
@@ -31,7 +31,7 @@ Preconditions:
 - `$LWE doctor` is healthy and `linux-wallpaperengine` is on PATH (`command -v linux-wallpaperengine`).
 - `$LWE backends` reports `existed before launch (never touch): 0`. **If it isn't 0, stop and ask the user.** Applying to their screen kills their running wallpaper.
 - Tell the user that this recipe changes their visible desktop wallpaper while it runs, unless you use window mode (below).
-- To keep the desktop untouched, prefer window mode: in Settings, `$LWE drive click --row "Run in window mode"`. The wallpaper then opens as its own window. Remember that Stop in window mode runs a system-wide `pkill`, which is only safe because the backend count above is 0.
+- To keep the desktop untouched, prefer window mode: in Settings, `$LWE drive click --row "Window mode"`. The wallpaper then opens as its own window. Remember that Stop in window mode runs a system-wide `pkill`, which is only safe because the backend count above is 0.
 
 - **Before.** Run `$LWE drive text --css footer`, which prints `<screen> No active wallpaper`. `$LWE db "SELECT * FROM screen_state"` shows no rows.
 - **Open details.** Search for and click a wallpaper titled `$T`, as in `installed-library.md`. Run `$LWE drive wait --role button --name Apply --within aside`.
