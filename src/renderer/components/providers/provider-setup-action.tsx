@@ -1,7 +1,7 @@
 import { useAtomSet } from '@effect/atom-react'
 import { CircleArrowUp, Download, ExternalLink, RotateCw } from 'lucide-react'
 import type { BackendAction } from '@wallpaperx/contracts/provider'
-import type { ProviderSetup } from '@wallpaperx/contracts/utils/provider-state'
+import type { ProviderSetup } from '@wallpaperx/provider-setup/provider-state'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { rpcMutation } from '@/lib/rpc'

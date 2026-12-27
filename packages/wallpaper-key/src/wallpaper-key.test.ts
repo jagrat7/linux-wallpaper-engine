@@ -1,8 +1,8 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
 import { params } from '#test/helpers/arbitraries'
-import { WALLPAPER_ENGINE_APP_ID } from '../app'
-import { PROVIDER_IDS } from '../provider'
+import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
+import { PROVIDER_IDS } from '@wallpaperx/contracts/provider'
 import { parseWallpaperKey, steamWallpaperKey, wallpaperKey } from './wallpaper-key'
 describe('wallpaperKey', () => {
   it('puts the provider before the id', () => {

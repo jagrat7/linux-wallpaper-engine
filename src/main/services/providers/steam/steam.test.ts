@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import { join } from 'node:path'
 import { Effect, Exit, Scope } from 'effect'
-import { STEAM_PROJECTS_FOLDER } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { STEAM_PROJECTS_FOLDER } from '@wallpaperx/wallpaper-key'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { AGE_RATINGS, AGE_RATING_VALUES } from '@wallpaperx/contracts/wallpaper'

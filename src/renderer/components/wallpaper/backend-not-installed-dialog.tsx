@@ -9,12 +9,12 @@ import {
   providerProblem,
   providerSetup,
   type ProviderSetup,
-} from '@wallpaperx/contracts/utils/provider-state'
+} from '@wallpaperx/provider-setup/provider-state'
 import {
   rendererProblem,
   rendererSetup,
   type RendererSetup,
-} from '@wallpaperx/contracts/utils/renderer-setup'
+} from '@wallpaperx/provider-setup/renderer-setup'
 import type { Catalog, WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 import { ProviderSetupAction } from '@/components/providers/provider-setup-action'
 import { Button } from '@/components/ui/button'

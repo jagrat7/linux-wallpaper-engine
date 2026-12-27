@@ -6,7 +6,7 @@ import {
   pickRandomWallpaper,
   steamWallpaperKey,
   wallpaperKey,
-} from '@wallpaperx/contracts/utils/wallpaper-key'
+} from '@wallpaperx/wallpaper-key'
 import {
   KIND_CAPABILITIES,
   type ActiveWallpaperEntry,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useAtom } from '@effect/atom-react'
 import { wallpaperColorsAtom } from '@/contexts/atoms/search-atoms'
 import type { MainColor } from '@wallpaperx/contracts/color'
-import { mainColors } from '@wallpaperx/contracts/utils/main-color'
+import { mainColors } from '@/lib/main-color'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 
 const SAMPLE_SIZE = 24

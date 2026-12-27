@@ -1,0 +1,13 @@
+{
+  "name": "@wallpaperx/workshop-cursor",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Encodes and decodes the page cursor used when browsing.",
+  "type": "module",
+  "exports": {
+    ".": "./src/workshop-cursor.ts"
+  },
+  "dependencies": {
+    "@wallpaperx/contracts": "workspace:*"
+  }
+}

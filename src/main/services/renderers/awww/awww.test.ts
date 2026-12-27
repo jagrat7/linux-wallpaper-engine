@@ -14,8 +14,8 @@ import {
   backendOrigin,
   providerProblem,
   providerSetup,
-} from '@wallpaperx/contracts/utils/provider-state'
-import { rendererProblem, rendererSetup } from '@wallpaperx/contracts/utils/renderer-setup'
+} from '@wallpaperx/provider-setup/provider-state'
+import { rendererProblem, rendererSetup } from '@wallpaperx/provider-setup/renderer-setup'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
