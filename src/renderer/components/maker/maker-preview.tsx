@@ -38,6 +38,8 @@ interface MakerPreviewProps {
   pending: boolean
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
+  /** Keeps the pointer and camera shake from the wallpaper, so the picture stays where it is. */
+  steady?: boolean
   /** Drawn over the frame, at its size: the layer outlines. Told whether the frame is behind. */
   children?: (busy: boolean) => ReactNode
 }
@@ -68,6 +70,7 @@ export function MakerPreview({
   version,
   pending,
   onDropImage,
+  steady = false,
   children,
 }: MakerPreviewProps) {
   // The live preview, fetched through the app's own protocol, so only in the app window
@@ -114,14 +117,20 @@ export function MakerPreview({
     null,
   )
   const detail = view.zoom > 1 && Math.max(width, height) > MAKER_PREVIEW_SIDE ? 'high' : 'fit'
+  const { values, bindings } = project.document.scene ?? {}
+  const shakes = Boolean(values?.camerashake || bindings?.camerashake)
   const live = usePreviewStream(
     canvas,
     canStream
-      ? `${makerPreviewUrl(project.id, version)}&attempt=${attempt}&detail=${detail}`
+      ? `${makerPreviewUrl(project.id, version, steady && shakes && snapshot?.canEditLive)}&attempt=${attempt}&detail=${detail}`
       : null,
   )
   const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (!canStream || !event.isPrimary) return
+    if (steady) {
+      live.setPointer(0.5, 0.5, 0)
+      return
+    }
     const rect = event.currentTarget.getBoundingClientRect()
     const x = (event.clientX - rect.left) / rect.width
     const y = (event.clientY - rect.top) / rect.height

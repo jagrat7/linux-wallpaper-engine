@@ -127,7 +127,14 @@ export function EffectPropertyControl({
       )
     }
     case 'texture':
-      return <TextureControl value={String(value)} onChange={onChange} labelledBy={labelledBy} />
+      return (
+        <TextureControl
+          value={String(value)}
+          onChange={onChange}
+          labelledBy={labelledBy}
+          paint={property.paint && { key: property.key, kind: property.paint }}
+        />
+      )
     default:
       return null
   }

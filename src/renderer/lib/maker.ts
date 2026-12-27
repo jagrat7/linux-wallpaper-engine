@@ -641,21 +641,27 @@ const UNCHANGED = 'No visible change until you adjust it'
 // What to expect from effects that show nothing in the preview at first
 const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean; untilPicked?: string }> =
   {
-    blend: { text: 'Pick a blend texture to blend over the picture', untilPicked: 'texture_1' },
-    blendgradient: {
-      text: 'Pick a blend texture to reveal over the picture',
+    blend: {
+      text: 'Paint or pick a blend texture to blend over the picture',
       untilPicked: 'texture_1',
     },
-    fire: { text: 'Pick a flow map to place the fire', untilPicked: 'texture_1' },
+    blendgradient: {
+      text: 'Paint or pick a blend texture to reveal over the picture',
+      untilPicked: 'texture_1',
+    },
+    fire: { text: 'Paint or pick a flow map to place the fire', untilPicked: 'texture_1' },
     opacity: { text: UNCHANGED, untilChanged: true },
     perspective: { text: UNCHANGED, untilChanged: true },
     shake: {
-      text: 'Pick a shake direction map to move part of the picture',
+      text: 'Paint or pick a shake direction map to move part of the picture',
       untilPicked: 'texture_1',
     },
     skew: { text: UNCHANGED, untilChanged: true },
     transform: { text: UNCHANGED, untilChanged: true },
-    waterflow: { text: 'Pick a flow map to animate water movement', untilPicked: 'texture_1' },
+    waterflow: {
+      text: 'Paint or pick a flow map to animate water movement',
+      untilPicked: 'texture_1',
+    },
     colorkey: { text: UNCHANGED, untilChanged: true },
     motionblur: { text: 'Only shows on a picture that moves' },
   }
@@ -712,20 +718,12 @@ export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDef
 /** A catalog group's name as a heading: `colorize` → `Colorize`. */
 export const groupLabel = (group: string): string => group.charAt(0).toUpperCase() + group.slice(1)
 
-// Sentences about painting a mask, which the editor has no tool for
-const MASK_SENTENCE =
-  /[^.]*\b(optional mask|draw a mask|masked areas|paint in the editor)\b[^.]*\.\s*/gi
-
-/**
- * An effect's description as plain text, without the catalog's HTML tags or its sentences about
- * painting a mask.
- */
+/** An effect's description as plain text, without the catalog's HTML tags. */
 export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
   effect.description
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ')
-    .replace(MASK_SENTENCE, '')
     .trim()
 
 /**
@@ -813,6 +811,9 @@ export function partReplacing(layer: MakerLayer, effectId: number): LayerPart | 
 /** Shows a hidden effect, or hides a shown one. */
 export const toggleEffect = (document: MakerDocument, layerId: number, effectId: number) =>
   changeEffect(document, layerId, effectId, (effect) => ({ ...effect, visible: !effect.visible }))
+
+/** A picture, or a composition layer. */
+export type PictureLayer = Extract<MakerLayer, { kind: 'image' }>
 
 // ── Where layers sit on the canvas ─────────────────────────────────────────
 
@@ -914,6 +915,46 @@ const DEFAULT_PERSPECTIVE_FOV = MAKER_SCENE_OPTIONS.find(
 export const cameraDistance = (document: MakerDocument): number => {
   const fov = Number(document.scene?.values.perspectiveoverridefov ?? DEFAULT_PERSPECTIVE_FOV)
   return 0.5 / Math.tan(toRadians(fov) / 2)
+}
+
+/**
+ * The area a picture covers as the preview draws it, wherever it is: one in a composition layer
+ * moves, scales, turns and tilts with it, and with any composition that one is in.
+ */
+export function placedBox(document: MakerDocument, layer: PictureLayer): CanvasBox {
+  const box = layerBox({ ...layer, parent: undefined }, document)
+  const parent = document.layers.find(({ id }) => id === layer.parent)
+  if (parent?.kind !== 'image') return box
+  const group = placedBox(document, parent)
+  const sides = boxAxes(group)
+  const [scaleX, scaleY] = [group.width / parent.size[0], group.height / parent.size[1]]
+  const [dx, dy, dz] = rotate(sides, [
+    (layer.origin[0] - parent.origin[0]) * scaleX,
+    (layer.origin[1] - parent.origin[1]) * scaleY,
+    0,
+  ])
+  const width = box.width * scaleX
+  const height = box.height * scaleY
+  return {
+    ...box,
+    left: group.left + group.width / 2 + dx - width / 2,
+    top: group.top + group.height / 2 + dy - height / 2,
+    width,
+    height,
+    depth: (group.depth ?? 0) + dz,
+    parentAxes: sides,
+    perspective: box.perspective || group.perspective,
+  }
+}
+
+/**
+ * A direction on the canvas along a box's own sides, for a box that is turned or tilted. In
+ * degrees, counterclockwise from right.
+ */
+export function directionOnBox(box: CanvasBox, degrees: number): number {
+  const angle = toRadians(degrees)
+  const [x, y] = alongGroup(boxAxes(box), Math.cos(angle), -Math.sin(angle))
+  return (Math.atan2(-y, x) * 180) / Math.PI
 }
 
 /** Where a box on the canvas shows in the zoomed preview, in canvas pixels. */
@@ -1072,7 +1113,7 @@ function regroup(
  * The spot on a turned box that shows at a canvas point, from the box's centre along its own
  * sides. Not finite when the box is edge-on there or that spot is behind the camera.
  */
-function pointOnBox(
+export function pointOnBox(
   box: CanvasBox,
   document: MakerDocument,
   x: number,

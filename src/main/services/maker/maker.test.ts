@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Effect, Fiber } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
-import type { MakerDocument } from '@wallpaperx/contracts/maker'
+import { findMakerEffect, type MakerDocument } from '@wallpaperx/contracts/maker'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
@@ -22,6 +22,16 @@ const titled = (title: string): MakerDocument => newDocument(title, 640, 360)
 const savedTitle = (): unknown =>
   JSON.parse(fs.readFileSync(path.join(project, 'maker.json'), 'utf8')).title
 const save = (title: string) => maker.mutate({ kind: 'save', id: ID, document: titled(title) })
+
+// A document whose picture is tinted, through a mask when one is named
+const masked = (texture?: string): MakerDocument => {
+  const document = titled('Masked')
+  const [layer] = document.layers
+  if (layer.kind !== 'image') throw new Error('expected a picture')
+  const values: Record<string, string> = texture ? { texture_1: `masks/${texture}` } : {}
+  layer.effects.push({ id: 18, effect: 'tint', visible: true, values })
+  return document
+}
 
 beforeAll(async () => {
   app = await bootApp(env)
@@ -81,6 +91,46 @@ describe('MakerService', () => {
       }),
     )
     await waitFor(savedTitle, (title) => title === 'last')
+  })
+
+  it('reads a painted mask back, and clears unused ones only before the first edit', async () => {
+    const id = 'wpx-masked'
+    const dir = path.join(path.dirname(project), id)
+    const masks = path.join(dir, 'materials/masks')
+    const add = (name: string) => {
+      fs.mkdirSync(masks, { recursive: true })
+      for (const kind of ['png', 'tex', 'tex-json']) {
+        fs.writeFileSync(path.join(masks, `${name}.${kind}`), name)
+      }
+    }
+    const saveMasked = (texture?: string) =>
+      app.run(maker.mutate({ kind: 'save', id, document: masked(texture) }))
+    for (const { from } of findMakerEffect('tint')?.files ?? []) {
+      const asset = path.join(env.steam.assetsDir, from)
+      fs.mkdirSync(path.dirname(asset), { recursive: true })
+      fs.writeFileSync(asset, '')
+    }
+    await writeProject(dir, buildProject(masked('used')), null)
+    add('used')
+    add('left_behind')
+
+    // Taking the mask off can be undone, so it stays, as do those painted from here on
+    expect((await saveMasked()).success).toBe(true)
+    add('painted')
+    expect((await saveMasked()).success).toBe(true)
+    expect(new Set(fs.readdirSync(masks).map((file) => file.split('.')[0]))).toEqual(
+      new Set(['used', 'painted']),
+    )
+
+    const read = (texture: string) => app.run(maker.mutate({ kind: 'readTexture', id, texture }))
+    expect(await read('masks/used')).toEqual({
+      success: true,
+      image: `data:image/png;base64,${Buffer.from('used').toString('base64')}`,
+    })
+    for (const outside of ['masks/gone', '../maker', 'masks/../../maker']) {
+      expect(await read(outside)).toMatchObject({ success: false })
+    }
+    fs.rmSync(dir, { recursive: true })
   })
 
   it('refuses a document it cannot read and a project that is not there, changing nothing', async () => {

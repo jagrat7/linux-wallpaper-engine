@@ -20,6 +20,7 @@ import {
   type MakerAction,
   type MakerProject,
   type MakerSnapshot,
+  type MakerPaint,
 } from '@wallpaperx/contracts/maker'
 import { ErrorMessage } from '@/components/error-message'
 import {
@@ -43,6 +44,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
+import { TextureContext, useMaskPainting } from '@/hooks/use-mask-painting'
 import {
   addCompositionLayer,
   addEffect,
@@ -64,11 +66,11 @@ import { cn } from '@/lib/utils'
 import { AddLayerMenu } from './add-layer-menu'
 import { ApplyProjectButton } from './apply-project-button'
 import { DeleteProjectDialog } from './delete-project-dialog'
-import { ImportTextureContext } from './texture-control'
 import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
 import { MakerPreview } from './maker-preview'
+import { MaskPainter } from './mask-painter'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
 import { PositionPane } from './position-pane'
@@ -200,21 +202,10 @@ export function MakerEditor({
     focusRow(next === null ? String(layerId) : `${layerId}:${next}`)
   }
 
-  // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (!(event.ctrlKey || event.metaKey) || isTyping(event.target) || addingImage) return
-    const key = event.key.toLowerCase()
-    if (key === 'z' && !event.shiftKey) editor.undo()
-    else if ((key === 'z' && event.shiftKey) || key === 'y') editor.redo()
-    else return
-    event.preventDefault()
-  })
-  useEffect(() => {
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
-
-  const importTexture = async (file: File): Promise<string | null> => {
+  const importTexture = async (
+    file: File,
+    target: 'texture' | MakerPaint = 'texture',
+  ): Promise<string | null> => {
     setMessage(null)
     try {
       const picked = await pickImage(file)
@@ -222,7 +213,7 @@ export function MakerEditor({
         kind: 'addImage',
         id: project.id,
         image: picked.image,
-        target: 'texture',
+        target,
       })
       if (!result.success || !result.texture) {
         setMessage(result.success ? 'The picture could not be added' : result.error)
@@ -235,6 +226,47 @@ export function MakerEditor({
     }
   }
 
+  const masks = useMaskPainting({
+    projectId: project.id,
+    document,
+    layer: selected,
+    part,
+    change,
+    importTexture,
+  })
+  // A stroke just painted is an edit only once its mask is written
+  const flush = async () => {
+    await masks.settled()
+    return editor.flush()
+  }
+
+  // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields. While a mask
+  // is painted, [ and ] resize the brush, I picks up a grey level and Escape puts the brush down
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (isTyping(event.target) || addingImage || event.defaultPrevented) return
+    if (masks.painter && event.key === 'Escape') masks.stop()
+    if (masks.painter && (event.key === '[' || event.key === ']')) {
+      const { size } = masks.context.brush
+      // At least a pixel, so the smallest brushes grow too
+      masks.context.setBrush({
+        size: event.key === ']' ? Math.max(size + 1, size * 1.2) : size / 1.2,
+      })
+    }
+    if (!(event.ctrlKey || event.metaKey)) {
+      if (masks.painter && event.key.toLowerCase() === 'i') masks.context.togglePicking()
+      return
+    }
+    const key = event.key.toLowerCase()
+    if (key === 'z' && !event.shiftKey) editor.undo()
+    else if ((key === 'z' && event.shiftKey) || key === 'y') editor.redo()
+    else return
+    event.preventDefault()
+  })
+  useEffect(() => {
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   const addFile = async (file: File, kind: FileLayer) => {
     const noun = kind === 'image' ? 'picture' : 'sound'
     setMessage(null)
@@ -242,7 +274,7 @@ export function MakerEditor({
     try {
       const picked = kind === 'image' ? (await pickImage(file)).image : await pickSound(file)
       // The service adds the layer to the document on disk, so every edit must be there first
-      if (!(await editor.flush())) {
+      if (!(await flush())) {
         setMessage(`The latest edits aren’t saved yet, so the ${noun} can’t be added`)
         return
       }
@@ -305,14 +337,14 @@ export function MakerEditor({
     shouldBlockFn: async () => {
       if (deleted.current) return false
       commitTitle()
-      return !(await editor.flush())
+      return !(await flush())
     },
     enableBeforeUnload: false,
     withResolver: true,
   })
 
   return (
-    <ImportTextureContext value={importTexture}>
+    <TextureContext value={masks.context}>
       {/* Held still while a picture is added, since the document it comes back in replaces this one */}
       <div className="flex h-full min-h-0 flex-col" inert={addingImage}>
         <header className={cn('flex h-12 shrink-0 items-center gap-2 border-b px-3', DIVIDER)}>
@@ -365,7 +397,7 @@ export function MakerEditor({
               }
             />
             <div className="ml-1">
-              <ApplyProjectButton project={project} flush={editor.flush} />
+              <ApplyProjectButton project={project} flush={flush} />
             </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -407,10 +439,14 @@ export function MakerEditor({
               version={editor.version}
               pending={editor.behind}
               onDropImage={(file) => void addFile(file, 'image')}
+              steady={masks.painter !== null && panelOpen}
             >
               {(busy) =>
                 // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
-                panelOpen && (
+                panelOpen &&
+                (masks.painter && !palette ? (
+                  <MaskPainter key={masks.slot} {...masks.painter} document={document} />
+                ) : (
                   <LayerOverlay
                     document={document}
                     selected={selected}
@@ -419,7 +455,7 @@ export function MakerEditor({
                     catchingUp={busy}
                     saving={editor.saving}
                   />
-                )
+                ))
               }
             </MakerPreview>
 
@@ -629,6 +665,6 @@ export function MakerEditor({
       <p role="status" className="sr-only">
         {addingImage && 'Adding layer'}
       </p>
-    </ImportTextureContext>
+    </TextureContext>
   )
 }

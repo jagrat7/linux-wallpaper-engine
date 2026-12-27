@@ -9,18 +9,31 @@ export const TEX_FLAGS = {
   clampUvs: 0x02,
 } as const
 
-export interface TexImage {
+export type TexImage = {
   width: number
   height: number
-  /** RGBA8888, 4 bytes per pixel in R, G, B, A order, rows top to bottom. */
-  rgba: Uint8Array
   /** OR of `TEX_FLAGS`. */
   flags?: number
-}
+} & (
+  | {
+      /** RGBA8888, 4 bytes per pixel in R, G, B, A order, rows top to bottom. */
+      rgba: Uint8Array
+    }
+  | {
+      /** R8, 1 byte per pixel, rows top to bottom: a mask, which effects read the red of. */
+      gray: Uint8Array
+    }
+  | {
+      /** RG88, 2 bytes per pixel, rows top to bottom: a flow map, right and down. */
+      flow: Uint8Array
+    }
+)
 
 // What the compiler stores for images without a dominant hue: bytes R, G, B, A = 0, 0, 0, 255
 const NEUTRAL_COLOR = 0xff000000
 const FORMAT_RGBA8888 = 0
+const FORMAT_RG88 = 8
+const FORMAT_R8 = 9
 const RAW_PIXELS = -1
 // The engine's reader rejects larger textures ("Invalid texture resolution")
 const MAX_SIDE = 8192
@@ -34,19 +47,26 @@ const u32 = (...values: number[]) => {
 }
 
 /**
- * One uncompressed RGBA8888 texture with a single mip level, laid out like the output of
+ * One uncompressed RGBA8888, RG88 or R8 texture with a single mip level, laid out like the output of
  * Wallpaper Engine's resource compiler for `{"format":"rgba8888","nomip":true}`.
  */
-export function encodeTex({ width, height, rgba, flags = 0 }: TexImage): Buffer {
+export function encodeTex(image: TexImage): Buffer {
+  const { width, height, flags = 0 } = image
+  const [format, pixels, bytesPerPixel] =
+    'gray' in image
+      ? [FORMAT_R8, image.gray, 1]
+      : 'flow' in image
+        ? [FORMAT_RG88, image.flow, 2]
+        : [FORMAT_RGBA8888, image.rgba, 4]
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
     throw new Error(`Invalid texture size ${width}x${height}`)
   }
   if (width > MAX_SIDE || height > MAX_SIDE) {
     throw new Error(`Texture ${width}x${height} is larger than ${MAX_SIDE} pixels on a side`)
   }
-  const size = width * height * 4
-  if (rgba.length !== size) {
-    throw new Error(`Expected ${size} bytes of RGBA for ${width}x${height}, got ${rgba.length}`)
+  const size = width * height * bytesPerPixel
+  if (pixels.length !== size) {
+    throw new Error(`Expected ${size} bytes for ${width}x${height}, got ${pixels.length}`)
   }
 
   const imageFormat = Buffer.alloc(4)
@@ -56,7 +76,7 @@ export function encodeTex({ width, height, rgba, flags = 0 }: TexImage): Buffer 
     tag('TEXV0005'),
     tag('TEXI0001'),
     // format, flags, texture size, image size, dominant colour
-    u32(FORMAT_RGBA8888, flags, width, height, width, height, NEUTRAL_COLOR),
+    u32(format, flags, width, height, width, height, NEUTRAL_COLOR),
     tag('TEXB0004'),
     u32(1), // image count
     imageFormat,
@@ -64,7 +84,7 @@ export function encodeTex({ width, height, rgba, flags = 0 }: TexImage): Buffer 
     u32(1), // mip count
     // mip size, not LZ4, decompressed size, stored size
     u32(width, height, 0, size, size),
-    rgba,
+    pixels,
   ])
 }
 

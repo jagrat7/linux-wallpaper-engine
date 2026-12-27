@@ -1,3 +1,4 @@
+import { Fragment, use } from 'react'
 import {
   findMakerEffect,
   isMakerPropertyActive,
@@ -11,6 +12,8 @@ import {
   setEffectValue,
   toggleBinding,
 } from '@/lib/maker'
+import { TextureContext } from '@/hooks/use-mask-painting'
+import { BrushSettings } from './brush-settings'
 import { PropertyRow } from './property-row'
 
 interface EffectSettingsProps {
@@ -28,6 +31,8 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
       .filter((property) => isMakerPropertyActive(instance, definition, property))
       .map((property) => ({ ...property, label: makerPropertyLabel(definition, property) })) ?? []
 
+  const { painting } = use(TextureContext)
+
   // Rows keep a slot for the toggle when any row in the card has one, so controls line up
   const exposable = properties.some(isBindable)
   const note = effectNote(instance.effect, instance)
@@ -36,16 +41,18 @@ export function EffectSettings({ layerId, instance, change }: EffectSettingsProp
     <div role="group" aria-label={`${name} settings`} className="py-1.5">
       {note && <p className="text-muted-foreground px-1 pb-1 text-xs">{note}</p>}
       {properties.map((property) => (
-        <PropertyRow
-          key={property.key}
-          property={property}
-          settings={instance}
-          padTrailing={exposable}
-          change={change}
-          set={(document, value) => setEffectValue(document, layerId, instance, property, value)}
-          expose={(document) => toggleBinding(document, layerId, instance, property)}
-          group={`${instance.id}:${property.key}`}
-        />
+        <Fragment key={property.key}>
+          <PropertyRow
+            property={property}
+            settings={instance}
+            padTrailing={exposable}
+            change={change}
+            set={(document, value) => setEffectValue(document, layerId, instance, property, value)}
+            expose={(document) => toggleBinding(document, layerId, instance, property)}
+            group={`${instance.id}:${property.key}`}
+          />
+          {painting?.key === property.key && <BrushSettings paint={painting.paint} />}
+        </Fragment>
       ))}
       {properties.length === 0 && !note && (
         <p className="text-muted-foreground px-1 text-xs">This effect has no settings</p>

@@ -56,8 +56,8 @@ interface Drag {
   movable: boolean
 }
 
-// Where a canvas box shows over the preview, which the scene's zoom magnifies about its centre
-const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
+/** Where a canvas box shows over the preview, which the scene's zoom magnifies about its centre. */
+export const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
   const box = zoomBox(canvasBox, document)
   const columns = boxAxes(box).flatMap((axis) => [...axis, 0])
   const depth = ((box.depth ?? 0) / document.height) * 100
