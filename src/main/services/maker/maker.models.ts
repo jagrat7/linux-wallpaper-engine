@@ -246,7 +246,7 @@ async function writeModel(
   canAnimateModels: boolean,
 ): Promise<(document: MakerDocument) => MakerLayer> {
   const { name, mdl, where } = source
-  const { materials, puppet, bounds, drawable, clips } = readMdl(mdl)
+  const { materials, puppet, bounds, drawable, clips, bones } = readMdl(mdl)
   const extent = Math.max(...[0, 1, 2].map((axis) => bounds[axis + 3] - bounds[axis]))
   if (!drawable) {
     if (!canAnimateModels) throw new Error('Drawing this model takes a newer linux-wallpaperengine')
@@ -361,7 +361,9 @@ async function writeModel(
       extent,
       bounds,
       ...(canAnimateModels &&
-        clips.length > 0 && { rig: { clips, animations: firstAnimation(layer.id + 1, clips) } }),
+        clips.length > 0 && {
+          rig: { clips, bones, animations: firstAnimation(layer.id + 1, clips) },
+        }),
       size,
       rotation: [0, 0, 0],
     }

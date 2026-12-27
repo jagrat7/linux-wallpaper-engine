@@ -40,6 +40,7 @@ import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
 import { FollowSettings } from './follow-settings'
+import { MotionEditor } from './motion-editor'
 import { PathSettings } from './path-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
@@ -155,7 +156,28 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         <FollowSettings layer={layer} document={document} change={change} />
       )}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
-      {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
+      {rig && (
+        <PuppetAnimations
+          layerId={layer.id}
+          rig={rig}
+          motion={layer.kind === 'model' ? layer.motion : undefined}
+          change={change}
+        />
+      )}
+      {layer.kind === 'model' && <MotionEditor layer={layer} change={change} />}
+      {layer.kind === 'model' && layer.motion?.root && (
+        <SwitchRow
+          label="Moves by its root bone"
+          checked={layer.rootMotion ?? true}
+          onChange={(on) =>
+            update('rootMotion', (current) =>
+              current.kind === 'model'
+                ? { ...current, rootMotion: on ? undefined : false }
+                : current,
+            )
+          }
+        />
+      )}
 
       {isMakerLayerTurnable(layer) && (
         <>

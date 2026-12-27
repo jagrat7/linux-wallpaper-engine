@@ -202,6 +202,7 @@ describe('MakerService', () => {
       canAnimateLayers: false,
       canRunEvents: false,
       canDrawSpace: false,
+      canPlayMotion: false,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })
@@ -220,6 +221,7 @@ describe('MakerService', () => {
         canAnimateLayers: true,
         canRunEvents: true,
         canDrawSpace: true,
+        canPlayMotion: true,
       })
     } finally {
       fs.writeFileSync(engine, old)

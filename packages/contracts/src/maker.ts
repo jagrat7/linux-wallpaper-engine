@@ -1,5 +1,6 @@
 import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
 import { MakerLightFields } from './maker-light'
+import { MakerMotion, MakerMotionSource } from './maker-motion'
 import { MakerCameraFields, MakerCameraPose, MakerPlace, MakerView } from './maker-space'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
@@ -578,6 +579,8 @@ export const MakerAnimation = Schema.Struct({
   id: ObjectId,
   /** The id of one of the puppet's `clips`. */
   clip: Schema.Int,
+  /** What a 3D model plays instead of the clip: a blend of several, or a state machine. */
+  source: Schema.optional(MakerMotionSource),
   /** Playback speed, where 1 is as made. */
   rate: Schema.Finite,
   /** How much of it shows over the ones before it. */
@@ -608,8 +611,11 @@ const Rig = {
       name: Schema.String,
       /** The number of its last frame. */
       frames: Schema.optional(Schema.Int),
+      fps: Schema.optional(Schema.Finite),
     }),
   ),
+  /** The names of its bones, in the order the file has them. */
+  bones: Schema.optional(Schema.Array(Schema.String)),
   /** The ones that play, applied in order. */
   animations: Schema.mutable(Schema.Array(MakerAnimation)),
 }
@@ -778,6 +784,10 @@ export const MakerLayer = Schema.Union([
       Schema.Array(Schema.Finite).check(Schema.isMinLength(6), Schema.isMaxLength(6)),
     ),
     rig: Schema.optional(MakerRig),
+    /** How its animations mix and follow each other. */
+    motion: Schema.optional(MakerMotion),
+    /** Whether its root bone's way moves the whole model. It does when left out. */
+    rootMotion: Schema.optional(Schema.Boolean),
     /** The same side on the canvas, in pixels. */
     size: Schema.Finite.check(Schema.isGreaterThan(0)),
     /** Degrees around X, Y and Z. */
@@ -1124,6 +1134,8 @@ export interface MakerSnapshot {
   canRunEvents: boolean
   /** Whether it places every layer in a 3D scene, groups models and lights, and plays camera layers. */
   canDrawSpace: boolean
+  /** Whether it plays state machines, blend animations and root motion on 3D models. */
+  canPlayMotion: boolean
   projects: MakerProject[]
 }
 

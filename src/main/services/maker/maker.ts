@@ -129,6 +129,7 @@ export class MakerService extends Context.Service<
           canAnimateLayers: accepts.includes('layer-keyframes'),
           canRunEvents: accepts.includes('animation-events'),
           canDrawSpace: accepts.includes('camera-layers'),
+          canPlayMotion: accepts.includes('state-machines'),
           projects,
         } satisfies MakerSnapshot
       })

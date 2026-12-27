@@ -30,7 +30,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment and progress animation. Linux 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
-| 23 | 3D scenes | [x] A 3D template, cameras and camera paths, lighting; see [3D scenes](#3d-scenes). Workshop publishing is left out: since 2.9, uploads made outside Wallpaper Engine get the uploader banned. |
+| 23 | 3D scenes | [x] A 3D template, cameras and camera paths, lighting, state machines; see [3D scenes](#3d-scenes). Workshop publishing is left out: since 2.9, uploads made outside Wallpaper Engine get the uploader banned. |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -131,8 +131,12 @@ The renderer draws the scene and the editor only its outlines and handles over i
 
 `--lighting-quality low|medium|high|ultra` sets how much work these may take. Wallpaper Engine keeps the same choice in its Performance settings; the app has no setting for it yet.
 
+**Motion of 3D models** (`MotionPlayer.cpp`): state machines, blends by one or two values, synchronization markers and root motion, by the [2.9 documentation](https://docs.wallpaperengine.io/en/scene/models/statemachines.html). Scripts have `requestTarget`, `getTarget`, `getState`, `getAvailableTargetRequests` and the four blend parameter functions on `thisLayer.getAnimationLayer(…)`, and get a state's events in `animationEvent`.
+
 Still open:
 
+- State machines, blends, markers and the root bone are saved beside the model as `lwemotion`. Wallpaper Engine keeps them inside the `.mdl` (section `MDLA0007`), so an export plays the plain animation instead, and those a model file brings are not read. No installed Workshop scene has any to check a reader against.
+- Easing curves, random transitions and root motion follow the documentation, not a comparison with Wallpaper Engine on Windows.
 - A camera path on a global timeline or the time of day.
 
 ## SceneScript

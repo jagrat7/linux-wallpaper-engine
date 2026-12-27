@@ -65,6 +65,8 @@ import {
   collectScriptOutput,
 } from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
+import type { MakerMotion } from '@wallpaperx/contracts/maker-motion'
+import { motionName, motionSource } from './maker-motion'
 import { lightCounts, lightFields } from './maker-light'
 import {
   cameraFields,
@@ -386,7 +388,7 @@ const particleFolder = (id: number, perspective: boolean) =>
   `particles/wpx-${id}-${perspective ? 'deep' : 'flat'}`
 
 /** The animations a puppet or 3D model plays, as scene.json lists them. */
-const animationLayers = (rig?: MakerRig) =>
+const animationLayers = (rig?: MakerRig, motion?: MakerMotion, native = false) =>
   rig?.animations.length
     ? {
         animationlayers: rig.animations.map((animation) => ({
@@ -394,13 +396,13 @@ const animationLayers = (rig?: MakerRig) =>
           rate: animation.rate,
           blend: animation.blend,
           additive: animation.additive,
-          animation: animation.clip,
+          ...motionSource(animation, native),
           ...((animation.blendIn || animation.blendOut) && {
             blendin: animation.blendIn ?? false,
             blendout: animation.blendOut ?? false,
             blendtime: animation.blendTime ?? MAKER_BLEND_TIME,
           }),
-          name: rig.clips.find(({ id }) => id === animation.clip)?.name ?? '',
+          name: motionName(rig, animation, native ? undefined : motion),
           visible: true,
         })),
       }
@@ -587,7 +589,9 @@ function layerObject(
   if (layer.kind === 'model') {
     const model = {
       ...base,
-      ...animationLayers(layer.rig),
+      ...animationLayers(layer.rig, layer.motion, native),
+      ...(layer.motion && !native && { lwemotion: layer.motion }),
+      ...(layer.rootMotion === false && { rootmotion: false }),
       ...(layer.castShadow === false && { castshadow: false }),
       model: layer.model,
     }
@@ -1387,6 +1391,17 @@ const documentView = ({ space, scene }: MakerDocument): MakerCameraPose => {
   }
 }
 
+type SceneObject = Record<string, unknown> & { lwemotion?: MakerMotion }
+
+/** What of a model's motion is played: not where the editor's graph shows its states. */
+const playedMotion = ({ lastId: _lastId, machines, ...motion }: MakerMotion) => ({
+  ...motion,
+  machines: machines.map(({ states, ...machine }) => ({
+    ...machine,
+    states: states.map(({ place: _place, ...state }) => state),
+  })),
+})
+
 /**
  * A document's scene with the values that can change live moved to hidden user properties, which
  * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
@@ -1464,7 +1479,9 @@ export function bindDocument(
     }
     for (const layer of object.animationlayers ?? []) {
       layer.lweframe = held.get(layer.id)
-      bind(layer, layer.id, ['rate', 'blend', 'lweframe'])
+      bind(layer, layer.id, ['rate', 'blend', 'lweframe', 'target'])
+      for (const parameter of layer.parameters ?? [])
+        bind(parameter, `${layer.id}_${parameter.id}`, ['value'])
     }
     for (const effect of object.effects ?? []) {
       // SIGUSR1 updates uniforms in place, keeping Cursor Ripple's simulation alive.
@@ -1479,7 +1496,10 @@ export function bindDocument(
   )
   // The renderer doesn't read a path's own points: what follows it moves by its live position
   const objects = scene.objects.map(
-    ({ path: _path, pathquality: _quality, ...object }: Record<string, unknown>) => object,
+    ({ path: _path, pathquality: _quality, lwemotion, ...object }: SceneObject) => ({
+      ...object,
+      lwemotion: lwemotion && playedMotion(lwemotion),
+    }),
   )
   const shape = makerJson([{ ...scene, objects }, project.general, skeletons])
   Object.assign(project.general.properties, properties)
