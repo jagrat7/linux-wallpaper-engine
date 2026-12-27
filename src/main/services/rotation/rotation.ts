@@ -283,26 +283,32 @@ export class RotationService extends Context.Service<
           yield* announce
         })
 
-      /**
-       * Shows the other list's last item again, once every item of this one was tried and died: the
-       * first of them already took its place. Never inside the supervisor's `restart`, which it would wait for.
-       */
-      const bringBack = ({ parked, ...state }: RotationState, playlist: Playlist) =>
-        Effect.gen(function* () {
-          if (!parked || supervisor.screens().get(state.screen)?.live === true) return
-          const id = parked.sequence[Math.max(0, parked.position)]
-          const found = yield* locate(id)
-          if (!found) return
-          const item = { kind: found.kind, wallpaperId: id, playlistId: playlist.id }
-          yield* show([{ state: { ...state, parked }, item, delay: DAY_MS, overrides: '' }])
-          yield* announce
-        })
-
       /** The wait `endUnplayable` left `screen` with, if any. */
       const waitLeft = (screen: string): Step | undefined => {
         const state = running.get(screen)
         return state?.phase === 'waiting' ? { kind: 'wait', state } : undefined
       }
+
+      /**
+       * `waitLeft`, with a wallpaper on the screen meanwhile: when an item of this list was tried and
+       * died, it had taken the place of the other list's, whose last item is shown again. Never
+       * inside the supervisor's `restart`, which its `show` would wait for.
+       */
+      const waitOut = (screen: string) =>
+        Effect.gen(function* () {
+          const left = waitLeft(screen)
+          if (!left?.state.parked || supervisor.screens().get(screen)?.live === true) return left
+          const { state } = left
+          const { sequence, position } = left.state.parked
+          const id = sequence[Math.max(0, position)]
+          const found = yield* locate(id)
+          if (found) {
+            const item = { kind: found.kind, wallpaperId: id, playlistId: state.playlistId }
+            yield* show([{ state, item, delay: DAY_MS, overrides: '' }])
+            yield* announce
+          }
+          return left
+        })
 
       // ── Showing ──────────────────────────────────────────────────────────
 
@@ -366,8 +372,7 @@ export class RotationService extends Context.Service<
             const playlist = yield* playlistOf(state)
             if (playlist && hasTwoLists(playlist)) {
               yield* endUnplayable(state, playlist)
-              yield* bringBack(state, playlist)
-              return waitLeft(screen)
+              return yield* waitOut(screen)
             }
             if (outcome.reason === 'missing-backend' || outcome.reason === 'unusable-backend') {
               running.delete(screen)
@@ -424,7 +429,7 @@ export class RotationService extends Context.Service<
             }
             case 'apply': {
               const resolved = yield* resolve(current.state, current.by)
-              if (typeof resolved === 'string') return waitLeft(screen)
+              if (typeof resolved === 'string') return yield* waitOut(screen)
               if (!resolved) return undefined
               if (alreadyShowing(resolved)) {
                 yield* announce
@@ -481,10 +486,13 @@ export class RotationService extends Context.Service<
             const resolved = yield* resolve(state, by)
             if (typeof resolved === 'string') {
               into.failed.push({ screen: state.screen, reason: resolved })
-              const left = waitLeft(state.screen)
               // Nothing started, so nothing is left to wait
-              if (left && starting) yield* end(state.screen)
-              else if (left) yield* run(state.screen, left)
+              if (starting) {
+                if (waitLeft(state.screen)) yield* end(state.screen)
+                continue
+              }
+              const left = yield* waitOut(state.screen)
+              if (left) yield* run(state.screen, left)
             } else if (resolved) ready.push(resolved)
           }
           if (ready.length === 0) return

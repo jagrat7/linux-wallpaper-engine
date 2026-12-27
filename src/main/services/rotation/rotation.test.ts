@@ -954,6 +954,21 @@ describe('a day and night playlist', () => {
     await after(30, 1)
   })
 
+  it('brings the day’s wallpaper back when one of the night’s cannot start and the other is not installed', async () => {
+    fs.writeFileSync(path.join(folderOf(3), 'backend-exits'), '')
+    env.steam.remove({ id: IDS[4] })
+    await play(split([0, 1], [3, 4]))
+    await settledRows(waiting)
+    await real.advance(25 * MINUTE)
+    // The next one is tried after a pause
+    await waitFor(rows, ([row]) => row.half === 'night' && row.failures === 1)
+    await real.advance(2000)
+    await eventually(async () => (await settledRows(waiting))[0]?.half, 'night')
+    await shows({ [A]: 0 })
+    await eventually(half, 'day')
+    await after(30, 1)
+  })
+
   it('takes up an edit: a split taken away at night goes on with the day’s wallpapers', async () => {
     const playlist = split([0, 1], [3, 1])
     const { id } = await play(playlist)
