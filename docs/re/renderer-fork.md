@@ -171,6 +171,24 @@ The installed Workshop scenes show which layers Wallpaper Engine's editor turns:
 
 Not covered: a particle system ignores its parent's transform altogether, lights take only the Z rotation of a tilted parent, and a script's cursor events use the untilted rectangle. The maker only puts pictures and solids in groups, so its projects don't meet the first two.
 
+## Particle elements
+
+Wallpaper Engine 2.9.74's `wallpaper64.exe` reads a particle file in `0x1401daaa0`, with the defaults of each element in `0x1401cb910`–`0x1401d5e30`. It emits in `0x140211f50`, runs initializers in `0x140215b90` and operators in `0x140219a10`. The renderer's versions are in `Render/Objects/CParticleElements.cpp`. Their fields are read by name (`Data/Model/ParticleFields.h`), so an element needs no parser of its own. `--help` lists `particle-elements`.
+
+What Wallpaper Engine does that the names don't tell:
+
+- **Color, opacity and size start over each frame.** They go back to what the particle was made with, and every operator multiplies what the one before it left. Two Size change operators therefore both count. Position and velocity carry on.
+- **Blend in and out** (`blendinstart` to `blendoutend`) fade any operator over a particle's life.
+- **`disabledinstanceoverrides`** keeps an element away from the layer's settings: 1 size, 2 lifetime, 4 color, 8 speed.
+- **The numbers in a file count Y up**, and the renderer's particle space counts it down.
+- **A particle that keeps one random frame** shows only that frame. Flag 2 of the system turns blending between frames off for the others.
+- **Start time** is run through before the first frame.
+- `vortex` is the old spelling of `vortex_v2`.
+
+Path elements read the curve the scene's path object gives (`CPath`), through `Render/Objects/ParticlePath.h`.
+
+`src/main/utils/maker-particles.test.ts` renders every element off screen with `LWE_RENDER_TESTS=1`, and measures the ones that move or place particles.
+
 ## Reproduce
 
 ```sh
