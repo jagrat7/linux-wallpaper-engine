@@ -1,6 +1,5 @@
 import { nativeImage } from 'electron'
 import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import { Context, Effect, Fiber, FiberSet, Layer, Schema, Semaphore } from 'effect'
 import {
   MakerAction,
@@ -13,10 +12,8 @@ import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { fromPromise } from '../../utils/effect'
 import {
   installProjectsDir,
-  previewSize,
-  readProject,
+  captureProject,
   readProjects,
-  renderProject,
   showInPreview,
 } from '../../utils/maker-project'
 import { BackendService } from '../backends/backend'
@@ -48,8 +45,8 @@ export class MakerService extends Context.Service<
 
     /**
      * Start empty, from a picture or from another project, save, preview or import an asset, or
-     * delete one. Edits and captures run one at a time, in the order they came, so file writes
-     * cannot overlap or race a preview, and one that started finishes when its caller goes away.
+     * delete one. Edits run one at a time, in the order they came, so file writes cannot overlap,
+     * and one that started finishes when its caller goes away. None waits for a capture to draw.
      */
     mutate(action: MakerAction): Effect.Effect<MakerResult>
 
@@ -69,13 +66,16 @@ export class MakerService extends Context.Service<
       const invalidation = yield* InvalidationService
       const playlists = yield* PlaylistService
       const settings = yield* SettingsService
-      // One permit, so edits and captures run in the order they came
+      // One permit, so edits run in the order they came, and a capture copies what came before it
       const turn = yield* Semaphore.make(1)
+      // One capture at a time. It draws from its copy, so a slow renderer never holds up a save
+      const drawing = yield* Semaphore.make(1)
       // Held while projects are read or written: a project listed halfway through its save would
       // look gone, and close its editor
       const files = yield* Semaphore.make(1)
       // Each runs in a fiber of its own here, so leaving the editor never cuts a save short
       const work = yield* FiberSet.make()
+      const runInTurn = yield* FiberSet.makeRuntimePromise()
       // The renders still waiting their turn, by project
       const waitingRenders = new Map<string, Fiber.Fiber<MakerRender>>()
 
@@ -174,7 +174,7 @@ export class MakerService extends Context.Service<
         if (waiting) return yield* Fiber.join(waiting)
         const fiber = yield* FiberSet.run(
           work,
-          turn.withPermit(
+          drawing.withPermit(
             Effect.suspend(() => {
               waitingRenders.delete(id)
               return capture(id)
@@ -192,21 +192,20 @@ export class MakerService extends Context.Service<
           const id = yield* Schema.decodeUnknownEffect(MakerProjectId)(input)
           const { root, assetsDir } = yield* folders
           const { accepts } = yield* engine
-          const dir = path.join(root, id)
-          const png = yield* fromPromise(async () => {
-            const { document } = await readProject(id, dir)
-            const hasParticles = document.layers.some((layer) => layer.kind === 'particle')
-            const drawn = await renderProject({
-              projectDir: dir,
-              assetsDir,
-              ...previewSize(document.width, document.height),
-              ...(hasParticles && { settleMs: PARTICLE_SETTLE_MS }),
-              headless: accepts.includes('--headless'),
-            })
-            // The library and the project list show the wallpaper as it now looks
-            if (!document.preview) await writeThumbnail(dir, nativeImage.createFromBuffer(drawn))
-            return drawn
-          })
+          const png = yield* fromPromise(() =>
+            captureProject(
+              root,
+              id,
+              {
+                assetsDir,
+                headless: accepts.includes('--headless'),
+                particleSettleMs: PARTICLE_SETTLE_MS,
+              },
+              (run) => runInTurn(turn.withPermit(Effect.promise(run))),
+              // The library and the project list show the wallpaper as it now looks
+              (dir, frame) => writeThumbnail(dir, nativeImage.createFromBuffer(frame)),
+            ),
+          )
           return {
             success: true,
             image: `data:image/png;base64,${png.toString('base64')}`,
