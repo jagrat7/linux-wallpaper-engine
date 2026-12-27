@@ -499,6 +499,8 @@ export const MakerLayer = Schema.Union([
     maxWidth: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
     /** Draws only this many rows. */
     maxRows: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+    /** Appends Wallpaper Engine's ellipsis when the row limit cuts text. */
+    useEllipsis: Schema.optional(Schema.Boolean),
     /** The color of an opaque box behind the text. */
     background: Schema.optional(Schema.String),
     /** Canvas pixels between the text and the edge of its background. */

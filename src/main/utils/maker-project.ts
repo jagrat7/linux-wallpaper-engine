@@ -258,7 +258,7 @@ function layerObject(
       backgroundcolor: unitColor(layer.background ?? '0 0 0'),
       horizontalalign: layer.horizontalAlign ?? 'center',
       limitrows: layer.maxRows !== undefined,
-      limituseellipsis: false,
+      limituseellipsis: layer.useEllipsis ?? false,
       limitwidth: layer.maxWidth !== undefined,
       maxrows: layer.maxRows ?? 1,
       maxwidth: layer.maxWidth ?? 500,

@@ -121,6 +121,13 @@ export function TextLayoutSettings({ layer, document, change }: TextLayoutSettin
           )}
         </InspectorRow>
       )}
+      {layer.maxRows !== undefined && (
+        <SwitchRow
+          label="Use ellipsis"
+          checked={layer.useEllipsis ?? false}
+          onChange={(useEllipsis) => set({ useEllipsis })}
+        />
+      )}
       <SwitchRow
         label="Background"
         checked={layer.background !== undefined}

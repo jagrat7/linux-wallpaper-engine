@@ -252,6 +252,7 @@ describe('scene project generator', () => {
       anchor: 'topleft',
       maxWidth: 640,
       maxRows: 3,
+      useEllipsis: true,
       background: '0.5 0 0',
       padding: 8,
     })
@@ -261,6 +262,7 @@ describe('scene project generator', () => {
       backgroundcolor: '0.50000 0.00000 0.00000',
       horizontalalign: 'left',
       limitrows: true,
+      limituseellipsis: true,
       limitwidth: true,
       maxrows: 3,
       maxwidth: 640,
