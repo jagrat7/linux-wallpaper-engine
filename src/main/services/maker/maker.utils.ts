@@ -28,9 +28,11 @@ import {
   showInPreview,
   writeProject,
 } from '../../utils/maker-project'
+import { readMdl } from '../../utils/mdl'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
+import { dropFoldedSources, editPuppet, sweepPuppets } from './maker.puppets'
 
 interface Picture {
   image: Electron.NativeImage
@@ -147,8 +149,18 @@ const swept = new Set<string>()
 async function sweepMasks(dir: string) {
   if (swept.has(dir)) return
   swept.add(dir)
-  const saved = await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')
+  let saved = await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')
+  await sweepPuppets(dir, saved)
   const masks = path.join(dir, 'materials', MAKER_MASK_DIR)
+  // Puppets name the masks that clip their parts in their own files
+  const models = path.join(dir, 'models')
+  for (const file of await fs.readdir(models).catch(() => [])) {
+    if (file.endsWith('_puppet.json')) {
+      saved += (await fs.readFile(path.join(models, file), 'utf8')).replaceAll('\\/', '/')
+    } else if (file.endsWith('.mdl')) {
+      saved += JSON.stringify(readMdl(await fs.readFile(path.join(models, file))).masks)
+    }
+  }
   for (const file of await fs.readdir(masks).catch(() => [])) {
     if (saved.includes(`"${MAKER_MASK_DIR}/${path.parse(file).name}"`)) continue
     await fs.rm(path.join(masks, file))
@@ -261,6 +273,7 @@ async function createProject(
         },
       })
       document = { ...original.document, title: action.title }
+      if (native) await dropFoldedSources(dir)
     } else if ('image' in action && picture) {
       const texture = await writeTexture(dir, action.image, picture)
       const { width, height } = action.image.sheet ?? picture
@@ -312,6 +325,7 @@ export const writeAction = async (
   assetsDir: string,
   /** Whether linux-wallpaperengine does; see `MakerSnapshot`. */
   canAnimateModels: boolean,
+  canRigPuppets = true,
 ): Promise<MakerResult> => {
   if (action.kind === 'create') return createProject(action, root, assetsDir)
 
@@ -326,6 +340,9 @@ export const writeAction = async (
     return { success: true, image: await readTexture(dir, action.texture) }
   }
   await sweepMasks(dir)
+  if (action.kind === 'puppet') {
+    return { success: true, puppet: await editPuppet(dir, action, canRigPuppets) }
+  }
   // The document on disk with one more layer on top
   const addLayer = async (layer: (document: MakerDocument) => MakerLayer) => {
     const { document } = await readProject(action.id, dir)
@@ -371,7 +388,7 @@ export const writeAction = async (
       volume: 1,
     }))
   } else if (action.kind === 'addModel') {
-    const added = await addModel(dir, action, assetsDir, canAnimateModels)
+    const added = await addModel(dir, action, assetsDir, canAnimateModels, canRigPuppets)
     if ('models' in added) return { success: true, models: added.models }
     await addLayer(added.layer)
     return { success: true, project: await readProject(action.id, dir), note: added.note }

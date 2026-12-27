@@ -34,6 +34,7 @@
         "@wallpaperx/contracts": "workspace:*",
         "@wallpaperx/maker-path": "workspace:*",
         "@wallpaperx/provider-setup": "workspace:*",
+        "@wallpaperx/puppet": "workspace:*",
         "@wallpaperx/wallpaper-key": "workspace:*",
         "@wallpaperx/workshop-cursor": "workspace:*",
         "better-result": "^2.8.2",
@@ -102,6 +103,14 @@
       "version": "0.0.0",
       "dependencies": {
         "@wallpaperx/contracts": "workspace:*",
+      },
+    },
+    "packages/puppet": {
+      "name": "@wallpaperx/puppet",
+      "version": "0.0.0",
+      "dependencies": {
+        "@wallpaperx/contracts": "workspace:*",
+        "effect": "4.1.7",
       },
     },
     "packages/wallpaper-key": {
@@ -873,6 +882,8 @@
     "@wallpaperx/maker-path": ["@wallpaperx/maker-path@workspace:packages/maker-path"],
 
     "@wallpaperx/provider-setup": ["@wallpaperx/provider-setup@workspace:packages/provider-setup"],
+
+    "@wallpaperx/puppet": ["@wallpaperx/puppet@workspace:packages/puppet"],
 
     "@wallpaperx/wallpaper-key": ["@wallpaperx/wallpaper-key@workspace:packages/wallpaper-key"],
 

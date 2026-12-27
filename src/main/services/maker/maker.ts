@@ -107,18 +107,20 @@ export class MakerService extends Context.Service<
           installed: state?.installed ?? false,
           accepts,
           canAnimateModels: accepts.includes('--check-model'),
+          canRigPuppets: accepts.includes('puppet-rigs'),
         }
       })
 
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const [{ installed, accepts, canAnimateModels }, projects] = yield* Effect.all(
-          [
-            engine,
-            files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
-          ],
-          { concurrency: 'unbounded' },
-        )
+        const [{ installed, accepts, canAnimateModels, canRigPuppets }, projects] =
+          yield* Effect.all(
+            [
+              engine,
+              files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
+            ],
+            { concurrency: 'unbounded' },
+          )
         return {
           install: found,
           canRender: installed,
@@ -128,6 +130,7 @@ export class MakerService extends Context.Service<
           canWrapLoop: accepts.includes('wraploop'),
           canAnimateLayers: accepts.includes('layer-keyframes'),
           canRunEvents: accepts.includes('animation-events'),
+          canRigPuppets,
           projects,
         } satisfies MakerSnapshot
       })
@@ -151,10 +154,14 @@ export class MakerService extends Context.Service<
           }
           const { root, assetsDir } = yield* folders
           // Only a model asks what the renderer can do, as that takes running it
-          const { canAnimateModels } =
-            action.kind === 'addModel' ? yield* engine : { canAnimateModels: false }
+          const { canAnimateModels, canRigPuppets } =
+            action.kind === 'addModel' || (action.kind === 'puppet' && action.source !== undefined)
+              ? yield* engine
+              : { canAnimateModels: false, canRigPuppets: false }
           const result = yield* files.withPermit(
-            fromPromise(() => writeAction(action, root, assetsDir, canAnimateModels)),
+            fromPromise(() =>
+              writeAction(action, root, assetsDir, canAnimateModels, canRigPuppets),
+            ),
           )
           if (result.success && (action.kind === 'create' || action.kind === 'delete')) {
             invalidation.emit('wallpaper.getWallpapers')

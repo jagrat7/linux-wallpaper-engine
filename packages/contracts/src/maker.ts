@@ -546,7 +546,26 @@ export const MakerRig = Schema.Struct(Rig)
 export type MakerRig = typeof MakerRig.Type
 
 /** The mesh and skeleton that bend a picture, and the animations it plays. */
-export const MakerPuppet = Schema.Struct({ model: ModelFile, ...Rig })
+export const MakerPuppet = Schema.Struct({
+  model: ModelFile,
+  /** Its `_puppet.json` is beside the model, so it can be edited here. */
+  source: Schema.optional(Schema.Boolean),
+  /** Its mesh, bones and motions were made here, for a picture that is still a plain one. */
+  drawn: Schema.optional(Schema.Boolean),
+  /** Named points on its bones that other layers can move with. */
+  points: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        /** Where it rests, in the picture's own pixels from its top left. */
+        place: Pair,
+        /** How far it is turned there, clockwise in degrees. */
+        angle: Schema.Finite,
+      }),
+    ),
+  ),
+  ...Rig,
+})
 export type MakerPuppet = typeof MakerPuppet.Type
 
 /** How a bone moves besides swinging: not at all, springing after what it hangs on, or hanging. */
@@ -632,6 +651,8 @@ const LayerAngles = {
 
 const DrawnLayer = {
   follow: Follow,
+  /** Moves with a point on a puppet's bone. Its origin is still its place on the canvas, at rest. */
+  attach: Schema.optional(Schema.Struct({ layer: ObjectId, point: Schema.String })),
   ...MakerLayerBase,
   ...LayerAngles,
   /** Draws the near side larger. Particles default to their preset's projection. */
@@ -975,6 +996,17 @@ export const MakerAction = Schema.Union([
     /** Which model of a `scene.pkg` that has several, one of the `models` it answered with. */
     model: Schema.optional(Schema.String),
   }),
+  /**
+   * A picture's puppet to edit: the `_puppet.json` of `model`, and the picture. With a `source`, a
+   * puppet's file made of that source instead.
+   */
+  Schema.Struct({
+    kind: Schema.Literal('puppet'),
+    id: MakerProjectId,
+    texture: Stem,
+    model: Schema.optional(ModelFile),
+    source: Schema.optional(Schema.String),
+  }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */
@@ -1020,7 +1052,18 @@ export interface MakerSnapshot {
   canAnimateLayers: boolean
   /** Whether the renderer calls `animationEvent` in a layer's scripts. */
   canRunEvents: boolean
+  /** Whether it draws clipping masks, shapes and swapped drawings of puppets, and attached layers. */
+  canRigPuppets: boolean
   projects: MakerProject[]
+}
+
+/** A puppet as read, with its picture as a data URL, or as saved, with the model and its animations. */
+export interface MakerPuppetFile {
+  source?: string
+  image?: string
+  model?: string
+  clips?: MakerRig['clips'][number][]
+  points?: MakerPuppet['points']
 }
 
 export type MakerResult =
@@ -1041,6 +1084,7 @@ export type MakerResult =
       live?: boolean
       models?: string[]
       note?: string
+      puppet?: MakerPuppetFile
     }
   | { success: false; error: string }
 

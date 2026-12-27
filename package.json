@@ -89,6 +89,7 @@
     "@wallpaperx/contracts": "workspace:*",
     "@wallpaperx/maker-path": "workspace:*",
     "@wallpaperx/provider-setup": "workspace:*",
+    "@wallpaperx/puppet": "workspace:*",
     "@wallpaperx/wallpaper-key": "workspace:*",
     "@wallpaperx/workshop-cursor": "workspace:*",
     "better-result": "^2.8.2",

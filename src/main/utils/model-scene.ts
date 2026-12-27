@@ -19,7 +19,8 @@ import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { resolveObjectURL } from 'node:buffer'
 import { alignFbxKeys } from './fbx-keys'
-import { MAX_MESH_VERTICES, type ModelBone, type ModelClip, type ModelData } from './mdl-writer'
+import type { ModelBone, ModelClip, ModelData } from '@wallpaperx/puppet/model'
+import { MAX_MESH_VERTICES } from './mdl-writer'
 
 // Turns an OBJ or FBX file into the parts of a `.mdl`, with three.js reading the file itself.
 

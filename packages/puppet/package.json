@@ -1,0 +1,14 @@
+{
+  "name": "@wallpaperx/puppet",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Puppets: posing their bones and turning the editor's own files into models.",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@wallpaperx/contracts": "workspace:*",
+    "effect": "4.1.7"
+  }
+}
