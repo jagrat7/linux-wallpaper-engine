@@ -864,9 +864,9 @@ function captionBox(layer: Extract<MakerLayer, { kind: 'text' }>): CanvasBox {
     layer.maxRows,
   )
   const longest = Math.max(1, ...rows.map((row) => row.length))
-  // Justified rows fill the whole limit
-  const width =
-    layer.justify && layer.maxWidth && rows.length > 1 ? layer.maxWidth : longest * letter
+  // Justified rows that wrapped fill the whole limit
+  const wrapped = rows.length > layer.text.split('\n').length
+  const width = layer.justify && layer.maxWidth && wrapped ? layer.maxWidth : longest * letter
   const height = Math.max(fontSize, rows.length * (fontSize * ROW_HEIGHT + rowSpacing))
   const padding = layer.background === undefined ? 0 : (layer.padding ?? MAKER_TEXT_PADDING)
   return {
