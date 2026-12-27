@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from '
 import type { MakerDocument, MakerPaint } from '@wallpaperx/contracts/maker'
 import {
   directionOnBox,
-  placedBox,
+  layerBox,
   pointOnBox,
   sceneZoom,
   unzoomPoint,
@@ -135,7 +135,7 @@ export function MaskPainter({
   const shown = useRef<string | null>(null)
   const load = useRef(0)
   const [loading, setLoading] = useState(true)
-  const box = placedBox(document, layer)
+  const box = layerBox(layer, document)
 
   const draw = (area?: MaskArea) => {
     const context = canvas.current?.getContext('2d')

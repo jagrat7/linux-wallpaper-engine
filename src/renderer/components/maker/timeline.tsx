@@ -1,0 +1,397 @@
+import { SelectControl } from '@/components/settings/controls/select-control'
+import { Switch } from '@/components/ui/switch'
+import { Curve, type KeyDrag } from './timeline-curve'
+import { useEffect, useEffectEvent, useState } from 'react'
+import { MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
+import { ChevronLeft, ChevronRight, DiamondPlus, DiamondMinus, Play, Pause } from 'lucide-react'
+import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
+import {
+  DEFAULT_TIMING,
+  curveKeys,
+  playbackFrame,
+  type MakerPlayhead,
+  sampleKeys,
+  type MakerTiming,
+  type MakerKey,
+} from '@wallpaperx/contracts/maker-animation'
+import { IconButton } from '@/components/ui/icon-button'
+import type { MakerChange } from '@/hooks/use-maker-editor'
+import {
+  channels,
+  editKeys,
+  fitsClock,
+  lastKey,
+  moveKey,
+  animationFor,
+  configureAnimation,
+  eventsOf,
+  setEvents,
+  linkTargets,
+} from '@/lib/maker-timeline'
+import { NumberField } from './number-field'
+import { TimelineEvents } from './timeline-events'
+
+const modes = [
+  { value: 'loop', label: 'Loop' },
+  { value: 'mirror', label: 'Mirror' },
+  { value: 'single', label: 'Once' },
+] as const
+
+export function Timeline({
+  document,
+  layer,
+  change,
+  seek,
+  live,
+  canWrapLoop,
+  canAnimateLayers,
+  canRunEvents,
+}: {
+  document: MakerDocument
+  layer: MakerLayer | null
+  change: MakerChange
+  seek: (frame: MakerPlayhead) => void
+  live: boolean
+  canWrapLoop: boolean
+  canAnimateLayers: boolean
+  canRunEvents: boolean
+}) {
+  const [seconds, setSeconds] = useState(0)
+  const [end, setEnd] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [linkError, setLinkError] = useState<string | null>(null)
+  const [selected, setSelected] = useState('')
+  const [drag, setDrag] = useState<KeyDrag | null>(null)
+  // As in the inspector, depth has nothing to act on while camera parallax is off
+  const parallax = document.scene?.values.cameraparallax === true
+  const options = channels(layer, canAnimateLayers).filter(
+    ({ field }) => parallax || !field.startsWith('parallaxDepth.'),
+  )
+  const channel =
+    options.find((option) => option.id === selected) ??
+    options.find((option) => option.keys.length) ??
+    options[0]
+  const discrete = channel?.field === 'visible.0'
+  const settings = channel
+    ? animationFor(document, channel, canWrapLoop)
+    : { timing: DEFAULT_TIMING }
+  const { timing, relative, parent } = settings
+  const siblings = channel ? linkTargets(options, channel) : []
+  const { length, fps, mode, wraploop } = timing
+  const elapsed = seconds * fps
+  const sample = end && Math.abs(elapsed - length) < 1e-7 ? length : playbackFrame(elapsed, timing)
+  const maximum = wraploop ? length - 1 : length
+  const frame = Math.min(maximum, Math.round(sample))
+  const keys = moveKey(channel?.keys ?? [], drag)
+  const curve = curveKeys(keys, timing)
+  const events = channel ? eventsOf(channel) : []
+  const current = keys.find((key) => key.frame === frame)
+  const value = discrete
+    ? ((curve.findLast((key) => key.frame <= frame) ?? curve[0])?.value ?? channel.base)
+    : sampleKeys(curve, frame, relative ? 0 : (channel?.base ?? 0))
+  const jump = (at: number, clock = timing) => {
+    setPlaying(false)
+    const target = Math.min(Math.round(at), clock.length - Number(!!clock.wraploop))
+    setEnd(target === clock.length)
+    setSeconds(target / clock.fps)
+  }
+  // Keep the cycle and direction when pausing a mirror or a repeated loop.
+  const pause = () => {
+    if (!playing) return
+    setPlaying(false)
+    const reverse = mode === 'mirror' && elapsed % (2 * length) >= length
+    // A loop's last frame is the next pass's first one, so stop before it
+    const stop = mode === 'loop' ? Math.min(frame, length - 1) : frame
+    setSeconds((elapsed + (reverse ? sample - stop : stop - sample)) / fps)
+  }
+  const preview = useEffectEvent(seek)
+  useEffect(() => {
+    if (live) preview({ seconds, end })
+  }, [seconds, end, live])
+  const startTime = useEffectEvent(() => seconds)
+  useEffect(() => {
+    if (!playing) return undefined
+    const start = performance.now()
+    const from = startTime()
+    const tick = () => {
+      const time = from + (performance.now() - start) / 1000
+      if (mode === 'single' && time * fps >= length) {
+        setSeconds(length / fps)
+        setPlaying(false)
+      } else setSeconds(time)
+    }
+    const timer = setInterval(tick, 1000 / MAKER_PREVIEW_FPS)
+    return () => clearInterval(timer)
+  }, [playing, length, mode, fps])
+  function configure(patch: Partial<MakerTiming>, offsets = relative) {
+    if (!layer || !channel) return
+    const next = { ...timing, ...patch }
+    if (next.mode !== 'loop' || !next.wraploop) delete next.wraploop
+    jump(frame, next)
+    change((doc) =>
+      configureAnimation(doc, layer.id, channel, { ...settings, timing: next, relative: offsets }),
+    )
+  }
+  function write(key?: MakerKey, from = frame) {
+    if (!layer || !channel) return
+    setSelected(channel.id)
+    jump(key?.frame ?? frame)
+    change((doc) => editKeys(doc, layer.id, channel, from, key, settings))
+  }
+  const toggle = current ? 'Remove keyframe' : 'Add keyframe'
+  return (
+    <section
+      aria-label="Timeline"
+      className="bg-card scrollbar-styled mt-3 max-h-[55%] shrink-0 overflow-auto rounded-lg border p-2 text-xs"
+    >
+      <div
+        className="flex flex-wrap items-center gap-1"
+        onFocus={(event) => {
+          if (event.target instanceof HTMLInputElement) pause()
+        }}
+      >
+        <IconButton
+          icon={playing ? Pause : Play}
+          disabled={!live}
+          aria-label={playing ? 'Pause' : 'Play'}
+          onClick={() => {
+            if (playing) return pause()
+            if (end || (mode === 'single' && elapsed >= length)) jump(0)
+            setPlaying(true)
+          }}
+        />
+        <IconButton
+          icon={ChevronLeft}
+          aria-label="Previous keyframe"
+          onClick={() => jump(keys.findLast((k) => k.frame < frame)?.frame ?? 0)}
+        />
+        <NumberField label="Frame" value={frame} min={0} max={maximum} step={1} onChange={jump} />
+        <IconButton
+          icon={ChevronRight}
+          aria-label="Next keyframe"
+          onClick={() => jump(keys.find((k) => k.frame > frame)?.frame ?? length)}
+        />
+        <span className="text-muted-foreground tabular-nums">{(frame / fps).toFixed(2)} s</span>
+        <span className="ml-auto">Frames</span>
+        <NumberField
+          label="Length in frames"
+          value={length}
+          min={channel && !wraploop ? Math.max(1, lastKey(channel)) : 1}
+          max={36000}
+          step={1}
+          onChange={(n) => configure({ length: Math.round(n) })}
+        />
+        <NumberField
+          label="Frames per second"
+          value={fps}
+          min={1}
+          max={120}
+          step={1}
+          onChange={(n) => configure({ fps: Math.round(n) })}
+        />
+        fps
+        <span id="timeline-mode" className="sr-only">
+          Playback mode
+        </span>
+        <SelectControl
+          labelledBy="timeline-mode"
+          options={modes}
+          value={mode}
+          onChange={(next) => configure({ mode: next })}
+          triggerClassName="data-[size=default]:h-7 text-xs"
+        />
+        {channel && mode === 'loop' && (canWrapLoop || wraploop) && (
+          <label className="flex items-center gap-1">
+            <Switch
+              checked={!!wraploop}
+              onCheckedChange={(checked) => configure({ wraploop: checked })}
+            />
+            Smooth loop
+          </label>
+        )}
+      </div>
+      {wraploop && !canWrapLoop && <p>Update the renderer for smooth loops on the desktop.</p>}
+      {!live && <p>Live playback needs the desktop app and a renderer with live editing.</p>}
+      {layer?.kind === 'image' &&
+        layer.effects.some((effect) => effect.effect === 'cursorripple' && effect.visible) && (
+          <p>Scrubbing changes Cursor Ripple settings. Ripples keep moving with the pointer.</p>
+        )}
+      {layer?.kind === 'particle' && (
+        <p>Scrubbing changes the settings. It does not rewind the particles.</p>
+      )}
+      <Curve
+        curve={curve}
+        discrete={discrete}
+        keys={keys}
+        events={events}
+        length={length}
+        frame={frame}
+        seek={jump}
+        drag={drag}
+        onDrag={(next) => {
+          if (!next) return setDrag(null)
+          if (channel?.bound) return
+          if (playing) pause()
+          const to = Math.min(maximum, Math.max(0, next.to))
+          // Another key's frame is taken, so the key waits at the last free one
+          if (to !== next.from && channel?.keys.some((key) => key.frame === to)) return
+          setDrag({ from: next.from, to })
+        }}
+        onDrop={({ from, to }) => {
+          const key = channel?.keys.find((candidate) => candidate.frame === from)
+          if (key && to !== from) write({ ...key, frame: to }, from)
+        }}
+      />
+      {channel ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2" onFocus={pause}>
+          <span id="timeline-channel" className="sr-only">
+            Channel
+          </span>
+          <SelectControl
+            labelledBy="timeline-channel"
+            options={options.map((option) => ({
+              value: option.id,
+              label: (option.keys.length ? '◆ ' : '') + option.label,
+            }))}
+            value={channel.id}
+            onChange={(next) => {
+              setSelected(next)
+              setLinkError(null)
+            }}
+            triggerClassName="data-[size=default]:h-7 text-xs max-w-60 min-w-28 flex-1"
+          />
+          {channel.bound ? (
+            <span>Remove the user property binding to animate this channel.</span>
+          ) : (
+            <>
+              {(parent || siblings.length > 0) && (
+                <>
+                  <span id="timeline-parent">Clock</span>
+                  <SelectControl
+                    labelledBy="timeline-parent"
+                    options={[
+                      { value: 'own', label: 'Independent' },
+                      ...siblings.map((c) => ({ value: c.property, label: c.propertyLabel })),
+                      ...(parent && !siblings.some((c) => c.property === parent)
+                        ? [{ value: parent, label: parent }]
+                        : []),
+                    ]}
+                    value={parent ?? 'own'}
+                    onChange={(next) => {
+                      if (!layer) return
+                      const selected = siblings.find((c) => c.property === next)
+                      if (selected) {
+                        const clock = animationFor(document, selected, false).timing
+                        if (!fitsClock(channel, clock)) {
+                          setLinkError('Move the last key inside the chosen animation first.')
+                          return
+                        }
+                      }
+                      setLinkError(null)
+                      change((doc) =>
+                        configureAnimation(doc, layer.id, channel, {
+                          ...settings,
+                          parent: selected?.property,
+                        }),
+                      )
+                    }}
+                    triggerClassName="data-[size=default]:h-7 text-xs"
+                  />
+                  {linkError && <span role="alert">{linkError}</span>}
+                </>
+              )}
+              <IconButton
+                icon={current ? DiamondMinus : DiamondPlus}
+                title={toggle}
+                aria-label={toggle}
+                pressed={!!current}
+                onClick={() => write(current ? undefined : { frame, value })}
+              />
+              {discrete ? (
+                <Switch
+                  aria-label="Visible at frame"
+                  checked={Boolean(value)}
+                  onCheckedChange={(checked) => write({ frame, value: Number(checked) })}
+                />
+              ) : (
+                <>
+                  <label className="flex items-center gap-1">
+                    <Switch
+                      checked={!!relative}
+                      onCheckedChange={(checked) => configure({}, checked)}
+                    />
+                    Relative
+                  </label>
+                  {relative ? 'Offset from ' + Number(channel.base.toFixed(3)) : 'Value'}
+                  <NumberField
+                    label="Keyframe value"
+                    value={value}
+                    min={
+                      channel.min === undefined
+                        ? undefined
+                        : channel.min - (relative ? channel.base : 0)
+                    }
+                    max={
+                      channel.max === undefined
+                        ? undefined
+                        : channel.max - (relative ? channel.base : 0)
+                    }
+                    step={channel.step}
+                    onChange={(next) => write({ ...current, frame, value: next })}
+                  />
+                </>
+              )}
+              {current ? (
+                <>
+                  <span>At</span>
+                  <NumberField
+                    label="Move keyframe to frame"
+                    min={0}
+                    max={maximum}
+                    step={1}
+                    value={frame}
+                    onChange={(n) => {
+                      const at = Math.round(n)
+                      if (!keys.some((k) => k.frame === at)) write({ ...current, frame: at })
+                    }}
+                  />
+                  {!discrete &&
+                    (['incoming', 'outgoing'] as const).map((side) => (
+                      <label className="flex items-center gap-1" key={side}>
+                        {side === 'incoming' ? 'Ease in' : 'Ease out'}
+                        <NumberField
+                          label={side + ' handle'}
+                          className="w-14"
+                          min={0.05}
+                          max={0.95}
+                          step={0.05}
+                          value={current[side] ?? 0.5}
+                          onChange={(n) => write({ ...current, [side]: n })}
+                        />
+                      </label>
+                    ))}
+                </>
+              ) : (
+                <span className="text-muted-foreground">Change the value to add a keyframe</span>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <p className="p-2">
+          {layer ? 'A sound has nothing to animate.' : 'Select a layer to animate it.'}
+        </p>
+      )}
+      {layer && channel && !channel.bound && (keys.length > 0 || events.length > 0) && (
+        <TimelineEvents
+          key={channel.id}
+          events={events}
+          frame={frame}
+          canRun={canRunEvents}
+          seek={jump}
+          onChange={(next) => change((doc) => setEvents(doc, layer.id, channel, next))}
+        />
+      )}
+    </section>
+  )
+}

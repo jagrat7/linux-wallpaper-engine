@@ -36,6 +36,7 @@ interface MakerPreviewProps {
   version: number
   /** An edit the running preview cannot show is on its way, so the frame shown is out of date. */
   pending: boolean
+  onReady: () => void
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
   /** Keeps the pointer and camera shake from the wallpaper, so the picture stays where it is. */
@@ -69,6 +70,7 @@ export function MakerPreview({
   canRender,
   version,
   pending,
+  onReady,
   onDropImage,
   steady = false,
   children,
@@ -125,6 +127,10 @@ export function MakerPreview({
       ? `${makerPreviewUrl(project.id, version, steady && shakes && snapshot?.canEditLive)}&attempt=${attempt}&detail=${detail}`
       : null,
   )
+  const restore = useEffectEvent(onReady)
+  useEffect(() => {
+    if (live.showing && !live.starting) restore()
+  }, [live.showing, live.starting])
   const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (!canStream || !event.isPrimary) return
     if (steady) {

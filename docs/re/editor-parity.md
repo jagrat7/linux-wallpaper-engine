@@ -8,7 +8,7 @@ The full list from the December 2026 parity review: open items first, then partl
 
 | # | Gap | Status |
 |---|---|---|
-| 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
+| 1 | Animation over time (keyframes) | [x] Property clocks, smooth loops, relative keys, links and events for every layer the canvas shows. See [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. Light layers too. So are models from scene packages, the editor's own puppets, OBJ and FBX. So are bones placed on a picture in Create. [ ] What is left is small; see [3D models and puppets](#3d-models-and-puppets). |
 | 3 | Scripts | [x] Scripts on layers, groups, sounds, particles, effects and the scene, with their settings, test runs, errors, logs and autocomplete; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [x] Done in #281; styles on top of it; see [Text layout](#text-layout) for what is left |
@@ -33,11 +33,15 @@ Fixes made along the way: layer Y positions now match the renderer (#240), and t
 
 ## Keyframe animation and a timeline
 
-The editor has no timeline or keyframe animation. Wallpaper Engine provides a curve editor for animating property channels ([editor-ui.md](editor-ui.md#scenescript-and-property-animations), "SceneScript and property animations").
+Open **Timeline** in Create and choose a channel. Add a diamond or edit Value to key the current frame. The first edit after frame zero also keys the original value at zero. Drag a diamond along the track to change its frame. Select one to move it by typing a frame, remove it, or adjust its incoming and outgoing easing. The desktop live preview supports scrubbing and playback. Each property has its own length, frame rate and mode (Loop, Mirror or Once). Its axes share those settings. Older tracks keep their scene clock until edited. The selected property sets the ruler. Scrubbing seeks the scene to that many seconds, and playback samples each property at the elapsed time, even after the selected loop restarts. Once stops playback at the selected property's end.
 
-The renderer already plays keyframes on image `origin`, `scale`, `angles`, `visible`, `alpha`, `color`, `parallaxDepth`, and on effect values, but not on `brightness` (`Render/Wallpapers/CScene.cpp:381-500, 541-563`; `Render/Objects/CImage.cpp:150-156`).
+New animations loop over 60 frames at 30 fps. With a renderer advertising `wraploop`, Smooth loop is on by default. It eases from the last key back to the first, removing keys at or beyond the length. Without it the last value holds. [Position, rotation and scale](https://docs.wallpaperengine.io/en/scene/timeline/introduction.html) start relative. The Offset field adds to the property's base value. Switching Relative converts every axis without moving the animation.
 
-This is large because it needs a timeline and curve editor UI, per-channel keyframe editing and storage in the maker document, and playback/scrubbing controls in the preview.
+Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth (while camera parallax is on) and active effect values. Solids support position, tint, visibility and parallax depth. Moving a layer or group offsets its whole path. The eye hides a layer even when it has visibility keys. A user property binding takes precedence. Captions support position, size and color. Groups support position, scale and rotation, and the canvas shows, picks and drags their layers where the first frame puts them. Particles support position, scale, rotation, parallax depth and every number and color in their settings. Scrubbing changes the settings but does not rewind the particles. As in the editor's menu, a caption's words and font cannot be keyed. Caption color and particle position need a renderer that lists `layer-keyframes`. So does brightness. Cursor Ripple's settings can be keyed too, but its ripples build on the frames before, so scrubbing changes the settings while the ripples keep moving.
+
+Choose an animated sibling under **Clock** to combine properties on one layer or effect. Editing timing through any member updates them all. Independent detaches a property and keeps the current timing. Each property keeps its own values, handles and Relative setting. The saved scene has reciprocal `parent` and `children` references by property key and the same timing on every member, as in the [editor](editor-ui.md#scenescript-and-property-animations).
+
+**Events** name a frame of an animation. Type a name to add one at the current frame. When the animation passes it, the renderer calls [`animationEvent(event, value)`](https://docs.wallpaperengine.io/en/scene/scenescript/reference/event/animationEvent.html) in every script on the same layer, and what the function returns becomes that script's property. Linked properties keep their events on the parent. Events need a renderer that lists `animation-events`, and they do nothing until a script listens. The live preview samples values instead of running the animation, so events run only in the saved wallpaper. If several cycles pass in one frame, an event runs once.
 
 ## Painting masks
 

@@ -1,3 +1,4 @@
+import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
   MAKER_EFFECTS,
   MAKER_FONTS,
@@ -228,6 +229,69 @@ export const PIXELS_PER_POINT = 300 / 72
 export const defaultTextSize = (document: MakerDocument): number =>
   Math.max(4, Math.round(document.height / 9 / PIXELS_PER_POINT))
 
+export function keyed(owner: Pick<MakerEffectInstance, 'tracks' | 'bindings'>, field: string) {
+  return (
+    !owner.bindings?.[field] &&
+    Object.entries(owner.tracks ?? {}).some(
+      ([name, keys]) => name.startsWith(field + '.') && keys.length > 0,
+    )
+  )
+}
+
+/** What a component of a value is at the start of its animation. */
+function startValue(
+  owner: Pick<MakerEffectInstance, 'tracks' | 'animations'>,
+  field: string,
+  base: number,
+) {
+  const animation = owner.animations?.[field.split('.')[0]]
+  const keys = curveKeys(owner.tracks?.[field] ?? [], animation?.timing)
+  if (field === 'visible.0')
+    return (keys.findLast((key) => key.frame <= 0) ?? keys[0])?.value ?? base
+  return animation?.relative ? base + sampleKeys(keys, 0, 0) : sampleKeys(keys, 0, base)
+}
+
+/** A layer at the start of its animation, still in its group's space. */
+export function firstPose(layer: MakerLayer): MakerLayer {
+  if (!('tracks' in layer) || !layer.tracks) return layer
+  const first = (field: string, base: number) => startValue(layer, field, base)
+  const origin: [number, number] = [
+    first('origin.0', layer.origin[0]),
+    first('origin.1', layer.origin[1]),
+  ]
+  const visible = layer.visible && (!keyed(layer, 'visible') || Boolean(first('visible.0', 1)))
+  if (layer.kind === 'solid') return { ...layer, origin, visible }
+  if (layer.kind === 'text')
+    return { ...layer, origin, pointSize: first('pointsize.0', layer.pointSize) }
+  const rotation = first('angles.2', layer.rotation ?? 0)
+  if (layer.kind !== 'image') return { ...layer, origin, rotation }
+  return {
+    ...layer,
+    origin,
+    visible,
+    scale: [first('scale.0', layer.scale[0]), first('scale.1', layer.scale[1])],
+    rotation,
+  }
+}
+
+/** Tracks use absolute canvas coordinates, including on members of a group. */
+export function translateLayer<Layer extends MakerLayer>(
+  layer: Layer,
+  dx: number,
+  dy: number,
+): Layer {
+  const origin: [number, number] = [layer.origin[0] + dx, layer.origin[1] + dy]
+  if (!('tracks' in layer) || !layer.tracks || layer.animations?.origin?.relative)
+    return { ...layer, origin }
+  const tracks = { ...layer.tracks }
+  ;[dx, dy].forEach((delta, axis) => {
+    const field = 'origin.' + axis
+    if (delta && tracks[field])
+      tracks[field] = tracks[field].map((key) => ({ ...key, value: key.value + delta }))
+  })
+  return { ...layer, origin, tracks }
+}
+
 // One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
 const placeOnAxis = (value: number, current: number, size: number, free: boolean) => {
   if (value === current || value === size / 2) return value
@@ -248,18 +312,17 @@ export function moveLayer(
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
   if (!layer) return document
+  const start = firstPose(layer).origin
+  // In a group that moves, scales or turns it, a layer's own place can lie past the canvas
   const free = layerBox(layer, document).parentAxes !== undefined
-  const x = placeOnAxis(origin[0], layer.origin[0], document.width, free)
-  const y = placeOnAxis(origin[1], layer.origin[1], document.height, free)
-  if (x === layer.origin[0] && y === layer.origin[1]) return document
-  // A group's layers move by as much as it does
-  const [dx, dy] = [x - layer.origin[0], y - layer.origin[1]]
+  const dx = placeOnAxis(origin[0], start[0], document.width, free) - start[0]
+  const dy = placeOnAxis(origin[1], start[1], document.height, free) - start[1]
+  if (!dx && !dy) return document
   return {
     ...document,
     layers: document.layers.map((current) => {
-      if (current.id === id) return { ...current, origin: [x, y] }
-      if (!isMakerGroup(layer) || layerGroup(current) !== id) return current
-      return { ...current, origin: [current.origin[0] + dx, current.origin[1] + dy] }
+      if (current.id !== id && (!isMakerGroup(layer) || layerGroup(current) !== id)) return current
+      return translateLayer(current, dx, dy)
     }),
   }
 }
@@ -460,7 +523,7 @@ export function pictureToCanvas(
   layer: PictureLayer,
   [x, y]: readonly [number, number],
 ): [number, number] {
-  const box = placedBox(document, layer)
+  const box = layerBox(layer, document)
   return boxPoint(box, document, [
     (x / layer.size[0] - 0.5) * box.width,
     (y / layer.size[1] - 0.5) * box.height,
@@ -473,7 +536,7 @@ export function canvasToPicture(
   layer: PictureLayer,
   [x, y]: readonly [number, number],
 ): [number, number] {
-  const box = placedBox(document, layer)
+  const box = layerBox(layer, document)
   const [along, down] = pointOnBox(box, document, x, y)
   const within = (share: number, size: number) =>
     Math.round(Math.min(1, Math.max(0, share + 0.5)) * size)
@@ -1020,6 +1083,8 @@ export interface CanvasBox {
   inheritedPerspective?: boolean
   /** World-space axes and centre depth after applying the parent's transform. */
   parentAxes?: Axes
+  /** How much the parent scales what is in it. */
+  parentScale?: readonly [number, number]
   depth?: number
 }
 
@@ -1083,21 +1148,74 @@ function flatBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
   return { left: layer.origin[0] - width / 2, top: layer.origin[1] - height / 2, width, height }
 }
 
+/** How a group draws the layers in it at the start of its animation. */
+interface GroupFrame {
+  /** Where the group is, which its layers' own places are around. */
+  rest: readonly [number, number]
+  origin: Vector
+  scale: [number, number]
+  axes: Axes
+  perspective: boolean
+  /** It leaves the layers in it where they are, as they are. */
+  still: boolean
+}
+
+/** The group a layer is in, with the groups that one is in. */
+function groupFrame(document: MakerDocument, member: MakerLayer): GroupFrame | null {
+  const group = document.layers.find(({ id }) => id === layerGroup(member))
+  if (group?.kind !== 'group' && group?.kind !== 'image') return null
+  const pose = firstPose(group)
+  const own = axes(isMakerLayerTurnable(pose) ? pose : {})
+  const [x, y] = pose.origin
+  const scale: [number, number] =
+    pose.kind === 'image'
+      ? pose.scale
+      : [startValue(group, 'scale.0', 1), startValue(group, 'scale.1', 1)]
+  const turned = isMakerLayerTurnable(pose) && (pose.rotation || pose.tiltX || pose.tiltY)
+  const moved = x !== group.origin[0] || y !== group.origin[1]
+  const frame: GroupFrame = {
+    rest: group.origin,
+    origin: [x, y, 0],
+    scale,
+    axes: own,
+    perspective: group.kind === 'image' && group.perspective === true,
+    still: !turned && !moved && scale[0] === 1 && scale[1] === 1,
+  }
+  const outer = groupFrame(document, group)
+  if (!outer) return frame
+  return {
+    ...frame,
+    origin: inGroup(outer, frame.origin),
+    scale: [scale[0] * outer.scale[0], scale[1] * outer.scale[1]],
+    axes: withinAxes(outer.axes, own),
+    perspective: frame.perspective || outer.perspective,
+    still: frame.still && outer.still,
+  }
+}
+
+// Where a place in a group shows on the canvas
+function inGroup({ rest, origin, scale, axes }: GroupFrame, [x, y, z]: Vector): Vector {
+  const [dx, dy, dz] = rotate(axes, [(x - rest[0]) * scale[0], (y - rest[1]) * scale[1], z])
+  return [origin[0] + dx, origin[1] + dy, origin[2] + dz]
+}
+
 /**
- * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
- * or a small square around a particle emitter or a group's centre.
+ * The area a layer covers on the canvas where the paused preview draws it, at the start of its
+ * animation and with its group's: a picture's scaled size, a caption's estimated extent, or a
+ * small square around a particle emitter or a group's centre.
  */
 export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
-  const box = flatBox(layer, document)
-  if (!isMakerLayerTurnable(layer)) return box
-  if (layer.tiltX) box.tiltX = layer.tiltX
-  if (layer.tiltY) box.tiltY = layer.tiltY
-  if (layer.rotation) box.rotation = layer.rotation
-  const preset = layer.kind === 'particle' && presetPerspective(layer.preset)
-  if (layer.kind !== 'group' && (layer.perspective ?? preset)) box.perspective = true
+  const pose = firstPose(layer)
+  const box = flatBox(pose, document)
+  if (!isMakerLayerTurnable(pose)) return box
+  if (pose.tiltX) box.tiltX = pose.tiltX
+  if (pose.tiltY) box.tiltY = pose.tiltY
+  if (pose.rotation) box.rotation = pose.rotation
+  const preset = pose.kind === 'particle' && presetPerspective(pose.preset)
+  if (pose.kind !== 'group' && (pose.perspective ?? preset)) box.perspective = true
 
   // A caption turns about its origin, which its alignment puts off its middle
-  const [x, y] = layer.origin
+  const [x, y] = pose.origin
   const [offsetX, offsetY, offsetZ] = rotate(axes(box), [
     box.left + box.width / 2 - x,
     box.top + box.height / 2 - y,
@@ -1105,19 +1223,17 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
   ])
   let middle: Vector = [x + offsetX, y + offsetY, offsetZ]
 
-  const parent = layerGroup(layer)
-  const group = parent === undefined ? undefined : document.layers.find(({ id }) => id === parent)
-  if (group?.kind === 'group' || group?.kind === 'image') {
-    if (group.kind === 'image' && group.perspective) {
-      box.inheritedPerspective = true
-      box.perspective = true
-    }
-    if (group.rotation || group.tiltX || group.tiltY) {
-      const [gx, gy] = group.origin
-      box.parentAxes = axes(group)
-      const [dx, dy, dz] = rotate(box.parentAxes, [middle[0] - gx, middle[1] - gy, middle[2]])
-      middle = [gx + dx, gy + dy, dz]
-    }
+  const group = groupFrame(document, layer)
+  if (group?.perspective) {
+    box.inheritedPerspective = true
+    box.perspective = true
+  }
+  if (group && !group.still) {
+    middle = inGroup(group, middle)
+    box.parentAxes = group.axes
+    box.parentScale = group.scale
+    box.width *= group.scale[0]
+    box.height *= group.scale[1]
   }
   box.left = middle[0] - box.width / 2
   box.top = middle[1] - box.height / 2
@@ -1175,36 +1291,6 @@ const DEFAULT_PERSPECTIVE_FOV = MAKER_SCENE_OPTIONS.find(
 export const cameraDistance = (document: MakerDocument): number => {
   const fov = Number(document.scene?.values.perspectiveoverridefov ?? DEFAULT_PERSPECTIVE_FOV)
   return 0.5 / Math.tan(toRadians(fov) / 2)
-}
-
-/**
- * The area a picture covers as the preview draws it, wherever it is: one in a composition layer
- * moves, scales, turns and tilts with it, and with any composition that one is in.
- */
-export function placedBox(document: MakerDocument, layer: PictureLayer): CanvasBox {
-  const parent = document.layers.find(({ id }) => id === layer.parent)
-  if (parent?.kind !== 'image') return layerBox(layer, document)
-  const box = layerBox({ ...layer, parent: undefined }, document)
-  const group = placedBox(document, parent)
-  const sides = boxAxes(group)
-  const [scaleX, scaleY] = [group.width / parent.size[0], group.height / parent.size[1]]
-  const [dx, dy, dz] = rotate(sides, [
-    (layer.origin[0] - parent.origin[0]) * scaleX,
-    (layer.origin[1] - parent.origin[1]) * scaleY,
-    0,
-  ])
-  const width = box.width * scaleX
-  const height = box.height * scaleY
-  return {
-    ...box,
-    left: group.left + group.width / 2 + dx - width / 2,
-    top: group.top + group.height / 2 + dy - height / 2,
-    width,
-    height,
-    depth: (group.depth ?? 0) + dz,
-    parentAxes: sides,
-    perspective: box.perspective || group.perspective,
-  }
 }
 
 /**
@@ -1272,6 +1358,10 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   return !property || property.value === binding.condition
 }
 
+/** Whether the paused preview draws a layer, which its animation or its group's can start hidden. */
+export const isShownAtStart = (document: MakerDocument, layer: MakerLayer): boolean =>
+  isLayerShown({ ...document, layers: document.layers.map(firstPose) }, firstPose(layer))
+
 type Vector = [number, number, number]
 const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
@@ -1308,10 +1398,14 @@ function axes(box: Pick<CanvasBox, 'tiltX' | 'tiltY' | 'rotation'>): Axes {
 export function boxAxes(box: CanvasBox): Axes {
   const local = axes(box)
   const parent = box.parentAxes
-  return parent
-    ? [rotate(parent, local[0]), rotate(parent, local[1]), rotate(parent, local[2])]
-    : local
+  return parent ? withinAxes(parent, local) : local
 }
+
+const withinAxes = (outer: Axes, [across, down, facing]: Axes): Axes => [
+  rotate(outer, across),
+  rotate(outer, down),
+  rotate(outer, facing),
+]
 
 // How far along a turned group's sides goes that far across and down the canvas, seen flat. A
 // group seen edge-on has no such distance, so it counts as not turned
@@ -1321,11 +1415,17 @@ function alongGroup([across, down]: Axes, dx: number, dy: number): [number, numb
   return [(dx * down[1] - dy * down[0]) / area, (dy * across[0] - dx * across[1]) / area]
 }
 
-/** A layer's place after a step across the canvas, which a turned group's layers show turned. */
+// A distance along a group's sides, in its layers' own pixels. A group shrunk to nothing on an
+// axis has nowhere to move them along it
+const unscaled = ([x, y]: readonly [number, number], scale: readonly [number, number] = [1, 1]) =>
+  [scale[0] ? x / scale[0] : 0, scale[1] ? y / scale[1] : 0] as const
+
+/** A layer's place after a step across the canvas, which its group may turn and scale. */
 export function stepLayer(layer: MakerLayer, document: MakerDocument, dx: number, dy: number) {
-  const group = layerBox(layer, document).parentAxes
-  const [x, y] = group ? alongGroup(group, dx, dy) : [dx, dy]
-  return [layer.origin[0] + x, layer.origin[1] + y] as const
+  const { parentAxes, parentScale } = layerBox(layer, document)
+  const [x, y] = parentAxes ? unscaled(alongGroup(parentAxes, dx, dy), parentScale) : [dx, dy]
+  const { origin } = firstPose(layer)
+  return [origin[0] + x, origin[1] + y] as const
 }
 
 // The angles `axes` would build these from
@@ -1349,16 +1449,17 @@ function regroup(
   document: MakerDocument,
 ): MakerLayer {
   const box = layerBox(layer, document)
-  const group = document.layers.find(({ id }) => id === parent)
-  const turned =
-    (group?.kind === 'group' || group?.kind === 'image') &&
-    (group.rotation || group.tiltX || group.tiltY)
-      ? group
-      : null
-  if (!turned && !box.parentAxes) return { ...layer, parent }
-  const sides = axes(turned ?? {})
-  const [gx, gy] = turned?.origin ?? [0, 0]
-  const [x, y] = alongGroup(sides, box.left + box.width / 2 - gx, box.top + box.height / 2 - gy)
+  const frame = groupFrame(document, { ...layer, parent })
+  const group = frame?.still ? null : frame
+  if (!group && !box.parentAxes) return { ...layer, parent }
+  const sides = group?.axes ?? axes({})
+  const [groupX, groupY] = group?.origin ?? [0, 0]
+  const [restX, restY] = group?.rest ?? [0, 0]
+  const [x, y] = unscaled(
+    alongGroup(sides, box.left + box.width / 2 - groupX, box.top + box.height / 2 - groupY),
+    group?.scale,
+  )
+  const { origin } = firstPose(layer)
   const within = ([a, b, c]: Axes, side: Vector): Vector => [
     dot(a, side),
     dot(b, side),
@@ -1366,9 +1467,8 @@ function regroup(
   ]
   const [across, down, facing] = boxAxes(box)
   return {
-    ...layer,
+    ...translateLayer(layer, Math.round(restX + x) - origin[0], Math.round(restY + y) - origin[1]),
     parent,
-    origin: [Math.round(gx + x) + 0, Math.round(gy + y) + 0],
     ...anglesOf([within(sides, across), within(sides, down), within(sides, facing)]),
   }
 }
@@ -1434,11 +1534,12 @@ export function layerDrag(layer: MakerLayer, document: MakerDocument, start: [nu
     parentAxes: box.parentAxes,
     perspective: box.perspective,
   }
+  const { origin } = firstPose(layer)
   return (x: number, y: number): [number, number] | null => {
     const [u, v] = pointOnBox(plane, document, x, y)
-    return Number.isFinite(u) && Number.isFinite(v)
-      ? [layer.origin[0] + u, layer.origin[1] + v]
-      : null
+    if (!Number.isFinite(u) || !Number.isFinite(v)) return null
+    const [moveX, moveY] = unscaled([u, v], box.parentScale)
+    return [origin[0] + moveX, origin[1] + moveY]
   }
 }
 
@@ -1453,7 +1554,7 @@ export function layerAt(
   picked?: MakerLayer | null,
 ): MakerLayer | null {
   const under = (layer: MakerLayer) => {
-    if (!isLayerShown(document, layer) || layer.kind === 'sound') return false
+    if (!isShownAtStart(document, layer) || layer.kind === 'sound') return false
     const box = layerBox(layer, document)
     const point = pointOnBox(box, document, x, y)
     return Math.abs(point[0]) <= box.width / 2 && Math.abs(point[1]) <= box.height / 2

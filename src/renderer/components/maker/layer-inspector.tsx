@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import {
   MAKER_BLEND_MODES,
   MAKER_FONTS,
+  MAKER_PARTICLE_VALUES,
   isMakerGroup,
   isMakerLayerTurnable,
   makerLayerEffects,
@@ -18,6 +19,7 @@ import {
   MAKER_PARTICLE_OPTIONS,
   canHaveBones,
   changeLayer,
+  keyed,
   layerLabel,
   layerBox,
   particleNote,
@@ -62,14 +64,6 @@ const IMAGE_VALUES = [
 ] as const
 // Wallpaper Engine draws no text bigger than this
 const MAX_POINT_SIZE = 256
-const PARTICLE_VALUES = [
-  { field: 'count', label: 'Count' },
-  { field: 'rate', label: 'Playback rate' },
-  { field: 'size', label: 'Size' },
-  { field: 'speed', label: 'Speed' },
-  { field: 'lifetime', label: 'Lifetime' },
-  { field: 'alpha', label: 'Opacity' },
-] as const
 
 // The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, or a
 // new dropdown `=`
@@ -147,6 +141,11 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               return (
                 <InspectorRow
                   key={field}
+                  animated={
+                    field !== 'tiltX' &&
+                    field !== 'tiltY' &&
+                    keyed(layer, field === 'rotation' ? 'angles' : field)
+                  }
                   label={label}
                   onReset={value === initial ? undefined : () => set(undefined)}
                 >
@@ -189,7 +188,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       )}
       {layer.kind === 'image' && (
         <>
-          <InspectorRow label="Tint">
+          <InspectorRow label="Tint" animated={keyed(layer, 'color')}>
             {(labelId) => (
               <ColorControl
                 value={propertyColorToHex(layer.color ?? '1 1 1')}
@@ -320,7 +319,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
-          <InspectorRow label="Size">
+          <InspectorRow label="Size" animated={keyed(layer, 'pointsize')}>
             {(labelId) => (
               <ValueSlider
                 min={1}
@@ -342,7 +341,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       )}
 
       {(layer.kind === 'text' || layer.kind === 'solid') && (
-        <InspectorRow label="Color">
+        <InspectorRow label="Color" animated={keyed(layer, 'color')}>
           {(labelId) => (
             <ColorControl
               value={propertyColorToHex(layer.color)}
@@ -392,7 +391,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           {particleNote(layer.preset) && (
             <p className="text-muted-foreground px-1 text-xs">{particleNote(layer.preset)}</p>
           )}
-          {PARTICLE_VALUES.map(({ field, label }) => {
+          {MAKER_PARTICLE_VALUES.map(({ field, label }) => {
             const value = layer.overrides?.[field] ?? 1
             // linux-wallpaperengine plays particles no faster than their own rate
             const ceiling = field === 'alpha' || field === 'rate' ? 1 : undefined
@@ -406,6 +405,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               <InspectorRow
                 key={field}
                 label={label}
+                animated={keyed(layer, field)}
                 onReset={value === 1 ? undefined : () => set(undefined)}
               >
                 {(labelId) => (
@@ -424,7 +424,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          <InspectorRow label="Color">
+          <InspectorRow label="Color" animated={keyed(layer, 'colorn')}>
             {(labelId) => (
               <ColorControl
                 value={propertyColorToHex(layer.overrides?.color ?? '1 1 1')}
