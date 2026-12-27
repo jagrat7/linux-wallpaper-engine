@@ -13,7 +13,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 3 | Scripts | [x] Scripts on layers, groups, sounds, particles, effects and the scene, with their settings, test runs, errors, logs and autocomplete; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [x] Done in #281; styles on top of it; see [Text layout](#text-layout) for what is left |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
-| 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [x] Painting masks with a brush done; see [Painting masks](#painting-masks). |
+| 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction takes normal maps, stored as the RG88 its shader reads. [x] Painting masks with a brush done; see [Painting masks](#painting-masks). |
 | 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230, and tilting a picture (Tilt X, Tilt Y, Perspective) in #288, and rotating and tilting captions, solids, particles and groups in #297; both need renderer 1.4.0. See [Layer tilt](renderer-fork.md#layer-tilt). |
 | 8 | Mouse-driven effects (parallax, Cursor Ripple, X-Ray, Depth Parallax) never move in the preview | [x] Done in #224 |
 | 9 | Zoom the preview with the scroll wheel, and drag to pan | [x] Done in #225 |
@@ -71,7 +71,7 @@ The brush also paints Wallpaper Engine's other three kinds (the catalog's `paint
 | --- | --- | --- | --- |
 | `flowmask` | Water Flow, Fire, Shake's direction | RG88 | `0.5 − 0.5 × strength × direction` in red (right) and green (down); 127 is still |
 | `rgbmask` | Blend and Blend Gradient's blend textures | RGBA8888 | The picked colour |
-| `depth` | Depth Parallax | R8 | The amount, on black |
+| `depth` | Depth Parallax, Depth Shimmer | R8 | The amount, on black |
 
 A flow stroke moves the picture the way the brush goes. Fixed, Spin, Spread and Pinch follow the same shader and the stroke function in `wallpaperui.exe` (`0x1402a6ea0`), which also turns the direction over the last 20 texels. Two things differ: Erase is ours, as Wallpaper Engine paints with a strength of 0 instead, and a stroke that crosses itself stops at its opacity. Depth maps can't be generated: that needs Wallpaper Engine's Editor Extensions DLC.
 

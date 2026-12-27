@@ -161,17 +161,12 @@ describe('rows under a layer', () => {
 })
 
 describe('what the editor offers', () => {
-  it('offers every effect the renderer draws with picture inputs, leaving out only Refraction', () => {
+  it('offers every shipped effect, now that the renderer draws them all', () => {
     const offered = MAKER_EFFECT_GROUPS.flatMap(({ effects }) => effects.map(({ id }) => id))
-    expect(offered.toSorted()).toEqual(
-      MAKER_EFFECTS.filter(({ id, support }) => support !== 'broken' || id === 'blendgradient')
-        .map(({ id }) => id)
-        .filter((id) => id !== 'refraction')
-        .toSorted(),
-    )
+    expect(offered.toSorted()).toEqual(MAKER_EFFECTS.map(({ id }) => id).toSorted())
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
     expect(reflection && makerEffectSummary(reflection)).toBe(
-      'Adds a reflection effect to the image. Draw a mask to define where the reflection should appear.',
+      'Adds a reflection effect to the image. Uses a painted mask to define where the reflection should appear.',
     )
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
   })

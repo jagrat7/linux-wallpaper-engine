@@ -3,7 +3,7 @@
     "pulse": "works",
     "waterripple": "works",
     "blend": "neutral",
-    "blendgradient": "broken",
+    "blendgradient": "works",
     "blur": "works",
     "blurprecise": "works",
     "blurradial": "works",
@@ -11,7 +11,7 @@
     "cloudmotion": "works",
     "clouds": "works",
     "colorkey": "neutral",
-    "cursorripple": "works",
+    "cursorripple": "neutral",
     "depthparallax": "works",
     "edgedetection": "works",
     "filmgrain": "works",
@@ -43,7 +43,9 @@
     "watercaustics": "works",
     "waterflow": "neutral",
     "waterwaves": "works",
-    "xray": "works"
+    "xray": "works",
+    "depthshimmer": "neutral",
+    "wateroverlay": "works"
   },
   "particles": {
     "abstract-0": "works",

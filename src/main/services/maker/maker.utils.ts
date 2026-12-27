@@ -41,6 +41,7 @@ interface Picture {
 
 const THUMBNAIL_WIDTH = 512
 const PAINT_SETTINGS = { clampuvs: true, nomip: true, nonpoweroftwo: true }
+const NORMAL_SETTINGS = { format: 'rg88n', nomip: true, nonpoweroftwo: true }
 const PAINT_FORMATS = { mask: 'r8', depth: 'r8', flow: 'rg88', color: 'rgba8888' }
 // Particles need a few seconds on screen before a frame shows them
 export const NO_INSTALL_MESSAGE = 'Install Wallpaper Engine through Steam to make wallpapers'
@@ -48,6 +49,13 @@ export const PARTICLE_SETTLE_MS = 2500
 
 export const message = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback
+
+/** The first `count` channels of RGBA pixels. */
+const channels = (rgba: Uint8Array, count: number) =>
+  Uint8Array.from(
+    { length: (rgba.length / 4) * count },
+    (_, place) => rgba[Math.floor(place / count) * 4 + (place % count)],
+  )
 
 /** A picked file as a picture, or why it cannot be one. */
 function decodePicture(input: MakerImageInput): Picture | { error: string } {
@@ -69,7 +77,13 @@ function decodePicture(input: MakerImageInput): Picture | { error: string } {
  * A picture's files under materials/, as the editor lays them out: the source image, the
  * compiler settings and the compiled texture. Returns the texture's stem.
  */
-async function writeTexture(dir: string, input: MakerImageInput, picture: Picture) {
+async function writeTexture(
+  dir: string,
+  input: MakerImageInput,
+  picture: Picture,
+  /** A normal map, which the shaders read as RG88. */
+  normal = false,
+) {
   const materials = path.join(dir, 'materials')
   await fs.mkdir(materials, { recursive: true })
   const { sheet } = input
@@ -80,7 +94,9 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
       : '.jpg'
   const settings = sheet
     ? { ...PAINT_SETTINGS, nointerpolation: sheet.pointFilter, format: 'rgba8888' }
-    : MAKER_TEXTURE_SETTINGS
+    : normal
+      ? NORMAL_SETTINGS
+      : MAKER_TEXTURE_SETTINGS
   const texture = await freeAsset(dir, input.name)
   await Promise.all([
     // Keep the original GIF for Wallpaper Engine's editor. The compiled TEX below uses the
@@ -94,13 +110,21 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
   // Last: Wallpaper Engine recompiles a .tex older than its source or sidecar (docs/re/native.md)
   await fs.writeFile(
     path.join(materials, `${texture}.tex`),
-    encodeTex({
-      width: picture.width,
-      height: picture.height,
-      rgba: toRgba(picture.image),
-      sheet,
-      flags: TEX_FLAGS.clampUvs | (sheet?.pointFilter ? TEX_FLAGS.noInterpolation : 0),
-    }),
+    encodeTex(
+      normal
+        ? {
+            width: picture.width,
+            height: picture.height,
+            flow: channels(toRgba(picture.image), 2),
+          }
+        : {
+            width: picture.width,
+            height: picture.height,
+            rgba: toRgba(picture.image),
+            sheet,
+            flags: TEX_FLAGS.clampUvs | (sheet?.pointFilter ? TEX_FLAGS.noInterpolation : 0),
+          },
+    ),
   )
   return texture
 }
@@ -126,13 +150,12 @@ async function writeMask(
     makerJson({ ...PAINT_SETTINGS, format: PAINT_FORMATS[paint] }),
   )
   const rgba = toRgba(image)
-  const first = (channels: number) =>
-    Uint8Array.from(
-      { length: size.width * size.height * channels },
-      (_, place) => rgba[Math.floor(place / channels) * 4 + (place % channels)],
-    )
   const pixels =
-    paint === 'color' ? { rgba } : paint === 'flow' ? { flow: first(2) } : { gray: first(1) }
+    paint === 'color'
+      ? { rgba }
+      : paint === 'flow'
+        ? { flow: channels(rgba, 2) }
+        : { gray: channels(rgba, 1) }
   await fs.writeFile(`${target}.tex`, encodeTex({ ...size, ...pixels, flags: TEX_FLAGS.clampUvs }))
   return texture
 }
@@ -346,8 +369,8 @@ export const writeAction = async (
     }
     if (action.target && action.target !== 'layer') {
       const texture =
-        action.target === 'texture'
-          ? await writeTexture(dir, action.image, picture)
+        action.target === 'texture' || action.target === 'normal'
+          ? await writeTexture(dir, action.image, picture, action.target === 'normal')
           : await writeMask(dir, action.image, picture, action.target)
       return { success: true, texture }
     }

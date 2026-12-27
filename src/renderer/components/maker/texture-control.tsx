@@ -28,12 +28,15 @@ export function TextureControl({
   onChange,
   labelledBy,
   paint,
+  normal,
 }: {
   value: string
   onChange: (value: MakerValue) => void
   labelledBy: string
   /** The slot's key and what the brush paints in it, when it can be painted. */
   paint?: { key: string; kind: MakerPaint }
+  /** The slot takes a normal map. */
+  normal?: boolean
 }) {
   const { importTexture, painting, toggle } = use(TextureContext)
   const input = useRef<HTMLInputElement>(null)
@@ -42,7 +45,7 @@ export function TextureControl({
   const choose = async (file: File) => {
     setImporting(true)
     try {
-      const texture = await importTexture(file)
+      const texture = await importTexture(file, normal ? 'normal' : undefined)
       if (texture) onChange(texture)
     } finally {
       setImporting(false)
@@ -60,12 +63,12 @@ export function TextureControl({
         disabled={importing}
         aria-labelledby={labelledBy}
         onClick={() => input.current?.click()}
-        title={name || 'Choose a picture'}
+        title={name || (normal ? 'Choose a normal map' : 'Choose a picture')}
         className={cn(PANEL_FIELD, 'h-7 min-w-0 flex-1 justify-start gap-1.5 px-2 font-normal')}
       >
         <Image className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
         <span className={cn('min-w-0 truncate', !value && 'text-muted-foreground')}>
-          {importing ? 'Adding…' : name || 'Choose picture'}
+          {importing ? 'Adding…' : name || (normal ? 'Choose normal map' : 'Choose picture')}
         </span>
       </Button>
       {paint && (

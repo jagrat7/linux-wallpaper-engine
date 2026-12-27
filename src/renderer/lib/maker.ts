@@ -909,13 +909,6 @@ export function showLayerWhen(
 
 // ── What the editor offers ─────────────────────────────────────────────────
 
-// Effects whose texture input still needs an encoding this importer does not write:
-// Refraction's DecompressNormal expects an RG88 normal map and reads .wy on RGBA8, shifting sideways
-const NEEDS_INPUT = new Set(['refraction'])
-
-// Blend Gradient fills solid white until a blend texture is picked, so the default sweep marks it broken
-const OFFERED_DESPITE_DEFAULT = new Set(['blendgradient'])
-
 const UNCHANGED = 'No visible change until you adjust it'
 
 // What to expect from effects that show nothing in the preview at first
@@ -927,6 +920,11 @@ const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean; until
     },
     blendgradient: {
       text: 'Paint or pick a blend texture to reveal over the picture',
+      untilPicked: 'texture_1',
+    },
+    cursorripple: { text: 'Move the pointer over the preview to see it' },
+    depthshimmer: {
+      text: 'Paint or pick a depth map for the light to run along',
       untilPicked: 'texture_1',
     },
     fire: { text: 'Paint or pick a flow map to place the fire', untilPicked: 'texture_1' },
@@ -979,18 +977,13 @@ export function effectNote(
 }
 
 /**
- * Built-in effects the editor offers, by catalog group in catalog order. Effects the installed
- * renderer draws as a blank or failed frame are left out, and so are those that need an input
- * the editor cannot supply.
+ * Built-in effects the editor offers, by catalog group in catalog order. Effects the renderer
+ * draws as a blank or failed frame are left out.
  */
 export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDefinition[] }> =
   Object.entries(
     Object.groupBy(
-      MAKER_EFFECTS.filter(
-        (effect) =>
-          (effect.support !== 'broken' || OFFERED_DESPITE_DEFAULT.has(effect.id)) &&
-          !NEEDS_INPUT.has(effect.id),
-      ),
+      MAKER_EFFECTS.filter((effect) => effect.support !== 'broken'),
       (effect) => effect.group,
     ),
   ).map(([group, effects = []]) => ({ group, effects }))

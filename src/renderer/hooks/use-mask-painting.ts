@@ -24,7 +24,7 @@ export interface BrushSettings extends Brush {
 /** What the controls of an effect's texture slots do beyond setting a value. */
 interface TextureTools {
   /** Imports a picture into the project as a texture, returning its stem, or null when it fails. */
-  importTexture: (file: File) => Promise<string | null>
+  importTexture: (file: File, target?: 'normal') => Promise<string | null>
   /** The picked effect's texture slot being painted, and what is painted in it. */
   painting: { key: string; paint: MakerPaint } | null
   /** Starts painting a slot of the picked effect, or stops when it is being painted. */
@@ -76,7 +76,7 @@ export function useMaskPainting({
   /** The row picked under the layer: an effect's id. */
   part: LayerPart | null
   change: MakerChange
-  importTexture: (file: File, target?: MakerPaint) => Promise<string | null>
+  importTexture: (file: File, target?: MakerPaint | 'normal') => Promise<string | null>
 }) {
   const [slot, setSlot] = useState<{ effect: number; key: string } | null>(null)
   const maxSize = Math.round(Math.max(document.width, document.height) / 2)

@@ -254,7 +254,7 @@ export function MakerEditor({
 
   const importTexture = async (
     file: File,
-    target: 'texture' | MakerPaint = 'texture',
+    target: 'texture' | 'normal' | MakerPaint = 'texture',
   ): Promise<string | null> => {
     setMessage(null)
     try {
