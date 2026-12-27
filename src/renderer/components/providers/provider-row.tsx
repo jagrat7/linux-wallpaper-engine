@@ -1,17 +1,18 @@
 import { useAtom } from '@effect/atom-react'
 import { AsyncResult, Atom } from 'effect/reactivity'
-import { Layers } from 'lucide-react'
 import {
   providerDescriptor,
   type ProviderId,
   type ProviderSnapshot,
 } from '@wallpaperx/contracts/provider'
-import { providerProblem, providerSetup } from '@wallpaperx/contracts/utils/provider-state'
+import { providerProblem, providerSetup } from '@wallpaperx/provider-setup/provider-state'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { Badge } from '@/components/ui/badge'
 import { rpcMutation } from '@/lib/rpc'
+import { cn } from '@/lib/utils'
 import { ProviderConfigureDialog } from './provider-configure-dialog'
 import { ProviderIcon } from './provider-icon'
+import { ProviderInstallProgress } from './provider-install-progress'
 import { ProviderSetupAction } from './provider-setup-action'
 
 // Each row's own install, so one row's pending install leaves the others' buttons alone
@@ -20,12 +21,13 @@ const providerMutationAtom = Atom.family((_provider: ProviderId) =>
 )
 
 /**
- * One provider in Settings → Providers: its wallpaper count, what is broken, and
- * its one button: Configure, or Install / Reinstall / Cancel while its backend needs work.
+ * One provider in Settings → Providers: its wallpaper count, what is broken, and its
+ * one button: the arrow to Configure, or Install / Reinstall / Cancel while its backend needs work.
  */
 export function ProviderRow({ snapshot }: { snapshot: ProviderSnapshot }) {
   const { label } = providerDescriptor(snapshot.id)
   const setup = providerSetup(snapshot)
+  const ready = setup?.kind === 'configure'
   const [mutation, mutate] = useAtom(providerMutationAtom(snapshot.id))
 
   const refused =
@@ -46,37 +48,43 @@ export function ProviderRow({ snapshot }: { snapshot: ProviderSnapshot }) {
   return (
     <SettingRow
       disabled={!setup}
-      className="gap-4 py-1.5"
+      className="gap-4"
       label={
-        <span className="flex min-w-0 items-center gap-2">
+        <span className={cn('flex items-center gap-2.5', !ready && 'py-1.5')}>
           <ProviderIcon id={snapshot.id} className="text-muted-foreground size-4 shrink-0" />
-          <span className="shrink-0">{label}</span>
-          {snapshot.built && (
-            <span
-              className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs tabular-nums"
-              title={`${snapshot.built.wallpaperCount} wallpapers`}
-            >
-              <Layers className="size-3.5" />
-              {snapshot.built.wallpaperCount}
-            </span>
-          )}
-          {problem && (
-            <span
-              className="text-destructive min-w-0 truncate text-xs"
-              title={reason ? `${problem} · ${reason}` : problem}
-            >
-              {problem}
-              {reason && <span className="text-muted-foreground"> · {reason}</span>}
-            </span>
-          )}
+          <span className="min-w-0">
+            {label}
+            {setup?.kind === 'installing' && <ProviderInstallProgress install={setup.install} />}
+            {problem && (
+              <span
+                className={cn(
+                  'line-clamp-2 text-xs break-words',
+                  ready ? 'text-muted-foreground' : 'text-destructive',
+                )}
+                title={reason ? `${problem} · ${reason}` : problem}
+              >
+                {problem}
+                {reason && <span className="text-muted-foreground"> · {reason}</span>}
+              </span>
+            )}
+          </span>
         </span>
       }
     >
+      {ready && !!snapshot.built?.wallpaperCount && (
+        <span
+          className="text-muted-foreground text-sm tabular-nums"
+          title={`${snapshot.built.wallpaperCount} wallpapers`}
+        >
+          {snapshot.built.wallpaperCount}
+        </span>
+      )}
       {!setup && <Badge variant="secondary">Coming soon</Badge>}
-      {setup?.kind === 'configure' && <ProviderConfigureDialog snapshot={snapshot} />}
+      {ready && <ProviderConfigureDialog snapshot={snapshot} />}
       {setup && setup.kind !== 'configure' && (
         <ProviderSetupAction
           setup={setup}
+          showProgress={false}
           pending={mutation.waiting}
           onAction={(kind) => mutate({ provider: snapshot.id, action: { kind } })}
         />

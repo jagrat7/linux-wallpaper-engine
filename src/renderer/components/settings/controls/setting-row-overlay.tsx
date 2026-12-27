@@ -24,8 +24,9 @@ export function SettingRow({
 }: SettingRowProps) {
   return (
     <div
+      data-slot="setting-row"
       className={cn(
-        'flex items-center justify-between rounded-md px-4 py-3 transition-colors',
+        'relative flex items-center justify-between rounded-md px-4 py-3 transition-colors',
         disabled && 'cursor-not-allowed opacity-50 grayscale-[0.5] select-none',
         changed && 'bg-primary/10 ring-primary/30 ring-1',
         className,

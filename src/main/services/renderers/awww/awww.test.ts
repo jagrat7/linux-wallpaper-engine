@@ -14,8 +14,8 @@ import {
   backendOrigin,
   providerProblem,
   providerSetup,
-} from '@wallpaperx/contracts/utils/provider-state'
-import { rendererProblem, rendererSetup } from '@wallpaperx/contracts/utils/renderer-setup'
+} from '@wallpaperx/provider-setup/provider-state'
+import { rendererProblem, rendererSetup } from '@wallpaperx/provider-setup/renderer-setup'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
@@ -142,7 +142,7 @@ afterAll(() => {
 
 const boot = async () => {
   const app = await bootApp(env)
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { SettingsRpcs } = await import('../../../../shared/rpc/settings')
   const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
   const { SettingsHandlers } = await import('../../../rpc/routes/settings')

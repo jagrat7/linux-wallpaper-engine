@@ -4,7 +4,7 @@ import {
   type FolderAction,
   type ProviderStatus,
 } from '@wallpaperx/contracts/provider'
-import { isSteamProject } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { isSteamProject } from '@wallpaperx/wallpaper-key'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { ProviderRejected, type IProvider } from '../provider.interface'
 import {

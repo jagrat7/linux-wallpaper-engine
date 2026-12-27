@@ -187,7 +187,7 @@ Then simply consume the package:
 ![Debug Mode](debug-mode.png)
 <br />
 
-- **Multi-Monitor Support** — Detect all connected displays, apply different wallpapers per screen, and view your monitor layout at a glance
+- **Multi-Monitor Support** — See your monitors laid out as they are, and choose, pause or stop the wallpaper or playlist on each one, or on all of them
 ![Multi-Monitor Support](displays.png)
 
 <br />

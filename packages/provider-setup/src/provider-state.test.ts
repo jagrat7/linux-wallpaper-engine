@@ -7,7 +7,7 @@ import {
   type BackendState,
   type InstallRoute,
   type ProviderSnapshot,
-} from '../provider'
+} from '@wallpaperx/contracts/provider'
 import {
   isInstalledState,
   providerProblem,
