@@ -18,21 +18,21 @@ The Settings page holds the global preferences that apply to every wallpaper (pe
 - The scan reminder banner's `Go to Settings` link.
 - The status bar `Mute` button, for `silent` only.
 
-## Driving it with lwe
+## Driving it with wpx
 
 Preconditions:
 
-- `$LWE doctor` is healthy. This is a fresh run, so `$LWE store settings` shows `DEFAULT_SETTINGS`, which the store writes at startup.
-- `A=$(readlink -f /tmp/lwe-verify/current)/artifacts/settings` is set.
+- `$WPX doctor` is healthy. This is a fresh run, so `$WPX store settings` shows `DEFAULT_SETTINGS`, which the store writes at startup.
+- `A=$(readlink -f /tmp/wpx-verify/current)/artifacts/settings` is set.
 
-- **Open.** Choose Settings. Run `$LWE drive click --role button --name Settings --exact`, then `$LWE drive wait --role heading --name Settings --exact`. Sections `Providers`, `Compatibility`, `About`, `General`, `Audio`, `Display` and `Appearance` are visible.
-- **Before state.** Run `$LWE drive attr --row Mute --attr aria-checked`, which prints `false`. Then run `$LWE store settings | jq .silent`, which prints `false`. Capture `$LWE drive screenshot --row Mute --path $A/01-before.png`.
-- **Toggle.** Flip `Mute`. Run `$LWE drive click --row Mute`. `$LWE drive attr --row Mute --attr aria-checked` prints `true`, and after about 1 s `$LWE store settings | jq .silent` prints `true`.
-- **Persist.** Reload and re-read. Run `$LWE drive reload`, `$LWE drive wait --role heading --name Settings --exact`, then `$LWE drive attr --row Mute --attr aria-checked`, which still prints `true`. Capture `$LWE drive snapshot --css main --path $A/02-after-reload.aria.txt`, `$LWE drive screenshot --row Mute --path $A/02-after-reload.png` and `$LWE store settings > $A/03-settings.json`.
-- **Select.** Change the theme. Run `$LWE drive click --row Theme --role combobox`; the listbox options are `Light`, `Dark`, `Steam`, `System` and `Hard Light`. Then run `$LWE drive click --role option --name Dark`. The combobox reads `Dark`, `$LWE store settings | jq .theme` prints `"dark"`, and the page renders dark. To screenshot it, run `$LWE drive screenshot --row Theme --role combobox --path $A/04-theme-dark.png`. `--row` defaults to the `switch` role, so pass `--role` for other controls.
-- **Tiles.** On Installed, open the sort menu (`$LWE drive click --role button --name Name --exact`), then run `$LWE drive click --role menuitemradio --name Compact`. The menu stays open, the grid behind it shows more columns, and `$LWE store settings | jq .wallpaperGridDensity` prints `"compact"`.
-- **Status bar mute.** The footer `Mute`/`Unmute` button is disabled while no wallpaper is active, so drive it only after an Apply (see `wallpaper-apply.md`). Run `$LWE drive click --role button --name Mute --exact --within footer`. The button becomes `Unmute`, and the `Mute` row and `jq .silent` both flip. If you didn't apply a wallpaper, report `settings-mute-statusbar` as skipped.
-- **Reset.** Choose `Reset to defaults`. Run `$LWE drive click --role button --name "Reset to defaults"`. It applies immediately with no confirmation dialog. `Mute` returns to unchecked, and `$LWE store settings | jq '{silent,theme,wallpaperGridDensity}'` prints `false`, `"system"`, `"medium"`. Capture `$LWE drive snapshot --css main --path $A/05-after-reset.aria.txt` and `$LWE store settings > $A/05-after-reset.settings.json`.
+- **Open.** Choose Settings. Run `$WPX drive click --role button --name Settings --exact`, then `$WPX drive wait --role heading --name Settings --exact`. Sections `Providers`, `Compatibility`, `About`, `General`, `Audio`, `Display` and `Appearance` are visible.
+- **Before state.** Run `$WPX drive attr --row Mute --attr aria-checked`, which prints `false`. Then run `$WPX store settings | jq .silent`, which prints `false`. Capture `$WPX drive screenshot --row Mute --path $A/01-before.png`.
+- **Toggle.** Flip `Mute`. Run `$WPX drive click --row Mute`. `$WPX drive attr --row Mute --attr aria-checked` prints `true`, and after about 1 s `$WPX store settings | jq .silent` prints `true`.
+- **Persist.** Reload and re-read. Run `$WPX drive reload`, `$WPX drive wait --role heading --name Settings --exact`, then `$WPX drive attr --row Mute --attr aria-checked`, which still prints `true`. Capture `$WPX drive snapshot --css main --path $A/02-after-reload.aria.txt`, `$WPX drive screenshot --row Mute --path $A/02-after-reload.png` and `$WPX store settings > $A/03-settings.json`.
+- **Select.** Change the theme. Run `$WPX drive click --row Theme --role combobox`; the listbox options are `Light`, `Dark`, `Steam`, `System` and `Hard Light`. Then run `$WPX drive click --role option --name Dark`. The combobox reads `Dark`, `$WPX store settings | jq .theme` prints `"dark"`, and the page renders dark. To screenshot it, run `$WPX drive screenshot --row Theme --role combobox --path $A/04-theme-dark.png`. `--row` defaults to the `switch` role, so pass `--role` for other controls.
+- **Tiles.** On Installed, open the sort menu (`$WPX drive click --role button --name Name --exact`), then run `$WPX drive click --role menuitemradio --name Compact`. The menu stays open, the grid behind it shows more columns, and `$WPX store settings | jq .wallpaperGridDensity` prints `"compact"`.
+- **Status bar mute.** The footer `Mute`/`Unmute` button is disabled while no wallpaper is active, so drive it only after an Apply (see `wallpaper-apply.md`). Run `$WPX drive click --role button --name Mute --exact --within footer`. The button becomes `Unmute`, and the `Mute` row and `jq .silent` both flip. If you didn't apply a wallpaper, report `settings-mute-statusbar` as skipped.
+- **Reset.** Choose `Reset to defaults`. Run `$WPX drive click --role button --name "Reset to defaults"`. It applies immediately with no confirmation dialog. `Mute` returns to unchecked, and `$WPX store settings | jq '{silent,theme,wallpaperGridDensity}'` prints `false`, `"system"`, `"medium"`. Capture `$WPX drive snapshot --css main --path $A/05-after-reset.aria.txt` and `$WPX store settings > $A/05-after-reset.settings.json`.
 
 ## Gotchas
 

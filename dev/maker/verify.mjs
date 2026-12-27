@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { build } from 'vite-plus'
 
 const root = path.resolve(import.meta.dirname, '../..')
-const output = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-verify-'))
+const output = await fs.mkdtemp(path.join(os.tmpdir(), 'wpx-maker-verify-'))
 const assets =
   process.argv[2] ??
   path.join(os.homedir(), '.local/share/Steam/steamapps/common/wallpaper_engine/assets')
@@ -41,7 +41,7 @@ const childEnv = {
   ...process.env,
   XDG_CONFIG_HOME: path.join(output, 'config'),
   XDG_DATA_HOME: path.join(output, 'data'),
-  LWE_MAKER_VERIFY_DIR: output,
+  WPX_MAKER_VERIFY_DIR: output,
 }
 delete childEnv.ELECTRON_RUN_AS_NODE
 const child = spawn(

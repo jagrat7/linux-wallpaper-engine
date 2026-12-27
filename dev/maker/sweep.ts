@@ -38,7 +38,7 @@ const only = flag('--only')?.split(',')
 const keep = flag('--keep')
 if (keep) mkdirSync(keep, { recursive: true })
 
-const scratch = mkdtempSync(join(tmpdir(), 'lwe-maker-sweep-'))
+const scratch = mkdtempSync(join(tmpdir(), 'wpx-maker-sweep-'))
 const texture = encodeTex({
   width: WIDTH,
   height: HEIGHT,

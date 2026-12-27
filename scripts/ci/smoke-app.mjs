@@ -9,9 +9,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// playwright-core comes from dev/verify/.tools/, installed by `dev/verify/lwe setup`
+// playwright-core comes from dev/verify/.tools/, installed by `dev/verify/wpx setup`
 const toolsDir =
-  process.env.LWE_TOOLS_DIR ??
+  process.env.WPX_TOOLS_DIR ??
   path.join(path.dirname(fileURLToPath(import.meta.url)), '../../dev/verify/.tools')
 const { chromium } = createRequire(path.join(toolsDir, 'package.json'))('playwright-core')
 

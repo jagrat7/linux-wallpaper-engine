@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Drives the running verification instance over CDP (headless Chromium for `web`,
 // the Electron window for `desktop`). One command per invocation; state lives in the app.
-// Usage: drive.mjs <cdp-url> <app-url> <command> [flags]   (normally called through `lwe drive`)
+// Usage: drive.mjs <cdp-url> <app-url> <command> [flags]   (normally called through `wpx drive`)
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
 
-// playwright-core lives in dev/verify/.tools/ next to this file (installed by `lwe setup`), not globally
+// playwright-core lives in dev/verify/.tools/ next to this file (installed by `wpx setup`), not globally
 const cacheDir =
-  process.env.LWE_TOOLS_DIR ?? path.join(path.dirname(new URL(import.meta.url).pathname), '.tools')
+  process.env.WPX_TOOLS_DIR ?? path.join(path.dirname(new URL(import.meta.url).pathname), '.tools')
 const require = createRequire(path.join(cacheDir, 'package.json'))
 const { chromium } = require('playwright-core')
 

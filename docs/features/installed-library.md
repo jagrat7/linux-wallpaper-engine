@@ -21,24 +21,24 @@ The Installed page lists every Wallpaper Engine wallpaper downloaded through Ste
 - The status bar's active wallpaper title navigates to `/?wallpaper=<path>` and opens that wallpaper's details.
 - The scan reminder banner links to Settings, not here. Ignore it for this feature.
 
-## Driving it with lwe
+## Driving it with wpx
 
 Preconditions:
 
-- `$LWE doctor` is healthy. The user's Steam library has at least one installed wallpaper, so `$LWE drive count --role heading --exact --name "<any title>"` is ≥ 1.
+- `$WPX doctor` is healthy. The user's Steam library has at least one installed wallpaper, so `$WPX drive count --role heading --exact --name "<any title>"` is ≥ 1.
 - Filters are at defaults. Each run starts fresh, so the age rating is `G` only.
 
-- **List.** Open Installed. Run `$LWE drive click --role button --name Installed --exact` and `$LWE drive snapshot --css main --path $A/library-list.aria.txt`. The main region shows `heading "Installed"` and at least one `heading [level=3]`. Pick one title as `$T` and a distinctive word from it as `$Q`.
-- **Search.** Type the word. Run `$LWE drive fill --role textbox --name "Search wallpapers..." --value "$Q"`, then `$LWE drive snapshot --css main --path $A/library-search.aria.txt`. Every remaining `heading [level=3]` contains `$Q` (case-insensitive), and titles without it are gone.
-- **Clear search.** Run `$LWE drive fill --role textbox --name "Search wallpapers..." --value ""`. The full grid returns.
-- **Filter.** Run `$LWE drive click --role button --name Filters --exact`, `$LWE drive snapshot --css '[data-slot=popover-content]'` to list the options, then click a tag (`--role button`) and press Escape. The tag shows pressed at the start of the pinned options and the grid shrinks. Undo it with `Clear filters` at the top of the panel, which also clears the default age rating but not the search. `Clear pins` beside it takes every pinned option off the bar.
-- **Pin.** Open `Filters` and click `Pin <tag>`: the tag joins the bar, and is still there after `$LWE drive reload`. `Unpin <tag>` removes it.
+- **List.** Open Installed. Run `$WPX drive click --role button --name Installed --exact` and `$WPX drive snapshot --css main --path $A/library-list.aria.txt`. The main region shows `heading "Installed"` and at least one `heading [level=3]`. Pick one title as `$T` and a distinctive word from it as `$Q`.
+- **Search.** Type the word. Run `$WPX drive fill --role textbox --name "Search wallpapers..." --value "$Q"`, then `$WPX drive snapshot --css main --path $A/library-search.aria.txt`. Every remaining `heading [level=3]` contains `$Q` (case-insensitive), and titles without it are gone.
+- **Clear search.** Run `$WPX drive fill --role textbox --name "Search wallpapers..." --value ""`. The full grid returns.
+- **Filter.** Run `$WPX drive click --role button --name Filters --exact`, `$WPX drive snapshot --css '[data-slot=popover-content]'` to list the options, then click a tag (`--role button`) and press Escape. The tag shows pressed at the start of the pinned options and the grid shrinks. Undo it with `Clear filters` at the top of the panel, which also clears the default age rating but not the search. `Clear pins` beside it takes every pinned option off the bar.
+- **Pin.** Open `Filters` and click `Pin <tag>`: the tag joins the bar, and is still there after `$WPX drive reload`. `Unpin <tag>` removes it.
 - **Colour.** Click `Blue` on the bar: the grid fills with blue wallpapers as previews are read. Click it again to clear it.
-- **Sort.** Run `$LWE drive click --role button --name Name --exact`, then `$LWE drive click --role menuitem --name Size`. The sort button now reads `Size` and the card order changes. `$LWE store settings` shows `"sortBy": "size"`.
-- **Preview.** Run `$LWE drive attr --css '[data-wallpaper-path] img' --attr src`, which prints a `data:image/webp` still. `$LWE drive hover --css '[data-wallpaper-path]' --nth 0` on an animated one turns it into the preview file's own URL.
-- **Tile.** Run `$LWE drive hover --role heading --name "$T" --exact`, then `$LWE drive screenshot`: the name and `Apply` are over the bottom of the picture. The button itself is in [Apply wallpaper](./wallpaper-apply.md) (`apply-tile`).
-- **Details.** Click a card. Run `$LWE drive click --role heading --name "$T" --exact`, then `$LWE drive wait --role heading --name "$T" --exact --within aside` and `$LWE drive snapshot --css aside --path $A/library-details.aria.txt`. The panel has `heading "$T" [level=2]`, an `Apply` button, `Type`/`Resolution`/`Size`, and a `Settings` section. If `--within aside` doesn't match, use `--css 'xpath=//*[@role="complementary" or local-name()="aside"]'` with `snapshot`.
-- **Proof.** Run `$LWE drive screenshot --path $A/library-details.png`. The screenshot shows the bottom bar, the filtered or searched grid, and the open details panel.
+- **Sort.** Run `$WPX drive click --role button --name Name --exact`, then `$WPX drive click --role menuitem --name Size`. The sort button now reads `Size` and the card order changes. `$WPX store settings` shows `"sortBy": "size"`.
+- **Preview.** Run `$WPX drive attr --css '[data-wallpaper-path] img' --attr src`, which prints a `data:image/webp` still. `$WPX drive hover --css '[data-wallpaper-path]' --nth 0` on an animated one turns it into the preview file's own URL.
+- **Tile.** Run `$WPX drive hover --role heading --name "$T" --exact`, then `$WPX drive screenshot`: the name and `Apply` are over the bottom of the picture. The button itself is in [Apply wallpaper](./wallpaper-apply.md) (`apply-tile`).
+- **Details.** Click a card. Run `$WPX drive click --role heading --name "$T" --exact`, then `$WPX drive wait --role heading --name "$T" --exact --within aside` and `$WPX drive snapshot --css aside --path $A/library-details.aria.txt`. The panel has `heading "$T" [level=2]`, an `Apply` button, `Type`/`Resolution`/`Size`, and a `Settings` section. If `--within aside` doesn't match, use `--css 'xpath=//*[@role="complementary" or local-name()="aside"]'` with `snapshot`.
+- **Proof.** Run `$WPX drive screenshot --path $A/library-details.png`. The screenshot shows the bottom bar, the filtered or searched grid, and the open details panel.
 
 ## Gotchas
 
@@ -46,5 +46,5 @@ Preconditions:
 - Default age-rating filter `G` hides R and PG13 wallpapers. A wallpaper missing from the grid may just be filtered out.
 - A heading is both the card title and the panel title once the panel is open. Use `--exact`, and scope to the panel when asserting it opened.
 - `Refresh` rescans disk and can take seconds with large libraries. Wait for a known heading.
-- Headless Chromium has no mouse, so `lwe`'s `web` target shows every tile's name and button at rest, as on a touch screen. To see the hover look, open the run's URL in a Chromium started with `--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4`.
+- Headless Chromium has no mouse, so `wpx`'s `web` target shows every tile's name and button at rest, as on a touch screen. To see the hover look, open the run's URL in a Chromium started with `--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4`.
 - Content depends on the user's Steam library. Never record a specific title as a permanent precondition.

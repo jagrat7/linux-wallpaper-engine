@@ -41,14 +41,14 @@ const blank = (): FakeSteam => ({
 
 // On globalThis, so the copy a test imports and the one the app's fresh modules load share it
 declare global {
-  var lweFakeSteam: FakeSteam | undefined
+  var fakeSteamState: FakeSteam | undefined
 }
 
 /** The fake Steam every copy of this module shares. */
-export const fakeSteam = (): FakeSteam => (globalThis.lweFakeSteam ??= blank())
+export const fakeSteam = (): FakeSteam => (globalThis.fakeSteamState ??= blank())
 
 /** Forget every item, call and download, with Steam not running. */
-export const resetFakeSteam = (): FakeSteam => (globalThis.lweFakeSteam = blank())
+export const resetFakeSteam = (): FakeSteam => (globalThis.fakeSteamState = blank())
 
 const workshop = {
   async getAllItems(

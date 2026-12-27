@@ -34,7 +34,7 @@ The Configure dialog of Wallhaven, dharmx, bjarneo and Local folders has a **Ren
 - The library's empty state → Providers.
 - Bottom bar → Browse → the provider dropdown.
 
-## Driving it with lwe
+## Driving it with wpx
 
 **Never run a real package manager, `pkexec` or `sudo`.** Put fakes for every install tool first on `PATH`:
 
@@ -52,20 +52,20 @@ You also need a temporary `HOME` holding a fake Steam library. Under `$HOME/.loc
 - one wallpaper in `workshop/content/431960/<id>/`
 - one preset in `common/wallpaper_engine/assets/presets/<name>/`
 
-Each needs a `project.json` with a `title`, and a `preview.jpg`. Launch with `HOME=... PATH=<fake bin>:$PATH $LWE launch web`.
+Each needs a `project.json` with a `title`, and a `preview.jpg`. Launch with `HOME=... PATH=<fake bin>:$PATH $WPX launch web`.
 
 Scope every click with `--within "#providers"`, because the bottom bar has an `Installed` button.
 
-- **Missing.** `$LWE drive snapshot --css "#providers"` shows `Steam Wallpaper Engine linux-wallpaperengine is not installed` and `button "Install"`. Hovering it shows the tooltip `You'll be asked for your password`.
-- **Install.** Click `Install`. The snapshot shows `status "Downloading"`, then `status "Building 20%"` and onward, with `button "Cancel"`. `$LWE drive wait --role button --name "Configure Steam Wallpaper Engine" --within "#providers"` waits for the end. The helper's argv is `-S --noconfirm --sudo pkexec --skipreview --removemake linux-wallpaperengine-git`.
-- **Configure.** Click `Configure Steam Wallpaper Engine`. `$LWE drive snapshot --css "[role=dialog]"` shows `dialog "Steam Wallpaper Engine"` with `code: linux-wallpaperengine`, `img "Installed"` and `Wallpapers N`.
+- **Missing.** `$WPX drive snapshot --css "#providers"` shows `Steam Wallpaper Engine linux-wallpaperengine is not installed` and `button "Install"`. Hovering it shows the tooltip `You'll be asked for your password`.
+- **Install.** Click `Install`. The snapshot shows `status "Downloading"`, then `status "Building 20%"` and onward, with `button "Cancel"`. `$WPX drive wait --role button --name "Configure Steam Wallpaper Engine" --within "#providers"` waits for the end. The helper's argv is `-S --noconfirm --sudo pkexec --skipreview --removemake linux-wallpaperengine-git`.
+- **Configure.** Click `Configure Steam Wallpaper Engine`. `$WPX drive snapshot --css "[role=dialog]"` shows `dialog "Steam Wallpaper Engine"` with `code: linux-wallpaperengine`, `img "Installed"` and `Wallpapers N`.
 - **Cancel.** Delete the fake backend, wait 5 s, then `reload`. Click `Install`, then `Cancel` while building: the row is back to `Install`, and `pgrep -af <fake bin>/paru` finds nothing.
 - **Failed.** Create the failure marker, then click `Install`. The row shows `paru exited with code 1: ==> ERROR: ...` under the name.
 - **Broken.** Write a fake backend that prints `error while loading shared libraries: ...` to stderr and exits 127. Wait 5 s, then `reload`. The row says `linux-wallpaperengine does not start: ...` and has `button "Reinstall"`, whose argv adds `--rebuild`.
 - **swaybg.** With no `swaybg` on `PATH`, Wallhaven, dharmx, bjarneo and Local folders each say `swaybg is not installed` with `Install`. On Arch the route is `pkexec pacman -S`; fake `pacman` to answer `-Si swaybg` with exit 0, print pacman's `resolving dependencies...`, `:: Retrieving packages...` and `(1/1) installing swaybg` lines, and write a working fake `swaybg`. Fake `pkexec` to run only programs from the fake bin. Install from one row: all four show the phase, then `Configure`. The fake `pkexec` gets `pacman -S --noconfirm --color never swaybg`.
 - **Local folders.** Open `#/settings?configure=local` and add folders as in `local-folders.md`. The dialog lists each folder, truncated from the left, with `Remove <path>`. Removing one drops the wallpaper count and leaves the files.
 - **Unavailable.** With an empty `HOME`, Steam's row and Configure's alert say `No Steam library with Wallpaper Engine wallpapers was found`. The library's empty state has a `Providers` button that opens `#/settings`.
-- **Dropdown.** On Browse, `$LWE drive click --role button --name "Provider: Steam Wallpaper Engine"`. The menu lists Steam Wallpaper Engine (checked), Wallhaven, dharmx and bjarneo, all enabled; Local folders has no online catalog, so it is not there. Picking one goes to `#/workshop?remote=<id>`. The Browse details panel's trash button says `Unsubscribe` for Steam and `Delete download` for Wallhaven, dharmx and bjarneo. Changing the source clears the search and closes the details panel.
+- **Dropdown.** On Browse, `$WPX drive click --role button --name "Provider: Steam Wallpaper Engine"`. The menu lists Steam Wallpaper Engine (checked), Wallhaven, dharmx and bjarneo, all enabled; Local folders has no online catalog, so it is not there. Picking one goes to `#/workshop?remote=<id>`. The Browse details panel's trash button says `Unsubscribe` for Steam and `Delete download` for Wallhaven, dharmx and bjarneo. Changing the source clears the search and closes the details panel.
 - **Source.** On Installed, click a Workshop card's heading. The details panel shows `button "Steam Wallpaper Engine, open Workshop item <id>"`, which opens `https://steamcommunity.com/sharedfiles/filedetails/?id=<id>` in a new tab. A preset shows `Source Steam Wallpaper Engine Preset` and no remove button.
 
 ## Gotchas
