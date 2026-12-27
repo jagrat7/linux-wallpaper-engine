@@ -95,6 +95,49 @@ describe('a layer that follows a path', () => {
     })
   })
 
+  it.each([
+    ['pathprogress', 'pathprogress'],
+    ['pathprogress', 'alpha'],
+    ['pathdeformprogress', 'pathdeformprogress'],
+    ['pathdeformprogress', 'alpha'],
+  ] as const)(
+    'cuts keys linked to a shorter %s off where it ends, with %s leading',
+    (path, root) => {
+      const parent = (property: string) => (property === root ? {} : { parent: root })
+      const fade = [
+        { frame: 0, value: 0, linear: true },
+        { frame: 80, value: 1, linear: true },
+        { frame: 100, value: 0, linear: true },
+      ]
+      const after = animateProgress(
+        {
+          ...solid,
+          ...(path === 'pathprogress'
+            ? { follow }
+            : { bend: { source: 1, mode: 'fixed' as const, progress: 0 } }),
+          tracks: { 'alpha.0': fade, 'color.0': fade },
+          animations: {
+            [path]: { timing, ...parent(path) },
+            alpha: { timing, ...parent('alpha') },
+            color: { timing },
+          },
+        },
+        path,
+        { ...timing, length: 60 },
+        false,
+        true,
+      )
+      expect('tracks' in after && after.tracks).toEqual({
+        [`${path}.0`]: [
+          { frame: 0, value: 0, linear: true },
+          { frame: 60, value: 1, linear: true },
+        ],
+        'alpha.0': [fade[0], { frame: 60, value: 0.75, linear: true }],
+        'color.0': fade,
+      })
+    },
+  )
+
   it('links the baked position to the clocks its progress was linked to', () => {
     const keys = [
       { frame: 0, value: 0 },

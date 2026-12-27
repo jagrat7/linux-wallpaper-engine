@@ -10,6 +10,7 @@ import {
 import {
   DEFAULT_TIMING,
   playbackFrame,
+  sampleKeys,
   type MakerKey,
   type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
@@ -268,10 +269,20 @@ export function detachPath(document: MakerDocument, id: number): MakerDocument {
   }
 }
 
+/** Ends keys at `length`, with a key there that holds the value they had. */
+function endKeys(keys: readonly MakerKey[], length: number): readonly MakerKey[] {
+  const past = keys.find((key) => key.frame > length)
+  if (!past) return keys
+  const kept = keys.filter((key) => key.frame <= length)
+  if (kept.at(-1)?.frame === length) return kept
+  return [...kept, { ...past, frame: length, value: sampleKeys(keys, length, past.value) }]
+}
+
 /**
  * A traversal uses the existing property clock, so it plays and scrubs with the timeline. `property` is
  * the layer's progress along the path it follows or bends along. Replacing one keeps the clock's links
  * and the events that still fit, and as in the timeline everything on that clock takes the new timing.
+ * Keys past a shorter clock's end are cut off.
  */
 export function animateProgress(
   layer: MakerLayer,
@@ -287,13 +298,18 @@ export function animateProgress(
   ]
   const own = { ...layer.animations?.[property], relative: undefined, timing }
   const root = own.parent ?? property
+  const onClock = (name: string) => name === root || layer.animations?.[name]?.parent === root
+  const tracks = Object.entries(layer.tracks ?? {}).map(([field, track]) => [
+    field,
+    onClock(field.split('.')[0]) ? endKeys(track, timing.length) : track,
+  ])
   return {
     ...layer,
-    tracks: { ...layer.tracks, [`${property}.0`]: keys },
+    tracks: { ...Object.fromEntries(tracks), [`${property}.0`]: keys },
     animations: Object.fromEntries(
       Object.entries({ ...layer.animations, [property]: own }).map(([key, settings]) => [
         key,
-        key === root || settings.parent === root
+        onClock(key)
           ? {
               ...settings,
               timing,
