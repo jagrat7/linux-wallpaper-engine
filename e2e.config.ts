@@ -5,8 +5,7 @@ import { electron } from '@e2e-dev/electron'
 // `bun run package` first; the distro tests point WPX_E2E_EXECUTABLE at the
 // installed binary instead. No step asks a model: every test uses locators and `expect`.
 /** The app under test, relative to the project root. */
-export const executablePath =
-  process.env.WPX_E2E_EXECUTABLE ?? 'release/linux-unpacked/wallpaperx'
+export const executablePath = process.env.WPX_E2E_EXECUTABLE ?? 'release/linux-unpacked/wallpaperx'
 
 export default {
   tests: 'e2e/**/*.e2e.ts',
