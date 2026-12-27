@@ -16,6 +16,11 @@ const modes = [
   { value: 'single', label: 'Once' },
 ] as const
 
+const ANIMATE = {
+  pathprogress: 'Animate path following',
+  pathdeformprogress: 'Animate along path',
+} as const
+
 /** Progress along a path, by hand or as a traversal on the global timeline. */
 export function PathProgress({
   layer,
@@ -123,7 +128,7 @@ export function PathProgress({
               timeline()
             }}
           >
-            {keys.length ? 'Replace animation' : 'Animate along path'}
+            {keys.length ? 'Replace animation' : ANIMATE[property]}
           </Button>
         </div>
       )}

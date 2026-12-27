@@ -27,7 +27,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 17 | Groups (move several layers together) | [x] Done in #239, with hiding in #235 and #242 |
 | 18 | Composition layers (apply an effect to several layers at once) | [x] Done in #244 and #245. Known limits: clicking a layer inside a composition selects the composition, and its blend mode mixes with its own contents rather than with what's behind it. |
 | 19 | More user setting types (dropdown, text box) | [x] Done in #237 and #241 |
-| 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment and progress animation. Linux 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
+| 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment, offset and progress animation, keys on its points, and bending pictures, solids and captions along it. A renderer that lists `paths` evaluates them itself; 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
@@ -39,7 +39,24 @@ Fixes made along the way: layer Y positions now match the renderer (#240), and t
 
 The **Path** asset adds a native path object. Its points use the same Auto, Mirror, Independent and Corner modes as Wallpaper Engine. The scene overlay edits positions and handles directly, while the inspector adds and removes points, reverses or closes the curve, and changes sampling quality. A picture, solid, caption, particle or group can follow a path when it has no parent or position script. Progress is the same 0–1 property channel used by the Global timeline. **Align to path** turns the layer along the tangent. Removing the animation leaves the follower at its first pose; detaching leaves that pose and removes only path-owned keys.
 
-The Linux renderer currently does not evaluate Wallpaper Engine's `pathsource` relation. Create therefore retains the editable relation in `maker.json` and samples position and rotation keys into `scene.json` when saving for Linux. A native export passes through `pathsource`, `pathfollow`, `pathalign` and `pathprogress` instead. Native linear keys disable their Bézier handles, matching the 2.9 editor.
+The follower's own position becomes its **Offset** from the path. As in Wallpaper Engine 2.9 the path carries what follows it like a group does, so turning or scaling the path turns and scales the follower too.
+
+**Bend along path** lays a picture, solid or caption along the curve instead: at a fixed length, stretched from the start, or revealed. Captions can also place whole characters or words. Width, length, a soft end, and sliding in or out past an open path's ends are the same fields Wallpaper Engine saves. A layer inside a group and a puppet can't bend here.
+
+**Animate path** keys the path's own points and handles. With the timeline open, dragging a point keys it at the playhead. All points of a path share one clock.
+
+A renderer that lists `paths` under "Scene animation features" in `--help` evaluates all of this (`Render/Objects/PathCurve.cpp`, `CPath.cpp`, `PathStrip.cpp`), and Create saves the native fields for it. For an older one, saving still samples the follower's position and rotation into `scene.json`, along the shape the path starts with; bent layers are drawn flat there, and the inspector says so. A native export always has the native fields. `packages/maker-path` and the renderer follow the same rules, read from `wallpaper64.exe` 2.9.74:
+
+| Rule | Read from |
+|---|---|
+| Handles of an automatic point | `FUN_140295890` |
+| Curves split until flat enough for `pathquality` | `FUN_140295470`, `FUN_1402978a0` |
+| Position and heading by distance; a closed path wraps, an open one stops at its ends | `FUN_140298070` |
+| The stretch of path a bent layer covers | `FUN_140297f90` |
+| Revealing with a soft end | `FUN_140249990` |
+| Characters and words along a path | `FUN_1401c1040` |
+
+A caption laid out by characters or words shows no effects or opaque background in our renderer.
 
 Animated GIF imports use WebCodecs to composite each frame, then write one atlas with a `TEXS0003` frame table. The original frame durations remain in the texture. The editor marks the layer as a sprite sheet and the renderer's `SPRITESHEET` material combo plays it. TGA imports are decoded in the renderer process through three.js's `TGALoader` and stored as ordinary PNG/TEX pixels.
 

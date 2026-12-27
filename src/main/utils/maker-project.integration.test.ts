@@ -64,8 +64,10 @@ afterAll(async () => {
   await fs.rm(scratch, { recursive: true, force: true })
 })
 
-const scene = (document: MakerDocument) => {
-  const file = buildProject(document).files.find((entry) => entry.path === 'scene.json')
+const scene = (document: MakerDocument, format: Parameters<typeof buildProject>[2] = 'linux') => {
+  const file = buildProject(document, undefined, format).files.find(
+    (entry) => entry.path === 'scene.json',
+  )
   return JSON.parse(String(file?.data ?? '{}'))
 }
 
@@ -75,9 +77,13 @@ async function render(name: string, document: MakerDocument, headless = false) {
   return { projectDir, pixels: decodePng(png) }
 }
 
-async function write(name: string, document: MakerDocument) {
+async function write(
+  name: string,
+  document: MakerDocument,
+  format: Parameters<typeof buildProject>[2] = 'linux',
+) {
   const projectDir = path.join(projects, name)
-  await writeProject(projectDir, buildProject(document), assetsDir)
+  await writeProject(projectDir, buildProject(document, undefined, format), assetsDir)
   await fs.mkdir(path.join(projectDir, 'materials'), { recursive: true })
   await fs.writeFile(
     path.join(projectDir, 'materials/background.tex'),
@@ -494,6 +500,97 @@ describe('scene project generator', () => {
       } finally {
         await playback.cancel()
       }
+    },
+    30000,
+  )
+
+  it('leaves the traversal to a renderer that follows paths, and tells it how a layer bends', () => {
+    const document = pathScene()
+    const [path, ball] = document.layers
+    if (path.kind !== 'path' || ball.kind !== 'solid') throw new Error('expected a path and solid')
+    const timing = { mode: 'loop' as const, fps: 30, length: 60 }
+    const bent = structuredClone<MakerDocument>({
+      ...document,
+      layers: [
+        {
+          ...path,
+          tracks: { 'point1_position.1': [{ frame: 0, value: 40 }] },
+          animations: { point1_position: { timing } },
+        },
+        { ...ball, follow: { ...ball.follow!, offset: [0, 25] } },
+        {
+          ...ball,
+          id: 19,
+          follow: undefined,
+          tracks: undefined,
+          animations: undefined,
+          bend: { source: 17, mode: 'reveal', progress: 0.25, width: 12, feather: 4 },
+        },
+      ],
+    })
+    const [saved, follower, ribbon] = scene(bent, 'paths').objects
+    expect(follower).toMatchObject({
+      pathsource: 17,
+      pathfollow: true,
+      origin: '0.00000 -25.00000 0.00000',
+      pathprogress: { animation: { c0: [{ value: 0 }, { value: 1 }] } },
+    })
+    expect(saved.path.points[0].position.animation.c1[0].value).toBe(-40)
+    expect(ribbon).toMatchObject({
+      pathdeform: true,
+      pathdeformsource: 17,
+      pathdeformmode: 2,
+      pathdeformprogress: 0.25,
+      pathdeformwidth: 12,
+      pathdeformfeather: 4,
+    })
+    // An older renderer gets the whole traversal, offset included, as keys
+    expect(scene(bent).objects[1].origin.animation.c0).toHaveLength(31)
+    expect(scene(bent).objects[1].pathsource).toBeUndefined()
+  })
+
+  it.skipIf(!canStream || !help.includes('paths'))(
+    'plays a path itself just as it plays the baked one',
+    async () => {
+      const [path, ball] = pathScene().layers
+      if (path.kind !== 'path' || ball.kind !== 'solid')
+        throw new Error('expected a path and solid')
+      const layers: MakerLayer[] = [
+        { ...path, rotation: 20, scale: [0.8, 1.3] },
+        // Slow enough that a frame's difference in when each capture lands moves it under a pixel
+        {
+          ...ball,
+          follow: { ...ball.follow!, offset: [10, 20] },
+          animations: { pathprogress: { timing: { mode: 'single', fps: 30, length: 9000 } } },
+        },
+      ]
+      const document = { ...pathScene(), layers }
+      const middle = async (format: 'linux' | 'paths') => {
+        const projectDir = await write(`wpx-agree-${format}`, document, format)
+        const png = await renderProject({
+          projectDir,
+          assetsDir,
+          width: WIDTH,
+          height: HEIGHT,
+          headless: true,
+        })
+        const { rgba: data } = decodePng(png)
+        let count = 0,
+          x = 0,
+          y = 0
+        for (let i = 0; i < WIDTH * HEIGHT; i++) {
+          if (data[i * 4] < 200 || data[i * 4 + 1] > 60) continue
+          count++
+          x += i % WIDTH
+          y += Math.floor(i / WIDTH)
+        }
+        return { count, x: x / count, y: y / count }
+      }
+      const [baked, own] = [await middle('linux'), await middle('paths')]
+      expect(baked.count).toBeGreaterThan(500)
+      expect(own.x).toBeCloseTo(baked.x, 0)
+      expect(own.y).toBeCloseTo(baked.y, 0)
+      expect(Math.abs(own.count - baked.count)).toBeLessThan(40)
     },
     30000,
   )
