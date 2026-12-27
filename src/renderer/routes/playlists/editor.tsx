@@ -32,7 +32,7 @@ function PlaylistEditorPage() {
   }
 
   return (
-    <div className="min-h-full p-6">
+    <div className="min-h-full px-4">
       <PlaylistEditorGrid key={id ?? ''} editPlaylist={playlist ?? null} />
     </div>
   )

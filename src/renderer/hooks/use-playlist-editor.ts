@@ -120,10 +120,8 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     [form],
   )
 
-  const handleRemoveWallpaper = useCallback(
-    (id: WallpaperKey) => {
-      form.setFieldValue('wallpapers', (prev) => prev.filter((item) => item !== id))
-    },
+  const setItems = useCallback(
+    (items: WallpaperKey[]) => form.setFieldValue('wallpapers', items),
     [form],
   )
 
@@ -159,7 +157,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     clearServerError,
     isSaving: form.state.isSubmitting,
     handleToggleWallpaper,
-    handleRemoveWallpaper,
+    setItems,
     handleSelectAll,
     handleDeselectAll,
     handleBack,

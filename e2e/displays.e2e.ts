@@ -85,10 +85,10 @@ test('keeps a deleted playlist playing, without settings that would stop it', as
 }) => {
   const main = electron.locator('main')
   await screen.getByRole('button', 'Playlists').tap()
-  await screen.getByRole('button', 'New Playlist').tap()
+  await screen.getByRole('button', 'New playlist').tap()
   await screen.getByRole('textbox', 'Playlist Name').fill('Evening rotation')
   await screen.getByRole('heading', aurora.title, { level: 3 }).tap()
-  await screen.getByRole('button', 'Save Playlist').tap()
+  await screen.getByRole('button', 'Save').tap()
   await expect(screen.getByRole('heading', 'Evening rotation')).toBeVisible()
 
   await screen.getByRole('button', 'Displays').tap()
