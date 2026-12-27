@@ -1,4 +1,4 @@
-import { MakerTiming, MakerTracks } from './maker-animation'
+import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
 import { PROPERTY_CONTROL_TYPES } from './wallpaper'
@@ -400,6 +400,7 @@ export type MakerValue = typeof MakerValue.Type
 
 export const MakerEffectInstance = Schema.Struct({
   tracks: Schema.optional(MakerTracks),
+  animations: Schema.optional(MakerAnimations),
   /** Unique within the project; also the effect's `id` in scene.json. */
   id: ObjectId,
   /** A `MakerEffectDefinition` id. */
@@ -432,6 +433,7 @@ export const MakerLayer = Schema.Union([
     ...MakerLayerBase,
     kind: Schema.Literal('image'),
     tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     parent: Parent,
     /**
      * Texture stem under materials/, without the extension. A composition layer has none: it
@@ -455,6 +457,7 @@ export const MakerLayer = Schema.Union([
     ...MakerLayerBase,
     kind: Schema.Literal('solid'),
     tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     parent: Parent,
     size: Pair,
     color: Schema.String,
@@ -586,7 +589,7 @@ export const MakerAction = Schema.Union([
   /** Show an edited document in the project's running preview, without saving it */
   Schema.Struct({
     kind: Schema.Literal('preview'),
-    frame: Schema.optional(Schema.Finite),
+    frame: Schema.optional(MakerPlayhead),
     id: MakerProjectId,
     document: MakerDocument,
   }),
@@ -615,6 +618,8 @@ export interface MakerSnapshot {
   canStream: boolean
   /** Whether a playing preview can take edits (`--properties-file`), instead of starting again. */
   canEditLive: boolean
+  /** The renderer eases loop seams using native wraploop keys. */
+  canWrapLoop: boolean
   projects: MakerProject[]
 }
 

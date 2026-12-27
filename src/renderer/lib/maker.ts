@@ -1,3 +1,4 @@
+import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
   MAKER_EFFECTS,
   MAKER_FONTS,
@@ -214,7 +215,13 @@ export function keyed(owner: Pick<MakerEffectInstance, 'tracks' | 'bindings'>, f
 /** The overlay and its hit testing follow the paused preview when the timeline is closed. */
 export function firstPose(layer: MakerLayer): MakerLayer {
   if ((layer.kind !== 'image' && layer.kind !== 'solid') || !layer.tracks) return layer
-  const first = (field: string, base: number) => layer.tracks?.[field]?.[0]?.value ?? base
+  const first = (field: string, base: number) => {
+    const animation = layer.animations?.[field.split('.')[0]]
+    const keys = curveKeys(layer.tracks?.[field] ?? [], animation?.timing)
+    if (field === 'visible.0')
+      return (keys.findLast((key) => key.frame <= 0) ?? keys[0])?.value ?? base
+    return animation?.relative ? base + sampleKeys(keys, 0, 0) : sampleKeys(keys, 0, base)
+  }
   const origin: [number, number] = [
     first('origin.0', layer.origin[0]),
     first('origin.1', layer.origin[1]),
@@ -233,7 +240,11 @@ export function firstPose(layer: MakerLayer): MakerLayer {
 /** Tracks use absolute canvas coordinates, including on members of a group. */
 function translateLayer(layer: MakerLayer, dx: number, dy: number): MakerLayer {
   const origin: [number, number] = [layer.origin[0] + dx, layer.origin[1] + dy]
-  if ((layer.kind !== 'image' && layer.kind !== 'solid') || !layer.tracks)
+  if (
+    (layer.kind !== 'image' && layer.kind !== 'solid') ||
+    !layer.tracks ||
+    layer.animations?.origin?.relative
+  )
     return { ...layer, origin }
   const tracks = { ...layer.tracks }
   ;[dx, dy].forEach((delta, axis) => {

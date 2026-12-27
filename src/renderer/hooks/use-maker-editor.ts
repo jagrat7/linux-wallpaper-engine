@@ -1,3 +1,4 @@
+import type { MakerPlayhead } from '@wallpaperx/contracts/maker-animation'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   MAKER_PREVIEW_FPS,
@@ -52,7 +53,7 @@ export function useMakerEditor(project: MakerProject) {
   // Whether the running preview took the newest edit sent to it
   const [shownLive, setShownLive] = useState(true)
   const sending = useRef(false)
-  const frame = useRef(0)
+  const frame = useRef<MakerPlayhead>(0)
   const previewPending = useRef(false)
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -250,7 +251,7 @@ export function useMakerEditor(project: MakerProject) {
     /** An edit is on its way that the running preview does not show. */
     behind: saving && !shownLive,
     change,
-    seek: (position: number) => {
+    seek: (position: MakerPlayhead) => {
       frame.current = position
       void showLatestLive()
     },

@@ -3,10 +3,35 @@ import { Schema } from 'effect'
 export const MakerTiming = Schema.Struct({
   fps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 120 })),
   length: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 36000 })),
+  wraploop: Schema.optional(Schema.Boolean),
   mode: Schema.Literals(['loop', 'mirror', 'single']),
 })
 export type MakerTiming = typeof MakerTiming.Type
 export const DEFAULT_TIMING: MakerTiming = { fps: 30, length: 60, mode: 'loop' }
+
+/** Numeric frames are retained for callers seeking on the legacy document clock. */
+export const MakerPlayhead = Schema.Union([
+  Schema.Finite,
+  Schema.Struct({
+    seconds: Schema.Finite,
+    /** While editing, the last frame of a non-wrapped loop is reachable. */
+    end: Schema.optional(Schema.Boolean),
+  }),
+])
+export type MakerPlayhead = typeof MakerPlayhead.Type
+
+const Animation = Schema.Struct({
+  timing: MakerTiming,
+  relative: Schema.optional(Schema.Boolean),
+})
+export type MakerAnimation = typeof Animation.Type
+export const MakerAnimations = Schema.Record(Schema.String, Animation)
+
+export function playbackFrame(elapsed: number, { length, mode }: MakerTiming) {
+  if (mode === 'single') return Math.min(length, elapsed)
+  if (mode === 'loop') return elapsed % length
+  return length - Math.abs((elapsed % (2 * length)) - length)
+}
 
 const Handle = Schema.Finite.check(Schema.isBetween({ minimum: 0.05, maximum: 0.95 }))
 const Key = Schema.Struct({
@@ -20,6 +45,19 @@ export type MakerKey = typeof Key.Type
 /** Sorted keys per component, in editor units. For example origin.1 holds top-down Y. */
 export const MakerTracks = Schema.Record(Schema.String, Schema.Array(Key))
 export type MakerTracks = typeof MakerTracks.Type
+
+/** As in the renderer, surround a smooth loop with the adjacent cycles' keys. */
+export function curveKeys(keys: readonly MakerKey[], timing?: MakerTiming) {
+  if (timing?.mode !== 'loop' || !timing.wraploop) return keys
+  const inner = keys.filter((key) => key.frame < timing.length)
+  if (inner.length < 2) return inner
+  const last = inner[inner.length - 1]
+  return [
+    { ...last, frame: last.frame - timing.length },
+    ...inner,
+    { ...inner[0], frame: inner[0].frame + timing.length },
+  ]
+}
 
 /** AnimationTimeline.cpp uses horizontal Bézier handles, half the native tangent length. */
 export function sampleKeys(keys: readonly MakerKey[], frame: number, fallback: number) {

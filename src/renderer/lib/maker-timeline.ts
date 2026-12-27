@@ -7,10 +7,18 @@ import {
   type MakerValue,
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
-import { type MakerKey, type MakerTiming } from '@wallpaperx/contracts/maker-animation'
+import {
+  DEFAULT_TIMING,
+  type MakerAnimation,
+  type MakerKey,
+} from '@wallpaperx/contracts/maker-animation'
 import { changeEffect, changeLayer } from './maker'
 
+type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
+
 interface Channel {
+  owner: Owner
+  property: string
   label: string
   id: string
   effect?: number
@@ -46,6 +54,8 @@ export function channels(layer: MakerLayer | null) {
       const field = property + '.' + (offset + index)
       const axes = color ? 'RGBA' : 'XYZW'
       result.push({
+        owner,
+        property,
         field,
         id: (effect ?? 'layer') + '.' + field,
         label: parts.length === 1 ? label : label + ' ' + axes[index],
@@ -95,46 +105,98 @@ export function channels(layer: MakerLayer | null) {
   return result
 }
 
+function changeOwner(
+  document: MakerDocument,
+  layerId: number,
+  channel: Channel,
+  update: (owner: Owner) => Owner,
+) {
+  return channel.effect === undefined
+    ? changeLayer(document, layerId, (layer) =>
+        layer.kind === 'image' || layer.kind === 'solid' ? { ...layer, ...update(layer) } : layer,
+      )
+    : changeEffect(document, layerId, channel.effect, (effect) => ({
+        ...effect,
+        ...update(effect),
+      }))
+}
+
+export function animationFor(
+  document: MakerDocument,
+  channel: Channel,
+  smooth: boolean,
+): MakerAnimation {
+  const { owner, property } = channel
+  const existing = owner.animations?.[property]
+  if (existing) return existing
+  // Projects made before property clocks may have keys even without document.timing.
+  const legacy = Object.keys(owner.tracks ?? {}).some((field) => field.startsWith(property + '.'))
+  return {
+    relative:
+      !legacy && channel.effect === undefined && ['origin', 'angles', 'scale'].includes(property),
+    timing: legacy
+      ? (document.timing ?? DEFAULT_TIMING)
+      : { ...DEFAULT_TIMING, wraploop: smooth || undefined },
+  }
+}
+
+export function configureAnimation(
+  document: MakerDocument,
+  layerId: number,
+  channel: Channel,
+  settings: MakerAnimation,
+) {
+  const { property } = channel
+  const axes = channels(document.layers.find((layer) => layer.id === layerId) ?? null).filter(
+    (axis) => axis.effect === channel.effect && axis.property === property,
+  )
+  return changeOwner(document, layerId, channel, (owner) => {
+    const tracks = { ...owner.tracks }
+    const relative = !!owner.animations?.[property]?.relative
+    for (const axis of axes) {
+      let keys = tracks[axis.field]
+      if (!keys) continue
+      if (settings.timing.wraploop) keys = keys.filter((key) => key.frame < settings.timing.length)
+      if (!!settings.relative !== relative)
+        keys = keys.map((key) => ({
+          ...key,
+          value: key.value + (relative ? axis.base : -axis.base),
+        }))
+      if (keys.length) tracks[axis.field] = keys
+      else delete tracks[axis.field]
+    }
+    return { tracks, animations: { ...owner.animations, [property]: settings } }
+  })
+}
+
 export function editKeys(
   document: MakerDocument,
   layerId: number,
   channel: Channel,
   frame: number,
   key?: MakerKey,
+  settings = animationFor(document, channel, false),
 ) {
-  const update = <T extends { tracks?: MakerEffectInstance['tracks'] }>(owner: T) => {
+  return changeOwner(document, layerId, channel, (owner) => {
     const tracks = { ...owner.tracks }
     const keys = (tracks[channel.field] ?? []).filter(
       (item) => item.frame !== frame && item.frame !== key?.frame,
     )
     if (key && !keys.length && !tracks[channel.field]?.length && key.frame > 0)
-      keys.push({ frame: 0, value: channel.base })
+      keys.push({ frame: 0, value: settings.relative ? 0 : channel.base })
     if (key) keys.push(key)
     if (keys.length) tracks[channel.field] = keys.toSorted((a, b) => a.frame - b.frame)
     else delete tracks[channel.field]
-    return { ...owner, tracks: Object.keys(tracks).length ? tracks : undefined }
-  }
-  return channel.effect === undefined
-    ? changeLayer(document, layerId, (layer) =>
-        layer.kind === 'image' || layer.kind === 'solid' ? update(layer) : layer,
-      )
-    : changeEffect(document, layerId, channel.effect, update)
-}
-
-export function playbackFrame(elapsed: number, { length, mode }: MakerTiming) {
-  if (mode === 'single') return Math.min(length, elapsed)
-  if (mode === 'loop') return elapsed % length
-  return length - Math.abs((elapsed % (2 * length)) - length)
-}
-
-export function lastKey(document: MakerDocument) {
-  let last = 0
-  for (const layer of document.layers) {
-    if (layer.kind !== 'image' && layer.kind !== 'solid') continue
-    for (const owner of [layer, ...(layer.kind === 'image' ? layer.effects : [])]) {
-      for (const keys of Object.values(owner.tracks ?? {}))
-        last = Math.max(last, keys.at(-1)?.frame ?? 0)
+    return {
+      tracks: Object.keys(tracks).length ? tracks : undefined,
+      animations: { ...owner.animations, [channel.property]: settings },
     }
-  }
+  })
+}
+
+export function lastKey(channel: Channel) {
+  let last = 0
+  for (const [field, keys] of Object.entries(channel.owner.tracks ?? {}))
+    if (field.startsWith(channel.property + '.')) last = Math.max(last, keys.at(-1)?.frame ?? 0)
   return last
 }

@@ -140,6 +140,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve())
       canRender: true,
       canStream: true,
       canEditLive: true,
+      canWrapLoop: help.includes('wraploop'),
       projects: [],
     }
   })
@@ -181,6 +182,93 @@ function animatedChild() {
 }
 
 describe('scene project generator', () => {
+  it('samples simultaneous property clocks and relative Y without translating offsets twice', () => {
+    const doc = animatedChild()
+    const layer = doc.layers[2]
+    if (layer.kind !== 'solid') throw new Error('expected solid')
+    doc.layers[2] = {
+      ...layer,
+      animations: {
+        origin: { relative: true, timing: { mode: 'loop', wraploop: true, fps: 20, length: 40 } },
+        color: { timing: { mode: 'mirror', fps: 10, length: 10 } },
+      },
+      tracks: {
+        'origin.1': [
+          { frame: 0, value: 0 },
+          { frame: 20, value: 40 },
+          { frame: 40, value: 99 },
+        ],
+        'color.0': [
+          { frame: 0, value: 1 },
+          { frame: 10, value: 0 },
+        ],
+      },
+    }
+    const red = scene(doc).objects[2]
+    expect(red.origin.animation).toMatchObject({
+      relative: true,
+      options: { mode: 'loop', wraploop: true, fps: 20, length: 40 },
+      c0: [{ value: 0 }],
+      c1: [{ value: 0 }, { value: -40 }],
+      c2: [{ value: 0 }],
+    })
+    const sample = (seconds: number) => JSON.parse(bindDocument(doc, { seconds }).values).default
+    expect(sample(1.5).WPX_31_origin).toBe('-50.00000 0.00000 0.00000')
+    expect(sample(1.5).WPX_31_color).toBe('0.50000 0.00000 0.00000')
+    expect(sample(2)).toEqual(sample(0))
+  })
+
+  it.skipIf(!canStream || !help.includes('wraploop'))(
+    'renders the returning half of a relative loop at the preview position',
+    async () => {
+      const doc = animatedChild()
+      const layer = doc.layers[2]
+      if (layer.kind !== 'solid') throw new Error('expected solid')
+      doc.layers[2] = {
+        ...layer,
+        animations: {
+          origin: { relative: true, timing: { mode: 'loop', wraploop: true, fps: 4, length: 8 } },
+        },
+        tracks: {
+          'origin.1': [
+            { frame: 0, value: 0 },
+            { frame: 4, value: 40 },
+          ],
+        },
+      }
+      const projectDir = await write('wpx-wrap', doc)
+      const reference = composed(0)
+      reference.layers[2] = { ...reference.layers[2], origin: [270, 180] }
+      const middle = await render('wrap-midpoint', reference, true)
+      const previous = process.env.LWE_FIXEDSTEP
+      process.env.LWE_FIXEDSTEP = '0.25'
+      try {
+        const reader = streamProject({
+          projectDir,
+          assetsDir,
+          width: WIDTH,
+          height: HEIGHT,
+          fps: 30,
+        }).getReader()
+        try {
+          for (;;) {
+            const frame = Buffer.from((await reader.read()).value!)
+            if (frame.readUInt32LE(12) < 6) continue
+            expect(frame.readUInt32LE(12)).toBe(6)
+            expect(frame.subarray(16).equals(middle.pixels.rgba)).toBe(true)
+            break
+          }
+        } finally {
+          await reader.cancel()
+        }
+      } finally {
+        if (previous === undefined) delete process.env.LWE_FIXEDSTEP
+        else process.env.LWE_FIXEDSTEP = previous
+      }
+    },
+    30000,
+  )
+
   it('writes native keyframes in parent space and samples the same curve for live edits', () => {
     const document = animatedChild()
     const { origin } = scene(document).objects[2]

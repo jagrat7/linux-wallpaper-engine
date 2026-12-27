@@ -34,7 +34,9 @@ import {
   DEFAULT_TIMING,
   sampleKeys,
   type MakerTiming,
-  type MakerTracks,
+  type MakerPlayhead,
+  curveKeys,
+  playbackFrame,
 } from '@wallpaperx/contracts/maker-animation'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
@@ -132,34 +134,55 @@ function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<
 /** Write native channels on disk, or their sampled values for the editable preview. */
 function animate(
   target: Record<string, unknown>,
-  tracks: MakerTracks | undefined,
+  owner: Pick<MakerEffectInstance, 'tracks' | 'animations'>,
   property: string,
   fallback: MakerValue,
   timing: MakerTiming,
-  frame?: number,
+  frame?: MakerPlayhead,
   convert = (value: number, _axis: number) => value,
 ) {
+  const { tracks, animations } = owner
   if (!tracks) return
+  const settings = animations?.[property]
+  const clock = settings?.timing ?? timing
+  const relative = settings?.relative
+  const offset = (value: number, axis: number) =>
+    convert(value, axis) - (relative ? convert(0, axis) : 0)
   const raw = target[property] ?? fallback
   // An exposed user property owns the value until the binding is removed.
   if (typeof raw !== 'number' && typeof raw !== 'string' && typeof raw !== 'boolean') return
   const components = typeof raw === 'string' ? raw.trim().split(/\s+/).map(Number) : [Number(raw)]
   const channels = components.map((_, axis) => {
-    const keys = tracks[property + '.' + axis] ?? []
+    const input = tracks[property + '.' + axis] ?? []
+    const keys =
+      clock.wraploop && clock.mode === 'loop' ? input.filter((k) => k.frame < clock.length) : input
     // Hold a boolean until its key. Native float channels otherwise turn 1 to 0
     // immediately after the first key, when the renderer converts them to integers.
     if (property !== 'visible') return keys
-    return keys.flatMap((key, i) =>
+    const held = keys.flatMap((key, i) =>
       i && keys[i - 1].value !== key.value
         ? [{ frame: key.frame - 0.01, value: keys[i - 1].value }, key]
         : [key],
     )
+    const last = keys.at(-1)
+    if (clock.wraploop && last && last.value !== keys[0].value) {
+      held.push({ frame: (keys[0].frame || clock.length) - 0.01, value: last.value })
+      held.sort((a, b) => a.frame - b.frame)
+    }
+    return held
   })
   if (!channels.some((keys) => keys.length)) return
   if (frame !== undefined) {
-    const values = components.map((base, axis) =>
-      channels[axis].length ? convert(sampleKeys(channels[axis], frame, 0), axis) : base,
-    )
+    const seconds = typeof frame === 'number' ? frame / timing.fps : frame.seconds
+    const elapsed = seconds * clock.fps
+    const end = typeof frame === 'number' || frame.end
+    const at =
+      end && Math.abs(elapsed - clock.length) < 1e-7 ? clock.length : playbackFrame(elapsed, clock)
+    const values = components.map((base, axis) => {
+      if (!channels[axis].length) return base
+      const value = sampleKeys(curveKeys(channels[axis], clock), at, 0)
+      return offset(value, axis) + (relative ? base : 0)
+    })
     target[property] =
       values.length === 1
         ? property === 'visible'
@@ -168,14 +191,12 @@ function animate(
         : vector(...values)
     return
   }
-  // No `wraploop`: with it Wallpaper Engine eases the last key back into the first and drops keys on
-  // the end frame, while this renderer holds the last key until the loop restarts
-  const animation: Record<string, unknown> = { options: timing }
+  const animation: Record<string, unknown> = { options: clock, ...(relative && { relative }) }
   channels.forEach((keys, axis) => {
-    const samples = keys.length ? keys : [{ frame: 0, value: components[axis] }]
+    const samples = keys.length ? keys : [{ frame: 0, value: relative ? 0 : components[axis] }]
     animation['c' + axis] = samples.map((key) => ({
       frame: key.frame,
-      value: keys.length ? convert(key.value, axis) : key.value,
+      value: keys.length ? offset(key.value, axis) : key.value,
       back: { enabled: true, x: -2 * (key.incoming ?? 0.5), y: 0 },
       front: { enabled: true, x: 2 * (key.outgoing ?? 0.5), y: 0 },
     }))
@@ -187,7 +208,7 @@ function effectObject(
   instance: MakerEffectInstance,
   known: ReadonlySet<string>,
   timing: MakerTiming,
-  frame?: number,
+  frame?: MakerPlayhead,
 ) {
   const definition = findMakerEffect(instance.effect)
   if (!definition) return null
@@ -216,14 +237,7 @@ function effectObject(
           instance.bindings?.[property.key],
           known,
         )
-        animate(
-          constantshadervalues,
-          instance.tracks,
-          property.key,
-          property.default,
-          timing,
-          frame,
-        )
+        animate(constantshadervalues, instance, property.key, property.default, timing, frame)
       }
     }
     return {
@@ -250,7 +264,7 @@ function layerObject(
   groups: ReadonlyMap<number, readonly [number, number]>,
   height: number,
   timing: MakerTiming,
-  frame?: number,
+  frame?: MakerPlayhead,
 ): Record<string, unknown> | null {
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
   // layer hidden in the editor stays hidden whichever dropdown choice is picked
@@ -281,7 +295,7 @@ function layerObject(
       key: string,
       value: MakerValue,
       convert?: (value: number, axis: number) => number,
-    ) => animate(base, layer.tracks, key, value, timing, frame, convert)
+    ) => animate(base, layer, key, value, timing, frame, convert)
     apply('origin', base.origin, (v, axis) => (axis === 0 ? v - x : y - v))
     if (layer.visible) apply('visible', true)
     apply('parallaxDepth', vector(1, 1))
@@ -308,18 +322,10 @@ function layerObject(
       ...(scaled && { scale: vector(layer.scale[0], layer.scale[1], 1) }),
       size: vector(layer.size[0], layer.size[1]),
     }
-    animate(image, layer.tracks, 'alpha', 1, timing, frame)
-    animate(
-      image,
-      layer.tracks,
-      'angles',
-      vector(0, 0, 0),
-      timing,
-      frame,
-      (v) => (-v * Math.PI) / 180,
-    )
-    animate(image, layer.tracks, 'scale', vector(1, 1, 1), timing, frame)
-    animate(image, layer.tracks, 'color', WHITE, timing, frame)
+    animate(image, layer, 'alpha', 1, timing, frame)
+    animate(image, layer, 'angles', vector(0, 0, 0), timing, frame, (v) => (-v * Math.PI) / 180)
+    animate(image, layer, 'scale', vector(1, 1, 1), timing, frame)
+    animate(image, layer, 'color', WHITE, timing, frame)
     return image
   }
 
@@ -330,7 +336,7 @@ function layerObject(
       size: vector(...layer.size),
       color: unitColor(layer.color),
     }
-    animate(solid, layer.tracks, 'color', WHITE, timing, frame)
+    animate(solid, layer, 'color', WHITE, timing, frame)
     return solid
   }
 
@@ -411,7 +417,7 @@ function propertyEntry(property: MakerUserProperty, index: number) {
  * model and material per image layer, the maker's own document, and the list of effect and
  * particle files to bring over from the Wallpaper Engine assets directory.
  */
-export function buildProject(document: MakerDocument, frame?: number): MakerBuild {
+export function buildProject(document: MakerDocument, frame?: MakerPlayhead): MakerBuild {
   const known = new Set(document.properties.map((property) => property.name))
   const groups = new Map(
     document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer.origin]] : [])),
@@ -814,7 +820,7 @@ interface LivePreview {
   /** The folder it plays from, a copy of the project whose values can change (`bindDocument`). */
   dir?: string
   shape?: string
-  frame?: number
+  frame?: MakerPlayhead
   /** Set once the renderer has drawn a frame and listens for SIGUSR1. */
   renderer?: ChildProcess
 }
@@ -848,7 +854,7 @@ const LIVE_LAYER = {
  * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
  * anything not bound here, needs a fresh start.
  */
-export function bindDocument(document: MakerDocument, frame = 0) {
+export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) {
   const { files } = buildProject(document, frame)
   const [project, scene] = ['project.json', 'scene.json'].map((name) =>
     JSON.parse(files.find((file) => file.path === name)?.data ?? ''),
@@ -904,7 +910,7 @@ export function bindDocument(document: MakerDocument, frame = 0) {
 export async function showInPreview(
   id: string,
   document: MakerDocument,
-  frame?: number,
+  frame?: MakerPlayhead,
 ): Promise<boolean> {
   if (livePreview?.id !== id) return false
   if (frame !== undefined) livePreview.frame = frame

@@ -8,7 +8,7 @@ The full list from the December 2026 parity review: open items first, then partl
 
 | # | Gap | Status |
 |---|---|---|
-| 1 | Animation over time (keyframes) | [x] Implemented for image and solid layers, see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
+| 1 | Animation over time (keyframes) | [x] Property clocks, smooth loops and relative keys for images and solids. See [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
@@ -33,9 +33,11 @@ Fixes made along the way: layer Y positions now match the renderer (#240), and t
 
 ## Keyframe animation and a timeline
 
-Open **Timeline** in Create and choose a channel. Add a diamond or edit Value to key the current frame. The first edit after frame zero also keys the original value at zero. Select a diamond to move or remove it or adjust its incoming and outgoing easing. The desktop live preview supports scrubbing and playback. All channels use one scene clock, initially 60 frames at 30 fps with looping. Mirror and Once are available.
+Open **Timeline** in Create and choose a channel. Add a diamond or edit Value to key the current frame. The first edit after frame zero also keys the original value at zero. Select a diamond to move or remove it or adjust its incoming and outgoing easing. The desktop live preview supports scrubbing and playback. Each property has its own length, frame rate and mode (Loop, Mirror or Once). Its axes share those settings. Older tracks keep their scene clock until edited. The selected property sets the ruler. Scrubbing seeks the scene to that many seconds, and playback samples each property at the elapsed time, even after the selected loop restarts. Once stops playback at the selected property's end.
 
-Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth (while camera parallax is on) and active effect values. Solids support position, tint, visibility and parallax depth. Moving a layer or group offsets its whole path. The eye hides a layer even when it has visibility keys. A user property binding takes precedence. Group and text tracks are not exposed here. Cursor Ripple depends on frame history, and brightness has no renderer animation channel. Loop holds each channel's last key until the loop restarts, so repeat the first value on the last frame for a seamless loop. Wallpaper Engine's smooth looping (`wraploop`, which eases the last key into the first) is not supported by the renderer, so it is not written. Relative tracks, shared parent animations and events from [Wallpaper Engine’s curve editor](editor-ui.md#scenescript-and-property-animations) remain outside this implementation.
+New animations loop over 60 frames at 30 fps. With a renderer advertising `wraploop`, Smooth loop is on by default. It eases from the last key back to the first, removing keys at or beyond the length. Without it the last value holds. [Position, rotation and scale](https://docs.wallpaperengine.io/en/scene/timeline/introduction.html) start relative. The Offset field adds to the property's base value. Switching Relative converts every axis without moving the animation.
+
+Pictures support position, scale, rotation, opacity, tint, visibility, parallax depth (while camera parallax is on) and active effect values. Solids support position, tint, visibility and parallax depth. Moving a layer or group offsets its whole path. The eye hides a layer even when it has visibility keys. A user property binding takes precedence. Group and text tracks are not exposed here. Cursor Ripple depends on frame history, and brightness has no renderer animation channel. Shared parent animations and events remain open.
 
 ## Painting masks
 

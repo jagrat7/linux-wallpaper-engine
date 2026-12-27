@@ -3,12 +3,14 @@ import type { MakerKey } from '@wallpaperx/contracts/maker-animation'
 export function Curve({
   discrete,
   keys,
+  curve,
   length,
   frame,
   seek,
 }: {
   discrete: boolean
   keys: readonly MakerKey[]
+  curve: readonly MakerKey[]
   length: number
   frame: number
   seek: (frame: number) => void
@@ -18,9 +20,9 @@ export function Curve({
   const high = Math.max(...values)
   const y = (value: number) => (high === low ? 50 : 88 - (76 * (value - low)) / (high - low))
   const x = (at: number) => (100 * at) / length
-  let path = keys.length ? 'M0 ' + y(keys[0].value) : ''
-  keys.forEach((key, i) => {
-    const prev = keys[i - 1]
+  let path = curve.length ? 'M' + Math.min(0, x(curve[0].frame)) + ' ' + y(curve[0].value) : ''
+  curve.forEach((key, i) => {
+    const prev = curve[i - 1]
     if (!prev) {
       path += ' H' + x(key.frame)
       return
@@ -62,7 +64,7 @@ export function Curve({
           />
           {path && (
             <path
-              d={path + ' H100'}
+              d={curve.at(-1)!.frame < length ? path + ' H100' : path}
               fill="none"
               className="stroke-primary"
               strokeWidth="2"

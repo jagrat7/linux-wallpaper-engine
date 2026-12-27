@@ -1,8 +1,13 @@
 import { moveLayer, firstPose } from './maker'
 import { it, expect } from 'vite-plus/test'
 import type { MakerDocument } from '@wallpaperx/contracts/maker'
-import { DEFAULT_TIMING, sampleKeys } from '@wallpaperx/contracts/maker-animation'
-import { channels, editKeys, lastKey, playbackFrame } from './maker-timeline'
+import {
+  DEFAULT_TIMING,
+  sampleKeys,
+  playbackFrame,
+  curveKeys,
+} from '@wallpaperx/contracts/maker-animation'
+import { channels, editKeys, lastKey, configureAnimation, animationFor } from './maker-timeline'
 
 const scene: MakerDocument = {
   version: 1,
@@ -30,9 +35,9 @@ it('adds a starting pose and edits sorted keys without changing earlier history'
   const moved = editKeys(end, 17, y, 60, { frame: 40, value: 80 })
   const mid = editKeys(moved, 17, y, 20, { frame: 20, value: 10 })
   expect(channels(mid.layers[0])[1].keys.map((k) => k.frame)).toEqual([0, 20, 40])
-  expect(lastKey(end)).toBe(60)
+  expect(lastKey(channels(end.layers[0])[1])).toBe(60)
   expect(y.keys).toEqual([])
-  expect(lastKey(editKeys(mid, 17, y, 40))).toBe(20)
+  expect(lastKey(channels(editKeys(mid, 17, y, 40).layers[0])[1])).toBe(20)
 })
 
 it('keeps effect channels on the instance', () => {
@@ -92,4 +97,76 @@ it('samples fractional frames in both directions across the mirror boundary', ()
   expect(playbackFrame(59.5, timing)).toBe(59.5)
   expect(playbackFrame(60.5, timing)).toBe(59.5)
   expect(playbackFrame(120 - 40 + 0.25, timing)).toBe(39.75)
+})
+
+it('wraps both sides of a late first key, dropping the endpoint only for smooth loops', () => {
+  const keys = [
+    { frame: 10, value: 0 },
+    { frame: 50, value: 100 },
+    { frame: 60, value: 12 },
+  ]
+  const smooth = { ...DEFAULT_TIMING, wraploop: true }
+  const curve = curveKeys(keys, smooth)
+  expect(sampleKeys(curve, 0, 0)).toBe(50)
+  expect(sampleKeys(curve, 60, 0)).toBe(50)
+  expect(curveKeys(keys, { ...smooth, mode: 'mirror' })).toEqual(keys)
+  expect(curveKeys(keys, DEFAULT_TIMING)).toEqual(keys)
+  expect(curveKeys(keys.slice(1), smooth)).toEqual([keys[1]])
+  expect(curveKeys(keys.slice(2), smooth)).toEqual([])
+})
+
+it('keeps the legacy clock until an individual property changes, including its other axes', () => {
+  const timing = { fps: 15, length: 60, mode: 'mirror' as const }
+  const layer = scene.layers[0]
+  if (layer.kind !== 'image') throw new Error('expected image')
+  const old = {
+    ...scene,
+    timing,
+    layers: [
+      {
+        ...layer,
+        tracks: {
+          'origin.0': [
+            { frame: 0, value: 60 },
+            { frame: 60, value: 75 },
+          ],
+          'origin.1': [{ frame: 30, value: 40 }],
+          'scale.0': [{ frame: 60, value: 1 }],
+        },
+      },
+    ],
+  }
+  const [x, y] = channels(old.layers[0])
+  expect(animationFor(old, x, true).timing).toEqual(timing)
+  expect(lastKey(y)).toBe(60)
+  const smooth = { ...DEFAULT_TIMING, wraploop: true }
+  const next = configureAnimation(old, 17, y, { timing: smooth, relative: true })
+  const [nx, ny, scale] = channels(next.layers[0])
+  expect(nx.keys).toEqual([{ frame: 0, value: 10 }])
+  expect(ny.keys).toEqual([{ frame: 30, value: -10 }])
+  expect(animationFor(next, nx, false)).toEqual({ timing: smooth, relative: true })
+  expect(animationFor(next, scale, true).timing).toEqual(timing)
+  const move = moveLayer(next, 17, [80, 45])
+  expect(firstPose(move.layers[0]).origin).toEqual([80, 45])
+  expect(channels(move.layers[0])[0].keys).toEqual(nx.keys)
+  const absolute = configureAnimation(move, 17, channels(move.layers[0])[0], { timing })
+  expect(channels(absolute.layers[0])[0].keys).toEqual([{ frame: 0, value: 80 }])
+  expect(x.keys.length).toBe(2)
+})
+
+it('uses the installed renderer capability only for new clocks and starts offsets at zero', () => {
+  const x = channels(scene.layers[0])[0]
+  expect(animationFor(scene, x, false).timing.wraploop).toBeUndefined()
+  const settings = animationFor(scene, x, true)
+  expect(settings.timing.wraploop).toBe(true)
+  const changed = editKeys(
+    scene,
+    17,
+    x,
+    20,
+    { frame: 20, value: 5 },
+    { ...settings, relative: true },
+  )
+  expect(channels(changed.layers[0])[0].keys[0]).toEqual({ frame: 0, value: 0 })
+  expect(firstPose(changed.layers[0]).origin).toEqual([50, 50])
 })

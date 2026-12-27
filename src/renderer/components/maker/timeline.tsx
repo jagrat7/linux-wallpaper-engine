@@ -1,19 +1,22 @@
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Switch } from '@/components/ui/switch'
 import { Curve } from './timeline-curve'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
 import { ChevronLeft, ChevronRight, DiamondPlus, DiamondMinus, Play, Pause } from 'lucide-react'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import {
   DEFAULT_TIMING,
+  curveKeys,
+  playbackFrame,
+  type MakerPlayhead,
   sampleKeys,
   type MakerTiming,
   type MakerKey,
 } from '@wallpaperx/contracts/maker-animation'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { channels, editKeys, lastKey, playbackFrame } from '@/lib/maker-timeline'
+import { channels, editKeys, lastKey, animationFor, configureAnimation } from '@/lib/maker-timeline'
 import { NumberField } from './number-field'
 
 const modes = [
@@ -28,21 +31,17 @@ export function Timeline({
   change,
   seek,
   live,
+  canWrapLoop,
 }: {
   document: MakerDocument
   layer: MakerLayer | null
   change: MakerChange
-  seek: (frame: number) => void
+  seek: (frame: MakerPlayhead) => void
   live: boolean
+  canWrapLoop: boolean
 }) {
-  const timing = document.timing ?? DEFAULT_TIMING
-  const { length, fps, mode } = timing
-  const [position, setPosition] = useState(0)
-  // The renderer samples continuously, even on a one-frame-per-second timeline.
-  // Snap to an editable whole frame when paused.
-  const sample = Math.min(position, length)
-  const frame = Math.round(sample)
-  const reverse = useRef(false)
+  const [seconds, setSeconds] = useState(0)
+  const [end, setEnd] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState('')
   // As in the inspector, depth has nothing to act on while camera parallax is off
@@ -54,47 +53,68 @@ export function Timeline({
     options.find((option) => option.id === selected) ??
     options.find((option) => option.keys.length) ??
     options[0]
-  const keys = channel?.keys ?? []
-  const current = keys.find((key) => key.frame === frame)
   const discrete = channel?.field === 'visible.0'
+  const settings = channel
+    ? animationFor(document, channel, canWrapLoop)
+    : { timing: DEFAULT_TIMING }
+  const { timing, relative } = settings
+  const { length, fps, mode, wraploop } = timing
+  const elapsed = seconds * fps
+  const sample = end && Math.abs(elapsed - length) < 1e-7 ? length : playbackFrame(elapsed, timing)
+  const maximum = wraploop ? length - 1 : length
+  const frame = Math.min(maximum, Math.round(sample))
+  const keys = channel?.keys ?? []
+  const curve = curveKeys(keys, timing)
+  const current = keys.find((key) => key.frame === frame)
   const value = discrete
-    ? ((keys.findLast((key) => key.frame <= frame) ?? keys[0])?.value ?? channel.base)
-    : sampleKeys(keys, frame, channel?.base ?? 0)
-  const jump = (at: number) => {
+    ? ((curve.findLast((key) => key.frame <= frame) ?? curve[0])?.value ?? channel.base)
+    : sampleKeys(curve, frame, relative ? 0 : (channel?.base ?? 0))
+  const jump = (at: number, clock = timing) => {
     setPlaying(false)
-    reverse.current = false
-    setPosition(Math.round(at))
+    const target = Math.min(Math.round(at), clock.length - Number(!!clock.wraploop))
+    setEnd(target === clock.length)
+    setSeconds(target / clock.fps)
+  }
+  // Keep the cycle and direction when pausing a mirror or a repeated loop.
+  const pause = () => {
+    if (!playing) return
+    setPlaying(false)
+    const reverse = mode === 'mirror' && elapsed % (2 * length) >= length
+    // A loop's last frame is the next pass's first one, so stop before it
+    const stop = mode === 'loop' ? Math.min(frame, length - 1) : frame
+    setSeconds((elapsed + (reverse ? sample - stop : stop - sample)) / fps)
   }
   const preview = useEffectEvent(seek)
   useEffect(() => {
-    if (live) preview(playing ? sample : frame)
-  }, [frame, sample, playing, live])
-  const startFrame = useEffectEvent(() => {
-    if (mode === 'mirror') return reverse.current ? 2 * length - frame : frame
-    return frame === length ? 0 : frame
-  })
+    if (live) preview({ seconds, end })
+  }, [seconds, end, live])
+  const startTime = useEffectEvent(() => seconds)
   useEffect(() => {
     if (!playing) return undefined
     const start = performance.now()
-    const from = startFrame()
+    const from = startTime()
     const tick = () => {
-      const elapsed = from + ((performance.now() - start) * fps) / 1000
-      reverse.current = mode === 'mirror' && elapsed % (2 * length) >= length
-      setPosition(playbackFrame(elapsed, { length, mode, fps }))
-      if (mode === 'single' && elapsed >= length) setPlaying(false)
+      const time = from + (performance.now() - start) / 1000
+      if (mode === 'single' && time * fps >= length) {
+        setSeconds(length / fps)
+        setPlaying(false)
+      } else setSeconds(time)
     }
     const timer = setInterval(tick, 1000 / MAKER_PREVIEW_FPS)
     return () => clearInterval(timer)
   }, [playing, length, mode, fps])
-  function configure(patch: Partial<MakerTiming>) {
-    jump(frame)
-    change((doc) => ({ ...doc, timing: { ...timing, ...patch } }))
+  function configure(patch: Partial<MakerTiming>, offsets = relative) {
+    if (!layer || !channel) return
+    const next = { ...timing, ...patch }
+    if (next.mode !== 'loop' || !next.wraploop) delete next.wraploop
+    jump(frame, next)
+    change((doc) => configureAnimation(doc, layer.id, channel, { timing: next, relative: offsets }))
   }
   function write(key?: MakerKey) {
     if (!layer || !channel) return
     setSelected(channel.id)
     jump(key?.frame ?? frame)
-    change((doc) => editKeys(doc, layer.id, channel, frame, key))
+    change((doc) => editKeys(doc, layer.id, channel, frame, key, settings))
   }
   const toggle = current ? 'Remove keyframe' : 'Add keyframe'
   return (
@@ -105,21 +125,25 @@ export function Timeline({
       <div
         className="flex flex-wrap items-center gap-1"
         onFocus={(event) => {
-          if (event.target instanceof HTMLInputElement) setPlaying(false)
+          if (event.target instanceof HTMLInputElement) pause()
         }}
       >
         <IconButton
           icon={playing ? Pause : Play}
           disabled={!live}
           aria-label={playing ? 'Pause' : 'Play'}
-          onClick={() => setPlaying(!playing)}
+          onClick={() => {
+            if (playing) return pause()
+            if (end || (mode === 'single' && elapsed >= length)) jump(0)
+            setPlaying(true)
+          }}
         />
         <IconButton
           icon={ChevronLeft}
           aria-label="Previous keyframe"
           onClick={() => jump(keys.findLast((k) => k.frame < frame)?.frame ?? 0)}
         />
-        <NumberField label="Frame" value={frame} min={0} max={length} step={1} onChange={jump} />
+        <NumberField label="Frame" value={frame} min={0} max={maximum} step={1} onChange={jump} />
         <IconButton
           icon={ChevronRight}
           aria-label="Next keyframe"
@@ -130,7 +154,7 @@ export function Timeline({
         <NumberField
           label="Length in frames"
           value={length}
-          min={Math.max(1, lastKey(document))}
+          min={channel && !wraploop ? Math.max(1, lastKey(channel)) : 1}
           max={36000}
           step={1}
           onChange={(n) => configure({ length: Math.round(n) })}
@@ -154,11 +178,28 @@ export function Timeline({
           onChange={(next) => configure({ mode: next })}
           triggerClassName="data-[size=default]:h-7 text-xs"
         />
+        {channel && mode === 'loop' && (canWrapLoop || wraploop) && (
+          <label className="flex items-center gap-1">
+            <Switch
+              checked={!!wraploop}
+              onCheckedChange={(checked) => configure({ wraploop: checked })}
+            />
+            Smooth loop
+          </label>
+        )}
       </div>
+      {wraploop && !canWrapLoop && <p>Update the renderer for smooth loops on the desktop.</p>}
       {!live && <p>Live playback needs the desktop app and a renderer with live editing.</p>}
-      <Curve discrete={discrete} keys={keys} length={length} frame={frame} seek={jump} />
+      <Curve
+        curve={curve}
+        discrete={discrete}
+        keys={keys}
+        length={length}
+        frame={frame}
+        seek={jump}
+      />
       {channel ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2" onFocus={() => setPlaying(false)}>
+        <div className="mt-2 flex flex-wrap items-center gap-2" onFocus={pause}>
           <span id="timeline-channel" className="sr-only">
             Channel
           </span>
@@ -191,12 +232,27 @@ export function Timeline({
                 />
               ) : (
                 <>
-                  Value{' '}
+                  <label className="flex items-center gap-1">
+                    <Switch
+                      checked={!!relative}
+                      onCheckedChange={(checked) => configure({}, checked)}
+                    />
+                    Relative
+                  </label>
+                  {relative ? 'Offset from ' + Number(channel.base.toFixed(3)) : 'Value'}
                   <NumberField
                     label="Keyframe value"
                     value={value}
-                    min={channel.min}
-                    max={channel.max}
+                    min={
+                      channel.min === undefined
+                        ? undefined
+                        : channel.min - (relative ? channel.base : 0)
+                    }
+                    max={
+                      channel.max === undefined
+                        ? undefined
+                        : channel.max - (relative ? channel.base : 0)
+                    }
                     step={channel.step}
                     onChange={(next) => write({ ...current, frame, value: next })}
                   />
@@ -208,7 +264,7 @@ export function Timeline({
                   <NumberField
                     label="Move keyframe to frame"
                     min={0}
-                    max={length}
+                    max={maximum}
                     step={1}
                     value={frame}
                     onChange={(n) => {
