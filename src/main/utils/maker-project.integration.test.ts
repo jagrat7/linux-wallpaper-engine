@@ -268,6 +268,112 @@ describe('scene project generator', () => {
     })
     const caption = scene(document).objects.find((object: { text?: string }) => object.text)
     expect(caption).toMatchObject({ color: '1.00000 1.00000 1.00000', text: 'Good\tevening' })
+    expect(caption).toMatchObject({
+      anchor: 'none',
+      limitrows: false,
+      limitwidth: false,
+      opaquebackground: false,
+    })
+  })
+
+  it('writes a text layout with the fields Wallpaper Engine reads', () => {
+    const document = newDocument('layout', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'text',
+      id: nextMakerId(document),
+      name: 'Text',
+      visible: true,
+      origin: [100, 100],
+      text: 'one\ntwo',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      horizontalAlign: 'left',
+      verticalAlign: 'top',
+      anchor: 'topleft',
+      maxWidth: 640,
+      maxRows: 3,
+      useEllipsis: true,
+      background: '0.5 0 0',
+      padding: 8,
+    })
+    const caption = scene(document).objects.find((object: { text?: string }) => object.text)
+    expect(caption).toMatchObject({
+      anchor: 'topleft',
+      backgroundcolor: '0.50000 0.00000 0.00000',
+      horizontalalign: 'left',
+      limitrows: true,
+      limituseellipsis: true,
+      limitwidth: true,
+      maxrows: 3,
+      maxwidth: 640,
+      opaquebackground: true,
+      padding: 8,
+      text: 'one\ntwo',
+      verticalalign: 'top',
+    })
+  })
+
+  it('writes text styles with the fields Wallpaper Engine reads', () => {
+    const document = newDocument('styles', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'text',
+      id: nextMakerId(document),
+      name: 'Text',
+      visible: true,
+      origin: [100, 100],
+      text: 'one two',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      maxWidth: 640,
+      justify: true,
+      spacing: [4, -10],
+      outline: { color: '1 0 0', thickness: 3 },
+      blur: 2,
+      shadow: { color: '0 0 1', opacity: 0.5, size: 5, offset: [2, 6] },
+    })
+    const caption = scene(document).objects.find((object: { text?: string }) => object.text)
+    expect(caption).toMatchObject({
+      blockalign: true,
+      blur: true,
+      blursize: 2,
+      dropshadow: true,
+      dropshadowcolor: '0.00000 0.00000 1.00000',
+      dropshadowoffset: '2.00000 6.00000',
+      dropshadowopacity: 0.5,
+      dropshadowsize: 5,
+      msdf: true,
+      outline: true,
+      outlinecolor: '1.00000 0.00000 0.00000',
+      outlinethickness: 3,
+      spacing: '4.00000 -10.00000',
+    })
+  })
+
+  it('writes effects on a caption, their files and free ids', () => {
+    const document = newDocument('text effects', WIDTH, HEIGHT)
+    const id = nextMakerId(document)
+    document.layers.push({
+      kind: 'text',
+      id,
+      name: 'Text',
+      visible: true,
+      origin: [100, 100],
+      text: 'one',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      effects: [{ id: id + 1, effect: 'waterwaves', visible: true, values: {} }],
+    })
+    const caption = scene(document).objects.find((object: { text?: string }) => object.text)
+    expect(caption.effects).toMatchObject([
+      { file: 'effects/waterwaves/effect.json', id: id + 1, visible: true },
+    ])
+    expect(buildProject(document).copies.map(({ to }) => to)).toContain(
+      'effects/waterwaves/effect.json',
+    )
+    expect(nextMakerId(document)).toBeGreaterThan(id + 2)
   })
 
   it('writes a solid color as a utility model with its own dimensions', () => {
@@ -612,6 +718,19 @@ describe('scene project generator', () => {
       visible: true,
       origin: [320, 180],
     })
+    const id = nextMakerId(document)
+    document.layers.push({
+      kind: 'text',
+      id,
+      name: 'Text',
+      visible: true,
+      origin: [100, 100],
+      text: 'one',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      effects: [{ id: id + 1, effect: 'waterwaves', visible: true, values: {} }],
+    })
     const { shape, values } = bindDocument(document)
     const edited = (edit: (layers: any[]) => void) => {
       const copy = structuredClone(document)
@@ -621,9 +740,10 @@ describe('scene project generator', () => {
     for (const edit of [
       ([picture]: any[]) => (picture.rotation = 30),
       ([picture]: any[]) => (picture.tiltY = 30),
-      (layers: any[]) => (layers.at(-1).tiltY = 30),
+      (layers: any[]) => (layers.at(-2).tiltY = 30),
       ([picture]: any[]) => (picture.effects[0].values.ripplestrength = 0.1),
       ([, solid]: any[]) => Object.assign(solid, { origin: [10, 20], color: '0 1 0' }),
+      (layers: any[]) => (layers.at(-1).effects[0].values.strength = 0.5),
     ]) {
       expect(edited(edit).shape).toBe(shape)
       expect(edited(edit).values).not.toBe(values)

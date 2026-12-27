@@ -232,7 +232,42 @@ describe('finding an effect', () => {
 describe('layers on the canvas', () => {
   it('starts a caption big enough to read at preview size', () => {
     const text = addTextLayer(structuredClone(picture)).layers.at(-1)
-    expect(text?.kind === 'text' && text.pointSize).toBe(90)
+    expect(text?.kind === 'text' && text.pointSize).toBe(29)
+  })
+
+  it('frames a caption where its alignment, limits and background draw it', () => {
+    const document = addTextLayer(structuredClone(picture))
+    const caption = document.layers.at(-1)
+    if (caption?.kind !== 'text') throw new Error('No caption was added')
+    // 24 points are 100 pixels, so a character is about 60 wide and a row 132 tall
+    const box = (layer: Partial<Extract<MakerLayer, { kind: 'text' }>>) =>
+      layerBox({ ...caption, pointSize: 24, origin: [900, 500], ...layer }, document)
+    expect(box({ text: 'two\nrows', horizontalAlign: 'left', verticalAlign: 'top' })).toEqual({
+      left: 900,
+      top: 500,
+      width: 240,
+      height: 264,
+    })
+    expect(box({ text: 'one two three', maxWidth: 420, horizontalAlign: 'right' })).toEqual({
+      left: 900 - 420,
+      top: 500 - 132,
+      width: 420,
+      height: 264,
+    })
+    expect(box({ text: 'one two three', maxWidth: 440, justify: true }).width).toBe(440)
+    expect(box({ text: 'a\nb', maxWidth: 440, justify: true }).width).toBe(60)
+    expect(box({ text: 'two\nrows', spacing: [40, 18] })).toEqual({
+      left: 900 - 200,
+      top: 500 - 150,
+      width: 400,
+      height: 300,
+    })
+    expect(box({ text: 'abcdefgh', maxWidth: 180, maxRows: 2, background: '0 0 0' })).toEqual({
+      left: 900 - 90 - 32,
+      top: 500 - 132 - 32,
+      width: 180 + 64,
+      height: 264 + 64,
+    })
   })
 
   it('places a picture by its centre, as a box from the top left', () => {
@@ -255,6 +290,20 @@ describe('layers on the canvas', () => {
     expect(along).toBeCloseTo(100)
     expect(across).toBeCloseTo(0)
     expect(directionOnBox(box, -90)).toBeCloseTo(0)
+  })
+
+  it('turns a caption about its origin, not its middle', () => {
+    const caption = addTextLayer(structuredClone(picture)).layers.at(-1)
+    if (caption?.kind !== 'text') throw new Error('no caption')
+    const document = structuredClone(picture)
+    const flat = layerBox({ ...caption, origin: [500, 300], horizontalAlign: 'left' }, document)
+    const box = layerBox(
+      { ...caption, origin: [500, 300], horizontalAlign: 'left', rotation: 90 },
+      document,
+    )
+    // It starts at its origin and runs down the canvas
+    expect(box.left + box.width / 2).toBeCloseTo(500)
+    expect(box.top + box.height / 2).toBeCloseTo(300 + flat.width / 2)
   })
 
   it('finds a point on a tilted picture, whose far side is squeezed on the canvas', () => {

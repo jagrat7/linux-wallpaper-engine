@@ -11,9 +11,11 @@ import {
   MAKER_PREVIEW_SIDE,
   MAKER_ZOOMED_PREVIEW_SIDE,
   MAKER_PARTICLE_PRESETS,
+  MAKER_TEXT_PADDING,
   MAKER_PROJECT_PREFIX,
   MAKER_SCENE_OPTIONS,
   findMakerEffect,
+  makerLayerEffects,
   isMakerGroup,
   isMakerPropertyActive,
   makerBindingName,
@@ -225,8 +227,11 @@ function layerObject(
     ...(visible !== true && { visible }),
   }
 
+  const effects = makerLayerEffects(layer).flatMap(
+    (instance) => effectObject(instance, known) ?? [],
+  )
+
   if (layer.kind === 'image') {
-    const effects = layer.effects.flatMap((instance) => effectObject(instance, known) ?? [])
     const scaled = layer.scale[0] !== 1 || layer.scale[1] !== 1
     const alpha = bound(layer.alpha ?? 1, layer.bindings?.alpha, known)
     const color = layer.color === undefined ? WHITE : unitColor(layer.color)
@@ -273,22 +278,42 @@ function layerObject(
     return {
       ...base,
       color: bound(unitColor(layer.color), layer.bindings?.color, known),
+      ...(effects.length > 0 && { effects }),
       // The editor's default is `systemfont_arial`, which only resolves on Windows; a font
       // from the assets directory draws in both
       font: layer.font,
-      horizontalalign: 'center',
-      limitrows: false,
-      limituseellipsis: false,
-      limitwidth: false,
-      maxrows: 1,
-      maxwidth: 500,
+      anchor: layer.anchor ?? 'none',
+      backgroundcolor: unitColor(layer.background ?? '0 0 0'),
+      blockalign: layer.justify ?? false,
+      horizontalalign: layer.horizontalAlign ?? 'center',
+      limitrows: layer.maxRows !== undefined,
+      limituseellipsis: layer.useEllipsis ?? false,
+      limitwidth: layer.maxWidth !== undefined,
+      maxrows: layer.maxRows ?? 1,
+      maxwidth: layer.maxWidth ?? 500,
+      opaquebackground: layer.background !== undefined,
       // The editor writes a two-component string here ("32.00000 32.00000"); the installed
       // renderer aborts on anything but a number, and older editor projects use one too
-      padding: 32,
+      padding: layer.padding ?? MAKER_TEXT_PADDING,
       pointsize: layer.pointSize,
-      spacing: vector(0, 0),
+      spacing: vector(...(layer.spacing ?? ([0, 0] as const))),
       text: bound(captionText(layer.text), layer.bindings?.text, known),
-      verticalalign: 'center',
+      verticalalign: layer.verticalAlign ?? 'center',
+      // Smooth font scaling, which the font effects are part of
+      ...((layer.outline || layer.blur !== undefined || layer.shadow) && { msdf: true }),
+      ...(layer.outline && {
+        outline: true,
+        outlinecolor: unitColor(layer.outline.color),
+        outlinethickness: layer.outline.thickness,
+      }),
+      ...(layer.blur !== undefined && { blur: true, blursize: layer.blur }),
+      ...(layer.shadow && {
+        dropshadow: true,
+        dropshadowcolor: unitColor(layer.shadow.color),
+        dropshadowoffset: vector(...layer.shadow.offset),
+        dropshadowopacity: layer.shadow.opacity,
+        dropshadowsize: layer.shadow.size,
+      }),
     }
   }
 
@@ -344,10 +369,8 @@ export function buildProject(document: MakerDocument): MakerBuild {
   const copies = new Map<string, MakerCopy>()
 
   for (const layer of document.layers) {
-    if (layer.kind === 'image') {
-      for (const instance of layer.effects) {
-        for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
-      }
+    for (const instance of makerLayerEffects(layer)) {
+      for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
     }
     if (layer.kind === 'image' && layer.texture !== undefined) {
       files.push({
@@ -398,10 +421,8 @@ export function buildProject(document: MakerDocument): MakerBuild {
   document.properties.forEach((property, index) => {
     properties[property.name] = propertyEntry(property, index)
   })
-  const audioReactive = document.layers.some(
-    (layer) =>
-      layer.kind === 'image' &&
-      layer.effects.some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
+  const audioReactive = document.layers.some((layer) =>
+    makerLayerEffects(layer).some((effect) => Number(effect.values.AUDIOPROCESSING) > 0),
   )
 
   files.push({
@@ -809,10 +830,13 @@ export function bindDocument(document: MakerDocument) {
   bind(scene.general, 'scene', ['clearcolor'])
   for (const object of scene.objects) {
     // Particles start at random, so nothing tells whether a live edit draws them right
-    if (object.font || object.particle) continue
+    if (object.particle) continue
     if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
-    else if (!object.sound) object.angles ??= LIVE_LAYER.angles
-    bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    // Text draws its own fields anew, but its effects change live
+    if (!object.font) {
+      if (!object.image && !object.sound) object.angles ??= LIVE_LAYER.angles
+      bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    }
     for (const effect of object.effects ?? []) {
       // Its ripples build on the frames before
       if (effect.file.includes('/cursorripple/')) continue

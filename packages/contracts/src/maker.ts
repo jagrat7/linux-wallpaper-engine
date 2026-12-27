@@ -136,6 +136,27 @@ export const MAKER_FONTS = [
   { label: 'Segment 7', value: 'fonts/Segment7Standard.otf' },
 ] as const
 
+/** The screen edges a caption can keep its distance to, by scene.json's names. */
+export const MAKER_ANCHORS = [
+  { label: 'Center', value: 'center' },
+  { label: 'Top', value: 'top' },
+  { label: 'Top right', value: 'topright' },
+  { label: 'Right', value: 'right' },
+  { label: 'Bottom right', value: 'bottomright' },
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Bottom left', value: 'bottomleft' },
+  { label: 'Left', value: 'left' },
+  { label: 'Top left', value: 'topleft' },
+] as const
+
+/** Wallpaper Engine's default space between a caption and the edge of its background. */
+export const MAKER_TEXT_PADDING = 32
+/**
+ * The widest outline, and the largest blur, shadow and shadow offset, as a share of the text's
+ * pixel size: how far the glyph images Wallpaper Engine draws them from reach.
+ */
+export const MAKER_FONT_EFFECT_REACH = { outline: 5.1 / 32, other: 6 / 32 }
+
 // ── Scene options (scene.json `general`), as the editor's Scene options panel offers them ──
 
 // A scene option uses the effect property shape so the side panel draws it the same way
@@ -498,6 +519,39 @@ export const MakerLayer = Schema.Union([
     font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
     color: Schema.String,
+    /** The side of the text at the layer's origin, and the side its rows line up on. */
+    horizontalAlign: Schema.optional(Schema.Literals(['left', 'center', 'right'])),
+    verticalAlign: Schema.optional(Schema.Literals(['top', 'center', 'bottom'])),
+    /** Keeps the caption's distance to this screen edge when the screen crops the canvas. */
+    anchor: Schema.optional(Schema.Literals(MAKER_ANCHORS.map(({ value }) => value))),
+    /** Wraps rows wider than this many canvas pixels. */
+    maxWidth: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+    /** Draws only this many rows. */
+    maxRows: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+    /** Widens the blanks of wrapped rows until they fill `maxWidth`. */
+    justify: Schema.optional(Schema.Boolean),
+    /** Canvas pixels added after every letter, and between rows. */
+    spacing: Schema.optional(Pair),
+    /** Appends Wallpaper Engine's ellipsis when the row limit cuts text. */
+    useEllipsis: Schema.optional(Schema.Boolean),
+    /** The color of an opaque box behind the text. */
+    background: Schema.optional(Schema.String),
+    /** Canvas pixels between the text and the edge of its background, and what its effects reach. */
+    padding: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+    // Font effects, in canvas pixels. Wallpaper Engine draws none of them wider than
+    // `MAKER_FONT_EFFECT_REACH` of the text's size
+    outline: Schema.optional(Schema.Struct({ color: Schema.String, thickness: Schema.Finite })),
+    blur: Schema.optional(Schema.Finite),
+    shadow: Schema.optional(
+      Schema.Struct({
+        color: Schema.String,
+        opacity: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+        size: Schema.Finite,
+        /** Right and down. */
+        offset: Pair,
+      }),
+    ),
+    effects: Schema.optional(Schema.mutable(Schema.Array(MakerEffectInstance))),
   }),
   Schema.Struct({
     ...DrawnLayer,
@@ -711,17 +765,25 @@ export const makerTextureStem = (fileName: string): string =>
 // docs/re/live-editor.md). An effect's passes take the ids right after its own.
 const FIRST_MAKER_ID = 17
 
+/** Whether a layer can have effects: a picture or a caption. */
+export const takesMakerEffects = (
+  layer: MakerLayer,
+): layer is Extract<MakerLayer, { kind: 'image' | 'text' }> =>
+  layer.kind === 'image' || layer.kind === 'text'
+
+/** A layer's effects, first applied first. */
+export const makerLayerEffects = (layer: MakerLayer): MakerEffectInstance[] =>
+  (takesMakerEffects(layer) && layer.effects) || []
+
 /** The next free id for a layer or effect: one above every id the document uses. */
 export const nextMakerId = (document: MakerDocument): number =>
   Math.max(
     FIRST_MAKER_ID - 1,
     ...document.layers.flatMap((layer) => [
       layer.id,
-      ...(layer.kind === 'image'
-        ? layer.effects.map(
-            (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
-          )
-        : []),
+      ...makerLayerEffects(layer).map(
+        (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
+      ),
     ]),
   ) + 1
 
