@@ -47,9 +47,33 @@ export function appendPoint(path: MakerPath, position: MakerPathPoint['position'
   return { ...path, points: [...path.points, { id, position, mode: 'Auto' }] }
 }
 
+/** Removes a point with its keys, as a later point can get its id. The others keep their shared clock. */
 export function removePoint(path: MakerPath, index: number): MakerPath {
-  if (path.points.length <= 2 || !path.points[index]) return path
-  return { ...path, points: path.points.toSpliced(index, 1) }
+  const point = path.points[index]
+  if (path.points.length <= 2 || !point) return path
+  const gone = (field: string) => field.startsWith(`point${point.id}_`)
+  const animations = Object.entries(path.animations ?? {})
+  const kept = animations.filter(([key]) => !gone(key))
+  const leaderless = kept.filter(([, { parent }]) => parent !== undefined && gone(parent))
+  const events = animations.find(([key]) => key === leaderless[0]?.[1].parent)?.[1].events
+  return {
+    ...path,
+    points: path.points.toSpliced(index, 1),
+    ...(path.tracks && {
+      tracks: Object.fromEntries(Object.entries(path.tracks).filter(([field]) => !gone(field))),
+    }),
+    ...(path.animations && {
+      animations: Object.fromEntries(
+        kept.map(([key, settings]) => {
+          if (settings.parent === undefined || !gone(settings.parent)) return [key, settings]
+          const [lead] = leaderless[0]
+          return key === lead
+            ? [key, { ...settings, parent: undefined, events }]
+            : [key, { ...settings, parent: lead }]
+        }),
+      ),
+    }),
+  }
 }
 
 export function reversePath(path: MakerPath): MakerPath {
@@ -60,7 +84,25 @@ export function reversePath(path: MakerPath): MakerPath {
   }))
   // A closed curve should still start at the same point after reversing.
   if (path.closed) points.unshift(points.pop()!)
-  return { ...path, points }
+  const swap = (field: string) =>
+    field.replace(/_(incoming|outgoing)/, (_, side) =>
+      side === 'incoming' ? '_outgoing' : '_incoming',
+    )
+  const swapped = <V>(record: Record<string, V>) =>
+    Object.fromEntries(Object.entries(record).map(([key, value]) => [swap(key), value]))
+  return {
+    ...path,
+    points,
+    ...(path.tracks && { tracks: swapped(path.tracks) }),
+    ...(path.animations && {
+      animations: Object.fromEntries(
+        Object.entries(swapped(path.animations)).map(([key, settings]) => [
+          key,
+          settings.parent ? { ...settings, parent: swap(settings.parent) } : settings,
+        ]),
+      ),
+    }),
+  }
 }
 
 /** Dragging an automatic handle makes it manual. Mirrored handles stay equal and opposite. */

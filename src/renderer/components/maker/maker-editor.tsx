@@ -680,11 +680,8 @@ export function MakerEditor({
                     document={document}
                     layer={selected}
                     change={change}
-                    seek={(position) => {
-                      editor.seek(position)
-                      if (selected?.kind === 'path')
-                        setPlayhead(typeof position === 'number' ? 0 : position.seconds)
-                    }}
+                    seek={editor.seek}
+                    showPathAt={setPlayhead}
                     canWrapLoop={snapshot.canWrapLoop}
                     canAnimateLayers={snapshot.canAnimateLayers}
                     canRunEvents={snapshot.canRunEvents}

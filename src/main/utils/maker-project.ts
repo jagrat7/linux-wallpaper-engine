@@ -678,7 +678,7 @@ function layerObject(
   }
 }
 
-/** How a layer bends along a path. An older renderer draws it flat. */
+/** How a layer bends along a path. A renderer that can't bend draws it flat, where it was on the canvas. */
 function applyBend(
   object: Record<string, unknown>,
   document: MakerDocument,
@@ -978,7 +978,7 @@ export function buildProject(
         )
         if (!object) return []
         applyPath(object, document, layer, frame, format !== 'linux')
-        applyBend(object, document, layer, frame)
+        if (format !== 'linux') applyBend(object, document, layer, frame)
         return [attachScripts(object, layer)]
       }),
       ...(document.sharedAnimations?.length && {
@@ -1316,6 +1316,8 @@ export async function renderProject({
 /** The preview now in the editor. */
 interface LivePreview {
   id: string
+  /** What the renderer that plays it understands. */
+  format?: 'linux' | 'paths'
   /** The folder it plays from, a copy of the project whose values can change (`bindDocument`). */
   dir?: string
   shape?: string
@@ -1348,8 +1350,12 @@ const LIVE_VALUES = 'values.json'
  * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
  * anything not bound here, needs a fresh start.
  */
-export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) {
-  const { files } = buildProject(document, frame)
+export function bindDocument(
+  document: MakerDocument,
+  frame: MakerPlayhead = 0,
+  format: 'linux' | 'paths' = 'linux',
+) {
+  const { files } = buildProject(document, frame, format)
   const [project, scene] = ['project.json', 'scene.json'].map((name) =>
     JSON.parse(String(files.find((file) => file.path === name)?.data)),
   )
@@ -1449,9 +1455,10 @@ export async function showInPreview(
 ): Promise<boolean> {
   if (livePreview?.id !== id) return false
   if (frame !== undefined) livePreview.frame = frame
-  const { dir, renderer, shape, steady } = livePreview
+  const { dir, renderer, shape, steady, format } = livePreview
   if (!dir || !renderer) return false
-  const next = bindDocument(steady ? withoutShake(document) : document, livePreview.frame)
+  const drawn = steady ? withoutShake(document) : document
+  const next = bindDocument(drawn, livePreview.frame, format)
   if (next.shape !== shape) return false
   const file = path.join(dir, LIVE_VALUES)
   try {
@@ -1533,8 +1540,8 @@ async function writeLiveCopy(
   root: string,
   id: string,
   document: MakerDocument,
-  /** What a script test is written for. */
-  test?: 'linux' | 'paths',
+  format: 'linux' | 'paths',
+  test = false,
 ) {
   const copy = await newLiveCopy(root)
   try {
@@ -1545,7 +1552,7 @@ async function writeLiveCopy(
     if (folders.length) await hostExecFileAsync('cp', [test ? '-a' : '-al', ...folders, copy])
     if (test) {
       // Test the same literal values as the applied wallpaper, without live bindings.
-      for (const { path: name, data } of buildProject(document, undefined, test).files) {
+      for (const { path: name, data } of buildProject(document, undefined, format).files) {
         // Draft layers can introduce per-layer model files for a shared texture. Copy those
         // generated files too, while keeping the test copy's original imported assets linked.
         if (name === MAKER_DOCUMENT_FILE) continue
@@ -1554,7 +1561,7 @@ async function writeLiveCopy(
       }
       return { dir: copy }
     }
-    const { shape, values, files } = bindDocument(document)
+    const { shape, values, files } = bindDocument(document, 0, format)
     for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
       await fs.writeFile(path.join(copy, name), data)
     }
@@ -1759,6 +1766,8 @@ export async function makerPreviewResponse(
   const live: LivePreview = { id, steady: url.searchParams.has('steady') }
   if (!test && !preset) livePreview = live
   const { install, canStream, canEditLive, canUsePaths } = await snapshot()
+  const format = canUsePaths ? 'paths' : 'linux'
+  live.format = format
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
   }
@@ -1810,12 +1819,7 @@ export async function makerPreviewResponse(
     const draft: unknown = await request.json().catch(() => null)
     if (!testSession || !Schema.is(MakerDocument)(draft))
       return new Response('Invalid test document', { status: 400, headers })
-    const copy = await writeLiveCopy(
-      install.root,
-      id,
-      draft,
-      canUsePaths ? 'paths' : 'linux',
-    ).catch(() => null)
+    const copy = await writeLiveCopy(install.root, id, draft, format, true).catch(() => null)
     if (!copy)
       return new Response('Could not prepare a temporary preview', { status: 500, headers })
     url.searchParams.delete('draft')
@@ -1843,7 +1847,10 @@ export async function makerPreviewResponse(
   // every edit restarts it
   if (canEditLive) {
     const document = live.steady ? withoutShake(project.document) : project.document
-    Object.assign(live, await writeLiveCopy(install.root, id, document).catch(() => undefined))
+    Object.assign(
+      live,
+      await writeLiveCopy(install.root, id, document, format).catch(() => undefined),
+    )
   }
   if (livePreview !== live) {
     if (live.dir) await removeLiveCopy(live.dir)
