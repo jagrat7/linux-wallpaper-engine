@@ -166,7 +166,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
 }
 
 // App info
-export const APP_NAME = 'Linux Wallpaper Engine'
+export const APP_NAME = 'wallpaperX'
+/**
+ * The name the app had before it was wallpaperX. Installs keep their settings, library and
+ * downloads in `~/.config/<this name>`, and their autostart entry is named after it, so both stay.
+ */
+export const APP_DATA_NAME = 'Linux Wallpaper Engine'
 export const WALLPAPER_ENGINE_APP_ID = 431960
 export const GITHUB_REPO = 'jagrat7/linux-wallpaper-engine'
 

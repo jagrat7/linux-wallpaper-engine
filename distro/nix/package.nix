@@ -115,6 +115,8 @@ bun2nix.mkDerivation rec {
       exec = pname;
       icon = pname;
       desktopName = package.productName;
+      # Electron's window class, so the window gets this entry's icon
+      startupWMClass = package.productName;
       comment = package.description;
       categories = [ "Utility" ];
     })

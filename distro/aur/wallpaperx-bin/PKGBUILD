@@ -27,7 +27,7 @@ options=('!strip' '!debug')
 # Change these when the app is renamed.
 _appdir=app
 _exe=linux-wallpaper-engine
-_wmclass="Linux Wallpaper Engine"
+_wmclass="wallpaperX"
 
 source=(
   "$pkgname-$pkgver.zip::$url/releases/download/v$pkgver/linux-wallpaper-engine-$pkgver-x64.zip"

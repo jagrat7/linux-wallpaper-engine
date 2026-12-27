@@ -1,5 +1,5 @@
 {
-  description = "Linux Wallpaper Engine Flake";
+  description = "wallpaperX flake";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
