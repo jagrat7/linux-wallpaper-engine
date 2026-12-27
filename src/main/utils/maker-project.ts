@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {
+  MAKER_BLEND_TIME,
   MAKER_DOCUMENT_FILE,
   MAKER_DOCUMENT_VERSION,
   MAKER_FRAME_HEADER_BYTES,
@@ -18,6 +19,7 @@ import {
   isMakerPropertyActive,
   makerBindingName,
   makerEffectValue,
+  makerRig,
   nextMakerId,
   MakerDocument,
   MakerProjectId,
@@ -25,6 +27,7 @@ import {
   type MakerEffectInstance,
   type MakerLayer,
   type MakerProject,
+  type MakerRig,
   type MakerSceneSettings,
   type MakerSnapshot,
   type MakerUserProperty,
@@ -171,6 +174,27 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
   }
 }
 
+/** The animations a puppet or 3D model plays, as scene.json lists them. */
+const animationLayers = (rig?: MakerRig) =>
+  rig?.animations.length
+    ? {
+        animationlayers: rig.animations.map((animation) => ({
+          id: animation.id,
+          rate: animation.rate,
+          blend: animation.blend,
+          additive: animation.additive,
+          animation: animation.clip,
+          ...((animation.blendIn || animation.blendOut) && {
+            blendin: animation.blendIn ?? false,
+            blendout: animation.blendOut ?? false,
+            blendtime: animation.blendTime ?? MAKER_BLEND_TIME,
+          }),
+          name: rig.clips.find(({ id }) => id === animation.clip)?.name ?? '',
+          visible: true,
+        })),
+      }
+    : {}
+
 function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
@@ -213,14 +237,7 @@ function layerObject(
       ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
       ...(color !== WHITE && { color }),
       ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
-      ...(layer.puppet?.animations.length && {
-        animationlayers: layer.puppet.animations.map(({ clip, ...animation }) => ({
-          ...animation,
-          animation: clip,
-          name: layer.puppet?.clips.find(({ id }) => id === clip)?.name ?? '',
-          visible: true,
-        })),
-      }),
+      ...animationLayers(layer.puppet),
       ...(effects.length > 0 && { effects }),
       image:
         layer.texture === undefined
@@ -247,6 +264,7 @@ function layerObject(
       ...base,
       // Clockwise about Z, like a picture's rotation
       angles: vector(pitch, yaw, -roll),
+      ...animationLayers(layer.rig),
       model: layer.model,
       scale: vector(scale, scale, scale),
     }
@@ -785,11 +803,21 @@ export function bindDocument(document: MakerDocument) {
     }
   }
   bind(scene.general, 'scene', ['clearcolor'])
+  // An animation held on one frame; the renderer reads -1, and no field, as playing on
+  const held = new Map(
+    document.layers.flatMap((layer) =>
+      (makerRig(layer)?.animations ?? []).map(({ id, frame }) => [id, frame ?? -1] as const),
+    ),
+  )
   for (const object of scene.objects) {
     // Particles start at random, so nothing tells whether a live edit draws them right
     if (object.font || object.particle) continue
     if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
     bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    for (const layer of object.animationlayers ?? []) {
+      layer.lweframe = held.get(layer.id)
+      bind(layer, layer.id, ['rate', 'blend', 'lweframe'])
+    }
     for (const effect of object.effects ?? []) {
       // Its ripples build on the frames before
       if (effect.file.includes('/cursorripple/')) continue

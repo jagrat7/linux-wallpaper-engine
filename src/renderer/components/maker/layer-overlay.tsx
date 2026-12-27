@@ -16,6 +16,7 @@ import {
 } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { DragGhost } from './drag-ghost'
+import { ModelBox } from './model-box'
 
 // How far the pointer travels before a press on a layer becomes a drag, in screen pixels
 const DRAG_THRESHOLD = 3
@@ -240,11 +241,15 @@ export function LayerOverlay({
             // The backdrop is the whole preview, so it is framed only while it has the keyboard
             backdrop
               ? 'border-primary/70 inset-0 focus-visible:border-2'
-              : 'border-primary focus-visible:ring-primary/40 rounded-[2px] border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] focus-visible:ring-4',
+              : 'focus-visible:ring-primary/40 rounded-[2px] focus-visible:ring-4',
+            !backdrop &&
+              selected.kind !== 'model' &&
+              'border-primary border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)]',
             !isLayerShown(document, selected) && 'border-dashed opacity-60',
           )}
           style={backdrop ? undefined : asPercent(selectedBox, document)}
         >
+          {selected.kind === 'model' && <ModelBox layer={selected} box={selectedBox} />}
           {stale && <DragGhost layer={selected} document={document} />}
           {(selected.kind === 'particle' || selected.kind === 'group') && (
             <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />

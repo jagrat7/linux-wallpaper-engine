@@ -47,12 +47,14 @@ const QUAD_INDICES = [0, 1, 2, 0, 2, 3]
 
 /**
  * A square puppet with one bone and two one-frame-a-second animations that hold still: `Right`
- * keeps it `size` pixels right of its place, and `Down` as far below.
+ * keeps it `size` pixels right of its place, and `Down` as far below. With `solid` it is a flat 3D
+ * model with the same bone and animations instead, which only the box around it tells apart.
  */
-export function puppetMdl(material: string, size: number): Buffer {
+export function puppetMdl(material: string, size: number, solid = false): Buffer {
+  const half = size / 2
   const head = model({
     material,
-    bounds: [0, 0, 0, 0, 0, 0],
+    bounds: solid ? [-half, -half, 0, half, half, 0] : [0, 0, 0, 0, 0, 0],
     format: 0x180000f,
     vertices: QUAD.map(([x, y]) =>
       Buffer.concat([

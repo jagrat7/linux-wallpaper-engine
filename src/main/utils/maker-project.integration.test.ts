@@ -3,7 +3,12 @@ import { existsSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
+import {
+  nextMakerId,
+  type MakerAnimation,
+  type MakerDocument,
+  type MakerLayer,
+} from '@wallpaperx/contracts/maker'
 import { puppetMdl, squareMdl, writeMaterial, writeModelFile } from '#test/helpers/models'
 import { createTestEnv } from '#test/helpers/test-env'
 import { waitFor } from '#test/helpers/fake-commands'
@@ -40,6 +45,7 @@ const help = canRender
     )
   : ''
 const canStream = /\s--headless\s/.test(help) && /\s--frame-stream\s/.test(help)
+const canAnimateModels = canStream && /\s--check-model\s/.test(help)
 
 const WIDTH = 640
 const HEIGHT = 360
@@ -141,6 +147,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve())
       canRender: true,
       canStream: true,
       canEditLive: true,
+      canAnimateModels,
       projects: [],
     }
   })
@@ -521,6 +528,39 @@ describe('scene project generator', () => {
     }
   })
 
+  it('saves how an animation fades, but holds one of its frames only in the live preview', () => {
+    const document = newDocument('held', WIDTH, HEIGHT)
+    const animation = { id: 31, clip: 7, rate: 1, blend: 1, additive: false }
+    const playing = (change: Partial<MakerAnimation>): MakerDocument => ({
+      ...document,
+      layers: [
+        {
+          kind: 'model',
+          id: 30,
+          name: 'Sign',
+          visible: true,
+          origin: [320, 180],
+          model: 'models/sign.mdl',
+          extent: 2,
+          size: 100,
+          rotation: [0, 0, 0],
+          rig: {
+            clips: [{ id: 7, name: 'Right', frames: 1 }],
+            animations: [{ ...animation, ...change }],
+          },
+        },
+      ],
+    })
+    expect(scene(playing({ blendIn: true })).objects[0].animationlayers).toEqual([
+      expect.objectContaining({ animation: 7, blendin: true, blendout: false, blendtime: 0.5 }),
+    ])
+    expect(scene(playing({ frame: 1 }))).toEqual(scene(playing({})))
+    const [free, held] = [playing({}), playing({ frame: 1 })].map(bindDocument)
+    expect(held.shape).toBe(free.shape)
+    expect(JSON.parse(free.values).default.WPX_31_lweframe).toBe('-1')
+    expect(JSON.parse(held.values).default.WPX_31_lweframe).toBe('1')
+  })
+
   it('opens a preview without changing its project folder, whose time is its Date Added', async () => {
     const env = createTestEnv()
     try {
@@ -668,6 +708,40 @@ describe('scene project generator', () => {
       expect(at(frame, 560, 250)).toEqual(
         at(await render('plain', newDocument('plain', WIDTH, HEIGHT), true), 560, 250),
       )
+    },
+    60_000,
+  )
+
+  it.skipIf(!canAnimateModels)(
+    'draws a 3D model without normals, and plays one’s animation',
+    async () => {
+      const document = newDocument('wpx-moving', WIDTH, HEIGHT)
+      const projectDir = path.join(projects, 'wpx-moving')
+      writeMaterial(projectDir, 'sign', [0, 255, 0], 8, 'generic4')
+      writeModelFile(projectDir, 'flat.mdl', squareMdl('materials/sign.json', 2, 0x9))
+      writeModelFile(projectDir, 'moving.mdl', puppetMdl('materials/sign.json', 2, true))
+      const model = (id: number, name: string, x: number) =>
+        ({
+          kind: 'model',
+          id,
+          name,
+          visible: true,
+          origin: [x, 180],
+          model: `models/${name}.mdl`,
+          extent: 2,
+          size: 100,
+          rotation: [0, 0, 0],
+        }) satisfies MakerLayer
+      const animation = { id: 41, clip: 7, rate: 1, blend: 1, additive: false }
+      const rig = { clips: [{ id: 7, name: 'Right', frames: 1 }], animations: [animation] }
+      document.layers.push(model(30, 'flat', 80), { ...model(40, 'moving', 300), rig })
+      const green = (frame: Awaited<ReturnType<typeof render>>, x: number) => {
+        const [r, g, b] = at(frame, x, 180)
+        return g > Math.max(r, b) + 40
+      }
+      const frame = await render('wpx-moving', document, true)
+      // The square, and the one that keeps a square to the right of its place
+      expect([80, 300, 400].map((x) => green(frame, x))).toEqual([true, false, true])
     },
     60_000,
   )

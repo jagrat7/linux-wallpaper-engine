@@ -8,6 +8,7 @@ import {
   isMakerGroup,
   makerBindingName,
   makerEffectValue,
+  makerRig,
   nextMakerId,
   type MakerAnimation,
   type MakerBinding,
@@ -366,28 +367,32 @@ export const removeEffect = (document: MakerDocument, layerId: number, effectId:
 export const reorderEffects = (document: MakerDocument, layerId: number, ids: string[]) =>
   changeEffects(document, layerId, (effects) => inOrder(effects, ids))
 
-/** Changes which animations a puppet plays, and how. */
+/** Changes which animations a puppet or 3D model plays, and how. */
 export const changeAnimations = (
   document: MakerDocument,
   layerId: number,
   change: (animations: MakerAnimation[]) => MakerAnimation[],
 ): MakerDocument =>
-  changeLayer(document, layerId, (layer) =>
-    layer.kind === 'image' && layer.puppet
-      ? {
-          ...layer,
-          puppet: { ...layer.puppet, animations: change(layer.puppet.animations) },
-        }
-      : layer,
-  )
+  changeLayer(document, layerId, (layer) => {
+    if (layer.kind === 'image' && layer.puppet) {
+      return {
+        ...layer,
+        puppet: { ...layer.puppet, animations: change(layer.puppet.animations) },
+      }
+    }
+    if (layer.kind === 'model' && layer.rig) {
+      return { ...layer, rig: { ...layer.rig, animations: change(layer.rig.animations) } }
+    }
+    return layer
+  })
 
-/** Plays another of a puppet's animations: the first one not playing yet, else its first. */
+/** Plays another of a layer's animations: the first one not playing yet, else its first. */
 export const addAnimation = (document: MakerDocument, layerId: number): MakerDocument => {
   const layer = document.layers.find(({ id }) => id === layerId)
-  const puppet = layer?.kind === 'image' ? layer.puppet : undefined
+  const rig = layer && makerRig(layer)
   const clip =
-    puppet?.clips.find(({ id }) => !puppet.animations.some((playing) => playing.clip === id)) ??
-    puppet?.clips[0]
+    rig?.clips.find(({ id }) => !rig.animations.some((playing) => playing.clip === id)) ??
+    rig?.clips[0]
   if (!clip) return document
   return changeAnimations(document, layerId, (animations) => [
     ...animations,
@@ -866,27 +871,60 @@ const TEXT_HEIGHT_PER_POINT = 1.3
 // A particle layer or group has no size of its own; it is picked within this share of the canvas
 const PARTICLE_REACH = 0.04
 
+// The corners of a box each edge joins, a corner being one bit per axis: high or low
+const BOX_EDGES = [0, 1, 2].flatMap((axis) =>
+  [0, 1, 2, 3, 4, 5, 6, 7].flatMap((corner) =>
+    corner & (1 << axis) ? [] : [[corner, corner | (1 << axis)] as const],
+  ),
+)
+
+/** The edges of the box around a 3D model on the canvas, turned the way the renderer turns it. */
+export function modelEdges(layer: MakerLayer & { kind: 'model' }) {
+  const half = layer.extent / 2
+  const bounds = layer.bounds ?? [-half, -half, -half, half, half, half]
+  const [pitch, yaw, roll] = layer.rotation.map((degrees) => (degrees * Math.PI) / 180)
+  const turn = (a: number, b: number, angle: number) => [
+    a * Math.cos(angle) - b * Math.sin(angle),
+    a * Math.sin(angle) + b * Math.cos(angle),
+  ]
+  // `CModel::updateMatrices` with the canvas's Y down: around X, then Y, then Z
+  const corners = Array.from({ length: 8 }, (_, corner): [number, number] => {
+    let [x, y, z] = [0, 1, 2].map(
+      (axis) => (bounds[corner & (1 << axis) ? axis + 3 : axis] * layer.size) / layer.extent,
+    )
+    ;[y, z] = turn(-y, z, -pitch)
+    ;[z, x] = turn(z, x, yaw)
+    ;[x, y] = turn(x, y, roll)
+    return [layer.origin[0] + x, layer.origin[1] + y]
+  })
+  return BOX_EDGES.map(([from, to]) => [corners[from], corners[to]] as const)
+}
+
 /**
  * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
  * or a small square around a particle emitter or a group's centre.
  */
 export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
+  if (layer.kind === 'model') {
+    const points = modelEdges(layer).flat()
+    const [xs, ys] = [0, 1].map((axis) => points.map((point) => point[axis]))
+    const [left, top] = [Math.min(...xs), Math.min(...ys)]
+    return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
+  }
   const [x, y] = layer.origin
   const [width, height] =
     layer.kind === 'image'
       ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
       : layer.kind === 'solid'
         ? layer.size
-        : layer.kind === 'model'
-          ? [layer.size, layer.size]
-          : layer.kind === 'sound'
-            ? [0, 0]
-            : layer.kind === 'text'
-              ? textExtent(layer.text, layer.pointSize)
-              : [
-                  Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-                  Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-                ]
+        : layer.kind === 'sound'
+          ? [0, 0]
+          : layer.kind === 'text'
+            ? textExtent(layer.text, layer.pointSize)
+            : [
+                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
+              ]
   return {
     left: x - width / 2,
     top: y - height / 2,
@@ -969,8 +1007,8 @@ export function layerAt(
   const under = (layer: MakerLayer) => {
     if (!isLayerShown(document, layer) || layer.kind === 'sound') return false
     const box = layerBox(layer, document)
-    const dx = x - layer.origin[0]
-    const dy = y - layer.origin[1]
+    const dx = x - box.left - box.width / 2
+    const dy = y - box.top - box.height / 2
     const angle = toRadians(box.rotation ?? 0)
     const cos = Math.cos(angle)
     const sin = Math.sin(angle)

@@ -3,6 +3,7 @@ import {
   MAKER_BLEND_MODES,
   MAKER_FONTS,
   isMakerGroup,
+  makerRig,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
@@ -99,6 +100,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
     change((current) => changeLayer(current, layer.id, edit), { group: `${layer.id}:${field}` })
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
+  const rig = makerRig(layer)
 
   if (typeof part === 'number') {
     const instance =
@@ -110,9 +112,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
 
   return (
     <div>
-      {layer.kind === 'image' && layer.puppet && (
-        <PuppetAnimations layerId={layer.id} puppet={layer.puppet} change={change} />
-      )}
+      {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
 
       {layer.kind === 'image' && (
         <>

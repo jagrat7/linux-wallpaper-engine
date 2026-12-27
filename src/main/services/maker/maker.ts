@@ -99,12 +99,17 @@ export class MakerService extends Context.Service<
       // linux-wallpaperengine as installed: whether it is there, and the optional flags its help lists
       const engine = Effect.map(backends.query([WALLPAPER_ENGINE_BACKEND]), (states) => {
         const state = states.get(WALLPAPER_ENGINE_BACKEND.command)
-        return { installed: state?.installed ?? false, accepts: state?.accepts ?? [] }
+        const accepts = state?.accepts ?? []
+        return {
+          installed: state?.installed ?? false,
+          accepts,
+          canAnimateModels: accepts.includes('--check-model'),
+        }
       })
 
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const [{ installed, accepts }, projects] = yield* Effect.all(
+        const [{ installed, accepts, canAnimateModels }, projects] = yield* Effect.all(
           [engine, Effect.promise(async () => (found ? readProjects(found.root) : []))],
           { concurrency: 'unbounded' },
         )
@@ -113,6 +118,7 @@ export class MakerService extends Context.Service<
           canRender: installed,
           canStream: accepts.includes('--headless') && accepts.includes('--frame-stream'),
           canEditLive: accepts.includes('--properties-file'),
+          canAnimateModels,
           projects,
         } satisfies MakerSnapshot
       })
@@ -133,7 +139,12 @@ export class MakerService extends Context.Service<
             return { success: true, live } satisfies MakerResult
           }
           const { root, assetsDir } = yield* folders
-          const result = yield* fromPromise(() => writeAction(action, root, assetsDir))
+          // Only a model asks what the renderer can do, as that takes running it
+          const { canAnimateModels } =
+            action.kind === 'addModel' ? yield* engine : { canAnimateModels: false }
+          const result = yield* fromPromise(() =>
+            writeAction(action, root, assetsDir, canAnimateModels),
+          )
           if (result.success && (action.kind === 'create' || action.kind === 'delete')) {
             invalidation.emit('wallpaper.getWallpapers')
           }

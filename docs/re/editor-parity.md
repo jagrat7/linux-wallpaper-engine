@@ -9,7 +9,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | # | Gap | Status |
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
-| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. [ ] Rigging, IK, bone physics and moving 3D models are still open; see [3D models and puppets](#3d-models-and-puppets). |
+| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. [ ] Lights, rigging and other file types are still open; see [3D models and puppets](#3d-models-and-puppets). |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
@@ -51,17 +51,21 @@ This is large because it needs an interactive canvas painting tool, stroke raste
 
 **Puppets work.** Add takes a compiled `.mdl` from the project folder it was made in, and brings the picture its material names. A puppet is a picture layer with a `puppet` (`packages/contracts/src/maker.ts`), so effects, blend modes and groups work on it. Its animations are read from the file (`src/main/utils/mdl.ts`); each has a speed, a strength, and whether it adds to the ones before it, which become scene.json's `animationlayers`. All 64 rigged puppets in the local Workshop library, versions 13 to 23, read the same as `dev/re/tools/mdl.py` reads them.
 
-**3D models are partly there.** They get a layer kind of their own, drawn from a scene object's `model`, with a size and three rotations. What the renderer takes limits them (`Render/Objects/CModel.cpp`):
+**3D models work.** They get a layer kind of their own, drawn from a scene object's `model`, with a size, three rotations and the animations in the file. The renderer reads versions 4 to 26, several meshes, and meshes without normals or tangents, which it works out itself (`Render/Objects/PuppetModel.cpp`, one reader for puppets and models). A shader the model's project has comes along with the files it includes. The app asks the renderer about a file with `--check-model`; a renderer without that option (1.3.3 and before) only gets the models it could already draw. All 28 models in the Wallpaper Engine install are read, and 26 can be added; the other two name files their projects don't have.
 
-- Only files of version 17 or later with normals and tangents (formats `0xf` and `0x180000f`), and with several meshes only before version 21. It steps over neither other formats nor the fields version 21 added after each mesh. Of the 28 models in the Wallpaper Engine install, 2 pass. The app refuses the others, as it does a model with a shader of its own.
-- They draw their rest pose, so a skinned one does not move.
-- Nothing but the scene's Ambient colour lights them, as Create has no light layers.
+**Bones move as in `wallpaper64.exe` 2.8.52**, whose steps the renderer follows in the puppet's plane:
+
+- Springs, rigid drag and gravity (`FUN_1401fa060`, settings read by `FUN_140261cd0`). The tip of a bone stays behind as the bone moves, which turns it by up to `900 × dt` units' worth a frame; stiffness pulls it back, friction slows it, and `lamin`, `lamax`, `ltmax` and `tm` limit it. A puppet that moves across the scene drags its bones too.
+- IK (`FUN_14026d9b0`): FABRIK in ten rounds. A controller of kind 0 is the target, one of kind 1 the side the joints bend to, and the last bone takes the target's angle.
+- `blendin`, `blendout` and `blendtime` (`FUN_140268950`): linear, over at most half the clip. A clip that repeats fades in once, but out at every end.
+
+Holding an animation on one frame is for looking at a pose in Create's preview. Scenes have no field for it, so it is not saved in scene.json.
 
 Still open:
 
-- Rigging: making a mesh, bones and animations for a picture. Only compiled files can be added, not the editor's `_puppet.json` source, an OBJ or FBX file, or a puppet inside a `scene.pkg`.
-- IK and bone physics in the renderer. A puppet with IK plays its animations without it, because the reader stops at the IK records (`Render/Objects/PuppetModel.cpp:182-191`).
-- `blendin`, `blendout` and `blendtime` of an animation, which the renderer doesn't read, and scrubbing.
+- Lights in Create, and rigging: making a mesh, bones and animations for a picture. Only compiled files can be added, not the editor's `_puppet.json` source, an OBJ or FBX file, or a puppet inside a `scene.pkg`.
+- Joint limits (`ikce`), ropes (`ikm`) and rules that tie one bone to another. No puppet at hand has them; the renderer steps over them.
+- Bone physics on 3D models, morphs, and bone opacity.
 
 ## SceneScript
 

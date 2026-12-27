@@ -409,6 +409,37 @@ describe('puppet animations', () => {
   })
 })
 
+describe('3D models on the canvas', () => {
+  it('boxes a model the way it is turned', () => {
+    const [image] = structuredClone(picture).layers
+    const box = (rotation: [number, number, number]) => {
+      const { left, top, width, height } = layerBox(
+        {
+          id: image.id,
+          name: 'Crate',
+          visible: true,
+          kind: 'model',
+          model: 'models/crate.mdl',
+          origin: [500, 400],
+          extent: 4,
+          // Four wide, two high and one deep, standing on its place
+          bounds: [-2, 0, -0.5, 2, 2, 0.5],
+          size: 400,
+          rotation,
+        },
+        picture,
+      )
+      return [left, top, width, height].map(Math.round)
+    }
+    expect(box([0, 0, 0])).toEqual([300, 200, 400, 200])
+    // A quarter turn clockwise lays it down to the right
+    expect(box([0, 0, 90])).toEqual([500, 200, 200, 400])
+    // Seen from its side it is as wide as it is deep
+    expect(box([0, 90, 0])).toEqual([450, 200, 100, 200])
+    expect(box([90, 0, 0])).toEqual([300, 350, 400, 100])
+  })
+})
+
 describe('dropdowns and text boxes', () => {
   it('shows layers for choices of a dropdown, and drops choices no layer uses', () => {
     const document = addParticleLayer(addTextLayer(structuredClone(picture)))

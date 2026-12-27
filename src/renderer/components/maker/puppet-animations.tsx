@@ -1,28 +1,33 @@
 import { Plus, Trash2 } from 'lucide-react'
-import type { MakerAnimation, MakerPuppet } from '@wallpaperx/contracts/maker'
+import { useAtomValue } from '@effect/atom-react'
+import { MAKER_BLEND_TIME, type MakerAnimation, type MakerRig } from '@wallpaperx/contracts/maker'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
 import { Switch } from '@/components/ui/switch'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { addAnimation, changeAnimations } from '@/lib/maker'
+import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { InspectorRow } from './inspector-row'
+import { FrameHold } from './frame-hold'
 import { PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
 
 interface PuppetAnimationsProps {
   layerId: number
-  puppet: MakerPuppet
+  rig: MakerRig
   change: MakerChange
 }
 
-/** The animations a puppet plays, in the order they are applied, and how each one plays. */
-export function PuppetAnimations({ layerId, puppet, change }: PuppetAnimationsProps) {
-  if (puppet.clips.length === 0) {
+/** The animations a layer plays, in the order they are applied, and how each one plays. */
+export function PuppetAnimations({ layerId, rig, change }: PuppetAnimationsProps) {
+  // The fades and held frames came with the same version of the renderer
+  const canFade = useAtomValue(rpcQuery('maker.snapshot'), dataOf)?.canAnimateModels ?? false
+  if (rig.clips.length === 0) {
     return <p className="text-muted-foreground px-1 py-1 text-xs">This puppet has no animations</p>
   }
-  const options = puppet.clips.map(({ id, name }) => ({ label: name, value: String(id) }))
+  const options = rig.clips.map(({ id, name }) => ({ label: name, value: String(id) }))
   const update = (id: number, edit: Partial<MakerAnimation>) =>
     change(
       (document) =>
@@ -37,7 +42,7 @@ export function PuppetAnimations({ layerId, puppet, change }: PuppetAnimationsPr
 
   return (
     <div className="border-border/60 mb-2 border-b pb-2">
-      {puppet.animations.map(({ id, clip, rate, blend, additive }, index) => (
+      {rig.animations.map(({ id, clip, rate, blend, additive, frame, ...fade }, index) => (
         <div key={id} role="group" aria-label={`Animation ${index + 1}`} className="mb-2">
           <InspectorRow
             label="Animation"
@@ -63,7 +68,7 @@ export function PuppetAnimations({ layerId, puppet, change }: PuppetAnimationsPr
                 options={options}
                 value={String(clip)}
                 labelledBy={labelId}
-                onChange={(value) => update(id, { clip: Number(value) })}
+                onChange={(value) => update(id, { clip: Number(value), frame: undefined })}
                 triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
               />
             )}
@@ -111,6 +116,43 @@ export function PuppetAnimations({ layerId, puppet, change }: PuppetAnimationsPr
               />
             )}
           </InspectorRow>
+          {canFade && (
+            <>
+              {(['blendIn', 'blendOut'] as const).map((end) => (
+                <InspectorRow key={end} label={end === 'blendIn' ? 'Fade in' : 'Fade out'}>
+                  {(labelId) => (
+                    <Switch
+                      checked={fade[end] ?? false}
+                      onCheckedChange={(next) => update(id, { [end]: next })}
+                      aria-labelledby={labelId}
+                      className="ml-auto"
+                    />
+                  )}
+                </InspectorRow>
+              ))}
+              {(fade.blendIn || fade.blendOut) && (
+                <InspectorRow label="Fade time">
+                  {(labelId) => (
+                    <ValueSlider
+                      min={0}
+                      max={5}
+                      step={0.05}
+                      floor={0}
+                      value={fade.blendTime ?? MAKER_BLEND_TIME}
+                      labelledBy={labelId}
+                      suffix="s"
+                      onChange={(next) => update(id, { blendTime: next })}
+                    />
+                  )}
+                </InspectorRow>
+              )}
+              <FrameHold
+                frames={rig.clips.find(({ id: own }) => own === clip)?.frames}
+                frame={frame}
+                onChange={(next) => update(id, { frame: next })}
+              />
+            </>
+          )}
         </div>
       ))}
       <Button

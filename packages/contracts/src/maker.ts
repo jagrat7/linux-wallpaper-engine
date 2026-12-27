@@ -429,17 +429,40 @@ export const MakerAnimation = Schema.Struct({
   blend: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
   /** Adds its movement to the ones before it, instead of taking their place. */
   additive: Schema.Boolean,
+  /** Eases in when it starts, over `blendTime` seconds. */
+  blendIn: Schema.optional(Schema.Boolean),
+  /** Eases out each time it ends. */
+  blendOut: Schema.optional(Schema.Boolean),
+  blendTime: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+  /**
+   * Holds this frame in the editor's live preview, to look at one pose. Wallpaper Engine scenes
+   * have no such setting, so the wallpaper itself plays on.
+   */
+  frame: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 export type MakerAnimation = typeof MakerAnimation.Type
 
-/** The mesh and skeleton that bend a picture, and the animations it plays. */
-export const MakerPuppet = Schema.Struct({
-  model: ModelFile,
-  /** The animations in the model file. */
-  clips: Schema.Array(Schema.Struct({ id: Schema.Int, name: Schema.String })),
+/** How long an animation fades unless it says, in seconds: Wallpaper Engine's default. */
+export const MAKER_BLEND_TIME = 0.5
+
+/** The animations a model file brings, and those that play. */
+const Rig = {
+  clips: Schema.Array(
+    Schema.Struct({
+      id: Schema.Int,
+      name: Schema.String,
+      /** The number of its last frame. */
+      frames: Schema.optional(Schema.Int),
+    }),
+  ),
   /** The ones that play, applied in order. */
   animations: Schema.mutable(Schema.Array(MakerAnimation)),
-})
+}
+export const MakerRig = Schema.Struct(Rig)
+export type MakerRig = typeof MakerRig.Type
+
+/** The mesh and skeleton that bend a picture, and the animations it plays. */
+export const MakerPuppet = Schema.Struct({ model: ModelFile, ...Rig })
 export type MakerPuppet = typeof MakerPuppet.Type
 
 const MakerLayerBase = {
@@ -485,13 +508,18 @@ export const MakerLayer = Schema.Union([
     color: Schema.String,
     parallaxDepth: Schema.optional(Pair),
   }),
-  /** A 3D model, still: the renderer plays no animation on one. Only `ambientcolor` lights it. */
+  /** A 3D model. Its own animations play when it has bones. */
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('model'),
     model: ModelFile,
     /** The longest side of the box around it, in its own units. */
     extent: Schema.Finite.check(Schema.isGreaterThan(0)),
+    /** The box around it in those units: its lowest X, Y and Z, then its highest. */
+    bounds: Schema.optional(
+      Schema.Array(Schema.Finite).check(Schema.isMinLength(6), Schema.isMaxLength(6)),
+    ),
+    rig: Schema.optional(MakerRig),
     /** The same side on the canvas, in pixels. */
     size: Schema.Finite.check(Schema.isGreaterThan(0)),
     /** Degrees around X, Y and Z. */
@@ -651,6 +679,11 @@ export interface MakerSnapshot {
   canStream: boolean
   /** Whether a playing preview can take edits (`--properties-file`), instead of starting again. */
   canEditLive: boolean
+  /**
+   * Whether it draws every kind of 3D model, plays their animations, and fades animations in and
+   * out (`--check-model`).
+   */
+  canAnimateModels: boolean
   projects: MakerProject[]
 }
 
@@ -712,6 +745,10 @@ export const makerTextureStem = (fileName: string): string =>
 // docs/re/live-editor.md). An effect's passes take the ids right after its own.
 const FIRST_MAKER_ID = 17
 
+/** The animations of a puppet or a 3D model with bones. */
+export const makerRig = (layer: MakerLayer): MakerRig | undefined =>
+  layer.kind === 'image' ? layer.puppet : layer.kind === 'model' ? layer.rig : undefined
+
 /** The next free id for a layer or effect: one above every id the document uses. */
 export const nextMakerId = (document: MakerDocument): number =>
   Math.max(
@@ -723,7 +760,7 @@ export const nextMakerId = (document: MakerDocument): number =>
             (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
           )
         : []),
-      ...(layer.kind === 'image' ? (layer.puppet?.animations ?? []).map(({ id }) => id) : []),
+      ...(makerRig(layer)?.animations ?? []).map(({ id }) => id),
     ]),
   ) + 1
 

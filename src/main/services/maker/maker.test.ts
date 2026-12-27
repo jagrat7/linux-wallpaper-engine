@@ -150,6 +150,7 @@ describe('MakerService', () => {
       const shaders = path.join(env.steam.assetsDir, 'shaders')
       fs.mkdirSync(shaders, { recursive: true })
       fs.writeFileSync(path.join(shaders, 'generic4.frag'), '')
+      fs.writeFileSync(path.join(shaders, 'generic4.vert'), '')
     })
 
     it('adds a puppet as a picture that plays its first animation', async () => {
@@ -166,8 +167,8 @@ describe('MakerService', () => {
         puppet: {
           model: 'models/hero.mdl',
           clips: [
-            { id: 7, name: 'Right' },
-            { id: 9, name: 'Down' },
+            { id: 7, name: 'Right', frames: 1 },
+            { id: 9, name: 'Down', frames: 1 },
           ],
         },
       })
@@ -181,6 +182,20 @@ describe('MakerService', () => {
         image: 'models/hero.json',
         animationlayers: [{ animation: 7, name: 'Right', rate: 1, blend: 1, additive: false }],
       })
+    })
+
+    it('brings a shader the model’s project has itself, with what it includes', async () => {
+      writeMaterial(source, 'glow', [0, 255, 0], 8, 'glow')
+      const shaders = path.join(source, 'shaders')
+      fs.mkdirSync(shaders)
+      fs.writeFileSync(path.join(shaders, 'glow.vert'), '#include "wave.h"\nvoid main() {}')
+      fs.writeFileSync(path.join(shaders, 'glow.frag'), 'void main() {}')
+      fs.writeFileSync(path.join(shaders, 'wave.h'), '// waves')
+      const model = squareMdl('materials/glow.json', 2)
+      expect(await add(writeModelFile(source, 'glow.mdl', model))).toMatchObject({ success: true })
+      for (const name of ['glow.vert', 'glow.frag', 'wave.h']) {
+        expect(read(`shaders/${name}`)).toEqual(fs.readFileSync(path.join(shaders, name)))
+      }
     })
 
     it('keeps two models of the same name apart', async () => {
@@ -218,6 +233,42 @@ describe('MakerService', () => {
       }
     })
 
+    it('asks a newer renderer about other formats, and plays a 3D model’s animations', async () => {
+      const engine = path.join(env.bin.binDir, 'linux-wallpaperengine')
+      const old = fs.readFileSync(engine, 'utf8')
+      const upgrade = (answer: string) =>
+        fs.writeFileSync(
+          engine,
+          old.replace(
+            '\n',
+            `\nif [ "$1" = --check-model ]; then ${answer}; fi\n` +
+              `if [ "$*" = --help ]; then echo '  --check-model <file>  Checks a model.'; fi\n`,
+          ),
+        )
+      writeMaterial(source, 'sign', [0, 255, 0], 8, 'generic4')
+      const flat = writeModelFile(source, 'flat.mdl', squareMdl('materials/sign.json', 2, 0x9))
+      const moving = writeModelFile(source, 'moving.mdl', puppetMdl('materials/sign.json', 2, true))
+      try {
+        upgrade('echo "unsupported vertex layout"; exit 1')
+        expect((await app.run(maker.snapshot)).canAnimateModels).toBe(true)
+        expect(await add(flat)).toEqual({
+          success: false,
+          error: 'linux-wallpaperengine can’t draw this model: unsupported vertex layout',
+        })
+        upgrade('echo ok; exit 0')
+        expect(await add(flat)).toMatchObject({ success: true })
+        expect(await add(moving)).toMatchObject({ success: true })
+      } finally {
+        fs.writeFileSync(engine, old)
+      }
+      expect(json('maker.json').layers[1]).not.toHaveProperty('rig')
+      expect(json('maker.json').layers[2]).toMatchObject({ kind: 'model', extent: 2 })
+      expect(json('scene.json').objects[2]).toMatchObject({
+        model: 'models/moving.mdl',
+        animationlayers: [{ animation: 7, name: 'Right' }],
+      })
+    })
+
     it('refuses a model that would not draw, changing nothing', async () => {
       const files = () => fs.readdirSync(project, { recursive: true })
       writeMaterial(source, 'models/odd', [0, 255, 0], 8, 'its_own')
@@ -228,8 +279,12 @@ describe('MakerService', () => {
         ['cut.mdl', puppetMdl('materials/background.json', 64).subarray(0, 300), /cut short/],
         ['lost.mdl', puppetMdl('materials/lost.json', 64), /needs materials\/lost\.json/],
         ['away.mdl', puppetMdl('../../secret.json', 64), /outside its project/],
-        ['odd.mdl', squareMdl('materials/models/odd.json', 2), /shader of its own/],
-        ['bare.mdl', squareMdl('materials/background.json', 2, 0x9), /can’t draw this 3D model/],
+        ['odd.mdl', squareMdl('materials/models/odd.json', 2), /needs shaders\/its_own\.vert/],
+        [
+          'bare.mdl',
+          squareMdl('materials/background.json', 2, 0x9),
+          /takes a newer linux-wallpaperengine/,
+        ],
         // The new project's own picture has these names
         ['same.mdl', squareMdl('materials/background.json', 2), /already has a different/],
       ]

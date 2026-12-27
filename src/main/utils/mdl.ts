@@ -6,6 +6,8 @@
 export interface MdlClip {
   id: number
   name: string
+  /** The number of its last frame. */
+  frames: number
 }
 
 export interface MdlInfo {
@@ -13,16 +15,46 @@ export interface MdlInfo {
   materials: string[]
   /** A flat picture cut into a mesh that its skeleton bends, drawn as an image. Else a 3D model. */
   puppet: boolean
-  /** The longest side of the box around a 3D model, in its own units. */
-  extent: number
-  /** Whether linux-wallpaperengine's 3D model reader (`CModel.cpp`) takes every mesh. */
+  /** The box around it in its own units: its lowest X, Y and Z, then its highest. */
+  bounds: number[]
+  /**
+   * Whether linux-wallpaperengine takes it without `--check-model` to ask, as up to version 1.3.3:
+   * a puppet up to version 23, or a 3D model of few enough formats.
+   */
   drawable: boolean
   clips: MdlClip[]
 }
 
-// The versions linux-wallpaperengine's puppet reader takes (`PuppetModel.cpp`)
-const VERSIONS = { min: 13, max: 23 }
+// The versions of every model at hand; the layout of later ones is unknown
+const VERSIONS = { min: 4, max: 26 }
 const SKIN_FORMAT = 0x1800000
+// The bytes each bit of a vertex format adds, after its position
+const VERTEX_BYTES: Record<number, number> = {
+  0x2: 12,
+  0x4: 16,
+  0x800000: 16,
+  0x1000000: 16,
+  0x2000000: 12,
+  0x8000: 16,
+  0x8: 8,
+  0x10: 12,
+  0x20: 16,
+  0x40: 8,
+  0x80: 12,
+  0x100: 16,
+  0x200: 8,
+  0x400: 12,
+  0x800: 16,
+  0x1000: 8,
+  0x2000: 12,
+  0x4000: 16,
+  0x20000: 8,
+  0x40000: 12,
+  0x80000: 16,
+  0x100000: 8,
+  0x200000: 12,
+  0x400000: 16,
+}
 // Position, normal, tangent and uv, and the same with bones
 const MODEL_FORMATS = [0xf, 0x180000f]
 // The renderer keeps a scene's animation id in a signed 32-bit integer
@@ -55,9 +87,24 @@ class Reader {
     const start = this.next(end + 1 - this.offset)
     return this.data.toString('utf8', start, end)
   }
-  /** Skips a length and as many bytes. */
+  /** A length and as many bytes, whose place it returns. */
   blob() {
-    this.skip(this.u32())
+    const bytes = this.u32()
+    const start = this.next(bytes)
+    return { start, end: start + bytes }
+  }
+  /** The lowest and highest position in a blob of vertices, each `stride` bytes long. */
+  box(stride: number) {
+    const { start, end } = this.blob()
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+    for (let vertex = start; vertex + stride <= end; vertex += stride) {
+      for (let axis = 0; axis < 3; axis++) {
+        const value = this.data.readFloatLE(vertex + axis * 4)
+        box[axis] = Math.min(box[axis], value)
+        box[axis + 3] = Math.max(box[axis + 3], value)
+      }
+    }
+    return box
   }
   /** Skips `count` tracks: flags, then a blob of samples. */
   tracks(count: number) {
@@ -73,9 +120,14 @@ function readMesh(reader: Reader, version: number, headerFormat: number, skins: 
   for (let skin = 1; skin < skins; skin++) reader.text()
   const flags = reader.u32()
   if (flags & 2) reader.skip(4)
-  const bounds = version >= 17 ? Array.from({ length: 6 }, reader.f32) : []
+  // A puppet's are all zero
+  const boxed = version >= 17 && Array.from({ length: 6 }, reader.f32).some((side) => side !== 0)
   const format = version >= 15 ? reader.u32() : headerFormat
-  reader.blob()
+  const stride = Object.entries(VERTEX_BYTES).reduce(
+    (total, [bit, bytes]) => total + (format & Number(bit) ? bytes : 0),
+    format & 0x10000 ? 16 : 12,
+  )
+  const box = reader.box(stride)
   reader.blob()
   if (version >= 21) {
     if (reader.u8()) {
@@ -86,7 +138,7 @@ function readMesh(reader: Reader, version: number, headerFormat: number, skins: 
   }
   if (version >= 23 && reader.u32() !== 0)
     throw new Error('This model has parts nothing here reads')
-  return { material, flags, bounds, format }
+  return { material, flags, boxed, box, format }
 }
 
 /** The bones, and how many controllers and blend rules each animation holds tracks for. */
@@ -104,7 +156,7 @@ function readSkeleton(reader: Reader, version: number) {
     reader.text()
     reader.skip(72)
   }
-  if (reader.u8()) reader.skip(64 * bones)
+  if (reader.u8()) reader.skip(64 * (bones + (version === 4 ? controllers : 0)))
   // What follows, IK and draw order, changes nothing about the animations
   return { bones, controllers, blendRules: reader.u32() }
 }
@@ -121,10 +173,13 @@ function readClips(
     const id = reader.u64()
     const name = reader.text()
     reader.text()
-    reader.skip(8)
+    reader.skip(4)
+    const frames = reader.u32()
     const flags = reader.u32()
     reader.tracks(reader.u32())
-    if (id <= MAX_CLIP_ID) clips.push({ id: Number(id), name: name || `Animation ${index + 1}` })
+    if (id <= MAX_CLIP_ID) {
+      clips.push({ id: Number(id), name: name || `Animation ${index + 1}`, frames })
+    }
     if (version < 6) {
       reader.skip(version === 1 ? 4 : version === 3 ? 9 : 34)
       continue
@@ -160,7 +215,7 @@ export function readMdl(data: Buffer): MdlInfo {
   const version = Number(/^MDLV(\d{4})\0$/.exec(data.toString('latin1', 0, 9))?.[1])
   if (!version) throw new Error('That file is not a Wallpaper Engine model')
   if (version < VERSIONS.min || version > VERSIONS.max) {
-    throw new Error(`linux-wallpaperengine can’t draw version ${version} of the model format`)
+    throw new Error(`Nothing here reads version ${version} of the model format`)
   }
   const reader = new Reader(data, 9)
   const headerFormat = reader.u32()
@@ -170,13 +225,11 @@ export function readMdl(data: Buffer): MdlInfo {
     readMesh(reader, version, headerFormat, skins),
   )
   if (meshes.length === 0) throw new Error('That model is empty')
-  const bounds = meshes.flatMap((mesh) => mesh.bounds)
-  // The compiler leaves a puppet's bounds at zero, and before version 17 there are none
-  const flat = bounds.every((bound) => bound === 0)
-
   let clips: MdlClip[] = []
   let skeleton = { bones: 0, controllers: 0, blendRules: 0 }
-  for (let tag = reader.text(); tag; tag = reader.text()) {
+  // Before version 13 nothing follows the meshes, and version 24 added eight bytes
+  if (version >= 24) reader.skip(8)
+  for (let tag = version < 13 ? '' : reader.text(); tag; tag = reader.text()) {
     const sectionVersion = Number(tag.slice(4))
     const end = reader.u32()
     if (tag.startsWith('MDLS')) skeleton = readSkeleton(reader, sectionVersion)
@@ -184,20 +237,23 @@ export function readMdl(data: Buffer): MdlInfo {
     reader.offset = end
   }
 
-  const side = (axis: number) =>
-    Math.max(...meshes.map((mesh) => mesh.bounds[axis + 3] ?? 0)) -
-    Math.min(...meshes.map((mesh) => mesh.bounds[axis] ?? 0))
+  const puppet =
+    skeleton.bones > 0 && meshes.some(({ format, boxed }) => (format & SKIN_FORMAT) !== 0 && !boxed)
   return {
     materials: meshes.map((mesh) => mesh.material),
-    puppet: flat && skeleton.bones > 0 && meshes.some((mesh) => (mesh.format & SKIN_FORMAT) !== 0),
-    extent: Math.max(side(0), side(1), side(2)),
-    // It steps from one mesh to the next without the fields version 21 added between them
-    drawable:
-      version >= 17 &&
-      skins === 1 &&
-      meshCount <= 16 &&
-      (meshCount === 1 || version < 21) &&
-      meshes.every((mesh) => !(mesh.flags & 2) && MODEL_FORMATS.includes(mesh.format)),
+    puppet,
+    bounds: [0, 1, 2, 3, 4, 5].map((side) =>
+      (side < 3 ? Math.min : Math.max)(...meshes.map(({ box }) => box[side])),
+    ),
+    drawable: puppet
+      ? version <= 23
+      : version >= 17 &&
+        version <= 23 &&
+        skins === 1 &&
+        meshCount <= 16 &&
+        // It steps from one mesh to the next without the fields version 21 added between them
+        (meshCount === 1 || version < 21) &&
+        meshes.every((mesh) => !(mesh.flags & 2) && MODEL_FORMATS.includes(mesh.format)),
     clips,
   }
 }
