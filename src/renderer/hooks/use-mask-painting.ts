@@ -32,15 +32,20 @@ interface TextureTools {
   /** The largest brush: across half the canvas. */
   maxSize: number
   setBrush: (change: Partial<BrushSettings>) => void
+  /** The next click picks the brush's amount up from the mask instead of painting. */
+  picking: boolean
+  togglePicking: () => void
 }
 
 export const TextureContext = createContext<TextureTools>({
   importTexture: async () => null,
   painting: null,
   toggle: () => undefined,
-  brush: { mode: 'paint', size: 40, opacity: 1, hardness: 0.5, showMask: true },
+  brush: { mode: 'paint', amount: 255, size: 40, opacity: 1, hardness: 0.5, showMask: true },
   maxSize: 40,
   setBrush: () => undefined,
+  picking: false,
+  togglePicking: () => undefined,
 })
 
 /**
@@ -67,11 +72,13 @@ export function useMaskPainting({
   const maxSize = Math.round(Math.max(document.width, document.height) / 2)
   const [brush, setBrush] = useState<BrushSettings>(() => ({
     mode: 'paint',
+    amount: 255,
     size: Math.round(maxSize / 8),
     opacity: 1,
     hardness: 0.5,
     showMask: true,
   }))
+  const [picking, setPicking] = useState(false)
   const strokes = useRef(Promise.resolve())
 
   const picture = layer?.kind === 'image' ? layer : null
@@ -110,11 +117,18 @@ export function useMaskPainting({
     })
   }
 
+  const pick = (amount: number) => {
+    setBrush((current) => ({ ...current, amount }))
+    setPicking(false)
+  }
+
   const context: TextureTools = {
     importTexture,
     painting: property?.key ?? null,
-    toggle: (key) =>
-      setSlot(typeof part === 'number' && property?.key !== key ? { effect: part, key } : null),
+    toggle: (key) => {
+      setPicking(false)
+      setSlot(typeof part === 'number' && property?.key !== key ? { effect: part, key } : null)
+    },
     brush,
     maxSize,
     setBrush: (changes) =>
@@ -122,6 +136,8 @@ export function useMaskPainting({
         const next = { ...current, ...changes }
         return { ...next, size: Math.min(maxSize, Math.max(1, Math.round(next.size))) }
       }),
+    picking,
+    togglePicking: () => setPicking(!picking),
   }
 
   return {
@@ -134,11 +150,15 @@ export function useMaskPainting({
             texture: String(effect.values[property.key] ?? ''),
             brush,
             showMask: brush.showMask,
+            onPick: picking ? pick : undefined,
             readTexture,
             saveStroke,
           }
         : null,
-    stop: () => setSlot(null),
+    stop: () => {
+      setPicking(false)
+      setSlot(null)
+    },
     /** Ends once every stroke so far is in the document. */
     settled: () => strokes.current,
   }

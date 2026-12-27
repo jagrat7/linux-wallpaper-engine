@@ -1,6 +1,7 @@
 import { use } from 'react'
-import { Brush, Eraser } from 'lucide-react'
+import { Brush, Droplet, Eraser, Pipette } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/ui/icon-button'
 import { Switch } from '@/components/ui/switch'
 import { TextureContext } from '@/hooks/use-mask-painting'
 import { InspectorRow } from './inspector-row'
@@ -9,6 +10,7 @@ import { ValueSlider } from './value-slider'
 const MODES = [
   { mode: 'paint', label: 'Paint', icon: Brush },
   { mode: 'erase', label: 'Erase', icon: Eraser },
+  { mode: 'smooth', label: 'Smooth', icon: Droplet },
 ] as const
 
 const showBrush = (element: HTMLElement | null) => element?.scrollIntoView({ block: 'nearest' })
@@ -17,7 +19,7 @@ const toPercent = (share: number) => Math.round(share * 100)
 
 /** The brush a mask is painted with, under the mask's own row while it is being painted. */
 export function BrushSettings() {
-  const { brush, maxSize, setBrush } = use(TextureContext)
+  const { brush, maxSize, setBrush, picking, togglePicking } = use(TextureContext)
 
   return (
     <div
@@ -47,6 +49,34 @@ export function BrushSettings() {
           </Button>
         ))}
       </div>
+      {brush.mode !== 'erase' && (
+        <InspectorRow
+          label="Amount"
+          trailing={
+            <IconButton
+              icon={Pipette}
+              size="sm"
+              pressed={picking}
+              aria-label="Pick up the amount from the mask"
+              title="Pick up the amount from the mask (I)"
+              onClick={togglePicking}
+            />
+          }
+        >
+          {(labelId) => (
+            <ValueSlider
+              min={0}
+              max={255}
+              step={1}
+              floor={0}
+              ceiling={255}
+              value={brush.amount}
+              labelledBy={labelId}
+              onChange={(amount) => setBrush({ amount })}
+            />
+          )}
+        </InspectorRow>
+      )}
       <InspectorRow label="Size">
         {(labelId) => (
           <ValueSlider

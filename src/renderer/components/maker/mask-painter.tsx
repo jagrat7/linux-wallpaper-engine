@@ -4,6 +4,7 @@ import { layerBox, layerPoint, sceneZoom, unzoomPoint, type PictureLayer } from 
 import {
   blankMask,
   maskImage,
+  maskValue,
   startStroke,
   type Brush,
   type Mask,
@@ -21,6 +22,8 @@ interface MaskPainterProps {
   brush: Brush
   /** Tints the picture where the mask lets the effect through. */
   showMask: boolean
+  /** Takes the mask's value where the next click lands, instead of that click painting. */
+  onPick?: (value: number) => void
   /** A texture's picture as a data URL, or null when it cannot be read. */
   readTexture: (texture: string) => Promise<string | null>
   /**
@@ -61,8 +64,8 @@ async function decodeMask(source: string, size: readonly [number, number]): Prom
 /**
  * Lies over the preview while an effect's mask is painted: a drag strokes the brush over the
  * picture, wherever it is moved, scaled or turned. Each stroke is saved as it ends and is one undo
- * step. Without a mask an effect is everywhere, so painting first starts from nowhere, and erasing
- * first from everywhere.
+ * step. Without a mask an effect is everywhere, so painting first starts from nowhere, and any
+ * other mode from everywhere.
  */
 export function MaskPainter({
   document,
@@ -70,6 +73,7 @@ export function MaskPainter({
   texture,
   brush,
   showMask,
+  onPick,
   readTexture,
   saveStroke,
 }: MaskPainterProps) {
@@ -139,13 +143,19 @@ export function MaskPainter({
     <div
       className={cn(
         '[container-type:size] absolute inset-0 touch-none overflow-hidden select-none',
-        loading ? 'cursor-progress' : 'cursor-crosshair',
+        loading ? 'cursor-progress' : onPick ? 'cursor-pointer' : 'cursor-crosshair',
       )}
       onPointerDown={(event) => {
         if (event.button !== 0 || loading) return
+        if (onPick) {
+          const point = pointOn(event, event.currentTarget)
+          const value = mask.current ? maskValue(mask.current, [box.width, box.height], point) : 255
+          if (value !== null) onPick(value)
+          return
+        }
         event.currentTarget.setPointerCapture(event.pointerId)
         if (!mask.current) {
-          mask.current = blankMask(layer.size, brush.mode === 'erase' ? 255 : 0)
+          mask.current = blankMask(layer.size, brush.mode === 'paint' ? 0 : 255)
           draw()
         }
         stroke.current = startStroke(mask.current, brush, [box.width, box.height])
@@ -182,7 +192,10 @@ export function MaskPainter({
       />
       <div
         ref={ring}
-        className="pointer-events-none invisible absolute aspect-square -translate-1/2 rounded-full border border-white shadow-[0_0_0_1px_rgb(0_0_0/0.6)]"
+        className={cn(
+          'pointer-events-none invisible absolute aspect-square -translate-1/2 rounded-full border border-white shadow-[0_0_0_1px_rgb(0_0_0/0.6)]',
+          onPick && 'opacity-0',
+        )}
         style={{ width: `${((brush.size * sceneZoom(document)) / document.width) * 100}%` }}
       />
     </div>

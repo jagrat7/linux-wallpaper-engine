@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { MAKER_MAX_MASK_SIDE } from '@wallpaperx/contracts/maker'
-import { blankMask, startStroke, type Brush, type Mask } from './mask-brush'
+import { blankMask, maskValue, startStroke, type Brush, type Mask } from './mask-brush'
 
-const HARD: Brush = { mode: 'paint', size: 20, opacity: 1, hardness: 1 }
+const HARD: Brush = { mode: 'paint', amount: 255, size: 20, opacity: 1, hardness: 1 }
 const at = ({ pixels, width }: Mask, x: number, y: number) => pixels[y * width + x]
 /** How many pixels of a row or column are at least half painted. */
 const across = (mask: Mask, row: number) =>
   Array.from({ length: mask.width }, (_, x) => at(mask, x, row)).filter((v) => v > 127).length
 const down = (mask: Mask, column: number) =>
   Array.from({ length: mask.height }, (_, y) => at(mask, column, y)).filter((v) => v > 127).length
+
+/** A mask black on its left half and white on its right, smoothed through these points. */
+const edged = (points: number[], amount = 255) => {
+  const mask = blankMask([200, 100])
+  mask.pixels = mask.pixels.map((_, index) => (index % 200 < 100 ? 0 : 255))
+  const smooth = startStroke(mask, { ...HARD, mode: 'smooth', size: 40, amount }, [200, 100])
+  for (const x of points) smooth([x, 0])
+  return mask
+}
 
 describe('blankMask', () => {
   it('is as large as the picture, or smaller in its shape when the picture is large', () => {
@@ -59,6 +68,25 @@ describe('startStroke', () => {
     expect(at(mask, 50, 50)).toBe(128)
     startStroke(mask, brush, [100, 100])([0, 0])
     expect(at(mask, 50, 50)).toBe(192)
+  })
+
+  it('paints a grey level, lighter or darker than what is there, which can be picked up', () => {
+    const mask = blankMask([100, 100], 200)
+    startStroke(mask, { ...HARD, amount: 90 }, [200, 200])([50, 0])
+    expect(maskValue(mask, [200, 200], [50, 0])).toBe(90)
+    expect(maskValue(mask, [200, 200], [-50, 0])).toBe(200)
+    expect(maskValue(mask, [200, 200], [101, 0])).toBeNull()
+  })
+
+  it('smooths an edge under the brush, the same however many moves the stroke came in', () => {
+    const mask = edged([-40, 40])
+    expect(at(mask, 97, 50)).toBeGreaterThan(60)
+    expect(at(mask, 102, 50)).toBeLessThan(195)
+    // Away from the edge, or from the brush, nothing changes
+    expect([at(mask, 45, 50), at(mask, 155, 50)]).toEqual([0, 255])
+    expect([at(mask, 97, 10), at(mask, 102, 10)]).toEqual([0, 255])
+    expect(edged([-40, -20, 0, 20, 40]).pixels).toEqual(mask.pixels)
+    expect(edged([-40, 40], 0).pixels).toEqual(edged([]).pixels)
   })
 
   it('erases to black, and leaves a mask alone when it misses the picture', () => {

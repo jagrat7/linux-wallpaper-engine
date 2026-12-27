@@ -240,7 +240,7 @@ export function MakerEditor({
   }
 
   // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields. While a mask
-  // is painted, [ and ] resize the brush and Escape puts it down
+  // is painted, [ and ] resize the brush, I picks up a grey level and Escape puts the brush down
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (isTyping(event.target) || addingImage || event.defaultPrevented) return
     if (masks.painter && event.key === 'Escape') masks.stop()
@@ -251,7 +251,10 @@ export function MakerEditor({
         size: event.key === ']' ? Math.max(size + 1, size * 1.2) : size / 1.2,
       })
     }
-    if (!(event.ctrlKey || event.metaKey)) return
+    if (!(event.ctrlKey || event.metaKey)) {
+      if (masks.painter && event.key.toLowerCase() === 'i') masks.context.togglePicking()
+      return
+    }
     const key = event.key.toLowerCase()
     if (key === 'z' && !event.shiftKey) editor.undo()
     else if ((key === 'z' && event.shiftKey) || key === 'y') editor.redo()

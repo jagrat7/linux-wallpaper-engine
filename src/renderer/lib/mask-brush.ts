@@ -10,10 +10,13 @@ export interface Mask {
 }
 
 export interface Brush {
-  mode: 'paint' | 'erase'
+  /** Smooth blurs what is there instead of painting over it. */
+  mode: 'paint' | 'erase' | 'smooth'
+  /** The grey level paint leaves, or how far Smooth blurs, from 0 to 255. */
+  amount: number
   /** Across, in canvas pixels. */
   size: number
-  /** How far one stroke takes the mask to white or black, from 0 to 1. */
+  /** How far one stroke takes the mask there, from 0 to 1. */
   opacity: number
   /** The share of the brush, from its middle, that paints in full before its edge fades out. */
   hardness: number
@@ -29,6 +32,9 @@ export interface MaskArea {
 
 type Point = readonly [number, number]
 
+// How far Smooth blurs at its full amount, in mask pixels
+const BLUR = 5
+
 /** A blank mask for a picture of this size, at a lower resolution when the picture is large. */
 export function blankMask([width, height]: Point, value = 0): Mask {
   const scale = Math.min(1, MAKER_MAX_MASK_SIDE / Math.max(width, height))
@@ -43,13 +49,13 @@ export function blankMask([width, height]: Point, value = 0): Mask {
  * Starts a stroke on a mask. The function it returns paints from the last point to the next and
  * tells which part changed. Points are canvas pixels from the middle of the picture along its own
  * axes, and `size` is how large it is drawn there, so the brush stays round on a stretched picture.
- * A stroke that crosses itself paints no deeper than its opacity.
+ * A stroke that crosses itself paints no deeper than its opacity, but smooths on.
  */
 export function startStroke(mask: Mask, brush: Brush, size: Point): (point: Point) => MaskArea {
   const { width, height, pixels } = mask
   const before = pixels.slice()
   const covered = new Float32Array(pixels.length)
-  const target = brush.mode === 'paint' ? 255 : 0
+  const target = brush.mode === 'paint' ? brush.amount : 0
   // One mask pixel in canvas pixels
   const [stepX, stepY] = [size[0] / width, size[1] / height]
   const pixel = Math.max(stepX, stepY)
@@ -59,23 +65,30 @@ export function startStroke(mask: Mask, brush: Brush, size: Point): (point: Poin
   const reach = radius + pixel / 2
   const column = (x: number) => Math.min(width, Math.max(0, Math.round((x + size[0] / 2) / stepX)))
   const row = (y: number) => Math.min(height, Math.max(0, Math.round((y + size[1] / 2) / stepY)))
-  let last: Point | null = null
+  const areaBetween = ([fromX, fromY]: Point, [toX, toY]: Point): MaskArea => {
+    const [left, top] = [column(Math.min(fromX, toX) - reach), row(Math.min(fromY, toY) - reach)]
+    return {
+      x: left,
+      y: top,
+      width: column(Math.max(fromX, toX) + reach) - left,
+      height: row(Math.max(fromY, toY) + reach) - top,
+    }
+  }
 
-  return (point) => {
-    const [fromX, fromY] = last ?? point
-    const [toX, toY] = point
-    last = point
-    const [alongX, alongY] = [toX - fromX, toY - fromY]
+  // Every pixel under the brush on the way between two points, and how much of it the brush covers
+  const sweep = (
+    from: Point,
+    to: Point,
+    each: (index: number, cover: number, x: number, y: number) => void,
+  ): MaskArea => {
+    const [fromX, fromY] = from
+    const [alongX, alongY] = [to[0] - fromX, to[1] - fromY]
     const length = alongX ** 2 + alongY ** 2
-    const [left, right] = [
-      column(Math.min(fromX, toX) - reach),
-      column(Math.max(fromX, toX) + reach),
-    ]
-    const [top, bottom] = [row(Math.min(fromY, toY) - reach), row(Math.max(fromY, toY) + reach)]
+    const area = areaBetween(from, to)
 
-    for (let y = top; y < bottom; y++) {
+    for (let y = area.y; y < area.y + area.height; y++) {
       const offsetY = (y + 0.5) * stepY - size[1] / 2 - fromY
-      for (let x = left; x < right; x++) {
+      for (let x = area.x; x < area.x + area.width; x++) {
         const offsetX = (x + 0.5) * stepX - size[0] / 2 - fromX
         const share = length
           ? Math.min(1, Math.max(0, (offsetX * alongX + offsetY * alongY) / length))
@@ -84,14 +97,62 @@ export function startStroke(mask: Mask, brush: Brush, size: Point): (point: Poin
         const inside = Math.min(1, (reach - distance) / fade)
         if (inside <= 0) continue
         const cover = inside * inside * (3 - 2 * inside)
-        const index = y * width + x
-        if (cover <= covered[index]) continue
-        covered[index] = cover
-        pixels[index] = Math.round(before[index] + (target - before[index]) * cover * brush.opacity)
+        each(y * width + x, cover, x, y)
       }
     }
-    return { x: left, y: top, width: right - left, height: bottom - top }
+    return area
   }
+
+  const blur = Math.round((BLUR * brush.amount) / 255)
+  const smooth = (point: Point) => {
+    const source = pixels.slice()
+    sweep(point, point, (index, cover, x, y) => {
+      const [left, right] = [Math.max(0, x - blur), Math.min(width - 1, x + blur)]
+      const [top, bottom] = [Math.max(0, y - blur) * width, Math.min(height - 1, y + blur) * width]
+      const around =
+        (source[top + left] +
+          source[top + right] +
+          source[bottom + left] +
+          source[bottom + right]) /
+        4
+      pixels[index] = Math.round(source[index] + (around - source[index]) * cover * brush.opacity)
+    })
+  }
+
+  let last: Point | null = null
+  if (brush.mode === 'smooth') {
+    // Once every quarter of its radius, so a stroke smooths the same however fast it is drawn
+    const spacing = Math.max(radius / 4, pixel)
+    return (point) => {
+      if (!last) smooth(point)
+      const from = last ?? point
+      const [dx, dy] = [point[0] - from[0], point[1] - from[1]]
+      const distance = Math.hypot(dx, dy)
+      last = from
+      for (let along = spacing; along <= distance; along += spacing) {
+        last = [from[0] + (dx * along) / distance, from[1] + (dy * along) / distance]
+        smooth(last)
+      }
+      return areaBetween(from, last)
+    }
+  }
+  return (point) => {
+    const from = last ?? point
+    last = point
+    return sweep(from, point, (index, cover) => {
+      if (cover <= covered[index]) return
+      covered[index] = cover
+      pixels[index] = Math.round(before[index] + (target - before[index]) * cover * brush.opacity)
+    })
+  }
+}
+
+/** The mask's value under a point, or null when the point is off the picture. */
+export function maskValue(mask: Mask, size: Point, [x, y]: Point): number | null {
+  const column = Math.floor((x / size[0] + 0.5) * mask.width)
+  const row = Math.floor((y / size[1] + 0.5) * mask.height)
+  if (column < 0 || column >= mask.width || row < 0 || row >= mask.height) return null
+  return mask.pixels[row * mask.width + column]
 }
 
 /** A mask as grey pixels, or as a tint that shows over the preview where the effect is. */
