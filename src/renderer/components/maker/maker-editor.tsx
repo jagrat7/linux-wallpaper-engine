@@ -69,6 +69,7 @@ import {
 } from '@/lib/maker'
 import { call, rpcCalls, rpcMutation, useAtomCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
+import { isElectronRenderer } from '@/lib/platform'
 import { AddLayerMenu } from './add-layer-menu'
 import { BoneContext } from './bone-context'
 import { BoneOverlay } from './bone-overlay'
@@ -82,6 +83,7 @@ import { MaskPainter } from './mask-painter'
 import { ModelChoiceDialog } from './model-choice-dialog'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
+import { SceneScriptEditor } from './scene-script-editor'
 import { PositionPane } from './position-pane'
 import { SidePanes, type SidePanesHandle } from './side-panes'
 import { SectionHeading } from './section-heading'
@@ -262,6 +264,7 @@ export function MakerEditor({
   // is painted, [ and ] resize the brush, I picks up a grey level and Escape puts the brush down
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (isTyping(event.target) || addingImage || event.defaultPrevented) return
+    if (event.target instanceof Element && event.target.closest('[role$="dialog"]')) return
     if (masks.painter && event.key === 'Escape') masks.stop()
     if (masks.painter && (event.key === '[' || event.key === ']')) {
       const { size } = masks.context.brush
@@ -416,6 +419,13 @@ export function MakerEditor({
                 title="Redo (Ctrl+Shift+Z)"
                 disabled={!editor.canRedo}
                 onClick={editor.redo}
+              />
+              <SceneScriptEditor
+                id={project.id}
+                document={document}
+                selected={typeof part === 'number' ? part : selected?.id}
+                canTest={snapshot.canStream && isElectronRenderer()}
+                change={change}
               />
               <WallpaperSettingsMenu document={document} change={change} />
               <IconButton

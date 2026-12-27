@@ -427,6 +427,46 @@ export const MakerProjectId = Schema.String.check(
 export const MakerValue = Schema.Union([Schema.Finite, Schema.Boolean, Schema.String])
 export type MakerValue = typeof MakerValue.Type
 
+/** SceneScript modules keyed by scene field or effect constant. */
+const ScriptFields = {
+  scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  /** Per module, the values picked for createScriptProperties(). */
+  scriptProperties: Schema.optional(
+    Schema.Record(Schema.String, Schema.Record(Schema.String, MakerValue)),
+  ),
+}
+
+/** What a script test reported so far. Every key and `module` is the renderer's name for the property. */
+export interface ScriptConsole {
+  errors: Record<string, string>
+  /** The latest `console.log` and `console.error` lines, oldest first. */
+  logs: { module: string; message: string; error: boolean }[]
+  /** What each script declares with `createScriptProperties`. */
+  properties: Record<string, ScriptControl[]>
+}
+
+/** One value a script declares, with its default. */
+export type ScriptControl = {
+  name: string
+  label: string
+  value: MakerValue
+} & (
+  | { kind: 'slider'; min: number; max: number; step: number }
+  | { kind: 'bool' | 'text' | 'color' }
+  | { kind: 'combo'; options: { label: string; value: string }[] }
+)
+
+/** Particle settings a script can drive; scene.json keeps them in the object's `instanceoverride`. */
+export const PARTICLE_SCRIPT_KEYS = [
+  'count',
+  'rate',
+  'size',
+  'speed',
+  'lifetime',
+  'alpha',
+  'colorn',
+]
+
 export const MakerEffectInstance = Schema.Struct({
   /** Unique within the project; also the effect's `id` in scene.json. */
   id: ObjectId,
@@ -435,6 +475,7 @@ export const MakerEffectInstance = Schema.Struct({
   visible: Schema.Boolean,
   /** Only the properties changed from the catalog defaults. */
   values: Schema.Record(Schema.String, MakerValue),
+  ...ScriptFields,
   /** Effect property key, or `visible`, to the user property that drives it. */
   bindings: Bindings,
 })
@@ -538,6 +579,7 @@ const MakerLayerBase = {
   visible: Schema.Boolean,
   /** Centre of the layer in canvas pixels from the top left; scene.json counts Y up from the bottom. */
   origin: Pair,
+  ...ScriptFields,
   /** Layer field (`visible`, a text layer's `color` or `text`) to the user property that drives it. */
   bindings: Bindings,
 }
@@ -733,6 +775,7 @@ export type MakerUserProperty = typeof MakerUserProperty.Type
  * `MAKER_SCENE_SECTIONS` defaults, and the user properties that drive any of them.
  */
 export const MakerSceneSettings = Schema.Struct({
+  ...ScriptFields,
   values: Schema.Record(Schema.String, MakerValue),
   bindings: Bindings,
 })

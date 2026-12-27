@@ -6,12 +6,14 @@ import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   MAKER_FONTS,
   MAKER_LIGHT_SHAPES,
+  MAKER_PARTICLE_PRESETS,
   makerPreviewUrl,
   nextMakerId,
   type MakerAnimation,
   type MakerBone,
   type MakerDocument,
   type MakerLayer,
+  type ScriptConsole,
 } from '@wallpaperx/contracts/maker'
 import { puppetMdl, squareMdl, writeMaterial, writeModelFile } from '#test/helpers/models'
 import { createTestEnv } from '#test/helpers/test-env'
@@ -213,7 +215,529 @@ const sound = (loop: boolean, visible = true): MakerLayer => ({
   volume: 0.5,
 })
 
+const caption = (
+  id: number,
+  scripts?: Record<string, string>,
+  text = 'big blue sky',
+): MakerLayer => ({
+  kind: 'text',
+  id,
+  name: 'Caption',
+  visible: true,
+  origin: [WIDTH / 2, HEIGHT / 2],
+  color: '1 1 1',
+  font: 'fonts/RobotoMono-Regular.ttf',
+  pointSize: 48,
+  text,
+  scripts,
+})
+
+/** What every kind of layer has. */
+const base = (id: number) => ({
+  id,
+  name: 'Layer',
+  visible: true,
+  origin: [WIDTH / 2, HEIGHT / 2] as [number, number],
+})
+
+/** Plays a draft as the script editor does, up to its second frame. */
+async function testScripts(id: string, document: MakerDocument) {
+  const url = `maker-preview://project/${id}?v=1&test=${id}`
+  const snapshot = async () => ({
+    install: { root: projects, assetsDir },
+    canRender: true,
+    canStream: true,
+    canEditLive: true,
+    canAnimateModels: false,
+    projects: [],
+  })
+  const response = await makerPreviewResponse(
+    new Request(`${url}&session=1&draft`, { method: 'POST', body: JSON.stringify(document) }),
+    snapshot,
+  )
+  const reader = response.body!.getReader()
+  await reader.read()
+  await reader.read()
+  return {
+    console: async (): Promise<ScriptConsole> =>
+      (await makerPreviewResponse(new Request(`${url}&console`), snapshot)).json(),
+    close: () => reader.cancel(),
+  }
+}
+
 describe('scene project generator', () => {
+  it.skipIf(!canStream)(
+    'isolates a SceneScript test and reports the failing property',
+    async () => {
+      const document = rippling()
+      const dir = await write('wpx-scripts', document)
+      const saved = () =>
+        Promise.all(
+          ['maker.json', 'scene.json', 'project.json'].map((name) =>
+            fs.readFile(path.join(dir, name), 'utf8'),
+          ),
+        )
+      const before = await saved()
+      const [layer] = document.layers
+      if (layer.kind !== 'image') throw new Error('expected an image')
+      const [effect] = layer.effects
+      document.layers[0] = {
+        ...layer,
+        scripts: { alpha: 'export function broken(' },
+        effects: [
+          {
+            ...effect,
+            scripts: {
+              ripplestrength:
+                'localStorage.set("draft", true); export function update(){ throw new Error("bad ripple") }',
+            },
+          },
+        ],
+      }
+      // Both callbacks share QuickJS globals, but each must see its own layer every frame.
+      for (const id of [40, 41]) {
+        document.layers.push({
+          ...layer,
+          id,
+          origin: [id, 100],
+          effects: [],
+          scripts: {
+            alpha: `export function update(value) {
+            if (thisLayer.origin.x !== ${id}) throw new Error("wrong layer")
+            return value
+          }`,
+          },
+        })
+      }
+      const { console: output, close } = await testScripts('wpx-scripts', document)
+      try {
+        expect((await output()).errors).toEqual({
+          [`alpha_${layer.id}`]: expect.stringContaining('SyntaxError'),
+          [`effect_${effect.id}_0_ripplestrength_${layer.id}`]:
+            expect.stringContaining('bad ripple'),
+        })
+        expect(await saved()).toEqual(before)
+        const [copy] = await copies()
+        const storage = path.join(scratch, copy, '.local/share/lwe/storage')
+        expect(await fs.readdir(storage)).toHaveLength(1)
+      } finally {
+        await close()
+      }
+      await expect.poll(copies).toHaveLength(0)
+    },
+    30000,
+  )
+
+  it.skipIf(!canStream)(
+    'reports timer, caption and return type errors on their own property',
+    async () => {
+      const document = newDocument('script errors', WIDTH, HEIGHT)
+      const [picture] = document.layers
+      const scripted = (id: number, scripts: Record<string, string>): MakerLayer => ({
+        ...picture,
+        id,
+        scripts,
+      })
+      const later = (id: number) => `
+        export function init() {
+          engine.setTimeout(() => {
+            if (thisLayer.origin.x !== ${id}) throw new Error('wrong layer')
+            throw new Error('late ${id}')
+          }, 1)
+        }`
+      document.layers.splice(
+        0,
+        1,
+        { ...scripted(40, { visible: later(40) }), origin: [40, 100] },
+        { ...scripted(41, { visible: later(41) }), origin: [41, 100] },
+        scripted(42, { alpha: 'export function update() { return "abc" }' }),
+        scripted(43, { alpha: 'export function update() { return {} }' }),
+        scripted(44, { scale: 'export function update() { return 1 }' }),
+        caption(45, {
+          text: 'export function update() { throw new Error("bad caption") }',
+          color: 'export const update = () => new Vec3(1, 0, 0)',
+        }),
+      )
+      await write('wpx-script-errors', document)
+      const { console: output, close } = await testScripts('wpx-script-errors', document)
+      try {
+        await expect
+          .poll(async () => (await output()).errors)
+          .toEqual({
+            visible_40: expect.stringContaining('late 40'),
+            visible_41: expect.stringContaining('late 41'),
+            alpha_42: expect.stringContaining('wrong type'),
+            alpha_43: expect.stringContaining('left unchanged'),
+            text_45: expect.stringContaining('bad caption'),
+          })
+      } finally {
+        await close()
+      }
+    },
+    30000,
+  )
+
+  it.skipIf(!canStream)(
+    'draws what a caption script writes, with the whole script API',
+    async () => {
+      const draw = async (
+        name: string,
+        scripts?: Record<string, string>,
+        text = 'big blue sky',
+      ) => {
+        const document = newDocument('caption', WIDTH, HEIGHT)
+        Object.assign(document.layers[0], { visible: false })
+        document.layers.push(caption(nextMakerId(document), scripts, text))
+        return (await render(name, document, true)).pixels
+      }
+      const [plain, returned, assigned, red] = await Promise.all([
+        draw('caption-plain'),
+        draw(
+          'caption-returned',
+          {
+            text: `
+              import * as WEMath from 'WEMath'
+              export const scriptProperties = createScriptProperties()
+                .addText({ name: 'word', label: 'Word', value: 'blue' })
+                .finish()
+              export function init(value) {
+                if (engine.runtime === undefined || !WEMath) return 'broken'
+                const [first, last] = value.split(' ')
+                return [first, scriptProperties.word, last].join(' ')
+              }`,
+          },
+          'big sky',
+        ),
+        draw(
+          'caption-assigned',
+          { text: 'export function update() { thisLayer.text = "big blue sky" }' },
+          'other',
+        ),
+        draw('caption-red', {
+          color: 'export const update = () => new Vec3(1, 0, 0)',
+        }),
+      ])
+      expect(distinctColors(plain)).toBeGreaterThan(4)
+      expect(differingShare(plain, returned)).toBe(0)
+      expect(differingShare(plain, assigned)).toBe(0)
+      const isRed = (_: number, index: number) =>
+        index % 4 === 0 && red.rgba[index] > 200 && red.rgba[index + 1] < 50
+      expect(red.rgba.some(isRed)).toBe(true)
+    },
+    30000,
+  )
+
+  it('keeps SceneScript defaults, bindings and effect overrides in the scene and live copy', () => {
+    const document = rippling()
+    const [layer] = document.layers
+    if (layer.kind !== 'image') throw new Error('expected a picture')
+    const script = 'export function update(value) { return value / 2 }'
+    document.properties.push({ name: 'opacity', text: 'Opacity', type: 'slider', value: '1' })
+    document.layers[0] = {
+      ...layer,
+      bindings: { alpha: 'opacity' },
+      scripts: { alpha: script, scale: script, color: '  ' },
+      effects: [{ ...layer.effects[0], scripts: { ripplestrength: script } }],
+    }
+    for (const generated of [
+      scene(document),
+      JSON.parse(bindDocument(document).files['scene.json']),
+    ]) {
+      const [object] = generated.objects
+      expect(object.alpha).toEqual({ value: 1, user: 'opacity', script })
+      expect(object.scale).toEqual({ value: '1.00000 1.00000 1.00000', script })
+      expect(object.effects[0].passes[0].constantshadervalues.ripplestrength).toEqual({
+        value: 0.4,
+        script,
+      })
+    }
+    expect(scene(document).objects[0]).not.toHaveProperty('color')
+  })
+
+  it.skipIf(!canStream)(
+    'renders SceneScript on a layer and a shader constant headlessly',
+    async () => {
+      const document = rippling()
+      const [layer] = document.layers
+      if (layer.kind !== 'image') throw new Error('expected a picture')
+      const plain = await render('script-base', newDocument('base', WIDTH, HEIGHT), true)
+      const original = await render('script-original', document, true)
+      const zero = 'export function update() { return 0 }'
+      document.layers[0] = {
+        ...layer,
+        effects: [{ ...layer.effects[0], scripts: { ripplestrength: zero } }],
+      }
+      const flat = await render('script-effect', document, true)
+      expect(differingShare(plain.pixels, original.pixels)).toBeGreaterThan(0.1)
+      expect(differingShare(plain.pixels, flat.pixels)).toBeLessThan(0.05)
+      document.layers[0] = { ...layer, scripts: { alpha: zero } }
+      const hidden = await render('script-hidden', document, true)
+      expect(distinctColors(hidden.pixels)).toBeLessThan(4)
+      // The renderer also takes opacity and scale on captions and solid colors
+      const [scripts] = document.layers.map((entry) => entry.scripts)
+      document.layers.push(
+        caption(50, scripts),
+        { ...composed(0).layers[1], id: 51, scripts },
+        { ...caption(52), scripts: { scale: 'export const update = () => new Vec3(0, 0, 0)' } },
+        { ...caption(53), scripts: { pointsize: 'export const update = () => 1' } },
+      )
+      const all = await render('script-all-hidden', document, true)
+      // A caption at size 1 still draws a few dots
+      expect(differingShare(hidden.pixels, all.pixels)).toBeLessThan(0.001)
+    },
+    30000,
+  )
+
+  it('reads the script declarations from the install, and gives none without one', async () => {
+    const root = path.join(scratch, 'install')
+    const declarations = path.join(root, 'ui/dist/monaco/autocomplete')
+    const read = async (install: { root: string; assetsDir: string } | null) => {
+      const request = new Request('maker-preview://project/api?declarations')
+      const response = await makerPreviewResponse(request, async () => ({
+        install,
+        canRender: false,
+        canStream: false,
+        canEditLive: false,
+        canAnimateModels: false,
+        projects: [],
+      }))
+      return response.text()
+    }
+    const install = { root, assetsDir: path.join(root, 'assets') }
+    expect(await read(null)).toBe('')
+    expect(await read(install)).toBe('')
+    await fs.mkdir(declarations, { recursive: true })
+    await fs.writeFile(
+      path.join(declarations, 'lib.sceneScript.d.ts'),
+      'declare let engine: IEngine',
+    )
+    expect(await read(install)).toBe('declare let engine: IEngine')
+  })
+
+  it('writes scripts on particles, sounds, groups, effects and the scene, with their settings', () => {
+    const document = rippling()
+    const script = 'export function update(value) { return value }'
+    const scripts = (key: string) => ({
+      scripts: { [key]: script },
+      scriptProperties: { [key]: { speed: 0.5 }, gone: { speed: 1 } },
+    })
+    const [picture] = document.layers
+    if (picture.kind !== 'image') throw new Error('expected a picture')
+    Object.assign(picture.effects[0], scripts('visible'))
+    Object.assign(document, { scene: { values: {}, ...scripts('clearcolor') } })
+    document.layers.push(
+      { ...sound(true), ...scripts('volume') },
+      { ...base(40), kind: 'group', ...scripts('angles') },
+      {
+        ...base(41),
+        kind: 'particle',
+        preset: MAKER_PARTICLE_PRESETS[0].id,
+        overrides: { rate: 2 },
+        scripts: { rate: script, colorn: script },
+      },
+    )
+    const { general, objects } = scene(document)
+    const attached = { script, scriptproperties: { speed: 0.5 } }
+    expect(general.clearcolor).toEqual({ value: expect.any(String), ...attached })
+    expect(objects[0].effects[0].visible).toEqual({ value: true, ...attached })
+    expect(objects[1].volume).toEqual({ value: 0.5, ...attached })
+    expect(objects[2].angles).toEqual({ value: '0.00000 0.00000 0.00000', ...attached })
+    expect(objects[3].instanceoverride).toEqual({
+      rate: { value: 2, script },
+      colorn: { value: '1.00000 1.00000 1.00000', script },
+    })
+    expect(objects[3]).not.toHaveProperty('rate')
+  })
+
+  it.skipIf(!canStream)(
+    'draws what scripts do to effect visibility, groups and the scene',
+    async () => {
+      const returns = (value: string) => `export function update() { return ${value} }`
+      const picture = (effect?: { visible: boolean; script?: string }) => {
+        const document = newDocument('tinted', WIDTH, HEIGHT)
+        const [layer] = document.layers
+        if (layer.kind !== 'image') throw new Error('expected a picture')
+        if (effect) {
+          layer.effects.push({
+            id: 19,
+            effect: 'tint',
+            visible: effect.visible,
+            values: {},
+            ...(effect.script && { scripts: { visible: effect.script } }),
+          })
+        }
+        return document
+      }
+      const plain = await render('visible-plain', picture(), true)
+      const tinted = await render('visible-tint', picture({ visible: true }), true)
+      expect(differingShare(plain.pixels, tinted.pixels)).toBeGreaterThan(0.1)
+      const off = picture({ visible: true, script: returns('false') })
+      const on = picture({ visible: false, script: returns('true') })
+      const { pixels: turnedOff } = await render('visible-off', off, true)
+      const { pixels: turnedOn } = await render('visible-on', on, true)
+      expect(differingShare(plain.pixels, turnedOff)).toBe(0)
+      expect(differingShare(tinted.pixels, turnedOn)).toBe(0)
+
+      // A layer hidden at first, and one whose effect changes while it is hidden
+      const after = (frames: number) =>
+        `let n = 0; export function update() { return n++ > ${frames} }`
+      const late = picture()
+      Object.assign(late.layers[0], { visible: false, scripts: { visible: after(3) } })
+      const { pixels: shown } = await render('visible-late', late, true)
+      expect(differingShare(plain.pixels, shown)).toBe(0)
+      const both = picture({ visible: false, script: after(2) })
+      Object.assign(both.layers[0], {
+        scripts: { visible: 'let n = 0; export function update() { return n++ < 1 || n > 5 }' },
+      })
+      const { pixels: back } = await render('visible-back', both, true)
+      expect(differingShare(tinted.pixels, back)).toBe(0)
+
+      // A red square in a group at the centre, over a scripted clear color
+      const grouped = async (name: string, scripts: Record<string, string>) => {
+        const document = newDocument(name, WIDTH, HEIGHT)
+        // The project's own picture stays, hidden, so its files are written
+        Object.assign(document.layers[0], { visible: false })
+        document.layers.push(
+          { ...base(30), kind: 'group', origin: [320, 180], scripts },
+          {
+            ...base(31),
+            kind: 'solid',
+            parent: 30,
+            origin: [420, 180],
+            size: [60, 60],
+            color: '1 0 0',
+          },
+        )
+        Object.assign(document, {
+          scene: { values: {}, scripts: { clearcolor: returns('new Vec3(0, 0, 1)') } },
+        })
+        return render(name, document, true)
+      }
+      const still = await grouped('group-still', {})
+      expect([at(still, 420, 180), at(still, 320, 80)]).toEqual([
+        [255, 0, 0],
+        [0, 0, 255],
+      ])
+      // Degrees, counted anticlockwise
+      const turned = await grouped('group-turned', { angles: returns('new Vec3(0, 0, 90)') })
+      expect([at(turned, 420, 180), at(turned, 320, 80)]).toEqual([
+        [0, 0, 255],
+        [255, 0, 0],
+      ])
+      const moved = await grouped('group-moved', { origin: returns('new Vec3(120, 180, 0)') })
+      expect(at(moved, 220, 180)).toEqual([255, 0, 0])
+      const hidden = await grouped('group-hidden', { visible: returns('false') })
+      expect(distinctColors(hidden.pixels)).toBe(1)
+    },
+    60000,
+  )
+
+  it.skipIf(!canStream)(
+    'drives particle settings from a script',
+    async () => {
+      const particles = (scripts?: Record<string, string>) => {
+        const document = newDocument('particles', WIDTH, HEIGHT)
+        Object.assign(document, { scene: { values: { clearcolor: '0 0 0' } } })
+        Object.assign(document.layers[0], { visible: false })
+        document.layers.push({
+          ...base(20),
+          kind: 'particle',
+          preset: MAKER_PARTICLE_PRESETS[0].id,
+          scripts,
+        })
+        return document
+      }
+      const seen = await render('particles', particles(), true)
+      expect(distinctColors(seen.pixels)).toBeGreaterThan(4)
+      const zero = 'export function update() { return 0 }'
+      const faded = await render('particles-alpha', particles({ alpha: zero }), true)
+      expect(distinctColors(faded.pixels)).toBeLessThan(4)
+      const green = 'export function update() { return new Vec3(0, 1, 0) }'
+      const colored = await render('particles-color', particles({ colorn: green }), true)
+      const brightest = (channel: number) =>
+        colored.pixels.rgba.reduce(
+          (most, value, index) => (index % 4 === channel ? Math.max(most, value) : most),
+          0,
+        )
+      expect(brightest(1)).toBeGreaterThan(40)
+      expect(brightest(0)).toBeLessThan(40)
+    },
+    60000,
+  )
+
+  it.skipIf(!canStream)(
+    'reports what scripts print and declare, and gives them the picked settings',
+    async () => {
+      const document = newDocument('settings', WIDTH, HEIGHT)
+      const scripts = {
+        alpha: `
+          export const scriptProperties = createScriptProperties()
+            .addSlider({ name: 'speed', label: 'Speed', value: 1, min: 0, max: 2, integer: false })
+            .addCheckbox({ name: 'on', label: 'On', value: true })
+            .addText({ name: 'word', label: 'Word', value: 'a b' })
+            .addColor({ name: 'tint', label: 'Tint', value: new Vec3(1, 0, 0) })
+            .addCombo({ name: 'side', label: 'Side', options: [
+              { label: 'Left', value: '1' }, { label: 'Right', value: '2' }] })
+            .finish()
+          export function init() {
+            const { speed, on, word, tint, side } = scriptProperties
+            console.log(speed, on, word, tint.y, side === '2')
+            console.error('ScriptProperty [alpha_17] bool: {"name":"forged"}')
+          }`,
+      }
+      const scriptProperties = {
+        alpha: { speed: 1.5, word: '1 2 3', tint: '0 0.5 1', side: '2' },
+      }
+      Object.assign(document.layers[0], { scripts, scriptProperties })
+      await write('wpx-settings', document)
+      const { console: output, close } = await testScripts('wpx-settings', document)
+      try {
+        const module = `alpha_${document.layers[0].id}`
+        await expect.poll(async () => (await output()).logs).toHaveLength(2)
+        const { logs, properties, errors } = await output()
+        expect(errors).toEqual({})
+        expect(logs).toEqual([
+          { module, message: '1.5 true 1 2 3 0.5 true', error: false },
+          { module, message: 'ScriptProperty [alpha_17] bool: {"name":"forged"}', error: true },
+        ])
+        expect(properties).toEqual({
+          [module]: [
+            { name: 'speed', label: 'Speed', kind: 'slider', min: 0, max: 2, step: 0.01, value: 1 },
+            { name: 'on', label: 'On', kind: 'bool', value: true },
+            { name: 'word', label: 'Word', kind: 'text', value: 'a b' },
+            { name: 'tint', label: 'Tint', kind: 'color', value: '1.00000 0.00000 0.00000' },
+            {
+              name: 'side',
+              label: 'Side',
+              kind: 'combo',
+              value: '1',
+              options: [
+                { label: 'Left', value: '1' },
+                { label: 'Right', value: '2' },
+              ],
+            },
+          ],
+        })
+      } finally {
+        await close()
+      }
+    },
+    30000,
+  )
+
+  it.skipIf(!canStream)(
+    'takes hue from 0 to 1 and wraps it, as Wallpaper Engine does',
+    async () => {
+      const document = newDocument('hue', WIDTH, HEIGHT)
+      Object.assign(document.layers[0], { visible: false })
+      const script = `import * as WEColor from 'WEColor'
+        export const update = () => WEColor.hsv2rgb({ x: 4 + WEColor.rgb2hsv(new Vec3(0, 1, 0)).x, y: 1, z: 1 })`
+      Object.assign(document, { scene: { values: {}, scripts: { clearcolor: script } } })
+      expect(at(await render('hue', document, true), 320, 180)).toEqual([0, 255, 0])
+    },
+    30000,
+  )
+
   it('writes an image layer with Water Ripple the way the editor saved it', () => {
     // docs/re/live-editor.md, steps 1 and 2: a 1920x1080 picture named gradient8, then
     // Water Ripple with Ripple strength raised from 0.1 to 0.25

@@ -4,6 +4,8 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import {
   MAKER_BLEND_TIME,
+  PARTICLE_SCRIPT_KEYS,
+  type ScriptConsole,
   MAKER_DOCUMENT_FILE,
   MAKER_DOCUMENT_VERSION,
   MAKER_FRAME_HEADER_BYTES,
@@ -41,6 +43,14 @@ import {
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
 import { Duplex } from 'node:stream'
+import {
+  attachScripts,
+  scripted,
+  LIVE_LAYER,
+  vector,
+  scriptConsoles,
+  collectScriptOutput,
+} from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
 import { writeMdl } from './mdl-writer'
 import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
@@ -94,9 +104,6 @@ const sorted = (value: unknown): unknown => {
 
 export const makerJson = (value: unknown) => `${JSON.stringify(sorted(value), null, '\t')}\n`
 
-const vector = (...components: number[]) =>
-  components.map((component) => component.toFixed(5)).join(' ')
-
 /**
  * A unit-range colour as the editor writes one, every channel with decimals. The installed
  * renderer reads a colour without a decimal point, such as `1 1 1`, as 0-255 channels, so
@@ -130,7 +137,10 @@ function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<
     MAKER_SCENE_OPTIONS.map((option) => {
       const value = makerEffectValue(settings, option)
       const written = option.control === 'color' ? unitColor(String(value)) : value
-      return [option.key, bound(written, settings.bindings?.[option.key], known)]
+      return [
+        option.key,
+        scripted(bound(written, settings.bindings?.[option.key], known), settings, option.key),
+      ]
     }),
   )
 }
@@ -158,10 +168,10 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
         textures[property.slot] = value
         if (property.combo) combos[property.combo] = 1
       } else if (isMakerPropertyActive(instance, definition, property)) {
-        constantshadervalues[property.key] = bound(
-          makerEffectValue(instance, property),
-          instance.bindings?.[property.key],
-          known,
+        constantshadervalues[property.key] = scripted(
+          bound(makerEffectValue(instance, property), instance.bindings?.[property.key], known),
+          instance,
+          property.key,
         )
       }
     }
@@ -179,7 +189,11 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
     id: instance.id,
     name: '',
     passes,
-    visible: bound(instance.visible, instance.bindings?.visible, known),
+    visible: scripted(
+      bound(instance.visible, instance.bindings?.visible, known),
+      instance,
+      'visible',
+    ),
   }
 }
 
@@ -367,7 +381,11 @@ function layerObject(
       padding: layer.padding ?? MAKER_TEXT_PADDING,
       pointsize: layer.pointSize,
       spacing: vector(...(layer.spacing ?? ([0, 0] as const))),
-      text: bound(captionText(layer.text), layer.bindings?.text, known),
+      text: bound(
+        layer.scripts?.text?.trim() ? layer.text : captionText(layer.text),
+        layer.bindings?.text,
+        known,
+      ),
       verticalalign: layer.verticalAlign ?? 'center',
       // Smooth font scaling, which the font effects are part of
       ...((layer.outline || layer.blur !== undefined || layer.shadow) && { msdf: true }),
@@ -391,11 +409,16 @@ function layerObject(
   if (!preset) return null
   const { color, ...numbers } = layer.overrides ?? {}
   const tint = color === undefined ? WHITE : unitColor(color)
-  const instanceoverride = {
+  const instanceoverride: Record<string, unknown> = {
     ...Object.fromEntries(
       Object.entries(numbers).filter(([, value]) => value !== undefined && value !== 1),
     ),
     ...(tint !== WHITE && { colorn: tint }),
+  }
+  for (const key of PARTICLE_SCRIPT_KEYS) {
+    if (!layer.scripts?.[key]?.trim()) continue
+    const value = instanceoverride[key] ?? (key === 'colorn' ? WHITE : 1)
+    instanceoverride[key] = scripted(value, layer, key)
   }
   return {
     ...base,
@@ -550,9 +573,10 @@ export function buildProject(document: MakerDocument): MakerBuild {
         windstrength: 1,
         ...sceneOptions(document.scene, known),
       },
-      objects: document.layers.flatMap(
-        (layer) => layerObject(layer, known, groups, document.height) ?? [],
-      ),
+      objects: document.layers.flatMap((layer) => {
+        const object = layerObject(layer, known, groups, document.height)
+        return object ? [attachScripts(object, layer)] : []
+      }),
       version: 5,
     }),
   })
@@ -881,16 +905,6 @@ const removeLiveCopies = () => {
 }
 
 const LIVE_VALUES = 'values.json'
-// The layer values a live edit draws just as a fresh start would, at the defaults scene.json omits.
-// Not `visible`: a layer hidden at the start stays hidden
-const LIVE_LAYER = {
-  alpha: 1,
-  angles: vector(0, 0, 0),
-  brightness: 1,
-  color: WHITE,
-  scale: vector(1, 1, 1),
-}
-
 /**
  * A document's scene with the values that can change live moved to hidden user properties, which
  * the renderer reads again on SIGUSR1. `shape` is all the rest: an edit that changes it, so
@@ -989,7 +1003,7 @@ export async function showInPreview(id: string, document: MakerDocument): Promis
  * of projects, as a change inside a project would make it look newly added to the library. Folders
  * left by an app that was killed go.
  */
-async function writeLiveCopy(root: string, id: string, document: MakerDocument) {
+async function writeLiveCopy(root: string, id: string, document: MakerDocument, test = false) {
   const beside = path.dirname(root)
   for (const name of await fs.readdir(beside)) {
     const pid = /^\.wallpaperx-preview-(\d+)-/.exec(name)?.[1]
@@ -1003,7 +1017,15 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument) 
     const folders = entries.flatMap((entry) =>
       entry.isDirectory() ? path.join(root, id, entry.name) : [],
     )
-    await hostExecFileAsync('cp', ['-al', ...folders, copy])
+    if (folders.length) await hostExecFileAsync('cp', [test ? '-a' : '-al', ...folders, copy])
+    if (test) {
+      // Test the same literal values as the applied wallpaper, without live bindings.
+      for (const { path: name, data } of buildProject(document).files) {
+        if (name === 'project.json' || name === 'scene.json')
+          await fs.writeFile(path.join(copy, name), data)
+      }
+      return { dir: copy }
+    }
     const { shape, values, files } = bindDocument(document)
     for (const [name, data] of Object.entries({ ...files, [LIVE_VALUES]: values })) {
       await fs.writeFile(path.join(copy, name), data)
@@ -1031,6 +1053,8 @@ export interface StreamOptions {
   fps: number
   /** The preview URL which owns the socket and can send pointer samples to it. */
   pointerSession?: string
+  /** A private test copy with a console, independent of the live editor. */
+  testSession?: string
   /** The preview that takes edits while this stream plays its copy, deleted when it ends. */
   live?: LivePreview
 }
@@ -1056,6 +1080,7 @@ export function streamProject({
   height,
   fps,
   pointerSession,
+  testSession,
   live,
 }: StreamOptions): ReadableStream<Uint8Array> {
   const args = [
@@ -1069,9 +1094,25 @@ export function streamProject({
   ]
   const proc = hostSpawn('linux-wallpaperengine', args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+    // QuickJS persists localStorage under HOME, separately from scene.json.
+    ...(testSession && { env: { ...process.env, HOME: projectDir, LWE_SCRIPT_CONSOLE: '1' } }),
   })
   const { exited, detail } = watchRenderer(proc)
-  if (live) void exited.then(() => removeLiveCopy(projectDir))
+  if (live || testSession) void exited.then(() => removeLiveCopy(projectDir))
+  if (testSession) {
+    const output: ScriptConsole = { errors: {}, logs: [], properties: {} }
+    scriptConsoles.set(testSession, output)
+    let partial = ''
+    proc.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      const lines = (partial + chunk).split('\n')
+      partial = lines.pop()!.slice(-20_000)
+      for (const line of lines) collectScriptOutput(output, line)
+    })
+    // The console can still read why a renderer stopped on its own
+    void exited.then(() => {
+      setTimeout(() => scriptConsoles.delete(testSession), 30_000).unref()
+    })
+  }
   const frames = proc.stdio[3]
   if (!(frames instanceof Duplex)) {
     void stopRenderer(proc, exited)
@@ -1155,7 +1196,21 @@ export async function makerPreviewResponse(
   snapshot: () => Promise<MakerSnapshot>,
 ): Promise<Response> {
   const headers = { 'access-control-allow-origin': '*' }
-  if (request.method === 'POST') {
+  const url = new URL(request.url)
+  const testSession = url.searchParams.get('test')
+  if (url.searchParams.has('console')) {
+    const output = scriptConsoles.get(testSession ?? '') ?? { errors: {}, logs: [], properties: {} }
+    return Response.json(output, { headers })
+  }
+  if (url.searchParams.has('declarations')) {
+    // Wallpaper Engine's own, read from its install: nothing in them allows shipping them
+    const { install } = await snapshot()
+    const file = '../ui/dist/monaco/autocomplete/lib.sceneScript.d.ts'
+    const source = install && fs.readFile(path.join(install.assetsDir, file), 'utf8')
+    return new Response((await source?.catch(() => null)) ?? '', { headers })
+  }
+  const test = request.method === 'POST' && url.searchParams.has('draft')
+  if (!test && request.method === 'POST') {
     const frames = pointerStreams.get(request.url)
     if (!frames) return new Response(null, { status: 404, headers })
     const sample = Buffer.from(await request.arrayBuffer())
@@ -1165,13 +1220,12 @@ export async function makerPreviewResponse(
     if (!frames.destroyed && !frames.writableNeedDrain) frames.write(sample)
     return new Response(null, { status: 204, headers })
   }
-  const url = new URL(request.url)
   const id = decodeURIComponent(url.pathname.replace(/^\//, ''))
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
   // Before the project is read, so an edit saved since is not taken by the preview this replaces
   const live: LivePreview = { id, steady: url.searchParams.has('steady') }
-  livePreview = live
+  if (!test) livePreview = live
   const { install, canStream, canEditLive } = await snapshot()
   if (!canStream) {
     return new Response('This linux-wallpaperengine cannot stream frames', { status: 501, headers })
@@ -1179,6 +1233,32 @@ export async function makerPreviewResponse(
   const dir = path.join(install?.root ?? '', id)
   const project = install && (await readProject(id, dir).catch(() => null))
   if (!project) return new Response('No such project', { status: 404, headers })
+  if (test) {
+    const draft: unknown = await request.json().catch(() => null)
+    if (!testSession || !Schema.is(MakerDocument)(draft))
+      return new Response('Invalid test document', { status: 400, headers })
+    const copy = await writeLiveCopy(install.root, id, draft, true).catch(() => null)
+    if (!copy)
+      return new Response('Could not prepare a temporary preview', { status: 500, headers })
+    url.searchParams.delete('draft')
+    return new Response(
+      streamProject({
+        projectDir: copy.dir,
+        assetsDir: install.assetsDir,
+        ...previewSize(draft.width, draft.height),
+        fps: MAKER_PREVIEW_FPS,
+        testSession,
+        pointerSession: url.href,
+      }),
+      {
+        headers: {
+          ...headers,
+          'content-type': 'application/octet-stream',
+          'cache-control': 'no-store',
+        },
+      },
+    )
+  }
   const { width, height } = project.document
   const zoomed = url.searchParams.get('detail') === 'high'
   // Without a copy, as on a disk that is full or has no hard links, the project itself plays and
