@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, rmSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
@@ -16,7 +17,10 @@ import {
   MAKER_PREVIEW_FPS,
   MAKER_PREVIEW_SIDE,
   MAKER_ZOOMED_PREVIEW_SIDE,
+  MAKER_MASK_DIR,
   MAKER_PARTICLE_PRESETS,
+  MAKER_PICTURE_MATERIAL,
+  MAKER_SURFACE_MAPS,
   MAKER_TEXT_PADDING,
   MAKER_PARTICLE_VALUES,
   MAKER_PROJECT_PREFIX,
@@ -69,6 +73,7 @@ import {
 import { hostExecFileAsync, hostSpawn } from './host'
 import { writeMdl } from './mdl-writer'
 import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
+import { joinChannels } from './tex'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
 //
@@ -90,8 +95,17 @@ export interface MakerCopy {
   particle?: { folder: string; perspective: boolean }
 }
 
+/** A picture's surface map, put together from the masks of its channels (`MAKER_SURFACE_MAPS`). */
+export interface MakerSurface {
+  /** The texture to write, by its stem under materials/. */
+  to: string
+  /** The texture each channel is read from, if it has one. */
+  channels: Array<string | null>
+}
+
 export interface MakerBuild {
   files: MakerFile[]
+  surfaces: MakerSurface[]
   copies: MakerCopy[]
   usesDepthShader: boolean
 }
@@ -784,6 +798,66 @@ function propertyEntry(property: MakerUserProperty, index: number) {
   }
 }
 
+/** A picture's material, with the surface map it reads if it has one. */
+function pictureMaterial(
+  { flag, animated, material }: Extract<MakerLayer, { kind: 'image' }>,
+  texture: string,
+): { json: unknown; surface?: MakerSurface } {
+  const base = {
+    blending: material?.blending ?? 'translucent',
+    cullmode: 'nocull',
+    depthtest: 'disabled',
+    depthwrite: 'disabled',
+  }
+  if (flag) {
+    const pass = {
+      ...base,
+      shader: 'flag',
+      textures: [texture, 'flag/flag_normal', 'flag/cloth'],
+      combos: { TINT: 0 },
+      constantshadervalues: { Speed: flag.speed, Strength: flag.strength },
+    }
+    return { json: { passes: [pass] } }
+  }
+  const settings = { values: material?.values ?? {} }
+  const combos: Record<string, number> = animated ? { SPRITESHEET: 1 } : {}
+  const values: Record<string, MakerValue> = {}
+  const textures: Array<string | null> = [texture]
+  const channels: Array<string | null> = MAKER_SURFACE_MAPS.map(() => null)
+  for (const property of MAKER_PICTURE_MATERIAL) {
+    const { key } = property
+    const active = isMakerPropertyActive(settings, { properties: MAKER_PICTURE_MATERIAL }, property)
+    const value = settings.values[key]
+    if (!active || value === undefined || value === '') continue
+    if (property.target === 'combo') combos[key] = Number(value)
+    else if (property.control !== 'texture') {
+      values[key] = property.control === 'color' ? unitColor(String(value)) : value
+    } else {
+      const channel = MAKER_SURFACE_MAPS.findIndex((map) => key === `${map}_map`)
+      if (channel < 0) textures[property.slot] = String(value)
+      else channels[channel] = String(value)
+      if (property.combo) combos[property.combo] = 1
+    }
+  }
+  const surface = channels.some((channel) => channel !== null) && {
+    // Named after what is in it, so painting a stroke makes a new one
+    to: `${MAKER_MASK_DIR}/surface_${createHash('sha1').update(channels.join(' ')).digest('hex')}`,
+    channels,
+  }
+  if (surface) {
+    textures[2] = surface.to
+    combos.PBRMASKS = 1
+  }
+  const pass = {
+    ...base,
+    shader: 'genericimage4',
+    textures: Array.from(textures, (slot) => slot ?? null),
+    combos,
+    ...(Object.keys(values).length > 0 && { constantshadervalues: values }),
+  }
+  return { json: { passes: [pass] }, ...(surface && { surface }) }
+}
+
 /**
  * Everything a scene project consists of besides its textures: project.json, scene.json, a
  * model and material per image layer, the maker's own document, and the list of effect and
@@ -802,7 +876,9 @@ export function buildProject(
   const files: MakerFile[] = []
   const copies = new Map<string, MakerCopy>()
   const models = new Map<number, string>()
-  const materials = new Set<string>()
+  const surfaces = new Map<string, MakerSurface>()
+  // The material each texture's first layer wrote
+  const materials = new Map<string, string>()
 
   for (const layer of document.layers) {
     for (const instance of makerLayerEffects(layer)) {
@@ -814,50 +890,29 @@ export function buildProject(
       const shared = materials.has(layer.texture)
       const stem = shared ? `layers/${layer.id}/${layer.texture}` : layer.texture
       models.set(layer.id, stem)
-      materials.add(layer.texture)
+      const { json, surface } = pictureMaterial(layer, layer.texture)
+      if (surface) surfaces.set(surface.to, surface)
+      const material = makerJson(json)
+      // A copy with settings of its own needs a material of its own too
+      const own = shared && !layer.puppet && materials.get(layer.texture) !== material
+      const file = `materials/${own ? stem : layer.texture}.json`
+      if (!shared) materials.set(layer.texture, material)
       files.push({
         path: `models/${stem}.json`,
         data: makerJson({
           autosize: true,
-          material: `materials/${layer.texture}.json`,
+          material: file,
           ...(layer.puppet && { puppet: layer.puppet.model }),
           ...(layer.skeleton && { puppet: skeletonFile(stem) }),
         }),
       })
       if (layer.skeleton) {
-        const model = skeletonModel(layer.skeleton, layer.size, `materials/${layer.texture}.json`)
+        const model = skeletonModel(layer.skeleton, layer.size, file)
         files.push({ path: skeletonFile(stem), data: writeMdl(model) })
       }
       // A puppet keeps the material it came with, which adding it wrote
-      if (shared || layer.puppet) continue
-      files.push({
-        path: `materials/${layer.texture}.json`,
-        data: makerJson({
-          passes: [
-            {
-              blending: 'translucent',
-              cullmode: 'nocull',
-              depthtest: 'disabled',
-              depthwrite: 'disabled',
-              ...(layer.flag
-                ? {
-                    shader: 'flag',
-                    textures: [layer.texture, 'flag/flag_normal', 'flag/cloth'],
-                    combos: { TINT: 0 },
-                    constantshadervalues: {
-                      Speed: layer.flag.speed,
-                      Strength: layer.flag.strength,
-                    },
-                  }
-                : {
-                    shader: 'genericimage4',
-                    textures: [layer.texture],
-                    combos: layer.animated ? { SPRITESHEET: 1 } : {},
-                  }),
-            },
-          ],
-        }),
-      })
+      if ((shared && !own) || layer.puppet) continue
+      files.push({ path: file, data: material })
     }
     if (layer.kind === 'particle') {
       const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
@@ -964,6 +1019,7 @@ export function buildProject(
   return {
     files,
     copies: [...copies.values()],
+    surfaces: [...surfaces.values()],
     usesDepthShader:
       !native && document.layers.some(({ kind }) => kind === 'model' || kind === 'particle'),
   }
@@ -1043,6 +1099,17 @@ export async function writeProject(
     const target = path.join(projectDir, file.path)
     await fs.mkdir(path.dirname(target), { recursive: true })
     await fs.writeFile(target, file.data)
+  }
+  for (const { to, channels } of build.surfaces) {
+    const target = path.join(projectDir, `materials/${to}.tex`)
+    if (existsSync(target)) continue
+    const masks = await Promise.all(
+      channels.map(async (stem) =>
+        stem === null ? null : fs.readFile(path.join(projectDir, `materials/${stem}.tex`)),
+      ),
+    )
+    await fs.mkdir(path.dirname(target), { recursive: true })
+    await fs.writeFile(target, joinChannels(masks))
   }
   if (!assetsDir) return
   if (build.usesDepthShader) await guardDepthShader(projectDir, assetsDir)
@@ -1379,15 +1446,16 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
       }
     }
   }
-  // The renderer reads a model once, so new bones start it again
+  // The renderer reads a model and its material once, so new bones or light start it again
   const skeletons = document.layers.flatMap((layer) =>
     layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
   )
+  const materials = files.filter((file) => file.path.startsWith('materials/'))
   // The renderer doesn't read a path's own points: what follows it moves by its live position
   const objects = scene.objects.map(
     ({ path: _path, pathquality: _quality, ...object }: Record<string, unknown>) => object,
   )
-  const shape = makerJson([{ ...scene, objects }, project.general, skeletons])
+  const shape = makerJson([{ ...scene, objects }, project.general, skeletons, materials])
   Object.assign(project.general.properties, properties)
   return {
     shape,

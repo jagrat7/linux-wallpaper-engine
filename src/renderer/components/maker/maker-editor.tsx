@@ -92,6 +92,7 @@ import { EditorWorkspace } from './editor-workspace'
 import { EditorMenus } from './editor-menus'
 import { EditorDock, useEditorLog, type Dock } from './editor-dock'
 import { AssetBrowser } from './asset-browser'
+import { RendererContext } from './renderer-context'
 import { PreviewTools, useEditorView } from './preview-tools'
 import { ProjectDialog, type ProjectOperation } from './project-dialog'
 
@@ -883,9 +884,11 @@ export function MakerEditor({
   )
 
   return (
-    <OwnEffectsContext value={own.context}>
-      {content}
-      {own.dialogs}
-    </OwnEffectsContext>
+    <RendererContext value={snapshot}>
+      <OwnEffectsContext value={own.context}>
+        {content}
+        {own.dialogs}
+      </OwnEffectsContext>
+    </RendererContext>
   )
 }

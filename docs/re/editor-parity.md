@@ -33,6 +33,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
 | 24 | Whole-screen layers | [x] Post-processing and full composition layers; see [Whole-screen layers](#whole-screen-layers) |
 | 25 | Writing and importing effects | [x] An editor for an effect's shaders and materials, with its settings read from them; see [Effects of your own](#effects-of-your-own) |
+| 26 | Light, reflections and native blending on pictures | [x] For pictures with a material of their own; see [Picture materials](#picture-materials). [ ] Puppets keep the material they came with |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -91,6 +92,26 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 
 **Import effects** lists the effects in the Workshop items Steam has downloaded, or in any folder, and copies one with the materials, shaders, includes and textures that come with it. Those get names of their own in the project, under `workshop/<item>/<name>/` or `effects/<name>/`, so no import writes over another or over an edited one. No asset item was installed to try this on; the layout is that of the effects inside installed scenes.
 
+## Picture materials
+
+**Material** on a picture sets the shader pictures are drawn with (`assets/shaders/genericimage4.frag`): lighting, reflection, a normal map, roughness, metal, specular tint, and glow. Wallpaper Engine packs the metal, roughness, reflection and glow maps in the channels of one texture. Create takes a painted or picked mask for each and puts them together when it saves (`joinChannels` in `src/main/utils/tex.ts`). A reflection needs a normal map to show, as in the shader.
+
+**Blending** is the material's own `blending`, a blend state of the graphics card, and not the layer's blend mode. This is where 2.9 added subtractive, modulate 2×, negative tint, inverse multiply and modulated additive: they are not in `common_blending.h`, but in the table of material modes in `wallpaper64.exe` 2.9.74 (`0x1405de250`). The function at `0x140328ac0` makes the states, which the renderer copies:
+
+| Mode | Source | Below | Operation |
+| --- | --- | --- | --- |
+| `screen` | 1 | 1 − source | add |
+| `multiply` | below | 1 − source alpha | add |
+| `subtractive` | source alpha | 1 | below − source |
+| `exclusion` | 1 − below | 1 − source | add |
+| `lighten`, `darken` | 1 | 1 | largest, smallest |
+| `modulate2x` | below | source | add |
+| `negativetint` | 1 − below | 1 − source alpha | add |
+| `inversemultiply` | 0 | 1 − source | add |
+| `modulatedadditive` | below | 1 | add |
+
+They leave the alpha as it is, and need a renderer that lists `material-blending`.
+
 ## 3D models and puppets
 
 **Puppets work.** Add takes a compiled `.mdl` from the project folder it was made in, or one inside a `scene.pkg` (`src/main/utils/pkg.ts`), or the `_puppet.json` Wallpaper Engine's editor saves, which the app compiles itself (`src/main/utils/puppet-source.ts`). It brings the picture its material names, and the material as it is: its shader, combos, values and other pictures. A puppet is a picture layer with a `puppet` (`packages/contracts/src/maker.ts`), so effects, blend modes and groups work on it. Its animations are read from the file (`src/main/utils/mdl.ts`); each has a speed, a strength, and whether it adds to the ones before it, which become scene.json's `animationlayers`. All 64 rigged puppets in the local Workshop library, versions 13 to 23, read the same as `dev/re/tools/mdl.py` reads them.
@@ -103,7 +124,7 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 - IK (`FUN_14026d9b0`): FABRIK in ten rounds. A controller of kind 0 is the target, one of kind 1 the side the joints bend to, and the last bone takes the target's angle.
 - `blendin`, `blendout` and `blendtime` (`FUN_140268950`): linear, over at most half the clip. A clip that repeats fades in once, but out at every end.
 
-**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. `general.lightconfig` counts them, as Wallpaper Engine picks its shaders by it. They light 3D models only: a picture takes light in Wallpaper Engine when its material turns `LIGHTING` on, which Create doesn't offer. Shadows, volumetric light and light cookies are left out.
+**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. `general.lightconfig` counts them, as Wallpaper Engine picks its shaders by it. They light 3D models, and pictures whose material turns `LIGHTING` on; see [Picture materials](#picture-materials). Shadows, volumetric light and light cookies are left out.
 
 **OBJ and FBX files become 3D models** (`src/main/utils/model-scene.ts`). three.js reads them, and `src/main/utils/mdl-writer.ts` writes the `.mdl`: version 19 for one that stands still, which every version of the renderer draws, and 23 for one with bones. An FBX brings its bones and animations, sampled 30 times a second. Each material gets its picture (PNG, JPEG or TGA, beside the file or inside it) or its plain colour. three.js 0.183 misreads turns whose X, Y and Z have different keys, which is how Blender writes them, so `src/main/utils/fbx-keys.ts` evens them out first.
 

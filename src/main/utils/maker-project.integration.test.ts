@@ -200,6 +200,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canWrapLoop: help.includes('wraploop'),
       canAnimateLayers: help.includes('layer-keyframes'),
       canReportShaders: help.includes('shader-errors'),
+      canBlendMaterials: help.includes('material-blending'),
       canRunEvents: help.includes('animation-events'),
       projects: [],
     }
@@ -358,6 +359,7 @@ async function testScripts(id: string, document: MakerDocument) {
     canWrapLoop: false,
     canAnimateLayers: false,
     canReportShaders: help.includes('shader-errors'),
+    canBlendMaterials: help.includes('material-blending'),
     canRunEvents: false,
     projects: [],
   })
@@ -1195,6 +1197,7 @@ describe('scene project generator', () => {
         canWrapLoop: false,
         canAnimateLayers: false,
         canReportShaders: help.includes('shader-errors'),
+        canBlendMaterials: help.includes('material-blending'),
         canRunEvents: false,
         projects: [],
       }))

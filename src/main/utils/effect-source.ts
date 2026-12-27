@@ -42,6 +42,8 @@ interface Metadata {
   combo?: string
   options?: Record<string, number>
   require?: Record<string, number>
+  /** One of what it requires is enough. */
+  requireany?: boolean
   /** What the editor's brush paints in the slot: `opacitymask`, `flowmask`, `rgbmask` or `depth`. */
   mode?: string
   /** How the compiler stores a picture for the slot: `normalmap`, `r8`, `rg88`. */
@@ -110,6 +112,7 @@ function readMetadata(json: string): Metadata | null {
       range[1] > range[0] && { range: [range[0], range[1]] }),
     int: found.int === true,
     hidden: found.hidden === true,
+    requireany: found.requireany === true,
     options: numbersIn(found.options),
     require: numbersIn(found.require),
   }
@@ -153,6 +156,8 @@ function* annotations(
 
 // "#if PERSPECTIVE == 0", "#if NUMBLENDTEXTURES >= 2", "#if PERSPECTIVE == 0 → #else", "#if MASK"
 const BRANCH_PATTERN = /^#if (\w+)(?: (==|>=) (\d+))?( → #else)?$/
+// "#if LIGHTING || REFLECTION" and "#if REFLECTION && NORMALMAP"
+const JOINED_PATTERN = /^#if (\w+(?: (\|\||&&) \w+)(?: \2 \w+)*)$/
 
 /**
  * The #if branches every use of a uniform sits in. A uniform can be declared at the top of a
@@ -183,10 +188,17 @@ function usageBranches(read: EffectReader, { file, uniform }: Annotation): strin
 
 function conditionsFor(
   branches: Iterable<string>,
-  require: Record<string, number> = {},
+  { require = {}, requireany }: Pick<Metadata, 'require' | 'requireany'>,
 ): MakerCondition[] {
   const result: MakerCondition[] = []
   for (const branch of branches) {
+    const joined = JOINED_PATTERN.exec(branch)
+    if (joined) {
+      const on = joined[1].split(/\W+/).map((key) => ({ key, value: 0, negate: true }))
+      if (joined[2] === '&&') result.push(...on)
+      else result.push({ ...on[0], or: on.slice(1) })
+      continue
+    }
     const match = BRANCH_PATTERN.exec(branch)
     // Not a condition we can evaluate: treat the property as live
     if (!match) continue
@@ -201,7 +213,8 @@ function conditionsFor(
       ...(atLeast && { atLeast }),
     })
   }
-  for (const [key, value] of Object.entries(require)) result.push({ key, value })
+  const [first, ...rest] = Object.entries(require).map(([key, value]) => ({ key, value }))
+  if (first) result.push(...(requireany ? [{ ...first, or: rest }] : [first, ...rest]))
   return result
 }
 
@@ -280,9 +293,15 @@ function control(
   return null
 }
 
-const holds = (fixed: Map<string, number>, { key, value, negate, atLeast }: MakerCondition) => {
+const holds = (
+  fixed: Map<string, number>,
+  { key, value, negate, atLeast, or = [] }: MakerCondition,
+): boolean => {
   const current = fixed.get(key) ?? 0
-  return (atLeast ? current >= value : current === value) !== Boolean(negate)
+  return (
+    (atLeast ? current >= value : current === value) !== Boolean(negate) ||
+    or.some((other) => holds(fixed, other))
+  )
 }
 
 const PAINTS: Partial<Record<string, MakerPaint>> = {
@@ -356,6 +375,9 @@ function properties(
       [...textures.values()].flatMap((slot) => pickable(slot)?.combo ?? []),
     ),
   ])
+  // Whether it can change here, by any of the combos it names
+  const open = ({ key, or = [] }: MakerCondition) =>
+    offered.has(key) || or.some((other) => offered.has(other.key))
   const fixedCombos = declared
     .filter(({ directive, id }) => directive && !offered.has(id))
     .map(({ id, value }) => [id, Number(value)] as const)
@@ -367,13 +389,10 @@ function properties(
     const fixed = fixedByPass[passIndex]
     for (const setting of settings) {
       const { id, directive, metadata, branches, value } = setting
-      const all = conditionsFor(
-        new Set([...branches, ...usageBranches(read, setting)]),
-        metadata.require,
-      )
+      const all = conditionsFor(new Set([...branches, ...usageBranches(read, setting)]), metadata)
       // A branch a fixed combo never selects: this declaration is dead
-      if (all.some((condition) => !offered.has(condition.key) && !holds(fixed, condition))) continue
-      const when = all.filter((condition) => offered.has(condition.key))
+      if (all.some((condition) => !open(condition) && !holds(fixed, condition))) continue
+      const when = all.filter(open)
       const shape = control(setting, value, locale)
       if (!shape) continue
 
@@ -410,8 +429,8 @@ function properties(
       const picked = pickable(annotated)
       if (!picked) continue
       const { annotation, combo } = picked
-      const all = conditionsFor(annotation.branches, annotation.metadata.require)
-      if (all.some((condition) => !offered.has(condition.key) && !holds(fixed, condition))) continue
+      const all = conditionsFor(annotation.branches, annotation.metadata)
+      if (all.some((condition) => !open(condition) && !holds(fixed, condition))) continue
       const key = `texture_${slot}`
       const existing = byKey.get(key)
       if (existing) {
@@ -421,7 +440,7 @@ function properties(
         })
         continue
       }
-      const when = all.filter((condition) => offered.has(condition.key))
+      const when = all.filter(open)
       const name = label(annotation.metadata.label, key)
       const paint = PAINTS[annotation.metadata.mode ?? '']
       const seen = (labelCounts.get(name) ?? 0) + 1
@@ -443,6 +462,10 @@ function properties(
   })
   return [...byKey.values()]
 }
+
+/** What a shader's annotations offer, for a material that sets nothing itself. */
+export const readShader = (shader: string, read: EffectReader, locale: EffectLocale = {}) =>
+  properties(read, [readPass(read, { shader })], locale)
 
 /**
  * An effect from its `effects/<id>/effect.json` and the materials and shaders that names. Throws

@@ -18,6 +18,7 @@ import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
   canHaveBones,
+  hasMaterial,
   changeLayer,
   keyed,
   layerCovers,
@@ -44,6 +45,7 @@ import { InspectorRow } from './inspector-row'
 import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
 import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
+import { PictureMaterial } from './picture-material'
 import { NameField } from './name-field'
 import { SwitchRow } from './switch-row'
 import { ValueSlider } from './value-slider'
@@ -245,6 +247,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           </InspectorRow>
         </>
       )}
+
+      {hasMaterial(layer) && <PictureMaterial layer={layer} change={change} />}
 
       {layer.kind === 'light' && (
         <LightSettings

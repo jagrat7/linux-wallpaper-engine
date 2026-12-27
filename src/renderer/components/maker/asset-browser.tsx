@@ -95,7 +95,7 @@ const assets: Asset[] = [
     category: 'Utilities',
     name: 'Light',
     kind: 'light',
-    description: 'Light a 3D model with a point, spot, directional or tube light.',
+    description: 'Light 3D models and lit pictures with a point, spot, directional or tube light.',
   },
   {
     category: 'Presets',

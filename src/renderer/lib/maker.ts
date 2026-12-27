@@ -29,6 +29,7 @@ import {
   type MakerEffectProperty,
   type MakerLayer,
   type MakerLayerKind,
+  type MakerPictureMaterial,
   type MakerImageInput,
   type MakerSceneSettings,
   type MakerUserProperty,
@@ -768,6 +769,45 @@ export const setEffectValue = (
   property: MakerEffectProperty,
   value: MakerValue,
 ): MakerDocument => setValue(document, effectOwner(document, layerId, instance), property, value)
+
+/** Whether a picture's own material can be set: a model file brings its own, as does a flag. */
+export const hasMaterial = (layer: MakerLayer): layer is PictureLayer =>
+  layer.kind === 'image' && layer.texture !== undefined && !layer.puppet && !layer.flag
+
+const changeMaterial = (
+  document: MakerDocument,
+  layerId: number,
+  change: (material: MakerPictureMaterial) => MakerPictureMaterial,
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) => {
+    if (!hasMaterial(layer)) return layer
+    const material = change(layer.material ?? { values: {} })
+    const plain = Object.keys(material.values).length === 0 && !material.blending
+    return { ...layer, material: plain ? undefined : material }
+  })
+
+/** Sets a value of a picture's own material, keeping only changes from the default. */
+export const setMaterialValue = (
+  document: MakerDocument,
+  layerId: number,
+  { key, default: initial }: MakerEffectProperty,
+  value: MakerValue,
+): MakerDocument =>
+  changeMaterial(document, layerId, (material) => {
+    const rest = without(material.values, key) ?? {}
+    return { ...material, values: value === initial ? rest : { ...rest, [key]: value } }
+  })
+
+/** Sets how a picture goes over what is below it. */
+export const setMaterialBlending = (
+  document: MakerDocument,
+  layerId: number,
+  blending: MakerPictureMaterial['blending'],
+): MakerDocument =>
+  changeMaterial(document, layerId, (material) => ({
+    ...material,
+    blending: blending === 'translucent' ? undefined : blending,
+  }))
 
 // Scene options the renderer reads only as plain numbers, so a user property cannot drive them
 const UNBINDABLE = new Set([

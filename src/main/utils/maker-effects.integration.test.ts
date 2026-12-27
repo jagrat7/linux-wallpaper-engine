@@ -6,6 +6,8 @@ import { afterAll, describe, expect, it } from 'vite-plus/test'
 import type {
   MakerDocument,
   MakerEffectFile,
+  MakerLayer,
+  MakerPictureMaterial,
   MakerValue,
   ScriptConsole,
 } from '@wallpaperx/contracts/maker'
@@ -19,6 +21,7 @@ import {
 import { readEffect } from './effect-source'
 import { hostCommandExists } from './host'
 import {
+  bindDocument,
   buildProject,
   makerPreviewResponse,
   newDocument,
@@ -118,6 +121,29 @@ it('writes a layer over everything as Wallpaper Engine saves it, whatever the do
   expect(object('canvas')).toMatchObject({ image: 'models/util/projectlayer.json', ...place })
 })
 
+type Picture = Extract<MakerLayer, { kind: 'image' }>
+
+const picture = (
+  id: number,
+  material?: MakerPictureMaterial,
+  more: Partial<Picture> = {},
+): Picture => ({
+  kind: 'image',
+  id,
+  name: `Picture ${id}`,
+  visible: true,
+  origin: [WIDTH / 2, HEIGHT / 2],
+  texture: 'plain',
+  size: [WIDTH, HEIGHT],
+  scale: [1, 1],
+  effects: [],
+  material,
+  ...more,
+})
+const plainTexture = (...pixel: number[]) => ({
+  'materials/plain.tex': encodeTex({ width: 4, height: 4, rgba: fill(4, 4, ...pixel) }),
+})
+
 /** The colour at a spot, given as shares of the width and height. */
 const colorAt = ({ width, height, rgba }: Pixels, x: number, y = 0.5) => {
   const at = (Math.floor(y * height) * width + Math.floor(x * width)) * 4
@@ -157,6 +183,192 @@ it('keeps pass ids apart when an effect was given more passes than its ids leave
   ]
   expect(new Set(ids).size).toBe(ids.length)
   expect(written.map((effect: { id: number }) => effect.id)).toEqual([18, 20, 21])
+
+it('gives pictures that share a texture materials of their own only when they differ', () => {
+  const document = newDocument('shared', WIDTH, HEIGHT, null)
+  const lit: MakerPictureMaterial = {
+    values: { LIGHTING: true, roughness: 0.2, metallic_map: 'masks/a' },
+  }
+  document.layers.push(picture(17), picture(18), picture(19, lit), picture(20, lit))
+  const { files, surfaces } = buildProject(document)
+  const json = (name: string) =>
+    JSON.parse(String(files.find((file) => file.path === name)?.data ?? 'null'))
+  const material = (id: number) => json(json(`models/layers/${id}/plain.json`).material)
+  expect(material(18)).toEqual(json('materials/plain.json'))
+  expect(json('materials/layers/18/plain.json')).toBeNull()
+  expect(surfaces).toEqual([{ to: surfaces[0].to, channels: ['masks/a', null, null, null] }])
+  expect(material(19).passes[0]).toMatchObject({
+    blending: 'translucent',
+    combos: { LIGHTING: 1, METALLIC_MAP: 1, PBRMASKS: 1 },
+    constantshadervalues: { roughness: 0.2 },
+    textures: ['plain', null, surfaces[0].to],
+  })
+  // The renderer reads a material once, so another one is another preview
+  const { shape } = bindDocument(document)
+  document.layers[3] = picture(20)
+  expect(bindDocument(document).shape).not.toBe(shape)
+})
+
+describe.skipIf(!canRender)('materials in linux-wallpaperengine', () => {
+  const light = (x: number): MakerLayer => ({
+    kind: 'light',
+    id: 90,
+    name: 'Light',
+    visible: true,
+    origin: [x, HEIGHT / 2],
+    shape: 'point',
+    color: '1 1 1',
+    intensity: 4,
+    radius: 200,
+    depth: 40,
+  })
+  const lit = (values: MakerPictureMaterial['values'], ...layers: MakerLayer[]) => {
+    const document = newDocument('lit', WIDTH, HEIGHT, null)
+    document.layers.push(picture(17, { values: { LIGHTING: true, ...values } }), ...layers)
+    return document
+  }
+  const gray = plainTexture(128, 128, 128, 255)
+
+  it('lights a lit picture near a light, and leaves the rest to the ambient color', async () => {
+    const dark = await draw('lit-dark', lit({}), gray)
+    // The scene's ambient of 0.3 on a grey of 128
+    for (const channel of colorAt(dark, 0.2)) expect(Math.abs(channel - 38)).toBeLessThanOrEqual(3)
+    const pixels = await draw('lit-near', lit({}, light(WIDTH * 0.2)), gray)
+    expect(colorAt(pixels, 0.2)[0]).toBeGreaterThan(colorAt(dark, 0.2)[0] + 60)
+    expect(colorAt(pixels, 0.95)).toEqual(colorAt(dark, 0.95))
+    const plain = lit({ LIGHTING: false }, light(WIDTH * 0.2))
+    expect(colorAt(await draw('unlit', plain, gray), 0.2)).toEqual([128, 128, 128])
+  })
+
+  it('lights a picture in the same place when it has an effect, is moved, scaled or turned', async () => {
+    const still = { id: 60, effect: 'tint', visible: true, values: { alpha: 0 } }
+    const near = async (name: string, more: Partial<Picture>) => {
+      const document = newDocument(name, WIDTH, HEIGHT, null)
+      document.layers.push(
+        picture(17, { values: { LIGHTING: true } }, { size: [WIDTH * 2, HEIGHT * 2], ...more }),
+        light(WIDTH * 0.2),
+      )
+      const pixels = await draw(name, document, gray)
+      return [0.2, 0.5, 0.95].map((x) => colorAt(pixels, x)[0])
+    }
+    const plain = await near('lit-plain', {})
+    expect(plain[0]).toBeGreaterThan(plain[1] + 30)
+    const variants = {
+      effect: { effects: [still] },
+      moved: { effects: [still], origin: [WIDTH * 0.6, HEIGHT * 0.4] as [number, number] },
+      scaled: { effects: [still], size: [WIDTH, HEIGHT], scale: [2, 2] } as Partial<Picture>,
+      turned: { rotation: 180 },
+      turnedWithEffect: { rotation: 180, effects: [still] },
+    }
+    for (const [name, more] of Object.entries(variants)) {
+      const lit = await near(`lit-${name}`, more)
+      const off = Math.max(...lit.map((value, at) => Math.abs(value - plain[at])))
+      expect(off, `${name}: ${lit.join()} against ${plain.join()}`).toBeLessThanOrEqual(3)
+    }
+  })
+
+  it('takes sunlight, all over', async () => {
+    const sun = { ...light(0), shape: 'directional', intensity: 1 } as MakerLayer
+    const pixels = await draw('lit-sun', lit({}, sun), gray)
+    expect(colorAt(pixels, 0.1)[0]).toBeGreaterThan(60)
+    expect(colorAt(pixels, 0.1)).toEqual(colorAt(pixels, 0.9))
+  })
+
+  it('mirrors what is below through a normal map', async () => {
+    const document = newDocument('mirror', WIDTH, HEIGHT, null)
+    const values = { REFLECTION: true, texture_1: 'surface', roughness: 0 }
+    document.layers.push(
+      {
+        kind: 'solid',
+        id: 16,
+        name: 'Below',
+        visible: true,
+        origin: [WIDTH / 2, HEIGHT / 2],
+        size: [WIDTH, HEIGHT],
+        color: '0 1 0',
+      },
+      picture(17, { values }),
+    )
+    const pixels = await draw('mirror', document, { ...gray, ...normal(230, 128) })
+    const [red, green] = colorAt(pixels, 0.5)
+    expect(green).toBeGreaterThan(red + 5)
+  })
+
+  it('shades by a normal map, and glows where the emissive map is white', async () => {
+    const leaning = lit({ texture_1: 'surface' }, light(WIDTH / 2))
+    const pixels = await draw('lit-normal', leaning, { ...gray, ...normal(220, 128) })
+    // The surface leans right, so what is left of the light faces it
+    expect(colorAt(pixels, 0.35)[0]).toBeGreaterThan(colorAt(pixels, 0.65)[0] + 20)
+    const up = await draw('lit-up', leaning, { ...gray, ...normal(128, 220) })
+    expect(colorAt(up, 0.5, 0.8)[0]).toBeGreaterThan(colorAt(up, 0.5, 0.2)[0] + 20)
+
+    const half = Uint8Array.from({ length: 8 * 8 }, (_, at) => (at % 8 < 4 ? 255 : 0))
+    const glow = lit({ emissive_map: 'glow', emissivecolor: '0 1 0' })
+    const glowing = await draw('lit-glow', glow, {
+      ...gray,
+      'materials/glow.tex': encodeTex({ width: 8, height: 8, gray: half }),
+    })
+    const [red, green] = colorAt(glowing, 0.2)
+    expect(green).toBeGreaterThan(red + 60)
+    const [offRed, offGreen] = colorAt(glowing, 0.8)
+    expect(Math.abs(offGreen - offRed)).toBeLessThanOrEqual(2)
+  })
+
+  const over = [0.8, 0.4, 0.2]
+  const under = [0.5, 0.25, 0.75]
+  // Wallpaper Engine's blend states with an opaque picture; s is the picture and d what is below
+  const MODES = {
+    screen: (s, d) => s + d * (1 - s),
+    multiply: (s, d) => s * d,
+    subtractive: (s, d) => d - s,
+    exclusion: (s, d) => s * (1 - d) + d * (1 - s),
+    lighten: Math.max,
+    darken: Math.min,
+    modulate2x: (s, d) => 2 * s * d,
+    negativetint: (s, d) => s * (1 - d),
+    inversemultiply: (s, d) => d * (1 - s),
+    modulatedadditive: (s, d) => s * d + d,
+  } satisfies Partial<
+    Record<NonNullable<MakerPictureMaterial['blending']>, (s: number, d: number) => number>
+  >
+
+  it('blends a material over what is below it in each of the native modes', async () => {
+    const modes = Object.entries(MODES)
+    const document = newDocument('modes', WIDTH, HEIGHT, null)
+    document.layers.push({
+      kind: 'solid',
+      id: 17,
+      name: 'Below',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      size: [WIDTH, HEIGHT],
+      color: under.join(' '),
+    })
+    const column = WIDTH / modes.length
+    modes.forEach(([mode], index) => {
+      const blending = mode as NonNullable<MakerPictureMaterial['blending']>
+      const place = {
+        origin: [(index + 0.5) * column, HEIGHT / 2],
+        size: [column, HEIGHT],
+      } as const
+      document.layers.push(
+        picture(
+          18 + index,
+          { values: {}, blending },
+          { ...place, origin: [...place.origin], size: [...place.size] },
+        ),
+      )
+    })
+    const pixels = await draw('modes', document, plainTexture(204, 102, 51, 255))
+    modes.forEach(([mode, blend], index) => {
+      const drawn = colorAt(pixels, (index + 0.5) / modes.length)
+      const wanted = over.map((s, channel) =>
+        Math.round(255 * Math.min(1, Math.max(0, blend(s, under[channel])))),
+      )
+      const off = Math.max(...drawn.map((value, channel) => Math.abs(value - wanted[channel])))
+      expect(off, `${mode}: drew ${drawn.join()}, not ${wanted.join()}`).toBeLessThanOrEqual(4)
+    })
+  })
 })
 
 describe.skipIf(!canRender)('a project’s own effect in linux-wallpaperengine', () => {
@@ -215,6 +427,7 @@ void main() {
       canWrapLoop: false,
       canAnimateLayers: false,
       canReportShaders: true,
+      canBlendMaterials: true,
       canRunEvents: false,
       projects: [],
     })

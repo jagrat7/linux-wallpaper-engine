@@ -11,11 +11,16 @@ export const MAKER_PAINTS = ['mask', 'depth', 'flow', 'color'] as const
 export type MakerPaint = (typeof MAKER_PAINTS)[number]
 
 /** Shows a property only while a combo holds (or, with `negate`, doesn't hold) a value. */
-export const MakerCondition = Schema.Struct({
+const Comparison = {
   key: Schema.String,
   value: Schema.Finite,
   negate: Schema.optional(Schema.Boolean),
   atLeast: Schema.optional(Schema.Boolean),
+}
+export const MakerCondition = Schema.Struct({
+  ...Comparison,
+  /** Holds too when any of these do. */
+  or: Schema.optional(Schema.Array(Schema.Struct(Comparison))),
 })
 export type MakerCondition = typeof MakerCondition.Type
 
@@ -94,6 +99,32 @@ export type MakerEffectSupport = (typeof MAKER_EFFECT_SUPPORT)[number]
 export const MakerEffectId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/),
 )
+
+/**
+ * The channels of a picture's surface map, red first: how much of a metal each part is, how rough,
+ * how much it mirrors and how much it glows. Each is a mask of its own here, under `<name>_map`.
+ */
+export const MAKER_SURFACE_MAPS = ['metallic', 'roughness', 'reflection', 'emissive'] as const
+
+/**
+ * How a material goes over what is below it, by the names Wallpaper Engine's materials use: blend
+ * states of the graphics card, which cost nothing.
+ */
+export const MAKER_PICTURE_BLENDING = [
+  { value: 'translucent', label: 'Translucent' },
+  { value: 'normal', label: 'Opaque' },
+  { value: 'additive', label: 'Additive' },
+  { value: 'screen', label: 'Screen' },
+  { value: 'multiply', label: 'Multiply' },
+  { value: 'subtractive', label: 'Subtractive' },
+  { value: 'exclusion', label: 'Exclusion' },
+  { value: 'lighten', label: 'Lighten' },
+  { value: 'darken', label: 'Darken' },
+  { value: 'modulate2x', label: 'Modulate 2×' },
+  { value: 'negativetint', label: 'Negative tint' },
+  { value: 'inversemultiply', label: 'Inverse multiply' },
+  { value: 'modulatedadditive', label: 'Modulated additive' },
+] as const
 
 export const MakerEffectDefinition = Schema.Struct({
   id: MakerEffectId,
