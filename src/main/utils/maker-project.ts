@@ -704,6 +704,8 @@ interface LivePreview {
   /** The folder it plays from, a copy of the project whose values can change (`bindDocument`). */
   dir?: string
   shape?: string
+  /** Plays without the scene's camera shake, so a mask can be painted where the picture is. */
+  steady: boolean
   /** Set once the renderer has drawn a frame and listens for SIGUSR1. */
   renderer?: ChildProcess
 }
@@ -783,12 +785,18 @@ export function bindDocument(document: MakerDocument) {
   }
 }
 
+const withoutShake = (document: MakerDocument): MakerDocument => {
+  const { camerashake: _shake, ...bindings } = document.scene?.bindings ?? {}
+  const values = { ...document.scene?.values, camerashake: false }
+  return { ...document, scene: { values, bindings } }
+}
+
 /** Shows an edited document in the project's running preview; false when it needs a new one. */
 export async function showInPreview(id: string, document: MakerDocument): Promise<boolean> {
   if (livePreview?.id !== id) return false
-  const { dir, renderer, shape } = livePreview
+  const { dir, renderer, shape, steady } = livePreview
   if (!dir || !renderer) return false
-  const next = bindDocument(document)
+  const next = bindDocument(steady ? withoutShake(document) : document)
   if (next.shape !== shape) return false
   const file = path.join(dir, LIVE_VALUES)
   try {
@@ -988,7 +996,7 @@ export async function makerPreviewResponse(
   if (!Schema.is(MakerProjectId)(id))
     return new Response('Not a maker project', { status: 400, headers })
   // Before the project is read, so an edit saved since is not taken by the preview this replaces
-  const live: LivePreview = { id }
+  const live: LivePreview = { id, steady: url.searchParams.has('steady') }
   livePreview = live
   const { install, canStream, canEditLive } = await snapshot()
   if (!canStream) {
@@ -1002,10 +1010,8 @@ export async function makerPreviewResponse(
   // Without a copy, as on a disk that is full or has no hard links, the project itself plays and
   // every edit restarts it
   if (canEditLive) {
-    Object.assign(
-      live,
-      await writeLiveCopy(install.root, id, project.document).catch(() => undefined),
-    )
+    const document = live.steady ? withoutShake(project.document) : project.document
+    Object.assign(live, await writeLiveCopy(install.root, id, document).catch(() => undefined))
   }
   if (livePreview !== live) {
     if (live.dir) await removeLiveCopy(live.dir)

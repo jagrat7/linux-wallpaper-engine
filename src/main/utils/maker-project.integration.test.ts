@@ -3,7 +3,12 @@ import { existsSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
+import {
+  makerPreviewUrl,
+  nextMakerId,
+  type MakerDocument,
+  type MakerLayer,
+} from '@wallpaperx/contracts/maker'
 import { createTestEnv } from '#test/helpers/test-env'
 import { waitFor } from '#test/helpers/fake-commands'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
@@ -132,8 +137,8 @@ const renderersOf = async (projectDir: string) => {
   return lines.filter((line) => line.includes('--frame-stream') && line.includes(projectDir))
 }
 
-const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve()) =>
-  makerPreviewResponse(new Request(`maker-preview://project/${id}`), async () => {
+const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(), steady = false) =>
+  makerPreviewResponse(new Request(makerPreviewUrl(id, 1, steady)), async () => {
     await ready
     return {
       install: { root: projects, assetsDir },
@@ -149,6 +154,9 @@ async function openPreview(id: string) {
   const next = async () => Buffer.from((await reader.read()).value!).subarray(16)
   return { next, close: () => reader.cancel() }
 }
+
+const sceneGeneral = async (dir: string) =>
+  JSON.parse(await fs.readFile(path.join(dir, 'scene.json'), 'utf8')).general
 
 const copies = async () =>
   (await fs.readdir(scratch)).filter((name) => name.startsWith('.wallpaperx-preview-'))
@@ -542,6 +550,26 @@ describe('scene project generator', () => {
       await expect.poll(copies).toEqual([running])
       expect((await fs.stat(project)).mtime).toEqual(added)
       await fs.rmdir(path.join(scratch, running))
+    } finally {
+      env.dispose()
+    }
+  })
+
+  it('plays without camera shake while a mask is painted, and leaves the project alone', async () => {
+    const env = createTestEnv()
+    try {
+      const document: MakerDocument = {
+        ...newDocument('shaken', WIDTH, HEIGHT),
+        scene: { values: { camerashake: true, zoom: 1.5 } },
+      }
+      const project = await write('wpx-shaken', document)
+      const { body } = await requestPreview('wpx-shaken', undefined, true)
+      const [renderer] = await waitFor(env.liveBackends, (backends) => backends.length > 0)
+      const [played, saved] = await Promise.all([renderer.args.at(-1)!, project].map(sceneGeneral))
+      expect(played).toEqual({ ...saved, camerashake: false, clearcolor: expect.anything() })
+      expect(saved.camerashake).toBe(true)
+      await body?.cancel()
+      await expect.poll(copies).toEqual([])
     } finally {
       env.dispose()
     }

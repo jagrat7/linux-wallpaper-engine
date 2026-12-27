@@ -655,9 +655,12 @@ export const MAKER_FRAME_HEADER_BYTES = 16
 /** Two big-endian uint16 canvas fractions and one byte for left, right and presence. */
 export const MAKER_POINTER_SAMPLE_BYTES = 5
 
-/** Where the page fetches a project's live preview; `version` starts a new stream after a save. */
-export const makerPreviewUrl = (id: string, version: number): string =>
-  `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}`
+/**
+ * Where the page fetches a project's live preview; `version` starts a new stream after a save, and
+ * `steady` plays it without the scene's camera shake.
+ */
+export const makerPreviewUrl = (id: string, version: number, steady = false): string =>
+  `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}${steady ? '&steady' : ''}`
 export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg'] as const
 /** Audio a sound layer takes, by file extension: what Wallpaper Engine imports. */
 export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav'] as const

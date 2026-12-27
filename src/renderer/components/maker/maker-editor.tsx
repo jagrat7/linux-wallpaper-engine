@@ -435,7 +435,7 @@ export function MakerEditor({
               version={editor.version}
               pending={editor.behind}
               onDropImage={(file) => void addFile(file, 'image')}
-              pointerHeld={masks.painter !== null && panelOpen}
+              steady={masks.painter !== null && panelOpen}
             >
               {(busy) =>
                 // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
