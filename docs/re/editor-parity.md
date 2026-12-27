@@ -41,14 +41,15 @@ This is large because it needs a timeline and curve editor UI, per-channel keyfr
 
 ## Painting masks
 
-Every texture slot whose shader annotation has `"mode": "opacitymask"` (the catalog's `mask: true`) can be painted on the preview: opacity masks, Cursor Ripple's collision mask, Blend Gradient's gradient mask and the time offsets. The brush has the Paint and Erase modes, size, opacity and hardness, and a tint shows the mask over the preview. A stroke lands where the pointer is on a moved, scaled, rotated or zoomed picture.
+Every texture slot whose shader annotation has `"mode": "opacitymask"` (the catalog's `mask: true`) can be painted on the preview: opacity masks, Cursor Ripple's collision mask, Blend Gradient's gradient mask and the time offsets. The brush has the Paint, Erase and Smooth modes, amount, size, opacity and hardness, and a tint shows the mask over the preview. A stroke lands where the pointer is on a moved, scaled, rotated or zoomed picture.
 
 Each stroke writes a new R8 texture to `materials/masks/<effect>_mask_<sha1>`, the folder and naming Wallpaper Engine uses, so the editor's undo only has to name the one before. Those no longer used are deleted at the project's first edit after the app starts. The PNG beside it is what the brush paints on next time. The preview restarts after a stroke, as it does after any change of texture.
 
-Wallpaper Engine's brush also has these, which the editor lacks:
+Amount is the grey level Paint leaves, from 0 to 255, and the eyedropper (I) picks one up from the mask. Smooth blurs the mask under the brush, up to 5 pixels at full Amount, close to Wallpaper Engine's brush (`editorpaintbrush.frag`, `BLUR`: four samples spread over `10 × Amount / 255` pixels). While a mask is painted the preview plays without the scene's camera shake, so a stroke lands where the pointer is.
 
-- Flow maps (`flowmask`: Water Flow, Fire, Shake's direction), colour masks (`rgbmask`: blend textures) and depth maps (`depth`: Depth Parallax). They still take a picture.
-- The Smooth mode, a grey level to paint with (Amount), its eyedropper, and Isolate effect.
+Wallpaper Engine's brush also has flow maps (`flowmask`: Water Flow, Fire, Shake's direction), colour masks (`rgbmask`: blend textures) and depth maps (`depth`: Depth Parallax), which still take a picture here.
+
+Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it either: its button is commented out of the brush panel's template, and `togglePaintIsolateEffect` only logs the effect list.
 
 ## 3D models and puppets
 
