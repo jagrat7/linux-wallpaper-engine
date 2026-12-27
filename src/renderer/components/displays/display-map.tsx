@@ -12,7 +12,7 @@ export interface ScreenView {
   /** What the UI calls it: its name, or `Window` for window mode's one window. */
   label: string
   active?: ActiveWallpaperEntry
-  /** The playlist it plays. The backend rotates it, so the wallpaper showing now is not known. */
+  /** The playlist it plays. The host program rotates it, so the wallpaper showing now is not known. */
   playlist?: { id: string; name: string }
 }
 

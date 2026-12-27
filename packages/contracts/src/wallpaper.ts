@@ -27,7 +27,7 @@ export type PlaybackInvalidationKey = (typeof PLAYBACK_INVALIDATION_KEYS)[number
 export const isPlaybackInvalidationKey = (key: string): key is PlaybackInvalidationKey =>
   (PLAYBACK_INVALIDATION_KEYS as readonly string[]).includes(key)
 
-export const BACKEND_NOT_INSTALLED_ERROR_MESSAGE =
+export const HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE =
   'linux-wallpaperengine is not installed or is not available on PATH'
 export const WALLPAPER_APPLY_FAILED_MESSAGE = 'Wallpaper failed to apply. It may not be compatible.'
 
@@ -75,7 +75,7 @@ export interface Wallpaper {
 
 /**
  * The library, every provider it could come from, and the renderers to pick from.
- * `providers` and `renderers` are empty while a launch's first backend checks run.
+ * `providers` and `renderers` are empty while a launch's first host program checks run.
  */
 export interface Catalog {
   wallpapers: Wallpaper[]
@@ -134,14 +134,14 @@ export interface MutationResult {
   success: boolean
   error?: string
   screens?: string[]
-  /** The start failed because the renderer's backend is missing, so the UI can offer to install it. */
-  missingBackend?: boolean
+  /** The start failed because the renderer's host program is missing, so the UI can offer to install it. */
+  missingHostProgram?: boolean
 }
 
 export type ApplyResult = MutationResult & {
   /** The wallpaper a random apply picked */
   wallpaperTitle?: string
-  /** What the picked wallpaper is, so the UI names the right missing backend */
+  /** What the picked wallpaper is, so the UI names the right missing host program */
   wallpaperKind?: WallpaperKind
 }
 
@@ -154,11 +154,11 @@ export interface ActiveWallpaperEntry {
   thumbnail: string
   /** The id of the playlist the screen runs, if any */
   playlistId?: string
-  /** Whether the screen's backend is frozen */
+  /** Whether the screen's host program is frozen */
   paused: boolean
 }
 
-/** One backend run's command and output, kept per screen in debug mode. */
+/** One host program run's command and output, kept per screen in debug mode. */
 export interface DebugInfo {
   command: string
   logs: string[]
@@ -173,7 +173,7 @@ export interface WallpaperOverrides {
   disableMouse?: boolean
   disableParallax?: boolean
   disableParticles?: boolean
-  // Passed to the backend as --set-property name=value (see --list-properties)
+  // Passed to the host program as --set-property name=value (see --list-properties)
   customProperties?: Record<string, string>
 }
 

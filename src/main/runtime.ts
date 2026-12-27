@@ -1,5 +1,5 @@
 import { Effect, Layer, ManagedRuntime, type Context } from 'effect'
-import { BackendService } from './services/backends/backend'
+import { HostProgramService } from './services/host-programs/host-program'
 import { CompatibilityService } from './services/compatibility'
 import { DatabaseService } from './services/database/database'
 import { DisplayService } from './services/display'
@@ -25,7 +25,7 @@ const Base = Layer.mergeAll(StoreService.layer, InvalidationService.layer, Datab
 
 const Core = Layer.mergeAll(
   SettingsService.layer,
-  BackendService.layer,
+  HostProgramService.layer,
   RemoteService.layer,
   SystemThemeService.layer,
   UpdaterService.layer,

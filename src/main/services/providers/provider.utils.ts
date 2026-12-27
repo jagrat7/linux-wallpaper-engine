@@ -4,12 +4,12 @@ import * as path from 'node:path'
 import { Effect, Exit, FiberHandle, type Scope } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
 import {
-  KIND_BACKENDS,
+  KIND_HOST_PROGRAMS,
   PROVIDER_DESCRIPTORS,
   providerDescriptor,
-  RENDERER_BACKENDS,
-  type Backend,
-  type BackendState,
+  RENDERER_HOST_PROGRAMS,
+  type HostProgram,
+  type HostProgramState,
   type KindRenderers,
   type ProviderId,
   type ProviderSnapshot,
@@ -180,43 +180,46 @@ export async function detectResolution(
 // ── Providers ──────────────────────────────────────────────────────────────
 
 /**
- * The backends provider `id` uses, one per command: for each of its kinds the
- * one `active` names, else `KIND_BACKENDS`'s, leaving out kinds with none.
+ * The host programs provider `id` uses, one per command: for each of its kinds the
+ * one `active` names, else `KIND_HOST_PROGRAMS`'s, leaving out kinds with none.
  */
-export const providerBackends = (
+export const providerHostPrograms = (
   id: ProviderId,
   active: readonly Pick<KindRenderers, 'kind' | 'active'>[] = [],
-): Backend[] =>
-  uniqueBackends(providerDescriptor(id).kinds.map((kind) => kindBackend(kind, active)))
+): HostProgram[] =>
+  uniqueHostPrograms(providerDescriptor(id).kinds.map((kind) => kindHostProgram(kind, active)))
 
-/** Every backend some renderer runs, one per command, so the catalog knows where each stands. */
-export const rendererBackends = (): Backend[] => uniqueBackends(Object.values(RENDERER_BACKENDS))
+/** Every host program some renderer runs, one per command, so the catalog knows where each stands. */
+export const rendererHostPrograms = (): HostProgram[] =>
+  uniqueHostPrograms(Object.values(RENDERER_HOST_PROGRAMS))
 
-// The backend that draws `kind` now
-const kindBackend = (
+// The host program that draws `kind` now
+const kindHostProgram = (
   kind: WallpaperKind,
   active: readonly Pick<KindRenderers, 'kind' | 'active'>[],
-): Backend | null => {
+): HostProgram | null => {
   const id = active.find((renderers) => renderers.kind === kind)?.active
-  return id ? RENDERER_BACKENDS[id] : KIND_BACKENDS[kind]
+  return id ? RENDERER_HOST_PROGRAMS[id] : KIND_HOST_PROGRAMS[kind]
 }
 
-const uniqueBackends = (backends: readonly (Backend | null)[]): Backend[] => [
+const uniqueHostPrograms = (hostPrograms: readonly (HostProgram | null)[]): HostProgram[] => [
   ...new Map(
-    backends.flatMap((backend) => (backend ? [[backend.command, backend] as const] : [])),
+    hostPrograms.flatMap((hostProgram) =>
+      hostProgram ? [[hostProgram.command, hostProgram] as const] : [],
+    ),
   ).values(),
 ]
 
 /**
  * Every provider in `PROVIDER_DESCRIPTORS`, as the Providers section in Settings
  * shows it: the status and wallpaper count of the ones this version has (`built`),
- * and where each backend their kinds need stands (`backends`, by command).
+ * and where each host program their kinds need stands (`hostPrograms`, by command).
  */
 export const providerSnapshots = (input: {
   built: readonly { id: ProviderId; status: ProviderStatus }[]
   wallpapers: readonly Pick<Wallpaper, 'provider'>[]
-  backends: ReadonlyMap<string, BackendState>
-  /** The renderer that draws each kind with a choice; a kind not here uses `KIND_BACKENDS`. */
+  hostPrograms: ReadonlyMap<string, HostProgramState>
+  /** The renderer that draws each kind with a choice; a kind not here uses `KIND_HOST_PROGRAMS`. */
   renderers?: readonly Pick<KindRenderers, 'kind' | 'active'>[]
 }): ProviderSnapshot[] => {
   const counts = new Map<ProviderId, number>()
@@ -226,10 +229,10 @@ export const providerSnapshots = (input: {
     return {
       id,
       ...(built && { built: { status: built.status, wallpaperCount: counts.get(id) ?? 0 } }),
-      backends: kinds.map((kind) => {
-        const backend = kindBackend(kind, input.renderers ?? [])
-        const state = backend && input.backends.get(backend.command)
-        return { kind, backend, ...(state ?? { installed: false }) }
+      hostPrograms: kinds.map((kind) => {
+        const hostProgram = kindHostProgram(kind, input.renderers ?? [])
+        const state = hostProgram && input.hostPrograms.get(hostProgram.command)
+        return { kind, hostProgram, ...(state ?? { installed: false }) }
       }),
     }
   })

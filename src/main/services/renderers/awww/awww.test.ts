@@ -4,14 +4,14 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import {
-  AWWW_BACKEND,
-  IMAGE_BACKEND,
+  AWWW_HOST_PROGRAM,
+  IMAGE_HOST_PROGRAM,
   type ImageRendererId,
   type KindRenderers,
   type RendererOption,
 } from '@wallpaperx/contracts/provider'
 import {
-  backendOrigin,
+  hostProgramOrigin,
   providerProblem,
   providerSetup,
 } from '@wallpaperx/provider-setup/provider-state'
@@ -20,7 +20,7 @@ import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
-  BACKEND_HELP,
+  HOST_PROGRAM_HELP,
   awwwEnvironments,
   awwwShown,
   processAlive,
@@ -177,12 +177,12 @@ const seed = async (app: TestApp) => {
 // ── What runs ──────────────────────────────────────────────────────────────
 
 const live = (program: string) =>
-  env.liveBackends().filter(({ commandLine }) => commandLine.startsWith(`${program} `))
+  env.liveHostPrograms().filter(({ commandLine }) => commandLine.startsWith(`${program} `))
 const daemons = () => live('awww-daemon')
 const engines = () => live('linux-wallpaperengine')
 const swaybgs = () => live('swaybg')
 
-/** Each screen a live backend of `program` draws, with what it shows. */
+/** Each screen a live host program of `program` draws, with what it shows. */
 const drawnBy = (program: 'swaybg' | 'linux-wallpaperengine') =>
   Object.fromEntries(
     live(program).flatMap(({ args }) => {
@@ -198,7 +198,7 @@ const awwwScreens = () => {
   return daemon ? Object.fromEntries(awwwShown(env.bin, daemon.pid)) : {}
 }
 
-/** The client's `img` calls the renderer made, without the backend service's `img --help`. */
+/** The client's `img` calls the renderer made, without the host program service's `img --help`. */
 const drawCalls = () =>
   env.calls('awww').filter((call) => call[0] === 'img' && !call.includes('--help'))
 
@@ -394,7 +394,7 @@ class Relaunch implements Command {
   check = () => true
   async run(model: Model, real: Real) {
     await real.app.quit()
-    await waitFor(env.liveBackends, (left) => left.length === 0)
+    await waitFor(env.liveHostPrograms, (left) => left.length === 0)
     const pid = this.leftover ? env.spawn(`awww-daemon --namespace ${NAMESPACE} --no-cache`) : null
 
     Object.assign(real, await boot())
@@ -455,7 +455,7 @@ describe('picking awww or swaybg for still images', () => {
           fc.commands(commands, { maxCommands: 10, size: 'max' }),
           async (picked, first, cmds) => {
             if (real) await real.app.quit()
-            await waitFor(env.liveBackends, (left) => left.length === 0)
+            await waitFor(env.liveHostPrograms, (left) => left.length === 0)
             fs.rmSync(env.dbPath, { force: true })
             for (const file of ['awww.calls', 'awww.env'])
               fs.rmSync(path.join(env.bin.logDir, file), { force: true })
@@ -478,7 +478,7 @@ describe('picking awww or swaybg for still images', () => {
         params(5),
       )
       await real?.app.quit()
-      await waitFor(env.liveBackends, (left) => left.length === 0)
+      await waitFor(env.liveHostPrograms, (left) => left.length === 0)
     },
     timeout(120_000),
   )
@@ -491,12 +491,12 @@ const rewrite = (file: string, write: (() => void) | null) => {
   fs.rmSync(file, { force: true })
   write?.()
 }
-const writeAwww = (help: string = BACKEND_HELP.awwwImgNoCache) =>
+const writeAwww = (help: string = HOST_PROGRAM_HELP.awwwImgNoCache) =>
   rewrite(AWWW, () => {
     rewrite(AWWW_DAEMON, null)
     writeFakeAwww(env.bin, help)
   })
-const writeSwaybg = (help: string = BACKEND_HELP.swaybg) =>
+const writeSwaybg = (help: string = HOST_PROGRAM_HELP.swaybg) =>
   rewrite(SWAYBG, () => writeFakeSwaybg(env.bin, help))
 
 /** `help` without the lines that list `flags`, as an older build prints it. */
@@ -546,7 +546,7 @@ describe('awww', () => {
           fc.constantFrom(...IMAGE_ITEMS),
           scaling,
           fc.option(scaling, { nil: undefined }),
-          fc.constantFrom(BACKEND_HELP.awwwImgNoCache, BACKEND_HELP.awwwImg),
+          fc.constantFrom(HOST_PROGRAM_HELP.awwwImgNoCache, HOST_PROGRAM_HELP.awwwImg),
           fc.boolean(),
           async (screens, item, defaultScaling, override, help, debugMode) => {
             await reset()
@@ -568,7 +568,7 @@ describe('awww', () => {
             // awww's crop fills the screen, as swaybg's fill does, for the app's default
             const chosen = override ?? defaultScaling
             const resize = chosen === 'fit' || chosen === 'stretch' ? chosen : 'crop'
-            const noCache = help === BACKEND_HELP.awwwImgNoCache
+            const noCache = help === HOST_PROGRAM_HELP.awwwImgNoCache
             const expected = screens.map((screen) =>
               imgCall(screen, targetOf(item), resize, noCache),
             )
@@ -576,7 +576,7 @@ describe('awww', () => {
             // The flags passed are the ones the version check requires, and the optional one it found
             const passed = expected[0].filter((arg) => arg.startsWith('--'))
             expect(passed.filter((flag) => flag !== '--no-cache')).toEqual(
-              AWWW_BACKEND.requires?.flags,
+              AWWW_HOST_PROGRAM.requires?.flags,
             )
             expect(Object.fromEntries(awwwShown(env.bin, daemons()[0].pid))).toEqual(
               Object.fromEntries(screens.map((screen) => [screen, targetOf(item)])),
@@ -620,11 +620,11 @@ describe('awww', () => {
   it(
     'refuses an awww whose img help lacks a flag it passes, keeps the screen, and shows it once updated',
     async () => {
-      const flags = AWWW_BACKEND.requires?.flags ?? []
+      const flags = AWWW_HOST_PROGRAM.requires?.flags ?? []
       await fc.assert(
         fc.asyncProperty(
           fc.subarray([...flags], { minLength: 1 }),
-          fc.constantFrom(BACKEND_HELP.awwwImgNoCache, BACKEND_HELP.awwwImg),
+          fc.constantFrom(HOST_PROGRAM_HELP.awwwImgNoCache, HOST_PROGRAM_HELP.awwwImg),
           async (missing, help) => {
             await reset()
             const [screen] = SCREENS
@@ -634,7 +634,7 @@ describe('awww', () => {
               pauseFailed: [],
             })
             // swaybg cannot be used either, so nothing takes over from awww
-            writeSwaybg(withoutFlags(BACKEND_HELP.swaybg, ['--mode']))
+            writeSwaybg(withoutFlags(HOST_PROGRAM_HELP.swaybg, ['--mode']))
             writeAwww(withoutFlags(help, missing))
             const restarted = await s.app.run(s.supervisor.dispatch({ kind: 'restart' }))
 
@@ -643,7 +643,7 @@ describe('awww', () => {
               failed: [
                 {
                   screens: [screen],
-                  reason: 'unusable-backend',
+                  reason: 'unusable-host-program',
                   message: `This version of awww cannot be used: \`awww img\` has no ${flags.filter((flag) => missing.includes(flag)).join(', ')}. awww 0.12.0 or later is needed.`,
                 },
               ],
@@ -677,9 +677,9 @@ describe('awww', () => {
       const [screen, other] = SCREENS
       for (const gone of [AWWW, AWWW_DAEMON]) {
         await reset()
-        writeSwaybg(withoutFlags(BACKEND_HELP.swaybg, ['--mode']))
+        writeSwaybg(withoutFlags(HOST_PROGRAM_HELP.swaybg, ['--mode']))
         rewrite(gone, null)
-        // The backend service trusts a PATH lookup for a few seconds, so look again as a relaunch does
+        // The host program service trusts a PATH lookup for a few seconds, so look again as a relaunch does
         await s.app.quit()
         s = await boot()
         await s.app.run(
@@ -695,7 +695,7 @@ describe('awww', () => {
           failed: [
             {
               screens: [screen],
-              reason: 'missing-backend',
+              reason: 'missing-host-program',
               message: 'awww is not installed or is not available on PATH',
             },
           ],
@@ -974,26 +974,26 @@ const seen = (renderers: KindRenderers | undefined) => ({
   })),
 })
 
-/** What the Renderer row says is wrong with a backend in `state`, as the problem line shows it. */
-const backendProblemOf = (option: RendererOption, state: SwaybgState | AwwwState) => {
-  if (state === 'missing') return `${option.backend.label} is not installed`
+/** What the Renderer row says is wrong with a host program in `state`, as the problem line shows it. */
+const hostProgramProblemOf = (option: RendererOption, state: SwaybgState | AwwwState) => {
+  if (state === 'missing') return `${option.hostProgram.label} is not installed`
   if (state === 'unusable') return option.unusable
   if (state === 'broken' || state === 'no-daemon')
-    return `${option.backend.label} does not start: ${option.broken}`
+    return `${option.hostProgram.label} does not start: ${option.broken}`
   return undefined
 }
 
 /**
  * The Renderer row in an image provider's Configure, for each option: its button
  * (`rendererSetup`), the problem line (`rendererProblem`) and where it came from
- * (`backendOrigin`). The fakes sit on PATH with no package owning them.
+ * (`hostProgramOrigin`). The fakes sit on PATH with no package owning them.
  */
 const expectRendererRow = (option: RendererOption, state: SwaybgState | AwwwState) => {
   const setup = rendererSetup(option)
   if (option.works) {
     expect(setup).toEqual({ kind: 'ready' })
     expect(rendererProblem(option)).toBeUndefined()
-    expect(backendOrigin(option)).toBe('not from a package')
+    expect(hostProgramOrigin(option)).toBe('not from a package')
     return
   }
   if (option.blocked) {
@@ -1001,7 +1001,7 @@ const expectRendererRow = (option: RendererOption, state: SwaybgState | AwwwStat
     expect(rendererProblem(option)).toBe(option.blocked)
     return
   }
-  expect(rendererProblem(option)).toBe(backendProblemOf(option, state))
+  expect(rendererProblem(option)).toBe(hostProgramProblemOf(option, state))
   if (state === 'unusable') expect(option.unusable).toMatch(/^This version of .* cannot be used/)
   expect(setup.kind).toBe(option.route ? (option.installed ? 'reinstall' : 'install') : 'manual')
   // Update only for a version the app cannot drive that it knows how to replace
@@ -1019,15 +1019,15 @@ const setUpMachine = (machine: Parameters<typeof expectedRenderers>[0]) => {
   else
     writeSwaybg(
       machine.swaybg === 'unusable'
-        ? withoutFlags(BACKEND_HELP.swaybg, ['--image'])
-        : BACKEND_HELP.swaybgArgNames,
+        ? withoutFlags(HOST_PROGRAM_HELP.swaybg, ['--image'])
+        : HOST_PROGRAM_HELP.swaybgArgNames,
     )
   writeAwww(
     machine.awww === 'ok-0.12.1'
-      ? BACKEND_HELP.awwwImg
+      ? HOST_PROGRAM_HELP.awwwImg
       : machine.awww === 'unusable'
-        ? withoutFlags(BACKEND_HELP.awwwImgNoCache, ['--outputs'])
-        : BACKEND_HELP.awwwImgNoCache,
+        ? withoutFlags(HOST_PROGRAM_HELP.awwwImgNoCache, ['--outputs'])
+        : HOST_PROGRAM_HELP.awwwImgNoCache,
   )
   if (machine.awww === 'missing') rewrite(AWWW, null)
   if (machine.awww === 'broken')
@@ -1047,7 +1047,7 @@ const setUpMachine = (machine: Parameters<typeof expectedRenderers>[0]) => {
 
 describe('which image renderer works on this machine', () => {
   it(
-    'says for each renderer whether it works and why not, picks the one that draws, and shows it as the image providers’ backend',
+    'says for each renderer whether it works and why not, picks the one that draws, and shows it as the image providers’ host program',
     async () => {
       let s: Booted | undefined
       try {
@@ -1071,7 +1071,7 @@ describe('which image renderer works on this machine', () => {
             async (machine) => {
               if (s) await s.app.quit()
               setUpMachine(machine)
-              // A fresh launch, so the backend service looks at PATH again
+              // A fresh launch, so the host program service looks at PATH again
               s = await boot()
               await s.app.run(s.settingsService.resetSettings)
               await s.app.run(s.settingsService.saveSettings({ imageRenderer: machine.choice }))
@@ -1098,10 +1098,10 @@ describe('which image renderer works on this machine', () => {
                 fallback: expected.fallback,
                 options: expected.options,
               })
-              // Each option carries its own backend, and the awww one what its help accepts
-              expect(image?.options.map(({ backend }) => backend)).toEqual([
-                IMAGE_BACKEND,
-                AWWW_BACKEND,
+              // Each option carries its own host program, and the awww one what its help accepts
+              expect(image?.options.map(({ hostProgram }) => hostProgram)).toEqual([
+                IMAGE_HOST_PROGRAM,
+                AWWW_HOST_PROGRAM,
               ])
               if (
                 machine.awww === 'ok' ||
@@ -1111,19 +1111,19 @@ describe('which image renderer works on this machine', () => {
                 expect(image?.options[1].accepts).toEqual(
                   machine.awww === 'ok-0.12.1' ? [] : ['--no-cache'],
                 )
-              // The image providers name the renderer that draws now as their image backend
+              // The image providers name the renderer that draws now as their image host program
               const local = catalog.providers.find(({ id }) => id === 'local')
-              expect(local?.backends.find(({ kind }) => kind === 'image')?.backend?.command).toBe(
-                expected.active === 'awww' ? 'awww' : 'swaybg',
-              )
+              expect(
+                local?.hostPrograms.find(({ kind }) => kind === 'image')?.hostProgram?.command,
+              ).toBe(expected.active === 'awww' ? 'awww' : 'swaybg')
 
               const stateOf = (id: string) => (id === 'awww' ? machine.awww : machine.swaybg)
               for (const option of image?.options ?? [])
                 expectRendererRow(option, stateOf(option.id))
 
-              // Every image provider shares that backend, so its row in Settings is the
-              // same: Configure while the program runs, else what its backend needs.
-              // A blocked session or a missing daemon is the renderer's, not the backend's
+              // Every image provider shares that host program, so its row in Settings is the
+              // same: Configure while the program runs, else what its host program needs.
+              // A blocked session or a missing daemon is the renderer's, not the host program's
               const images = catalog.providers.filter(({ id }) => id !== 'steam')
               expect(images.map(({ id }) => id)).toEqual([
                 'wallhaven',
@@ -1143,7 +1143,7 @@ describe('which image renderer works on this machine', () => {
                     rendererSetup({ ...activeOption, blocked: undefined }).kind,
                   )
                   expect(providerProblem(provider)).toBe(
-                    backendProblemOf(activeOption, activeState),
+                    hostProgramProblemOf(activeOption, activeState),
                   )
                 }
               }

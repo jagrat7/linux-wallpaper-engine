@@ -43,7 +43,7 @@ import { saveScreens, savedScreens } from './supervisor.sql'
 
 /**
  * Tracks every session, remembers what each screen shows, and picks the
- * renderer for each item. Knows no backend: renderers start, stop and pause
+ * renderer for each item. Knows no host program: renderers start, stop and pause
  * them, and hand back sessions. It is what callers ask to change the screens:
  * it works out which screens a command means, from the connected screens and
  * window mode, and announces each change on the invalidation service.
@@ -63,7 +63,7 @@ export class SupervisorService extends Context.Service<
      * once the app is quitting, as does a command the quit cut short; a
      * `show` whose placements effect fails fails with its error.
      * A start refused because the app is quitting never forgets a screen.
-     * When a backend dies by itself, its screens are forgotten and `wallpaper.stopped` is announced.
+     * When a host program dies by itself, its screens are forgotten and `wallpaper.stopped` is announced.
      */
     dispatch<K extends SupervisorCommand['kind']>(
       command: Extract<SupervisorCommand, { kind: K }>,
@@ -98,7 +98,7 @@ export class SupervisorService extends Context.Service<
       // does not cut it short, and quitting interrupts them all
       const commands = yield* FiberSet.make()
       // Quitting, as the layer is released: refuses new work, tells every renderer
-      // to stop before the commands are cut short, so none of them starts a backend
+      // to stop before the commands are cut short, so none of them starts a host program
       // that outlives the app, interrupts the command running and those waiting,
       // and keeps the saved screens for next launch
       yield* Effect.addFinalizer(() =>
@@ -173,7 +173,7 @@ export class SupervisorService extends Context.Service<
         const placed = new Set(list.flatMap((placement) => placement.screens))
         const cleared = replace ? [...entries.keys()].filter((screen) => !placed.has(screen)) : []
 
-        // A placed screen nothing was on is cleared with its new item, for a backend a crash left there
+        // A placed screen nothing was on is cleared with its new item, for a host program a crash left there
         const fallback = new Map(
           list.flatMap((placement) => placement.screens.map((screen) => [screen, placement.item])),
         )
@@ -184,7 +184,7 @@ export class SupervisorService extends Context.Service<
         for (const placement of list) {
           if (yield* startOn(placement, result)) result.shown.push(...placement.screens)
         }
-        // What a placement moved away from stays saved while the backend is missing or unusable, as the placement could not start
+        // What a placement moved away from stays saved while the host program is missing or unusable, as the placement could not start
         const missing = result.failed.some((failed) => keepsScreens(failed.reason))
         if (!missing && !closed) for (const screen of cleared) entries.delete(screen)
         yield* save
@@ -206,7 +206,7 @@ export class SupervisorService extends Context.Service<
       const stop = Effect.fnUntraced(function* (
         screens?: string[],
       ): Effect.fn.Return<SupervisorResults['stop']> {
-        // In window mode one windowed backend stands in for the screens
+        // In window mode one windowed host program stands in for the screens
         const named = screens && (yield* readWindowMode) ? [...screens, WINDOW_SCREEN] : screens
         const stopped = known(named)
         const rest = yield* release(stopped)
@@ -300,7 +300,7 @@ export class SupervisorService extends Context.Service<
       /**
        * Start `item` on `screens` and record the sessions, pausing any whose
        * screens are marked paused. Records a failure in `result`, forgetting the
-       * screens unless the backend is missing or the app is quitting. Returns
+       * screens unless the host program is missing or the app is quitting. Returns
        * whether it started.
        */
       const startOn = Effect.fnUntraced(function* (
@@ -327,7 +327,7 @@ export class SupervisorService extends Context.Service<
 
         if (Result.isFailure(started)) {
           result.failed.push(startFailure(screens, started.failure))
-          // A missing or unusable backend, or a quit, keeps what the screens showed, so the next start brings it back
+          // A missing or unusable host program, or a quit, keeps what the screens showed, so the next start brings it back
           if (!keepsScreens(started.failure.reason) && !closed) {
             for (const screen of screens) entries.delete(screen)
           }
@@ -357,7 +357,7 @@ export class SupervisorService extends Context.Service<
         }
       })
 
-      // A backend died by itself: forget the screens it still drew and announce it
+      // A host program died by itself: forget the screens it still drew and announce it
       function lose(sessions: readonly RenderSession[], screens: readonly string[]): void {
         if (closed) return
         const lost = screens.filter((screen) => {

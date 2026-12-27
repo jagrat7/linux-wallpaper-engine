@@ -1,4 +1,4 @@
-name: Backend tests
+name: Host program tests
 
 # Runs the Wallpaper Engine renderer's tests against the real linux-wallpaperengine,
 # our fork's release as the flake packages it, on a virtual X display with software OpenGL.
@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 jobs:
-  backend:
-    name: Real backend
+  host-program:
+    name: Real host program
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -49,18 +49,18 @@ jobs:
       - name: Install linux-wallpaperengine and software OpenGL
         run: |
           lwe=$(nix build --no-link --print-out-paths .#linux-wallpaperengine)
-          echo "LWE_REAL_BACKEND=$lwe/bin/linux-wallpaperengine" >>"$GITHUB_ENV"
+          echo "LWE_REAL_HOST_PROGRAM=$lwe/bin/linux-wallpaperengine" >>"$GITHUB_ENV"
           nix build --no-link --impure github:nix-community/nixGL#nixGLIntel
 
-      # nixGL points the Nix-built backend at Mesa's software renderer (llvmpipe)
-      - name: Test against the real backend
+      # nixGL points the Nix-built host program at Mesa's software renderer (llvmpipe)
+      - name: Test against the real host program
         timeout-minutes: 10
         run: |
           nix run --impure github:nix-community/nixGL#nixGLIntel -- \
             xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX' bash -c '
-              # The backend picks X11 or Wayland by the session type, as a desktop session sets it
+              # The host program picks X11 or Wayland by the session type, as a desktop session sets it
               export XDG_SESSION_TYPE=x11
               export LWE_REAL_SCREEN=$(xrandr | awk "/ connected/ { print \$1; exit }")
               echo "Screen: $LWE_REAL_SCREEN"
               glxinfo -B | grep -E "renderer|version" || true
-              bun run test:backend'
+              bun run test:host-program'

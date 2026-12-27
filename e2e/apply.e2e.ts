@@ -20,7 +20,7 @@ test('applies a wallpaper to one screen with its override', async ({
   expect(machine.sql('SELECT * FROM screen_state')).toEqual([])
 
   await openDetails({ screen, electron }, aurora)
-  // A per-wallpaper override of a project.json property, saved before the backend starts
+  // A per-wallpaper override of a project.json property, saved before the host program starts
   const showClock = settingRow({ electron }, 'Show clock', '#wallpaper-details').getByRole('switch')
   await showClock.tap()
   await expect(showClock).not.toBeChecked()
@@ -35,9 +35,9 @@ test('applies a wallpaper to one screen with its override', async ({
 
   await applyFromDetails({ screen, electron }, machine.screenA)
 
-  await expect.poll(() => machine.backends()).toHaveLength(1)
-  const [backend] = machine.backends()
-  expect(backend?.args).toEqual([
+  await expect.poll(() => machine.hostPrograms()).toHaveLength(1)
+  const [hostProgram] = machine.hostPrograms()
+  expect(hostProgram?.args).toEqual([
     '--screen-root',
     machine.screenA,
     '--bg',
@@ -74,7 +74,7 @@ test('applies a wallpaper to one screen with its override', async ({
   )
   expect(Number(stamped?.last_applied_at)).toBeGreaterThan(0)
   // Nothing was started on the other monitor
-  expect(machine.backendsOn(machine.screenB)).toEqual([])
+  expect(machine.hostProgramsOn(machine.screenB)).toEqual([])
 })
 
 test('applies and stops a wallpaper from its tile', async ({ screen, electron, machine }) => {
@@ -84,9 +84,9 @@ test('applies and stops a wallpaper from its tile', async ({ screen, electron, m
   await screen.getByRole('heading', aurora.title, { level: 3 }).hover()
   await apply.tap()
   await expect(stop).toBeVisible()
-  const [backend] = machine.backends()
+  const [hostProgram] = machine.hostPrograms()
   // No screen was ever picked for it, so it goes on every one
-  expect(backend?.args).toEqual(
+  expect(hostProgram?.args).toEqual(
     expect.arrayContaining([machine.screenA, machine.screenB, machine.folderOf(aurora)]),
   )
   // The button is not the tile: the details stay closed
@@ -94,5 +94,5 @@ test('applies and stops a wallpaper from its tile', async ({ screen, electron, m
 
   await stop.press('Enter')
   await expect(apply).toBeVisible()
-  await expect.poll(() => machine.backends()).toHaveLength(0)
+  await expect.poll(() => machine.hostPrograms()).toHaveLength(0)
 })

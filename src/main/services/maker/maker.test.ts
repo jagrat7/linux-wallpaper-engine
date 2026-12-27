@@ -173,9 +173,9 @@ describe('MakerService', () => {
 
   it('draws again for each render asked for once the last has begun', async () => {
     // The fake renderer says what the project holds now, then dies, so each capture ends at once
-    fs.writeFileSync(path.join(project, 'backend-exits'), '')
+    fs.writeFileSync(path.join(project, 'host-program-exits'), '')
     for (const edit of ['first', 'second', 'third']) {
-      fs.writeFileSync(path.join(project, 'backend-stderr.txt'), edit)
+      fs.writeFileSync(path.join(project, 'host-program-stderr.txt'), edit)
       expect(await app.run(maker.render(ID))).toEqual({
         success: false,
         error: `The renderer stopped before it drew a frame. ${edit}`,

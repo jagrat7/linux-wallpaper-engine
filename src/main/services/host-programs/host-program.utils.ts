@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto'
 import * as nodePath from 'node:path'
 import { Data, Effect, Schedule, Stream } from 'effect'
 import type {
-  Backend,
-  BackendInstall,
-  BackendSource,
+  HostProgram,
+  HostProgramInstall,
+  HostProgramSource,
   InstallPhase,
   InstallRoute,
 } from '@wallpaperx/contracts/provider'
@@ -27,15 +27,15 @@ import type {
   ProgramFile,
   RouteChoice,
   StepExit,
-} from './backend.types'
+} from './host-program.types'
 
-/** How long a PATH lookup of a backend is trusted, so a backend installed by hand shows up soon. */
+/** How long a PATH lookup of a host program is trusted, so a host program installed by hand shows up soon. */
 export const LOOKUP_TTL_MS = 5000
-/** How long the install route picked for a backend is trusted. */
+/** How long the install route picked for a host program is trusted. */
 export const ROUTE_TTL_MS = 60_000
 /** How many PATH lookups, routes and programs' facts the service keeps; far more than it ever meets. */
 export const CACHE_CAPACITY = 256
-/** How long a backend's `--help` may run before it counts as started. */
+/** How long a host program's `--help` may run before it counts as started. */
 export const HEALTH_TIMEOUT_MS = 5000
 /** At most one progress announcement per this long; a new phase or a finished install announces at once. */
 export const ANNOUNCE_INTERVAL_MS = 1000
@@ -46,7 +46,7 @@ export const GROUP_POLL_MS = 100
 /** Why Cancel is refused while a step runs as root. */
 export const ROOT_RUNNING =
   'The package manager is running as root, so the app cannot stop it. Dismiss the password prompt if it is open, or let it finish.'
-/** How much of a backend's help is kept to look for flags in. */
+/** How much of a host program's help is kept to look for flags in. */
 export const HELP_OUTPUT_LIMIT = 64_000
 
 /** The elevation prompt: polkit's, so the app never sees the password. */
@@ -68,14 +68,14 @@ const AUR_HELPERS = ['paru', 'yay'] as const
 // ── Why an install or a cancel did not happen ───────────────────────────────
 
 /** Why `mutate` turned an install or a cancel away, in words the UI shows. */
-export class BackendRefused extends Data.TaggedError('BackendRefused')<{
+export class HostProgramRefused extends Data.TaggedError('HostProgramRefused')<{
   readonly message: string
 }> {}
 
 /** Cancel stopped the install before its package manager changed anything. */
 export class InstallCancelled extends Data.TaggedError('InstallCancelled') {}
 
-/** The install ended without a backend the app can use, for the reason in `message`. */
+/** The install ended without a host program the app can use, for the reason in `message`. */
 export class InstallFailed extends Data.TaggedError('InstallFailed')<{
   readonly message: string
 }> {}
@@ -116,16 +116,16 @@ export const packageBuilds = (name: string): string[] => {
 }
 
 /**
- * Every package that could hold a build of `backend` on an Arch machine: its
+ * Every package that could hold a build of `hostProgram` on an Arch machine: its
  * pacman and AUR packages, their `-git` and `-bin` builds, and its `conflicts`.
  * The app looks for these before it offers an install.
  */
-export const backendPackageNames = (backend: Backend): string[] => [
+export const hostProgramPackageNames = (hostProgram: HostProgram): string[] => [
   ...new Set([
-    ...[backend.packages.pacman, backend.packages.aur].flatMap((name) =>
+    ...[hostProgram.packages.pacman, hostProgram.packages.aur].flatMap((name) =>
       name ? packageBuilds(name) : [],
     ),
-    ...(backend.conflicts ?? []),
+    ...(hostProgram.conflicts ?? []),
   ]),
 ]
 
@@ -191,13 +191,13 @@ const listed = (names: readonly string[]): string =>
  * configuration, has no route.
  */
 const updateRoute = (
-  backend: Backend,
+  hostProgram: HostProgram,
   facts: HostFacts,
   program: NonNullable<HostFacts['program']>,
 ): RouteChoice => {
   const has = (command: string) => facts.commands.has(command)
   const { source } = program
-  const { label } = backend
+  const { label } = hostProgram
   if (source.kind === 'path') {
     return {
       unsupported: `The ${label} on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install ${label}.`,
@@ -236,7 +236,7 @@ const updateRoute = (
     }
   }
   const route =
-    source.package === backend.packages.nix ? nixRoute(source.package, facts) : undefined
+    source.package === hostProgram.packages.nix ? nixRoute(source.package, facts) : undefined
   if (!route) {
     return {
       unsupported: `${label} comes from the Nix package ${source.package} in your profile. Update it with \`${facts.nixEnvProfile ? 'nix-env --upgrade' : 'nix profile upgrade'}\`.`,
@@ -245,9 +245,9 @@ const updateRoute = (
   return { route }
 }
 
-/** Why installing by `route` would clash with a build of the backend already installed, if it would. */
+/** Why installing by `route` would clash with a build of the host program already installed, if it would. */
 const conflictWith = (
-  backend: Backend,
+  hostProgram: HostProgram,
   facts: HostFacts,
   route: InstallRoute,
 ): string | undefined => {
@@ -256,20 +256,20 @@ const conflictWith = (
   const others = facts.installedPackages.filter((name) => !own(name))
   if (others.length > 0) {
     const one = others.length === 1
-    return `${listed(others)} ${one ? 'is' : 'are'} installed and ${one ? 'holds' : 'hold'} another build of ${backend.label}, so the app will not install ${route.package} over ${one ? 'it' : 'them'}. Remove ${listed(others)} first, or install ${backend.label} yourself.`
+    return `${listed(others)} ${one ? 'is' : 'are'} installed and ${one ? 'holds' : 'hold'} another build of ${hostProgram.label}, so the app will not install ${route.package} over ${one ? 'it' : 'them'}. Remove ${listed(others)} first, or install ${hostProgram.label} yourself.`
   }
   if (
     route.method !== 'nix' &&
     facts.provided.includes(route.package) &&
     !facts.installedPackages.includes(route.package)
   ) {
-    return `An installed package already provides ${route.package}, so the app will not install ${route.package} over it. Remove that package first, or install ${backend.label} yourself.`
+    return `An installed package already provides ${route.package}, so the app will not install ${route.package} over it. Remove that package first, or install ${hostProgram.label} yourself.`
   }
   return undefined
 }
 
 /**
- * How the app installs `backend` on this machine, or why it cannot. A program
+ * How the app installs `hostProgram` on this machine, or why it cannot. A program
  * already on PATH (`facts.program`), broken or too old, is updated through the
  * package that holds it (`updateRoute`). Otherwise:
  * - NixOS: the user's Nix profile.
@@ -277,22 +277,23 @@ const conflictWith = (
  *   (such as chaotic-aur), else an AUR helper (paru, then yay), both elevated
  *   through polkit.
  * - Debian and Ubuntu (`ID_LIKE` has `debian`): apt-get, and Fedora: dnf, both
- *   elevated through polkit, when the backend has a package there (`apt`, `dnf`).
+ *   elevated through polkit, when the host program has a package there (`apt`, `dnf`).
  * - Anywhere else with Nix: the user's Nix profile, which downloads binaries from
  *   the Nix cache.
  * A new install is refused when an installed package already holds another
- * build of the backend (`conflictWith`), such as `awww-git` or `swww` for awww.
- * A backend with a GitHub release (`packages.release`), as `linux-wallpaperengine`
+ * build of the host program (`conflictWith`), such as `awww-git` or `swww` for awww.
+ * A host program with a GitHub release (`packages.release`), as `linux-wallpaperengine`
  * has, is downloaded from it instead, on any machine where that build runs
  * (`releaseRoute`). The download runs ahead of any copy on PATH, so it also
  * stands in for one that is broken or too old.
  */
-export const pickInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
-  if (backend.packages.release) return releaseRoute(backend, facts, backend.packages.release)
-  if (facts.program) return updateRoute(backend, facts, facts.program)
-  const choice = newInstallRoute(backend, facts)
+export const pickInstallRoute = (hostProgram: HostProgram, facts: HostFacts): RouteChoice => {
+  if (hostProgram.packages.release)
+    return releaseRoute(hostProgram, facts, hostProgram.packages.release)
+  if (facts.program) return updateRoute(hostProgram, facts, facts.program)
+  const choice = newInstallRoute(hostProgram, facts)
   if (!('route' in choice)) return choice
-  const conflict = conflictWith(backend, facts, choice.route)
+  const conflict = conflictWith(hostProgram, facts, choice.route)
   return conflict ? { unsupported: conflict } : choice
 }
 
@@ -301,27 +302,29 @@ export const pickInstallRoute = (backend: Backend, facts: HostFacts): RouteChoic
  * whose loader is not where a build for other distributions looks for it. Nothing
  * else on the machine is touched, so neither a password nor another build matters.
  */
-const releaseRoute = (backend: Backend, facts: HostFacts, repo: string): RouteChoice => {
+const releaseRoute = (hostProgram: HostProgram, facts: HostFacts, repo: string): RouteChoice => {
   if (facts.os.id === 'nixos') {
     return {
-      unsupported: `The ${backend.label} build the app downloads does not run on NixOS. Install the wallpaperx Nix package, which brings ${backend.label}.`,
+      unsupported: `The ${hostProgram.label} build the app downloads does not run on NixOS. Install the wallpaperx Nix package, which brings ${hostProgram.label}.`,
     }
   }
   if (facts.arch !== 'x64') {
-    return { unsupported: `${backend.label} is built for x86_64 only.` }
+    return { unsupported: `${hostProgram.label} is built for x86_64 only.` }
   }
   return { route: { method: 'release', tool: 'github', package: repo, elevated: false } }
 }
 
-const newInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
-  const { packages } = backend
+const newInstallRoute = (hostProgram: HostProgram, facts: HostFacts): RouteChoice => {
+  const { packages } = hostProgram
   const has = (command: string) => facts.commands.has(command)
   const nix = (): InstallRoute | undefined =>
     packages.nix ? nixRoute(packages.nix, facts) : undefined
 
   if (facts.os.id === 'nixos') {
     const route = nix()
-    return route ? { route } : { unsupported: `Add ${backend.label} to your NixOS configuration.` }
+    return route
+      ? { route }
+      : { unsupported: `Add ${hostProgram.label} to your NixOS configuration.` }
   }
 
   if (isLike(facts.os, 'arch') && has('pacman')) {
@@ -340,22 +343,22 @@ const newInstallRoute = (backend: Backend, facts: HostFacts): RouteChoice => {
     if (route) return { route }
     if (!has(ELEVATE)) {
       return {
-        unsupported: `polkit's pkexec is not installed, so the app cannot ask for your password to install ${backend.label}.`,
+        unsupported: `polkit's pkexec is not installed, so the app cannot ask for your password to install ${hostProgram.label}.`,
       }
     }
     return {
       unsupported: packages.aur
         ? `No AUR helper found. Install paru or yay, or install ${packages.aur} from the AUR yourself.`
-        : `${backend.label} has no package for ${facts.os.name}.`,
+        : `${hostProgram.label} has no package for ${facts.os.name}.`,
     }
   }
 
-  const native = nativeRoute(backend, facts)
+  const native = nativeRoute(hostProgram, facts)
   if (native) return { route: native }
   const route = nix()
   if (route) return { route }
   return {
-    unsupported: `${backend.label} has no package for ${facts.os.name}. Build it from source, or install Nix and try again.`,
+    unsupported: `${hostProgram.label} has no package for ${facts.os.name}. Build it from source, or install Nix and try again.`,
   }
 }
 
@@ -392,9 +395,9 @@ const succeeds = <A, E>(run: Effect.Effect<A, E>): Effect.Effect<boolean> =>
   )
 
 // The distribution's own package manager outside Arch: apt-get on Debian and Ubuntu, dnf on Fedora
-const nativeRoute = (backend: Backend, facts: HostFacts): InstallRoute | undefined => {
+const nativeRoute = (hostProgram: HostProgram, facts: HostFacts): InstallRoute | undefined => {
   if (!facts.commands.has(ELEVATE)) return undefined
-  const { apt, dnf } = backend.packages
+  const { apt, dnf } = hostProgram.packages
   if (apt && isLike(facts.os, 'debian') && facts.commands.has('apt-get')) {
     return { method: 'apt', tool: 'apt-get', package: apt, elevated: true }
   }
@@ -406,7 +409,7 @@ const nativeRoute = (backend: Backend, facts: HostFacts): InstallRoute | undefin
 
 // ── Running a route ─────────────────────────────────────────────────────────
 
-/** The programs that install, or reinstall, a backend by `route`, in order. */
+/** The programs that install, or reinstall, a host program by `route`, in order. */
 export const installSteps = (route: InstallRoute, kind: 'install' | 'reinstall'): InstallStep[] => {
   const reinstall = kind === 'reinstall'
   // The app downloads a release itself, then unpacks it (`unpackStep`)
@@ -580,7 +583,7 @@ const PHASES: { phase: InstallPhase; pattern: RegExp }[] = [
  * and a line that names a step moves it to that phase. A CMake `[ 42%]` gives
  * the build's progress, and pacman's `(1/2) installing` the install's.
  */
-export const readInstallLine = (install: BackendInstall, line: string): BackendInstall => {
+export const readInstallLine = (install: HostProgramInstall, line: string): HostProgramInstall => {
   const output = [...install.output, line].slice(-OUTPUT_LINES)
   const phase = PHASES.find((entry) => entry.pattern.test(line))?.phase ?? install.phase
   const percent = /^\[\s*(\d+)%\]/.exec(line)
@@ -588,7 +591,7 @@ export const readInstallLine = (install: BackendInstall, line: string): BackendI
   let progress = phase === install.phase ? install.progress : undefined
   if (percent) progress = Number(percent[1]) / 100
   else if (counted && phase === 'installing') progress = Number(counted[1]) / Number(counted[2])
-  const next: BackendInstall = { ...install, output, phase }
+  const next: HostProgramInstall = { ...install, output, phase }
   if (progress === undefined) delete next.progress
   else next.progress = Math.min(1, Math.max(0, progress))
   return next
@@ -650,7 +653,7 @@ const LOADER_ERROR =
   /error while loading shared libraries[^\n]*|symbol lookup error[^\n]*|version `[^`']+' not found[^\n]*|cannot open shared object file[^\n]*/i
 
 /**
- * Why an installed backend does not start, from one `--help` run, or undefined
+ * Why an installed host program does not start, from one `--help` run, or undefined
  * when it starts. Only a run that never reached its own code counts: the loader
  * failing on a library, a crash, or a file the kernel cannot run. An exit code
  * of its own, running too long, or being stopped from outside means it started.
@@ -665,14 +668,14 @@ export const brokenReason = (run: HealthRun): string | undefined => {
   return undefined
 }
 
-/** The arguments that print `backend`'s help: its `requires.helpArgs`, or `--help`. */
-export const helpArgs = (backend: Backend): string[] => [
-  ...(backend.requires?.helpArgs ?? ['--help']),
+/** The arguments that print `hostProgram`'s help: its `requires.helpArgs`, or `--help`. */
+export const helpArgs = (hostProgram: HostProgram): string[] => [
+  ...(hostProgram.requires?.helpArgs ?? ['--help']),
 ]
 
 /**
- * One help run of the backend at `path`, with `args` (`helpArgs`). It tells
- * whether the backend starts (`brokenReason`) and which flags it takes
+ * One help run of the host program at `path`, with `args` (`helpArgs`). It tells
+ * whether the host program starts (`brokenReason`) and which flags it takes
  * (`unusableReason`), so it is the only time the app runs it to look.
  */
 export const runHelp = Effect.fnUntraced(function* (
@@ -722,21 +725,22 @@ const unreadable = (run: HealthRun): boolean =>
   Boolean(run.errorCode) || run.timedOut || run.signal !== null || brokenReason(run) !== undefined
 
 /**
- * Why the app cannot drive the `backend` that printed `run`: its help lacks a
- * flag in `requires.flags`. Undefined when it lists them all, when the backend
+ * Why the app cannot drive the `hostProgram` that printed `run`: its help lacks a
+ * flag in `requires.flags`. Undefined when it lists them all, when the host program
  * requires nothing, or when the help could not be read, as then the run says
  * nothing about the flags.
  */
-export const unusableReason = (backend: Backend, run: HealthRun): string | undefined => {
-  const { requires } = backend
+export const unusableReason = (hostProgram: HostProgram, run: HealthRun): string | undefined => {
+  const { requires } = hostProgram
   if (!requires || unreadable(run)) return undefined
   const missing = missingFlags(`${run.stdout}\n${run.stderr}`, requires.flags)
   if (missing.length === 0) return undefined
-  const command = [backend.command, ...helpArgs(backend).filter((arg) => arg !== '--help')].join(
-    ' ',
-  )
-  const from = backend.packages.release ? ` from ${backend.packages.release}` : ''
-  return `This version of ${backend.label} cannot be used: \`${command}\` has no ${missing.join(', ')}. ${backend.label} ${requires.since} or later${from} is needed.`
+  const command = [
+    hostProgram.command,
+    ...helpArgs(hostProgram).filter((arg) => arg !== '--help'),
+  ].join(' ')
+  const from = hostProgram.packages.release ? ` from ${hostProgram.packages.release}` : ''
+  return `This version of ${hostProgram.label} cannot be used: \`${command}\` has no ${missing.join(', ')}. ${hostProgram.label} ${requires.since} or later${from} is needed.`
 }
 
 const PROGRAM_VERSION = /^v?(\d+(?:\.\d+)+(?:-[A-Za-z0-9.-]+)?)$/
@@ -751,49 +755,49 @@ export const parseProgramVersion = (run: HealthRun): string | undefined => {
 }
 
 /**
- * Reads the version from a release-tracked backend binary via `--version` when it
+ * Reads the version from a release-tracked host program binary via `--version` when it
  * did not come from the app's own release folder. Runs only after `--help` proved
  * the binary starts, passes `requires.flags` (identifying our fork), and lists
  * `--version`, so upstream or non-fork builds are never queried or misread.
  */
 export const readProgramVersion = Effect.fnUntraced(function* (
-  backend: Backend,
+  hostProgram: HostProgram,
   path: string,
   run: HealthRun,
-  origin: { source: BackendSource; version?: string },
+  origin: { source: HostProgramSource; version?: string },
 ) {
-  if (!backend.packages.release || !backend.requires?.since) return undefined
+  if (!hostProgram.packages.release || !hostProgram.requires?.since) return undefined
   if (origin.source.kind === 'release') return undefined
-  if (unreadable(run) || unusableReason(backend, run) !== undefined) return undefined
+  if (unreadable(run) || unusableReason(hostProgram, run) !== undefined) return undefined
   if (!helpListsFlag(`${run.stdout}\n${run.stderr}`, '--version')) return undefined
   return parseProgramVersion(yield* runHelp(path, ['--version']))
 })
 
 /**
- * Why the app cannot drive a build of `backend`: its fork version is older than
+ * Why the app cannot drive a build of `hostProgram`: its fork version is older than
  * `requires.since`, the release this version of the app ships with. Checked for
  * downloaded releases (`origin.version`) and for any other build whose fork
  * version was read from the binary (`programVersion`). Undefined for distro
  * package versions or builds whose line cannot be told.
  */
 export const outdatedReason = (
-  backend: Backend,
-  origin: { source: BackendSource; version?: string },
+  hostProgram: HostProgram,
+  origin: { source: HostProgramSource; version?: string },
   programVersion?: string,
 ): string | undefined => {
-  const since = backend.requires?.since
-  if (!backend.packages.release || !since) return undefined
+  const since = hostProgram.requires?.since
+  if (!hostProgram.packages.release || !since) return undefined
   const version = origin.source.kind === 'release' ? origin.version : programVersion
   if (!version || !isNewerVersion(since, version)) return undefined
-  return `This version of ${backend.label} is too old for this version of the app: ${version} is installed, ${since} or later is needed.`
+  return `This version of ${hostProgram.label} is too old for this version of the app: ${version} is installed, ${since} or later is needed.`
 }
 
 /**
- * The flags in `backend.requires.optional` that the help in `run` lists.
- * Undefined when the backend has none, or the help could not be read.
+ * The flags in `hostProgram.requires.optional` that the help in `run` lists.
+ * Undefined when the host program has none, or the help could not be read.
  */
-export const acceptedFlags = (backend: Backend, run: HealthRun): string[] | undefined => {
-  const optional = backend.requires?.optional
+export const acceptedFlags = (hostProgram: HostProgram, run: HealthRun): string[] | undefined => {
+  const optional = hostProgram.requires?.optional
   if (!optional || unreadable(run)) return undefined
   const help = `${run.stdout}\n${run.stderr}`
   return optional.filter((flag) => helpListsFlag(help, flag))
@@ -832,8 +836,8 @@ export const parseNixStorePath = (
 /** Where the program at `file`, with its links followed, came from, and its version when a package says. */
 export const readSource = Effect.fnUntraced(function* (
   file: string,
-  backend: Backend,
-): Effect.fn.Return<{ source: BackendSource; version?: string }> {
+  hostProgram: HostProgram,
+): Effect.fn.Return<{ source: HostProgramSource; version?: string }> {
   const nix = parseNixStorePath(file)
   if (nix) {
     return {
@@ -843,7 +847,7 @@ export const readSource = Effect.fnUntraced(function* (
   }
   // Reading pacman's local database needs no root; it fails where there is no pacman
   const owner = yield* answer(hostExecFile('pacman', ['-Qo', file]), parsePacmanOwner)
-  if (!owner) return yield* readNativeSource(file, backend)
+  if (!owner) return yield* readNativeSource(file, hostProgram)
   // -Qm lists the package only when no repository has it: built here, usually from the AUR
   const foreign = yield* succeeds(hostExecFile('pacman', ['-Qmq', owner.package]))
   return {
@@ -870,15 +874,15 @@ export const parseRpmOwner = (stdout: string): { package: string; version: strin
 
 /**
  * Who owns `file` on Debian, Ubuntu (dpkg) or Fedora (rpm); a file on PATH when
- * neither does. dpkg is asked only about the backend's own `apt` package
+ * neither does. dpkg is asked only about the host program's own `apt` package
  * (`dpkg-query -L`), as searching every package for a file (`dpkg-query -S`)
  * takes seconds on a large system.
  */
 const readNativeSource = Effect.fnUntraced(function* (
   file: string,
-  backend: Backend,
-): Effect.fn.Return<{ source: BackendSource; version?: string }> {
-  const { apt } = backend.packages
+  hostProgram: HostProgram,
+): Effect.fn.Return<{ source: HostProgramSource; version?: string }> {
+  const { apt } = hostProgram.packages
   const owned = apt
     ? yield* answer(hostExecFile('dpkg-query', ['-L', apt]), (stdout) =>
         stdout.split('\n').some((line) => line.trim() === file),
@@ -899,27 +903,28 @@ const readNativeSource = Effect.fnUntraced(function* (
   return { source: { kind: 'path' } }
 })
 
-/** `backend`'s program at `path`, as one build of it: the file its links lead to, its size and modification time. Undefined when it is gone. */
+/** `hostProgram`'s program at `path`, as one build of it: the file its links lead to, its size and modification time. Undefined when it is gone. */
 export const programFile = (
-  backend: Backend,
+  hostProgram: HostProgram,
   path: string,
 ): Effect.Effect<ProgramFile | undefined> =>
   Effect.gen(function* () {
     const file = yield* Effect.tryPromise(() => fs.realpath(path))
     const { size, mtimeMs } = yield* Effect.tryPromise(() => fs.stat(file))
-    return { backend, path, file, size, mtimeMs }
+    return { hostProgram, path, file, size, mtimeMs }
   }).pipe(Effect.orElseSucceed(() => undefined))
 
 /** What one help run, optional `--version` probe and package lookup say about the program at `file`. */
 export const programFacts = (
-  backend: Backend,
+  hostProgram: HostProgram,
   run: HealthRun,
-  origin: { source: BackendSource; version?: string },
+  origin: { source: HostProgramSource; version?: string },
   programVersion?: string,
 ): ProgramFacts => {
   const broken = brokenReason(run)
-  const unusable = unusableReason(backend, run) ?? outdatedReason(backend, origin, programVersion)
-  const accepts = acceptedFlags(backend, run)
+  const unusable =
+    unusableReason(hostProgram, run) ?? outdatedReason(hostProgram, origin, programVersion)
+  const accepts = acceptedFlags(hostProgram, run)
   const version = programVersion ?? origin.version
   return {
     ...origin,
@@ -937,17 +942,17 @@ export const RELEASE_TIMEOUT_MS = 30_000
 
 /**
  * Where the program at `file`, with its links followed, came from when it is a
- * build the app downloaded for `backend`: `<releaseFolder>/<tag>/...`. Its version
+ * build the app downloaded for `hostProgram`: `<releaseFolder>/<tag>/...`. Its version
  * is the tag without a leading `v`. Undefined for any other file.
  */
 export const releaseSource = (
   file: string,
   userData: string,
-  backend: Backend,
-): { source: BackendSource; version: string } | undefined => {
-  const repo = backend.packages.release
+  hostProgram: HostProgram,
+): { source: HostProgramSource; version: string } | undefined => {
+  const repo = hostProgram.packages.release
   if (!repo) return undefined
-  const relative = nodePath.relative(releaseFolder(userData, backend), file)
+  const relative = nodePath.relative(releaseFolder(userData, hostProgram), file)
   const [tag, ...rest] = relative.split(nodePath.sep)
   if (!tag || rest.length === 0 || tag === '..' || nodePath.isAbsolute(relative)) return undefined
   return { source: { kind: 'release', package: repo }, version: tag.replace(/^v(?=\d)/, '') }
@@ -958,7 +963,7 @@ export const appUserData: Effect.Effect<string> = Effect.promise(async () =>
   (await import('electron')).app.getPath('userData'),
 )
 
-/** One build of a backend in a GitHub release. */
+/** One build of a host program in a GitHub release. */
 export interface ReleaseBuild {
   tag: string
   /** `<command>-<version>-linux-x86_64.tar.gz`. */
@@ -977,15 +982,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const SAFE_TAG = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 
 /**
- * The x86_64 build of `backend` in `release`, GitHub's answer to
+ * The x86_64 build of `hostProgram` in `release`, GitHub's answer to
  * `GET /repos/{repo}/releases/latest`: the asset `<command>-<version>-linux-x86_64.tar.gz`
  * beside its `.sha256`. An error for the user when the answer has none.
  */
 export const pickReleaseBuild = (
-  backend: Backend,
+  hostProgram: HostProgram,
   release: unknown,
 ): ReleaseBuild | { error: string } => {
-  const where = `the latest ${backend.packages.release ?? backend.label} release`
+  const where = `the latest ${hostProgram.packages.release ?? hostProgram.label} release`
   if (
     !isRecord(release) ||
     typeof release.tag_name !== 'string' ||
@@ -997,10 +1002,10 @@ export const pickReleaseBuild = (
   if (!SAFE_TAG.test(tag)) return { error: `${where} has a tag the app cannot use: ${tag}` }
   // A release older than the one the app ships with would read as outdated once installed
   const version = tag.replace(/^v(?=\d)/, '')
-  const since = backend.requires?.since
+  const since = hostProgram.requires?.since
   if (since && isNewerVersion(since, version)) {
     return {
-      error: `The latest ${backend.packages.release ?? backend.label} release is ${version}, older than the ${since} this version of the app needs.`,
+      error: `The latest ${hostProgram.packages.release ?? hostProgram.label} release is ${version}, older than the ${since} this version of the app needs.`,
     }
   }
   const files = release.assets.flatMap((asset: unknown) =>
@@ -1010,7 +1015,7 @@ export const pickReleaseBuild = (
       ? [{ name: asset.name, url: asset.browser_download_url, size: asset.size }]
       : [],
   )
-  const pattern = new RegExp(`^${escapeRegExp(backend.command)}-.+-linux-x86_64\\.tar\\.gz$`)
+  const pattern = new RegExp(`^${escapeRegExp(hostProgram.command)}-.+-linux-x86_64\\.tar\\.gz$`)
   const archive = files.find((file) => pattern.test(file.name))
   if (!archive) return { error: `${where} (${tag}) has no build for x86_64 Linux.` }
   const checksum = files.find((file) => file.name === `${archive.name}.sha256`)
@@ -1099,11 +1104,11 @@ const fetchRelease = (url: string): Effect.Effect<Response, DownloadFailed> =>
     }),
   )
 
-/** The x86_64 build in the latest release of `backend`'s `packages.release`; fails with why there is none. */
-export const findReleaseBuild = Effect.fnUntraced(function* (backend: Backend) {
-  const repo = backend.packages.release
+/** The x86_64 build in the latest release of `hostProgram`'s `packages.release`; fails with why there is none. */
+export const findReleaseBuild = Effect.fnUntraced(function* (hostProgram: HostProgram) {
+  const repo = hostProgram.packages.release
   if (!repo) {
-    return yield* new InstallFailed({ message: `${backend.label} has no release to download.` })
+    return yield* new InstallFailed({ message: `${hostProgram.label} has no release to download.` })
   }
   const response = yield* fetchRelease(`https://api.github.com/repos/${repo}/releases/latest`)
   if (response.status === 404) {
@@ -1115,7 +1120,7 @@ export const findReleaseBuild = Effect.fnUntraced(function* (backend: Backend) {
     })
   }
   const release: unknown = yield* Effect.promise(() => response.json().catch(() => undefined))
-  const build = pickReleaseBuild(backend, release)
+  const build = pickReleaseBuild(hostProgram, release)
   if ('error' in build) return yield* new InstallFailed({ message: build.error })
   return build
 })

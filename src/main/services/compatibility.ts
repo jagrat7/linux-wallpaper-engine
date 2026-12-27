@@ -3,7 +3,7 @@ import { Array as Arr, Clock, Context, Effect, Fiber, FiberSet, Layer } from 'ef
 import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_HOST_PROGRAM, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   type CompatibilityResult,
@@ -22,7 +22,7 @@ import {
 import { parseStderrToStatus } from './compatibility.utils'
 
 /**
- * How each wallpaper runs on this machine: what a probe or a running backend
+ * How each wallpaper runs on this machine: what a probe or a running host program
  * wrote, or the user's own mark, saved in the `compatibility` table by
  * wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md). A scan never
  * replaces the user's mark.
@@ -30,14 +30,14 @@ import { parseStderrToStatus } from './compatibility.utils'
 export class CompatibilityService extends Context.Service<
   CompatibilityService,
   {
-    /** What a backend's stderr says about the wallpaper: broken, minor problems, or perfect, with the lines that said so. */
+    /** What a host program's stderr says about the wallpaper: broken, minor problems, or perfect, with the lines that said so. */
     parseStderrToStatus(
       stderr: string,
       processExitedEarly: boolean,
     ): { status: CompatibilityStatus; errors: string[] }
 
     /**
-     * Watches a backend showing wallpaper `wallpaperId` and records what
+     * Watches a host program showing wallpaper `wallpaperId` and records what
      * its output says, unless the wallpaper already has a result. Output is kept
      * while that is being checked; a wallpaper with a result is let go then, so
      * its output is not kept. Never throws: a database error is logged.
@@ -81,7 +81,7 @@ export class CompatibilityService extends Context.Service<
       const invalidation = yield* InvalidationService
       // Where scans run, so one goes on when its caller stops waiting
       const scope = yield* Effect.scope
-      // For `monitorProcess`, which answers at once and records from the backend's events
+      // For `monitorProcess`, which answers at once and records from the host program's events
       const runFork = yield* FiberSet.makeRuntime()
 
       let scanProgress: ScanProgress = { ...DEFAULT_SCAN_PROGRESS }
@@ -100,7 +100,7 @@ export class CompatibilityService extends Context.Service<
         )
 
       /**
-       * Watches a backend showing wallpaper `wallpaperId` and records what
+       * Watches a host program showing wallpaper `wallpaperId` and records what
        * its output says, unless the wallpaper already has a result. Output is kept
        * while that is being checked; a wallpaper with a result is let go then, so
        * its output is not kept. Never throws: a database error is logged.
@@ -109,7 +109,7 @@ export class CompatibilityService extends Context.Service<
         let stderrData = ''
         // Undefined while the database is asked whether to record this wallpaper
         let recording: boolean | undefined
-        // Whether the backend died while that was asked
+        // Whether the host program died while that was asked
         let diedEarly = false
 
         const classify = (exitedEarly: boolean) => {
@@ -182,10 +182,10 @@ export class CompatibilityService extends Context.Service<
             return { total: scanProgress.total, scanned: scanProgress.scanned }
           }
 
-          const backendInstalled = yield* Effect.promise(() =>
-            hostCommandExists(WALLPAPER_ENGINE_BACKEND.command),
+          const hostProgramInstalled = yield* Effect.promise(() =>
+            hostCommandExists(WALLPAPER_ENGINE_HOST_PROGRAM.command),
           )
-          if (!backendInstalled) return { total: 0, scanned: 0 }
+          if (!hostProgramInstalled) return { total: 0, scanned: 0 }
 
           const tested = yield* getCompatibilityMap
           const toScan = wallpapers.filter((w) => !tested[wallpaperKey(w.provider, w.id)])

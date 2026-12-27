@@ -26,7 +26,7 @@ import {
 import type { RemoteId } from '@wallpaperx/contracts/remote'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE,
   WALLPAPER_APPLY_FAILED_MESSAGE,
   type Wallpaper,
   type WallpaperKind,
@@ -91,7 +91,10 @@ export function useWallpaperActions(remote?: RemoteId) {
   const [applying, setApplying] = useState(NONE)
   const [downloading, setDownloading] = useState(NONE)
   const [errors, setErrors] = useState(NO_ERRORS)
-  const [backendDialog, setBackendDialog] = useState<{ open: boolean; kind: WallpaperKind }>({
+  const [hostProgramDialog, setHostProgramDialog] = useState<{
+    open: boolean
+    kind: WallpaperKind
+  }>({
     open: false,
     kind: 'wallpaper-engine',
   })
@@ -160,8 +163,11 @@ export function useWallpaperActions(remote?: RemoteId) {
         if (!settings?.debugMode) return
         // The log is kept under the first screen it started on, which in window mode is no monitor
         setDebugScreen(result.screens?.[0] ?? screen ?? 'default')
-      } else if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
-        setBackendDialog({ open: true, kind: wallpaper.kind })
+      } else if (
+        result.missingHostProgram ||
+        result.error === HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE
+      ) {
+        setHostProgramDialog({ open: true, kind: wallpaper.kind })
       } else {
         // Only a Wallpaper Engine project may just be incompatible; say why anything else failed
         fail(
@@ -237,8 +243,8 @@ export function useWallpaperActions(remote?: RemoteId) {
     onTileAction: useCallback((wallpaper: Wallpaper) => {
       void latestRunTile.current(wallpaper)
     }, []),
-    backendDialog,
-    closeBackendDialog: () => setBackendDialog((dialog) => ({ ...dialog, open: false })),
+    hostProgramDialog,
+    closeHostProgramDialog: () => setHostProgramDialog((dialog) => ({ ...dialog, open: false })),
     debugScreen,
     closeDebugLog: () => setDebugScreen(null),
   }

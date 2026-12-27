@@ -4,15 +4,19 @@ import * as path from 'node:path'
 import type { AppSettings } from '@wallpaperx/contracts/app'
 import {
   KIND_RENDERERS,
-  RENDERER_BACKENDS,
-  type Backend,
-  type BackendState,
+  RENDERER_HOST_PROGRAMS,
+  type HostProgram,
+  type HostProgramState,
   type KindRenderers,
   type RendererId,
   type RendererOption,
   type WallpaperKey,
 } from '@wallpaperx/contracts/provider'
-import { MissingBackend, StartFailed, UnusableBackend } from '@wallpaperx/contracts/renderer'
+import {
+  MissingHostProgram,
+  StartFailed,
+  UnusableHostProgram,
+} from '@wallpaperx/contracts/renderer'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   WALLPAPER_KINDS,
@@ -21,7 +25,7 @@ import {
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { Cause, Effect } from 'effect'
-import type { BackendService } from '../backends/backend'
+import type { HostProgramService } from '../host-programs/host-program'
 import type { SettingsService } from '../settings'
 import { hostCommandExists, hostExecFileAsync, hostSpawn } from '../../utils/host'
 import { awwwNamespace } from './awww/awww.utils'
@@ -34,10 +38,10 @@ import type {
 
 // ── Process helpers shared by every process-based renderer ─────────────────
 
-// How long a killed backend gets to let go of its screen before a new one starts there
+// How long a killed host program gets to let go of its screen before a new one starts there
 export const REPLACE_GRACE_MS = 100
 
-// How long a backend may take to die before it counts as started, for the early-exit check
+// How long a host program may take to die before it counts as started, for the early-exit check
 const EARLY_EXIT_GRACE_MS = 100
 
 // How long `waitForExit` waits for a SIGKILLed process
@@ -49,8 +53,8 @@ export const QUITTING_MESSAGE = 'The app is quitting'
 /** The failed start once the app is quitting: `shutdown` could no longer kill what it would spawn. */
 export const quitting = (): StartFailed => new StartFailed({ message: QUITTING_MESSAGE })
 
-/** Freeze or resume a backend through its handle. False if it could not be reached. */
-export const signalBackend = (signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess): boolean => {
+/** Freeze or resume a host program through its handle. False if it could not be reached. */
+export const signalHostProgram = (signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess): boolean => {
   try {
     return proc.kill(signal)
   } catch {
@@ -59,7 +63,7 @@ export const signalBackend = (signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess)
 }
 
 /**
- * Kill, by command line, backends this app has no handle for, such as ones a
+ * Kill, by command line, host programs this app has no handle for, such as ones a
  * crashed run left behind. A pattern that matches nothing is fine. Succeeds
  * with whether any pattern matched.
  */
@@ -77,7 +81,7 @@ export const killMatching = (patterns: string[]): Effect.Effect<boolean> =>
 const hasExited = (proc: ChildProcess): boolean =>
   proc.exitCode !== null || proc.signalCode !== null
 
-/** Whether `proc` dies within a short grace period, as a backend that cannot show its wallpaper does. */
+/** Whether `proc` dies within a short grace period, as a host program that cannot show its wallpaper does. */
 export const exitedEarly = (
   proc: ChildProcess,
   graceMs = EARLY_EXIT_GRACE_MS,
@@ -92,16 +96,16 @@ export const exitedEarly = (
       stopListening()
       resume(
         Effect.logWarning(
-          `[renderer] backend exited early (code=${code}, signal=${signal ?? 'none'})`,
+          `[renderer] hostProgram exited early (code=${code}, signal=${signal ?? 'none'})`,
         ).pipe(Effect.as(true)),
       )
     }
-    // A backend that could not be started at all reports an error and may never exit
+    // A host program that could not be started at all reports an error and may never exit
     const onError = (error: Error) => {
       if (proc.pid !== undefined) return
       stopListening()
       resume(
-        Effect.logWarning(`[renderer] backend failed to start: ${error.message}`).pipe(
+        Effect.logWarning(`[renderer] hostProgram failed to start: ${error.message}`).pipe(
           Effect.as(true),
         ),
       )
@@ -129,7 +133,7 @@ export const waitForExit = (proc: ChildProcess, timeoutMs = EXIT_TIMEOUT_MS): Ef
  * freezes and resumes them, and kills them one at a time or all at once. A
  * renderer keeps one of these and empties it in its `shutdown()`.
  */
-export class BackendProcesses {
+export class HostProgramProcesses {
   // Still running, including ones killed but not yet exited
   private live = new Set<ChildProcess>()
   // Held with SIGSTOP
@@ -158,7 +162,7 @@ export class BackendProcesses {
       stdio: options.stdio,
       ...(options.env && { env: options.env }),
     })
-    // Quit kills backends explicitly, so the event loop never has to wait on them
+    // Quit kills host programs explicitly, so the event loop never has to wait on them
     proc.unref()
     this.live.add(proc)
 
@@ -179,12 +183,12 @@ export class BackendProcesses {
   }
 
   /**
-   * Freeze (SIGSTOP) or resume (SIGCONT) a backend, as `signalBackend` does.
+   * Freeze (SIGSTOP) or resume (SIGCONT) a host program, as `signalHostProgram` does.
    * Remembers which handles are frozen, so `kill` can resume them first.
    */
   signal(signal: 'SIGSTOP' | 'SIGCONT', proc: ChildProcess): Effect.Effect<boolean> {
     return Effect.sync(() => {
-      const delivered = signalBackend(signal, proc)
+      const delivered = signalHostProgram(signal, proc)
       if (delivered) {
         if (signal === 'SIGSTOP') this.frozen.add(proc)
         else this.frozen.delete(proc)
@@ -222,7 +226,7 @@ export class BackendProcesses {
 
 /**
  * Add each line `proc` writes to the debug log, when there is one. Always
- * reads stderr, even with no listener, so a chatty backend never blocks on a
+ * reads stderr, even with no listener, so a chatty host program never blocks on a
  * full pipe.
  */
 export const pipeOutput = (proc: ChildProcess, addLine?: (line: string) => void): void => {
@@ -244,39 +248,40 @@ export const pipeOutput = (proc: ChildProcess, addLine?: (line: string) => void)
 
 // ── The programs a user already has ────────────────────────────────────────
 
-/** What a start answers when `backend` is not on PATH. For Wallpaper Engine it is `BACKEND_NOT_INSTALLED_ERROR_MESSAGE`. */
-export const backendMissingMessage = (backend: Backend): string =>
-  `${backend.label} is not installed or is not available on PATH`
+/** What a start answers when `hostProgram` is not on PATH. For Wallpaper Engine it is `HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE`. */
+export const hostProgramMissingMessage = (hostProgram: HostProgram): string =>
+  `${hostProgram.label} is not installed or is not available on PATH`
 
 /**
- * The failed start for a backend in `state` that a renderer must not run:
- * `MissingBackend` when it is not on PATH, `UnusableBackend` with the reason
+ * The failed start for a host program in `state` that a renderer must not run:
+ * `MissingHostProgram` when it is not on PATH, `UnusableHostProgram` with the reason
  * when it is a version the app cannot drive. Undefined when it can run. A
- * broken backend is still run, so the start reports what the program says.
+ * broken host program is still run, so the start reports what the program says.
  */
-export const backendRefusal = (
-  backend: Backend,
-  state: BackendState | undefined,
-): MissingBackend | UnusableBackend | undefined => {
-  if (!state?.installed) return new MissingBackend({ message: backendMissingMessage(backend) })
-  if (state.unusable) return new UnusableBackend({ message: state.unusable })
+export const hostProgramRefusal = (
+  hostProgram: HostProgram,
+  state: HostProgramState | undefined,
+): MissingHostProgram | UnusableHostProgram | undefined => {
+  if (!state?.installed)
+    return new MissingHostProgram({ message: hostProgramMissingMessage(hostProgram) })
+  if (state.unusable) return new UnusableHostProgram({ message: state.unusable })
   return undefined
 }
 
 /**
- * Where `backend` stands, from the backend service, failing with its refusal
- * when a renderer must not run it (`backendRefusal`). The first thing a `start`
+ * Where `hostProgram` stands, from the host program service, failing with its refusal
+ * when a renderer must not run it (`hostProgramRefusal`). The first thing a `start`
  * does. The service trusts its lookups for a few seconds and runs the help
  * only once per file, so this is cheap at every start.
  */
-export const checkBackend = (
-  deps: Pick<RendererDeps, 'backend'>,
-  backend: Backend,
-): Effect.Effect<BackendState | undefined, MissingBackend | UnusableBackend> =>
-  deps.backend.query([backend]).pipe(
+export const checkHostProgram = (
+  deps: Pick<RendererDeps, 'hostProgram'>,
+  hostProgram: HostProgram,
+): Effect.Effect<HostProgramState | undefined, MissingHostProgram | UnusableHostProgram> =>
+  deps.hostProgram.query([hostProgram]).pipe(
     Effect.flatMap((states) => {
-      const state = states.get(backend.command)
-      const refusal = backendRefusal(backend, state)
+      const state = states.get(hostProgram.command)
+      const refusal = hostProgramRefusal(hostProgram, state)
       return refusal ? Effect.fail(refusal) : Effect.succeed(state)
     }),
   )
@@ -530,9 +535,9 @@ export const layerShellProblem = (env: NodeJS.ProcessEnv): string | undefined =>
 
 /** What the app knows about this machine when it says whether each renderer works. */
 export interface RendererFacts {
-  /** Where each backend stands, by command, from the backend service. */
-  states: ReadonlyMap<string, BackendState>
-  /** Daemons (`Backend.daemon`) that are not on PATH. */
+  /** Where each host program stands, by command, from the host program service. */
+  states: ReadonlyMap<string, HostProgramState>
+  /** Daemons (`HostProgram.daemon`) that are not on PATH. */
   missingDaemons: ReadonlySet<string>
   /** Why there is no layer shell, from `layerShellProblem`. */
   layerShell?: string
@@ -544,11 +549,14 @@ export interface RendererFacts {
 
 /** Whether renderer `id` can work here, and why not. */
 export const rendererOption = (id: RendererId, facts: RendererFacts): RendererOption => {
-  const backend = RENDERER_BACKENDS[id]
-  const state = facts.states.get(backend.command) ?? { installed: false }
+  const hostProgram = RENDERER_HOST_PROGRAMS[id]
+  const state = facts.states.get(hostProgram.command) ?? { installed: false }
   const daemonMissing =
-    state.installed && backend.daemon !== undefined && facts.missingDaemons.has(backend.daemon)
-  const broken = state.broken ?? (daemonMissing ? `${backend.daemon} is not on PATH` : undefined)
+    state.installed &&
+    hostProgram.daemon !== undefined &&
+    facts.missingDaemons.has(hostProgram.daemon)
+  const broken =
+    state.broken ?? (daemonMissing ? `${hostProgram.daemon} is not on PATH` : undefined)
   const layerShell = LAYER_SHELL_RENDERERS.has(id)
   const blocked = layerShell ? facts.layerShell : undefined
   const works = state.installed && !broken && !state.unusable && !blocked
@@ -563,7 +571,7 @@ export const rendererOption = (id: RendererId, facts: RendererFacts): RendererOp
       .join(' ') || undefined
   return {
     id,
-    backend,
+    hostProgram,
     ...state,
     ...(broken && { broken }),
     works,
@@ -598,7 +606,7 @@ export const kindRenderers = (
   const active = (pick?.works ? pick : (working ?? pick ?? options[0])).id
   const fallback =
     pick && active !== pick.id
-      ? `${pick.backend.label} ${whyNot(pick)}, so ${RENDERER_BACKENDS[active].label} draws ${KIND_NOUNS[kind]}.`
+      ? `${pick.hostProgram.label} ${whyNot(pick)}, so ${RENDERER_HOST_PROGRAMS[active].label} draws ${KIND_NOUNS[kind]}.`
       : undefined
   return { kind, options, chosen: pick?.id ?? null, active, ...(fallback && { fallback }) }
 }
@@ -619,26 +627,26 @@ export const CHOOSABLE_KINDS = WALLPAPER_KINDS.filter((kind) => KIND_RENDERERS[k
 /**
  * Every kind with more than one renderer, each renderer with whether it works
  * on this machine, and the one that draws the kind. Reads the settings, the
- * backend service, the session's environment and the running processes, all at
+ * host program service, the session's environment and the running processes, all at
  * once. `wallpaperEngineShowing` adds awww's warning, and other background
  * programs running (`runningWallpaperTools`) add theirs to swaybg's and awww's.
  */
 export const detectRenderers = Effect.fnUntraced(function* (
-  deps: { backend: BackendService['Service']; settings: SettingsService['Service'] },
+  deps: { hostProgram: HostProgramService['Service']; settings: SettingsService['Service'] },
   options: { wallpaperEngineShowing?: boolean; env?: NodeJS.ProcessEnv } = {},
 ) {
-  const backends = [
+  const hostPrograms = [
     ...new Map(
       CHOOSABLE_KINDS.flatMap((kind) => KIND_RENDERERS[kind]).map((id) => {
-        const backend = RENDERER_BACKENDS[id]
-        return [backend.command, backend] as const
+        const hostProgram = RENDERER_HOST_PROGRAMS[id]
+        return [hostProgram.command, hostProgram] as const
       }),
     ).values(),
   ]
-  const daemons = backends.flatMap((backend) => backend.daemon ?? [])
+  const daemons = hostPrograms.flatMap((hostProgram) => hostProgram.daemon ?? [])
   const [states, settings, missingDaemons, tools] = yield* Effect.all(
     [
-      deps.backend.query(backends),
+      deps.hostProgram.query(hostPrograms),
       deps.settings.loadSettings,
       Effect.filter(daemons, (daemon) => Effect.map(commandExists(daemon), (found) => !found), {
         concurrency: 'unbounded',

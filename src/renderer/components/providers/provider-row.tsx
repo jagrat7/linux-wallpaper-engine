@@ -22,7 +22,7 @@ const providerMutationAtom = Atom.family((_provider: ProviderId) =>
 
 /**
  * One provider in Settings → Providers: its wallpaper count, what is broken, and its
- * one button: the arrow to Configure, or Install / Reinstall / Cancel while its backend needs work.
+ * one button: the arrow to Configure, or Install / Reinstall / Cancel while its host program needs work.
  */
 export function ProviderRow({ snapshot }: { snapshot: ProviderSnapshot }) {
   const { label } = providerDescriptor(snapshot.id)
@@ -34,7 +34,7 @@ export function ProviderRow({ snapshot }: { snapshot: ProviderSnapshot }) {
     AsyncResult.isSuccess(mutation) && !mutation.waiting && !mutation.value.success
       ? mutation.value.error
       : undefined
-  // A failed attempt at what the button offers now; a broken backend after a failed install says why it is broken instead
+  // A failed attempt at what the button offers now; a broken host program after a failed install says why it is broken instead
   const failed =
     (setup?.kind === 'install' || setup?.kind === 'reinstall') &&
     setup.last?.state === 'failed' &&

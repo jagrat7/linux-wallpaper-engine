@@ -1,4 +1,4 @@
-import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
+import { IMAGE_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import {
   ExitedEarly,
@@ -10,10 +10,10 @@ import {
 import { Effect, Exit, type Scope } from 'effect'
 import type { ImageLaunch } from './image.types'
 import {
-  BackendProcesses,
+  HostProgramProcesses,
   QUITTING_MESSAGE,
   REPLACE_GRACE_MS,
-  checkBackend,
+  checkHostProgram,
   exitedEarly,
   imageScalingOf,
   killMatching,
@@ -46,7 +46,7 @@ import {
 export class ImageRenderer implements IRenderer {
   readonly kinds = ['image'] as const
 
-  private processes = new BackendProcesses(IMAGE_COMMAND)
+  private processes = new HostProgramProcesses(IMAGE_COMMAND)
   private closed = false
 
   /** `deps` holds the services it reads, from the renderer service's layer. */
@@ -69,7 +69,7 @@ export class ImageRenderer implements IRenderer {
       return yield* new StartFailed({ message: IMAGE_WINDOW_MODE_MESSAGE })
     }
     // Not on PATH, or a swaybg whose help lacks a flag the renderer passes
-    yield* checkBackend(this.deps, IMAGE_BACKEND)
+    yield* checkHostProgram(this.deps, IMAGE_HOST_PROGRAM)
 
     const file = yield* wallpaperPathOf(this.deps, item.wallpaperId)
     if (file === null) {

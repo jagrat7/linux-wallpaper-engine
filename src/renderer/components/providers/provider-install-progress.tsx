@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import type { BackendInstall, InstallPhase } from '@wallpaperx/contracts/provider'
+import type { HostProgramInstall, InstallPhase } from '@wallpaperx/contracts/provider'
 import { Progress } from '@/components/ui/progress'
 
 const PHASE_LABELS: Record<InstallPhase, string> = {
@@ -11,8 +11,8 @@ const PHASE_LABELS: Record<InstallPhase, string> = {
   verifying: 'Verifying',
 }
 
-/** The step a running backend install is on, with a bar when the package manager says how far it is. */
-export function ProviderInstallProgress({ install }: { install: BackendInstall }) {
+/** The step a running host program install is on, with a bar when the package manager says how far it is. */
+export function ProviderInstallProgress({ install }: { install: HostProgramInstall }) {
   const percent = install.progress === undefined ? undefined : Math.round(install.progress * 100)
 
   return (

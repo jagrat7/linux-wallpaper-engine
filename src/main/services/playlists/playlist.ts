@@ -5,7 +5,7 @@ import type { Playlist, PlaylistDraft, PlaylistRef } from '@wallpaperx/contracts
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { DatabaseService } from '../database/database'
 import { SettingsService } from '../settings'
-import { startPlaylistProcess, type LaunchBackendFn } from './playlist-runner'
+import { startPlaylistProcess, type LaunchHostProgramFn } from './playlist-runner'
 import {
   experimentalRandomizeStartItem,
   findAssetsDir,
@@ -26,21 +26,21 @@ import {
  * id, their items by wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md).
  * Until native playlists, `linux-wallpaperengine --playlist` plays them: the
  * runner writes the one playlist into Steam's `config.json` just before it
- * starts the backend. When the database cannot be opened, reads find no
+ * starts the host program. When the database cannot be opened, reads find no
  * playlists and writes fail; each failure is logged.
  */
 export class PlaylistService extends Context.Service<
   PlaylistService,
   {
     /**
-     * Start a backend playing playlist `id` on `screens`. It writes the
-     * playlist's installed wallpapers into Steam's config first, as the backend
+     * Start a host program playing playlist `id` on `screens`. It writes the
+     * playlist's installed wallpapers into Steam's config first, as the host program
      * reads it from there. Answers why it could not, in words the UI shows.
      */
     startProcess(
       id: string,
       screens: string[],
-      launch: LaunchBackendFn,
+      launch: LaunchHostProgramFn,
     ): Effect.Effect<{ success: boolean; error?: string }>
 
     /**
@@ -86,7 +86,7 @@ export class PlaylistService extends Context.Service<
 
     /**
      * Records that playlist `id` started now, and shuffles a random one's saved
-     * order first, so the backend that reads it next starts on a random item (see
+     * order first, so the host program that reads it next starts on a random item (see
      * `experimentalRandomizeStartItem`). Best effort: a failure is logged.
      */
     stampLastApplied(id: string): Effect.Effect<void>

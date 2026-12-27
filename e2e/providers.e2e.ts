@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import type { Electron } from '@e2e-dev/electron'
 import { expect } from 'e2e'
 import {
-  BACKEND_HELP,
+  HOST_PROGRAM_HELP,
   writeFakeAwww,
   writeFakeSwaybg,
   type StubAnswer,
@@ -44,8 +44,8 @@ const providerRows = (electron: Electron) => electron.locator('#providers div.ju
 // A Wayland session for the renderer checks, while the window itself stays on X11.
 // swaybg 1.2.1 from pacman works, awww 0.11 from pacman is too old, and ps lists hyprpaper
 const pickerTest = machineTest({}, (env) => {
-  writeFakeSwaybg(env.bin, BACKEND_HELP.swaybgArgNames)
-  writeFakeAwww(env.bin, withoutFlags(BACKEND_HELP.awwwImgNoCache, ['--outputs']))
+  writeFakeSwaybg(env.bin, HOST_PROGRAM_HELP.swaybgArgNames)
+  writeFakeAwww(env.bin, withoutFlags(HOST_PROGRAM_HELP.awwwImgNoCache, ['--outputs']))
   env.stub('pacman', ownedByPacman(env, { swaybg: '1.2.1', awww: '0.11.0' }))
   env.stub('ps', [{ args: '-e -ww -o pid=,ppid=,args=', stdout: '7000 1 hyprpaper\n' }])
   return { WAYLAND_DISPLAY: 'wayland-lwe-test', GDK_BACKEND: 'x11' }
@@ -103,7 +103,7 @@ pickerTest(
     await electron.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
 
-    // Steam's backend, with where it came from
+    // Steam's host program, with where it came from
     await rows.getByRole('button', 'Configure Steam Wallpaper Engine').tap()
     await expect(dialog.getByRole('heading', 'Steam Wallpaper Engine')).toBeVisible()
     await expect(dialog).toContainText('linux-wallpaperengine')
@@ -113,7 +113,7 @@ pickerTest(
 
 // swaybg 1.0 from pacman, too old for the app, and no awww
 const updateTest = machineTest({}, (env) => {
-  writeFakeSwaybg(env.bin, withoutFlags(BACKEND_HELP.swaybgArgNames, ['--image']))
+  writeFakeSwaybg(env.bin, withoutFlags(HOST_PROGRAM_HELP.swaybgArgNames, ['--image']))
   fs.rmSync(path.join(env.bin.binDir, 'awww'))
   env.stub('pacman', ownedByPacman(env, { swaybg: '1.0' }))
   return { WAYLAND_DISPLAY: 'wayland-lwe-test', GDK_BACKEND: 'x11' }

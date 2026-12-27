@@ -14,7 +14,7 @@ import { RendererService } from '../renderers/renderer'
 import { PlaylistService } from './playlist'
 
 // The playlist service on real SQLite, and the playlist runner starting the fake
-// backend through the Wallpaper Engine renderer, writing Wallpaper Engine's config.json.
+// host program through the Wallpaper Engine renderer, writing Wallpaper Engine's config.json.
 
 const env = createTestEnv()
 let app: TestApp
@@ -269,7 +269,7 @@ const steamEntry = fc.oneof(
 
 describe('the playlist runner', () => {
   it(
-    "starts the backend on the playlist and writes it into Steam's config, keeping everything else",
+    "starts the host program on the playlist and writes it into Steam's config, keeping everything else",
     async () => {
       await seedLibrary()
       const playlistService = app.service(PlaylistService)
@@ -282,9 +282,9 @@ describe('the playlist runner', () => {
           playlistDraft(knownKey),
           fc.array(steamEntry, { maxLength: 4 }),
           async (playlist, others) => {
-            // A failed run leaves its backend; the next one starts without it
-            for (const { pid } of env.liveBackends()) process.kill(pid, 'SIGKILL')
-            await waitFor(env.liveBackends, (live) => live.length === 0)
+            // A failed run leaves its host program; the next one starts without it
+            for (const { pid } of env.liveHostPrograms()) process.kill(pid, 'SIGKILL')
+            await waitFor(env.liveHostPrograms, (live) => live.length === 0)
             await app.sql('DELETE FROM playlists')
             const created = await app.run(playlistService.createPlaylist(playlist))
             expect(created.success).toBe(true)
@@ -331,7 +331,10 @@ describe('the playlist runner', () => {
 
             // The command line: the screens, the playlist by name, the global settings with its overrides
             // A playlist start does not wait out the early-exit check, so the fake may still be starting
-            const live = await waitFor(env.liveBackends, (backends) => backends.length > 0)
+            const live = await waitFor(
+              env.liveHostPrograms,
+              (hostPrograms) => hostPrograms.length > 0,
+            )
             expect(live).toHaveLength(1)
             expect(live[0].args).toEqual([
               ...screens.flatMap((screen) => ['--screen-root', screen]),
@@ -403,7 +406,7 @@ describe('the playlist runner', () => {
             )
             expect(fs.statSync(env.steam.configPath).mtimeMs).toBe(mtime)
             if (again.ok) for (const session of again.sessions) await app.run(session.stop)
-            expect(env.liveBackends()).toEqual([])
+            expect(env.liveHostPrograms()).toEqual([])
           },
         ),
         params(15),

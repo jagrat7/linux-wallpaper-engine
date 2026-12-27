@@ -2,9 +2,9 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
 import { params } from '#test/helpers/arbitraries'
 import {
-  AWWW_BACKEND,
-  IMAGE_BACKEND,
-  type BackendInstall,
+  AWWW_HOST_PROGRAM,
+  IMAGE_HOST_PROGRAM,
+  type HostProgramInstall,
   type InstallRoute,
   type RendererOption,
 } from '@wallpaperx/contracts/provider'
@@ -13,7 +13,7 @@ import { rendererProblem, rendererSetup } from './renderer-setup'
 const route: InstallRoute = { method: 'pacman', tool: 'pacman', package: 'awww', elevated: true }
 const awww = (state: Partial<RendererOption> = {}): RendererOption => ({
   id: 'awww',
-  backend: AWWW_BACKEND,
+  hostProgram: AWWW_HOST_PROGRAM,
   installed: false,
   works: false,
   ...state,
@@ -27,7 +27,7 @@ describe('rendererSetup', () => {
   it('offers Install for a missing renderer the app can install', () => {
     expect(rendererSetup(awww({ route }))).toEqual({
       kind: 'install',
-      backend: AWWW_BACKEND,
+      hostProgram: AWWW_HOST_PROGRAM,
       route,
     })
   })
@@ -42,11 +42,11 @@ describe('rendererSetup', () => {
   it('offers Update for an installed renderer too old for the app', () => {
     expect(
       rendererSetup(awww({ installed: true, unusable: 'awww has no --namespace', route })),
-    ).toEqual({ kind: 'reinstall', backend: AWWW_BACKEND, route, update: true })
+    ).toEqual({ kind: 'reinstall', hostProgram: AWWW_HOST_PROGRAM, route, update: true })
   })
 
   it('shows the running install, ahead of anything else', () => {
-    const install: BackendInstall = {
+    const install: HostProgramInstall = {
       kind: 'install',
       route,
       state: 'running',
@@ -56,7 +56,7 @@ describe('rendererSetup', () => {
     }
     expect(rendererSetup(awww({ route, install }))).toEqual({
       kind: 'installing',
-      backend: AWWW_BACKEND,
+      hostProgram: AWWW_HOST_PROGRAM,
       install,
     })
   })
@@ -64,7 +64,7 @@ describe('rendererSetup', () => {
   it('links the docs where the app has no route, with the reason', () => {
     expect(rendererSetup(awww({ unsupported: 'No package for Ubuntu' }))).toEqual({
       kind: 'manual',
-      backend: AWWW_BACKEND,
+      hostProgram: AWWW_HOST_PROGRAM,
       reason: 'No package for Ubuntu',
     })
   })
@@ -139,7 +139,7 @@ const anyRendererOption: fc.Arbitrary<RendererOption> = fc
         output: fc.constant([]),
         error: fc.option(fc.constant('pacman exited with 1'), { nil: undefined }),
         startedAt: fc.nat(),
-      }) as fc.Arbitrary<BackendInstall>,
+      }) as fc.Arbitrary<HostProgramInstall>,
       { nil: undefined },
     ),
   })
@@ -150,7 +150,7 @@ const anyRendererOption: fc.Arbitrary<RendererOption> = fc
     return {
       ...state,
       id,
-      backend: id === 'awww' ? AWWW_BACKEND : IMAGE_BACKEND,
+      hostProgram: id === 'awww' ? AWWW_HOST_PROGRAM : IMAGE_HOST_PROGRAM,
       broken,
       unusable,
       works: installed && !broken && !unusable && !state.blocked,
@@ -161,11 +161,11 @@ describe('a renderer in the picker', () => {
   it('offers the one action and names the one problem that follow from its state', () => {
     fc.assert(
       fc.property(anyRendererOption, (option) => {
-        const { backend, install } = option
+        const { hostProgram, install } = option
         const setup = rendererSetup(option)
         // A running install shows first, even over a renderer that works or is blocked
         if (install?.state === 'running') {
-          expect(setup).toEqual({ kind: 'installing', backend, install })
+          expect(setup).toEqual({ kind: 'installing', hostProgram, install })
         } else if (option.works) {
           expect(setup).toEqual({ kind: 'ready' })
         } else if (option.blocked) {
@@ -173,13 +173,13 @@ describe('a renderer in the picker', () => {
         } else if (option.route) {
           expect(setup).toEqual({
             kind: option.installed ? 'reinstall' : 'install',
-            backend,
+            hostProgram,
             route: option.route,
             ...(option.unusable && { update: true }),
             ...(install && { last: install }),
           })
         } else {
-          expect(setup).toEqual({ kind: 'manual', backend, reason: option.unsupported })
+          expect(setup).toEqual({ kind: 'manual', hostProgram, reason: option.unsupported })
         }
 
         expect(rendererProblem(option)).toBe(
@@ -188,8 +188,8 @@ describe('a renderer in the picker', () => {
             : (option.blocked ??
                 (install?.state === 'failed' && install.error ? install.error : undefined) ??
                 (option.broken
-                  ? `${backend.label} does not start: ${option.broken}`
-                  : (option.unusable ?? `${backend.label} is not installed`))),
+                  ? `${hostProgram.label} does not start: ${option.broken}`
+                  : (option.unusable ?? `${hostProgram.label} is not installed`))),
         )
       }),
       params(300),

@@ -21,7 +21,7 @@ export default function AlertDemo() {
       </Alert>
       <Alert variant="warning">
         <AlertTriangle />
-        <AlertTitle>Backend not installed</AlertTitle>
+        <AlertTitle>Host program not installed</AlertTitle>
         <AlertDescription>
           Install linux-wallpaperengine to apply scene wallpapers.
         </AlertDescription>
@@ -29,7 +29,7 @@ export default function AlertDemo() {
       <Alert variant="destructive">
         <OctagonAlert />
         <AlertTitle>Wallpaper failed to start</AlertTitle>
-        <AlertDescription>The backend exited with code 1. Open the debug log.</AlertDescription>
+        <AlertDescription>The host program exited with code 1. Open the debug log.</AlertDescription>
       </Alert>
     </Rows>
   )

@@ -1392,11 +1392,11 @@ describe('downloads', () => {
       expect(
         await s.wallpaper('wallpaper.setWallpaper', { backgroundId: wallpaper.path, screen }),
       ).toMatchObject({ success: true })
-      const [backend] = await waitFor(
-        () => env.liveBackends().filter((live) => live.args.includes(screen)),
+      const [hostProgram] = await waitFor(
+        () => env.liveHostPrograms().filter((live) => live.args.includes(screen)),
         (live) => live.length === 1,
       )
-      expect(backend.args).toEqual([
+      expect(hostProgram.args).toEqual([
         '--output',
         screen,
         '--image',
@@ -1408,7 +1408,7 @@ describe('downloads', () => {
         { screen, wallpaper_id: `bjarneo:${file.path}` },
       ])
       await s.wallpaper('wallpaper.stopWalpaper', { screen })
-      await waitFor(env.liveBackends, (live) => live.length === 0)
+      await waitFor(env.liveHostPrograms, (live) => live.length === 0)
     },
     timeout(30_000),
   )

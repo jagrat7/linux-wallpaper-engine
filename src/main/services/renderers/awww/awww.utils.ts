@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { AWWW_BACKEND } from '@wallpaperx/contracts/provider'
+import { AWWW_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import type { ScalingOption } from '@wallpaperx/contracts/display'
 import { escapeRegExp } from '../../../utils/host'
 
 /** The client that tells the daemon what to draw. */
-export const AWWW_COMMAND = AWWW_BACKEND.command
+export const AWWW_COMMAND = AWWW_HOST_PROGRAM.command
 
 /** The daemon that draws, one for every screen. */
-export const AWWW_DAEMON_COMMAND = AWWW_BACKEND.daemon ?? 'awww-daemon'
+export const AWWW_DAEMON_COMMAND = AWWW_HOST_PROGRAM.daemon ?? 'awww-daemon'
 
 /**
  * The daemon's namespace: `wallpaperx-` and a short hash of the app's awww
@@ -97,7 +97,7 @@ export const awwwDaemonArgs = (): string[] => ['--namespace', awwwNamespace(), '
 
 /**
  * The client's arguments to draw `file` on `screen` only, with a fade. With
- * `noCache`, for an awww whose help lists it (`BackendState.accepts`), the
+ * `noCache`, for an awww whose help lists it (`HostProgramState.accepts`), the
  * client writes no cache entry. awww 0.12.1 refuses it.
  */
 export const awwwImgArgs = (

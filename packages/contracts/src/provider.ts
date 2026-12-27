@@ -23,10 +23,10 @@ export const WallpaperKey = Schema.TemplateLiteral([
 export type WallpaperKey = typeof WallpaperKey.Type
 
 /**
- * The packages that hold a backend, by the route that installs them. A route
+ * The packages that hold a host program, by the route that installs them. A route
  * without a package here is not offered.
  */
-export interface BackendPackages {
+export interface HostProgramPackages {
   /** In a pacman repository the machine already has, such as chaotic-aur. */
   pacman?: string
   /** In the AUR, built by an AUR helper (paru or yay). */
@@ -47,11 +47,11 @@ export interface BackendPackages {
 }
 
 /**
- * What the app needs from a backend's program, read from its help. The help
+ * What the app needs from a host program's program, read from its help. The help
  * run is also the one that tells whether the program starts, so it runs once.
  * See docs/adr/0014-check-the-programs-users-already-have.md.
  */
-export interface BackendRequirements {
+export interface HostProgramRequirements {
   /** The arguments that print the help, such as `['img', '--help']`. `['--help']` when not set. */
   helpArgs?: readonly string[]
   /** Long flags the help must list. A version without one is `unusable`. */
@@ -60,23 +60,23 @@ export interface BackendRequirements {
   optional?: readonly string[]
   /**
    * The first release that lists every flag, for the message, such as `0.12.0`.
-   * For a backend the app downloads (`packages.release`), it is also the oldest
+   * For a host program the app downloads (`packages.release`), it is also the oldest
    * release this version of the app runs: any older build of that fork is `unusable`.
    */
   since: string
 }
 
 /** An outside program that draws wallpapers on a screen, such as `linux-wallpaperengine`. */
-export interface Backend {
+export interface HostProgram {
   /** The command looked up on PATH. */
   command: string
   label: string
   /** How to install it by hand, when the app has no install route on this machine. */
   docsUrl: string
   /** Where the app can install it from. */
-  packages: BackendPackages
+  packages: HostProgramPackages
   /** What its help must list for the app to drive it. Without it, any version is used. */
-  requires?: BackendRequirements
+  requires?: HostProgramRequirements
   /**
    * Packages that hold another build of the program, or the program it
    * replaced, beyond the `-git` and `-bin` builds of its own packages, such as
@@ -87,7 +87,7 @@ export interface Backend {
   daemon?: string
 }
 
-export const WALLPAPER_ENGINE_BACKEND: Backend = {
+export const WALLPAPER_ENGINE_HOST_PROGRAM: HostProgram = {
   command: 'linux-wallpaperengine',
   label: 'linux-wallpaperengine',
   docsUrl:
@@ -142,7 +142,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
  * distribution the app supports packages it, and it never touches a screen it
  * was not given.
  */
-export const IMAGE_BACKEND: Backend = {
+export const IMAGE_HOST_PROGRAM: HostProgram = {
   command: 'swaybg',
   label: 'swaybg',
   docsUrl: 'https://github.com/swaywm/swaybg#installation',
@@ -166,7 +166,7 @@ export const IMAGE_BACKEND: Backend = {
  * animated GIFs. Packaged in Arch and nixpkgs only, so elsewhere the app links
  * its docs. See docs/adr/0013-pick-the-image-renderer.md.
  */
-export const AWWW_BACKEND: Backend = {
+export const AWWW_HOST_PROGRAM: HostProgram = {
   command: 'awww',
   label: 'awww',
   docsUrl: 'https://codeberg.org/LGFae/awww#installation',
@@ -188,7 +188,7 @@ export const AWWW_BACKEND: Backend = {
   daemon: 'awww-daemon',
 }
 
-/** Every renderer, by the backend it runs. */
+/** Every renderer, by the host program it runs. */
 export const RENDERER_IDS = ['linux-wallpaperengine', 'swaybg', 'awww'] as const
 export type RendererId = (typeof RENDERER_IDS)[number]
 
@@ -196,11 +196,11 @@ export type RendererId = (typeof RENDERER_IDS)[number]
 export const IMAGE_RENDERER_IDS = ['swaybg', 'awww'] as const satisfies readonly RendererId[]
 export type ImageRendererId = (typeof IMAGE_RENDERER_IDS)[number]
 
-/** The backend each renderer runs. */
-export const RENDERER_BACKENDS: Record<RendererId, Backend> = {
-  'linux-wallpaperengine': WALLPAPER_ENGINE_BACKEND,
-  swaybg: IMAGE_BACKEND,
-  awww: AWWW_BACKEND,
+/** The host program each renderer runs. */
+export const RENDERER_HOST_PROGRAMS: Record<RendererId, HostProgram> = {
+  'linux-wallpaperengine': WALLPAPER_ENGINE_HOST_PROGRAM,
+  swaybg: IMAGE_HOST_PROGRAM,
+  awww: AWWW_HOST_PROGRAM,
 }
 
 /**
@@ -213,11 +213,11 @@ export const KIND_RENDERERS: Record<WallpaperKind, readonly RendererId[]> = {
   video: [],
 }
 
-/** How the app can install a backend, in the order it tries them on Arch. */
+/** How the app can install a host program, in the order it tries them on Arch. */
 export const INSTALL_METHODS = ['release', 'pacman', 'aur', 'nix', 'apt', 'dnf'] as const
 export type InstallMethod = (typeof INSTALL_METHODS)[number]
 
-/** How the app installs a backend on this machine. */
+/** How the app installs a host program on this machine. */
 export interface InstallRoute {
   method: InstallMethod
   /**
@@ -230,14 +230,14 @@ export interface InstallRoute {
   elevated: boolean
 }
 
-/** What `provider.mutate` does with a provider's backends. */
-export const BACKEND_ACTION_KINDS = ['install', 'reinstall', 'cancel'] as const
-export interface BackendAction {
-  kind: (typeof BACKEND_ACTION_KINDS)[number]
+/** What `provider.mutate` does with a provider's host programs. */
+export const HOST_PROGRAM_ACTION_KINDS = ['install', 'reinstall', 'cancel'] as const
+export interface HostProgramAction {
+  kind: (typeof HOST_PROGRAM_ACTION_KINDS)[number]
   /**
-   * The renderer whose backend to act on, such as `awww` while swaybg draws
+   * The renderer whose host program to act on, such as `awww` while swaybg draws
    * images. One of `KIND_RENDERERS` for the provider's kinds. Left out, the
-   * action is for the backends the provider uses now.
+   * action is for the host programs the provider uses now.
    */
   renderer?: RendererId
 }
@@ -255,17 +255,17 @@ export interface FolderAction {
 }
 
 /** Everything `provider.mutate` does with a provider as a whole. */
-export type ProviderAction = BackendAction | FolderAction
+export type ProviderAction = HostProgramAction | FolderAction
 
 /**
  * What the provider service does: take wallpaper `id` out of its provider's
- * library, or act on provider `provider` as a whole: its backends or folders.
+ * library, or act on provider `provider` as a whole: its host programs or folders.
  */
 export type LibraryAction =
   | { kind: 'remove'; id: WallpaperKey }
   | (ProviderAction & { provider: ProviderId })
 
-/** Whether `action` changes the folders a provider reads, rather than its backends. */
+/** Whether `action` changes the folders a provider reads, rather than its host programs. */
 export const isFolderAction = (action: ProviderAction): action is FolderAction =>
   FOLDER_ACTION_KINDS.some((kind) => kind === action.kind)
 
@@ -279,7 +279,7 @@ export type InstallPhase =
   | 'verifying'
 
 /** An install the app started: the one running, or how the last one ended when it did not succeed. */
-export interface BackendInstall {
+export interface HostProgramInstall {
   kind: 'install' | 'reinstall'
   route: InstallRoute
   state: 'running' | 'failed' | 'cancelled'
@@ -293,7 +293,7 @@ export interface BackendInstall {
   startedAt: number
   /**
    * Cancel can stop it now. False once a step runs as root, which the app cannot
-   * signal, while the app checks the backend after its packages are in, and once
+   * signal, while the app checks the host program after its packages are in, and once
    * Cancel was asked for. Set only while it runs.
    */
   cancellable?: boolean
@@ -305,19 +305,19 @@ export interface BackendInstall {
  * - `aur`: a package no repository has, so it was built here, usually from the AUR, such as `awww-git`.
  * - `apt`, `dnf`: a Debian or Ubuntu package (dpkg), or a Fedora one (rpm).
  * - `nix`: a package in the Nix store, by its store name.
- * - `release`: the build the app downloaded from the GitHub release of `package` (`BackendPackages.release`).
+ * - `release`: the build the app downloaded from the GitHub release of `package` (`HostProgramPackages.release`).
  * - `path`: a file no package manager owns, such as a build copied to `/usr/local/bin`.
  */
-export type BackendSource =
+export type HostProgramSource =
   | { kind: 'pacman' | 'aur' | 'apt' | 'dnf' | 'nix' | 'release'; package: string }
   | { kind: 'path' }
 
-/** Where a backend stands on this machine. */
-export interface BackendState {
+/** Where a host program stands on this machine. */
+export interface HostProgramState {
   /** On PATH and runnable. */
   installed: boolean
   /** Where the program on PATH came from. Set when it is installed. */
-  source?: BackendSource
+  source?: HostProgramSource
   /** Its version, from the package that holds it or the program's own `--version`. */
   version?: string
   /** Why it does not start, when it is installed but broken, such as a missing library. Reinstall fixes it. */
@@ -325,7 +325,7 @@ export interface BackendState {
   /**
    * Why the app cannot drive this version: its help lacks a flag in `requires`, or
    * its fork version is older than `requires.since`. The renderer refuses to start
-   * it (`unusable-backend`). Updating fixes it.
+   * it (`unusable-host-program`). Updating fixes it.
    */
   unusable?: string
   /** The entries in `requires.optional` its help lists. Set when it is installed and its help was read. */
@@ -335,17 +335,17 @@ export interface BackendState {
   /** Why the app cannot install it here, when it is missing, broken or unusable and has no route. Link `docsUrl`. */
   unsupported?: string
   /** The install running for it, or the last one that failed or was cancelled. */
-  install?: BackendInstall
+  install?: HostProgramInstall
 }
 
 /**
- * The backend each wallpaper kind is drawn with by default, the first of
+ * The host program each wallpaper kind is drawn with by default, the first of
  * `KIND_RENDERERS`; null until a kind has a renderer. What draws a kind now is
  * `KindRenderers.active` in the catalog.
  */
-export const KIND_BACKENDS: Record<WallpaperKind, Backend | null> = {
-  'wallpaper-engine': WALLPAPER_ENGINE_BACKEND,
-  image: IMAGE_BACKEND,
+export const KIND_HOST_PROGRAMS: Record<WallpaperKind, HostProgram | null> = {
+  'wallpaper-engine': WALLPAPER_ENGINE_HOST_PROGRAM,
+  image: IMAGE_HOST_PROGRAM,
   video: null,
 }
 
@@ -356,7 +356,7 @@ export interface ProviderDescriptor {
   description: string
   /** Has an online catalog to browse and download from. Its remote has the same id. */
   hasRemote: boolean
-  /** The wallpaper kinds it gives, which decide the backends it needs. */
+  /** The wallpaper kinds it gives, which decide the host programs it needs. */
   kinds: readonly WallpaperKind[]
 }
 
@@ -408,20 +408,20 @@ export const PROVIDER_DESCRIPTORS: readonly ProviderDescriptor[] = PROVIDER_IDS.
 /** The descriptor of `id`. */
 export const providerDescriptor = (id: ProviderId): ProviderDescriptor => DESCRIPTORS[id]
 
-/** One backend a provider needs, and where it stands on this machine. */
-export interface ProviderBackend extends BackendState {
+/** One host program a provider needs, and where it stands on this machine. */
+export interface ProviderHostProgram extends HostProgramState {
   kind: WallpaperKind
-  /** Null when the backend for this kind is not chosen yet. */
-  backend: Backend | null
+  /** Null when the host program for this kind is not chosen yet. */
+  hostProgram: HostProgram | null
 }
 
 /**
  * One renderer that can draw a kind, and whether it can work on this machine.
- * Where its backend stands comes from the backend service, as for a provider.
+ * Where its host program stands comes from the host program service, as for a provider.
  */
-export interface RendererOption extends BackendState {
+export interface RendererOption extends HostProgramState {
   id: RendererId
-  backend: Backend
+  hostProgram: HostProgram
   /** It can draw now: installed, starts, and nothing below blocks it. */
   works: boolean
   /**
@@ -457,5 +457,5 @@ export interface ProviderSnapshot {
   id: ProviderId
   /** Missing when this version does not have the provider yet. */
   built?: { status: ProviderStatus; wallpaperCount: number }
-  backends: ProviderBackend[]
+  hostPrograms: ProviderHostProgram[]
 }

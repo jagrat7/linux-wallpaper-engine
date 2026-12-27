@@ -13,7 +13,7 @@ const folder = (name: string) => {
   return dir
 }
 const write = (dir: string, mode: number) => {
-  const file = path.join(dir, 'lwe-backend')
+  const file = path.join(dir, 'lwe-host-program')
   fs.writeFileSync(file, '#!/bin/sh\n', { mode })
   return file
 }
@@ -29,14 +29,14 @@ describe('hostCommandExists', () => {
     const dir = folder('runnable')
     write(dir, 0o755)
     process.env.PATH = dir
-    expect(await hostCommandExists('lwe-backend')).toBe(true)
+    expect(await hostCommandExists('lwe-host-program')).toBe(true)
   })
 
   it('passes over a copy without execute permission', async () => {
     const dir = folder('not-runnable')
     write(dir, 0o644)
     process.env.PATH = dir
-    expect(await hostCommandExists('lwe-backend')).toBe(false)
+    expect(await hostCommandExists('lwe-host-program')).toBe(false)
   })
 
   it('keeps looking after a copy it cannot run', async () => {
@@ -45,7 +45,7 @@ describe('hostCommandExists', () => {
     write(blocked, 0o644)
     write(runnable, 0o755)
     process.env.PATH = [blocked, runnable].join(path.delimiter)
-    expect(await hostCommandExists('lwe-backend')).toBe(true)
+    expect(await hostCommandExists('lwe-host-program')).toBe(true)
   })
 
   it('checks a path as it is, and never counts a folder', async () => {

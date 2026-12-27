@@ -188,7 +188,7 @@ export function useWallpapers() {
   }, [rawWallpapers])
 
   return {
-    /** Raw data from the backend (before transformation), useful for extracting tags/resolutions */
+    /** Raw data from the host program (before transformation), useful for extracting tags/resolutions */
     rawWallpapers,
     /** Transformed wallpapers with platform-compatible media URLs */
     wallpapers,

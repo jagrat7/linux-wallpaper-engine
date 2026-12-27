@@ -23,9 +23,9 @@ tester.run('effects-run-at-edges', effectsRunAtEdges, {
       code: 'const wallpapers = await runtime.runPromise(readLibrary)',
     },
     {
-      filename: filename('src/main/services/backends/backend.test.ts'),
+      filename: filename('src/main/services/host-programs/host-program.test.ts'),
       options,
-      code: 'const state = await Effect.runPromise(backends.query([engine]))',
+      code: 'const state = await Effect.runPromise(hostPrograms.query([engine]))',
     },
     {
       filename: filename('src/main/services/compatibility.ts'),

@@ -25,7 +25,7 @@ async function fixture(mode = 'normal', devLog = '') {
   for (const dir of ['config', 'chrome', 'logs', 'artifacts']) {
     await mkdir(path.join(root, dir))
   }
-  await writeFile(path.join(root, 'backends.before'), '')
+  await writeFile(path.join(root, 'host-programs.before'), '')
   await writeFile(path.join(root, 'logs/dev.log'), devLog)
   const script = path.join(root, 'parent.cjs')
   await writeFile(

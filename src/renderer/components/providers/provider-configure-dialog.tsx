@@ -2,7 +2,7 @@ import { useAtomValue } from '@effect/atom-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { AlertTriangle, Check } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
-import { backendOrigin } from '@wallpaperx/provider-setup/provider-state'
+import { hostProgramOrigin } from '@wallpaperx/provider-setup/provider-state'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { SettingRowArrow } from '@/components/settings/controls/setting-row-arrow'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -20,7 +20,7 @@ import { LocalFolderList } from './local-folder-list'
 import { ProviderIcon } from './provider-icon'
 
 /**
- * Configure, for a provider whose backends are set up: what it needs, its
+ * Configure, for a provider whose host programs are set up: what it needs, its
  * wallpaper count, why it is unavailable, the folders Local folders reads, and for image providers the renderer they share. Open while Settings' `?configure=` names the provider, so other pages can link to it.
  */
 export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapshot }) {
@@ -65,15 +65,15 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
         {snapshot.id === 'local' && <LocalFolderList problem={problem} />}
 
         <div className="border-border divide-border divide-y rounded-lg border">
-          {snapshot.backends.map((entry) =>
+          {snapshot.hostPrograms.map((entry) =>
             entry.kind === 'image' && image ? (
               <ImageRendererRow key={entry.kind} renderers={image} />
-            ) : entry.backend ? (
+            ) : entry.hostProgram ? (
               <SettingRow
                 key={entry.kind}
-                label={<code className="font-mono text-xs">{entry.backend.label}</code>}
+                label={<code className="font-mono text-xs">{entry.hostProgram.label}</code>}
               >
-                <span className="text-muted-foreground text-xs">{backendOrigin(entry)}</span>
+                <span className="text-muted-foreground text-xs">{hostProgramOrigin(entry)}</span>
                 <Check className="text-success size-4" aria-label="Installed" />
               </SettingRow>
             ) : null,

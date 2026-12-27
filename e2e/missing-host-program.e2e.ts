@@ -4,9 +4,9 @@ import { SAMPLE_WALLPAPERS, detailsPanel, machineTest, openDetails } from './fix
 const [aurora] = SAMPLE_WALLPAPERS
 
 // No linux-wallpaperengine anywhere on PATH, as on a fresh install
-const test = machineTest({ noBackend: true })
+const test = machineTest({ noHostProgram: true })
 
-test('explains how to install a missing backend', async ({ screen, electron, machine }) => {
+test('explains how to install a missing host program', async ({ screen, electron, machine }) => {
   const dialog = screen.getByRole('dialog')
 
   // From the wallpaper's tile, and from its details
@@ -27,7 +27,7 @@ test('explains how to install a missing backend', async ({ screen, electron, mac
 
   await expect(screen.getByRole('contentinfo')).toContainText('No active wallpaper')
   await expect(detailsPanel({ electron }).getByRole('button', /^Apply/)).toBeEnabled()
-  expect(machine.backends()).toEqual([])
+  expect(machine.hostPrograms()).toEqual([])
   expect(machine.sql('SELECT * FROM screen_state')).toEqual([])
   // The app keeps working
   await screen.getByRole('button', 'Settings', { exact: true }).tap()

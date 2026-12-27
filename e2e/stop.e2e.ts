@@ -11,8 +11,8 @@ test('stopping one screen leaves every other process alone', async ({
   const onA = await applyWallpaper({ screen, electron, machine }, aurora, machine.screenA)
   const onB = await applyWallpaper({ screen, electron, machine }, neon, machine.screenB)
 
-  // Processes the app did not start: a backend on a lookalike screen, a windowed
-  // backend, and another program that names the same screen. The app stops a
+  // Processes the app did not start: a host program on a lookalike screen, a windowed
+  // host program, and another program that names the same screen. The app stops a
   // screen with `pkill -f`, so a loose pattern would reach them
   const { env } = machine
   const decoys = [
@@ -33,9 +33,9 @@ test('stopping one screen leaves every other process alone', async ({
     footer.getByRole('group', machine.screenB).getByRole('button', neon.title),
   ).toBeVisible()
   expect(isAlive(onB.pid)).toBe(true)
-  expect(machine.backends().map(({ pid }) => pid)).toContain(onB.pid)
+  expect(machine.hostPrograms().map(({ pid }) => pid)).toContain(onB.pid)
   for (const pid of decoys) expect(isAlive(pid)).toBe(true)
-  expect(machine.backendsOn(machine.screenA)).toEqual([])
+  expect(machine.hostProgramsOn(machine.screenA)).toEqual([])
   await expect
     .poll(() => machine.sql('SELECT screen FROM screen_state'))
     .toEqual([{ screen: machine.screenB }])

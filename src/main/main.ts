@@ -29,7 +29,7 @@ import { MakerService } from './services/maker/maker.ts'
 import { makerPreviewResponse } from './utils/maker-project.ts'
 import { MAKER_PREVIEW_SCHEME } from '@wallpaperx/contracts/maker'
 import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
-import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
+import { RENDERER_HOST_PROGRAMS } from '@wallpaperx/contracts/provider'
 import { withReleaseFolders } from './utils/host.ts'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
 
@@ -46,7 +46,7 @@ const HELD_CLOSE_MS = 2000
 // `--page <name>` opens the app on that page, on a fresh start or in the running instance
 const launchPage = pageFromArgv(process.argv)
 
-// One instance owns every wallpaper backend. A second launch (autostart plus the
+// One instance owns every wallpaper host program. A second launch (autostart plus the
 // launcher, say) hands its page to the first instead of restoring on top of it
 const isPrimaryInstance = app.requestSingleInstanceLock({ page: launchPage })
 
@@ -151,11 +151,11 @@ const notifyDisplayChange = () => serviceOf(runtime, InvalidationService).emit('
 void app.whenReady().then(() => {
   if (!isPrimaryInstance) return
 
-  // The backends the app downloads run ahead of any copy on PATH, for every lookup and spawn
+  // The host programs the app downloads run ahead of any copy on PATH, for every lookup and spawn
   process.env.PATH = withReleaseFolders(
     process.env.PATH,
     app.getPath('userData'),
-    Object.values(RENDERER_BACKENDS),
+    Object.values(RENDERER_HOST_PROGRAMS),
   )
 
   startRpcServer(runtime)
@@ -280,9 +280,9 @@ app.on('before-quit', () => {
   isQuitting = true
 })
 
-// Backends die with the app; the next launch restores them from saved state.
+// Host programs die with the app; the next launch restores them from saved state.
 // Quitting disposes the runtime: each service's layer cleans up after itself, the
-// tray, the backends, the remotes, the watchers and the database, and the quit
+// tray, the host programs, the remotes, the watchers and the database, and the quit
 // waits for it. Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence.
 // Electron ignores `app.quit()` once `will-quit` was prevented, so it exits with `app.exit()`;
 // every window has closed by now

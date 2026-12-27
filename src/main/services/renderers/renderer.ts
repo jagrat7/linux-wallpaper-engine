@@ -2,7 +2,7 @@ import { Context, Effect, Layer } from 'effect'
 import type { KindRenderers, RendererId } from '@wallpaperx/contracts/provider'
 import type { IRenderer, ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { DebugInfo } from '@wallpaperx/contracts/wallpaper'
-import { BackendService } from '../backends/backend'
+import { HostProgramService } from '../host-programs/host-program'
 import { CompatibilityService } from '../compatibility'
 import { PlaylistService } from '../playlists/playlist'
 import { ProviderService } from '../providers/provider'
@@ -39,18 +39,18 @@ export class RendererService extends Context.Service<
     /**
      * Every kind with more than one renderer, each renderer with whether it works
      * on this machine, and the one that draws the kind (`active`). Reads the
-     * settings, the backend service and the session's environment;
+     * settings, the host program service and the session's environment;
      * `wallpaperEngineShowing` adds awww's warning.
      */
     detect(options?: { wallpaperEngineShowing?: boolean }): Effect.Effect<KindRenderers[]>
   }
 >()('wallpaperx/RendererService') {
   /**
-   * `detect`, from the backend and settings services alone, for a service the
+   * `detect`, from the host program and settings services alone, for a service the
    * renderers read, as the provider service is, which cannot depend on this one.
    */
   static readonly detectWith = (
-    deps: { backend: BackendService['Service']; settings: SettingsService['Service'] },
+    deps: { hostProgram: HostProgramService['Service']; settings: SettingsService['Service'] },
     options?: { wallpaperEngineShowing?: boolean },
   ): Effect.Effect<KindRenderers[]> => detectRenderers(deps, options)
 
@@ -59,7 +59,7 @@ export class RendererService extends Context.Service<
     Effect.gen(function* () {
       const settings = yield* SettingsService
       const deps: RendererDeps = {
-        backend: yield* BackendService,
+        hostProgram: yield* HostProgramService,
         compatibility: yield* CompatibilityService,
         playlist: yield* PlaylistService,
         provider: yield* ProviderService,
@@ -73,7 +73,7 @@ export class RendererService extends Context.Service<
         swaybg: new ImageRenderer(deps),
         awww: new AwwwRenderer(deps),
       }
-      // Every backend a renderer started dies with the layer, when the app quits
+      // Every host program a renderer started dies with the layer, when the app quits
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           for (const each of Object.values(renderers)) each.shutdown()

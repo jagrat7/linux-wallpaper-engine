@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { backendArgPattern, screenPattern } from './wallpaper-engine.utils'
+import { hostProgramArgPattern, screenPattern } from './wallpaper-engine.utils'
 
-describe('backendArgPattern', () => {
+describe('hostProgramArgPattern', () => {
   it('does not let a shorter screen name match a prefixed one', () => {
-    const pattern = new RegExp(backendArgPattern('--screen-root', 'DP-1'))
+    const pattern = new RegExp(hostProgramArgPattern('--screen-root', 'DP-1'))
     expect(pattern.test('linux-wallpaperengine --screen-root DP-1 --bg /wp')).toBe(true)
     expect(pattern.test('linux-wallpaperengine --screen-root DP-10 --bg /wp')).toBe(false)
   })
 
   it('matches the value as a full argument, not a prefix', () => {
-    const pattern = new RegExp(backendArgPattern('--playlist', 'Mix'))
+    const pattern = new RegExp(hostProgramArgPattern('--playlist', 'Mix'))
     expect(pattern.test('linux-wallpaperengine --playlist Mix --fps 60')).toBe(true)
     expect(pattern.test('linux-wallpaperengine --playlist Mixer --fps 60')).toBe(false)
   })
@@ -18,7 +18,7 @@ describe('backendArgPattern', () => {
 describe('screenPattern', () => {
   it('finds a real screen by its --screen-root', () => {
     expect(screenPattern('DP-1', { backgroundId: '/wp/a' })).toBe(
-      backendArgPattern('--screen-root', 'DP-1'),
+      hostProgramArgPattern('--screen-root', 'DP-1'),
     )
   })
 
@@ -36,7 +36,7 @@ describe('screenPattern', () => {
     expect(screenPattern('default', {})).toBeNull()
   })
 
-  it('never matches a per-screen backend running the same wallpaper or playlist', () => {
+  it('never matches a per-screen host program running the same wallpaper or playlist', () => {
     const playlist = new RegExp(screenPattern('default', { playlist: 'Mix' }) ?? '^$')
     const wallpaper = new RegExp(screenPattern('default', { backgroundId: '/wp/a' }) ?? '^$')
 

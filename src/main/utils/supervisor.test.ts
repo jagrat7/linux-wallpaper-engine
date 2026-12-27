@@ -9,16 +9,16 @@ describe('showOutcome', () => {
     })
   })
 
-  it('flags a missing backend, so the UI can offer to install it', () => {
+  it('flags a missing host program, so the UI can offer to install it', () => {
     expect(
       showOutcome({
         shown: [],
         failed: [
-          { screens: ['DP-1'], reason: 'missing-backend', message: 'awww is not installed' },
+          { screens: ['DP-1'], reason: 'missing-host-program', message: 'awww is not installed' },
         ],
         pauseFailed: [],
       }),
-    ).toEqual({ success: false, error: 'awww is not installed', missingBackend: true })
+    ).toEqual({ success: false, error: 'awww is not installed', missingHostProgram: true })
   })
 
   it('says only the error when a start fails for another reason', () => {

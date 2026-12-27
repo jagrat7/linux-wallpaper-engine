@@ -7,7 +7,7 @@
 #   lwe drive <cmd> [flags]       drive the UI over CDP (see drive.mjs)
 #   lwe store [settings|active-wallpapers|wallpaper-overrides]   print the run's isolated store JSON
 #   lwe db "<sql>"                query the run's isolated library.db with sqlite3
-#   lwe backends                  list linux-wallpaperengine processes (ours vs pre-existing)
+#   lwe host-programs             list linux-wallpaperengine processes (ours vs pre-existing)
 #   lwe steam-config [path|diff|restore]   the shared Steam config.json that holds playlists
 #   lwe cleanup                   kill what this run started, delete scratch, keep artifacts
 set -euo pipefail
@@ -110,14 +110,14 @@ find_browser() {
   die "no Chromium found (set LWE_BROWSER=/path/to/chromium)"
 }
 
-# Backend pids whose parent is a process in our dev group (spawned by our Electron main)
-our_backends() {
+# Host program pids whose parent is a process in our dev group (spawned by our Electron main)
+our_host_programs() {
   local pid ppid
   [[ -n "${DEV_PGID:-}" ]] || return 0
   while read -r pid ppid; do
     [[ -z "$pid" ]] && continue
     [[ "$(ps -o pgid= -p "$ppid" 2>/dev/null | tr -d ' ')" == "$DEV_PGID" ]] && echo "$pid"
-    grep -qx "$pid" "$RUN/backends.ours" 2>/dev/null && echo "$pid"
+    grep -qx "$pid" "$RUN/host-programs.ours" 2>/dev/null && echo "$pid"
   done < <(pgrep -f '^[^ ]*linux-wallpaperengine[^ ]*( |$)' | xargs -r ps -o pid=,ppid= -p) | sort -u
 }
 
@@ -174,8 +174,8 @@ cmd_launch() {
   local steam_config; steam_config="$(steam_config_path || true)"
   [[ -n "$steam_config" ]] && cp "$steam_config" "$run/artifacts/steam-config.before.json"
 
-  # Snapshot backend processes that existed before us; never touch these
-  pgrep -af '^[^ ]*linux-wallpaperengine[^ ]*( |$)' > "$run/backends.before" || true
+  # Snapshot host program processes that existed before us; never touch these
+  pgrep -af '^[^ ]*linux-wallpaperengine[^ ]*( |$)' > "$run/host-programs.before" || true
 
   # setsid puts the dev runner + vite + electron in one process group we own.
   local electron_args=""
@@ -254,7 +254,7 @@ cmd_doctor() {
   check "isolated store dir exists" '[[ -d "$STORE_DIR" ]]'
   check "renderer mounted (Installed nav visible)" 'LWE_RUN="$RUN" "$0" drive wait --role button --name Installed --timeout 5000 >/dev/null 2>&1'
   check "no fatal errors in Electron / Chromium logs" '! fatal_run_errors'
-  cmd_backends | sed 's/^/     /'
+  cmd_host_programs | sed 's/^/     /'
   [[ $ok == 1 ]] && echo "healthy" || { echo "UNHEALTHY — fix or 'lwe cleanup' and relaunch"; return 1; }
 }
 
@@ -277,13 +277,13 @@ cmd_db() {
   sqlite3 -header "$STORE_DIR/library.db" "$@"
 }
 
-cmd_backends() {
+cmd_host_programs() {
   load_state
-  local ours; ours="$(our_backends | tr '\n' ' ')"
-  echo "backends started by this run: ${ours:-none}"
-  local before; before="$(wc -l < "$RUN/backends.before")"
-  echo "backends that existed before launch (never touch): $before"
-  [[ "$before" -gt 0 ]] && sed 's/^/  /' "$RUN/backends.before"
+  local ours; ours="$(our_host_programs | tr '\n' ' ')"
+  echo "host programs started by this run: ${ours:-none}"
+  local before; before="$(wc -l < "$RUN/host-programs.before")"
+  echo "host programs that existed before launch (never touch): $before"
+  [[ "$before" -gt 0 ]] && sed 's/^/  /' "$RUN/host-programs.before"
   return 0
 }
 
@@ -311,11 +311,11 @@ cmd_cleanup() {
 cleanup_run() {
   local status=0 electron_main
   electron_main="$(electron_main_pid)"
-  # Remember backend children before killing their parent (they reparent afterwards)
-  our_backends >> "$RUN/backends.ours" || true
+  # Remember host program children before killing their parent (they reparent afterwards)
+  our_host_programs >> "$RUN/host-programs.ours" || true
   local pid
-  for pid in $(sort -u "$RUN/backends.ours" 2>/dev/null); do
-    kill -9 "$pid" 2>/dev/null && echo "killed backend $pid (started by this run)"
+  for pid in $(sort -u "$RUN/host-programs.ours" 2>/dev/null); do
+    kill -9 "$pid" 2>/dev/null && echo "killed host program $pid (started by this run)"
   done
   # Let each browser parent shut down its own helpers before touching its group.
   stop_parent "$electron_main" Electron || status=1
@@ -370,7 +370,7 @@ case "$sub" in
   drive) cmd_drive "$@" ;;
   store) cmd_store "$@" ;;
   db) cmd_db "$@" ;;
-  backends) cmd_backends ;;
+  host-programs) cmd_host_programs ;;
   steam-config) cmd_steam_config "$@" ;;
   cleanup) cmd_cleanup ;;
   *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;

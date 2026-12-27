@@ -4,7 +4,7 @@ import { ProviderRow } from '@/components/providers/provider-row'
 import { SettingsSection } from '@/components/settings/settings-section'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 
-const ORDER = { installed: 0, unavailable: 1, 'needs-backend': 2, coming: 3 } as const
+const ORDER = { installed: 0, unavailable: 1, 'needs-host-program': 2, coming: 3 } as const
 
 /** Every provider, installed ones first, and whether each is set up here. */
 export function ProvidersSection() {

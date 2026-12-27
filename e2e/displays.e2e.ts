@@ -20,7 +20,7 @@ test('picks, pauses and stops wallpapers per display and on all of them', async 
     await expect(dialog).not.toBeVisible()
   }
   const shown = (name: string) =>
-    machine.backendsOn(name).map(({ args, stopped }) => [flagValue(args, '--bg'), stopped])
+    machine.hostProgramsOn(name).map(({ args, stopped }) => [flagValue(args, '--bg'), stopped])
 
   await screen.getByRole('button', 'Displays').tap()
 
@@ -41,7 +41,7 @@ test('picks, pauses and stops wallpapers per display and on all of them', async 
 
   await main.getByRole('button', 'All displays').tap()
   await main.getByRole('button', 'Stop').tap()
-  await expect.poll(() => machine.backends()).toEqual([])
+  await expect.poll(() => machine.hostPrograms()).toEqual([])
   await expect(map.getByRole('button', `${machine.screenA}, No wallpaper`)).toBeVisible()
 })
 
@@ -95,7 +95,7 @@ test('keeps a deleted playlist playing, without settings that would stop it', as
   await main.getByRole('button', 'Playlist').tap()
   await screen.getByRole('menuitem', /^Evening rotation/).tap()
   await expect(main.getByRole('link', 'Edit playlist')).toBeVisible()
-  await expect.poll(() => machine.backendsOn(machine.screenA)).toHaveLength(1)
+  await expect.poll(() => machine.hostProgramsOn(machine.screenA)).toHaveLength(1)
 
   await screen.getByRole('button', 'Playlists').tap()
   await electron.locator('main button[aria-haspopup="menu"]').nth(1).tap()
@@ -106,10 +106,10 @@ test('keeps a deleted playlist playing, without settings that would stop it', as
   await expect(main.getByRole('link', 'Edit playlist')).toBeHidden()
   await expect(main.getByRole('button', 'Stop')).toBeEnabled()
   await expect(main.getByText('Scaling')).toBeHidden()
-  expect(machine.backendsOn(machine.screenA)).toHaveLength(1)
+  expect(machine.hostProgramsOn(machine.screenA)).toHaveLength(1)
 
   await main.getByRole('button', 'Stop').tap()
-  await expect.poll(() => machine.backends()).toEqual([])
+  await expect.poll(() => machine.hostPrograms()).toEqual([])
 })
 
 // One Steam wallpaper and one still image, with nothing on PATH that draws images
@@ -124,7 +124,7 @@ const imageTest = machineTest({ wallpapers: [aurora] }, (env) => {
 })
 
 imageTest(
-  'names the image backend after Random, and lists no images in window mode',
+  'names the image host program after Random, and lists no images in window mode',
   async ({ app, screen, electron, machine }) => {
     const main = electron.locator('main')
     const dialog = screen.getByRole('dialog')
@@ -140,7 +140,7 @@ imageTest(
     await main.getByRole('button', 'Choose wallpaper').tap()
     await expect(card('sea')).toBeVisible()
     await card(aurora.title).tap()
-    await expect.poll(() => machine.backendsOn(machine.screenA)).toHaveLength(1)
+    await expect.poll(() => machine.hostProgramsOn(machine.screenA)).toHaveLength(1)
 
     // Only the image is not showing yet, so Random picks it
     await electron
@@ -152,13 +152,13 @@ imageTest(
     await dialog.getByRole('button', 'Dismiss').tap()
 
     await relaunchWith({ windowMode: true })
-    await expect.poll(() => machine.backends()).toHaveLength(1)
+    await expect.poll(() => machine.hostPrograms()).toHaveLength(1)
     await main.getByRole('button', 'Choose wallpaper').tap()
     await expect(card(aurora.title)).toBeVisible()
     await expect(card('sea')).toBeHidden()
     await card(aurora.title).tap()
     await main.getByRole('button', 'Random').tap()
     await expect(main.getByRole('button', `Window, ${aurora.title}`)).toBeVisible()
-    await expect.poll(() => machine.backends()).toHaveLength(1)
+    await expect.poll(() => machine.hostPrograms()).toHaveLength(1)
   },
 )

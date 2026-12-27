@@ -11,7 +11,7 @@ export const showOutcome = (result: ShowResult): MutationResult => {
   return {
     success: false,
     ...(last?.message && { error: last.message }),
-    ...(last?.reason === 'missing-backend' && { missingBackend: true }),
+    ...(last?.reason === 'missing-host-program' && { missingHostProgram: true }),
   }
 }
 

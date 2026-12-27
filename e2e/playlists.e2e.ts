@@ -37,9 +37,9 @@ test('creates, applies and deletes a playlist', async ({ app, screen, electron, 
   const menus = electron.locator('main button[aria-haspopup="menu"]')
   await menus.nth(0).tap()
   await screen.getByRole('menuitem', new RegExp(`^${machine.screenA}`)).tap()
-  await expect.poll(() => machine.backendsOn(machine.screenA)).toHaveLength(1)
-  const [backend] = machine.backendsOn(machine.screenA)
-  expect(flagValue(backend?.args ?? [], '--playlist')).toBe(NAME)
+  await expect.poll(() => machine.hostProgramsOn(machine.screenA)).toHaveLength(1)
+  const [hostProgram] = machine.hostProgramsOn(machine.screenA)
+  expect(flagValue(hostProgram?.args ?? [], '--playlist')).toBe(NAME)
   const written = machine.env.steam
     .readConfig()
     .steamuser.general.playlists?.find((playlist) => playlist.name === NAME)
@@ -52,7 +52,7 @@ test('creates, applies and deletes a playlist', async ({ app, screen, electron, 
     .toEqual([{ playlist_id: expect.any(String) }])
 
   await footer.getByRole('button', 'Stop wallpaper').tap()
-  await expect.poll(() => isAlive(backend?.pid ?? 0)).toBe(false)
+  await expect.poll(() => isAlive(hostProgram?.pid ?? 0)).toBe(false)
   await expect(footer).toContainText('No active wallpaper')
 
   await menus.nth(1).tap()

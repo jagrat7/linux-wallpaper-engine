@@ -2,7 +2,7 @@ import { Effect, Stream, type Context, type Layer } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { vi } from 'vite-plus/test'
 import type { InvalidationKey } from '@wallpaperx/contracts/app'
-import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
+import { RENDERER_HOST_PROGRAMS } from '@wallpaperx/contracts/provider'
 import type { AppRuntime, AppServices } from '../../src/main/runtime'
 import { DatabaseService } from '../../src/main/services/database/database'
 import { InvalidationService } from '../../src/main/services/invalidation'
@@ -12,7 +12,7 @@ import type { TestEnv } from './test-env'
 // The app's real main-process services on a test machine. Each `bootApp` builds a
 // new runtime from fresh copies of every module and opens the database file again,
 // as a new launch of the app would. Nothing is mocked: the renderer starts the fake
-// backend, the supervisor saves to SQLite, the Steam provider reads the library on disk.
+// host program, the supervisor saves to SQLite, the Steam provider reads the library on disk.
 
 /** A row of the `wallpapers` table, as a scan of the library saves it. */
 export interface LibraryRow {
@@ -38,7 +38,7 @@ export interface TestApp {
   seedLibrary(rows: readonly LibraryRow[]): Promise<void>
   /**
    * Quits as the app does, by disposing the runtime: each service's layer cleans
-   * up, so the supervisor stops every backend and keeps the saved screens, and the database closes.
+   * up, so the supervisor stops every host program and keeps the saved screens, and the database closes.
    */
   quit(): Promise<void>
 }
@@ -55,15 +55,15 @@ export interface BootOptions {
 /**
  * Builds a runtime from fresh app modules and opens the database at `env.dbPath`,
  * migrating it and importing the old JSON files from `env.userData`, as main does at launch,
- * with the folders of downloaded backends first on PATH.
+ * with the folders of downloaded host programs first on PATH.
  */
 export const bootApp = async (env: TestEnv, options: BootOptions = {}): Promise<TestApp> => {
   vi.resetModules()
-  // As main does: the backends the app downloads run ahead of the rest of PATH
+  // As main does: the host programs the app downloads run ahead of the rest of PATH
   process.env.PATH = withReleaseFolders(
     process.env.PATH,
     env.userData,
-    Object.values(RENDERER_BACKENDS),
+    Object.values(RENDERER_HOST_PROGRAMS),
   )
   const { makeAppRuntime } = await import('../../src/main/runtime')
   const runtime = makeAppRuntime(options.layer)

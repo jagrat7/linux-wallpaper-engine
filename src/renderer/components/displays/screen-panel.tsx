@@ -26,7 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
+import { HostProgramNotInstalledDialog } from '@/components/wallpaper/host-program-not-installed-dialog'
 import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
 import { WallpaperSettings } from '@/components/wallpaper/details-card/wallpaper-settings'
 import { useGlass } from '@/hooks/use-glass'
@@ -106,10 +106,10 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
   // While the next action runs, or once it could not be sent, the last one's result is out of date
   const callError = action.waiting ? undefined : errorOf(action)
   const { ran, result } = (action.waiting || callError ? undefined : dataOf(action)) ?? {}
-  const failed = result?.success === false && !result.missingBackend
+  const failed = result?.success === false && !result.missingHostProgram
   const error =
     callError?.message ?? (failed ? (result.error ?? WALLPAPER_APPLY_FAILED_MESSAGE) : null)
-  // Only a random pick says what it was; a playlist always needs Wallpaper Engine's backend
+  // Only a random pick says what it was; a playlist always needs Wallpaper Engine's host program
   const missingKind = ran?.kind === 'show' ? ran.wallpaperKind : result?.wallpaperKind
   // Screens started together share a process, which pauses as a whole. The bottom bar can pause,
   // resume or stop them after that, which makes it old news
@@ -248,8 +248,8 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
           />
         </DialogContent>
       </Dialog>
-      <BackendNotInstalledDialog
-        open={result?.missingBackend === true}
+      <HostProgramNotInstalledDialog
+        open={result?.missingHostProgram === true}
         onOpenChange={reset}
         kind={missingKind ?? 'wallpaper-engine'}
       />

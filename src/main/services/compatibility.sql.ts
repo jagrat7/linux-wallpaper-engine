@@ -62,9 +62,9 @@ export const isUntested = (wallpaperId: WallpaperKey) =>
 /**
  * Saves what a run of wallpaper `wallpaperId` showed. It replaces no
  * mark the user set, and replaces an earlier scan only with a worse status, so
- * a backend that fails after a clean start still counts as failing. Saves
+ * a host program that fails after a clean start still counts as failing. Saves
  * nothing for a wallpaper the library has no row for; applying gives a Steam
- * folder no scan has saved its row before the backend starts. Resolves to
+ * folder no scan has saved its row before the host program starts. Resolves to
  * whether the result changed.
  */
 export const recordScan = (

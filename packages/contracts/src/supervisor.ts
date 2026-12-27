@@ -19,7 +19,7 @@ export interface Placement {
 export interface ScreenState {
   item: ScreenItem
   paused: boolean
-  /** False when the screen has no session: read back from the database, or kept after a missing backend. */
+  /** False when the screen has no session: read back from the database, or kept after a missing host program. */
   live: boolean
 }
 
@@ -33,9 +33,9 @@ export type SupervisorCommand =
    * Put items on screens, replacing what is there.
    * The rest of a stopped session restarts together, as one start, with its own item.
    * A new session on a screen marked paused is paused again.
-   * A screen whose start fails is forgotten, except on `missing-backend` or `unusable-backend`, where it keeps what it showed before, saved and not live.
+   * A screen whose start fails is forgotten, except on `missing-host-program` or `unusable-host-program`, where it keeps what it showed before, saved and not live.
    * With `replace`, every screen that was not placed is cleared and forgotten.
-   * If a start in the same command finds the backend missing or unusable, those screens stay saved and not live.
+   * If a start in the same command finds the host program missing or unusable, those screens stay saved and not live.
    * Announces `wallpaper.applied`.
    */
   | { kind: 'show'; placements: Placements; replace?: boolean }

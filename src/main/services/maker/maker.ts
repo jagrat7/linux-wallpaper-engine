@@ -9,7 +9,7 @@ import {
   type MakerResult,
   type MakerSnapshot,
 } from '@wallpaperx/contracts/maker'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import { fromPromise } from '../../utils/effect'
 import {
   installProjectsDir,
@@ -19,7 +19,7 @@ import {
   renderProject,
   showInPreview,
 } from '../../utils/maker-project'
-import { BackendService } from '../backends/backend'
+import { HostProgramService } from '../host-programs/host-program'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
 import { SettingsService } from '../settings'
@@ -65,7 +65,7 @@ export class MakerService extends Context.Service<
   static readonly layer = Layer.effect(
     MakerService,
     Effect.gen(function* () {
-      const backends = yield* BackendService
+      const hostPrograms = yield* HostProgramService
       const invalidation = yield* InvalidationService
       const playlists = yield* PlaylistService
       const settings = yield* SettingsService
@@ -100,8 +100,8 @@ export class MakerService extends Context.Service<
       )
 
       // linux-wallpaperengine as installed: whether it is there, and the optional flags its help lists
-      const engine = Effect.map(backends.query([WALLPAPER_ENGINE_BACKEND]), (states) => {
-        const state = states.get(WALLPAPER_ENGINE_BACKEND.command)
+      const engine = Effect.map(hostPrograms.query([WALLPAPER_ENGINE_HOST_PROGRAM]), (states) => {
+        const state = states.get(WALLPAPER_ENGINE_HOST_PROGRAM.command)
         const accepts = state?.accepts ?? []
         return {
           installed: state?.installed ?? false,

@@ -5,14 +5,14 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
-import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
+import { WALLPAPER_ENGINE_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
+import { HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { RUN_MARKER_VAR, processAlive, waitFor } from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 
 // The checks every process-based renderer shares (JAG-269): the failed start for a
-// backend it must not run, and the other programs drawing the desktop background, read
+// host program it must not run, and the other programs drawing the desktop background, read
 // from `ps`, a stub here, among decoys this run starts. The module is loaded once the
 // test machine exists, as the services it imports read HOME when they load.
 
@@ -36,21 +36,21 @@ beforeAll(async () => {
 afterAll(() => env.dispose())
 
 /** Why a start of linux-wallpaperengine in `state` is refused, if it is. */
-const refusal = (state: Parameters<typeof tools.backendRefusal>[1]) => {
-  const refused = tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, state)
+const refusal = (state: Parameters<typeof tools.hostProgramRefusal>[1]) => {
+  const refused = tools.hostProgramRefusal(WALLPAPER_ENGINE_HOST_PROGRAM, state)
   return refused && { reason: refused.reason, message: refused.message }
 }
 
-describe('backendRefusal', () => {
-  it('refuses a missing backend and a version the app cannot drive, and lets a broken one run', () => {
-    const unusable = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no --playlist. linux-wallpaperengine ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/wallpaperengine is needed.`
+describe('hostProgramRefusal', () => {
+  it('refuses a missing host program and a version the app cannot drive, and lets a broken one run', () => {
+    const unusable = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no --playlist. linux-wallpaperengine ${WALLPAPER_ENGINE_HOST_PROGRAM.requires?.since} or later from jagrat7/wallpaperengine is needed.`
     expect(refusal(undefined)).toEqual({
-      reason: 'missing-backend',
-      message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+      reason: 'missing-host-program',
+      message: HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE,
     })
-    expect(refusal({ installed: false })).toMatchObject({ reason: 'missing-backend' })
+    expect(refusal({ installed: false })).toMatchObject({ reason: 'missing-host-program' })
     expect(refusal({ installed: true, unusable })).toEqual({
-      reason: 'unusable-backend',
+      reason: 'unusable-host-program',
       message: unusable,
     })
     // A broken program still runs, so the start reports what it says

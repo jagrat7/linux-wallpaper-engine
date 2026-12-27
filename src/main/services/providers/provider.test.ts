@@ -249,7 +249,7 @@ describe('one wallpaper', () => {
     timeout(20_000),
   )
 
-  it('reads overrides of the wrong type as none, rather than passing them to the backend', async () => {
+  it('reads overrides of the wrong type as none, rather than passing them to the host program', async () => {
     await app.sql('DELETE FROM wallpapers')
     await scan(new Set(IDS))
     const key = keyOf(IDS[1])

@@ -1,6 +1,6 @@
 import {
   KIND_RENDERERS,
-  RENDERER_BACKENDS,
+  RENDERER_HOST_PROGRAMS,
   isFolderAction,
   providerDescriptor,
   type LibraryAction,
@@ -18,7 +18,7 @@ import type {
   WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
 import { Cause, Clock, Context, Effect, Fiber, Layer } from 'effect'
-import { BackendService } from '../backends/backend'
+import { HostProgramService } from '../host-programs/host-program'
 import { DatabaseService } from '../database/database'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
@@ -28,9 +28,9 @@ import { SettingsService } from '../settings'
 import { ProviderRejected, type IProvider } from './provider.interface'
 import * as tables from './provider.sql'
 import {
-  providerBackends,
+  providerHostPrograms,
   providerSnapshots,
-  rendererBackends,
+  rendererHostPrograms,
   providerStatusChanged,
   sortByTitle,
 } from './provider.utils'
@@ -73,9 +73,9 @@ export class ProviderService extends Context.Service<
     /**
      * The library, and every provider in `PROVIDER_DESCRIPTORS` as the Providers
      * section in Settings shows it: the status and wallpaper count of the ones
-     * this version has, and where each backend their kinds need stands: installed,
+     * this version has, and where each host program their kinds need stands: installed,
      * how it would be installed here, and the install running for it. The first
-     * read of a launch does not wait for the backend checks, which start programs:
+     * read of a launch does not wait for the host program checks, which start programs:
      * while they run it answers the library alone, and announces
      * `wallpaper.getWallpapers` once they end. Every later read waits for them.
      * `wallpaperEngineShowing` adds awww's warning, as in `RendererService.detect`.
@@ -116,11 +116,11 @@ export class ProviderService extends Context.Service<
      * `remove` takes wallpaper `id` out of its provider's library (for example,
      * Steam unsubscribes through the Steam remote; the local provider moves the
      * file to the trash). Any other kind acts on provider `provider`: a folder
-     * action goes to the provider; install, reinstall and cancel go to a backend
-     * it uses, through the backend service: the named renderer's, when it draws
+     * action goes to the provider; install, reinstall and cancel go to a host program
+     * it uses, through the host program service: the named renderer's, when it draws
      * one of the provider's kinds; the one installing for cancel; else the first
      * missing or broken one the provider uses now, or for a reinstall the first
-     * one. A provider uses one backend today. Fails with `ProviderRejected`, in
+     * one. A provider uses one host program today. Fails with `ProviderRejected`, in
      * words the UI shows, when there is no such wallpaper or provider, or the
      * provider refuses.
      */
@@ -130,7 +130,7 @@ export class ProviderService extends Context.Service<
   static readonly layer = Layer.effect(
     ProviderService,
     Effect.gen(function* () {
-      const backend = yield* BackendService
+      const hostProgram = yield* HostProgramService
       const database = yield* DatabaseService
       const invalidation = yield* InvalidationService
       const playlist = yield* PlaylistService
@@ -140,7 +140,7 @@ export class ProviderService extends Context.Service<
       const scope = yield* Effect.scope
 
       const detect = (options?: { wallpaperEngineShowing?: boolean }) =>
-        RendererService.detectWith({ backend, settings }, options)
+        RendererService.detectWith({ hostProgram, settings }, options)
       const announce = () => invalidation.emit('wallpaper.getWallpapers')
 
       const providers: readonly IProvider[] = [
@@ -289,7 +289,7 @@ export class ProviderService extends Context.Service<
         const library = yield* Effect.forkChild(readLibrary())
         // In the layer's scope, so the checks outlive a first read that answers before them
         const checks = yield* Effect.forkIn(
-          Effect.all([backend.query(rendererBackends()), detect(options)], {
+          Effect.all([hostProgram.query(rendererHostPrograms()), detect(options)], {
             concurrency: 'unbounded',
           }),
           scope,
@@ -305,14 +305,14 @@ export class ProviderService extends Context.Service<
           }
         }
         const wallpapers = yield* Fiber.join(library)
-        const [backends, renderers] = yield* Fiber.join(checks)
+        const [hostPrograms, renderers] = yield* Fiber.join(checks)
         const built = providers.map((provider) => ({
           id: provider.descriptor.id,
           status: provider.status(),
         }))
         return {
           wallpapers,
-          providers: providerSnapshots({ built, wallpapers, backends, renderers }),
+          providers: providerSnapshots({ built, wallpapers, hostPrograms, renderers }),
           renderers,
         }
       })
@@ -347,20 +347,22 @@ export class ProviderService extends Context.Service<
             if (!kinds.some((kind) => KIND_RENDERERS[kind].includes(renderer))) {
               return yield* new ProviderRejected({ message: `${label} does not use ${renderer}.` })
             }
-            return yield* backend.mutate({
+            return yield* hostProgram.mutate({
               kind: action.kind,
-              backend: RENDERER_BACKENDS[renderer],
+              hostProgram: RENDERER_HOST_PROGRAMS[renderer],
             })
           }
-          const backends = providerBackends(id, yield* detect())
-          const states = yield* backend.query(backends)
+          const hostPrograms = providerHostPrograms(id, yield* detect())
+          const states = yield* hostProgram.query(hostPrograms)
           const target =
             action.kind === 'cancel'
-              ? backends.find(({ command }) => states.get(command)?.install?.state === 'running')
-              : (backends.find(({ command }) => {
+              ? hostPrograms.find(
+                  ({ command }) => states.get(command)?.install?.state === 'running',
+                )
+              : (hostPrograms.find(({ command }) => {
                   const state = states.get(command)
                   return !state?.installed || Boolean(state.broken)
-                }) ?? (action.kind === 'reinstall' ? backends[0] : undefined))
+                }) ?? (action.kind === 'reinstall' ? hostPrograms[0] : undefined))
           if (!target) {
             return yield* new ProviderRejected({
               message:
@@ -369,7 +371,7 @@ export class ProviderService extends Context.Service<
                   : `Everything ${label} needs is installed.`,
             })
           }
-          return yield* backend.mutate({ kind: action.kind, backend: target })
+          return yield* hostProgram.mutate({ kind: action.kind, hostProgram: target })
         })
 
       return ProviderService.of({

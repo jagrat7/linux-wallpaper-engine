@@ -46,7 +46,7 @@ const isWallpaperKey = Schema.is(WallpaperKey)
 const oneOf = <T extends string>(known: readonly T[], value: string, fallback: T): T =>
   known.find((option) => option === value) ?? fallback
 
-// The overrides column, or none when it does not decode, so the backend never gets them
+// The overrides column, or none when it does not decode, so the host program never gets them
 const decodeOverrides = Schema.decodeUnknownOption(Schema.fromJsonString(EngineOverrides))
 function overridesOf(json: string | null): PlaylistSettings['overrides'] {
   return json === null ? undefined : Option.getOrUndefined(decodeOverrides(json))
@@ -221,7 +221,7 @@ export const stampStarted = (
 
 /**
  * The wallpapers of playlist `id` that are on disk, by id and folder, in play
- * order. An item whose files are gone is left out, as the backend cannot play it.
+ * order. An item whose files are gone is left out, as the host program cannot play it.
  */
 export const playableFolders = (id: string) =>
   Effect.gen(function* () {

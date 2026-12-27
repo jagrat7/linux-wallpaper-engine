@@ -11,8 +11,8 @@ import { PlaylistRow } from '@/components/playlist/playlist-row'
 import { PageHeader } from '@/components/page-header'
 import { Input } from '@/components/ui/input'
 import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
-import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
-import { BACKEND_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
+import { HostProgramNotInstalledDialog } from '@/components/wallpaper/host-program-not-installed-dialog'
+import { HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE } from '@wallpaperx/contracts/wallpaper'
 
 export const Route = createFileRoute('/playlists/')({
   component: PlaylistsPage,
@@ -32,7 +32,7 @@ function PlaylistsPage() {
   const [debugScreen, setDebugScreen] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [isSearchOpen, setIsSearchOpen] = useState(false)
-  const [showBackendDialog, setShowBackendDialog] = useState(false)
+  const [showHostProgramDialog, setShowHostProgramDialog] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   const handleSearchOpen = () => {
@@ -75,9 +75,9 @@ function PlaylistsPage() {
       const result = await start({ playlistId, screen })
       if (!result.success) {
         const error = 'error' in result ? result.error : undefined
-        const missing = 'missingBackend' in result && result.missingBackend
-        if (missing || error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
-          setShowBackendDialog(true)
+        const missing = 'missingHostProgram' in result && result.missingHostProgram
+        if (missing || error === HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE) {
+          setShowHostProgramDialog(true)
         }
         return
       }
@@ -234,9 +234,9 @@ function PlaylistsPage() {
           screen={debugScreen}
         />
       )}
-      <BackendNotInstalledDialog
-        open={showBackendDialog}
-        onOpenChange={setShowBackendDialog}
+      <HostProgramNotInstalledDialog
+        open={showHostProgramDialog}
+        onOpenChange={setShowHostProgramDialog}
         kind={'wallpaper-engine'}
       />
     </div>

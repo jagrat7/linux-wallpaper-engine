@@ -33,10 +33,10 @@ export interface Machine {
   sql(query: string, ...params: SQLInputValue[]): Record<string, SQLOutputValue>[]
   /** The app's settings file as it is on disk. */
   settings(): Partial<AppSettings>
-  /** The fake backends of this run that are alive, by pid. */
-  backends(): RunProcess[]
-  /** The backends drawing on `screen`. */
-  backendsOn(screen: string): RunProcess[]
+  /** The fake host programs of this run that are alive, by pid. */
+  hostPrograms(): RunProcess[]
+  /** The host programs drawing on `screen`. */
+  hostProgramsOn(screen: string): RunProcess[]
   /** The folder of a sample wallpaper, which the app passes as `--bg`. */
   folderOf(wallpaper: SampleWallpaper): string
   /** Each `host:port` the app tried to reach off the machine, which the proxy refused. */
@@ -83,9 +83,9 @@ const openMachine = (env: TestEnv, userData: string, refused: () => string[]): M
         return {}
       }
     },
-    backends: () => env.liveBackends(),
-    backendsOn: (screen) =>
-      env.liveBackends().filter(({ args }) => flagValue(args, '--screen-root') === screen),
+    hostPrograms: () => env.liveHostPrograms(),
+    hostProgramsOn: (screen) =>
+      env.liveHostPrograms().filter(({ args }) => flagValue(args, '--screen-root') === screen),
     folderOf: (wallpaper) => env.steam.folderOf(wallpaper),
     refused,
   }
@@ -113,11 +113,11 @@ export const machineTest = (
             env: { ...env.vars, ...extra, ...network.vars, BROWSER: 'true' },
           })
           await use(openMachine(env, electron.userDataDir, network.attempts))
-          // Quit through the app's own path, so its backends die with it as they would for a user
+          // Quit through the app's own path, so its host programs die with it as they would for a user
           const window = electron.windows().find((candidate) => !candidate.isClosed())
           await window?.close().catch(() => undefined)
           const deadline = Date.now() + 10_000
-          while (env.liveBackends().length > 0 && Date.now() < deadline) {
+          while (env.liveHostPrograms().length > 0 && Date.now() < deadline) {
             await new Promise((resolve) => setTimeout(resolve, 100))
           }
         } finally {
@@ -165,7 +165,7 @@ export const applyFromDetails = async ({ screen, electron }: Fixtures, screenNam
   await screen.getByRole('menuitem', new RegExp(`^${screenName}`)).tap()
 }
 
-/** Opens `wallpaper`'s details and applies it to `screenName`, then waits for its backend. */
+/** Opens `wallpaper`'s details and applies it to `screenName`, then waits for its host program. */
 export const applyWallpaper = async (
   fixtures: Fixtures & { machine: Machine },
   wallpaper: SampleWallpaper,
@@ -177,13 +177,13 @@ export const applyWallpaper = async (
   await expect
     .poll(() =>
       fixtures.machine
-        .backendsOn(screenName)
+        .hostProgramsOn(screenName)
         .filter(({ args }) => flagValue(args, '--bg') === folder),
     )
     .toHaveLength(1)
-  const [backend] = fixtures.machine
-    .backendsOn(screenName)
+  const [hostProgram] = fixtures.machine
+    .hostProgramsOn(screenName)
     .filter(({ args }) => flagValue(args, '--bg') === folder)
-  if (!backend) throw new Error(`No backend shows ${wallpaper.title} on ${screenName}`)
-  return backend
+  if (!hostProgram) throw new Error(`No hostProgram shows ${wallpaper.title} on ${screenName}`)
+  return hostProgram
 }

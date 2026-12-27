@@ -1940,7 +1940,10 @@ describe('scene project generator', () => {
       await fs.mkdir(path.join(scratch, '.wallpaperx-preview-99999999-killed'))
 
       const preview = await openPreview('wpx-opened')
-      const [renderer] = await waitFor(env.liveBackends, (backends) => backends.length > 0)
+      const [renderer] = await waitFor(
+        env.liveHostPrograms,
+        (hostPrograms) => hostPrograms.length > 0,
+      )
       const folder = renderer.args.at(-1)!
       expect(path.dirname(folder)).toBe(scratch)
       expect(existsSync(path.join(folder, 'materials/background.tex'))).toBe(true)
@@ -1965,7 +1968,10 @@ describe('scene project generator', () => {
       }
       const project = await write('wpx-shaken', document)
       const { body } = await requestPreview('wpx-shaken', undefined, true)
-      const [renderer] = await waitFor(env.liveBackends, (backends) => backends.length > 0)
+      const [renderer] = await waitFor(
+        env.liveHostPrograms,
+        (hostPrograms) => hostPrograms.length > 0,
+      )
       const [played, saved] = await Promise.all([renderer.args.at(-1)!, project].map(sceneGeneral))
       expect(played).toEqual({ ...saved, camerashake: false, clearcolor: expect.anything() })
       expect(saved.camerashake).toBe(true)
@@ -1985,7 +1991,7 @@ describe('scene project generator', () => {
       const newer = await openPreview('wpx-raced')
       slow.resolve()
       expect((await older).status).toBe(409)
-      await waitFor(env.liveBackends, (backends) => backends.length === 1)
+      await waitFor(env.liveHostPrograms, (hostPrograms) => hostPrograms.length === 1)
       expect(await copies()).toHaveLength(1)
       await newer.close()
       await expect.poll(copies).toEqual([])

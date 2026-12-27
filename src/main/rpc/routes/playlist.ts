@@ -66,7 +66,7 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer(
           .dispatch({
             kind: 'show',
             // Inside the queue, just before the start: stamping shuffles a random
-            // playlist's saved order, which the runner writes for the backend then
+            // playlist's saved order, which the runner writes for the host program then
             placements: () =>
               Effect.gen(function* () {
                 if (stampLastApplied) yield* playlists.stampLastApplied(id)

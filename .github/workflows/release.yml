@@ -120,16 +120,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          backend="$(awk '/^export const WALLPAPER_ENGINE_BACKEND/,/^}/' packages/contracts/src/provider.ts)"
-          repo="$(sed -n "s/.*packages: { release: '\([^']*\)' }.*/\1/p" <<<"$backend")"
-          since="$(sed -n "s/^ *since: '\([^']*\)',$/\1/p" <<<"$backend")"
+          hostProgram="$(awk '/^export const WALLPAPER_ENGINE_HOST_PROGRAM/,/^}/' packages/contracts/src/provider.ts)"
+          repo="$(sed -n "s/.*packages: { release: '\([^']*\)' }.*/\1/p" <<<"$hostProgram")"
+          since="$(sed -n "s/^ *since: '\([^']*\)',$/\1/p" <<<"$hostProgram")"
           if [[ -z "$repo" || -z "$since" ]]; then
             echo "::error::Could not read the renderer's release repo and requires.since from packages/contracts/src/provider.ts"
             exit 1
           fi
           latest="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
           if [[ "${latest#v}" != "$since" ]]; then
-            echo "::error::The app pins $repo $since, but its latest release is ${latest#v}. Set requires.since of WALLPAPER_ENGINE_BACKEND in packages/contracts/src/provider.ts to ${latest#v}, then release."
+            echo "::error::The app pins $repo $since, but its latest release is ${latest#v}. Set requires.since of WALLPAPER_ENGINE_HOST_PROGRAM in packages/contracts/src/provider.ts to ${latest#v}, then release."
             exit 1
           fi
           # The flake packages the same release for NixOS
@@ -157,11 +157,11 @@ jobs:
       version: ${{ needs.version.outputs.version }}
 
   # The Wallpaper Engine renderer against the real linux-wallpaperengine
-  backend:
-    name: Real backend tests
+  host-program:
+    name: Real host program tests
     needs: version
     if: needs.version.outputs.release == 'true'
-    uses: ./.github/workflows/backend-test.yml
+    uses: ./.github/workflows/host-program-test.yml
     with:
       ref: ${{ github.sha }}
 
@@ -185,7 +185,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [version, checks, packages, backend, e2e, bombadil]
+    needs: [version, checks, packages, host-program, e2e, bombadil]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

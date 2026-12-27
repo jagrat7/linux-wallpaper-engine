@@ -4,11 +4,11 @@ import {
   type ApplyWallpaperOptions,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import { escapeRegExp } from '../../../utils/host'
 
 /** The command the renderer runs. */
-export const BACKEND = WALLPAPER_ENGINE_BACKEND.command
+export const HOST_PROGRAM = WALLPAPER_ENGINE_HOST_PROGRAM.command
 
 // How long a compatibility probe runs before what it wrote counts as its verdict
 export const PROBE_TIMEOUT_MS = 5000
@@ -18,18 +18,18 @@ export const PROBE_DRAIN_MS = 1000
 
 // ── Finding linux-wallpaperengine by command line ──────────────────────────
 
-/** A pattern matching a backend run with `flag value` as a whole argument. */
-export const backendArgPattern = (flag: string, value: string): string =>
+/** A pattern matching a host program run with `flag value` as a whole argument. */
+export const hostProgramArgPattern = (flag: string, value: string): string =>
   `linux-wallpaperengine.*${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
 
-// A windowed backend's own flag, right after the executable (and its optional
-// `--window` geometry). A per-screen backend starts with `--screen-root`, so a
+// A windowed host program's own flag, right after the executable (and its optional
+// `--window` geometry). A per-screen host program starts with `--screen-root`, so a
 // windowed pattern never matches one running the same wallpaper or playlist.
 const windowedPattern = (flag: string, value: string): string =>
   `linux-wallpaperengine[^ ]* (--window [^ ]+ )?${escapeRegExp(flag)} ${escapeRegExp(value)}( |$)`
 
 /**
- * The command-line pattern of the backend drawing on `screen`. A real screen is
+ * The command-line pattern of the host program drawing on `screen`. A real screen is
  * found by its `--screen-root`. The window-mode `'default'` screen has none, so
  * it is found by the playlist or wallpaper it leads with.
  */
@@ -37,7 +37,7 @@ export const screenPattern = (
   screen: string,
   { playlist, backgroundId }: { playlist?: string; backgroundId?: string },
 ): string | null => {
-  if (screen !== WINDOW_SCREEN) return backendArgPattern('--screen-root', screen)
+  if (screen !== WINDOW_SCREEN) return hostProgramArgPattern('--screen-root', screen)
   if (playlist) return windowedPattern('--playlist', playlist)
   return backgroundId ? windowedPattern('--bg', backgroundId) : null
 }
@@ -92,7 +92,7 @@ export const startOptions = (
 })
 
 /**
- * Where the backend draws. A windowed wallpaper gets its `--window` geometry
+ * Where the host program draws. A windowed wallpaper gets its `--window` geometry
  * (none for `'emit-flag'`). Otherwise each real screen gets a `--screen-root`;
  * the window-mode screen gets none.
  */
@@ -151,7 +151,7 @@ export const engineArgs = (
   return args
 }
 
-/** The full command line of a backend showing one wallpaper on `screens`. */
+/** The full command line of a host program showing one wallpaper on `screens`. */
 export const wallpaperArgs = (
   screens: readonly string[],
   options: ApplyWallpaperOptions,

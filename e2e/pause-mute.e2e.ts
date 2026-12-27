@@ -3,12 +3,16 @@ import { SAMPLE_WALLPAPERS, applyWallpaper, flagValue, isAlive, test } from './f
 
 const [aurora] = SAMPLE_WALLPAPERS
 
-test('pauses, resumes and mutes the running backend', async ({ screen, electron, machine }) => {
-  const backend = await applyWallpaper({ screen, electron, machine }, aurora, machine.screenA)
+test('pauses, resumes and mutes the running host program', async ({
+  screen,
+  electron,
+  machine,
+}) => {
+  const hostProgram = await applyWallpaper({ screen, electron, machine }, aurora, machine.screenA)
   const footer = screen.getByRole('contentinfo')
   const pausedMark = () =>
     machine.sql('SELECT paused FROM screen_state').map(({ paused }) => paused)
-  const stopped = () => machine.backends().find(({ pid }) => pid === backend.pid)?.stopped
+  const stopped = () => machine.hostPrograms().find(({ pid }) => pid === hostProgram.pid)?.stopped
 
   // Pause holds the process with SIGSTOP, and the mark is saved for the next launch
   await footer.getByRole('button', 'Pause wallpaper').tap()
@@ -21,13 +25,13 @@ test('pauses, resumes and mutes the running backend', async ({ screen, electron,
   await expect.poll(stopped).toBe(false)
   await expect.poll(pausedMark).toEqual([0])
 
-  // Mute is a setting: the backend starts again with --silent in place of its volume
+  // Mute is a setting: the host program starts again with --silent in place of its volume
   await footer.getByRole('button', 'Mute', { exact: true }).tap()
   await expect(footer.getByRole('button', 'Unmute')).toBeVisible()
   await expect.poll(() => machine.settings().silent).toBe(true)
-  await expect.poll(() => isAlive(backend.pid)).toBe(false)
-  await expect.poll(() => machine.backendsOn(machine.screenA)).toHaveLength(1)
-  const [muted] = machine.backendsOn(machine.screenA)
+  await expect.poll(() => isAlive(hostProgram.pid)).toBe(false)
+  await expect.poll(() => machine.hostProgramsOn(machine.screenA)).toHaveLength(1)
+  const [muted] = machine.hostProgramsOn(machine.screenA)
   expect(muted?.args).toContain('--silent')
   expect(flagValue(muted?.args ?? [], '--volume')).toBeUndefined()
   expect(flagValue(muted?.args ?? [], '--bg')).toBe(machine.folderOf(aurora))
@@ -36,6 +40,8 @@ test('pauses, resumes and mutes the running backend', async ({ screen, electron,
   await expect(footer.getByRole('button', 'Mute', { exact: true })).toBeVisible()
   await expect.poll(() => machine.settings().silent).toBe(false)
   await expect
-    .poll(() => machine.backendsOn(machine.screenA).map(({ args }) => args.includes('--silent')))
+    .poll(() =>
+      machine.hostProgramsOn(machine.screenA).map(({ args }) => args.includes('--silent')),
+    )
     .toEqual([false])
 })

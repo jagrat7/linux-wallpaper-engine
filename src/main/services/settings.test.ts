@@ -7,7 +7,7 @@ import { engineFlags } from '#test/helpers/engine-flags'
 import { createTestEnv } from '#test/helpers/test-env'
 import { SettingsService } from './settings'
 
-// The backend flags the settings service builds from the global settings.
+// The host program flags the settings service builds from the global settings.
 
 const env = createTestEnv()
 let app: TestApp
@@ -39,7 +39,7 @@ const settings: fc.Arbitrary<AppSettings> = fc
   )
   .map((changed): AppSettings => ({ ...DEFAULT_SETTINGS, ...changed }))
 
-it('turns every global setting into the documented backend flags', () => {
+it('turns every global setting into the documented host program flags', () => {
   const settingsService = app.service(SettingsService)
   fc.assert(
     fc.property(settings, (value) => {

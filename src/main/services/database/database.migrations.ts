@@ -389,7 +389,7 @@ type ImportedPlaylist = {
 const importPlaylists = (steamLibraries: readonly string[]) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    // Wallpaper Engine's config in the first library that has one, as the backend finds it
+    // Wallpaper Engine's config in the first library that has one, as the host program finds it
     const file = yield* Effect.sync(
       () =>
         steamLibraries
@@ -527,7 +527,7 @@ const decodePlaylistOnScreen = Schema.decodeUnknownOption(
  * screen does when its playlist is deleted. A screen with no wallpaper to name,
  * or options not shaped as the app saves them, is logged and skipped with a
  * count. `screenGroups` is not read: the renderer owns which screens share a
- * backend (ADR 0003).
+ * host program (ADR 0003).
  */
 const importScreens = (file: string) =>
   Effect.gen(function* () {

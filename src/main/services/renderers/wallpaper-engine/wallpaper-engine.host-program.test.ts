@@ -9,10 +9,10 @@ import { RendererService } from '../renderer'
 
 // The Wallpaper Engine renderer with the real linux-wallpaperengine, on a virtual
 // display with software OpenGL. The release workflow runs these through
-// `bun run test:backend` (.github/workflows/backend-test.yml); without
-// LWE_REAL_BACKEND, the path of the real program, they are skipped.
+// `bun run test:host-program` (.github/workflows/host-program-test.yml); without
+// LWE_REAL_HOST_PROGRAM, the path of the real program, they are skipped.
 
-const REAL = process.env.LWE_REAL_BACKEND
+const REAL = process.env.LWE_REAL_HOST_PROGRAM
 /** A screen of the virtual display, as `xrandr` names it, for `--screen-root`. */
 const SCREEN = process.env.LWE_REAL_SCREEN
 const VIDEO = path.join(import.meta.dirname, 'fixtures/video-wallpaper')
@@ -28,7 +28,7 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
 
   beforeAll(async () => {
     env = createTestEnv({
-      realBackend: REAL,
+      realHostProgram: REAL,
       wallpapers: [{ id: PLAYS }, { id: BROKEN, project: 'corrupt' }],
     })
     folder = (id) => env.steam.folderOf({ id })
@@ -72,15 +72,15 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
 
     // Still playing a moment later: it loaded the wallpaper and opened its window
     await settle(2000)
-    expect(env.liveBackends()).toMatchObject([{ stopped: false }])
+    expect(env.liveHostPrograms()).toMatchObject([{ stopped: false }])
 
     expect(await app.run(session.pause ?? cannot)).toBe(true)
-    expect(env.liveBackends()).toMatchObject([{ stopped: true }])
+    expect(env.liveHostPrograms()).toMatchObject([{ stopped: true }])
     expect(await app.run(session.resume ?? cannot)).toBe(true)
-    expect(env.liveBackends()).toMatchObject([{ stopped: false }])
+    expect(env.liveHostPrograms()).toMatchObject([{ stopped: false }])
 
     await app.run(session.stop)
-    expect(env.liveBackends()).toEqual([])
+    expect(env.liveHostPrograms()).toEqual([])
   }
 
   it('plays a video wallpaper in a window, and pauses, resumes and stops it', async () => {
@@ -102,9 +102,9 @@ describe.skipIf(REAL === undefined)('the real linux-wallpaperengine', () => {
       app.run(renderer.probe(folder(PLAYS))),
       app.run(renderer.probe(folder(BROKEN))),
     ])
-    // On failure, show what the backend wrote, as the scan report would
+    // On failure, show what the host program wrote, as the scan report would
     expect(plays, plays?.stderr).toMatchObject({ exitedEarly: false })
     expect(broken, broken?.stderr).toMatchObject({ exitedEarly: true })
-    expect(env.liveBackends()).toEqual([])
+    expect(env.liveHostPrograms()).toEqual([])
   }, 20_000)
 })

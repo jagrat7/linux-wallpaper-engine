@@ -6,16 +6,16 @@ import { toError } from '../../utils/effect'
 import { hostCommandExists } from '../../utils/host'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE,
   applyOverridesToSettings,
   type ApplyWallpaperOptions,
 } from '@wallpaperx/contracts/wallpaper'
 import { ensureSteamConfigPath, writeSteamPlaylist } from './playlist.utils'
 import { PlaylistRejected, playableFolders } from './playlist.sql'
 
-// Starts the backend and records it against `screens`, as playing from wallpaper
-// `lead`. Injected by the renderer, which owns every backend, to avoid a circular import
-export type LaunchBackendFn = (
+// Starts the host program and records it against `screens`, as playing from wallpaper
+// `lead`. Injected by the renderer, which owns every host program, to avoid a circular import
+export type LaunchHostProgramFn = (
   screens: string[],
   args: string[],
   options: ApplyWallpaperOptions,
@@ -34,7 +34,7 @@ interface PlaylistRunnerDeps {
 
 /**
  * Starts `linux-wallpaperengine --playlist` for playlist `id`. The database
- * holds the playlist, but the backend reads it from Steam's `config.json`, so
+ * holds the playlist, but the host program reads it from Steam's `config.json`, so
  * the playlist's installed wallpapers are written there under its name, in
  * their saved order, just before launch. Answers why it could not start, in
  * words the UI shows.
@@ -44,7 +44,7 @@ export const startPlaylistProcess = (
   deps: PlaylistRunnerDeps,
   id: string,
   screens: string[],
-  launch: LaunchBackendFn,
+  launch: LaunchHostProgramFn,
 ): Effect.Effect<{ success: boolean; error?: string }> =>
   Effect.gen(function* () {
     const playlist = yield* deps.getPlaylist({ id })
@@ -53,7 +53,7 @@ export const startPlaylistProcess = (
       return yield* new PlaylistRejected({ message: 'Playlist has no wallpapers' })
     }
     if (!(yield* Effect.promise(() => hostCommandExists('linux-wallpaperengine')))) {
-      return yield* new PlaylistRejected({ message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE })
+      return yield* new PlaylistRejected({ message: HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE })
     }
 
     const playable = yield* deps.database.run(playableFolders(playlist.id))

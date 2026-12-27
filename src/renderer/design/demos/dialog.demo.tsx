@@ -25,7 +25,7 @@ export default function DialogDemo() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Debug log</DialogTitle>
-              <DialogDescription>Output from the last launch of the backend.</DialogDescription>
+              <DialogDescription>Output from the last launch of the host program.</DialogDescription>
             </DialogHeader>
             <pre className="bg-muted text-muted-foreground rounded-md p-3 font-mono text-xs">
               linux-wallpaperengine --screen-root DP-1 --fps 30

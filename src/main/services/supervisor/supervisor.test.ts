@@ -12,8 +12,8 @@ import { SettingsService } from '../settings'
 import { SupervisorService } from './supervisor'
 
 // The supervisor and the Wallpaper Engine renderer, driven by random command
-// sequences against a model of which backend draws which screens. After every
-// command the supervisor's screens, the live fake backends (their exact argv and
+// sequences against a model of which host program draws which screens. After every
+// command the supervisor's screens, the live fake host programs (their exact argv and
 // whether SIGSTOP holds them), the saved `screen_state` rows and a set of decoy
 // processes are all checked against the model.
 
@@ -27,13 +27,13 @@ const keyOf = (wallpaper: number): WallpaperKey => `steam:${WALLPAPERS[wallpaper
 // Processes the app must never kill, whatever it is told. Started afresh for each
 // run, so a counterexample names the command that killed one
 const DECOYS = [
-  // Another backend on a screen whose name the DP.1 pattern matches if `.` is not escaped
+  // Another host program on a screen whose name the DP.1 pattern matches if `.` is not escaped
   `linux-wallpaperengine --screen-root ${env.screen('DPx1')} --bg ${folderOf(0)}`,
-  // Another backend on a screen whose name starts with a managed screen's
+  // Another host program on a screen whose name starts with a managed screen's
   `linux-wallpaperengine --screen-root ${env.screen('HDMI-A-10')} --bg ${folderOf(1)}`,
-  // A windowed backend of another instance, playing a wallpaper the app shows too
+  // A windowed host program of another instance, playing a wallpaper the app shows too
   `linux-wallpaperengine --bg ${folderOf(2)}`,
-  // A program that names every managed screen but is no backend
+  // A program that names every managed screen but is no host program
   `screen-notes ${SCREENS.map((screen) => `--screen-root ${screen}`).join(' ')}`,
 ]
 let decoys: { name: string; pid: number }[] = []
@@ -53,7 +53,7 @@ afterAll(() => env.dispose())
 
 // ── The model ──────────────────────────────────────────────────────────────
 
-/** One backend as the model expects it: which screens it draws and how. */
+/** One host program as the model expects it: which screens it draws and how. */
 interface Session {
   screens: string[]
   wallpaper: number
@@ -63,7 +63,7 @@ interface Session {
 
 interface Model {
   sessions: Session[]
-  /** The sound setting, which every backend reads when it starts. */
+  /** The sound setting, which every host program reads when it starts. */
   silent: boolean
 }
 
@@ -75,7 +75,7 @@ const knownScreens = (model: Model) => model.sessions.flatMap((session) => sessi
 /**
  * What a restart leaves: every screen started again with the sound setting as
  * it is now. Screens showing the same wallpaper with the same pause share one
- * backend; each screen keeps its pause.
+ * host program; each screen keeps its pause.
  */
 const restartModel = (model: Model) => {
   const groups = new Map<string, Session>()
@@ -130,9 +130,9 @@ const launch = async (real: Pick<Real, 'stopped'>): Promise<Real> => {
 const describeSession = ({ screens, wallpaper, silent, paused }: Session) =>
   JSON.stringify({ screens: screens.toSorted(), wallpaper, silent, paused })
 
-/** The sessions the live fake backends make up, read from their argv and /proc state. */
+/** The sessions the live fake host programs make up, read from their argv and /proc state. */
 const liveSessions = () =>
-  env.liveBackends().map(({ args, stopped }) => {
+  env.liveHostPrograms().map(({ args, stopped }) => {
     const screens = args.flatMap((arg, index) => (args[index - 1] === '--screen-root' ? arg : []))
     const bg = args[args.indexOf('--bg') + 1]
     expect(args).toContain('--assets-dir')
@@ -173,8 +173,8 @@ const checkAgainst = async (model: Model, real: Real) => {
     .toSorted((a, b) => (a.screen < b.screen ? -1 : 1))
   expect(screens).toEqual(expectedRows(model).map((row) => ({ ...row, live: true })))
 
-  // Exactly the model's backends run, each with its screens, wallpaper, sound and pause. A
-  // backend on a loaded machine can still be writing its argv, so give it a moment
+  // Exactly the model's host programs run, each with its screens, wallpaper, sound and pause. A
+  // host program on a loaded machine can still be writing its argv, so give it a moment
   const sessions = model.sessions.map(describeSession).toSorted()
   const sameSessions = (live: string[]) => JSON.stringify(live) === JSON.stringify(sessions)
   const live = await waitFor(() => liveSessions().toSorted(), sameSessions, {
@@ -189,7 +189,7 @@ const checkAgainst = async (model: Model, real: Real) => {
       alive: true,
     })
 
-  // The saved screens match, for the next launch (a backend's own death saves without waiting)
+  // The saved screens match, for the next launch (a host program's own death saves without waiting)
   const want = expectedRows(model)
   const read = async () =>
     (await savedRows(real.app)).map((row) => ({
@@ -305,14 +305,14 @@ class Stop implements Command {
   toString = () => `stop(${this.screens?.join('+') ?? 'all'})`
 }
 
-/** A backend dies by itself: SIGKILL from outside the app. Its screens are forgotten and announced. */
-class BackendDies implements Command {
+/** A host program dies by itself: SIGKILL from outside the app. Its screens are forgotten and announced. */
+class HostProgramDies implements Command {
   constructor(readonly pick: number) {}
   check = (model: Readonly<Model>) => model.sessions.length > 0
   async run(model: Model, real: Real) {
     const session = model.sessions[this.pick % model.sessions.length]
     const victim = env
-      .liveBackends()
+      .liveHostPrograms()
       .find(({ args }) => args.includes('--screen-root') && args.includes(session.screens[0]))
     expect(victim).toBeDefined()
     const announced = real.stopped
@@ -326,12 +326,12 @@ class BackendDies implements Command {
     expect(real.stopped).toBe(announced + 1)
     await checkAgainst(model, real)
   }
-  toString = () => `backendDies(#${this.pick})`
+  toString = () => `hostProgramDies(#${this.pick})`
 }
 
 /**
  * Quit and launch again, then restart as main does: every saved screen comes
- * back, paused if it was. With `leftovers`, backends a crashed run left on
+ * back, paused if it was. With `leftovers`, host programs a crashed run left on
  * some saved screens are running first; restore must kill those, and only those.
  */
 class Relaunch implements Command {
@@ -339,8 +339,8 @@ class Relaunch implements Command {
   check = () => true
   async run(model: Model, real: Real) {
     await real.app.quit()
-    // The backends got SIGTERM; give each a moment to exit
-    await waitFor(env.liveBackends, (left) => left.length === 0)
+    // The host programs got SIGTERM; give each a moment to exit
+    await waitFor(env.liveHostPrograms, (left) => left.length === 0)
 
     const saved = knownScreens(model)
     const left = saved.filter((_, index) => this.leftovers[index % this.leftovers.length])
@@ -391,12 +391,12 @@ const commands = [
   setPaused,
   setPaused,
   target.map((screens) => new Stop(screens)),
-  fc.nat(5).map((pick) => new BackendDies(pick)),
+  fc.nat(5).map((pick) => new HostProgramDies(pick)),
   fc.array(fc.boolean(), { minLength: 1, maxLength: 3 }).map((left) => new Relaunch(left)),
 ]
 
 it(
-  'keeps screens, backends, pauses and saved rows in step with the model, and never kills a decoy',
+  'keeps screens, host programs, pauses and saved rows in step with the model, and never kills a decoy',
   async () => {
     let real: Real | undefined
     await fc.assert(
@@ -427,8 +427,8 @@ it(
       params(5),
     )
     await real?.app.quit()
-    // The backends got SIGTERM; give each a moment to exit
-    await waitFor(env.liveBackends, (left) => left.length === 0)
+    // The host programs got SIGTERM; give each a moment to exit
+    await waitFor(env.liveHostPrograms, (left) => left.length === 0)
   },
   timeout(30_000),
 )
@@ -436,17 +436,17 @@ it(
 // ── Which screens a command means ──────────────────────────────────────────
 // A placement that names no screens goes on every connected screen, and window
 // mode puts everything into one window. Read from the supervisor, the live fake
-// backends' argv and the connected monitors.
+// host programs' argv and the connected monitors.
 
 const loadServices = (of: TestApp) => ({
   supervisor: of.service(SupervisorService),
   settings: of.service(SettingsService),
 })
 
-/** Each live backend's screens and wallpaper, from its argv. */
-const backends = () =>
+/** Each live host program's screens and wallpaper, from its argv. */
+const hostPrograms = () =>
   env
-    .liveBackends()
+    .liveHostPrograms()
     .map(({ args, stopped }) => ({
       screens: args.flatMap((arg, index) => (args[index - 1] === '--screen-root' ? arg : [])),
       wallpaper: WALLPAPERS.findIndex(
@@ -457,9 +457,9 @@ const backends = () =>
     .toSorted((a, b) => a.wallpaper - b.wallpaper)
 
 const settle = (want: unknown) =>
-  waitFor(backends, (live) => JSON.stringify(live) === JSON.stringify(want), {
+  waitFor(hostPrograms, (live) => JSON.stringify(live) === JSON.stringify(want), {
     timeoutMs: 1000,
-  }).catch(() => backends())
+  }).catch(() => hostPrograms())
 
 describe('which screens a command means', () => {
   const MONITORS = ['DP-1', 'DP-2', 'HDMI-A-1'].map((name) => env.screen(name))
@@ -480,11 +480,11 @@ describe('which screens a command means', () => {
   const reset = async () => {
     await app.run(services.supervisor.dispatch({ kind: 'stop' }))
     await app.run(services.settings.saveSettings({ windowMode: false }))
-    expect(env.liveBackends()).toEqual([])
+    expect(env.liveHostPrograms()).toEqual([])
   }
 
   it(
-    'shows a placement that names no screens on every connected screen, as one backend',
+    'shows a placement that names no screens on every connected screen, as one host program',
     async () => {
       await fc.assert(
         fc.asyncProperty(
@@ -634,7 +634,7 @@ describe('quitting', () => {
     await app.run(
       supervisor.dispatch({ kind: 'show', placements: [{ screens: [screen], item: item(0) }] }),
     )
-    await waitFor(env.liveBackends, (live) => live.length === 1)
+    await waitFor(env.liveHostPrograms, (live) => live.length === 1)
 
     // A show that waits inside the queue until the test lets it go, and a stop behind it.
     // Their callers run off the runtime, which interrupts its own fibers when it is disposed
@@ -659,8 +659,8 @@ describe('quitting', () => {
     await expect(running).rejects.toThrow('The app is quitting')
     await expect(waiting).rejects.toThrow('The app is quitting')
     await quitting
-    // Quitting killed the backend, and the screen stays saved for the next launch
-    await waitFor(env.liveBackends, (live) => live.length === 0)
+    // Quitting killed the host program, and the screen stays saved for the next launch
+    await waitFor(env.liveHostPrograms, (live) => live.length === 0)
     const relaunched = await bootApp(env)
     expect(await savedRows(relaunched)).toEqual([{ screen, wallpaper_id: keyOf(0), paused: 0 }])
     await relaunched.quit()

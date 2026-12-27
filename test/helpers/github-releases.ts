@@ -6,10 +6,10 @@ import type { Socket } from 'node:net'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { vi } from 'vite-plus/test'
-import { BACKEND_HELP, printText } from './fake-commands'
+import { HOST_PROGRAM_HELP, printText } from './fake-commands'
 
-// A fake GitHub for the backends the app downloads from a release
-// (`Backend.packages.release`): `api.github.com/repos/<repo>/releases/latest` and the
+// A fake GitHub for the host programs the app downloads from a release
+// (`HostProgram.packages.release`): `api.github.com/repos/<repo>/releases/latest` and the
 // release's assets on github.com, served on 127.0.0.1. `fetch` is stubbed in the
 // test process so these two hosts reach it and every other host is refused.
 
@@ -63,7 +63,7 @@ export const startFakeReleases = async (): Promise<FakeReleases> => {
       const work = fs.mkdtempSync(path.join(root, 'build-'))
       fs.mkdirSync(path.join(work, top))
       const program = path.join(work, top, command)
-      const body = build.body ?? `${printText(BACKEND_HELP.engine)}\nexit 0`
+      const body = build.body ?? `${printText(HOST_PROGRAM_HELP.engine)}\nexit 0`
       fs.writeFileSync(program, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
       for (const [file, text] of Object.entries(build.files ?? {})) {
         fs.mkdirSync(path.dirname(path.join(work, top, file)), { recursive: true })

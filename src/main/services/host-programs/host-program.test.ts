@@ -5,17 +5,17 @@ import { TestClock } from 'effect/testing'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
-  AWWW_BACKEND,
-  IMAGE_BACKEND,
-  type Backend,
-  type BackendInstall,
-  type BackendSource,
-  type BackendState,
+  AWWW_HOST_PROGRAM,
+  IMAGE_HOST_PROGRAM,
+  type HostProgram,
+  type HostProgramInstall,
+  type HostProgramSource,
+  type HostProgramState,
   type InstallRoute,
   type ProviderSnapshot,
 } from '@wallpaperx/contracts/provider'
 import {
-  backendOrigin,
+  hostProgramOrigin,
   needsUpdate,
   providerProblem,
   providerSetup,
@@ -23,13 +23,13 @@ import {
 } from '@wallpaperx/provider-setup/provider-state'
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
-  BACKEND_HELP,
+  HOST_PROGRAM_HELP,
   FORK_ENGINE,
   PACKAGED_ENGINE,
   printText,
   processAlive,
   waitFor,
-  writeFakeBackend,
+  writeFakeHostProgram,
   type StubAnswer,
 } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
@@ -37,21 +37,21 @@ import { startFakeReleases, type FakeReleases } from '#test/helpers/github-relea
 import { createTestEnv } from '#test/helpers/test-env'
 import { releaseFolder, resolveHostCommand, withReleaseFolders } from '../../utils/host'
 import { InvalidationService } from '../invalidation'
-import { BackendService } from './backend'
-import { HEALTH_TIMEOUT_MS } from './backend.utils'
+import { HostProgramService } from './host-program'
+import { HEALTH_TIMEOUT_MS } from './host-program.utils'
 
-// Installing a provider's backend (JAG-239) through the backend service, on a machine
+// Installing a provider's host program (JAG-239) through the host program service, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs that
 // fail until a test answers them, so nothing is ever installed and no password is asked.
 // The distribution is a generated os-release file. No linux-wallpaperengine is on PATH
 // until a fake installer writes one. pacman also answers who owns the program on PATH
 // (`-Qo`), as the app asks it to tell which package to update.
 
-const env = createTestEnv({ noBackend: true, wallpapers: SAMPLE_WALLPAPERS })
+const env = createTestEnv({ noHostProgram: true, wallpapers: SAMPLE_WALLPAPERS })
 afterAll(() => env.dispose())
 
 const BIN = env.bin.binDir
-const BACKEND = path.join(BIN, 'linux-wallpaperengine')
+const HOST_PROGRAM = path.join(BIN, 'linux-wallpaperengine')
 const OS_RELEASE = path.join(env.root, 'os-release')
 const PACKAGE = 'linux-wallpaperengine-git'
 const TOOLS = ['pacman', 'paru', 'yay', 'nix', 'pkexec'] as const
@@ -64,7 +64,7 @@ const RM = ['/usr/bin/rm', '/bin/rm'].find((file) => fs.existsSync(file)) ?? 'rm
 // The optional flags our fork's help lists, which the help of every engine here prints
 const ENGINE_ACCEPTS = ['--headless', '--frame-stream', '--properties-file']
 // Prints the real help, which lists every flag the app passes
-const HEALTHY = `${printText(BACKEND_HELP.engine)}\nexit 0`
+const HEALTHY = `${printText(HOST_PROGRAM_HELP.engine)}\nexit 0`
 const LOADER_ERRORS = [
   'error while loading shared libraries: libavcodec.so.61: cannot open shared object file: No such file or directory',
   'symbol lookup error: /usr/bin/linux-wallpaperengine: undefined symbol: _ZN5boost6system',
@@ -72,17 +72,18 @@ const LOADER_ERRORS = [
 ]
 const BROKEN = `echo "linux-wallpaperengine: ${LOADER_ERRORS[0]}" >&2; exit 127`
 
-/** Bash that installs a backend running `body` at `file`, as a package manager would. */
-const installs = (body: string, file = BACKEND) =>
+/** Bash that installs a host program running `body` at `file`, as a package manager would. */
+const installs = (body: string, file = HOST_PROGRAM) =>
   [
     `printf '%s\\n' '#!/usr/bin/env bash' ${quote(body)} > ${quote(file)}`,
     `${CHMOD} 755 ${quote(file)}`,
   ].join('\n')
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`
 
-const writeBackend = (body: string | null) => {
-  fs.rmSync(BACKEND, { force: true })
-  if (body !== null) fs.writeFileSync(BACKEND, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+const writeHostProgram = (body: string | null) => {
+  fs.rmSync(HOST_PROGRAM, { force: true })
+  if (body !== null)
+    fs.writeFileSync(HOST_PROGRAM, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
 }
 
 // The tools this machine has: each present one is a stub, each absent one is gone from PATH
@@ -96,12 +97,12 @@ const setTools = (present: Partial<Record<Tool, Parameters<typeof env.stub>[1]>>
 
 const setOs = (text: string) => fs.writeFileSync(OS_RELEASE, text)
 
-// pacman's answers when `owner` holds the backend on PATH: a repository package, or
+// pacman's answers when `owner` holds the host program on PATH: a repository package, or
 // one built from the AUR, which `-Qm` lists
 const ownedBy = (owner: 'pacman' | 'aur', version = 'r1520.a76a18a') => [
   {
     args: `-Qo ${fs.realpathSync(BIN)}/linux-wallpaperengine`,
-    stdout: `${BACKEND} is owned by ${PACKAGE} ${version}-1\n`,
+    stdout: `${HOST_PROGRAM} is owned by ${PACKAGE} ${version}-1\n`,
   },
   {
     args: `-Qmq ${PACKAGE}`,
@@ -113,28 +114,28 @@ const ownedBy = (owner: 'pacman' | 'aur', version = 'r1520.a76a18a') => [
 const READ_ONLY_PACMAN = new Set(['-Si', '-Qo', '-Qmq', '-Qq', '-T'])
 const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
 
-type Backends = BackendService['Service']
+type HostPrograms = HostProgramService['Service']
 // The services' scope lasts the file, so an install still running at the end is stopped with it
 const scope = Scope.makeUnsafe()
 afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)))
-const service = (announce: () => void = () => {}): Backends =>
+const service = (announce: () => void = () => {}): HostPrograms =>
   Effect.runSync(
-    BackendService.make({ osReleaseFile: OS_RELEASE, announce }).pipe(
+    HostProgramService.make({ osReleaseFile: OS_RELEASE, announce }).pipe(
       Scope.provide(scope),
       Effect.provide(InvalidationService.layer),
     ),
   )
-const stateOf = async (backends: Backends): Promise<BackendState> => {
-  const state = (await Effect.runPromise(backends.query([PACKAGED_ENGINE]))).get(
+const stateOf = async (hostPrograms: HostPrograms): Promise<HostProgramState> => {
+  const state = (await Effect.runPromise(hostPrograms.query([PACKAGED_ENGINE]))).get(
     'linux-wallpaperengine',
   )
   if (!state) throw new Error('no state for linux-wallpaperengine')
   return state
 }
-// Waits until the install has ended, and answers where the backend stands then
-const settled = (backends: Backends) =>
+// Waits until the install has ended, and answers where the host program stands then
+const settled = (hostPrograms: HostPrograms) =>
   waitFor(
-    () => stateOf(backends),
+    () => stateOf(hostPrograms),
     (state) => state.install?.state !== 'running',
     { timeoutMs: timeout(5000) },
   )
@@ -147,7 +148,7 @@ const clearCalls = () => {
 
 beforeEach(() => {
   clearCalls()
-  writeBackend(null)
+  writeHostProgram(null)
   setOs(OMARCHY)
 })
 
@@ -318,9 +319,9 @@ describe('installing from a pacman repository', () => {
           }),
           async (outcomes) => {
             clearCalls()
-            writeBackend(null)
+            writeHostProgram(null)
             let announced = 0
-            const backends = service(() => {
+            const hostPrograms = service(() => {
               announced += 1
             })
             for (const name of outcomes) {
@@ -332,11 +333,11 @@ describe('installing from a pacman repository', () => {
                   { args: `pacman -S --noconfirm --color never ${PACKAGE}`, ...outcome.answer },
                 ],
               })
-              const installed = (await stateOf(backends)).installed
+              const installed = (await stateOf(hostPrograms)).installed
               const result = await Effect.runPromise(
-                backends.mutate({
+                hostPrograms.mutate({
                   kind: 'install',
-                  backend: PACKAGED_ENGINE,
+                  hostProgram: PACKAGED_ENGINE,
                 }),
               )
               if (installed) {
@@ -347,7 +348,7 @@ describe('installing from a pacman repository', () => {
                 continue
               }
               expect(result).toEqual({ success: true })
-              const state = await settled(backends)
+              const state = await settled(hostPrograms)
               if (outcome.error) {
                 expect(state.installed).toBe(false)
                 expect(state.install).toMatchObject({ state: 'failed', error: outcome.error })
@@ -402,7 +403,7 @@ const buildOutput = fc
   ])
 
 // The phase and progress the last line that names one gives
-const expectedEnd = (lines: readonly string[]): Pick<BackendInstall, 'phase' | 'progress'> => {
+const expectedEnd = (lines: readonly string[]): Pick<HostProgramInstall, 'phase' | 'progress'> => {
   const count = lines.map((line) => /^\((\d+)\/(\d+)\) installing/.exec(line)).findLast(Boolean)
   if (count) return { phase: 'installing', progress: Number(count[1]) / Number(count[2]) }
   const percent = lines.map((line) => /^\[\s*(\d+)%\]/.exec(line)).findLast(Boolean)
@@ -422,10 +423,12 @@ describe('building from the AUR', () => {
             paru: [{ stdout: `${lines.join('\n')}\n`, exitCode: 1 }],
             pkexec: [],
           })
-          const backends = service()
+          const hostPrograms = service()
 
-          await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE }))
-          const { install } = await settled(backends)
+          await Effect.runPromise(
+            hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }),
+          )
+          const { install } = await settled(hostPrograms)
 
           const end = expectedEnd(lines)
           expect(install).toMatchObject({ state: 'failed', phase: end.phase })
@@ -469,17 +472,17 @@ describe('announcing progress', () => {
       pkexec: [],
     })
     let announced = 0
-    const backends = service(() => {
+    const hostPrograms = service(() => {
       announced += 1
     })
 
     // The install runs on this test's clock, which moves only when the test moves it
     await Effect.runPromise(
       Effect.gen(function* () {
-        yield* backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE })
+        yield* hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE })
         const read = yield* Effect.promise(() =>
           waitFor(
-            () => stateOf(backends),
+            () => stateOf(hostPrograms),
             (state) => state.install?.output.length === lines.length,
           ),
         )
@@ -501,7 +504,7 @@ describe('announcing progress', () => {
     )
 
     fs.writeFileSync(gate, '')
-    expect((await settled(backends)).install).toMatchObject({ state: 'failed' })
+    expect((await settled(hostPrograms)).install).toMatchObject({ state: 'failed' })
   })
 })
 
@@ -516,15 +519,17 @@ describe('cancel', () => {
       ],
       pkexec: [],
     })
-    const backends = service()
+    const hostPrograms = service()
 
     expect(
-      await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(
+        hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }),
+      ),
     ).toEqual({
       success: true,
     })
     const building = await waitFor(
-      () => stateOf(backends),
+      () => stateOf(hostPrograms),
       (state) => state.install?.phase === 'building',
     )
     expect(building.install).toMatchObject({ state: 'running', cancellable: true })
@@ -534,23 +539,29 @@ describe('cancel', () => {
       (pids) => pids.length === 1,
     )
     expect(
-      await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(
+        hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }),
+      ),
     ).toEqual({
       success: false,
       error: 'linux-wallpaperengine is being installed already.',
     })
 
     expect(
-      await Effect.runPromise(backends.mutate({ kind: 'cancel', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(
+        hostPrograms.mutate({ kind: 'cancel', hostProgram: PACKAGED_ENGINE }),
+      ),
     ).toEqual({
       success: true,
     })
-    const state = await settled(backends)
+    const state = await settled(hostPrograms)
 
     expect(state).toMatchObject({ installed: false, install: { state: 'cancelled' } })
     expect(processAlive(Number(helper[0]))).toBe(false)
     expect(
-      await Effect.runPromise(backends.mutate({ kind: 'cancel', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(
+        hostPrograms.mutate({ kind: 'cancel', hostProgram: PACKAGED_ENGINE }),
+      ),
     ).toEqual({
       success: false,
       error: 'linux-wallpaperengine is not being installed.',
@@ -574,24 +585,26 @@ describe('cancel', () => {
         },
       ],
     })
-    const backends = service()
+    const hostPrograms = service()
 
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE }))
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }))
     await waitFor(
       () => env.calls('pkexec'),
       (calls) => calls.length === 1,
     )
-    const elevated = await stateOf(backends)
+    const elevated = await stateOf(hostPrograms)
     expect(elevated.install).toMatchObject({ state: 'running', cancellable: false })
     expect(
-      await Effect.runPromise(backends.mutate({ kind: 'cancel', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(
+        hostPrograms.mutate({ kind: 'cancel', hostProgram: PACKAGED_ENGINE }),
+      ),
     ).toEqual({
       success: false,
       error:
         'The package manager is running as root, so the app cannot stop it. Dismiss the password prompt if it is open, or let it finish.',
     })
 
-    expect(await settled(backends)).toEqual({
+    expect(await settled(hostPrograms)).toEqual({
       installed: true,
       source: { kind: 'path' },
       accepts: ENGINE_ACCEPTS,
@@ -612,50 +625,54 @@ describe('cancel', () => {
       ],
       pkexec: [],
     })
-    const backends = service()
+    const hostPrograms = service()
 
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE }))
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }))
     await waitFor(
       () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
       (pids) => pids.length === 1,
     )
     expect(
-      await Effect.runPromise(backends.mutate({ kind: 'cancel', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(
+        hostPrograms.mutate({ kind: 'cancel', hostProgram: PACKAGED_ENGINE }),
+      ),
     ).toEqual({
       success: true,
     })
 
-    expect(await settled(backends)).toEqual({
+    expect(await settled(hostPrograms)).toEqual({
       installed: true,
       source: { kind: 'path' },
       accepts: ENGINE_ACCEPTS,
     })
   })
 
-  it('is refused while the app checks the installed backend', async () => {
-    // The new backend takes a second to answer its help, so the check is still running
+  it('is refused while the app checks the installed host program', async () => {
+    // The new host program takes a second to answer its help, so the check is still running
     setTools({
       pacman: [{ exitCode: 1 }],
       yay: [{ script: installs(`sleep 1\n${HEALTHY}`) }],
       pkexec: [],
     })
-    const backends = service()
+    const hostPrograms = service()
 
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE }))
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }))
     const verifying = await waitFor(
-      () => stateOf(backends),
+      () => stateOf(hostPrograms),
       (state) => state.install?.phase === 'verifying',
     )
     expect(verifying.install).toMatchObject({ state: 'running', cancellable: false })
     expect(
-      await Effect.runPromise(backends.mutate({ kind: 'cancel', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(
+        hostPrograms.mutate({ kind: 'cancel', hostProgram: PACKAGED_ENGINE }),
+      ),
     ).toEqual({
       success: false,
       error:
         'linux-wallpaperengine is installed, and the app is checking that it starts. It cannot be cancelled now.',
     })
 
-    expect(await settled(backends)).toEqual({
+    expect(await settled(hostPrograms)).toEqual({
       installed: true,
       source: { kind: 'path' },
       accepts: ENGINE_ACCEPTS,
@@ -663,18 +680,18 @@ describe('cancel', () => {
   })
 
   it('refuses an install of what is there, and one with no route', async () => {
-    writeBackend(HEALTHY)
+    writeHostProgram(HEALTHY)
     setTools({ pacman: [{ exitCode: 1 }], yay: [], pkexec: [] })
     expect(
-      await Effect.runPromise(service().mutate({ kind: 'install', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(service().mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE })),
     ).toEqual({
       success: false,
       error: 'linux-wallpaperengine is already installed.',
     })
-    writeBackend(null)
+    writeHostProgram(null)
     setTools({})
     expect(
-      await Effect.runPromise(service().mutate({ kind: 'install', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(service().mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE })),
     ).toMatchObject({
       success: false,
       error: expect.stringContaining('no package for Omarchy'),
@@ -709,14 +726,14 @@ describe('closing the service', () => {
     })
     // Its own scope, closed as the app's runtime is when it is disposed
     const own = Scope.makeUnsafe()
-    const backends = Effect.runSync(
-      BackendService.make({ osReleaseFile: OS_RELEASE }).pipe(
+    const hostPrograms = Effect.runSync(
+      HostProgramService.make({ osReleaseFile: OS_RELEASE }).pipe(
         Scope.provide(own),
         Effect.provide(InvalidationService.layer),
       ),
     )
 
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE }))
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }))
     const helpers = await waitFor(
       () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
       (pids) => pids.length === 2,
@@ -732,12 +749,12 @@ describe('closing the service', () => {
 
 // ── Broken, and reinstall ──────────────────────────────────────────────────
 
-// How an installed backend can answer `--help`, and whether that means it does not start
+// How an installed host program can answer `--help`, and whether that means it does not start
 const helpRun = fc.oneof(
   fc
     .record({ code: fc.integer({ min: 0, max: 126 }), text: fc.stringMatching(/^[a-z ]{0,20}$/) })
     .map(({ code, text }) => ({
-      body: `${printText(BACKEND_HELP.engine)}\necho "${text}" >&2; exit ${code}`,
+      body: `${printText(HOST_PROGRAM_HELP.engine)}\necho "${text}" >&2; exit ${code}`,
       broken: false,
     })),
   fc.constantFrom(...LOADER_ERRORS).map((error) => ({
@@ -752,14 +769,14 @@ const helpRun = fc.oneof(
   })),
 )
 
-describe('a broken backend', () => {
+describe('a broken host program', () => {
   it(
     'is told apart from one that starts by its --help run, and offers a reinstall',
     async () => {
       await fc.assert(
         fc.asyncProperty(helpRun, async (run) => {
           setTools({ pacman: [...ownedBy('aur'), { exitCode: 1 }], yay: [], pkexec: [] })
-          writeBackend(run.body)
+          writeHostProgram(run.body)
 
           const state = await stateOf(service())
           const snapshot = steamWith(state)
@@ -767,7 +784,7 @@ describe('a broken backend', () => {
           expect(state.installed).toBe(true)
           expect(Boolean(state.broken)).toBe(run.broken)
           expect(providerSetup(snapshot)?.kind).toBe(run.broken ? 'reinstall' : 'configure')
-          expect(providerState(snapshot)).toBe(run.broken ? 'needs-backend' : 'installed')
+          expect(providerState(snapshot)).toBe(run.broken ? 'needs-host-program' : 'installed')
         }),
         params(20),
       )
@@ -776,14 +793,16 @@ describe('a broken backend', () => {
   )
 
   it('is rebuilt by a reinstall, and an install that leaves it broken or missing fails', async () => {
-    writeBackend(BROKEN)
+    writeHostProgram(BROKEN)
     const pacman = [...ownedBy('aur'), { exitCode: 1 }]
     setTools({ pacman, yay: [{ script: installs(HEALTHY) }], pkexec: [] })
-    const backends = service()
-    expect((await stateOf(backends)).broken).toContain('libavcodec.so.61')
+    const hostPrograms = service()
+    expect((await stateOf(hostPrograms)).broken).toContain('libavcodec.so.61')
 
-    await Effect.runPromise(backends.mutate({ kind: 'reinstall', backend: PACKAGED_ENGINE }))
-    expect(await settled(backends)).toEqual({
+    await Effect.runPromise(
+      hostPrograms.mutate({ kind: 'reinstall', hostProgram: PACKAGED_ENGINE }),
+    )
+    expect(await settled(hostPrograms)).toEqual({
       installed: true,
       source: { kind: 'aur', package: PACKAGE },
       version: 'r1520.a76a18a',
@@ -807,40 +826,44 @@ describe('a broken backend', () => {
       ],
     ])
 
-    writeBackend(`${BROKEN}\n# changed`)
+    writeHostProgram(`${BROKEN}\n# changed`)
     setTools({ pacman, yay: [{}], pkexec: [] })
-    await Effect.runPromise(backends.mutate({ kind: 'reinstall', backend: PACKAGED_ENGINE }))
-    expect((await settled(backends)).install).toMatchObject({
+    await Effect.runPromise(
+      hostPrograms.mutate({ kind: 'reinstall', hostProgram: PACKAGED_ENGINE }),
+    )
+    expect((await settled(hostPrograms)).install).toMatchObject({
       state: 'failed',
       error: expect.stringContaining('was installed, but it does not start'),
     })
 
-    writeBackend(null)
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE }))
-    expect((await settled(backends)).install).toMatchObject({
+    writeHostProgram(null)
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }))
+    expect((await settled(hostPrograms)).install).toMatchObject({
       state: 'failed',
       error: expect.stringContaining('is still not on PATH'),
     })
   })
 
-  it('replaces the backend behind a launcher, and checks the new one, not what it knew', async () => {
+  it('replaces the host program behind a launcher, and checks the new one, not what it knew', async () => {
     // An AUR build puts a launcher on PATH that runs the program in /opt; a rebuild
     // replaces only the program, so the launcher's size and time stay the same
     const program = path.join(env.root, 'opt/linux-wallpaperengine/linux-wallpaperengine')
     fs.mkdirSync(path.dirname(program), { recursive: true })
     fs.writeFileSync(program, `#!/usr/bin/env bash\n${BROKEN}\n`, { mode: 0o755 })
-    writeBackend(`exec ${quote(program)} "$@"`)
+    writeHostProgram(`exec ${quote(program)} "$@"`)
     setTools({
       pacman: [...ownedBy('aur'), { exitCode: 1 }],
       yay: [{ script: installs(HEALTHY, program) }],
       pkexec: [],
     })
-    const backends = service()
-    expect((await stateOf(backends)).broken).toContain('libavcodec.so.61')
+    const hostPrograms = service()
+    expect((await stateOf(hostPrograms)).broken).toContain('libavcodec.so.61')
 
-    await Effect.runPromise(backends.mutate({ kind: 'reinstall', backend: PACKAGED_ENGINE }))
+    await Effect.runPromise(
+      hostPrograms.mutate({ kind: 'reinstall', hostProgram: PACKAGED_ENGINE }),
+    )
 
-    expect(await settled(backends)).toEqual({
+    expect(await settled(hostPrograms)).toEqual({
       installed: true,
       source: { kind: 'aur', package: PACKAGE },
       version: 'r1520.a76a18a',
@@ -852,7 +875,7 @@ describe('a broken backend', () => {
 // ── Nix profiles ───────────────────────────────────────────────────────────
 
 describe('a Nix install', () => {
-  // The backend in the user's own Nix profile, linked from a Nix store this run owns
+  // The host program in the user's own Nix profile, linked from a Nix store this run owns
   const store = path.join(env.root, 'nix-store')
   const profileDir = path.join(env.home, '.nix-profile')
   const profileBin = path.join(profileDir, 'bin')
@@ -871,7 +894,7 @@ describe('a Nix install', () => {
     fs.symlinkSync(program, link)
     process.env.PATH = `${BIN}:${profileBin}`
   }
-  // What `nix profile remove` does to the profile: the link to the backend goes
+  // What `nix profile remove` does to the profile: the link to the host program goes
   const removes = `${RM} -f ${quote(link)}`
 
   beforeEach(() => {
@@ -895,11 +918,13 @@ describe('a Nix install', () => {
       ],
       pkexec: [],
     })
-    const backends = service()
+    const hostPrograms = service()
 
-    await Effect.runPromise(backends.mutate({ kind: 'reinstall', backend: PACKAGED_ENGINE }))
+    await Effect.runPromise(
+      hostPrograms.mutate({ kind: 'reinstall', hostProgram: PACKAGED_ENGINE }),
+    )
 
-    expect(await settled(backends)).toEqual({
+    expect(await settled(hostPrograms)).toEqual({
       installed: true,
       source: { kind: 'nix', package: 'linux-wallpaperengine' },
       version: '0-unstable-2026-10-28',
@@ -909,7 +934,7 @@ describe('a Nix install', () => {
     expect(env.calls('pkexec')).toEqual([])
   })
 
-  it('leaves the old backend in the profile when a reinstall is cancelled', async () => {
+  it('leaves the old host program in the profile when a reinstall is cancelled', async () => {
     inProfile(BROKEN)
     // Downloading the new build takes until it is cancelled
     const downloads = {
@@ -924,20 +949,24 @@ describe('a Nix install', () => {
       ],
       pkexec: [],
     })
-    const backends = service()
+    const hostPrograms = service()
 
-    await Effect.runPromise(backends.mutate({ kind: 'reinstall', backend: PACKAGED_ENGINE }))
+    await Effect.runPromise(
+      hostPrograms.mutate({ kind: 'reinstall', hostProgram: PACKAGED_ENGINE }),
+    )
     await waitFor(
       () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && isHelper(Number(pid))),
       (pids) => pids.length === 1,
     )
     expect(
-      await Effect.runPromise(backends.mutate({ kind: 'cancel', backend: PACKAGED_ENGINE })),
+      await Effect.runPromise(
+        hostPrograms.mutate({ kind: 'cancel', hostProgram: PACKAGED_ENGINE }),
+      ),
     ).toEqual({
       success: true,
     })
 
-    expect(await settled(backends)).toMatchObject({
+    expect(await settled(hostPrograms)).toMatchObject({
       installed: true,
       broken: expect.stringContaining('libavcodec.so.61'),
       install: { state: 'cancelled' },
@@ -963,45 +992,45 @@ describe('a Nix install', () => {
       },
     ])
     process.env.PATH = `${BIN}:${profileBin}`
-    const backends = service()
-    expect((await stateOf(backends)).route).toEqual({
+    const hostPrograms = service()
+    expect((await stateOf(hostPrograms)).route).toEqual({
       method: 'nix',
       tool: 'nix-env',
       package: 'linux-wallpaperengine',
       elevated: false,
     })
 
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE }))
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: PACKAGED_ENGINE }))
 
-    expect(await settled(backends)).toMatchObject({ installed: true })
+    expect(await settled(hostPrograms)).toMatchObject({ installed: true })
     expect(env.calls('nix-env')).toEqual([['-f', '<nixpkgs>', '-iA', 'linux-wallpaperengine']])
     expect(env.calls('nix')).toEqual([])
   })
 })
 
-describe("the test machine's fake backend", () => {
-  it('answers --help and exits at once, so the check that it starts leaves no backend running', async () => {
-    writeFakeBackend(env.bin)
+describe("the test machine's fake host program", () => {
+  it('answers --help and exits at once, so the check that it starts leaves no host program running', async () => {
+    writeFakeHostProgram(env.bin)
     setTools({ pacman: [{ exitCode: 1 }], yay: [], pkexec: [] })
 
     const started = Date.now()
     const state = await stateOf(service())
 
     // A fake that stayed alive would be killed by the check's timeout, and then counted beside
-    // the backend Apply starts
+    // the host program Apply starts
     expect(Date.now() - started).toBeLessThan(HEALTH_TIMEOUT_MS / 2)
     expect(state).toMatchObject({ installed: true })
     expect(state.broken).toBeUndefined()
     // Its help is the real one, so the version check passes too
     expect(state.unusable).toBeUndefined()
-    expect(env.liveBackends()).toEqual([])
+    expect(env.liveHostPrograms()).toEqual([])
   })
 })
 
-const steamWith = (state: BackendState): ProviderSnapshot => ({
+const steamWith = (state: HostProgramState): ProviderSnapshot => ({
   id: 'steam',
   built: { status: { state: 'ready' }, wallpaperCount: 0 },
-  backends: [{ kind: 'wallpaper-engine', backend: PACKAGED_ENGINE, ...state }],
+  hostPrograms: [{ kind: 'wallpaper-engine', hostProgram: PACKAGED_ENGINE, ...state }],
 })
 
 // ── The programs a user already has (JAG-269) ──────────────────────────────
@@ -1020,16 +1049,16 @@ afterAll(() => {
   else process.env.NIX_STORE_DIR = savedStore
 })
 
-const BACKENDS = [PACKAGED_ENGINE, AWWW_BACKEND] as const
-const HELP_OF = new Map<Backend, string>([
-  [PACKAGED_ENGINE, BACKEND_HELP.engine],
-  [AWWW_BACKEND, BACKEND_HELP.awwwImg],
+const HOST_PROGRAMS = [PACKAGED_ENGINE, AWWW_HOST_PROGRAM] as const
+const HELP_OF = new Map<HostProgram, string>([
+  [PACKAGED_ENGINE, HOST_PROGRAM_HELP.engine],
+  [AWWW_HOST_PROGRAM, HOST_PROGRAM_HELP.awwwImg],
 ])
-const requires = (backend: Backend) => {
-  if (!backend.requires) throw new Error(`${backend.command} requires nothing`)
-  return backend.requires
+const requires = (hostProgram: HostProgram) => {
+  if (!hostProgram.requires) throw new Error(`${hostProgram.command} requires nothing`)
+  return hostProgram.requires
 }
-const helpCommand = (backend: Backend) => requires(backend).helpArgs ?? ['--help']
+const helpCommand = (hostProgram: HostProgram) => requires(hostProgram).helpArgs ?? ['--help']
 
 const LOADER_ERROR =
   'error while loading shared libraries: libavcodec.so.61: cannot open shared object file: No such file or directory'
@@ -1040,17 +1069,17 @@ type HelpRun =
   | { kind: 'broken' }
   | { kind: 'stopped'; signal: 'TERM' | 'KILL' | 'HUP' | 'INT' }
 
-// Bash for `backend`'s program: it logs each help run, and answers only its help command
-const programBody = (backend: Backend, run: HelpRun) => {
+// Bash for `hostProgram`'s program: it logs each help run, and answers only its help command
+const programBody = (hostProgram: HostProgram, run: HelpRun) => {
   const answer =
     run.kind === 'broken'
-      ? `echo ${quote(`${backend.command}: ${LOADER_ERROR}`)} >&2; exit 127`
+      ? `echo ${quote(`${hostProgram.command}: ${LOADER_ERROR}`)} >&2; exit 127`
       : run.kind === 'stopped'
         ? `kill -${run.signal} $$`
         : `{ ${printText(run.text)}\n} ${run.stream === 'stderr' ? '>&2' : ''}\nexit ${run.code}`
   return [
-    `if [ "$*" = ${quote(helpCommand(backend).join(' '))} ]; then`,
-    `printf '%s\\n' ${quote(backend.command)} >> ${quote(HELP_LOG)}`,
+    `if [ "$*" = ${quote(helpCommand(hostProgram).join(' '))} ]; then`,
+    `printf '%s\\n' ${quote(hostProgram.command)} >> ${quote(HELP_LOG)}`,
     answer,
     'fi',
     'echo "not a help run: $*" >&2; exit 2',
@@ -1071,18 +1100,23 @@ const helpRuns = (command: string) =>
         .filter((line) => line === command).length
     : 0
 
-const stateFor = async (backends: Backends, backend: Backend): Promise<BackendState> => {
-  const state = (await Effect.runPromise(backends.query([backend]))).get(backend.command)
-  if (!state) throw new Error(`no state for ${backend.command}`)
+const stateFor = async (
+  hostPrograms: HostPrograms,
+  hostProgram: HostProgram,
+): Promise<HostProgramState> => {
+  const state = (await Effect.runPromise(hostPrograms.query([hostProgram]))).get(
+    hostProgram.command,
+  )
+  if (!state) throw new Error(`no state for ${hostProgram.command}`)
   return state
 }
 
 const clearMachine = () => {
   for (const file of fs.readdirSync(env.bin.logDir)) fs.rmSync(path.join(env.bin.logDir, file))
   fs.rmSync(HELP_LOG, { force: true })
-  for (const backend of BACKENDS) {
+  for (const hostProgram of HOST_PROGRAMS) {
     for (const dir of [BIN, PROFILE_BIN, SYSTEM_BIN]) {
-      fs.rmSync(path.join(dir, backend.command), { force: true })
+      fs.rmSync(path.join(dir, hostProgram.command), { force: true })
     }
   }
   fs.rmSync(STORE, { recursive: true, force: true })
@@ -1122,17 +1156,17 @@ const optionLine = (flag: string) =>
 const lookalike = (flag: string) =>
   fc.constantFrom(`${flag}-span`, `${flag}s`, `${flag}2`, `${flag}_x`)
 
-/** A help that lists some of `backend`'s required flags, with lookalikes of others. */
-const generatedHelp = (backend: Backend) => {
-  const { flags } = requires(backend)
+/** A help that lists some of `hostProgram`'s required flags, with lookalikes of others. */
+const generatedHelp = (hostProgram: HostProgram) => {
+  const { flags } = requires(hostProgram)
   return fc
     .record({
       listed: fc.shuffledSubarray([...flags]),
       lookalikes: fc.subarray([...flags]),
-      // The backend's optional flags the help also lists, such as awww's --no-cache. A
+      // The host program's optional flags the help also lists, such as awww's --no-cache. A
       // flag that is also required, as linux-wallpaperengine's --headless, is in `listed`
       optional: fc.subarray(
-        (backend.requires?.optional ?? []).filter((flag) => !flags.includes(flag)),
+        (hostProgram.requires?.optional ?? []).filter((flag) => !flags.includes(flag)),
       ),
       stream: fc.constantFrom('stdout', 'stderr'),
       code: fc.constantFrom(0, 1, 2, 64),
@@ -1167,12 +1201,12 @@ const generatedHelp = (backend: Backend) => {
 }
 
 /** What the app says about a version whose help lacks `missing`. */
-const unusableMessage = (backend: Backend, missing: readonly string[]) => {
-  const shown = [backend.command, ...helpCommand(backend).filter((arg) => arg !== '--help')]
-  return `This version of ${backend.label} cannot be used: \`${shown.join(' ')}\` has no ${missing.join(', ')}. ${backend.label} ${requires(backend).since} or later${backend.packages.release ? ` from ${backend.packages.release}` : ''} is needed.`
+const unusableMessage = (hostProgram: HostProgram, missing: readonly string[]) => {
+  const shown = [hostProgram.command, ...helpCommand(hostProgram).filter((arg) => arg !== '--help')]
+  return `This version of ${hostProgram.label} cannot be used: \`${shown.join(' ')}\` has no ${missing.join(', ')}. ${hostProgram.label} ${requires(hostProgram).since} or later${hostProgram.packages.release ? ` from ${hostProgram.packages.release}` : ''} is needed.`
 }
-const notFromAPackage = (backend: Backend) =>
-  `The ${backend.label} on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install ${backend.label}.`
+const notFromAPackage = (hostProgram: HostProgram) =>
+  `The ${hostProgram.label} on PATH was not installed by a package manager, so the app cannot update it. Update it the way you installed it, or remove it so the app can install ${hostProgram.label}.`
 
 describe('the version check (JAG-269)', () => {
   beforeEach(prepareMachine)
@@ -1183,30 +1217,32 @@ describe('the version check (JAG-269)', () => {
       await fc.assert(
         fc.asyncProperty(
           fc
-            .constantFrom(...BACKENDS)
-            .chain((backend) => generatedHelp(backend).map((help) => ({ backend, ...help }))),
-          async ({ backend, listed, optional, run }) => {
+            .constantFrom(...HOST_PROGRAMS)
+            .chain((hostProgram) =>
+              generatedHelp(hostProgram).map((help) => ({ hostProgram, ...help })),
+            ),
+          async ({ hostProgram, listed, optional, run }) => {
             clearMachine()
-            writeFile(path.join(BIN, backend.command), programBody(backend, run))
+            writeFile(path.join(BIN, hostProgram.command), programBody(hostProgram, run))
 
-            const state = await stateFor(service(), backend)
+            const state = await stateFor(service(), hostProgram)
 
-            const missing = requires(backend).flags.filter((flag) => !listed.includes(flag))
+            const missing = requires(hostProgram).flags.filter((flag) => !listed.includes(flag))
             // A file no package owns: the app cannot update it, so it says so instead of a route
             expect(state).toEqual({
               installed: true,
               source: { kind: 'path' },
               ...(missing.length > 0 && {
-                unusable: unusableMessage(backend, missing),
-                unsupported: notFromAPackage(backend),
+                unusable: unusableMessage(hostProgram, missing),
+                unsupported: notFromAPackage(hostProgram),
               }),
-              ...(backend.requires?.optional && {
-                accepts: backend.requires.optional.filter(
+              ...(hostProgram.requires?.optional && {
+                accepts: hostProgram.requires.optional.filter(
                   (flag) => listed.includes(flag) || optional.includes(flag),
                 ),
               }),
             })
-            expect(helpRuns(backend.command)).toBe(1)
+            expect(helpRuns(hostProgram.command)).toBe(1)
           },
         ),
         params(60),
@@ -1220,18 +1256,18 @@ describe('the version check (JAG-269)', () => {
     async () => {
       await fc.assert(
         fc.asyncProperty(
-          fc.constantFrom(...BACKENDS),
+          fc.constantFrom(...HOST_PROGRAMS),
           fc.oneof(
             fc.constant<HelpRun>({ kind: 'broken' }),
             fc
               .constantFrom('TERM', 'KILL', 'HUP', 'INT')
               .map((signal): HelpRun => ({ kind: 'stopped', signal })),
           ),
-          async (backend, run) => {
+          async (hostProgram, run) => {
             clearMachine()
-            writeFile(path.join(BIN, backend.command), programBody(backend, run))
+            writeFile(path.join(BIN, hostProgram.command), programBody(hostProgram, run))
 
-            const state = await stateFor(service(), backend)
+            const state = await stateFor(service(), hostProgram)
 
             expect(state.installed).toBe(true)
             expect(state.unusable).toBeUndefined()
@@ -1251,20 +1287,20 @@ describe('the version check (JAG-269)', () => {
     async () => {
       await fc.assert(
         fc.asyncProperty(
-          fc.constantFrom(...BACKENDS),
+          fc.constantFrom(...HOST_PROGRAMS),
           // Each step asks again, or replaces the program with a new build first
           fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),
-          async (backend, rebuilds) => {
+          async (hostProgram, rebuilds) => {
             clearMachine()
-            const file = path.join(BIN, backend.command)
-            const help = HELP_OF.get(backend) ?? ''
+            const file = path.join(BIN, hostProgram.command)
+            const help = HELP_OF.get(hostProgram) ?? ''
             let builds = 1
             const asked = new Set<number>()
             writeFile(
               file,
-              programBody(backend, { kind: 'help', text: help, stream: 'stdout', code: 0 }),
+              programBody(hostProgram, { kind: 'help', text: help, stream: 'stdout', code: 0 }),
             )
-            const backends = service()
+            const hostPrograms = service()
 
             for (const rebuild of rebuilds) {
               if (rebuild) {
@@ -1272,17 +1308,17 @@ describe('the version check (JAG-269)', () => {
                 // A new build is a new file, as a package manager writes it
                 writeFile(
                   file,
-                  `${programBody(backend, { kind: 'help', text: help, stream: 'stdout', code: 0 })}\n# build ${builds}`,
+                  `${programBody(hostProgram, { kind: 'help', text: help, stream: 'stdout', code: 0 })}\n# build ${builds}`,
                 )
               }
               const states = await Promise.all([
-                stateFor(backends, backend),
-                stateFor(backends, backend),
+                stateFor(hostPrograms, hostProgram),
+                stateFor(hostPrograms, hostProgram),
               ])
               for (const state of states) expect(state.unusable).toBeUndefined()
               asked.add(builds)
             }
-            expect(helpRuns(backend.command)).toBe(asked.size)
+            expect(helpRuns(hostProgram.command)).toBe(asked.size)
           },
         ),
         params(10),
@@ -1314,9 +1350,11 @@ const pacmanVersion = fc.oneof(
     .map(([count, hash]) => `r${count}.${hash}`),
   fc.nat(9).map((epoch) => `${epoch + 1}:0.12.1`),
 )
-const origin = (backend: Backend): fc.Arbitrary<Origin> => {
-  const names = builds(backend.packages.pacman ?? backend.packages.aur ?? backend.command)
-  const nix = backend.packages.nix ?? backend.command
+const origin = (hostProgram: HostProgram): fc.Arbitrary<Origin> => {
+  const names = builds(
+    hostProgram.packages.pacman ?? hostProgram.packages.aur ?? hostProgram.command,
+  )
+  const nix = hostProgram.packages.nix ?? hostProgram.command
   return fc.oneof(
     fc.constant<Origin>({ kind: 'path' }),
     fc
@@ -1339,25 +1377,25 @@ const origin = (backend: Backend): fc.Arbitrary<Origin> => {
   )
 }
 
-// Puts `backend`'s program where `place` says, and gives pacman's answers to who owns it
+// Puts `hostProgram`'s program where `place` says, and gives pacman's answers to who owns it
 const install = (
-  backend: Backend,
+  hostProgram: HostProgram,
   place: Origin,
   body: string,
   tools: readonly Tool[],
 ): StubAnswer[] => {
   if (place.kind === 'nix-profile' || place.kind === 'nix-system') {
     const name = place.version ? `${place.package}-${place.version}` : place.package
-    const file = path.join(STORE, `${NIX_HASH}-${name}`, 'bin', backend.command)
+    const file = path.join(STORE, `${NIX_HASH}-${name}`, 'bin', hostProgram.command)
     writeFile(file, body)
     const dir = place.kind === 'nix-profile' ? PROFILE_BIN : SYSTEM_BIN
-    fs.symlinkSync(file, path.join(dir, backend.command))
+    fs.symlinkSync(file, path.join(dir, hostProgram.command))
     process.env.PATH = `${BIN}:${dir}`
     return []
   }
-  writeFile(path.join(BIN, backend.command), body)
+  writeFile(path.join(BIN, hostProgram.command), body)
   if (!tools.includes('pacman')) return []
-  const file = path.join(REAL_BIN, backend.command)
+  const file = path.join(REAL_BIN, hostProgram.command)
   if (place.kind === 'pacman' || place.kind === 'aur') {
     const aur = place.kind === 'aur'
     return [
@@ -1379,7 +1417,7 @@ const install = (
 const expectedSource = (
   place: Origin,
   tools: readonly Tool[],
-): { source: BackendSource; version?: string } => {
+): { source: HostProgramSource; version?: string } => {
   if (place.kind === 'nix-profile' || place.kind === 'nix-system') {
     return {
       source: { kind: 'nix', package: place.package },
@@ -1391,7 +1429,7 @@ const expectedSource = (
   return { source: { kind: place.kind, package: place.package }, version: place.version }
 }
 
-/** How Settings names where `place` came from beside the backend: its version, then its source. */
+/** How Settings names where `place` came from beside the host program: its version, then its source. */
 const expectedOrigin = (place: Origin, tools: readonly Tool[]): string => {
   const { source, version } = expectedSource(place, tools)
   const from =
@@ -1413,30 +1451,30 @@ describe('where a program came from', () => {
     async () => {
       await fc.assert(
         fc.asyncProperty(
-          fc.constantFrom(...BACKENDS).chain((backend) =>
+          fc.constantFrom(...HOST_PROGRAMS).chain((hostProgram) =>
             fc.record({
-              backend: fc.constant(backend),
-              place: origin(backend),
+              hostProgram: fc.constant(hostProgram),
+              place: origin(hostProgram),
               pacman: fc.boolean(),
             }),
           ),
-          async ({ backend, place, pacman }) => {
+          async ({ hostProgram, place, pacman }) => {
             clearMachine()
             const tools: Tool[] = pacman ? ['pacman'] : []
             if (!pacman) fs.rmSync(path.join(BIN, 'pacman'), { force: true })
-            const help = HELP_OF.get(backend) ?? ''
+            const help = HELP_OF.get(hostProgram) ?? ''
             const answers = install(
-              backend,
+              hostProgram,
               place,
-              programBody(backend, { kind: 'help', text: help, stream: 'stdout', code: 0 }),
+              programBody(hostProgram, { kind: 'help', text: help, stream: 'stdout', code: 0 }),
               tools,
             )
             if (pacman) env.stub('pacman', answers ?? [])
 
-            const state = await stateFor(service(), backend)
+            const state = await stateFor(service(), hostProgram)
 
             expect(state).toMatchObject({ installed: true, ...expectedSource(place, tools) })
-            expect(backendOrigin(state)).toBe(expectedOrigin(place, tools))
+            expect(hostProgramOrigin(state)).toBe(expectedOrigin(place, tools))
             if (expectedSource(place, tools).version === undefined) {
               expect(state.version).toBeUndefined()
             }
@@ -1463,44 +1501,46 @@ const MACHINE_OS = {
 } as const
 type MachineOs = keyof typeof MACHINE_OS
 
-/** One machine: its distribution, tools, packages, and the backend's program if it has one. */
+/** One machine: its distribution, tools, packages, and the host program's program if it has one. */
 interface Machine {
-  backend: Backend
+  hostProgram: HostProgram
   distro: MachineOs
   tools: Tool[]
   repoHasPackage: boolean
-  /** The packages pacman lists as installed, from the backend's builds and conflicts. */
+  /** The packages pacman lists as installed, from the host program's builds and conflicts. */
   installed: string[]
-  /** The backend's packages another installed package provides. */
+  /** The host program's packages another installed package provides. */
   provided: string[]
   program?: { place: Origin; state: 'unusable' | 'broken' }
 }
 
-const packageNames = (backend: Backend) => [
+const packageNames = (hostProgram: HostProgram) => [
   ...new Set([
-    ...[backend.packages.pacman, backend.packages.aur]
+    ...[hostProgram.packages.pacman, hostProgram.packages.aur]
       .filter((name): name is string => Boolean(name))
       .flatMap(builds),
-    ...(backend.conflicts ?? []),
+    ...(hostProgram.conflicts ?? []),
   ]),
 ]
-const ownPackages = (backend: Backend) => [
+const ownPackages = (hostProgram: HostProgram) => [
   ...new Set(
-    [backend.packages.pacman, backend.packages.aur].filter((name): name is string => Boolean(name)),
+    [hostProgram.packages.pacman, hostProgram.packages.aur].filter((name): name is string =>
+      Boolean(name),
+    ),
   ),
 ]
 
-const anyMachine: fc.Arbitrary<Machine> = fc.constantFrom(...BACKENDS).chain((backend) =>
+const anyMachine: fc.Arbitrary<Machine> = fc.constantFrom(...HOST_PROGRAMS).chain((hostProgram) =>
   fc.record({
-    backend: fc.constant(backend),
+    hostProgram: fc.constant(hostProgram),
     distro: fc.constantFrom<MachineOs>('arch', 'ubuntu', 'nixos'),
     tools: fc.subarray([...TOOLS]),
     repoHasPackage: fc.boolean(),
-    installed: fc.subarray(packageNames(backend)),
-    provided: fc.subarray(ownPackages(backend)),
+    installed: fc.subarray(packageNames(hostProgram)),
+    provided: fc.subarray(ownPackages(hostProgram)),
     program: fc.option(
       fc.record({
-        place: origin(backend),
+        place: origin(hostProgram),
         state: fc.constantFrom('unusable' as const, 'broken' as const),
       }),
       { nil: undefined },
@@ -1511,12 +1551,12 @@ const anyMachine: fc.Arbitrary<Machine> = fc.constantFrom(...BACKENDS).chain((ba
 // pacman for `m`: its sync database, the installed packages and what they provide.
 // Every other query fails as an unanswered stub does
 const pacmanAnswers = (m: Machine, owner: readonly StubAnswer[]): StubAnswer[] => {
-  const names = packageNames(m.backend)
-  const own = ownPackages(m.backend)
+  const names = packageNames(m.hostProgram)
+  const own = ownPackages(m.hostProgram)
   return [
     ...owner,
-    ...(m.backend.packages.pacman
-      ? [{ args: `-Si ${m.backend.packages.pacman}`, exitCode: m.repoHasPackage ? 0 : 1 }]
+    ...(m.hostProgram.packages.pacman
+      ? [{ args: `-Si ${m.hostProgram.packages.pacman}`, exitCode: m.repoHasPackage ? 0 : 1 }]
       : []),
     {
       args: `-Qq ${names.join(' ')}`,
@@ -1545,12 +1585,12 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  * The rule, said again. A program on PATH is updated through the package that holds it:
  * pacman reinstalls a repository package, the AUR helper rebuilds an AUR one, and nix
  * reinstalls one in the user's own profile; a file no package owns, or a Nix package
- * from a system configuration, has no route. A missing backend gets the distribution's
+ * from a system configuration, has no route. A missing host program gets the distribution's
  * route, refused when pacman shows another build installed, or a package that provides it.
  */
 const expectedChoice = (m: Machine): Choice => {
   const has = (tool: Tool) => m.tools.includes(tool)
-  const { backend } = m
+  const { hostProgram } = m
   const helper = (['paru', 'yay'] as const).find(has)
   if (m.program) {
     const source = expectedSource(m.program.place, m.tools).source
@@ -1570,29 +1610,29 @@ const expectedChoice = (m: Machine): Choice => {
     if (m.program.place.kind === 'nix-system') {
       return { unsupported: /in your system or Home Manager configuration\. Update it there\./ }
     }
-    return has('nix') && name === backend.packages.nix
+    return has('nix') && name === hostProgram.packages.nix
       ? { route: { method: 'nix', tool: 'nix', package: name, elevated: false } }
       : { unsupported: /in your profile\. Update it with `nix profile upgrade`/ }
   }
 
   const nix: InstallRoute | undefined =
-    backend.packages.nix && has('nix')
-      ? { method: 'nix', tool: 'nix', package: backend.packages.nix, elevated: false }
+    hostProgram.packages.nix && has('nix')
+      ? { method: 'nix', tool: 'nix', package: hostProgram.packages.nix, elevated: false }
       : undefined
   let route: InstallRoute | undefined
   if (m.distro === 'nixos') {
     if (!nix) return { unsupported: /to your NixOS configuration/ }
     route = nix
   } else if (m.distro === 'arch' && has('pacman')) {
-    if (has('pkexec') && backend.packages.pacman && m.repoHasPackage) {
+    if (has('pkexec') && hostProgram.packages.pacman && m.repoHasPackage) {
       route = {
         method: 'pacman',
         tool: 'pacman',
-        package: backend.packages.pacman,
+        package: hostProgram.packages.pacman,
         elevated: true,
       }
-    } else if (has('pkexec') && backend.packages.aur && helper) {
-      route = { method: 'aur', tool: helper, package: backend.packages.aur, elevated: true }
+    } else if (has('pkexec') && hostProgram.packages.aur && helper) {
+      route = { method: 'aur', tool: helper, package: hostProgram.packages.aur, elevated: true }
     } else if (nix) route = nix
     else return { unsupported: has('pkexec') ? /No AUR helper found|has no package for/ : /pkexec/ }
   } else {
@@ -1607,7 +1647,7 @@ const expectedChoice = (m: Machine): Choice => {
   if (others.length > 0) {
     return {
       unsupported: new RegExp(
-        `^${escape(listed(others))} (is|are) installed and holds? another build of ${escape(backend.label)}, so the app will not install ${escape(route.package)} over`,
+        `^${escape(listed(others))} (is|are) installed and holds? another build of ${escape(hostProgram.label)}, so the app will not install ${escape(route.package)} over`,
       ),
     }
   }
@@ -1624,15 +1664,15 @@ const expectedChoice = (m: Machine): Choice => {
 }
 
 // The newest required flag, which an older build lacks
-const NEWEST_FLAG = new Map<Backend, string>([
+const NEWEST_FLAG = new Map<HostProgram, string>([
   [PACKAGED_ENGINE, '--disable-particles'],
-  [AWWW_BACKEND, '--namespace'],
+  [AWWW_HOST_PROGRAM, '--namespace'],
 ])
-const newestFlag = (backend: Backend) => NEWEST_FLAG.get(backend) ?? ''
+const newestFlag = (hostProgram: HostProgram) => NEWEST_FLAG.get(hostProgram) ?? ''
 /** The real help without its newest required flag: an older build. */
-const OLD_HELP = (backend: Backend) =>
-  (HELP_OF.get(backend) ?? '').replaceAll(
-    new RegExp(`(?<=^|[\\s,\\[(|])${escape(newestFlag(backend))}(?=[\\s,=<\\[\\])|]|$)`, 'gm'),
+const OLD_HELP = (hostProgram: HostProgram) =>
+  (HELP_OF.get(hostProgram) ?? '').replaceAll(
+    new RegExp(`(?<=^|[\\s,\\[(|])${escape(newestFlag(hostProgram))}(?=[\\s,=<\\[\\])|]|$)`, 'gm'),
     '',
   )
 
@@ -1653,20 +1693,20 @@ describe('the install route for a program already there, or another build', () =
             if (m.tools.includes(tool) && tool !== 'pacman') env.stub(tool, [])
           const owner: StubAnswer[] = m.program
             ? install(
-                m.backend,
+                m.hostProgram,
                 m.program.place,
                 programBody(
-                  m.backend,
+                  m.hostProgram,
                   m.program.state === 'broken'
                     ? { kind: 'broken' }
-                    : { kind: 'help', text: OLD_HELP(m.backend), stream: 'stdout', code: 0 },
+                    : { kind: 'help', text: OLD_HELP(m.hostProgram), stream: 'stdout', code: 0 },
                 ),
                 m.tools,
               )
             : []
           if (m.tools.includes('pacman')) env.stub('pacman', pacmanAnswers(m, owner))
 
-          const state = await stateFor(service(), m.backend)
+          const state = await stateFor(service(), m.hostProgram)
           const expected = expectedChoice(m)
 
           expect(state.installed).toBe(m.program !== undefined)
@@ -1683,24 +1723,24 @@ describe('the install route for a program already there, or another build', () =
           const snapshot: ProviderSnapshot = {
             id: 'steam',
             built: { status: { state: 'ready' }, wallpaperCount: 0 },
-            backends: [{ kind: 'wallpaper-engine', backend: m.backend, ...state }],
+            hostPrograms: [{ kind: 'wallpaper-engine', hostProgram: m.hostProgram, ...state }],
           }
           expect(providerSetup(snapshot)).toEqual(
             'route' in expected
               ? {
                   kind: m.program ? 'reinstall' : 'install',
-                  backend: m.backend,
+                  hostProgram: m.hostProgram,
                   route: expected.route,
                   ...(m.program?.state === 'unusable' && { update: true }),
                 }
-              : { kind: 'manual', backend: m.backend, reason: state.unsupported },
+              : { kind: 'manual', hostProgram: m.hostProgram, reason: state.unsupported },
           )
           expect(providerProblem(snapshot)).toBe(
             !m.program
-              ? `${m.backend.label} is not installed`
+              ? `${m.hostProgram.label} is not installed`
               : m.program.state === 'broken'
-                ? `${m.backend.label} does not start: ${LOADER_ERROR}`
-                : unusableMessage(m.backend, [newestFlag(m.backend)]),
+                ? `${m.hostProgram.label} does not start: ${LOADER_ERROR}`
+                : unusableMessage(m.hostProgram, [newestFlag(m.hostProgram)]),
           )
           // Looking only reads: no installer, helper or password prompt runs
           for (const tool of ['paru', 'yay', 'nix', 'pkexec'] as const) {
@@ -1719,17 +1759,17 @@ describe('the install route for a program already there, or another build', () =
 
 // ── Installing over what is there ──────────────────────────────────────────
 
-const installsProgram = (backend: Backend, help: string) => {
-  const file = path.join(BIN, backend.command)
-  const body = programBody(backend, { kind: 'help', text: help, stream: 'stdout', code: 0 })
+const installsProgram = (hostProgram: HostProgram, help: string) => {
+  const file = path.join(BIN, hostProgram.command)
+  const body = programBody(hostProgram, { kind: 'help', text: help, stream: 'stdout', code: 0 })
   return [
     `printf '%s\\n' '#!/usr/bin/env bash' ${quote(body)} > ${quote(file)}`,
     `${CHMOD} 755 ${quote(file)}`,
   ].join('\n')
 }
-const settledFor = (backends: Backends, backend: Backend) =>
+const settledFor = (hostPrograms: HostPrograms, hostProgram: HostProgram) =>
   waitFor(
-    () => stateFor(backends, backend),
+    () => stateFor(hostPrograms, hostProgram),
     (state) => state.install?.state !== 'running',
     { timeoutMs: timeout(5000) },
   )
@@ -1751,20 +1791,22 @@ describe('installing over a version the app cannot use', () => {
       programBody(engine, { kind: 'help', text: OLD_HELP(engine), stream: 'stdout', code: 0 }),
     )
     env.stub('pacman', [...fromAur, { exitCode: 1 }])
-    env.stub('yay', [{ script: installsProgram(engine, BACKEND_HELP.engine) }])
+    env.stub('yay', [{ script: installsProgram(engine, HOST_PROGRAM_HELP.engine) }])
     env.stub('pkexec', [])
     fs.rmSync(path.join(BIN, 'paru'), { force: true })
-    const backends = service()
-    expect(await stateFor(backends, engine)).toMatchObject({
+    const hostPrograms = service()
+    expect(await stateFor(hostPrograms, engine)).toMatchObject({
       unusable: unusableMessage(engine, ['--disable-particles']),
       route: { method: 'aur', tool: 'yay', package: pkg },
     })
 
     // Install, not only reinstall, is allowed for a version the app cannot use
-    expect(await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))).toEqual({
+    expect(
+      await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: engine })),
+    ).toEqual({
       success: true,
     })
-    expect(await settledFor(backends, engine)).toEqual({
+    expect(await settledFor(hostPrograms, engine)).toEqual({
       installed: true,
       source: { kind: 'aur', package: pkg },
       version: 'r1400.abcdef0',
@@ -1799,11 +1841,11 @@ describe('installing over a version the app cannot use', () => {
     env.stub('yay', [{ script: installsProgram(engine, `${OLD_HELP(engine)}# rebuilt\n`) }])
     env.stub('pkexec', [])
     fs.rmSync(path.join(BIN, 'paru'), { force: true })
-    const backends = service()
+    const hostPrograms = service()
 
-    await Effect.runPromise(backends.mutate({ kind: 'reinstall', backend: engine }))
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'reinstall', hostProgram: engine }))
 
-    expect((await settledFor(backends, engine)).install).toMatchObject({
+    expect((await settledFor(hostPrograms, engine)).install).toMatchObject({
       state: 'failed',
       error: `linux-wallpaperengine was installed, but the app cannot use it. ${unusableMessage(engine, ['--disable-particles'])}`,
     })
@@ -1811,7 +1853,7 @@ describe('installing over a version the app cannot use', () => {
 
   it('refuses to install awww while swww, which it replaces, is installed', async () => {
     const m: Machine = {
-      backend: AWWW_BACKEND,
+      hostProgram: AWWW_HOST_PROGRAM,
       distro: 'arch',
       tools: ['pacman', 'yay', 'pkexec'],
       repoHasPackage: true,
@@ -1822,7 +1864,9 @@ describe('installing over a version the app cannot use', () => {
     env.stub('pkexec', [])
 
     expect(
-      await Effect.runPromise(service().mutate({ kind: 'install', backend: AWWW_BACKEND })),
+      await Effect.runPromise(
+        service().mutate({ kind: 'install', hostProgram: AWWW_HOST_PROGRAM }),
+      ),
     ).toEqual({
       success: false,
       error:
@@ -1833,7 +1877,7 @@ describe('installing over a version the app cannot use', () => {
   })
 })
 
-// ── swaybg, the image backend (ADR 0010) ────────────────────────────────────
+// ── swaybg, the image host program (ADR 0010) ────────────────────────────────────
 //
 // The route it is installed by on each distribution, an install through pkexec with
 // apt-get or dnf, and a swaybg already on PATH that dpkg or rpm owns, which is
@@ -1853,15 +1897,15 @@ const IMAGE_TOOLS = [
   'pkexec',
 ] as const
 type ImageTool = (typeof IMAGE_TOOLS)[number]
-const SWAYBG_FLAGS = IMAGE_BACKEND.requires?.flags ?? []
+const SWAYBG_FLAGS = IMAGE_HOST_PROGRAM.requires?.flags ?? []
 
-const SWAYBG_HEALTHY = `${printText(BACKEND_HELP.swaybg)}\nexit 0`
+const SWAYBG_HEALTHY = `${printText(HOST_PROGRAM_HELP.swaybg)}\nexit 0`
 const SWAYBG_BROKEN =
   'echo "swaybg: error while loading shared libraries: libcairo.so.2: cannot open shared object file: No such file or directory" >&2; exit 127'
 // A swaybg whose help lacks `missing`, as an unrelated `swaybg` on PATH would
 const lacking = (missing: readonly string[]) =>
   `${printText(
-    BACKEND_HELP.swaybgArgNames
+    HOST_PROGRAM_HELP.swaybgArgNames
       .split('\n')
       .filter((line) => !missing.some((flag) => line.includes(`${flag} `)))
       .join('\n'),
@@ -1890,14 +1934,14 @@ const setImageTools = (present: Partial<Record<ImageTool, readonly StubAnswer[]>
     else fs.rmSync(path.join(BIN, tool), { force: true })
   }
 }
-const swaybgState = async (backends: Backends): Promise<BackendState> => {
-  const state = (await Effect.runPromise(backends.query([IMAGE_BACKEND]))).get('swaybg')
+const swaybgState = async (hostPrograms: HostPrograms): Promise<HostProgramState> => {
+  const state = (await Effect.runPromise(hostPrograms.query([IMAGE_HOST_PROGRAM]))).get('swaybg')
   if (!state) throw new Error('no state for swaybg')
   return state
 }
-const swaybgSettled = (backends: Backends) =>
+const swaybgSettled = (hostPrograms: HostPrograms) =>
   waitFor(
-    () => swaybgState(backends),
+    () => swaybgState(hostPrograms),
     (state) => state.install?.state !== 'running',
     { timeoutMs: timeout(5000) },
   )
@@ -2119,8 +2163,8 @@ describe('installing swaybg with apt-get or dnf', () => {
               'dpkg-query': reinstall || !fails ? owner['dpkg-query'] : NOT_OWNED['dpkg-query'],
               rpm: reinstall || !fails ? owner.rpm : NOT_OWNED.rpm,
             })
-            const backends = service()
-            const before = await swaybgState(backends)
+            const hostPrograms = service()
+            const before = await swaybgState(hostPrograms)
             if (reinstall) {
               expect(before).toMatchObject({
                 installed: true,
@@ -2139,13 +2183,13 @@ describe('installing swaybg with apt-get or dnf', () => {
 
             expect(
               await Effect.runPromise(
-                backends.mutate({
+                hostPrograms.mutate({
                   kind: reinstall ? 'reinstall' : 'install',
-                  backend: IMAGE_BACKEND,
+                  hostProgram: IMAGE_HOST_PROGRAM,
                 }),
               ),
             ).toEqual({ success: true })
-            const after = await swaybgSettled(backends)
+            const after = await swaybgSettled(hostPrograms)
 
             // The package manager runs once, under pkexec, and never on its own
             expect(env.calls('pkexec')).toEqual([method.args(reinstall)])
@@ -2220,7 +2264,7 @@ describe('a swaybg already on PATH', () => {
           expect(state).toMatchObject({ installed: true, source })
           expect(state.version).toBe(owner === 'none' ? undefined : version)
           // What Settings shows beside swaybg, and whether its button says Update
-          expect(backendOrigin(state)).toBe(
+          expect(hostProgramOrigin(state)).toBe(
             owner === 'none' ? 'not from a package' : `${version} · ${owner}`,
           )
           expect(needsUpdate(state)).toBe(help.kind === 'unusable')
@@ -2264,34 +2308,34 @@ describe('a swaybg already on PATH', () => {
 // ── Our fork's release, downloaded by the app ───────────────────────────────
 
 // A fork build script that answers --help and --version as our fork does
-const forkBuild = (version: string, help: string = BACKEND_HELP.engine) =>
+const forkBuild = (version: string, help: string = HOST_PROGRAM_HELP.engine) =>
   [
     `if [ "$*" = --help ]; then ${printText(help)}\nexit 0; fi`,
     `if [ "$*" = --version ]; then printf '%s\\n' ${quote(version)}; exit 0; fi`,
     'exit 1',
   ].join('\n')
 
-describe('a backend downloaded from its release', () => {
+describe('a host program downloaded from its release', () => {
   const engine = FORK_ENGINE
   const repo = engine.packages.release ?? ''
   const folder = releaseFolder(env.userData, engine)
   const current = path.join(folder, 'current', 'linux-wallpaperengine')
   // A build older than the app: its help lacks --playlist
-  const OLD = `${printText(BACKEND_HELP.engine.replaceAll('--playlist', '--playlisx'))}\nexit 0`
+  const OLD = `${printText(HOST_PROGRAM_HELP.engine.replaceAll('--playlist', '--playlisx'))}\nexit 0`
   let github: FakeReleases
   let savedPath: string | undefined
 
   const engineState = async (
-    backends: Backends,
-    backend: Backend = engine,
-  ): Promise<BackendState> => {
-    const state = (await Effect.runPromise(backends.query([backend]))).get(engine.command)
+    hostPrograms: HostPrograms,
+    hostProgram: HostProgram = engine,
+  ): Promise<HostProgramState> => {
+    const state = (await Effect.runPromise(hostPrograms.query([hostProgram]))).get(engine.command)
     if (!state) throw new Error('no state for linux-wallpaperengine')
     return state
   }
-  const installEnded = (backends: Backends, backend: Backend = engine) =>
+  const installEnded = (hostPrograms: HostPrograms, hostProgram: HostProgram = engine) =>
     waitFor(
-      () => engineState(backends, backend),
+      () => engineState(hostPrograms, hostProgram),
       (state) => state.install?.state !== 'running',
       { timeoutMs: timeout(10_000) },
     )
@@ -2342,18 +2386,20 @@ describe('a backend downloaded from its release', () => {
 
   it('installs the latest release into the app folder, ahead of the copy on PATH, and keeps the one before on update', async () => {
     // An old build on PATH, which no package manager owns
-    writeBackend(OLD)
+    writeHostProgram(OLD)
     github.publish(repo, engine.command, { tag: 'v1.2.0' })
-    const backends = service()
-    const before = await engineState(backends)
+    const hostPrograms = service()
+    const before = await engineState(hostPrograms)
     expect(before).toMatchObject({ installed: true, source: { kind: 'path' } })
     expect(before.unusable).toContain('--playlist')
     expect(providerSetup(steamWith(before))).toMatchObject({ kind: 'reinstall', update: true })
 
-    expect(await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))).toEqual({
+    expect(
+      await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: engine })),
+    ).toEqual({
       success: true,
     })
-    const after = await installEnded(backends)
+    const after = await installEnded(hostPrograms)
 
     expect(after.install).toBeUndefined()
     expect(after).toMatchObject({
@@ -2363,10 +2409,10 @@ describe('a backend downloaded from its release', () => {
       accepts: ENGINE_ACCEPTS,
     })
     expect(after.unusable).toBeUndefined()
-    expect(backendOrigin(after)).toBe('1.2.0 · GitHub release')
+    expect(hostProgramOrigin(after)).toBe('1.2.0 · GitHub release')
     // Found first, so every spawn of the bare command runs it; the copy on PATH is left alone
     expect(await resolveHostCommand(engine.command)).toBe(current)
-    expect(fs.readFileSync(BACKEND, 'utf8')).toContain('--playlisx')
+    expect(fs.readFileSync(HOST_PROGRAM, 'utf8')).toContain('--playlisx')
     expect(downloaded()).toEqual(['current', 'v1.2.0'])
     expect(fs.readlinkSync(path.join(folder, 'current'))).toBe('v1.2.0')
     for (const tool of ['yay', 'pkexec']) expect(env.calls(tool)).toEqual([])
@@ -2382,9 +2428,9 @@ describe('a backend downloaded from its release', () => {
       github.publish(repo, engine.command, { tag })
       const updater = service()
       expect(await engineState(updater)).toMatchObject({ unusable: expect.any(String) })
-      expect(await Effect.runPromise(updater.mutate({ kind: 'install', backend: engine }))).toEqual(
-        { success: true },
-      )
+      expect(
+        await Effect.runPromise(updater.mutate({ kind: 'install', hostProgram: engine })),
+      ).toEqual({ success: true })
       expect(await installEnded(updater)).toMatchObject({ version: tag.slice(1) })
     }
     expect(downloaded()).toEqual(['current', 'v1.3.0', 'v1.4.0'])
@@ -2392,15 +2438,15 @@ describe('a backend downloaded from its release', () => {
 
   it('updates a working download once the app ships with a newer release of the fork', async () => {
     github.publish(repo, engine.command, { tag: 'v1.2.0' })
-    const backends = service()
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))
-    expect(await installEnded(backends)).toMatchObject({ version: '1.2.0' })
+    const hostPrograms = service()
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: engine }))
+    expect(await installEnded(hostPrograms)).toMatchObject({ version: '1.2.0' })
     github.publish(repo, engine.command, { tag: 'v1.3.0' })
     // The app still on 1.2.0 has nothing to update
     expect((await engineState(service())).unusable).toBeUndefined()
 
     // The next app release names 1.3.0, the fork's latest
-    const shipped: Backend = { ...engine, requires: { ...requires(engine), since: '1.3.0' } }
+    const shipped: HostProgram = { ...engine, requires: { ...requires(engine), since: '1.3.0' } }
     const updater = service()
     const stale = await engineState(updater, shipped)
     expect(stale).toMatchObject({
@@ -2410,7 +2456,9 @@ describe('a backend downloaded from its release', () => {
         'This version of linux-wallpaperengine is too old for this version of the app: 1.2.0 is installed, 1.3.0 or later is needed.',
     })
     expect(providerSetup(steamWith(stale))).toMatchObject({ kind: 'reinstall', update: true })
-    expect(await Effect.runPromise(updater.mutate({ kind: 'install', backend: shipped }))).toEqual({
+    expect(
+      await Effect.runPromise(updater.mutate({ kind: 'install', hostProgram: shipped })),
+    ).toEqual({
       success: true,
     })
     const updated = await installEnded(updater, shipped)
@@ -2422,11 +2470,11 @@ describe('a backend downloaded from its release', () => {
 
   it('runs a downloaded build ahead of a working copy on PATH, and the copy on PATH once it is gone', async () => {
     github.publish(repo, engine.command, { tag: 'v2.0.0' })
-    const backends = service()
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))
-    expect(await installEnded(backends)).toMatchObject({ version: '2.0.0' })
+    const hostPrograms = service()
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: engine }))
+    expect(await installEnded(hostPrograms)).toMatchObject({ version: '2.0.0' })
 
-    writeBackend(HEALTHY)
+    writeHostProgram(HEALTHY)
     expect(await engineState(service())).toMatchObject({
       installed: true,
       source: { kind: 'release', package: repo },
@@ -2434,26 +2482,26 @@ describe('a backend downloaded from its release', () => {
     })
     expect(await resolveHostCommand(engine.command)).toBe(current)
     // Installed and usable: there is nothing to install
-    expect(await Effect.runPromise(service().mutate({ kind: 'install', backend: engine }))).toEqual(
-      {
-        success: false,
-        error: 'linux-wallpaperengine is already installed.',
-      },
-    )
+    expect(
+      await Effect.runPromise(service().mutate({ kind: 'install', hostProgram: engine })),
+    ).toEqual({
+      success: false,
+      error: 'linux-wallpaperengine is already installed.',
+    })
 
     fs.rmSync(folder, { recursive: true })
     expect(await engineState(service())).toMatchObject({
       installed: true,
       source: { kind: 'path' },
     })
-    expect(await resolveHostCommand(engine.command)).toBe(BACKEND)
+    expect(await resolveHostCommand(engine.command)).toBe(HOST_PROGRAM)
   })
 
   it('fails, leaving the build that was there, when the release cannot be used', async () => {
     github.publish(repo, engine.command, { tag: 'v1.2.0' })
-    const backends = service()
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))
-    await installEnded(backends)
+    const hostPrograms = service()
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: engine }))
+    await installEnded(hostPrograms)
     // The app now needs a flag that build lacks, so it offers an update
     outdate('v1.2.0')
     expect(providerSetup(steamWith(await engineState(service())))).toMatchObject({
@@ -2495,9 +2543,9 @@ describe('a backend downloaded from its release', () => {
     for (const [publish, error] of failures) {
       publish()
       const attempt = service()
-      expect(await Effect.runPromise(attempt.mutate({ kind: 'install', backend: engine }))).toEqual(
-        { success: true },
-      )
+      expect(
+        await Effect.runPromise(attempt.mutate({ kind: 'install', hostProgram: engine })),
+      ).toEqual({ success: true })
       const state = await installEnded(attempt)
       expect(state.install).toMatchObject({
         state: 'failed',
@@ -2512,18 +2560,20 @@ describe('a backend downloaded from its release', () => {
   it('cancels a download, leaving nothing behind', async () => {
     github.publish(repo, engine.command, { tag: 'v1.2.0' })
     github.hold()
-    const backends = service()
-    await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))
+    const hostPrograms = service()
+    await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: engine }))
     const downloading = await waitFor(
-      () => engineState(backends),
+      () => engineState(hostPrograms),
       (state) => state.install?.phase === 'downloading' && (state.install.progress ?? 0) > 0,
     )
     expect(downloading.install).toMatchObject({ state: 'running', cancellable: true })
 
-    expect(await Effect.runPromise(backends.mutate({ kind: 'cancel', backend: engine }))).toEqual({
+    expect(
+      await Effect.runPromise(hostPrograms.mutate({ kind: 'cancel', hostProgram: engine })),
+    ).toEqual({
       success: true,
     })
-    const state = await installEnded(backends)
+    const state = await installEnded(hostPrograms)
     github.release()
 
     expect(state).toMatchObject({ installed: false, install: { state: 'cancelled' } })
@@ -2531,10 +2581,10 @@ describe('a backend downloaded from its release', () => {
   })
 
   it('catches an outdated fork build on PATH via --version and updates by downloading ahead of it', async () => {
-    writeBackend(forkBuild('1.1.9'))
+    writeHostProgram(forkBuild('1.1.9'))
     github.publish(repo, engine.command, { tag: 'v1.2.0' })
-    const backends = service()
-    const before = await engineState(backends)
+    const hostPrograms = service()
+    const before = await engineState(hostPrograms)
 
     expect(before).toMatchObject({
       installed: true,
@@ -2544,13 +2594,15 @@ describe('a backend downloaded from its release', () => {
         'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
       route: { method: 'release', tool: 'github', package: repo, elevated: false },
     })
-    expect(backendOrigin(before)).toBe('1.1.9 · not from a package')
+    expect(hostProgramOrigin(before)).toBe('1.1.9 · not from a package')
     expect(providerSetup(steamWith(before))).toMatchObject({ kind: 'reinstall', update: true })
 
-    expect(await Effect.runPromise(backends.mutate({ kind: 'install', backend: engine }))).toEqual({
+    expect(
+      await Effect.runPromise(hostPrograms.mutate({ kind: 'install', hostProgram: engine })),
+    ).toEqual({
       success: true,
     })
-    const after = await installEnded(backends)
+    const after = await installEnded(hostPrograms)
     expect(after).toMatchObject({
       installed: true,
       source: { kind: 'release', package: repo },
@@ -2560,7 +2612,7 @@ describe('a backend downloaded from its release', () => {
   })
 
   it('accepts a current fork build on PATH and catches an outdated packaged fork build', async () => {
-    writeBackend(forkBuild('1.3.3'))
+    writeHostProgram(forkBuild('1.3.3'))
     const currentOnPath = await engineState(service())
     expect(currentOnPath).toMatchObject({
       installed: true,
@@ -2568,10 +2620,10 @@ describe('a backend downloaded from its release', () => {
       version: '1.3.3',
     })
     expect(currentOnPath.unusable).toBeUndefined()
-    expect(backendOrigin(currentOnPath)).toBe('1.3.3 · not from a package')
+    expect(hostProgramOrigin(currentOnPath)).toBe('1.3.3 · not from a package')
 
     // A packaged fork build (e.g. AUR -git) older than requires.since is caught via --version
-    writeBackend(forkBuild('1.1.9'))
+    writeHostProgram(forkBuild('1.1.9'))
     setTools({ pacman: ownedBy('aur', 'r1800.b5a38a6'), yay: [], pkexec: [] })
     const packagedFork = await engineState(service())
     expect(packagedFork).toMatchObject({
@@ -2581,13 +2633,13 @@ describe('a backend downloaded from its release', () => {
       unusable:
         'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
     })
-    expect(backendOrigin(packagedFork)).toBe(`1.1.9 · AUR ${PACKAGE}`)
+    expect(hostProgramOrigin(packagedFork)).toBe(`1.1.9 · AUR ${PACKAGE}`)
   })
 
   it('does not call upstream or non-fork distro packages outdated by their package version', async () => {
     // Upstream build from AUR with a low package version: caught by missing flags, never outdatedReason
-    writeBackend(
-      `if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engineUpstream)}\nexit 0; fi\necho "At least one background ID must be specified" >&2; exit 1`,
+    writeHostProgram(
+      `if [ "$*" = --help ]; then ${printText(HOST_PROGRAM_HELP.engineUpstream)}\nexit 0; fi\necho "At least one background ID must be specified" >&2; exit 1`,
     )
     setTools({ pacman: ownedBy('aur', '0.1'), yay: [], pkexec: [] })
     const upstream = await engineState(service())
@@ -2599,7 +2651,9 @@ describe('a backend downloaded from its release', () => {
     })
 
     // A distro build whose help passes flags but does not answer --version: not called outdated
-    writeBackend(`if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi\nexit 1`)
+    writeHostProgram(
+      `if [ "$*" = --help ]; then ${printText(HOST_PROGRAM_HELP.engine)}\nexit 0; fi\nexit 1`,
+    )
     setTools({ pacman: ownedBy('aur', '0.1'), yay: [], pkexec: [] })
     const unknownLine = await engineState(service())
     expect(unknownLine).toMatchObject({

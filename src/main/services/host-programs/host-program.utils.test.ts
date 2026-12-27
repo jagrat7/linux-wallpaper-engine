@@ -5,16 +5,16 @@ import { Effect } from 'effect'
 import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
-  AWWW_BACKEND,
-  IMAGE_BACKEND,
-  type BackendInstall,
+  AWWW_HOST_PROGRAM,
+  IMAGE_HOST_PROGRAM,
+  type HostProgramInstall,
   type InstallRoute,
 } from '@wallpaperx/contracts/provider'
 import { FORK_ENGINE, PACKAGED_ENGINE } from '#test/helpers/fake-commands'
-import type { HealthRun, HostFacts } from './backend.types'
+import type { HealthRun, HostFacts } from './host-program.types'
 import {
   acceptedFlags,
-  backendPackageNames,
+  hostProgramPackageNames,
   brokenReason,
   helpArgs,
   helpListsFlag,
@@ -38,7 +38,7 @@ import {
   readInstallLine,
   releaseSource,
   unusableReason,
-} from './backend.utils'
+} from './host-program.utils'
 import { releaseFolder, withReleaseFolders } from '../../utils/host'
 
 const OMARCHY = 'NAME="Omarchy"\nPRETTY_NAME="Omarchy"\nID=omarchy\nID_LIKE=arch\n'
@@ -170,33 +170,40 @@ const NIXOS = 'NAME=NixOS\nID=nixos\n'
 describe('pickInstallRoute for swaybg', () => {
   it('installs it from the distribution on Arch, Debian, Ubuntu and Fedora, and Nix on NixOS', () => {
     expect(
-      pickInstallRoute(IMAGE_BACKEND, facts(OMARCHY, ['pacman', 'pkexec', 'yay'], true)),
+      pickInstallRoute(IMAGE_HOST_PROGRAM, facts(OMARCHY, ['pacman', 'pkexec', 'yay'], true)),
     ).toEqual({ route: { method: 'pacman', tool: 'pacman', package: 'swaybg', elevated: true } })
-    expect(pickInstallRoute(IMAGE_BACKEND, facts(UBUNTU, ['apt-get', 'pkexec', 'nix']))).toEqual({
+    expect(
+      pickInstallRoute(IMAGE_HOST_PROGRAM, facts(UBUNTU, ['apt-get', 'pkexec', 'nix'])),
+    ).toEqual({
       route: { method: 'apt', tool: 'apt-get', package: 'swaybg', elevated: true },
     })
     expect(
-      pickInstallRoute(IMAGE_BACKEND, facts('ID=debian\nNAME=Debian\n', ['apt-get', 'pkexec'])),
+      pickInstallRoute(
+        IMAGE_HOST_PROGRAM,
+        facts('ID=debian\nNAME=Debian\n', ['apt-get', 'pkexec']),
+      ),
     ).toEqual({ route: expect.objectContaining({ method: 'apt' }) })
-    expect(pickInstallRoute(IMAGE_BACKEND, facts(FEDORA, ['dnf', 'pkexec']))).toEqual({
+    expect(pickInstallRoute(IMAGE_HOST_PROGRAM, facts(FEDORA, ['dnf', 'pkexec']))).toEqual({
       route: { method: 'dnf', tool: 'dnf', package: 'swaybg', elevated: true },
     })
-    expect(pickInstallRoute(IMAGE_BACKEND, facts('ID=nixos\nNAME=NixOS\n', ['nix']))).toEqual({
+    expect(pickInstallRoute(IMAGE_HOST_PROGRAM, facts('ID=nixos\nNAME=NixOS\n', ['nix']))).toEqual({
       route: { method: 'nix', tool: 'nix', package: 'swaybg', elevated: false },
     })
   })
 
   it('never builds it from the AUR, which has no package for it', () => {
-    expect(pickInstallRoute(IMAGE_BACKEND, facts(OMARCHY, ['pacman', 'pkexec', 'yay']))).toEqual({
+    expect(
+      pickInstallRoute(IMAGE_HOST_PROGRAM, facts(OMARCHY, ['pacman', 'pkexec', 'yay'])),
+    ).toEqual({
       unsupported: 'swaybg has no package for Omarchy.',
     })
   })
 
   it('uses Nix on Debian or Fedora without polkit, and the docs without either', () => {
-    expect(pickInstallRoute(IMAGE_BACKEND, facts(FEDORA, ['dnf', 'nix']))).toEqual({
+    expect(pickInstallRoute(IMAGE_HOST_PROGRAM, facts(FEDORA, ['dnf', 'nix']))).toEqual({
       route: expect.objectContaining({ method: 'nix' }),
     })
-    expect(pickInstallRoute(IMAGE_BACKEND, facts(UBUNTU, ['apt-get']))).toEqual({
+    expect(pickInstallRoute(IMAGE_HOST_PROGRAM, facts(UBUNTU, ['apt-get']))).toEqual({
       unsupported:
         'swaybg has no package for Ubuntu 24.04 LTS. Build it from source, or install Nix and try again.',
     })
@@ -207,13 +214,13 @@ describe('pickInstallRoute, with a Debian or Fedora package installed', () => {
   it('reinstalls it through apt-get or dnf', () => {
     expect(
       pickInstallRoute(
-        IMAGE_BACKEND,
+        IMAGE_HOST_PROGRAM,
         facts(UBUNTU, ['apt-get', 'pkexec'], false, program({ kind: 'apt', package: 'swaybg' })),
       ),
     ).toEqual({ route: { method: 'apt', tool: 'apt-get', package: 'swaybg', elevated: true } })
     expect(
       pickInstallRoute(
-        IMAGE_BACKEND,
+        IMAGE_HOST_PROGRAM,
         facts(FEDORA, ['dnf', 'pkexec'], false, program({ kind: 'dnf', package: 'swaybg' })),
       ),
     ).toEqual({ route: { method: 'dnf', tool: 'dnf', package: 'swaybg', elevated: true } })
@@ -222,13 +229,13 @@ describe('pickInstallRoute, with a Debian or Fedora package installed', () => {
   it('says which tool is missing, or that pkexec is', () => {
     expect(
       pickInstallRoute(
-        IMAGE_BACKEND,
+        IMAGE_HOST_PROGRAM,
         facts(UBUNTU, ['pkexec'], false, program({ kind: 'apt', package: 'swaybg' })),
       ),
     ).toEqual({ unsupported: 'swaybg was installed with apt-get, but apt-get is not on PATH.' })
     expect(
       pickInstallRoute(
-        IMAGE_BACKEND,
+        IMAGE_HOST_PROGRAM,
         facts(FEDORA, ['dnf'], false, program({ kind: 'dnf', package: 'swaybg' })),
       ),
     ).toEqual({
@@ -238,7 +245,7 @@ describe('pickInstallRoute, with a Debian or Fedora package installed', () => {
   })
 })
 
-describe('packageBuilds and backendPackageNames', () => {
+describe('packageBuilds and hostProgramPackageNames', () => {
   it('lists a package with its -git and -bin builds, whichever it is given', () => {
     expect(packageBuilds('awww')).toEqual(['awww', 'awww-git', 'awww-bin'])
     expect(packageBuilds('linux-wallpaperengine-git')).toEqual([
@@ -248,9 +255,14 @@ describe('packageBuilds and backendPackageNames', () => {
     ])
   })
 
-  it('adds the packages the backend names as conflicts', () => {
-    expect(backendPackageNames(AWWW_BACKEND)).toEqual(['awww', 'awww-git', 'awww-bin', 'swww'])
-    expect(backendPackageNames(PACKAGED_ENGINE)).toEqual([
+  it('adds the packages the host program names as conflicts', () => {
+    expect(hostProgramPackageNames(AWWW_HOST_PROGRAM)).toEqual([
+      'awww',
+      'awww-git',
+      'awww-bin',
+      'swww',
+    ])
+    expect(hostProgramPackageNames(PACKAGED_ENGINE)).toEqual([
       'linux-wallpaperengine',
       'linux-wallpaperengine-git',
       'linux-wallpaperengine-bin',
@@ -278,7 +290,7 @@ describe('pickInstallRoute, with a build already installed', () => {
   it('updates an AUR -git build through the AUR helper, never installing the repository package over it', () => {
     expect(
       pickInstallRoute(
-        AWWW_BACKEND,
+        AWWW_HOST_PROGRAM,
         facts(OMARCHY, ARCH_TOOLS, true, {
           ...program({ kind: 'aur', package: 'awww-git' }),
           installedPackages: ['awww-git'],
@@ -317,7 +329,7 @@ describe('pickInstallRoute, with a build already installed', () => {
   it('says how to update an AUR build when there is no helper or no pkexec', () => {
     expect(
       pickInstallRoute(
-        AWWW_BACKEND,
+        AWWW_HOST_PROGRAM,
         facts(OMARCHY, ['pacman', 'pkexec'], true, program({ kind: 'aur', package: 'awww-git' })),
       ),
     ).toEqual({
@@ -326,7 +338,7 @@ describe('pickInstallRoute, with a build already installed', () => {
     })
     expect(
       pickInstallRoute(
-        AWWW_BACKEND,
+        AWWW_HOST_PROGRAM,
         facts(OMARCHY, ['pacman', 'yay'], true, program({ kind: 'aur', package: 'awww-git' })),
       ),
     ).toEqual({ unsupported: expect.stringContaining('pkexec is not installed') })
@@ -366,13 +378,13 @@ describe('pickInstallRoute, with a build already installed', () => {
 
   it('leaves a Nix package from a system or Home Manager configuration to that configuration', () => {
     const fromSystem = program({ kind: 'nix', package: 'awww' }, false)
-    expect(pickInstallRoute(AWWW_BACKEND, facts(NIXOS, ['nix'], false, fromSystem))).toEqual({
+    expect(pickInstallRoute(AWWW_HOST_PROGRAM, facts(NIXOS, ['nix'], false, fromSystem))).toEqual({
       unsupported:
         'awww comes from the Nix package awww in your system or Home Manager configuration. Update it there.',
     })
     expect(
       pickInstallRoute(
-        AWWW_BACKEND,
+        AWWW_HOST_PROGRAM,
         facts(UBUNTU, ['nix'], false, program({ kind: 'nix', package: 'awww-unstable' }, true)),
       ),
     ).toEqual({ unsupported: expect.stringContaining('`nix profile upgrade`') })
@@ -395,7 +407,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
   it('will not install awww while swww, which it replaces, is installed', () => {
     expect(
       pickInstallRoute(
-        AWWW_BACKEND,
+        AWWW_HOST_PROGRAM,
         facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['swww'], provided: [] }),
       ),
     ).toEqual({
@@ -407,7 +419,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
   it('will not install the repository package over a -git build, nor Nix beside a pacman one', () => {
     expect(
       pickInstallRoute(
-        AWWW_BACKEND,
+        AWWW_HOST_PROGRAM,
         facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['awww-git', 'swww'] }),
       ),
     ).toEqual({
@@ -427,7 +439,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
 
   it('will not install a package another installed one provides under a name it does not know', () => {
     expect(
-      pickInstallRoute(AWWW_BACKEND, facts(OMARCHY, ARCH_TOOLS, true, { provided: ['awww'] })),
+      pickInstallRoute(AWWW_HOST_PROGRAM, facts(OMARCHY, ARCH_TOOLS, true, { provided: ['awww'] })),
     ).toEqual({
       unsupported:
         'An installed package already provides awww, so the app will not install awww over it. Remove that package first, or install awww yourself.',
@@ -437,7 +449,7 @@ describe('pickInstallRoute, with another build installed but not on PATH', () =>
   it('reinstalls its own package when that is all that is installed', () => {
     expect(
       pickInstallRoute(
-        AWWW_BACKEND,
+        AWWW_HOST_PROGRAM,
         facts(OMARCHY, ARCH_TOOLS, true, { installedPackages: ['awww'], provided: ['awww'] }),
       ),
     ).toEqual({ route: { method: 'pacman', tool: 'pacman', package: 'awww', elevated: true } })
@@ -545,7 +557,7 @@ describe('outputLines', () => {
 })
 
 describe('readInstallLine', () => {
-  const start: BackendInstall = {
+  const start: HostProgramInstall = {
     kind: 'install',
     route: route(),
     state: 'running',
@@ -672,13 +684,13 @@ describe('installFailure', () => {
 describe('brokenReason', () => {
   const run = { code: 0, signal: null, timedOut: false, stdout: '', stderr: '' }
 
-  it('passes a backend that started, whatever its exit code, or that ran too long', () => {
+  it('passes a host program that started, whatever its exit code, or that ran too long', () => {
     expect(brokenReason(run)).toBeUndefined()
     expect(brokenReason({ ...run, code: 1, stderr: 'Unknown option --help' })).toBeUndefined()
     expect(brokenReason({ ...run, code: null, signal: 'SIGKILL', timedOut: true })).toBeUndefined()
   })
 
-  it("passes a backend stopped from outside, as by the app's own pkill", () => {
+  it("passes a host program stopped from outside, as by the app's own pkill", () => {
     for (const signal of ['SIGTERM', 'SIGKILL', 'SIGHUP', 'SIGINT'] as const) {
       expect(brokenReason({ ...run, code: null, signal })).toBeUndefined()
     }
@@ -763,7 +775,10 @@ describe('unusableReason', () => {
       'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --playlist, --disable-particles. linux-wallpaperengine 1.2.0 or later is needed.',
     )
     expect(
-      unusableReason(AWWW_BACKEND, ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>')),
+      unusableReason(
+        AWWW_HOST_PROGRAM,
+        ran('Usage: awww img [OPTIONS] <IMAGE>\n  -o, --outputs <O>'),
+      ),
     ).toBe(
       'This version of awww cannot be used: `awww img` has no --namespace, --resize, --transition-type. awww 0.12.0 or later is needed.',
     )
@@ -775,12 +790,12 @@ describe('unusableReason', () => {
     ).toBeUndefined()
   })
 
-  it('says nothing when the help could not be read, or the backend requires nothing', () => {
+  it('says nothing when the help could not be read, or the host program requires nothing', () => {
     const empty = ran('')
     // Stopped from outside before it printed: the help says nothing, so no flag is missing
     for (const signal of ['SIGTERM', 'SIGKILL', 'SIGHUP', 'SIGINT'] as const) {
       expect(unusableReason(PACKAGED_ENGINE, { ...empty, code: null, signal })).toBeUndefined()
-      expect(acceptedFlags(AWWW_BACKEND, { ...empty, code: null, signal })).toBeUndefined()
+      expect(acceptedFlags(AWWW_HOST_PROGRAM, { ...empty, code: null, signal })).toBeUndefined()
     }
     expect(unusableReason(PACKAGED_ENGINE, { ...empty, timedOut: true })).toBeUndefined()
     expect(unusableReason(PACKAGED_ENGINE, { ...empty, errorCode: 'ENOEXEC' })).toBe(undefined)
@@ -860,7 +875,7 @@ describe('outdatedReason', () => {
     }
   })
 
-  it('passes that release and newer ones, and leaves distro versions and non-release backends alone', () => {
+  it('passes that release and newer ones, and leaves distro versions and non-release host programs alone', () => {
     expect(outdatedReason(FORK_ENGINE, fromFork('1.2.0'))).toBeUndefined()
     expect(outdatedReason(FORK_ENGINE, fromFork('1.10.0'))).toBeUndefined()
     expect(outdatedReason(FORK_ENGINE, fromFork('nightly'))).toBeUndefined()
@@ -871,7 +886,7 @@ describe('outdatedReason', () => {
       }),
     ).toBeUndefined()
     expect(outdatedReason(PACKAGED_ENGINE, { source: { kind: 'path' } }, '1.0.0')).toBeUndefined()
-    expect(outdatedReason(AWWW_BACKEND, { source: { kind: 'path' } }, '0.1.0')).toBeUndefined()
+    expect(outdatedReason(AWWW_HOST_PROGRAM, { source: { kind: 'path' } }, '0.1.0')).toBeUndefined()
   })
 
   it('makes an outdated download or fork build on PATH unusable in its facts', () => {
@@ -909,14 +924,14 @@ describe('outdatedReason', () => {
 
 describe('acceptedFlags', () => {
   it('lists the optional flags the help has, so a renderer passes only those', () => {
-    expect(acceptedFlags(AWWW_BACKEND, ran(AWWW_IMG_HELP))).toEqual([])
+    expect(acceptedFlags(AWWW_HOST_PROGRAM, ran(AWWW_IMG_HELP))).toEqual([])
     expect(
       acceptedFlags(
-        AWWW_BACKEND,
+        AWWW_HOST_PROGRAM,
         ran(`${AWWW_IMG_HELP}      --no-cache  Do not write a cache entry\n`),
       ),
     ).toEqual(['--no-cache'])
-    expect(acceptedFlags(AWWW_BACKEND, ran('', { timedOut: true }))).toBeUndefined()
+    expect(acceptedFlags(AWWW_HOST_PROGRAM, ran('', { timedOut: true }))).toBeUndefined()
     expect(acceptedFlags(PACKAGED_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toEqual([])
     expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual([
       '--headless',
@@ -926,14 +941,16 @@ describe('acceptedFlags', () => {
     expect(
       acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP + '\nScene features (layer-keyframes).')),
     ).toContain('layer-keyframes')
-    expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
+    expect(
+      acceptedFlags(IMAGE_HOST_PROGRAM, ran('  --output\n  --image\n  --mode\n')),
+    ).toBeUndefined()
   })
 })
 
 describe('helpArgs', () => {
-  it('runs --help unless the backend names its own help command', () => {
+  it('runs --help unless the host program names its own help command', () => {
     expect(helpArgs(PACKAGED_ENGINE)).toEqual(['--help'])
-    expect(helpArgs(AWWW_BACKEND)).toEqual(['img', '--help'])
+    expect(helpArgs(AWWW_HOST_PROGRAM)).toEqual(['img', '--help'])
   })
 })
 
@@ -1067,22 +1084,22 @@ describe('the release route', () => {
 
 describe('withReleaseFolders', () => {
   it('puts the downloaded build first, once, keeping the rest in order', () => {
-    const backends = [FORK_ENGINE, IMAGE_BACKEND, AWWW_BACKEND]
-    expect(withReleaseFolders('/usr/bin:/bin', USER_DATA, backends)).toBe(
+    const hostPrograms = [FORK_ENGINE, IMAGE_HOST_PROGRAM, AWWW_HOST_PROGRAM]
+    expect(withReleaseFolders('/usr/bin:/bin', USER_DATA, hostPrograms)).toBe(
       `${ENGINE_BIN}:/usr/bin:/bin`,
     )
-    expect(withReleaseFolders(undefined, USER_DATA, backends)).toBe(ENGINE_BIN)
-    expect(withReleaseFolders('', USER_DATA, [IMAGE_BACKEND])).toBe('')
+    expect(withReleaseFolders(undefined, USER_DATA, hostPrograms)).toBe(ENGINE_BIN)
+    expect(withReleaseFolders('', USER_DATA, [IMAGE_HOST_PROGRAM])).toBe('')
     fc.assert(
       fc.property(
         fc.array(fc.constantFrom('/usr/bin', '/bin', '/opt/x', ENGINE_BIN, ''), { maxLength: 6 }),
         (entries) => {
-          const once = withReleaseFolders(entries.join(':'), USER_DATA, backends)
+          const once = withReleaseFolders(entries.join(':'), USER_DATA, hostPrograms)
           const parts = once.split(':')
           expect(parts[0]).toBe(ENGINE_BIN)
           expect(parts.filter((entry) => entry === ENGINE_BIN)).toHaveLength(1)
           expect(parts.slice(1)).toEqual(entries.filter((entry) => entry && entry !== ENGINE_BIN))
-          expect(withReleaseFolders(once, USER_DATA, backends)).toBe(once)
+          expect(withReleaseFolders(once, USER_DATA, hostPrograms)).toBe(once)
         },
       ),
     )
@@ -1106,7 +1123,7 @@ describe('releaseSource', () => {
     })
   })
 
-  it('says nothing about any other file, or a backend without a release', () => {
+  it('says nothing about any other file, or a hostProgram without a release', () => {
     for (const file of [
       '/usr/bin/linux-wallpaperengine',
       `${folder}/linux-wallpaperengine`,

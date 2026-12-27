@@ -14,7 +14,7 @@ import {
   type Cause,
   type Scope,
 } from 'effect'
-import type { Backend } from '@wallpaperx/contracts/provider'
+import type { HostProgram } from '@wallpaperx/contracts/provider'
 
 const execPromise = promisify(exec)
 const execFilePromise = promisify(execFile)
@@ -207,17 +207,17 @@ export const hostProcess = (
       Deferred.isDoneUnsafe(closed) ? Effect.void : Effect.asVoid(process.kill('SIGTERM')),
   ).pipe(Effect.map(({ process }) => process))
 
-// ── Backends the app downloads ──────────────────────────────────────────────
+// ── Host programs the app downloads ──────────────────────────────────────────────
 
-/** The link in a backend's `releaseFolder` to the build the app runs. */
+/** The link in a host program's `releaseFolder` to the build the app runs. */
 export const RELEASE_CURRENT = 'current'
 
-/** Where the app keeps the builds of `backend` it downloads: `<userData>/backends/<command>`. */
-export const releaseFolder = (userData: string, backend: Backend): string =>
-  path.join(userData, 'backends', backend.command)
+/** Where the app keeps the builds of `hostProgram` it downloads: `<userData>/backends/<command>`. */
+export const releaseFolder = (userData: string, hostProgram: HostProgram): string =>
+  path.join(userData, 'backends', hostProgram.command)
 
 /**
- * `value` (a PATH value) with the downloaded build of each backend in `backends`
+ * `value` (a PATH value) with the downloaded build of each host program in `hostPrograms`
  * that has a release ahead of every other folder, so the bare command finds it
  * first, in a lookup and a spawn alike. The folder is there before any download;
  * PATH skips a folder that is missing. Listed once, however often it is called.
@@ -225,11 +225,11 @@ export const releaseFolder = (userData: string, backend: Backend): string =>
 export const withReleaseFolders = (
   value: string | undefined,
   userData: string,
-  backends: readonly Backend[],
+  hostPrograms: readonly HostProgram[],
 ): string => {
-  const folders = backends
-    .filter((backend) => backend.packages.release)
-    .map((backend) => path.join(releaseFolder(userData, backend), RELEASE_CURRENT))
+  const folders = hostPrograms
+    .filter((hostProgram) => hostProgram.packages.release)
+    .map((hostProgram) => path.join(releaseFolder(userData, hostProgram), RELEASE_CURRENT))
   const rest = (value ?? '')
     .split(path.delimiter)
     .filter((entry) => entry && !folders.includes(entry))

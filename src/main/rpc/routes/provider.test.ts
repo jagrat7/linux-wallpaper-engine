@@ -3,15 +3,15 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
-  IMAGE_BACKEND,
-  RENDERER_BACKENDS,
-  WALLPAPER_ENGINE_BACKEND,
+  IMAGE_HOST_PROGRAM,
+  RENDERER_HOST_PROGRAMS,
+  WALLPAPER_ENGINE_HOST_PROGRAM,
   type ImageRendererId,
 } from '@wallpaperx/contracts/provider'
 import { providerSetup } from '@wallpaperx/provider-setup/provider-state'
 import { bootApp, onInvalidate } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
-import { BACKEND_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'
+import { HOST_PROGRAM_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'
 import { SAMPLE_WALLPAPERS } from '#test/helpers/steam-library'
 import { startFakeReleases } from '#test/helpers/github-releases'
 import { createTestEnv } from '#test/helpers/test-env'
@@ -23,17 +23,17 @@ import { RendererService } from '../../services/renderers/renderer'
 // is installed and no password is asked. No linux-wallpaperengine is on PATH until the app
 // downloads one from the fake GitHub, or a fake installer writes one.
 
-const env = createTestEnv({ noBackend: true, wallpapers: SAMPLE_WALLPAPERS })
+const env = createTestEnv({ noHostProgram: true, wallpapers: SAMPLE_WALLPAPERS })
 afterAll(() => env.dispose())
 
 describe('provider.mutate and the catalog', () => {
   it(
-    'installs Steam’s backend, announcing the library, and getWallpapers shows each step',
+    'installs Steam’s host program, announcing the library, and getWallpapers shows each step',
     async () => {
-      // Steam's backend comes from our fork's release, whatever this host's distribution
-      const repo = WALLPAPER_ENGINE_BACKEND.packages.release ?? ''
+      // Steam's host program comes from our fork's release, whatever this host's distribution
+      const repo = WALLPAPER_ENGINE_HOST_PROGRAM.packages.release ?? ''
       // The release the app ships with
-      const version = WALLPAPER_ENGINE_BACKEND.requires?.since ?? ''
+      const version = WALLPAPER_ENGINE_HOST_PROGRAM.requires?.since ?? ''
       const github = await startFakeReleases()
       github.publish(repo, 'linux-wallpaperengine', { tag: `v${version}` })
       github.hold()
@@ -58,12 +58,12 @@ describe('provider.mutate and the catalog', () => {
       try {
         const before = await steam()
         expect(before.id).toBe('steam')
-        expect(before.backends).toHaveLength(1)
-        expect(before.backends[0]).toMatchObject({
-          backend: WALLPAPER_ENGINE_BACKEND,
+        expect(before.hostPrograms).toHaveLength(1)
+        expect(before.hostPrograms[0]).toMatchObject({
+          hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
           installed: false,
         })
-        expect(before.backends[0].route).toEqual({
+        expect(before.hostPrograms[0].route).toEqual({
           method: 'release',
           tool: 'github',
           package: repo,
@@ -76,7 +76,7 @@ describe('provider.mutate and the catalog', () => {
         ).toEqual({ success: true })
         const running = await waitFor(
           steam,
-          (snapshot) => snapshot.backends[0].install?.phase === 'downloading',
+          (snapshot) => snapshot.hostPrograms[0].install?.phase === 'downloading',
         )
         expect(providerSetup(running)?.kind).toBe('installing')
         github.release()
@@ -88,7 +88,7 @@ describe('provider.mutate and the catalog', () => {
             timeoutMs: timeout(5000),
           },
         )
-        expect(after.backends[0]).toMatchObject({
+        expect(after.hostPrograms[0]).toMatchObject({
           installed: true,
           source: { kind: 'release', package: repo },
           version,
@@ -176,10 +176,10 @@ describe('provider.mutate and the catalog', () => {
   )
 })
 
-// swaybg, the image providers' backend (ADR 0010): one that prints its real help, and
+// swaybg, the image providers' host program (ADR 0010): one that prints its real help, and
 // one whose loader fails, as after a system update
 const SWAYBG = path.join(env.bin.binDir, 'swaybg')
-const SWAYBG_HEALTHY = `${printText(BACKEND_HELP.swaybg)}\nexit 0`
+const SWAYBG_HEALTHY = `${printText(HOST_PROGRAM_HELP.swaybg)}\nexit 0`
 const SWAYBG_BROKEN =
   'echo "swaybg: error while loading shared libraries: libcairo.so.2: cannot open shared object file" >&2; exit 127'
 const writeSwaybg = (body: string | null) => {
@@ -187,9 +187,9 @@ const writeSwaybg = (body: string | null) => {
   if (body !== null) fs.writeFileSync(SWAYBG, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
 }
 
-describe('the catalog while the first backend checks of a launch run', () => {
+describe('the catalog while the first host program checks of a launch run', () => {
   it(
-    'gives the saved library alone, then announces it once and gives where the backends stand',
+    'gives the saved library alone, then announces it once and gives where the host programs stand',
     async () => {
       const first = await bootApp(env)
       const saved = await first.run(first.service(ProviderService).readLibrary({ settled: true }))
@@ -235,7 +235,7 @@ describe('the catalog while the first backend checks of a launch run', () => {
 
 describe('the catalog for the image providers', () => {
   it(
-    'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
+    'gives Wallhaven, dharmx, bjarneo and local swaybg as their host program, as installed as it is, and Steam linux-wallpaperengine only',
     async () => {
       const app = await bootApp(env)
       const { inProcessCaller } = await import('#test/helpers/rpc')
@@ -251,15 +251,15 @@ describe('the catalog for the image providers', () => {
               swaybg === 'missing' ? null : swaybg === 'healthy' ? SWAYBG_HEALTHY : SWAYBG_BROKEN,
             )
 
-            // The backend service trusts a lookup for a few seconds, so wait for this one
+            // The host program service trusts a lookup for a few seconds, so wait for this one
             const providers = await waitFor(
               async () => (await wallpaper('wallpaper.getWallpapers')).providers,
               (read) =>
                 read.length > 0 &&
-                read.every(({ backends }) =>
-                  backends.every(
-                    ({ backend, installed }) =>
-                      backend?.command !== 'swaybg' || installed === (swaybg !== 'missing'),
+                read.every(({ hostPrograms }) =>
+                  hostPrograms.every(
+                    ({ hostProgram, installed }) =>
+                      hostProgram?.command !== 'swaybg' || installed === (swaybg !== 'missing'),
                   ),
                 ),
               { timeoutMs: timeout(10_000), intervalMs: 200 },
@@ -272,18 +272,18 @@ describe('the catalog for the image providers', () => {
               'bjarneo',
               'local',
             ])
-            expect(providers[0].backends.map(({ backend }) => backend)).toEqual([
-              WALLPAPER_ENGINE_BACKEND,
+            expect(providers[0].hostPrograms.map(({ hostProgram }) => hostProgram)).toEqual([
+              WALLPAPER_ENGINE_HOST_PROGRAM,
             ])
-            for (const { backends } of providers.slice(1)) {
-              expect(backends).toHaveLength(1)
-              expect(backends[0]).toMatchObject({
+            for (const { hostPrograms } of providers.slice(1)) {
+              expect(hostPrograms).toHaveLength(1)
+              expect(hostPrograms[0]).toMatchObject({
                 kind: 'image',
-                backend: IMAGE_BACKEND,
+                hostProgram: IMAGE_HOST_PROGRAM,
                 installed: swaybg !== 'missing',
               })
               // The app reads this host's os-release, so the route is whatever this host gives
-              const { route, unsupported } = backends[0]
+              const { route, unsupported } = hostPrograms[0]
               if (swaybg === 'healthy') expect({ route, unsupported }).toEqual({})
               else expect(route ?? unsupported).toBeDefined()
             }
@@ -307,7 +307,7 @@ const setAwww = (installed: boolean) => {
 
 describe('the image renderer the user picks', () => {
   it(
-    'gives the image providers the backend of the renderer that draws: the one picked if it works, else one that does',
+    'gives the image providers the host program of the renderer that draws: the one picked if it works, else one that does',
     async () => {
       // Still images are drawn on a Wayland session with a layer shell
       const saved = {
@@ -348,7 +348,7 @@ describe('the image renderer the user picks', () => {
                     : awww
                       ? 'awww'
                       : (choice ?? 'swaybg')
-              // The backend service trusts a lookup for a few seconds, so wait for this one
+              // The host program service trusts a lookup for a few seconds, so wait for this one
               const catalog = await waitFor(
                 () => wallpaper('wallpaper.getWallpapers'),
                 (read) =>
@@ -362,21 +362,24 @@ describe('the image renderer the user picks', () => {
                 chosen: choice,
                 active,
               })
-              for (const { id, backends } of catalog.providers.slice(1)) {
-                expect({ id, backends: backends.map(({ backend }) => backend) }).toEqual({
+              for (const { id, hostPrograms } of catalog.providers.slice(1)) {
+                expect({
                   id,
-                  backends: [RENDERER_BACKENDS[active]],
+                  hostPrograms: hostPrograms.map(({ hostProgram }) => hostProgram),
+                }).toEqual({
+                  id,
+                  hostPrograms: [RENDERER_HOST_PROGRAMS[active]],
                 })
               }
-              expect(catalog.providers[0].backends.map(({ backend }) => backend)).toEqual([
-                WALLPAPER_ENGINE_BACKEND,
-              ])
+              expect(
+                catalog.providers[0].hostPrograms.map(({ hostProgram }) => hostProgram),
+              ).toEqual([WALLPAPER_ENGINE_HOST_PROGRAM])
             },
           ),
           params(8),
         )
 
-        // A backend action names the renderer it is for, and only one the provider uses
+        // A host program action names the renderer it is for, and only one the provider uses
         expect(
           await provider('provider.mutate', {
             provider: 'steam',

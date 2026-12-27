@@ -97,7 +97,7 @@ export const SettingsUpdate = Schema.Struct({
 export const SettingsRpcs = RpcGroup.make(
   Rpc.make('settings.systemTheme', { success: contract<SystemTheme>() }),
   Rpc.make('settings.get', { success: contract<AppSettings>() }),
-  // Partial update; reapplies running wallpapers when a backend setting changed
+  // Partial update; reapplies running wallpapers when a host program setting changed
   Rpc.make('settings.update', { payload: SettingsUpdate, success: contract<AppSettings>() }),
   Rpc.make('settings.reset', { success: contract<AppSettings>() }),
   Rpc.make('settings.defaults', { success: contract<AppSettings>() }),

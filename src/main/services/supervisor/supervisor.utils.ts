@@ -81,11 +81,11 @@ export const restartPlacements = (
 
 /**
  * Whether a start that failed for `reason` keeps what its screens showed,
- * saved and not live, so the next start brings it back once the backend is
+ * saved and not live, so the next start brings it back once the host program is
  * installed or updated. Any other failure forgets the screens.
  */
 export const keepsScreens = (reason: StartFailureReason): boolean =>
-  reason === 'missing-backend' || reason === 'unusable-backend'
+  reason === 'missing-host-program' || reason === 'unusable-host-program'
 
 /** A start of `screens` that failed with `error`, as a show reports it. */
 export const startFailure = (

@@ -3,11 +3,16 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
-import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
+import { IMAGE_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
-import { BACKEND_HELP, processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import {
+  HOST_PROGRAM_HELP,
+  processAlive,
+  waitFor,
+  writeFakeSwaybg,
+} from '#test/helpers/fake-commands'
 import { createTestEnv } from '#test/helpers/test-env'
 import { SettingsService } from '../../settings'
 import { SupervisorService } from '../../supervisor/supervisor'
@@ -15,7 +20,7 @@ import { RendererService } from '../renderer'
 
 // Still images on screen (ADR 0010): the supervisor with both renderers, the
 // Wallpaper Engine one and swaybg, one process per screen. The fake swaybg records
-// its argv as the fake `linux-wallpaperengine` does, so `env.liveBackends()` lists
+// its argv as the fake `linux-wallpaperengine` does, so `env.liveHostPrograms()` lists
 // both, told apart by their command line. Screens are this run's own
 // (`env.screen`), and decoys this run starts check that nothing else is killed:
 // the compositor's own swaybg on a managed screen, swaybgs on lookalike screens,
@@ -93,7 +98,7 @@ afterAll(() => env.dispose())
 
 // The live fakes, each as the screens it draws, what it shows and whether SIGSTOP holds it
 const liveSessions = () =>
-  env.liveBackends().map(({ args, commandLine, stopped }) => {
+  env.liveHostPrograms().map(({ args, commandLine, stopped }) => {
     if (commandLine.startsWith('swaybg ')) {
       // One screen, one image, filling it: the settings are the defaults here
       expect(args).toEqual(['--output', args[1], '--image', args[3], '--mode', 'fill'])
@@ -120,7 +125,7 @@ const savedRows = (app: TestApp) =>
 // ── The model ──────────────────────────────────────────────────────────────
 
 /**
- * One backend: a `linux-wallpaperengine` may draw several screens; a swaybg always
+ * One host program: a `linux-wallpaperengine` may draw several screens; a swaybg always
  * draws one. A paused image keeps its swaybg running: a still image has nothing to stop.
  */
 interface Session {
@@ -148,7 +153,7 @@ const release = (model: Model, screens: readonly string[]) => {
   }
 }
 
-/** A restart: screens with the same wallpaper and pause share one backend, but each image keeps its own swaybg. */
+/** A restart: screens with the same wallpaper and pause share one host program, but each image keeps its own swaybg. */
 const restartModel = (model: Model) => {
   const groups = new Map<string, Session>()
   for (const session of model.sessions) {
@@ -323,15 +328,15 @@ class Restart implements Command {
   toString = () => 'restart'
 }
 
-/** A backend dies by itself. Only its screens are forgotten, and it is announced once. */
-class BackendDies implements Command {
+/** A host program dies by itself. Only its screens are forgotten, and it is announced once. */
+class HostProgramDies implements Command {
   constructor(readonly pick: number) {}
   check = (model: Readonly<Model>) => model.sessions.length > 0
   async run(model: Model, real: Real) {
     const session = model.sessions[this.pick % model.sessions.length]
     const screen = session.screens[0]
     const victim = env
-      .liveBackends()
+      .liveHostPrograms()
       .find(({ args }) =>
         isImage(session.item)
           ? args[0] === '--output' && args[1] === screen
@@ -349,7 +354,7 @@ class BackendDies implements Command {
     expect(real.stopped).toBe(announced + 1)
     await checkAgainst(model, real)
   }
-  toString = () => `backendDies(#${this.pick})`
+  toString = () => `hostProgramDies(#${this.pick})`
 }
 
 /**
@@ -362,8 +367,8 @@ class Relaunch implements Command {
   check = () => true
   async run(model: Model, real: Real) {
     await real.app.quit()
-    // The backends got SIGTERM; give each a moment to exit
-    await waitFor(env.liveBackends, (left) => left.length === 0)
+    // The host programs got SIGTERM; give each a moment to exit
+    await waitFor(env.liveHostPrograms, (left) => left.length === 0)
 
     const saved = known(model)
     const pids = saved
@@ -404,13 +409,13 @@ const commands = [
   fc.tuple(fc.boolean(), target).map(([paused, screens]) => new SetPaused(paused, screens)),
   target.map((screens) => new Stop(screens)),
   fc.constant(new Restart()),
-  fc.nat(5).map((pick) => new BackendDies(pick)),
+  fc.nat(5).map((pick) => new HostProgramDies(pick)),
   fc.array(fc.boolean(), { minLength: 1, maxLength: 3 }).map((left) => new Relaunch(left)),
 ]
 
 describe('still images beside Wallpaper Engine projects', () => {
   it(
-    'keeps every screen, backend, pause and saved row in step with the model, and never kills a decoy',
+    'keeps every screen, host program, pause and saved row in step with the model, and never kills a decoy',
     async () => {
       let real: Real | undefined
       await fc.assert(
@@ -435,8 +440,8 @@ describe('still images beside Wallpaper Engine projects', () => {
         params(6),
       )
       await real?.app.quit()
-      // The backends got SIGTERM; give each a moment to exit
-      await waitFor(env.liveBackends, (left) => left.length === 0)
+      // The host programs got SIGTERM; give each a moment to exit
+      await waitFor(env.liveHostPrograms, (left) => left.length === 0)
     },
     timeout(60_000),
   )
@@ -444,9 +449,11 @@ describe('still images beside Wallpaper Engine projects', () => {
 
 // The live fakes of one program, and a swaybg written afresh, as a package manager writes it
 const swaybgs = () =>
-  env.liveBackends().filter(({ commandLine }) => commandLine.startsWith('swaybg '))
+  env.liveHostPrograms().filter(({ commandLine }) => commandLine.startsWith('swaybg '))
 const engines = () =>
-  env.liveBackends().filter(({ commandLine }) => commandLine.startsWith('linux-wallpaperengine '))
+  env
+    .liveHostPrograms()
+    .filter(({ commandLine }) => commandLine.startsWith('linux-wallpaperengine '))
 const writeSwaybg = (help: string | null) => {
   fs.rmSync(SWAYBG, { force: true })
   if (help !== null) writeFakeSwaybg(env.bin, help)
@@ -474,7 +481,7 @@ describe('swaybg', () => {
     await app.run(supervisor().dispatch({ kind: 'stop' }))
     await app.sql('DELETE FROM wallpaper_overrides')
     await app.run(app.service(SettingsService).resetSettings)
-    writeSwaybg(BACKEND_HELP.swaybg)
+    writeSwaybg(HOST_PROGRAM_HELP.swaybg)
   }
 
   it(
@@ -527,7 +534,7 @@ describe('swaybg', () => {
             )
             // The flags passed are exactly the ones the version check requires
             const passed = live[0].args.filter((arg) => arg.startsWith('--'))
-            expect(passed).toEqual(IMAGE_BACKEND.requires?.flags)
+            expect(passed).toEqual(IMAGE_HOST_PROGRAM.requires?.flags)
             if (debugMode) {
               for (const [index, screen] of screens.entries())
                 expect(debugLog.read(screen)?.command).toBe(`swaybg ${expected[index].join(' ')}`)
@@ -545,11 +552,11 @@ describe('swaybg', () => {
   it(
     'refuses a swaybg whose help lacks a flag it passes, keeps the screen, and shows it once updated',
     async () => {
-      const flags = IMAGE_BACKEND.requires?.flags ?? []
+      const flags = IMAGE_HOST_PROGRAM.requires?.flags ?? []
       await fc.assert(
         fc.asyncProperty(
           fc.subarray([...flags]),
-          fc.constantFrom(BACKEND_HELP.swaybg, BACKEND_HELP.swaybgArgNames),
+          fc.constantFrom(HOST_PROGRAM_HELP.swaybg, HOST_PROGRAM_HELP.swaybgArgNames),
           async (missing, help) => {
             await reset()
             const service = supervisor()
@@ -580,7 +587,7 @@ describe('swaybg', () => {
                 failed: [
                   {
                     screens: [screen],
-                    reason: 'unusable-backend',
+                    reason: 'unusable-host-program',
                     message: `This version of swaybg cannot be used: \`swaybg\` has no ${flags.filter((flag) => missing.includes(flag)).join(', ')}. swaybg 1.0 or later is needed.`,
                   },
                 ],
@@ -611,7 +618,7 @@ describe('swaybg', () => {
   it('says swaybg is missing when it is not on PATH, and leaves the other screens alone', async () => {
     await reset()
     writeSwaybg(null)
-    // The backend service trusts a PATH lookup for a few seconds, so look again as a relaunch does
+    // The host program service trusts a PATH lookup for a few seconds, so look again as a relaunch does
     await app.quit()
     app = await bootApp(env)
     const service = supervisor()
@@ -633,7 +640,7 @@ describe('swaybg', () => {
         failed: [
           {
             screens: [screen],
-            reason: 'missing-backend',
+            reason: 'missing-host-program',
             message: 'swaybg is not installed or is not available on PATH',
           },
         ],

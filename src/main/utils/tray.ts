@@ -85,7 +85,7 @@ export const makeAppTray = Effect.fnUntraced(function* ({
   ) => {
     runFork(trayAction(action, fallback))
   }
-  // Stops playlists too, since they run as the same tracked backend processes
+  // Stops playlists too, since they run as the same tracked host program processes
   const stopAllWallpapers = call('wallpaper.stopWalpaper', {})
   let tray: Tray | null = null
   let startup: Fiber.Fiber<void> | null = null
@@ -101,9 +101,9 @@ export const makeAppTray = Effect.fnUntraced(function* ({
 
   // Tray menu reflects live playback state; rebuilt whenever it changes.
   // Pause/resume/stop work for playlists too — a playlist runs as the same
-  // tracked backend process, so freezing it halts rendering and rotation.
+  // tracked host program process, so freezing it halts rendering and rotation.
   const buildTrayContextMenu = () => {
-    // A screen kept without a backend, such as after a missing backend, is not playing
+    // A screen kept without a host program, such as after a missing host program, is not playing
     const screens = [...supervisor.screens().values()].filter((screen) => screen.live)
     const hasActive = screens.length > 0
     const hasPaused = screens.some((screen) => screen.paused)

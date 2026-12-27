@@ -5,7 +5,7 @@ import {
   COMPAT_IGNORE_PATTERNS,
 } from '@wallpaperx/contracts/compatibility'
 
-/** What a backend's stderr says about the wallpaper: broken, minor problems, or perfect, with the lines that said so. */
+/** What a host program's stderr says about the wallpaper: broken, minor problems, or perfect, with the lines that said so. */
 export function parseStderrToStatus(
   stderr: string,
   processExitedEarly: boolean,

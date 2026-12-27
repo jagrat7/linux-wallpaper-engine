@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import type { MakerProject } from '@wallpaperx/contracts/maker'
 import { isSteamProject } from '@wallpaperx/wallpaper-key'
 import {
-  BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
+  HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE,
   WALLPAPER_APPLY_FAILED_MESSAGE,
 } from '@wallpaperx/contracts/wallpaper'
 import { ErrorMessage } from '@/components/error-message'
@@ -12,7 +12,7 @@ import { Monitor } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ApplyButton } from '@/components/wallpaper/apply-button'
-import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
+import { HostProgramNotInstalledDialog } from '@/components/wallpaper/host-program-not-installed-dialog'
 import { call, dataOf, refetch, rpcAction, rpcQuery } from '@/lib/rpc'
 import type { AppRpc, RpcInput } from '../../../shared/rpc'
 
@@ -40,7 +40,7 @@ export function ApplyProjectButton({
 }) {
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [missingBackend, setMissingBackend] = useState(false)
+  const [missingHostProgram, setMissingHostProgram] = useState(false)
   const setWallpaper = useAtomSet(applyAtom, { mode: 'promise' })
   const stop = useAtomSet(stopAtom, { mode: 'promise' })
   const active = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
@@ -78,8 +78,11 @@ export function ApplyProjectButton({
       }
       const result = await setWallpaper({ backgroundId: project.path, screen })
       if (!result.success) {
-        if (result.missingBackend || result.error === BACKEND_NOT_INSTALLED_ERROR_MESSAGE) {
-          setMissingBackend(true)
+        if (
+          result.missingHostProgram ||
+          result.error === HOST_PROGRAM_NOT_INSTALLED_ERROR_MESSAGE
+        ) {
+          setMissingHostProgram(true)
         } else {
           setError(result.error ?? WALLPAPER_APPLY_FAILED_MESSAGE)
         }
@@ -108,9 +111,9 @@ export function ApplyProjectButton({
           className="bg-popover border-border absolute top-full right-0 z-20 mt-1 w-72 border shadow-md"
         />
       )}
-      <BackendNotInstalledDialog
-        open={missingBackend}
-        onOpenChange={setMissingBackend}
+      <HostProgramNotInstalledDialog
+        open={missingHostProgram}
+        onOpenChange={setMissingHostProgram}
         kind="wallpaper-engine"
       />
     </div>

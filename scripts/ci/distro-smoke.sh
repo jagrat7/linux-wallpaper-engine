@@ -7,7 +7,7 @@
 #   2. a plain launch, with Chromium's sandbox on, loads the UI
 #   3. the autostart entry the app writes starts the installed app
 #   4. the core e2e suite (e2e/, docs/testing.md) runs against the installed app,
-#      with the fake backend and monitors of test/helpers
+#      with the fake host program and monitors of test/helpers
 #
 # Usage: distro-smoke.sh <debian|fedora|arch|appimage> <release dir> <output dir>
 #   debian    the .deb on Debian 12
@@ -78,7 +78,7 @@ docker run -d --name "$name" --network host --shm-size=1g \
 container_ok=1
 
 log "$distro: installing"
-# Besides the package: Xvfb, procps (pkill, which the app stops backends with) and the
+# Besides the package: Xvfb, procps (pkill, which the app stops host programs with) and the
 # libraries the host's Node links against (libatomic, libstdc++) for the e2e runner.
 # Arch's base has procps-ng, and gcc-libs holds both libraries.
 case "$distro" in

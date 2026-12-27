@@ -145,7 +145,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         }
       })
 
-    // What each screen with a running backend shows, named from the library. Never
+    // What each screen with a running host program shows, named from the library. Never
     // waits on a library scan; reads project.json only for a wallpaper no scan has saved
     const activeWallpapers = Effect.gen(function* () {
       const live = [...supervisor.screens()].filter(([, state]) => state.live)
@@ -184,7 +184,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
 
     // ── Overrides: saved with the library, read by the renderer at start ───────
 
-    // Whether a running backend shows wallpaper `wallpaperId`
+    // Whether a running host program shows wallpaper `wallpaperId`
     const isShowing = (wallpaperId: WallpaperKey): boolean =>
       [...supervisor.screens().values()].some(
         ({ live, item }) => live && item.wallpaperId === wallpaperId,
@@ -258,7 +258,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         Effect.gen(function* () {
           // Only what is on disk now, so a wallpaper uninstalled since the last launch is not probed
           const wallpapers = yield* provider.readLibrary({ settled: true })
-          // A still image has no Wallpaper Engine backend to probe
+          // A still image has no Wallpaper Engine host program to probe
           const probed = wallpapers.filter(({ kind }) => KIND_CAPABILITIES[kind].compatibility)
           return yield* compatibility.scanAll(probed, (path) => renderer.probe(path))
         }),

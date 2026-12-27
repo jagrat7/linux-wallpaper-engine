@@ -476,17 +476,24 @@ describe('the local provider', () => {
               screen,
             })
             expect(result).toMatchObject({ success: true })
-            const [backend] = await waitFor(
-              () => env.liveBackends().filter((live) => live.args.includes(screen)),
+            const [hostProgram] = await waitFor(
+              () => env.liveHostPrograms().filter((live) => live.args.includes(screen)),
               (live) => live.length === 1,
             )
-            expect(backend.args).toEqual(['--output', screen, '--image', file, '--mode', 'fill'])
+            expect(hostProgram.args).toEqual([
+              '--output',
+              screen,
+              '--image',
+              file,
+              '--mode',
+              'fill',
+            ])
             expect(await app.sql('SELECT screen, wallpaper_id FROM screen_state')).toEqual([
               { screen, wallpaper_id: `local:${file}` },
             ])
 
             await s.wallpaper('wallpaper.stopWalpaper', { screen })
-            await waitFor(env.liveBackends, (live) => live.length === 0)
+            await waitFor(env.liveHostPrograms, (live) => live.length === 0)
           },
         ),
         params(6),
@@ -543,7 +550,7 @@ describe('the local provider, by example', () => {
     }
   })
 
-  it('says a random pick was an image when the image backend is missing', async () => {
+  it('says a random pick was an image when the image host program is missing', async () => {
     await reset()
     await addFolder(folderPath('a'))
     fs.writeFileSync(path.join(folderPath('a'), 'sea.png'), png(5, 5))
@@ -562,7 +569,7 @@ describe('the local provider, by example', () => {
       })
       expect(
         await s.wallpaper('wallpaper.random', { screen: env.screen('HDMI-A-1') }),
-      ).toMatchObject({ success: false, missingBackend: true, wallpaperKind: 'image' })
+      ).toMatchObject({ success: false, missingHostProgram: true, wallpaperKind: 'image' })
     } finally {
       await s.wallpaper('wallpaper.stopWalpaper', {})
       writeFakeSwaybg(env.bin)

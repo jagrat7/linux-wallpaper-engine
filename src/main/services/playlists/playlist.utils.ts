@@ -214,13 +214,13 @@ function shuffle<T>(items: readonly T[], getRandomIndex: RandomIndex): T[] {
 /**
  * EXPERIMENTAL — workaround for an upstream linux-wallpaperengine bug.
  *
- * Why this exists: when a playlist is launched with `--playlist`, the backend
+ * Why this exists: when a playlist is launched with `--playlist`, the host program
  * shuffles internally but then seeks back to `playlist.items.front()` on
  * startup, so a "random" playlist always opens on the same (first) wallpaper.
  * See jagrat7/linux-wallpaper-engine#81 and upstream Almamu/linux-wallpaperengine.
  *
  * How it works around it: for random playlists we pre-shuffle the saved item
- * order before the runner writes it into config.json, so whatever the backend
+ * order before the runner writes it into config.json, so whatever the host program
  * forces as `items[0]` is itself random. Returns the input unchanged for
  * non-random or single-item playlists. Pure — does not mutate `items`.
  *

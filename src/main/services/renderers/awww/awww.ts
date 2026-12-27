@@ -1,9 +1,9 @@
 import * as fs from 'node:fs/promises'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
-import { AWWW_BACKEND } from '@wallpaperx/contracts/provider'
+import { AWWW_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import {
   ExitedEarly,
-  MissingBackend,
+  MissingHostProgram,
   StartFailed,
   type IRenderer,
   type RenderSession,
@@ -12,11 +12,11 @@ import {
 import { Clock, Deferred, Effect, Exit, Semaphore, type Fiber } from 'effect'
 import { hostSpawn } from '../../../utils/host'
 import {
-  BackendProcesses,
+  HostProgramProcesses,
   QUITTING_MESSAGE,
   REPLACE_GRACE_MS,
-  backendMissingMessage,
-  checkBackend,
+  hostProgramMissingMessage,
+  checkHostProgram,
   commandExists,
   imageScalingOf,
   killMatching,
@@ -63,7 +63,7 @@ import {
 export class AwwwRenderer implements IRenderer {
   readonly kinds = ['image'] as const
 
-  private processes = new BackendProcesses(AWWW_DAEMON_COMMAND)
+  private processes = new HostProgramProcesses(AWWW_DAEMON_COMMAND)
   private daemon: AwwwDaemon | null = null
   // One permit: the daemon starts or stops one at a time, so a new one waits
   // for the old one to free its socket, and two starts launch one daemon
@@ -98,9 +98,11 @@ export class AwwwRenderer implements IRenderer {
       return yield* new StartFailed({ message: AWWW_WINDOW_MODE_MESSAGE })
     }
     // Not on PATH, or an awww whose `img --help` lacks a flag the renderer passes
-    const state = yield* checkBackend(this.deps, AWWW_BACKEND)
+    const state = yield* checkHostProgram(this.deps, AWWW_HOST_PROGRAM)
     if (!(yield* commandExists(AWWW_DAEMON_COMMAND))) {
-      return yield* new MissingBackend({ message: backendMissingMessage(AWWW_BACKEND) })
+      return yield* new MissingHostProgram({
+        message: hostProgramMissingMessage(AWWW_HOST_PROGRAM),
+      })
     }
     const noCache = state?.accepts?.includes('--no-cache') ?? false
 

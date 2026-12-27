@@ -1,6 +1,6 @@
 import { useAtomSet } from '@effect/atom-react'
 import { CircleArrowUp, Download, ExternalLink, RotateCw } from 'lucide-react'
-import type { BackendAction } from '@wallpaperx/contracts/provider'
+import type { HostProgramAction } from '@wallpaperx/contracts/provider'
 import type { ProviderSetup } from '@wallpaperx/provider-setup/provider-state'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -10,7 +10,7 @@ import { ProviderInstallProgress } from './provider-install-progress'
 const openExternalAtom = rpcMutation('window.openExternal')
 
 /**
- * The provider's one button when its backend needs work: Install, Reinstall or Update,
+ * The provider's one button when its host program needs work: Install, Reinstall or Update,
  * progress while it installs, with Cancel while Cancel can stop it, or the install docs when the app cannot.
  */
 export function ProviderSetupAction({
@@ -21,7 +21,7 @@ export function ProviderSetupAction({
 }: {
   setup: Exclude<ProviderSetup, { kind: 'configure' }>
   pending: boolean
-  onAction: (kind: BackendAction['kind']) => void
+  onAction: (kind: HostProgramAction['kind']) => void
   /** Off where the row shows a running install's progress itself. */
   showProgress?: boolean
 }) {
@@ -46,7 +46,7 @@ export function ProviderSetupAction({
         variant="outline"
         size="sm"
         className="bg-transparent"
-        onClick={() => openExternal({ url: setup.backend.docsUrl })}
+        onClick={() => openExternal({ url: setup.hostProgram.docsUrl })}
       >
         How to install
         <ExternalLink />

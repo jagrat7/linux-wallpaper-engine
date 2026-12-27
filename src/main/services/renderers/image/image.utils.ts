@@ -1,9 +1,9 @@
-import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
+import { IMAGE_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import type { ScalingOption } from '@wallpaperx/contracts/display'
 import { escapeRegExp } from '../../../utils/host'
 
 /** The program that draws still images. */
-export const IMAGE_COMMAND = IMAGE_BACKEND.command
+export const IMAGE_COMMAND = IMAGE_HOST_PROGRAM.command
 
 /** What a start answers when swaybg dies on a WebP image: it needs gdk-pixbuf's WebP loader. */
 export const IMAGE_WEBP_MESSAGE =

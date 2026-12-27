@@ -12,7 +12,7 @@ import {
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import { hostExecFileAsync } from '../../utils/host'
 import { makerJson } from '../../utils/maker-project'
 import { readMdl, type MdlClip } from '../../utils/mdl'
@@ -389,7 +389,7 @@ async function checkModel(mdl: Buffer, puppet: boolean) {
   const file = path.join(folder, 'model.mdl')
   try {
     await fs.writeFile(file, mdl)
-    const { stdout } = await hostExecFileAsync(WALLPAPER_ENGINE_BACKEND.command, [
+    const { stdout } = await hostExecFileAsync(WALLPAPER_ENGINE_HOST_PROGRAM.command, [
       '--check-model',
       file,
     ]).catch((error: Error & { stdout?: string }) => {

@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
-  AWWW_BACKEND,
-  IMAGE_BACKEND,
-  WALLPAPER_ENGINE_BACKEND,
+  AWWW_HOST_PROGRAM,
+  IMAGE_HOST_PROGRAM,
+  WALLPAPER_ENGINE_HOST_PROGRAM,
   type InstallRoute,
 } from '@wallpaperx/contracts/provider'
-import { providerBackends, providerSnapshots, rendererBackends } from './provider.utils'
+import { providerHostPrograms, providerSnapshots, rendererHostPrograms } from './provider.utils'
 
 describe('providerSnapshots', () => {
-  const backends = new Map([['linux-wallpaperengine', { installed: true }]])
+  const hostPrograms = new Map([['linux-wallpaperengine', { installed: true }]])
 
   it('lists every provider in order, and only the built ones have a status and count', () => {
     const snapshots = providerSnapshots({
       built: [{ id: 'steam', status: { state: 'ready' } }],
       wallpapers: [{ provider: 'steam' }, { provider: 'steam' }, { provider: 'local' }],
-      backends,
+      hostPrograms,
     })
 
     expect(snapshots.map((snapshot) => snapshot.id)).toEqual([
@@ -28,18 +28,18 @@ describe('providerSnapshots', () => {
     expect(snapshots.slice(1).every((snapshot) => snapshot.built === undefined)).toBe(true)
   })
 
-  it('gives each provider the backend of its kinds, not installed when the service has no answer', () => {
-    const [steam, wallhaven] = providerSnapshots({ built: [], wallpapers: [], backends })
+  it('gives each provider the host program of its kinds, not installed when the service has no answer', () => {
+    const [steam, wallhaven] = providerSnapshots({ built: [], wallpapers: [], hostPrograms })
 
-    expect(steam.backends).toEqual([
-      { kind: 'wallpaper-engine', backend: WALLPAPER_ENGINE_BACKEND, installed: true },
+    expect(steam.hostPrograms).toEqual([
+      { kind: 'wallpaper-engine', hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM, installed: true },
     ])
-    expect(wallhaven.backends).toEqual([
-      { kind: 'image', backend: IMAGE_BACKEND, installed: false },
+    expect(wallhaven.hostPrograms).toEqual([
+      { kind: 'image', hostProgram: IMAGE_HOST_PROGRAM, installed: false },
     ])
   })
 
-  it('carries what the backend service says: broken, the route and the install', () => {
+  it('carries what the host program service says: broken, the route and the install', () => {
     const route: InstallRoute = {
       method: 'nix',
       tool: 'nix',
@@ -49,40 +49,44 @@ describe('providerSnapshots', () => {
     const [steam] = providerSnapshots({
       built: [],
       wallpapers: [],
-      backends: new Map([
+      hostPrograms: new Map([
         ['linux-wallpaperengine', { installed: true, broken: 'it crashed (SIGSEGV)', route }],
       ]),
     })
-    expect(steam.backends[0]).toMatchObject({
+    expect(steam.hostPrograms[0]).toMatchObject({
       installed: true,
       broken: 'it crashed (SIGSEGV)',
       route,
     })
   })
 
-  it('counts a backend the service did not answer for as missing', () => {
-    const [steam] = providerSnapshots({ built: [], wallpapers: [], backends: new Map() })
-    expect(steam.backends[0].installed).toBe(false)
+  it('counts a host program the service did not answer for as missing', () => {
+    const [steam] = providerSnapshots({ built: [], wallpapers: [], hostPrograms: new Map() })
+    expect(steam.hostPrograms[0].installed).toBe(false)
   })
 })
 
-describe('backends', () => {
-  it('lists the backend of every renderer, once each', () => {
-    expect(rendererBackends()).toEqual([WALLPAPER_ENGINE_BACKEND, IMAGE_BACKEND, AWWW_BACKEND])
+describe('hostPrograms', () => {
+  it('lists the host program of every renderer, once each', () => {
+    expect(rendererHostPrograms()).toEqual([
+      WALLPAPER_ENGINE_HOST_PROGRAM,
+      IMAGE_HOST_PROGRAM,
+      AWWW_HOST_PROGRAM,
+    ])
   })
 
-  it('gives a provider the backends of its kinds: swaybg for the image providers', () => {
-    expect(providerBackends('steam')).toEqual([WALLPAPER_ENGINE_BACKEND])
-    expect(providerBackends('local')).toEqual([IMAGE_BACKEND])
-    expect(providerBackends('wallhaven')).toEqual([IMAGE_BACKEND])
-    expect(providerBackends('dharmx')).toEqual([IMAGE_BACKEND])
-    expect(providerBackends('bjarneo')).toEqual([IMAGE_BACKEND])
+  it('gives a provider the host programs of its kinds: swaybg for the image providers', () => {
+    expect(providerHostPrograms('steam')).toEqual([WALLPAPER_ENGINE_HOST_PROGRAM])
+    expect(providerHostPrograms('local')).toEqual([IMAGE_HOST_PROGRAM])
+    expect(providerHostPrograms('wallhaven')).toEqual([IMAGE_HOST_PROGRAM])
+    expect(providerHostPrograms('dharmx')).toEqual([IMAGE_HOST_PROGRAM])
+    expect(providerHostPrograms('bjarneo')).toEqual([IMAGE_HOST_PROGRAM])
   })
 
   it('gives the image providers awww while it is the active image renderer, and Steam its own', () => {
     const active = [{ kind: 'image' as const, active: 'awww' as const }]
-    expect(providerBackends('local', active)).toEqual([AWWW_BACKEND])
-    expect(providerBackends('dharmx', active)).toEqual([AWWW_BACKEND])
-    expect(providerBackends('steam', active)).toEqual([WALLPAPER_ENGINE_BACKEND])
+    expect(providerHostPrograms('local', active)).toEqual([AWWW_HOST_PROGRAM])
+    expect(providerHostPrograms('dharmx', active)).toEqual([AWWW_HOST_PROGRAM])
+    expect(providerHostPrograms('steam', active)).toEqual([WALLPAPER_ENGINE_HOST_PROGRAM])
   })
 })

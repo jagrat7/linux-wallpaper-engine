@@ -8,8 +8,8 @@ import { SupervisorService } from '../../services/supervisor/supervisor'
 import { setAutostart } from '../../utils/autostart'
 import { SystemThemeService } from '../../services/system-theme/system-theme'
 
-// Keys a backend reads when it starts, so the screens start again when one changes
-const BACKEND_KEYS = new Set([
+// Keys a host program reads when it starts, so the screens start again when one changes
+const HOST_PROGRAM_KEYS = new Set([
   'fps',
   'pauseOnFullscreen',
   'volume',
@@ -44,8 +44,8 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
           yield* setAutostart(input.launchOnLogin)
         }
 
-        // Only restart the screens if backend-relevant settings changed
-        const needsRestart = Object.keys(input).some((key) => BACKEND_KEYS.has(key))
+        // Only restart the screens if host-program-relevant settings changed
+        const needsRestart = Object.keys(input).some((key) => HOST_PROGRAM_KEYS.has(key))
         if (needsRestart) {
           yield* restart()
         } else if (input.imageRenderer !== undefined) {

@@ -42,7 +42,7 @@ export const readProject = (
   )
 }
 
-// The block of project.json the backend's PropertyParser reads
+// The block of project.json the host program's PropertyParser reads
 const ProjectProperties = Schema.Struct({
   general: Schema.Struct({ properties: Schema.Record(Schema.String, Schema.Unknown) }),
 })
@@ -69,8 +69,8 @@ const decodeProperty = Schema.decodeUnknownOption(Property)
 const decodeOption = Schema.decodeUnknownOption(PropertyOption)
 
 // Extract user-settable properties from a parsed project.json. This reads the
-// same `general.properties` block the backend's PropertyParser consumes, so it
-// works even for wallpapers whose full project the backend fails to load.
+// same `general.properties` block the host program's PropertyParser consumes, so it
+// works even for wallpapers whose full project the host program fails to load.
 export function parseProjectProperties(project: unknown): WallpaperProperty[] {
   const parsedProject = decodeProjectProperties(project)
   if (Option.isNone(parsedProject)) return []

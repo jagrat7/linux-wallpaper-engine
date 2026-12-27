@@ -17,7 +17,7 @@ import { RendererService } from './renderers/renderer'
 
 // The compatibility service on real SQLite: the user's marks and scans in any
 // order. A scan probes each wallpaper with the Wallpaper Engine renderer's own
-// probe, which starts the fake backend; each wallpaper folder tells the fake what
+// probe, which starts the fake host program; each wallpaper folder tells the fake what
 // to write to stderr and whether to die. A probe that dies returns at once; one
 // that keeps running takes the probe's full five seconds, so only one test waits.
 
@@ -26,10 +26,10 @@ const env = createTestEnv({ wallpapers: IDS.map((id) => ({ id })) })
 const folderOf = (id: string) => env.steam.folderOf({ id })
 let app: TestApp
 
-/** Makes the fake backend write `stderr` for wallpaper `id`, then die or keep running. */
-const scriptBackend = (id: string, stderr: string, dies: boolean) => {
-  fs.writeFileSync(path.join(folderOf(id), 'backend-stderr.txt'), stderr)
-  const exits = path.join(folderOf(id), 'backend-exits')
+/** Makes the fake host program write `stderr` for wallpaper `id`, then die or keep running. */
+const scriptHostProgram = (id: string, stderr: string, dies: boolean) => {
+  fs.writeFileSync(path.join(folderOf(id), 'host-program-stderr.txt'), stderr)
+  const exits = path.join(folderOf(id), 'host-program-exits')
   if (dies) fs.writeFileSync(exits, '')
   else fs.rmSync(exits, { force: true })
 }
@@ -75,7 +75,7 @@ const stderrOutput = fc
   .array(fc.constantFrom(...LINES), { maxLength: 4 })
   .map((lines) => lines.join('\n'))
 
-/** The status and errors backend output gives, as the classification rules say. */
+/** The status and errors host program output gives, as the classification rules say. */
 const classify = (stderr: string, exitedEarly: boolean) => {
   const lines = stderr
     .split('\n')
@@ -125,12 +125,12 @@ class Mark implements fc.AsyncCommand<Model, null> {
   toString = () => `mark(${this.id}, ${this.status})`
 }
 
-// Every backend here dies after writing its stderr, so a scan takes no time
+// Every host program here dies after writing its stderr, so a scan takes no time
 class Scan implements fc.AsyncCommand<Model, null> {
   constructor(readonly outputs: string[]) {}
   check = () => true
   async run(model: Model) {
-    IDS.forEach((id, index) => scriptBackend(id, this.outputs[index] ?? '', true))
+    IDS.forEach((id, index) => scriptHostProgram(id, this.outputs[index] ?? '', true))
     const untested = IDS.filter((id) => !model.has(`steam:${id}`))
 
     const result = await app.run(service.scanAll(WALLPAPERS, probe))
@@ -174,7 +174,7 @@ it(
 )
 
 it(
-  "scans a backend that keeps running for the probe's five seconds, by what it wrote",
+  "scans a host program that keeps running for the probe's five seconds, by what it wrote",
   async () => {
     await app.sql('DELETE FROM compatibility')
     const outputs = [
@@ -182,7 +182,7 @@ it(
       'Missing texture materials/clouds.png\nLoading scene.pkg',
       'Segmentation fault (core dumped)',
     ]
-    outputs.forEach((stderr, index) => scriptBackend(IDS[index], stderr, false))
+    outputs.forEach((stderr, index) => scriptHostProgram(IDS[index], stderr, false))
     await app.run(service.setCompatibility(`steam:${IDS[3]}`, 'major'))
 
     // Three probes run at once, so the scan takes one probe's time
@@ -197,7 +197,7 @@ it(
       'minor',
       'broken',
     ])
-    expect(env.liveBackends()).toEqual([])
+    expect(env.liveHostPrograms()).toEqual([])
   },
   timeout(15_000),
 )

@@ -264,8 +264,8 @@ const wallpaperIdAt = (wallpaperPath: string) =>
  * The wallpaper at `wallpaperPath`, by id and kind. A Steam folder no scan has
  * saved, such as one applied from Workshop right after it downloaded, gets a
  * row with only its id, kind and folder, not on disk, which the next scan fills
- * in. Applying claims the row before the backend starts, so the screen can be
- * saved and what the backend shows recorded against it. Null when the path
+ * in. Applying claims the row before the host program starts, so the screen can be
+ * saved and what the host program shows recorded against it. Null when the path
  * names no wallpaper the app can key.
  */
 export const claimWallpaper = (wallpaperPath: string) =>

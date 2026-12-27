@@ -7,9 +7,9 @@ import {
   RUN_MARKER_VAR,
   callsOf,
   killRunProcesses,
-  liveBackends,
+  liveHostPrograms,
   spawnRunProcess,
-  writeFakeBackend,
+  writeFakeHostProgram,
   writeFakeDisplays,
   writeFakePortal,
   writeStub,
@@ -22,7 +22,7 @@ import { createSteamLibrary, type FakeWallpaper, type SteamLibrary } from './ste
 // One isolated machine for a test: its own HOME and XDG folders, its own database
 // file, a Steam library, and fake host programs as the only ones on PATH. The same fixture
 // serves the fast property tests here, the e2e tests and the UI checks: point the
-// app at `env.vars` and it never sees the user's files, screens or backends.
+// app at `env.vars` and it never sees the user's files, screens or host programs.
 
 export interface TestEnvOptions {
   /** Wallpapers in the Steam library at `~/.local/share/Steam`. */
@@ -31,13 +31,13 @@ export interface TestEnvOptions {
   monitors?: readonly FakeMonitor[]
   /** XDG_CURRENT_DESKTOP, which picks the system theme provider. */
   desktop?: string
-  /** Leave out the fake backend, as on a machine without linux-wallpaperengine (PATH holds no real one either). */
-  noBackend?: boolean
+  /** Leave out the fake host program, as on a machine without linux-wallpaperengine (PATH holds no real one either). */
+  noHostProgram?: boolean
   /**
    * The path of a real linux-wallpaperengine to run in place of the fake one, which
-   * still records each argv. For the release's backend tests (docs/testing.md).
+   * still records each argv. For the release's host program tests (docs/testing.md).
    */
-  realBackend?: string
+  realHostProgram?: string
 }
 
 export interface TestEnv {
@@ -63,8 +63,8 @@ export interface TestEnv {
   setPortal(answer?: Parameters<typeof writeFakePortal>[1]): void
   stub(name: string, answers: readonly StubAnswer[]): void
   calls(name: string): string[][]
-  readonly liveBackends: () => ReturnType<typeof liveBackends>
-  /** Starts a process of this run outside the app, such as a decoy or a leftover backend. */
+  readonly liveHostPrograms: () => ReturnType<typeof liveHostPrograms>
+  /** Starts a process of this run outside the app, such as a decoy or a leftover host program. */
   spawn(commandLine: string): number
   /** Kills every process of this run, restores process.env and deletes the folders. */
   dispose(): void
@@ -83,7 +83,7 @@ const HOST_TOOLS = [
   'du',
   'file',
   'ffprobe',
-  // A backend downloaded from its release is unpacked with them
+  // A host program downloaded from its release is unpacked with them
   'tar',
   'gzip',
   // A live preview plays from a linked copy of its project
@@ -136,7 +136,7 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
 
   linkHostTools(bin.binDir)
   const steam = createSteamLibrary(path.join(home, '.local/share/Steam'), options.wallpapers)
-  if (!options.noBackend) writeFakeBackend(bin, options.realBackend)
+  if (!options.noHostProgram) writeFakeHostProgram(bin, options.realHostProgram)
   for (const name of GUARDED_COMMANDS) writeStub(bin, name)
   writeFakePortal(bin)
   const screen = (name: string) => `${tag}-${name}`
@@ -180,7 +180,7 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
     setPortal: (answer) => writeFakePortal(bin, answer),
     stub: (name, answers) => writeStub(bin, name, answers),
     calls: (name) => callsOf(bin, name),
-    liveBackends: () => liveBackends(bin),
+    liveHostPrograms: () => liveHostPrograms(bin),
     spawn: (commandLine) => spawnRunProcess(bin, commandLine),
     dispose() {
       if (disposed) return

@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import type { Scope } from 'effect'
-import type { BackendService } from '../backends/backend'
+import type { HostProgramService } from '../host-programs/host-program'
 import type { CompatibilityService } from '../compatibility'
 import type { PlaylistService } from '../playlists/playlist'
 import type { ProviderService } from '../providers/provider'
@@ -37,10 +37,10 @@ export interface WallpaperTool {
   label: string
 }
 
-/** What a start calls when a backend it handed out dies by itself, with the screens it drew. */
+/** What a start calls when a host program it handed out dies by itself, with the screens it drew. */
 export type OnExit = (screens: readonly string[]) => void
 
-/** A backend that has been spawned but not yet handed out in a session. */
+/** A host program that has been spawned but not yet handed out in a session. */
 export interface Launch {
   proc: ChildProcess
   /** Call once `start` hands the session out; exits before that are `start`'s to report. */
@@ -52,7 +52,7 @@ export type DebugLog = ReturnType<typeof makeDebugLog>
 
 /** The services a renderer reads, handed in by the renderer service's layer. */
 export interface RendererDeps {
-  backend: BackendService['Service']
+  hostProgram: HostProgramService['Service']
   compatibility: CompatibilityService['Service']
   playlist: PlaylistService['Service']
   provider: ProviderService['Service']

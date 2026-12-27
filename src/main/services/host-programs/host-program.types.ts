@@ -1,5 +1,5 @@
 import type { Fiber } from 'effect'
-import type { Backend, BackendSource, InstallRoute } from '@wallpaperx/contracts/provider'
+import type { HostProgram, HostProgramSource, InstallRoute } from '@wallpaperx/contracts/provider'
 import type { HostProcess } from '../../utils/host'
 
 /** What `/etc/os-release` says about the distribution. */
@@ -12,27 +12,27 @@ export interface OsRelease {
   name: string
 }
 
-/** What the app knows about this machine when it picks how to install a backend. */
+/** What the app knows about this machine when it picks how to install a host program. */
 export interface HostFacts {
   os: OsRelease
   /** `process.arch`, such as `x64`. */
   arch: string
   /** The commands an install route uses (`ROUTE_TOOLS`) that are on PATH. */
   commands: ReadonlySet<string>
-  /** Whether pacman's repositories have the backend's `pacman` package. */
+  /** Whether pacman's repositories have the host program's `pacman` package. */
   pacmanHasPackage: boolean
   /** The program on PATH, when there is one: an install then updates it instead of adding another. */
   program?: {
-    source: BackendSource
+    source: HostProgramSource
     /** It is in the user's own Nix profile (`nix profile`), not a NixOS or Home Manager configuration. */
     inNixProfile: boolean
   }
   /**
-   * The packages installed here that hold a build of the backend: its own
-   * packages, their `-git` and `-bin` builds, and its `conflicts` (`backendPackageNames`).
+   * The packages installed here that hold a build of the host program: its own
+   * packages, their `-git` and `-bin` builds, and its `conflicts` (`hostProgramPackageNames`).
    */
   installedPackages: readonly string[]
-  /** The backend's pacman and AUR packages that an installed package provides, as `pacman -T` finds them. */
+  /** The host program's pacman and AUR packages that an installed package provides, as `pacman -T` finds them. */
   provided: readonly string[]
   /** The user's default Nix profile was made by `nix-env` (`isNixEnvProfile`), so Nix installs go through `nix-env`. */
   nixEnvProfile?: boolean
@@ -54,7 +54,7 @@ export interface StepExit {
   error?: string
 }
 
-/** How a backend's `--help` run ended, to tell whether it starts. */
+/** How a host program's `--help` run ended, to tell whether it starts. */
 export interface HealthRun {
   /** Set when it could not be started, such as a missing ELF interpreter. */
   errorCode?: string
@@ -69,7 +69,7 @@ export interface HealthRun {
 
 /** What one look at the program on PATH found, kept until the file changes. */
 export interface ProgramFacts {
-  source: BackendSource
+  source: HostProgramSource
   version?: string
   /** Why it does not start (`brokenReason`). */
   broken?: string
@@ -80,12 +80,12 @@ export interface ProgramFacts {
 }
 
 /**
- * One build of a backend's program on PATH (`programFile`). What its help run
+ * One build of a host program's program on PATH (`programFile`). What its help run
  * found is kept by this, so a new build, a new file, size or modification
  * time, is run again.
  */
 export interface ProgramFile {
-  backend: Backend
+  hostProgram: HostProgram
   /** Where it is on PATH, which its help runs from. */
   path: string
   /** `path` with its links followed. */
@@ -94,12 +94,12 @@ export interface ProgramFile {
   mtimeMs: number
 }
 
-/** How the app would install a backend here, or why it cannot. */
+/** How the app would install a host program here, or why it cannot. */
 export type RouteChoice = { route: InstallRoute } | { unsupported: string }
 
 /** The install running now. */
 export interface InstallJob {
-  backend: Backend
+  hostProgram: HostProgram
   /** The step running, and its process, which leads its own process group. */
   step?: InstallStep
   child?: HostProcess

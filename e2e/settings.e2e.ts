@@ -53,9 +53,9 @@ test('saves settings across a relaunch and writes the autostart entry', async ({
   expect(fs.existsSync(entryFile)).toBe(true)
 
   // A wallpaper started after the relaunch plays with the saved settings
-  const backend = await applyWallpaper({ screen, electron, machine }, neon, machine.screenA)
-  expect(flagValue(backend.args, '--fps')).toBe('30')
-  expect(flagValue(backend.args, '--scaling')).toBe('fit')
+  const hostProgram = await applyWallpaper({ screen, electron, machine }, neon, machine.screenA)
+  expect(flagValue(hostProgram.args, '--fps')).toBe('30')
+  expect(flagValue(hostProgram.args, '--scaling')).toBe('fit')
 
   await screen.getByRole('button', 'Settings', { exact: true }).tap()
   await launchOnStartup.tap()

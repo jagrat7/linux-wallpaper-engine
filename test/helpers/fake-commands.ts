@@ -1,14 +1,14 @@
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { WALLPAPER_ENGINE_BACKEND, type Backend } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_HOST_PROGRAM, type HostProgram } from '@wallpaperx/contracts/provider'
 
 // Fake host programs for tests: a `linux-wallpaperengine` that stays alive, display
 // tools, the desktop portal and package managers. Each one is a bash script in a
 // test environment's own bin folder, put first on PATH, so the app runs its real
 // code against them. Every fake exports the environment's run marker
 // (`LWE_TEST_RUN=<uuid>`), so cleanup kills only what this run started, never
-// another test file's fakes and never a real backend on this machine.
+// another test file's fakes and never a real host program on this machine.
 
 /** The environment variable every fake process of a run carries. */
 export const RUN_MARKER_VAR = 'LWE_TEST_RUN'
@@ -38,12 +38,12 @@ const writeScript = (bin: FakeBin, name: string, body: string) => {
 
 const fixture = (name: string) =>
   fs.readFileSync(
-    new URL(`../../src/main/services/backends/fixtures/${name}`, import.meta.url),
+    new URL(`../../src/main/services/host-programs/fixtures/${name}`, import.meta.url),
     'utf8',
   )
 
 /**
- * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
+ * What a host program prints for the help the app reads (`HostProgram.requires.helpArgs`):
  * `linux-wallpaperengine --help` as our fork's 1.2.0 release prints it, listing
  * every flag the renderer and the maker pass, and `engineUpstream` as upstream's
  * `ApplicationContext.cpp` (read 2026-10-28) prints it, without `--headless` and
@@ -53,7 +53,7 @@ const fixture = (name: string) =>
  * on stdout, from the `usage` string of swaybg's `main.c`: `swaybg` as 1.0 to 1.2.0
  * print it, and `swaybgArgNames` as 1.2.1 and 1.2.2 do, with argument names.
  */
-export const BACKEND_HELP = {
+export const HOST_PROGRAM_HELP = {
   engine: fixture('linux-wallpaperengine-help.txt'),
   engineUpstream: fixture('linux-wallpaperengine-help-upstream.txt'),
   awwwImg: fixture('awww-img-help.txt'),
@@ -67,18 +67,18 @@ export const BACKEND_HELP = {
  * `requires.since` held at 1.2.0. The app's `since` moves to the fork's latest
  * release at each app release; tests of versions read this one, so they don't.
  */
-export const FORK_ENGINE: Backend = {
-  ...WALLPAPER_ENGINE_BACKEND,
-  requires: { ...WALLPAPER_ENGINE_BACKEND.requires!, since: '1.2.0' },
+export const FORK_ENGINE: HostProgram = {
+  ...WALLPAPER_ENGINE_HOST_PROGRAM,
+  requires: { ...WALLPAPER_ENGINE_HOST_PROGRAM.requires!, since: '1.2.0' },
 }
 
 /**
  * linux-wallpaperengine as package managers hold it: upstream's `-git` build in the
- * AUR and chaotic-aur, and nixpkgs. The app's own backend downloads our fork's
+ * AUR and chaotic-aur, and nixpkgs. The app's own host program downloads our fork's
  * release instead (`packages.release`); this one keeps the package-manager routes,
  * which swaybg and awww also take, tested on a program that is built from source.
  */
-export const PACKAGED_ENGINE: Backend = {
+export const PACKAGED_ENGINE: HostProgram = {
   ...FORK_ENGINE,
   packages: {
     pacman: 'linux-wallpaperengine-git',
@@ -92,38 +92,38 @@ export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text
 
 /**
  * The fake `linux-wallpaperengine`. It writes its argv, NUL separated and ended
- * by a record separator, to `backend.<pid>.args`, then `exec`s `sleep` under the command line
+ * by a record separator, to `host-program.<pid>.args`, then `exec`s `sleep` under the command line
  * `linux-wallpaperengine <args>`, so the app finds it by the same patterns as the
- * real backend and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg` or
- * `--playlist` value holding `exit-early` dies at once, as a backend that cannot
- * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
- * that written to stderr, and one holding `backend-exits` dies after writing it.
- * `--help` prints the real help (`BACKEND_HELP.engine`) and exits, as the real one
- * does, so the app's check of its version passes and never leaves a backend running.
+ * real host program and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg` or
+ * `--playlist` value holding `exit-early` dies at once, as a host program that cannot
+ * load its wallpaper does. A wallpaper folder holding `host-program-stderr.txt` has
+ * that written to stderr, and one holding `host-program-exits` dies after writing it.
+ * `--help` prints the real help (`HOST_PROGRAM_HELP.engine`) and exits, as the real one
+ * does, so the app's check of its version passes and never leaves a host program running.
  *
  * With `real`, the path of a real linux-wallpaperengine, it records its argv the
  * same way and then becomes that program, with the same pid and run marker, and
  * `--help` reaches the real one.
  */
-export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
+export const writeFakeHostProgram = (bin: FakeBin, real?: string): string =>
   writeScript(
     bin,
     'linux-wallpaperengine',
     [
       ...(real === undefined
         ? [
-            `if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi`,
-            `if [ "$*" = --version ]; then printf '%s\\n' ${quote(WALLPAPER_ENGINE_BACKEND.requires?.since ?? '')}; exit 0; fi`,
+            `if [ "$*" = --help ]; then ${printText(HOST_PROGRAM_HELP.engine)}\nexit 0; fi`,
+            `if [ "$*" = --version ]; then printf '%s\\n' ${quote(WALLPAPER_ENGINE_HOST_PROGRAM.requires?.since ?? '')}; exit 0; fi`,
           ]
         : []),
-      `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
+      `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/host-program.$$.args`,
       ...(real === undefined
         ? [
             'case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac',
-            // A wallpaper folder can script the backend: what it writes to stderr, and whether it dies
+            // A wallpaper folder can script the host program: what it writes to stderr, and whether it dies
             'for arg in "$@"; do',
-            '  [ -f "$arg/backend-stderr.txt" ] && cat "$arg/backend-stderr.txt" >&2',
-            '  [ -e "$arg/backend-exits" ] && exit 1',
+            '  [ -f "$arg/host-program-stderr.txt" ] && cat "$arg/host-program-stderr.txt" >&2',
+            '  [ -e "$arg/host-program-exits" ] && exit 1',
             'done',
             'exec -a "linux-wallpaperengine $*" sleep 600',
           ]
@@ -133,18 +133,18 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
 
 /**
  * A fake `swaybg`, in place of the guarded stub. Like the fake
- * `linux-wallpaperengine`, it records its argv to `backend.<pid>.args`, so
- * `liveBackends` lists it with its command line `swaybg <args>`, and stays alive
+ * `linux-wallpaperengine`, it records its argv to `host-program.<pid>.args`, so
+ * `liveHostPrograms` lists it with its command line `swaybg <args>`, and stays alive
  * under that name. An `--image` path holding `exit-early` dies at once, as swaybg
  * does with an image it cannot read. `--help` prints `help` on stdout and exits.
  */
-export const writeFakeSwaybg = (bin: FakeBin, help: string = BACKEND_HELP.swaybg): string =>
+export const writeFakeSwaybg = (bin: FakeBin, help: string = HOST_PROGRAM_HELP.swaybg): string =>
   writeScript(
     bin,
     'swaybg',
     [
       `if [ "$*" = --help ]; then ${printText(help)}\nexit 0; fi`,
-      `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
+      `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/host-program.$$.args`,
       'case " $* " in *exit-early*) echo "Failed to load image" >&2; exit 1;; esac',
       'exec -a "swaybg $*" sleep 600',
     ].join('\n'),
@@ -169,7 +169,7 @@ const AWWW_NAMESPACE_OF_ARGS = [
 /**
  * A fake awww: `awww-daemon` and the `awww` client, in place of the guarded stub.
  *
- * `awww-daemon` records its argv to `backend.<pid>.args`, so `liveBackends`
+ * `awww-daemon` records its argv to `host-program.<pid>.args`, so `liveHostPrograms`
  * lists it as `awww-daemon <args>`, records its environment to
  * `awww-daemon.<pid>.env`, writes its pid to `awww-daemon.<namespace>.pid` as
  * the socket it listens on, and stays alive under that name. While
@@ -184,7 +184,10 @@ const AWWW_NAMESPACE_OF_ARGS = [
  * What each daemon shows is kept in `awww-daemon.<pid>.shown`, one
  * `<screen>\t<image>` line a draw and `<screen>\t-` a clear: read it with `awwwShown`.
  */
-export const writeFakeAwww = (bin: FakeBin, help: string = BACKEND_HELP.awwwImgNoCache): void => {
+export const writeFakeAwww = (
+  bin: FakeBin,
+  help: string = HOST_PROGRAM_HELP.awwwImgNoCache,
+): void => {
   const log = quote(bin.logDir)
   writeScript(
     bin,
@@ -192,7 +195,7 @@ export const writeFakeAwww = (bin: FakeBin, help: string = BACKEND_HELP.awwwImgN
     [
       // Without a layer shell the real daemon exits at once, saying why
       `if [ -e ${log}/awww-daemon.fail ]; then cat ${log}/awww-daemon.fail >&2; exit 1; fi`,
-      `printf '%s\\0' "$@" $'\\x1e' > ${log}/backend.$$.args`,
+      `printf '%s\\0' "$@" $'\\x1e' > ${log}/host-program.$$.args`,
       recordAwwwEnv(`${log}/awww-daemon.$$.env`),
       AWWW_NAMESPACE_OF_ARGS,
       `echo $$ > ${log}/"awww-daemon.$namespace.pid"`,
@@ -422,7 +425,7 @@ export const callsOf = (bin: FakeBin, name: string): string[][] => {
 /** One live process of a run, read from /proc. */
 export interface RunProcess {
   pid: number
-  /** The argv it was started with, exactly; for the fake backend, without the program name. */
+  /** The argv it was started with, exactly; for the fake host program, without the program name. */
   args: string[]
   /** Its command line as `pkill -f` sees it. */
   commandLine: string
@@ -449,7 +452,7 @@ const carriesMarker = (pid: number, runId: string) =>
 
 // Whether a fake has become the program it stands for. Until its `exec` is done it is
 // still bash, and /proc shows no environment for a moment while it changes over
-const isBackend = (pid: number) => {
+const isHostProgram = (pid: number) => {
   const commandLine = readProc(pid, 'cmdline')
   return Boolean(commandLine) && !/^\S*bash\0/.test(commandLine ?? '')
 }
@@ -459,10 +462,10 @@ const isAlive = (pid: number) => {
   return state !== null && state !== 'Z' && state !== 'X'
 }
 
-// The argv a backend recorded, or null while it is still writing it: the shell
+// The argv a host program recorded, or null while it is still writing it: the shell
 // creates the file empty before printf fills it, so a reader can catch it part way
 const recordedArgs = (bin: FakeBin, pid: number): string[] | null => {
-  const recorded = fs.readFileSync(path.join(bin.logDir, `backend.${pid}.args`), 'utf8')
+  const recorded = fs.readFileSync(path.join(bin.logDir, `host-program.${pid}.args`), 'utf8')
   const end = `${CALL_END}\0`
   if (!recorded.endsWith(end)) return null
   const args = recorded.slice(0, -end.length)
@@ -470,16 +473,16 @@ const recordedArgs = (bin: FakeBin, pid: number): string[] | null => {
 }
 
 /**
- * Every fake backend of this run still alive that has finished recording its argv
+ * Every fake host program of this run still alive that has finished recording its argv
  * and runs under its own command line, by the pids it recorded. A pid the system reused for another process is left
  * out, as it no longer carries the marker.
  */
-export const liveBackends = (bin: FakeBin): RunProcess[] =>
+export const liveHostPrograms = (bin: FakeBin): RunProcess[] =>
   fs
     .readdirSync(bin.logDir)
-    .flatMap((file) => /^backend\.(\d+)\.args$/.exec(file)?.[1] ?? [])
+    .flatMap((file) => /^host-program\.(\d+)\.args$/.exec(file)?.[1] ?? [])
     .map(Number)
-    .filter((pid) => isAlive(pid) && isBackend(pid) && carriesMarker(pid, bin.runId))
+    .filter((pid) => isAlive(pid) && isHostProgram(pid) && carriesMarker(pid, bin.runId))
     .flatMap((pid) => {
       const args = recordedArgs(bin, pid)
       if (args === null) return []
@@ -500,7 +503,7 @@ export const processAlive = isAlive
 /**
  * Start a process of this run that is not the app's: `commandLine` becomes its
  * whole argv[0], as `pkill -f` sees it. For decoys that must survive, and for
- * backends a crashed run left behind, which the app must clear.
+ * host programs a crashed run left behind, which the app must clear.
  */
 export const spawnRunProcess = (bin: FakeBin, commandLine: string): number => {
   const child = spawn(

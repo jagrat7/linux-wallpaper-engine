@@ -20,24 +20,24 @@ export type InvalidationKey =
   | 'remote.controls'
 
 export interface AppSettings {
-  // Performance settings (backend supported)
+  // Performance settings (host program supported)
   fps: number
   maxRefreshRate: number | null // null means auto-detect
   pauseOnFullscreen: boolean
 
-  // Audio settings (backend supported)
+  // Audio settings (host program supported)
   volume: number
   silent: boolean
   noAutomute: boolean
   audioProcessing: boolean
 
-  // Display settings (backend supported)
+  // Display settings (host program supported)
   defaultScaling: ScalingOption
   disableMouse: boolean
   disableParallax: boolean
   disableParticles: boolean
 
-  // Paths (backend supported)
+  // Paths (host program supported)
   assetsDir: string | null
 
   /**
@@ -54,7 +54,7 @@ export interface AppSettings {
    */
   localFolders: string[]
 
-  // App settings (not backend, managed by our app)
+  // App settings (not host program, managed by our app)
   theme: ThemeOption
   launchOnLogin: boolean
   enableSystemTray: boolean

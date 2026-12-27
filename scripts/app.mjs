@@ -152,7 +152,7 @@ const dev = async () => {
     console.log('Launched Electron app. Type rs in terminal to restart main process.')
   }
 
-  // SIGTERM first so the app can stop its wallpaper backends; SIGKILL if it hangs
+  // SIGTERM first so the app can stop its wallpaper host programs; SIGKILL if it hangs
   const stopElectron = () =>
     new Promise((resolve) => {
       const child = electron

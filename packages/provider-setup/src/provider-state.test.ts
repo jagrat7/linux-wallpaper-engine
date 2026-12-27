@@ -2,9 +2,9 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
 import { params } from '#test/helpers/arbitraries'
 import {
-  WALLPAPER_ENGINE_BACKEND,
-  type BackendInstall,
-  type BackendState,
+  WALLPAPER_ENGINE_HOST_PROGRAM,
+  type HostProgramInstall,
+  type HostProgramState,
   type InstallRoute,
   type ProviderSnapshot,
 } from '@wallpaperx/contracts/provider'
@@ -17,21 +17,27 @@ import {
 } from './provider-state'
 
 const steam = (
-  backendInstalled: boolean,
+  hostProgramInstalled: boolean,
   status: NonNullable<ProviderSnapshot['built']>['status'] = { state: 'ready' },
 ): ProviderSnapshot => ({
   id: 'steam',
   built: { status, wallpaperCount: 3 },
-  backends: [
-    { kind: 'wallpaper-engine', backend: WALLPAPER_ENGINE_BACKEND, installed: backendInstalled },
+  hostPrograms: [
+    {
+      kind: 'wallpaper-engine',
+      hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
+      installed: hostProgramInstalled,
+    },
   ],
 })
 
-// Steam with its backend in `state`
-const steamWith = (state: BackendState): ProviderSnapshot => ({
+// Steam with its host program in `state`
+const steamWith = (state: HostProgramState): ProviderSnapshot => ({
   id: 'steam',
   built: { status: { state: 'ready' }, wallpaperCount: 0 },
-  backends: [{ kind: 'wallpaper-engine', backend: WALLPAPER_ENGINE_BACKEND, ...state }],
+  hostPrograms: [
+    { kind: 'wallpaper-engine', hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM, ...state },
+  ],
 })
 
 const route: InstallRoute = {
@@ -40,7 +46,7 @@ const route: InstallRoute = {
   package: 'linux-wallpaperengine-git',
   elevated: true,
 }
-const install = (state: BackendInstall['state']): BackendInstall => ({
+const install = (state: HostProgramInstall['state']): HostProgramInstall => ({
   kind: 'install',
   route,
   state,
@@ -50,7 +56,7 @@ const install = (state: BackendInstall['state']): BackendInstall => ({
 })
 
 describe('providerState', () => {
-  it('is installed when it is built, its backend is there and it is ready', () => {
+  it('is installed when it is built, its host program is there and it is ready', () => {
     expect(providerState(steam(true))).toBe('installed')
   })
 
@@ -60,14 +66,14 @@ describe('providerState', () => {
     )
   })
 
-  it('needs its backend when one is missing, whatever its status', () => {
-    expect(providerState(steam(false))).toBe('needs-backend')
-    expect(providerState(steam(false, { state: 'unavailable' }))).toBe('needs-backend')
+  it('needs its host program when one is missing, whatever its status', () => {
+    expect(providerState(steam(false))).toBe('needs-host-program')
+    expect(providerState(steam(false, { state: 'unavailable' }))).toBe('needs-host-program')
   })
 
-  it('needs its backend when it is there but does not start', () => {
+  it('needs its host program when it is there but does not start', () => {
     expect(providerState(steamWith({ installed: true, broken: 'symbol lookup error' }))).toBe(
-      'needs-backend',
+      'needs-host-program',
     )
   })
 
@@ -75,7 +81,7 @@ describe('providerState', () => {
     expect(
       providerState({
         id: 'wallhaven',
-        backends: [{ kind: 'image', backend: null, installed: false }],
+        hostPrograms: [{ kind: 'image', hostProgram: null, installed: false }],
       }),
     ).toBe('coming')
   })
@@ -83,7 +89,7 @@ describe('providerState', () => {
 
 describe('isInstalledState', () => {
   it('counts installed and unavailable providers as installed', () => {
-    const states: ProviderState[] = ['installed', 'unavailable', 'needs-backend', 'coming']
+    const states: ProviderState[] = ['installed', 'unavailable', 'needs-host-program', 'coming']
     expect(states.map(isInstalledState)).toEqual([true, true, false, false])
   })
 })
@@ -93,13 +99,13 @@ describe('providerProblem', () => {
     expect(providerProblem(steam(true))).toBeUndefined()
   })
 
-  it('names the missing backend first', () => {
+  it('names the missing host program first', () => {
     expect(providerProblem(steam(false, { state: 'unavailable', message: 'No library' }))).toBe(
       'linux-wallpaperengine is not installed',
     )
   })
 
-  it('says a broken backend does not start', () => {
+  it('says a broken host program does not start', () => {
     expect(providerProblem(steamWith({ installed: true, broken: 'it crashed (SIGSEGV)' }))).toBe(
       'linux-wallpaperengine does not start: it crashed (SIGSEGV)',
     )
@@ -113,35 +119,40 @@ describe('providerProblem', () => {
   })
 
   it('is nothing for a provider not in this version', () => {
-    expect(providerProblem({ id: 'wallhaven', backends: [] })).toBeUndefined()
+    expect(providerProblem({ id: 'wallhaven', hostPrograms: [] })).toBeUndefined()
   })
 })
 
 describe('providerSetup', () => {
-  it('configures a provider whose backends are installed and start', () => {
+  it('configures a provider whose host programs are installed and start', () => {
     expect(providerSetup(steamWith({ installed: true }))).toEqual({ kind: 'configure' })
   })
 
-  it('installs a missing backend when the app has a route', () => {
+  it('installs a missing host program when the app has a route', () => {
     expect(providerSetup(steamWith({ installed: false, route }))).toEqual({
       kind: 'install',
-      backend: WALLPAPER_ENGINE_BACKEND,
+      hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
       route,
     })
   })
 
-  it('reinstalls a broken backend, and carries the install that failed', () => {
+  it('reinstalls a broken host program, and carries the install that failed', () => {
     const failed = { ...install('failed'), error: 'yay exited with code 1.' }
     expect(
       providerSetup(steamWith({ installed: true, broken: 'gone', route, install: failed })),
-    ).toEqual({ kind: 'reinstall', backend: WALLPAPER_ENGINE_BACKEND, route, last: failed })
+    ).toEqual({
+      kind: 'reinstall',
+      hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
+      route,
+      last: failed,
+    })
   })
 
   it('shows a running install', () => {
     const running = install('running')
     expect(providerSetup(steamWith({ installed: false, route, install: running }))).toEqual({
       kind: 'installing',
-      backend: WALLPAPER_ENGINE_BACKEND,
+      hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
       install: running,
     })
   })
@@ -151,13 +162,13 @@ describe('providerSetup', () => {
       providerSetup(steamWith({ installed: false, unsupported: 'No package for Debian.' })),
     ).toEqual({
       kind: 'manual',
-      backend: WALLPAPER_ENGINE_BACKEND,
+      hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
       reason: 'No package for Debian.',
     })
   })
 
   it('has nothing for a provider not in this version', () => {
-    expect(providerSetup({ id: 'wallhaven', backends: [] })).toBeUndefined()
+    expect(providerSetup({ id: 'wallhaven', hostPrograms: [] })).toBeUndefined()
   })
 })
 
@@ -168,7 +179,7 @@ const anyRoute = fc.record({
   elevated: fc.boolean(),
 }) as fc.Arbitrary<InstallRoute>
 
-const anyState: fc.Arbitrary<BackendState> = fc
+const anyState: fc.Arbitrary<HostProgramState> = fc
   .record({
     installed: fc.boolean(),
     broken: fc.option(fc.constant('it crashed (SIGSEGV)'), { nil: undefined }),
@@ -185,20 +196,20 @@ const anyState: fc.Arbitrary<BackendState> = fc
         phase: fc.constantFrom('starting', 'building', 'installing'),
         output: fc.constant([]),
         startedAt: fc.nat(),
-      }) as fc.Arbitrary<BackendInstall>,
+      }) as fc.Arbitrary<HostProgramInstall>,
       { nil: undefined },
     ),
   })
   .map((state) => ({
     ...state,
-    // A backend that is not installed cannot be broken or too old, and one that does
+    // A host program that is not installed cannot be broken or too old, and one that does
     // not start never ran its help, so it is never called unusable as well
     broken: state.installed ? state.broken : undefined,
     unusable: state.installed && !state.broken ? state.unusable : undefined,
   }))
 
-describe('for any backend state', () => {
-  it('gives the one button and the problem that follow from the backend state', () => {
+describe('for any host program state', () => {
+  it('gives the one button and the problem that follow from the host program state', () => {
     fc.assert(
       fc.property(anyState, (state) => {
         const snapshot = steamWith(state)
@@ -208,7 +219,7 @@ describe('for any backend state', () => {
         if (state.install?.state === 'running') {
           expect(setup).toEqual({
             kind: 'installing',
-            backend: WALLPAPER_ENGINE_BACKEND,
+            hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
             install: state.install,
           })
         } else if (!needsWork) {
@@ -216,20 +227,20 @@ describe('for any backend state', () => {
         } else if (!state.route) {
           expect(setup).toEqual({
             kind: 'manual',
-            backend: WALLPAPER_ENGINE_BACKEND,
+            hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
             reason: state.unsupported,
           })
         } else {
           expect(setup).toEqual({
             kind: state.installed ? 'reinstall' : 'install',
-            backend: WALLPAPER_ENGINE_BACKEND,
+            hostProgram: WALLPAPER_ENGINE_HOST_PROGRAM,
             route: state.route,
             // Only a version the app cannot drive is an update; a broken one is reinstalled
             ...(state.unusable && { update: true }),
             ...(state.install && { last: state.install }),
           })
         }
-        expect(providerState(snapshot)).toBe(needsWork ? 'needs-backend' : 'installed')
+        expect(providerState(snapshot)).toBe(needsWork ? 'needs-host-program' : 'installed')
         expect(providerProblem(snapshot)).toBe(
           !state.installed
             ? 'linux-wallpaperengine is not installed'

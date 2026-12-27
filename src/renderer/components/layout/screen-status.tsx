@@ -73,7 +73,7 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
     )
   }
 
-  // The backend rotates a playlist's wallpapers itself, so the picture and title are only the
+  // The host program rotates a playlist's wallpapers itself, so the picture and title are only the
   // one it started with: the playlist's name stands in for them
   const name = playlist?.name ?? title
 

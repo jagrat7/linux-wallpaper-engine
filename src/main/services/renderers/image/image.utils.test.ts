@@ -1,13 +1,13 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
-import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
+import { IMAGE_HOST_PROGRAM } from '@wallpaperx/contracts/provider'
 import { params } from '#test/helpers/arbitraries'
 import { imageScreenPattern, swaybgArgs, swaybgMode } from './image.utils'
 
 describe('swaybgArgs', () => {
-  it('passes only the flags IMAGE_BACKEND requires, so a swaybg the check lets through takes them all', () => {
+  it('passes only the flags IMAGE_HOST_PROGRAM requires, so a swaybg the check lets through takes them all', () => {
     const flags = swaybgArgs('DP-1', '/a.png', 'fill').filter((arg) => arg.startsWith('--'))
-    expect(flags).toEqual(IMAGE_BACKEND.requires?.flags)
+    expect(flags).toEqual(IMAGE_HOST_PROGRAM.requires?.flags)
   })
 
   it('gives the screen, the file and the mode each as their own argument', () => {

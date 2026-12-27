@@ -1,7 +1,7 @@
 import { useAtom, useAtomValue } from '@effect/atom-react'
 import { AlertTriangle, Check } from 'lucide-react'
 import {
-  WALLPAPER_ENGINE_BACKEND,
+  WALLPAPER_ENGINE_HOST_PROGRAM,
   type ProviderId,
   type RendererId,
 } from '@wallpaperx/contracts/provider'
@@ -28,16 +28,16 @@ import {
 } from '@/components/ui/dialog'
 import { dataOf, rpcMutation, rpcQuery } from '@/lib/rpc'
 
-interface BackendNotInstalledDialogProps {
+interface HostProgramNotInstalledDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** The kind that failed to start, which decides the backend: Wallpaper Engine's, or the image renderer in use. */
+  /** The kind that failed to start, which decides the host program: Wallpaper Engine's, or the image renderer in use. */
   kind: WallpaperKind
 }
 
 type Setup = ProviderSetup | RendererSetup
 
-interface BackendTarget {
+interface HostProgramTarget {
   label: string
   setup?: Setup
   problem?: string
@@ -46,17 +46,17 @@ interface BackendTarget {
   renderer?: RendererId
 }
 
-// The backend `kind` draws with now, where it stands, and how to install it
-const backendFor = (
+// The host program `kind` draws with now, where it stands, and how to install it
+const hostProgramFor = (
   catalog: Catalog | undefined,
   kind: WallpaperKind,
-): BackendTarget | undefined => {
+): HostProgramTarget | undefined => {
   if (kind === 'image') {
     const image = catalog?.renderers.find((renderers) => renderers.kind === 'image')
     const option = image?.options.find((candidate) => candidate.id === image.active)
     if (!option) return undefined
     return {
-      label: option.backend.label,
+      label: option.hostProgram.label,
       setup: rendererSetup(option),
       problem: rendererProblem(option),
       provider: 'local',
@@ -65,7 +65,7 @@ const backendFor = (
   }
   const steam = catalog?.providers.find((snapshot) => snapshot.id === 'steam')
   return {
-    label: WALLPAPER_ENGINE_BACKEND.label,
+    label: WALLPAPER_ENGINE_HOST_PROGRAM.label,
     setup: steam ? providerSetup(steam) : undefined,
     problem: steam ? providerProblem(steam) : undefined,
     provider: 'steam',
@@ -74,21 +74,21 @@ const backendFor = (
 
 const installAtom = rpcMutation('provider.mutate', { invalidates: ['wallpaper.getWallpapers'] })
 
-/** Apply found the backend missing: say which, and install it from here when the app can. */
-export function BackendNotInstalledDialog({
+/** Apply found the host program missing: say which, and install it from here when the app can. */
+export function HostProgramNotInstalledDialog({
   open,
   onOpenChange,
   kind,
-}: BackendNotInstalledDialogProps) {
+}: HostProgramNotInstalledDialogProps) {
   const catalog = useAtomValue(
     rpcQuery('wallpaper.getWallpapers', undefined, { enabled: open }),
     dataOf,
   )
   const [install, startInstall] = useAtom(installAtom)
-  const target = backendFor(catalog, kind)
+  const target = hostProgramFor(catalog, kind)
   const setup = target?.setup
   const ready = setup?.kind === 'configure' || setup?.kind === 'ready'
-  const label = target?.label ?? 'The backend'
+  const label = target?.label ?? 'The host program'
   const title = ready
     ? `${label} is installed`
     : setup?.kind === 'reinstall'
