@@ -53,7 +53,7 @@ const settingsUpdate = fc.record(
         .map(([w, h]) => `${w}x${h}`),
       { nil: null },
     ),
-    theme: fc.constantFrom('light', 'dark', 'steam', 'system', 'hard-light'),
+    theme: fc.constantFrom('light', 'dark', 'steam', 'dusk', 'system', 'hard-light'),
     filterTags: fc.array(fc.string({ maxLength: 6 }), { maxLength: 3 }),
   },
   { requiredKeys: [] },

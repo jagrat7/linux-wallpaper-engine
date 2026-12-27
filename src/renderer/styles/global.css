@@ -2,7 +2,7 @@
 @import 'tw-animate-css';
 @plugin "tailwind-scrollbar";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *, .dusk *));
 
 /* Shared variables */
 :root {
@@ -166,6 +166,47 @@
   --warning: oklch(0.75 0.15 80);
   --warning-foreground: oklch(1 0 0);
   --search-bg: oklch(0.47 0.08 240);
+}
+
+/* The app icon's colors: plum ink surfaces, the penguin's orange lenses, blossom pink on what is
+   hovered or selected, and the wave's turquoise on focus */
+.dusk {
+  color-scheme: dark;
+  --background: oklch(0.165 0.018 325);
+  --foreground: oklch(0.95 0.012 340);
+  --card: oklch(0.205 0.022 325);
+  --card-foreground: oklch(0.95 0.012 340);
+  --popover: oklch(0.205 0.022 325);
+  --popover-foreground: oklch(0.95 0.012 340);
+  --primary: oklch(0.74 0.17 52);
+  --primary-foreground: oklch(0.2 0.03 40);
+  --secondary: oklch(0.275 0.028 325);
+  --secondary-foreground: oklch(0.95 0.012 340);
+  --muted: oklch(0.265 0.026 325);
+  --muted-foreground: oklch(0.74 0.025 335);
+  --accent: oklch(0.315 0.045 340);
+  --accent-foreground: oklch(0.89 0.06 350);
+  --destructive: oklch(0.7 0.19 14);
+  --destructive-foreground: oklch(0.7 0.19 14);
+  --border: oklch(0.88 0.04 335 / 15%);
+  --input: oklch(0.88 0.04 335 / 20%);
+  --ring: oklch(0.77 0.115 200);
+  --chart-1: oklch(0.74 0.17 52);
+  --chart-2: oklch(0.77 0.115 200);
+  --chart-3: oklch(0.82 0.09 350);
+  --chart-4: oklch(0.85 0.15 95);
+  --chart-5: oklch(0.6 0.2 14);
+  --sidebar-foreground: oklch(0.95 0.012 340);
+  --sidebar-primary: var(--sidebar-accent);
+  --sidebar-primary-foreground: var(--sidebar-accent-foreground);
+  --sidebar-accent: oklch(0.315 0.045 340);
+  --sidebar-accent-foreground: oklch(0.89 0.06 350);
+  --sidebar-border: oklch(0.88 0.04 335 / 15%);
+  --sidebar-ring: oklch(0.77 0.115 200);
+  --success: oklch(0.76 0.17 152);
+  --success-foreground: oklch(0.2 0.03 152);
+  --warning: oklch(0.86 0.16 98);
+  --warning-foreground: oklch(0.2 0.03 98);
 }
 
 /* System theme tokens are supplied by XDG Portal and optional palette providers */

@@ -27,8 +27,8 @@ function themeFromHash() {
   history.replaceState(history.state, '', url)
 }
 
-/** Starts the page in light or dark as the user's theme is: Steam is a dark theme, and System
-    follows the desktop's scheme. */
+/** Starts the page in light or dark as the user's theme is: Steam and Dusk are dark themes, and
+    System follows the desktop's scheme. */
 function themeFromSite() {
   let mode: string = DEFAULT_SETTINGS.theme
   try {
@@ -39,6 +39,7 @@ function themeFromSite() {
   const dark =
     mode === 'dark' ||
     mode === 'steam' ||
+    mode === 'dusk' ||
     (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.classList.toggle('dark', dark)
 }

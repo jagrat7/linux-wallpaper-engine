@@ -198,9 +198,10 @@ Then simply consume the package:
 
 <br />
 
-- **Theming** — Choose from Light, Dark, Steam, Hard Light, or System themes
+- **Theming** — Choose from Light, Dark, Steam, Dusk, Hard Light, or System themes
 ![Theming](dark.png)
 ![Theming](steam.png)
+![Theming](dusk.png)
 ![Theming](light-mode.png)
 
 <br />
