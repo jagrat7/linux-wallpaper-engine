@@ -10,7 +10,7 @@ The full list from the December 2026 parity review: open items first, then partl
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
-| 3 | Scripts | [x] Scripts on layers, groups, sounds, particles, effects and the scene, with their settings, test runs, errors and logs. [ ] Autocomplete is still open; see [SceneScript](#scenescript) |
+| 3 | Scripts | [x] Scripts on layers, groups, sounds, particles, effects and the scene, with their settings, test runs, errors, logs and autocomplete; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
@@ -59,6 +59,8 @@ This is large because it needs a model import pipeline (meshes, materials, skele
 
 **Create → Scripts** lists every property that takes a script: those of layers, groups, sounds and particles, active effects and whether they are shown, and the scene options. **Test scripts** plays the draft from a temporary copy of the project, with its own `localStorage`. Its console lists errors and `console.log` output, each linked to its property. Nothing is saved until **Save scripts**, which is one undo step. Clearing a script detaches it.
 
+The code field is CodeMirror, loaded with the dialog. Its completions follow the types in Wallpaper Engine's own `ui/dist/monaco/autocomplete/lib.sceneScript.d.ts`, read from the user's install because the file carries no licence to ship it (`src/renderer/components/maker/scene-script-api.ts`). Without that file only JavaScript's own names are completed. It suggests the whole Wallpaper Engine API, part of which our renderer lacks: a layer has its scripted properties, `size` and `getTextureAnimation`, but not `getParent`, `getEffect` or `getAnimation`. A test reports those as errors.
+
 A test also reports what a script declares with `createScriptProperties`, and the editor shows a control for each value. Changing one restarts a running test. Only changed values are saved.
 
 Scripts are kept in `maker.json` and written to `scene.json` as `{ value, script, scriptproperties }`, next to a user binding if the property has one (`src/main/utils/maker-scripts.ts`).
@@ -67,8 +69,7 @@ The renderer runs scripts in `Scripting/ScriptEngine.cpp`. On v1.3.3 and older, 
 
 Still open:
 
-- Autocomplete and syntax colouring; the editor is a plain text field with a starter snippet.
-- The script API our renderer lacks, such as `thisLayer.getEffect`. A test reports an error.
+- The script API our renderer lacks, such as `thisLayer.getEffect`. The editor suggests it, and a test reports an error.
 - Driving a declared value from a user property. Wallpaper Engine allows it.
 - HDR, and HDR bloom's scatter, iterations, threshold and smoothing. The renderer reads them once.
 

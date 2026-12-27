@@ -1020,6 +1020,13 @@ export async function makerPreviewResponse(
     const output = scriptConsoles.get(testSession ?? '') ?? { errors: {}, logs: [], properties: {} }
     return Response.json(output, { headers })
   }
+  if (url.searchParams.has('declarations')) {
+    // Wallpaper Engine's own, read from its install: nothing in them allows shipping them
+    const { install } = await snapshot()
+    const file = '../ui/dist/monaco/autocomplete/lib.sceneScript.d.ts'
+    const source = install && fs.readFile(path.join(install.assetsDir, file), 'utf8')
+    return new Response((await source?.catch(() => null)) ?? '', { headers })
+  }
   const test = request.method === 'POST' && url.searchParams.has('draft')
   if (!test && request.method === 'POST') {
     const frames = pointerStreams.get(request.url)

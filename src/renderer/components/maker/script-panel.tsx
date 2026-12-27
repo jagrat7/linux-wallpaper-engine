@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { CodeXml, Play, Square, Trash2 } from 'lucide-react'
 import {
   makerPreviewUrl,
@@ -8,12 +8,14 @@ import {
 } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import { DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { Textarea } from '@/components/ui/textarea'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { usePreviewStream } from '@/hooks/use-preview-stream'
 import { cn } from '@/lib/utils'
 import { withScripts, type ScriptTarget, type ScriptValues } from './scene-scripts'
 import { ScriptControls } from './script-controls'
+
+// The code editor is large, and only this dialog needs it
+const ScriptCode = lazy(() => import('./script-code'))
 
 export interface ScriptEditorProps {
   id: string
@@ -64,7 +66,7 @@ export function ScriptPanel({
   const [test, setTest] = useState<{ document: MakerDocument; url: string } | null>(null)
   const [stuck, setStuck] = useState<string | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const code = useRef<HTMLTextAreaElement>(null)
+  const code = useRef<HTMLElement>(null)
   const rerun = useRef<ReturnType<typeof setTimeout>>(undefined)
   const live = usePreviewStream(canvas, test?.url ?? null, test?.document)
 
@@ -223,17 +225,16 @@ export function ScriptPanel({
             )}
           </div>
           <div className="flex min-h-32 flex-1 gap-3">
-            <Textarea
-              key={current.id}
-              ref={code}
-              aria-label="SceneScript source"
-              spellCheck={false}
-              wrap="off"
-              className="bg-muted/30 [field-sizing:fixed] h-full min-w-0 flex-1 resize-none font-mono text-sm leading-6"
-              value={source(current)}
-              placeholder={starter}
-              onChange={(event) => edit(event.target.value)}
-            />
+            <Suspense fallback={<div className="min-w-0 flex-1" />}>
+              <ScriptCode
+                key={current.id}
+                focusRef={code}
+                value={source(current)}
+                onChange={edit}
+                valueType={current.type.split(' ')[0]}
+                hint={starter}
+              />
+            </Suspense>
             {test && (
               <div className="flex w-2/5 items-center justify-center rounded-md bg-black">
                 <canvas

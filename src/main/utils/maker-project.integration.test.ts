@@ -442,6 +442,31 @@ describe('scene project generator', () => {
     30000,
   )
 
+  it('reads the script declarations from the install, and gives none without one', async () => {
+    const root = path.join(scratch, 'install')
+    const declarations = path.join(root, 'ui/dist/monaco/autocomplete')
+    const read = async (install: { root: string; assetsDir: string } | null) => {
+      const request = new Request('maker-preview://project/api?declarations')
+      const response = await makerPreviewResponse(request, async () => ({
+        install,
+        canRender: false,
+        canStream: false,
+        canEditLive: false,
+        projects: [],
+      }))
+      return response.text()
+    }
+    const install = { root, assetsDir: path.join(root, 'assets') }
+    expect(await read(null)).toBe('')
+    expect(await read(install)).toBe('')
+    await fs.mkdir(declarations, { recursive: true })
+    await fs.writeFile(
+      path.join(declarations, 'lib.sceneScript.d.ts'),
+      'declare let engine: IEngine',
+    )
+    expect(await read(install)).toBe('declare let engine: IEngine')
+  })
+
   it('writes scripts on particles, sounds, groups, effects and the scene, with their settings', () => {
     const document = rippling()
     const script = 'export function update(value) { return value }'
