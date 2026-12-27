@@ -12,6 +12,7 @@ import {
   MAKER_TEXT_PADDING,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
+  isMakerComposition,
   isMakerGroup,
   isMakerLayerTurnable,
   makerBindingName,
@@ -124,7 +125,8 @@ export const inOrder = <T extends { id: number }>(items: T[], ids: string[]): T[
 const without = <V>(record: Record<string, V> | undefined, key: string): Record<string, V> =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([entry]) => entry !== key))
 
-// A user property lives only as long as something is bound to it, and so does a dropdown's choice
+// A user property lives only as long as something is bound to it, and so does a dropdown's choice.
+// One an opened wallpaper came with stays, as what uses it may be something Create can't show
 const pruneProperties = (document: MakerDocument): MakerDocument => {
   const bindings = [
     ...Object.values(document.scene?.bindings ?? {}),
@@ -134,6 +136,7 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
     ]),
   ]
   const bound = new Set(bindings.map(makerBindingName))
+  const kept = new Set(document.source?.properties)
   const chosen = (name: string, value: string) =>
     bindings.some(
       (binding) =>
@@ -142,6 +145,7 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
   return {
     ...document,
     properties: document.properties.flatMap((property) => {
+      if (kept.has(property.name)) return [property]
       if (!bound.has(property.name)) return []
       if (property.type !== 'combo') return [property]
       const options = property.options?.filter(({ value }) => chosen(property.name, value)) ?? []
@@ -155,7 +159,10 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
 
 // A user property name no other uses: `base`, else `base_2`, `base_3` and so on
 const freeName = (document: MakerDocument, base: string): string => {
-  const taken = new Set(document.properties.map((userProperty) => userProperty.name))
+  const taken = new Set([
+    ...document.properties.map((userProperty) => userProperty.name),
+    ...(document.source?.properties ?? []),
+  ])
   let name = base
   for (let attempt = 2; taken.has(name); attempt++) name = `${base}_${attempt}`
   return name
@@ -175,14 +182,29 @@ export type NewLayerKind = MakerLayerKind | 'composition'
 
 /** What a layer was added as: its kind, or a composition layer for a picture without one. */
 export const layerKind = (layer: MakerLayer): NewLayerKind =>
-  layer.kind === 'image' && layer.texture === undefined ? 'composition' : layer.kind
+  isMakerComposition(layer) ? 'composition' : layer.kind
 
-/** The group a layer is in, if it is in one. */
-export const layerGroup = (layer: MakerLayer): number | undefined =>
-  layer.kind === 'image' || layer.kind === 'solid' ? layer.parent : undefined
+/** The group a layer is in, if it is in one. In an opened wallpaper it can be any other layer. */
+export const layerGroup = (layer: MakerLayer): number | undefined => layer.parent
 
-// A group's layers stay right under it in the list, in their own order, so a group stacks as one
-const keepGroupsTogether = (layers: MakerLayer[]): MakerLayer[] => {
+/** The ids of the layers that move with one: those in it, and those in them. */
+export function layersWithin(document: MakerDocument, id: number): Set<number> {
+  const within = new Set([id])
+  for (let size = 0; size < within.size;) {
+    size = within.size
+    for (const layer of document.layers) {
+      const parent = layerGroup(layer)
+      if (parent !== undefined && within.has(parent)) within.add(layer.id)
+    }
+  }
+  within.delete(id)
+  return within
+}
+
+// A group's layers stay right under it in the list, in their own order, so a group stacks as one.
+// An opened wallpaper draws them wherever it lists them, which moving them would change
+const keepGroupsTogether = (document: MakerDocument, layers: MakerLayer[]): MakerLayer[] => {
+  if (document.source) return layers
   const grouped = (layer: MakerLayer) =>
     layers.some((group) => isMakerGroup(group) && group.id === layerGroup(layer))
   return layers.flatMap((layer) => {
@@ -198,45 +220,46 @@ const keepGroupsTogether = (layers: MakerLayer[]): MakerLayer[] => {
  */
 export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocument => ({
   ...document,
-  layers: keepGroupsTogether(inOrder(document.layers, ids.toReversed())),
+  layers: keepGroupsTogether(document, inOrder(document.layers, ids.toReversed())),
 })
+
+/** Whether a layer can go in `parent`, which it can't when that is in it. */
+export const canContain = (document: MakerDocument, parent: number | undefined, id: number) =>
+  parent !== id && (parent === undefined || !layersWithin(document, id).has(parent))
 
 /**
  * Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`).
  * It keeps its place and turn on the canvas, whichever way the groups are turned.
  */
-export const setLayerGroup = (
+export function setLayerGroup(
   document: MakerDocument,
   id: number,
   parent: number | undefined,
-): MakerDocument => ({
-  ...document,
-  layers: keepGroupsTogether(
-    document.layers.map((layer) =>
-      layer.id === id &&
-      !layerLocked(document, layer) &&
-      !followedPath(document, layer) &&
-      (layer.kind === 'image' || layer.kind === 'solid')
-        ? regroup(layer, parent, document)
-        : layer,
-    ),
-  ),
-})
+): MakerDocument {
+  const layer = document.layers.find((item) => item.id === id)
+  if (
+    (layer?.kind !== 'image' && layer?.kind !== 'solid') ||
+    !canContain(document, parent, id) ||
+    layerLocked(document, layer) ||
+    followedPath(document, layer)
+  )
+    return document
+  const next = regroup(document, id, parent)
+  return { ...next, layers: keepGroupsTogether(next, next.layers) }
+}
 
 /** Removes a layer; a removed group's layers stay where they are. */
-export const removeLayer = (document: MakerDocument, id: number): MakerDocument => {
+export function removeLayer(document: MakerDocument, id: number): MakerDocument {
   // What follows a removed path stays where it was on it
   const free = document.layers
     .filter((layer) => 'follow' in layer && layer.follow?.source === id)
     .reduce((current, layer) => detachPath(current, layer.id), document)
+  const freed = free.layers
+    .filter((layer) => layerGroup(layer) === id)
+    .reduce((current, layer) => regroup(current, layer.id, undefined), free)
   return pruneProperties({
-    ...free,
-    layers: free.layers.flatMap((layer) => {
-      if (layer.id === id) return []
-      return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
-        ? [regroup(layer, undefined, free)]
-        : [layer]
-    }),
+    ...freed,
+    layers: freed.layers.filter((layer) => layer.id !== id),
   })
 }
 
@@ -327,6 +350,13 @@ const placeOnAxis = (value: number, current: number, size: number, free: boolean
 }
 
 /**
+ * Whether a layer's own place can lie past the canvas: in a group that moves, scales or turns it,
+ * and in an opened wallpaper, which often starts particles and pictures outside it.
+ */
+export const canLeaveCanvas = (document: MakerDocument, layer: MakerLayer): boolean =>
+  document.source !== undefined || layerBox(layer, document).parentAxes !== undefined
+
+/**
  * Moves a layer's centre to a point on the canvas, in whole pixels from the top left. The exact
  * centre and an axis left as it was are kept, even off the pixel grid on an odd-sized canvas. A
  * move that changes nothing returns the same document, so it is not an edit. In a turned group a
@@ -340,17 +370,16 @@ export function moveLayer(
   const layer = document.layers.find((candidate) => candidate.id === id)
   if (!layer || layerLocked(document, layer) || followedPath(document, layer)) return document
   const start = firstPose(layer, document).origin
-  // In a group that moves, scales or turns it, a layer's own place can lie past the canvas
-  const free = layerBox(layer, document).parentAxes !== undefined
+  const free = canLeaveCanvas(document, layer)
   const dx = placeOnAxis(origin[0], start[0], document.width, free) - start[0]
   const dy = placeOnAxis(origin[1], start[1], document.height, free) - start[1]
   if (!dx && !dy) return document
+  const within = layersWithin(document, id)
   return {
     ...document,
-    layers: document.layers.map((current) => {
-      if (current.id !== id && (!isMakerGroup(layer) || layerGroup(current) !== id)) return current
-      return translateLayer(current, dx, dy)
-    }),
+    layers: document.layers.map((current) =>
+      current.id === id || within.has(current.id) ? translateLayer(current, dx, dy) : current,
+    ),
   }
 }
 
@@ -668,7 +697,7 @@ const effectOwner = (
   settings: instance,
   change: (document, update) => changeEffect(document, layerId, instance.id, update),
   name: instance.effect,
-  title: findMakerEffect(instance.effect)?.name ?? instance.effect,
+  title: effectName(instance),
 })
 
 const sceneOwner = (document: MakerDocument, section: string): Owner<MakerSceneSettings> => ({
@@ -800,6 +829,7 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
       : owner
   return pruneProperties({
     ...document,
+    properties: document.properties.filter((property) => property.name !== name),
     ...(document.scene && { scene: unbind(document.scene) }),
     layers: document.layers.map((layer) => {
       const unbound = unbind(layer)
@@ -1057,6 +1087,10 @@ export function layerLabel(layer: MakerLayer): string {
  */
 export type LayerPart = 'settings' | number
 
+/** What an effect is called: the name its author gave it, or the one in the catalog. */
+export const effectName = ({ name, effect }: MakerEffectInstance): string =>
+  name ?? findMakerEffect(effect)?.name ?? effect
+
 const SETTINGS_TITLES = {
   image: 'Look',
   model: '3D model',
@@ -1067,6 +1101,7 @@ const SETTINGS_TITLES = {
   sound: 'Sound',
   light: 'Light',
   group: 'Group',
+  kept: 'Layer',
 } as const
 
 /**
@@ -1082,7 +1117,7 @@ export const layerParts = (layer: MakerLayer): LayerPart[] => [
 export function partTitle(layer: MakerLayer, part: LayerPart): string {
   if (typeof part === 'number') {
     const effect = makerLayerEffects(layer).find(({ id }) => id === part)
-    return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
+    return effect ? effectName(effect) : 'Effect'
   }
   return SETTINGS_TITLES[layer.kind]
 }
@@ -1197,7 +1232,7 @@ interface GroupFrame {
 /** The group a layer is in, with the groups that one is in. */
 function groupFrame(document: MakerDocument, member: MakerLayer): GroupFrame | null {
   const group = document.layers.find(({ id }) => id === layerGroup(member))
-  if (group?.kind !== 'group' && group?.kind !== 'image') return null
+  if (!group) return null
   const pose = firstPose(group, document)
   const own = axes(isMakerLayerTurnable(pose) ? pose : {})
   const [x, y] = pose.origin
@@ -1492,35 +1527,51 @@ function anglesOf([across, down, facing]: Axes) {
   return { tiltX, tiltY, rotation }
 }
 
-/** A layer moved to another group, or out of one, that still shows where and how it did. */
-function regroup(
-  layer: MakerLayer & { kind: 'image' | 'solid' },
-  parent: number | undefined,
-  document: MakerDocument,
-): MakerLayer {
-  const box = layerBox(layer, document)
-  const frame = groupFrame(document, { ...layer, parent })
-  const group = frame?.still ? null : frame
-  if (!group && !box.parentAxes) return { ...layer, parent }
-  const sides = group?.axes ?? axes({})
-  const [groupX, groupY] = group?.origin ?? [0, 0]
-  const [restX, restY] = group?.rest ?? [0, 0]
-  const [x, y] = unscaled(
-    alongGroup(sides, box.left + box.width / 2 - groupX, box.top + box.height / 2 - groupY),
-    group?.scale,
-  )
+/** The document with a layer moved to another group, or out of one, that still shows where and how it did. */
+function regroup(document: MakerDocument, id: number, parent: number | undefined): MakerDocument {
+  const layer = document.layers.find((item) => item.id === id)
+  if (!layer) return document
+  const old = groupFrame(document, layer)
+  const next = groupFrame(document, { ...layer, parent })
+  const [from, to] = [old?.still ? null : old, next?.still ? null : next]
+  const place = (edit: (item: MakerLayer) => MakerLayer): MakerDocument =>
+    changeLayer(document, id, (item) => ({ ...edit(item), parent }))
+  if (!from && !to) return place((item) => item)
+
   const { origin } = firstPose(layer, document)
-  const within = ([a, b, c]: Axes, side: Vector): Vector => [
-    dot(a, side),
-    dot(b, side),
-    dot(c, side),
-  ]
-  const [across, down, facing] = boxAxes(box)
-  return {
-    ...translateLayer(layer, Math.round(restX + x) - origin[0], Math.round(restY + y) - origin[1]),
-    parent,
-    ...anglesOf([within(sides, across), within(sides, down), within(sides, facing)]),
+  const [canvasX, canvasY] = from ? inGroup(from, [origin[0], origin[1], 0]) : origin
+  const [x, y] = to
+    ? unscaled(alongGroup(to.axes, canvasX - to.origin[0], canvasY - to.origin[1]), to.scale)
+    : [canvasX, canvasY]
+  const dx = Math.round((to?.rest[0] ?? 0) + x) - origin[0]
+  const dy = Math.round((to?.rest[1] ?? 0) + y) - origin[1]
+  // What is in it is placed around it, and goes along
+  const within = layersWithin(document, id)
+  const moved = {
+    ...document,
+    layers: document.layers.map((item) =>
+      within.has(item.id) ? translateLayer(item, dx, dy) : item,
+    ),
   }
+  return changeLayer(moved, id, (item) => {
+    const placed = { ...translateLayer(item, dx, dy), parent }
+    if (!isMakerLayerTurnable(placed)) return placed
+    const sides = to?.axes ?? axes({})
+    const facing = ([a, b, c]: Axes, side: Vector): Vector => [
+      dot(a, side),
+      dot(b, side),
+      dot(c, side),
+    ]
+    const box = boxAxes(layerBox(layer, document))
+    const [sx, sy] = placed.scale ?? [1, 1]
+    const ratio = [0, 1].map((axis) => (from?.scale[axis] ?? 1) / (to?.scale[axis] || 1))
+    const scaled = ratio.some((share) => Math.abs(share - 1) > 1e-9)
+    return {
+      ...placed,
+      ...anglesOf([facing(sides, box[0]), facing(sides, box[1]), facing(sides, box[2])]),
+      ...(scaled && { scale: [sx * ratio[0], sy * ratio[1]] as [number, number] }),
+    }
+  })
 }
 
 /**

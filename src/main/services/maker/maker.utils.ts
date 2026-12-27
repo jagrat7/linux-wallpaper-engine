@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import {
   MAKER_DOCUMENT_FILE,
+  MAKER_SOURCE_FILE,
   MAKER_MASK_DIR,
   MAKER_MAX_IMAGE_SIDE,
   MAKER_SOUND_EXTENSIONS,
@@ -28,6 +29,8 @@ import {
   showInPreview,
   writeProject,
 } from '../../utils/maker-project'
+import { openWallpaper } from '../../utils/maker-open'
+import { readOriginal, type MakerOriginal } from '../../utils/maker-source'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
@@ -147,7 +150,13 @@ const swept = new Set<string>()
 async function sweepMasks(dir: string) {
   if (swept.has(dir)) return
   swept.add(dir)
-  const saved = await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')
+  const saved = (
+    await Promise.all(
+      [MAKER_DOCUMENT_FILE, MAKER_SOURCE_FILE].map((file) =>
+        fs.readFile(path.join(dir, file), 'utf8').catch(() => ''),
+      ),
+    )
+  ).join('')
   const masks = path.join(dir, 'materials', MAKER_MASK_DIR)
   for (const file of await fs.readdir(masks).catch(() => [])) {
     if (saved.includes(`"${MAKER_MASK_DIR}/${path.parse(file).name}"`)) continue
@@ -242,6 +251,7 @@ async function createProject(
   await fs.mkdir(dir)
   try {
     let document: MakerDocument
+    let opened: MakerOriginal | undefined
     if ('from' in action) {
       const source = path.join(root, action.from)
       const original = await readProject(action.from, source)
@@ -261,6 +271,12 @@ async function createProject(
         },
       })
       document = { ...original.document, title: action.title }
+      opened = await readOriginal(source, document)
+      if (native) await fs.rm(path.join(dir, MAKER_SOURCE_FILE), { force: true })
+    } else if ('open' in action) {
+      const copy = await openWallpaper(action.open, dir)
+      opened = copy.original
+      document = { ...copy.document, title: action.title }
     } else if ('image' in action && picture) {
       const texture = await writeTexture(dir, action.image, picture)
       const { width, height } = action.image.sheet ?? picture
@@ -287,7 +303,7 @@ async function createProject(
     }
     await writeProject(
       dir,
-      buildProject(document, undefined, native ? 'native' : 'linux'),
+      buildProject(document, undefined, native ? 'native' : 'linux', opened),
       assetsDir,
     )
     if (native) return { success: true, exported: dir }
@@ -326,14 +342,16 @@ export const writeAction = async (
     return { success: true, image: await readTexture(dir, action.texture) }
   }
   await sweepMasks(dir)
+  const write = async (document: MakerDocument) =>
+    writeProject(
+      dir,
+      buildProject(document, undefined, 'linux', await readOriginal(dir, document)),
+      assetsDir,
+    )
   // The document on disk with one more layer on top
   const addLayer = async (layer: (document: MakerDocument) => MakerLayer) => {
     const { document } = await readProject(action.id, dir)
-    await writeProject(
-      dir,
-      buildProject({ ...document, layers: [...document.layers, layer(document)] }),
-      assetsDir,
-    )
+    await write({ ...document, layers: [...document.layers, layer(document)] })
   }
   if (action.kind === 'addImage') {
     const picture = decodePicture(action.image)
@@ -376,7 +394,7 @@ export const writeAction = async (
     await addLayer(added.layer)
     return { success: true, project: await readProject(action.id, dir), note: added.note }
   } else {
-    await writeProject(dir, buildProject(action.document), assetsDir)
+    await write(action.document)
     const live = await showInPreview(action.id, action.document)
     return { success: true, project: await readProject(action.id, dir), live }
   }

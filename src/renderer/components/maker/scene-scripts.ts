@@ -33,7 +33,7 @@ export interface ScriptTarget {
 export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) {
   const targets: ScriptTarget[] = []
   for (const layer of layers) {
-    if (layer.kind === 'path') continue
+    if (layer.kind === 'path' || layer.kind === 'kept') continue
     const add = (key: string, label: string, type: string, module = key) => {
       const id = key + '_' + layer.id
       targets.push({

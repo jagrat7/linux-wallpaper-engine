@@ -31,6 +31,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
+| 24 | Open projects not made in Create | [x] A copy of an editor project or an installed Workshop scene opens as editable layers; see [Opened wallpapers](#opened-wallpapers) |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -44,6 +45,28 @@ The Linux renderer currently does not evaluate Wallpaper Engine's `pathsource` r
 Animated GIF imports use WebCodecs to composite each frame, then write one atlas with a `TEXS0003` frame table. The original frame durations remain in the texture. The editor marks the layer as a sprite sheet and the renderer's `SPRITESHEET` material combo plays it. TGA imports are decoded in the renderer process through three.js's `TGALoader` and stored as ordinary PNG/TEX pixels.
 
 Create offers a Flag template that imports a still image and copies Wallpaper Engine's flag normal and cloth textures into the new project. **File → Export for Wallpaper Engine** copies a project into a fresh `wpx-*` folder, writes native `scene.json` and `project.json`, and omits `maker.json` so future Create saves cannot rewrite the exported wallpaper. It does not publish to Workshop.
+
+## Opened wallpapers
+
+Create opens a scene made elsewhere as a new project: a folder with a `scene.json`, or a Workshop item whose files are in a `scene.pkg`. The original is only read. `src/main/utils/maker-open.ts` copies its files, and `src/main/utils/maker-import.ts` reads the scene into a document with one layer for every object.
+
+**Nothing Create doesn't know is lost.** `maker-source.json` keeps the wallpaper's own `scene.json` and `project.json`, and the document they were read as. A save generates the files twice, for that document and for the one being edited. What differs between the two is what the user changed, and only that is written over the original (`src/main/utils/maker-source.ts`). So:
+
+- A document nobody edited gives back the same `scene.json`, field by field. `bun dev/maker/open-roundtrip.ts` checks this for every installed Workshop scene.
+- Create can learn a new field without a migration. Older projects simply go on keeping it.
+- A layer or effect names the original it stands for (`source`), so a duplicate takes the unknown data along.
+- A project whose `maker-source.json` is gone refuses to save.
+
+Layers of a kind Create has no settings for become `kept` layers, which can be hidden, moved, renamed, reordered or removed. Effects outside the catalog keep their own `effect.json` and can be hidden, reordered or removed. Each layer, effect and scene lists what can't be edited (`limits`), as sentences.
+
+| In 158 installed scenes | Count |
+|---|---|
+| Layers, of which `kept` | 2,320, 20 (18 shapes, 2 cameras) |
+| Effects, of which not in the catalog | 2,026, 559 |
+
+Not editable yet: links from a user property to anything but visibility, opacity, a caption's text and color, effect values and scene options; keyframes with sloped handles; pictures an effect takes from a setting; settings that pick a file, folder, picture or shortcut; which path a layer follows; and which of a puppet's animations are on.
+
+The copy's `project.json` drops `workshopid`, `workshopurl`, `visibility`, `approved` and `monetization`, as the copy is not that item. Its Workshop id, title and author stay in `maker.json`.
 
 ## Keyframe animation and a timeline
 

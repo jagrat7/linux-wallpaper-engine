@@ -100,7 +100,43 @@ const picture = {
   properties: [],
 } as const satisfies Parameters<typeof addTextLayer>[0]
 
+const blank = (): MakerDocument => ({
+  version: 1,
+  title: 'A',
+  width: 1920,
+  height: 1080,
+  layers: [],
+  properties: [],
+})
+
 describe('reorderLayers', () => {
+  it('keeps nested layers of an opened wallpaper where they show when their parent goes', () => {
+    const base = blank()
+    const layer = (id: number, x: number, more: object) =>
+      ({ id, name: String(id), visible: true, origin: [x, 100], ...more }) as MakerLayer
+    const picture = { kind: 'image', model: 'models/a.json', size: [100, 100], effects: [] }
+    const document: MakerDocument = {
+      ...base,
+      source: { title: 'A', lastId: 4, properties: ['gal'], limits: [] },
+      layers: [
+        layer(1, 500, { kind: 'group', scale: [2, 2] }),
+        layer(2, 600, { ...picture, parent: 1, scale: [1, 1] }),
+        layer(3, 650, { ...picture, parent: 2, scale: [1, 1] }),
+        layer(4, -500, { ...picture, scale: [1, 1] }),
+      ],
+    }
+    const box = (current: MakerDocument, id: number) => {
+      const found = current.layers.find((item) => item.id === id)
+      if (!found) throw new Error('gone')
+      const { left, top, width, height } = layerBox(found, current)
+      return { left, top, width, height }
+    }
+    const without = removeLayer(document, 1)
+    for (const id of [2, 3]) expect(box(without, id)).toEqual(box(document, id))
+    // And one outside the canvas is not pulled in by a nudge
+    expect(moveLayer(document, 4, [-499, 100]).layers[3].origin).toEqual([-499, 100])
+  })
+
   it('takes the layer list order, top first, and stores it bottom first as scene.json draws', () => {
     const document = addParticleLayer(addTextLayer(structuredClone(picture)))
     const [image, text, particle] = document.layers.map((layer) => String(layer.id))

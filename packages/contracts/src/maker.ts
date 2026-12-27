@@ -413,7 +413,7 @@ export const MAKER_PROJECT_PREFIX = 'wpx-'
 
 // File and property names end up in paths and JSON keys, so they stay plain
 const Stem = Schema.String.check(Schema.isPattern(/^[a-z0-9_-]+$/))
-const PropertyName = Schema.String.check(Schema.isPattern(/^[a-z_][a-z0-9_]*$/))
+const PropertyName = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/))
 const ObjectId = Schema.Int.check(Schema.isGreaterThan(0))
 const Pair = Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite]))
 /**
@@ -478,12 +478,31 @@ export const PARTICLE_SCRIPT_KEYS = [
   'colorn',
 ]
 
+/**
+ * What a layer or effect of an opened wallpaper stands for. Its own data stays in
+ * `MAKER_SOURCE_FILE`, and a save writes only what changed over it, so what Create does not know
+ * survives. A copy of the layer names the same original.
+ */
+const Kept = {
+  /** The id it had when the wallpaper was opened. */
+  source: Schema.optional(ObjectId),
+  /** What can't be edited here, each a sentence to show. */
+  limits: Schema.optional(Schema.Array(Schema.String)),
+}
+
+// A file the opened wallpaper brought, from its folder
+const KeptFile = Schema.String.check(Schema.isPattern(/^(?!\/)(?!.*(^|[\\/])\.\.([\\/]|$)).+$/))
+
 export const MakerEffectInstance = Schema.Struct({
+  ...Kept,
+  /** An effect that isn't in the catalog: its own effect.json, and what to call it. */
+  file: Schema.optional(KeptFile),
+  name: Schema.optional(Schema.String),
   tracks: Schema.optional(MakerTracks),
   animations: Schema.optional(MakerAnimations),
   /** Unique within the project; also the effect's `id` in scene.json. */
   id: ObjectId,
-  /** A `MakerEffectDefinition` id. */
+  /** A `MakerEffectDefinition` id; with a `file` of its own, any name. */
   effect: Stem,
   visible: Schema.Boolean,
   /** Only the properties changed from the catalog defaults. */
@@ -494,12 +513,12 @@ export const MakerEffectInstance = Schema.Struct({
 })
 export type MakerEffectInstance = typeof MakerEffectInstance.Type
 
-// The group or composition layer a picture or solid moves with. Its origin stays on the canvas,
-// like any other layer's
+// The group or composition layer a picture or solid moves with; in an opened wallpaper any layer
+// can be in any other. Its origin stays on the canvas, like any other layer's
 const Parent = Schema.optional(ObjectId)
 
-// A `.mdl` the maker copied into the project
-const ModelFile = Schema.String.check(Schema.isPattern(/^models\/[a-z0-9_-]+\.mdl$/))
+// A `.mdl` in the project
+const ModelFile = Schema.String.check(Schema.isPattern(/^models\/(?!.*(^|\/)\.\.\/).+\.mdl$/i))
 
 /** An animation a puppet plays, and how: one of scene.json's `animationlayers`. */
 export const MakerAnimation = Schema.Struct({
@@ -586,6 +605,8 @@ export const MakerSkeleton = Schema.Struct({
 export type MakerSkeleton = typeof MakerSkeleton.Type
 
 const MakerLayerBase = {
+  ...Kept,
+  parent: Parent,
   /** Unique within the project; also the object's `id` in scene.json. */
   id: ObjectId,
   name: Schema.String,
@@ -657,12 +678,13 @@ export const MakerLayer = Schema.Union([
     kind: Schema.Literal('image'),
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
-    parent: Parent,
     /**
      * Texture stem under materials/, without the extension. A composition layer has none: it
      * draws the layers in it, so its effects apply to them together.
      */
     texture: Schema.optional(Stem),
+    /** The model it came with in an opened wallpaper, kept with its material in place of a texture. */
+    model: Schema.optional(KeptFile),
     /** The texture carries timed sprite frames and a single frame sets the layer size. */
     animated: Schema.optional(Schema.Boolean),
     /** Wallpaper Engine's flag material, applied to the supplied image. */
@@ -688,7 +710,6 @@ export const MakerLayer = Schema.Union([
     alpha: Opacity,
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
-    parent: Parent,
     size: Pair,
     color: Schema.String,
     parallaxDepth: Schema.optional(Pair),
@@ -742,7 +763,7 @@ export const MakerLayer = Schema.Union([
     ...MakerLayerBase,
     kind: Schema.Literal('sound'),
     /** The audio file, relative to the project folder. */
-    sound: Schema.String.check(Schema.isPattern(/^sounds\/[\w.-]+$/)),
+    sound: KeptFile,
     /** Plays over and over, or once when the wallpaper starts. */
     loop: Schema.Boolean,
     volume: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
@@ -756,7 +777,7 @@ export const MakerLayer = Schema.Union([
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
     text: Schema.String,
-    font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
+    font: KeptFile,
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
     color: Schema.String,
     /** The side of the text at the layer's origin, and the side its rows line up on. */
@@ -798,7 +819,10 @@ export const MakerLayer = Schema.Union([
     kind: Schema.Literal('particle'),
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
+    /** A `MakerParticlePreset` id; with a `file` of its own, any name. */
     preset: Stem,
+    /** The definition it came with in an opened wallpaper, in place of a preset's. */
+    file: Schema.optional(KeptFile),
     parallaxDepth: Schema.optional(Pair),
     overrides: Schema.optional(
       Schema.Struct({
@@ -812,6 +836,8 @@ export const MakerLayer = Schema.Union([
       }),
     ),
   }),
+  /** A layer of an opened wallpaper of a kind Create does not know, which it can hide, move or remove. */
+  Schema.Struct({ ...MakerLayerBase, kind: Schema.Literal('kept') }),
 ])
 export type MakerLayer = typeof MakerLayer.Type
 
@@ -827,6 +853,8 @@ export const MAKER_LIGHT_DEFAULTS = {
 
 /** A user property the project exposes in project.json, in the shape the library already reads. */
 export const MakerUserProperty = Schema.Struct({
+  /** The name an opened wallpaper gave it, while it has another here. */
+  source: Schema.optional(Schema.String),
   name: PropertyName,
   text: Schema.String,
   type: Schema.Literals(PROPERTY_CONTROL_TYPES),
@@ -852,6 +880,24 @@ export const MakerSceneSettings = Schema.Struct({
 })
 export type MakerSceneSettings = typeof MakerSceneSettings.Type
 
+/** The wallpaper a project was opened from, which is never written to. */
+export const MakerSource = Schema.Struct({
+  title: Schema.String,
+  /** Who made it, where that is known. */
+  author: Schema.optional(Schema.String),
+  /** Its Workshop item, which makes the project a copy of someone's published work. */
+  workshopId: Schema.optional(Schema.String.check(Schema.isPattern(/^\d+$/))),
+  /** The highest id in it, so that new layers take others. */
+  lastId: Schema.Int,
+  /** The user properties it came with, which stay when nothing here uses them. */
+  properties: Schema.Array(Schema.String),
+  /** It has no canvas size to change, as a 3D scene. */
+  fixedSize: Schema.optional(Schema.Boolean),
+  /** What can't be edited here about the scene as a whole, each a sentence to show. */
+  limits: Schema.Array(Schema.String),
+})
+export type MakerSource = typeof MakerSource.Type
+
 export const MAKER_DOCUMENT_VERSION = 1
 /** The .tex reader rejects anything larger on either side. */
 export const MAKER_MAX_IMAGE_SIDE = 8192
@@ -863,8 +909,11 @@ export const MakerDocument = Schema.Struct({
   title: Schema.NonEmptyString,
   /** The color shown in the library, separate from the scene background. */
   schemeColor: Schema.optional(Schema.String),
-  /** A preview picked by the author. Without one the latest rendered frame is used. */
-  preview: Schema.optional(Schema.String.check(Schema.isPattern(/^preview-[a-f0-9]{32}\.jpg$/))),
+  source: Schema.optional(MakerSource),
+  /** A preview picked by the author, or the opened wallpaper's. Without one the latest rendered frame is used. */
+  preview: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^[^./\\][^/\\]*\.(jpe?g|png|gif)$/i)),
+  ),
   /** Canvas size in pixels: the scene's orthogonal projection. */
   width: Schema.Int.check(Schema.isGreaterThan(0)),
   height: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -951,6 +1000,12 @@ export const MakerAction = Schema.Union([
     from: MakerProjectId,
     /** Export an independent, editable Wallpaper Engine project without the Create document. */
     format: Schema.optional(Schema.Literal('native')),
+  }),
+  /** A copy of a wallpaper made elsewhere: the folder of an editor project or a Workshop item. */
+  Schema.Struct({
+    kind: Schema.Literal('create'),
+    title: Schema.Trim.check(Schema.isNonEmpty()),
+    open: Schema.String,
   }),
   /** Another picture as a new image layer, a texture file for an effect slot, or what was painted in one */
   Schema.Struct({
@@ -1049,6 +1104,8 @@ export type MakerRender =
   { success: true; image: string } | { success: false; error: string }
 
 export const MAKER_DOCUMENT_FILE = 'maker.json'
+/** The scene and settings a project was opened from, as they were, and how they read then. */
+export const MAKER_SOURCE_FILE = 'maker-source.json'
 
 /** The protocol the live preview's frames are fetched from. */
 export const MAKER_PREVIEW_SCHEME = 'maker-preview'
@@ -1103,13 +1160,17 @@ const FIRST_MAKER_ID = 17
 export type MakerPath = Extract<MakerLayer, { kind: 'path' }>
 
 /** A layer its `rotation`, `tiltX` and `tiltY` turn and tilt, and keyframes can move. */
-export type MakerTurnableLayer = Exclude<MakerLayer, { kind: 'sound' | 'model' | 'light' | 'path' }>
+export type MakerTurnableLayer = Exclude<
+  MakerLayer,
+  { kind: 'sound' | 'model' | 'light' | 'path' | 'kept' }
+>
 
 export const isMakerLayerTurnable = (layer: MakerLayer): layer is MakerTurnableLayer =>
   layer.kind !== 'sound' &&
   layer.kind !== 'model' &&
   layer.kind !== 'light' &&
-  layer.kind !== 'path'
+  layer.kind !== 'path' &&
+  layer.kind !== 'kept'
 
 /** Whether a layer can have effects: a picture or a caption. */
 export const takesMakerEffects = (
@@ -1129,6 +1190,7 @@ export const makerRig = (layer: MakerLayer): MakerRig | undefined =>
 export const nextMakerId = (document: MakerDocument): number =>
   Math.max(
     FIRST_MAKER_ID - 1,
+    document.source?.lastId ?? 0,
     ...document.layers.flatMap((layer) => [
       layer.id,
       ...makerLayerEffects(layer).map(
@@ -1139,9 +1201,13 @@ export const nextMakerId = (document: MakerDocument): number =>
     ]),
   ) + 1
 
+/** Whether a layer draws the ones in it instead of a picture of its own. */
+export const isMakerComposition = (layer: MakerLayer): boolean =>
+  layer.kind === 'image' && layer.texture === undefined && layer.model === undefined
+
 /** Whether layers can go in this one: a group, or a composition layer, a group with a size and effects. */
 export const isMakerGroup = (layer: MakerLayer): boolean =>
-  layer.kind === 'group' || (layer.kind === 'image' && layer.texture === undefined)
+  layer.kind === 'group' || isMakerComposition(layer)
 
 /** The user property a binding names. */
 export const makerBindingName = (binding: MakerBinding): string =>

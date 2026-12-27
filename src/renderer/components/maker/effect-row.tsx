@@ -1,7 +1,8 @@
 import { Eye, EyeOff, Trash2 } from 'lucide-react'
-import { findMakerEffect, type MakerEffectInstance } from '@wallpaperx/contracts/maker'
+import type { MakerEffectInstance } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { SortableHandle, SortableItem } from '@/components/ui/sortable'
+import { effectName } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { EffectIcon } from './effect-icons'
 import { PartRow, REVEAL } from './part-row'
@@ -24,7 +25,7 @@ export function EffectRow({
   onToggle,
   onRemove,
 }: EffectRowProps) {
-  const name = findMakerEffect(instance.effect)?.name ?? instance.effect
+  const name = effectName(instance)
 
   return (
     <SortableItem value={String(instance.id)}>

@@ -203,7 +203,7 @@ export class MakerService extends Context.Service<
               },
               (run) => runInTurn(turn.withPermit(Effect.promise(run))),
               // The library and the project list show the wallpaper as it now looks
-              (dir, frame) => writeThumbnail(dir, nativeImage.createFromBuffer(frame)),
+              (dir, frame, file) => writeThumbnail(dir, nativeImage.createFromBuffer(frame), file),
             ),
           )
           return {

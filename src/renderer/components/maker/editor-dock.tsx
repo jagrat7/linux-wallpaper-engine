@@ -24,11 +24,13 @@ export type Dock = (typeof DOCKS)[number][0]
 const fileOf = (layer: MakerLayer) => {
   switch (layer.kind) {
     case 'image':
-      return layer.puppet?.model ?? (layer.texture && `materials/${layer.texture}.tex`)
+      return (
+        layer.puppet?.model ?? layer.model ?? (layer.texture && `materials/${layer.texture}.tex`)
+      )
     case 'model':
       return layer.model
     case 'particle':
-      return layer.preset
+      return layer.file ?? layer.preset
     case 'sound':
       return layer.sound
     case 'text':

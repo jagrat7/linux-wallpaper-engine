@@ -11,7 +11,7 @@ import {
   changeLayer,
   firstPose,
   keyed,
-  layerBox,
+  canLeaveCanvas,
   layerKind,
   layerLocked,
   moveLayer,
@@ -51,8 +51,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
       </div>
     )
 
-  // In a turned group a layer's own place can lie past the canvas
-  const free = layerBox(layer, document).parentAxes !== undefined
+  const free = canLeaveCanvas(document, layer)
   const { origin } = firstPose(layer, document)
   const centred = origin[0] === document.width / 2 && origin[1] === document.height / 2
   const depth =
@@ -61,6 +60,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
     layer.kind !== 'group' &&
     layer.kind !== 'model' &&
     layer.kind !== 'light' &&
+    layer.kind !== 'kept' &&
     document.scene?.values.cameraparallax === true
       ? (layer.parallaxDepth ?? [1, 1])
       : null
