@@ -1,6 +1,6 @@
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeLayer, layerBox, layerKind, moveLayer } from '@/lib/maker'
+import { changeLayer, firstPose, keyed, layerBox, layerKind, moveLayer } from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
 import { NumberField } from './number-field'
 import { ValueSlider } from './value-slider'
@@ -27,7 +27,8 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
 
   // In a turned group a layer's own place can lie past the canvas
   const free = layerBox(layer, document).parentAxes !== undefined
-  const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
+  const { origin } = firstPose(layer)
+  const centred = origin[0] === document.width / 2 && origin[1] === document.height / 2
   const depth =
     layer.kind !== 'text' &&
     layer.kind !== 'group' &&
@@ -64,26 +65,22 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
             <NumberField
               label="X"
               prefix="x"
-              value={Math.round(layer.origin[0])}
+              value={Math.round(origin[0])}
               step={1}
               min={free ? undefined : 0}
               max={free ? undefined : document.width}
               className="flex-1"
-              onChange={(x) =>
-                change((current) => moveLayer(current, layer.id, [x, layer.origin[1]]))
-              }
+              onChange={(x) => change((current) => moveLayer(current, layer.id, [x, origin[1]]))}
             />
             <NumberField
               label="Y"
               prefix="y"
-              value={Math.round(layer.origin[1])}
+              value={Math.round(origin[1])}
               step={1}
               min={free ? undefined : 0}
               max={free ? undefined : document.height}
               className="flex-1"
-              onChange={(y) =>
-                change((current) => moveLayer(current, layer.id, [layer.origin[0], y]))
-              }
+              onChange={(y) => change((current) => moveLayer(current, layer.id, [origin[0], y]))}
             />
           </div>
         )}
@@ -91,6 +88,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
       {layer.kind === 'image' && (
         <InspectorRow
           label="Scale"
+          animated={keyed(layer, 'scale')}
           onReset={layer.scale[0] === 1 && layer.scale[1] === 1 ? undefined : () => setScale(1)}
         >
           {(labelId) => (
@@ -183,6 +181,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
       {depth && (
         <InspectorRow
           label="Parallax depth"
+          animated={'tracks' in layer && keyed(layer, 'parallaxDepth')}
           onReset={
             depth[0] === 1 && depth[1] === 1
               ? undefined

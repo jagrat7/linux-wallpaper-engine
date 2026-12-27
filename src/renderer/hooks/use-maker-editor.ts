@@ -1,3 +1,4 @@
+import type { MakerPlayhead } from '@wallpaperx/contracts/maker-animation'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useAtomSet } from '@effect/atom-react'
 import { Effect } from 'effect'
@@ -78,6 +79,8 @@ export function useMakerEditor(project: MakerProject) {
   // Whether the running preview took the newest edit sent to it
   const [shownLive, setShownLive] = useState(true)
   const sending = useRef(false)
+  const frame = useRef<MakerPlayhead>(0)
+  const previewPending = useRef(false)
   const latest = useRef(project.document)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saves = useRef<Promise<boolean>>(Promise.resolve(true))
@@ -126,11 +129,18 @@ export function useMakerEditor(project: MakerProject) {
   }
 
   const showLatestLive = async () => {
+    // Coalesce seeks, edits and stream restarts while a preview request is in flight.
+    previewPending.current = true
     if (sending.current) return
     sending.current = true
-    for (let sent: MakerDocument | null = null; sent !== latest.current;) {
-      sent = latest.current
-      const action = { kind: 'preview', id: project.id, document: sent } as const
+    while (previewPending.current) {
+      previewPending.current = false
+      const action = {
+        kind: 'preview',
+        frame: frame.current,
+        id: project.id,
+        document: latest.current,
+      } as const
       const result = await sendPreview(action).catch(() => null)
       setShownLive(result?.success === true && result.live === true)
       await new Promise((resolve) => setTimeout(resolve, 1000 / MAKER_PREVIEW_FPS))
@@ -269,6 +279,13 @@ export function useMakerEditor(project: MakerProject) {
     /** An edit is on its way that the running preview does not show. */
     behind: saving && !shownLive,
     change,
+    seek: (position: MakerPlayhead) => {
+      frame.current = position
+      void showLatestLive()
+    },
+    restoreFrame: () => {
+      if (frame.current !== 0) void showLatestLive()
+    },
     flush,
     retry,
     replace,

@@ -13,6 +13,7 @@ import {
   Redo2,
   Trash2,
   Undo2,
+  KeySquare,
 } from 'lucide-react'
 import {
   MAKER_IMAGE_TYPES,
@@ -78,6 +79,7 @@ import { DeleteProjectDialog } from './delete-project-dialog'
 import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { LayerOverlay } from './layer-overlay'
+import { Timeline } from './timeline'
 import { MakerPreview } from './maker-preview'
 import { MaskPainter } from './mask-painter'
 import { ModelChoiceDialog } from './model-choice-dialog'
@@ -147,6 +149,7 @@ export function MakerEditor({
   const importTextureFile = useAtomCall(importTextureCalls)
   // The picture whose effect palette replaces its settings in the side panel, while it is open
   const [browsing, setBrowsing] = useState<number | null>(null)
+  const [timeline, setTimeline] = useState(false)
   // Follows the side panel, which the toggle or its handle can fold away
   const [panelOpen, setPanelOpen] = useState(true)
   const sidePanel = usePanelRef()
@@ -406,6 +409,17 @@ export function MakerEditor({
             <SaveStatus saving={editor.saving} error={editor.error} onRetry={editor.retry} />
 
             <div className="ml-auto flex shrink-0 items-center gap-1">
+              <Button
+                size="sm"
+                variant={timeline ? 'secondary' : 'ghost'}
+                aria-pressed={timeline}
+                onClick={() => {
+                  editor.seek(0)
+                  setTimeline(!timeline)
+                }}
+              >
+                <KeySquare /> Timeline
+              </Button>
               <IconButton
                 icon={Undo2}
                 aria-label="Undo"
@@ -474,7 +488,7 @@ export function MakerEditor({
             <ResizablePanel
               id="preview"
               minSize="20rem"
-              className="relative flex h-full min-w-0 p-4"
+              className="relative flex h-full min-w-0 flex-col p-4"
             >
               <MakerPreview
                 project={project}
@@ -484,11 +498,13 @@ export function MakerEditor({
                 version={editor.version}
                 pending={editor.behind}
                 onDropImage={(file) => void addFile(file, 'image')}
-                steady={masks.painter !== null && panelOpen}
+                onReady={editor.restoreFrame}
+                steady={masks.painter !== null && panelOpen && !timeline}
               >
                 {(busy) =>
                   // Hiding the panel shows the wallpaper as it will look, with nothing drawn over it
                   panelOpen &&
+                  !timeline &&
                   (masks.painter && !palette ? (
                     <MaskPainter key={masks.slot} {...masks.painter} document={document} />
                   ) : boned ? (
@@ -511,6 +527,18 @@ export function MakerEditor({
                   ))
                 }
               </MakerPreview>
+              {timeline && (
+                <Timeline
+                  document={document}
+                  layer={selected}
+                  change={change}
+                  seek={editor.seek}
+                  canWrapLoop={snapshot.canWrapLoop}
+                  canAnimateLayers={snapshot.canAnimateLayers}
+                  canRunEvents={snapshot.canRunEvents}
+                  live={isElectronRenderer() && snapshot.canEditLive && snapshot.canStream}
+                />
+              )}
 
               <AnimatePresence>
                 {editor.removed && (

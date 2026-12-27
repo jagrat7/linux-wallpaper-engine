@@ -125,6 +125,9 @@ export class MakerService extends Context.Service<
           canStream: accepts.includes('--headless') && accepts.includes('--frame-stream'),
           canEditLive: accepts.includes('--properties-file'),
           canAnimateModels,
+          canWrapLoop: accepts.includes('wraploop'),
+          canAnimateLayers: accepts.includes('layer-keyframes'),
+          canRunEvents: accepts.includes('animation-events'),
           projects,
         } satisfies MakerSnapshot
       })
@@ -141,7 +144,9 @@ export class MakerService extends Context.Service<
         Effect.gen(function* () {
           const action = yield* Schema.decodeUnknownEffect(MakerAction)(input)
           if (action.kind === 'preview') {
-            const live = yield* fromPromise(() => showInPreview(action.id, action.document))
+            const live = yield* fromPromise(() =>
+              showInPreview(action.id, action.document, action.frame),
+            )
             return { success: true, live } satisfies MakerResult
           }
           const { root, assetsDir } = yield* folders

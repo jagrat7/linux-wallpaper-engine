@@ -1,3 +1,4 @@
+import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
 import { PROPERTY_CONTROL_TYPES } from './wallpaper'
@@ -86,6 +87,16 @@ export interface MakerParticlePreset {
   files: Array<{ from: string; to: string }>
   support: MakerEffectSupport
 }
+
+/** The numbers a particle layer sets on its preset, by their key in `instanceoverride`. */
+export const MAKER_PARTICLE_VALUES = [
+  { field: 'count', label: 'Count' },
+  { field: 'rate', label: 'Playback rate' },
+  { field: 'size', label: 'Size' },
+  { field: 'speed', label: 'Speed' },
+  { field: 'lifetime', label: 'Lifetime' },
+  { field: 'alpha', label: 'Opacity' },
+] as const
 
 export const MAKER_PARTICLE_PRESETS = MAKER_CATALOG.particles
 
@@ -468,6 +479,8 @@ export const PARTICLE_SCRIPT_KEYS = [
 ]
 
 export const MakerEffectInstance = Schema.Struct({
+  tracks: Schema.optional(MakerTracks),
+  animations: Schema.optional(MakerAnimations),
   /** Unique within the project; also the effect's `id` in scene.json. */
   id: ObjectId,
   /** A `MakerEffectDefinition` id. */
@@ -607,6 +620,8 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...DrawnLayer,
     kind: Schema.Literal('image'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     parent: Parent,
     /**
      * Texture stem under materials/, without the extension. A composition layer has none: it
@@ -631,6 +646,8 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...DrawnLayer,
     kind: Schema.Literal('solid'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     parent: Parent,
     size: Pair,
     color: Schema.String,
@@ -673,7 +690,13 @@ export const MakerLayer = Schema.Union([
     length: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
   }),
   /** An empty layer the pictures and solids in it move with. */
-  Schema.Struct({ ...MakerLayerBase, ...LayerAngles, kind: Schema.Literal('group') }),
+  Schema.Struct({
+    ...MakerLayerBase,
+    ...LayerAngles,
+    kind: Schema.Literal('group'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
+  }),
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('sound'),
@@ -686,6 +709,8 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...DrawnLayer,
     kind: Schema.Literal('text'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     text: Schema.String,
     font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
@@ -727,6 +752,8 @@ export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...DrawnLayer,
     kind: Schema.Literal('particle'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     preset: Stem,
     parallaxDepth: Schema.optional(Pair),
     overrides: Schema.optional(
@@ -784,6 +811,7 @@ export type MakerSceneSettings = typeof MakerSceneSettings.Type
 export const MAKER_DOCUMENT_VERSION = 1
 
 export const MakerDocument = Schema.Struct({
+  timing: Schema.optional(MakerTiming),
   version: Schema.Literal(MAKER_DOCUMENT_VERSION),
   title: Schema.NonEmptyString,
   /** Canvas size in pixels: the scene's orthogonal projection. */
@@ -866,7 +894,12 @@ export const MakerAction = Schema.Union([
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */
-  Schema.Struct({ kind: Schema.Literal('preview'), id: MakerProjectId, document: MakerDocument }),
+  Schema.Struct({
+    kind: Schema.Literal('preview'),
+    frame: Schema.optional(MakerPlayhead),
+    id: MakerProjectId,
+    document: MakerDocument,
+  }),
   /** Remove a project folder the maker wrote */
   Schema.Struct({ kind: Schema.Literal('delete'), id: MakerProjectId }),
 ])
@@ -897,6 +930,12 @@ export interface MakerSnapshot {
    * out (`--check-model`).
    */
   canAnimateModels: boolean
+  /** The renderer eases loop seams using native wraploop keys. */
+  canWrapLoop: boolean
+  /** Whether saved brightness, text color and particle position keys play on this renderer. */
+  canAnimateLayers: boolean
+  /** Whether the renderer calls `animationEvent` in a layer's scripts. */
+  canRunEvents: boolean
   projects: MakerProject[]
 }
 
@@ -974,10 +1013,10 @@ export const makerTextureStem = (fileName: string): string =>
 // docs/re/live-editor.md). An effect's passes take the ids right after its own.
 const FIRST_MAKER_ID = 17
 
-/** Whether a layer is turned and tilted by its `rotation`, `tiltX` and `tiltY`. */
-export const isMakerLayerTurnable = (
-  layer: MakerLayer,
-): layer is Exclude<MakerLayer, { kind: 'sound' | 'model' | 'light' }> =>
+/** A layer its `rotation`, `tiltX` and `tiltY` turn and tilt, and keyframes can move. */
+export type MakerTurnableLayer = Exclude<MakerLayer, { kind: 'sound' | 'model' | 'light' }>
+
+export const isMakerLayerTurnable = (layer: MakerLayer): layer is MakerTurnableLayer =>
   layer.kind !== 'sound' && layer.kind !== 'model' && layer.kind !== 'light'
 
 /** Whether a layer can have effects: a picture or a caption. */

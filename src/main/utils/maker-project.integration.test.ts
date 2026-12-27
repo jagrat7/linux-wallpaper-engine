@@ -88,6 +88,15 @@ async function write(name: string, document: MakerDocument) {
       flags: TEX_FLAGS.clampUvs,
     }),
   )
+  await fs.writeFile(
+    path.join(projectDir, 'materials/red.tex'),
+    encodeTex({
+      width: 60,
+      height: 40,
+      rgba: Buffer.alloc(60 * 40 * 4, Buffer.from([255, 0, 0, 255])),
+      flags: TEX_FLAGS.clampUvs,
+    }),
+  )
   return projectDir
 }
 
@@ -136,7 +145,7 @@ const captionLayer = (turn: Partial<MakerLayer>): MakerLayer => ({
   origin: [WIDTH / 2, HEIGHT / 2],
   text: 'HHHHHH',
   font: MAKER_FONTS[0].value,
-  pointSize: 60,
+  pointSize: 20,
   color: '1 1 1',
   ...(turn as object),
 })
@@ -188,6 +197,9 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canStream: true,
       canEditLive: true,
       canAnimateModels,
+      canWrapLoop: help.includes('wraploop'),
+      canAnimateLayers: help.includes('layer-keyframes'),
+      canRunEvents: help.includes('animation-events'),
       projects: [],
     }
   })
@@ -232,6 +244,99 @@ const caption = (
   scripts,
 })
 
+function animatedChild() {
+  const document = composed(0)
+  const red = document.layers[2]
+  if (red.kind !== 'solid') throw new Error('expected solid')
+  document.layers[2] = {
+    ...red,
+    tracks: {
+      'origin.1': [
+        { frame: 0, value: 160, outgoing: 0.3 },
+        { frame: 60, value: 200, incoming: 0.3 },
+      ],
+    },
+  }
+  return document
+}
+
+/** A caption, a group with a solid in it and an emitter: keyed, and set by hand to look the same. */
+function lively() {
+  const place = { visible: true, name: 'Layer' }
+  const solid = {
+    ...place,
+    kind: 'solid' as const,
+    id: 31,
+    size: [60, 40] as [number, number],
+    color: '1 0 0',
+  }
+  const caption = {
+    ...place,
+    kind: 'text' as const,
+    id: 40,
+    origin: [440, 100] as [number, number],
+    text: 'Hello',
+    font: 'fonts/RobotoMono-Regular.ttf',
+  }
+  const emitter = { ...place, kind: 'particle' as const, id: 41, preset: 'snow-2' }
+  const base = newDocument('lively', WIDTH, HEIGHT)
+  const keyed: MakerDocument = {
+    ...base,
+    layers: [
+      ...base.layers,
+      { ...solid, origin: [160, 180], parent: 30 },
+      {
+        ...place,
+        kind: 'group',
+        id: 30,
+        origin: [160, 180],
+        tracks: {
+          'scale.0': [{ frame: 0, value: 1.5 }],
+          'angles.2': [{ frame: 0, value: 30 }],
+          'origin.0': [{ frame: 0, value: 200 }],
+        },
+      },
+      {
+        ...caption,
+        pointSize: 20,
+        color: '1 1 1',
+        tracks: {
+          'pointsize.0': [
+            { frame: 0, value: 50 },
+            { frame: 60, value: 30 },
+          ],
+          'color.0': [{ frame: 0, value: 0 }],
+        },
+      },
+      {
+        ...emitter,
+        origin: [320, 180],
+        tracks: { 'origin.1': [{ frame: 0, value: 100 }], 'size.0': [{ frame: 0, value: 3 }] },
+      },
+    ],
+  }
+  const still: MakerDocument = {
+    ...base,
+    layers: [
+      ...base.layers,
+      {
+        ...place,
+        kind: 'image',
+        id: 31,
+        origin: [200, 180],
+        size: [60, 40],
+        scale: [1.5, 1],
+        rotation: 30,
+        effects: [],
+        texture: 'red',
+      },
+      { ...caption, pointSize: 50, color: '0 1 1' },
+      { ...emitter, origin: [320, 100], overrides: { size: 3 } },
+    ],
+  }
+  return { still, keyed }
+}
+
 /** What every kind of layer has. */
 const base = (id: number) => ({
   id,
@@ -249,6 +354,9 @@ async function testScripts(id: string, document: MakerDocument) {
     canStream: true,
     canEditLive: true,
     canAnimateModels: false,
+    canWrapLoop: false,
+    canAnimateLayers: false,
+    canRunEvents: false,
     projects: [],
   })
   const response = await makerPreviewResponse(
@@ -266,6 +374,467 @@ async function testScripts(id: string, document: MakerDocument) {
 }
 
 describe('scene project generator', () => {
+  it('saves linked sibling references in both directions without modifying the document', () => {
+    const doc = rippling()
+    const layer = doc.layers[0]
+    if (layer.kind !== 'image') throw new Error('expected image')
+    const timing = { fps: 20, length: 48, mode: 'mirror' as const }
+    const key = [{ frame: 0, value: 1 }]
+    doc.layers[0] = {
+      ...layer,
+      tracks: { 'origin.0': key, 'alpha.0': key, 'visible.0': key },
+      animations: {
+        origin: { timing },
+        alpha: { timing, parent: 'origin' },
+        visible: { timing, parent: 'origin' },
+      },
+    }
+    const before = JSON.stringify(doc)
+    const [image] = scene(doc).objects
+    expect(image.origin.animation.options).toEqual({
+      ...timing,
+      children: [{ key: 'alpha' }, { key: 'visible' }],
+    })
+    expect(image.alpha.animation.options).toEqual({ ...timing, parent: { key: 'origin' } })
+    expect(JSON.stringify(doc)).toBe(before)
+    doc.layers[0] = { ...doc.layers[0], visible: false }
+    expect(scene(doc).objects[0].origin.animation.options.children).toEqual([{ key: 'alpha' }])
+  })
+
+  it.skipIf(!canStream || !help.includes('animation-events'))(
+    "runs a layer's animationEvent script at the event's frame",
+    async () => {
+      const document = composed(0)
+      const layer = document.layers[2]
+      if (layer.kind !== 'solid') throw new Error('expected solid')
+      const timing = { fps: 4, length: 8, mode: 'loop' as const }
+      document.layers[2] = {
+        ...layer,
+        tracks: { 'parallaxDepth.0': [{ frame: 0, value: 1 }] },
+        animations: { parallaxDepth: { timing, events: [{ name: 'paint', frame: 4 }] } },
+      }
+      const projectDir = await write('wpx-event', document)
+      const file = path.join(projectDir, 'scene.json')
+      const saved = JSON.parse(await fs.readFile(file, 'utf8'))
+      const solid = saved.objects.find((object: { id: number }) => object.id === 31)
+      expect(solid.parallaxDepth.animation.options.events).toEqual([{ name: 'paint', frame: 4 }])
+      solid.color = {
+        value: solid.color,
+        script:
+          "export function animationEvent(event, value) { if (event.name === 'paint' && event.frame === 4) { value.x = 0; value.y = 1 } return value }",
+      }
+      // The event must not leave this layer's update() with the other layer as thisLayer
+      const blue = saved.objects.find((object: { id: number }) => object.id === 32)
+      blue.color = {
+        value: blue.color,
+        script:
+          'export function update(value) { value.z = thisLayer.origin.x > 0 ? 1 : 0; return value }',
+      }
+      await fs.writeFile(file, JSON.stringify(saved))
+      const reader = streamProject({
+        projectDir,
+        assetsDir,
+        width: WIDTH,
+        height: HEIGHT,
+        fps: 30,
+      }).getReader()
+      // The square's middle goes from red to green a second in
+      const colors: string[] = []
+      const other = new Set<string>()
+      const color = (pixels: Buffer, x: number, y: number) =>
+        [...pixels.subarray((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3)].join()
+      try {
+        while (colors.at(-5) !== '0,255,0' && colors.length < 120) {
+          const pixels = Buffer.from((await reader.read()).value!).subarray(16)
+          colors.push(color(pixels, 270, 160))
+          other.add(color(pixels, 400, 180))
+        }
+      } finally {
+        await reader.cancel()
+      }
+      expect(new Set(colors)).toEqual(new Set(['255,0,0', '0,255,0']))
+      expect(other).toEqual(new Set(['0,0,255']))
+    },
+    30000,
+  )
+
+  it('samples simultaneous property clocks and relative Y without translating offsets twice', () => {
+    const doc = animatedChild()
+    const layer = doc.layers[2]
+    if (layer.kind !== 'solid') throw new Error('expected solid')
+    doc.layers[2] = {
+      ...layer,
+      animations: {
+        origin: { relative: true, timing: { mode: 'loop', wraploop: true, fps: 20, length: 40 } },
+        color: { timing: { mode: 'mirror', fps: 10, length: 10 } },
+      },
+      tracks: {
+        'origin.1': [
+          { frame: 0, value: 0 },
+          { frame: 20, value: 40 },
+          { frame: 40, value: 99 },
+        ],
+        'color.0': [
+          { frame: 0, value: 1 },
+          { frame: 10, value: 0 },
+        ],
+      },
+    }
+    const red = scene(doc).objects[2]
+    expect(red.origin.animation).toMatchObject({
+      relative: true,
+      options: { mode: 'loop', wraploop: true, fps: 20, length: 40 },
+      c0: [{ value: 0 }],
+      c1: [{ value: 0 }, { value: -40 }],
+      c2: [{ value: 0 }],
+    })
+    const sample = (seconds: number) => JSON.parse(bindDocument(doc, { seconds }).values).default
+    expect(sample(1.5).WPX_31_origin).toBe('-50.00000 0.00000 0.00000')
+    expect(sample(1.5).WPX_31_color).toBe('0.50000 0.00000 0.00000')
+    expect(sample(2)).toEqual(sample(0))
+  })
+
+  it.skipIf(!canStream || !help.includes('wraploop'))(
+    'renders the returning half of a relative loop at the preview position',
+    async () => {
+      const doc = animatedChild()
+      const layer = doc.layers[2]
+      if (layer.kind !== 'solid') throw new Error('expected solid')
+      doc.layers[2] = {
+        ...layer,
+        animations: {
+          origin: { relative: true, timing: { mode: 'loop', wraploop: true, fps: 4, length: 8 } },
+        },
+        tracks: {
+          'origin.1': [
+            { frame: 0, value: 0 },
+            { frame: 4, value: 40 },
+          ],
+        },
+      }
+      const projectDir = await write('wpx-wrap', doc)
+      const reference = composed(0)
+      reference.layers[2] = { ...reference.layers[2], origin: [270, 180] }
+      const middle = await render('wrap-midpoint', reference, true)
+      const previous = process.env.LWE_FIXEDSTEP
+      process.env.LWE_FIXEDSTEP = '0.25'
+      try {
+        const reader = streamProject({
+          projectDir,
+          assetsDir,
+          width: WIDTH,
+          height: HEIGHT,
+          fps: 30,
+        }).getReader()
+        try {
+          for (;;) {
+            const frame = Buffer.from((await reader.read()).value!)
+            if (frame.readUInt32LE(12) < 6) continue
+            expect(frame.readUInt32LE(12)).toBe(6)
+            expect(frame.subarray(16).equals(middle.pixels.rgba)).toBe(true)
+            break
+          }
+        } finally {
+          await reader.cancel()
+        }
+      } finally {
+        if (previous === undefined) delete process.env.LWE_FIXEDSTEP
+        else process.env.LWE_FIXEDSTEP = previous
+      }
+    },
+    30000,
+  )
+
+  it('writes native keyframes in parent space and samples the same curve for live edits', () => {
+    const document = animatedChild()
+    const { origin } = scene(document).objects[2]
+    expect(origin.animation).toMatchObject({
+      options: { fps: 30, length: 60, mode: 'loop' },
+      c0: [
+        {
+          frame: 0,
+          value: -50,
+          front: { enabled: true, x: 1, y: 0 },
+          back: { enabled: true, x: -1, y: 0 },
+        },
+      ],
+      c1: [
+        { frame: 0, value: 20, front: { enabled: true, x: 0.6, y: 0 } },
+        { frame: 60, value: -20, back: { enabled: true, x: -0.6, y: 0 } },
+      ],
+      c2: [{ frame: 0, value: 0 }],
+    })
+    const midway = bindDocument(document, 30)
+    expect(midway.shape).toEqual(bindDocument(document, 0).shape)
+    expect(JSON.parse(midway.values).default.WPX_31_origin).toBe('-50.00000 0.00000 0.00000')
+  })
+
+  it.skipIf(!canStream)(
+    'seeks grouped keyframes to the same midpoint as a static child',
+    async () => {
+      const animated = animatedChild()
+      const reference = composed(0)
+      reference.layers[2] = { ...reference.layers[2], origin: [270, 180] }
+      const middle = await render('midpoint', reference, true)
+      await write('wpx-grouped', animated)
+      const preview = await openPreview('wpx-grouped')
+      try {
+        const before = await preview.next()
+        expect(before.equals(middle.pixels.rgba)).toBe(false)
+        await expect.poll(() => showInPreview('wpx-grouped', animated, 30)).toBe(true)
+        await expect.poll(async () => (await preview.next()).equals(middle.pixels.rgba)).toBe(true)
+      } finally {
+        await preview.close()
+      }
+    },
+    30000,
+  )
+
+  it('animates omitted defaults and shader overrides, preserving unkeyed channels', () => {
+    const document = rippling()
+    const layer = document.layers[0]
+    if (layer.kind !== 'image') throw new Error('expected image')
+    const key = [{ frame: 0, value: 0.25 }]
+    document.layers[0] = {
+      ...layer,
+      tracks: {
+        'scale.0': key,
+        'angles.2': [{ frame: 0, value: 90 }],
+        'alpha.0': key,
+        'color.2': key,
+        'visible.0': key,
+        'parallaxDepth.1': key,
+      },
+      effects: [{ ...layer.effects[0], tracks: { 'ripplestrength.0': key } }],
+    }
+    const [image] = scene({ ...document, timing: { mode: 'mirror', fps: 24, length: 72 } }).objects
+    expect(image.scale.animation.c2).toMatchObject([{ frame: 0, value: 1 }])
+    expect(image.angles.animation.c2[0].value).toBeCloseTo(-Math.PI / 2)
+    expect(image.alpha.animation.options).toEqual({
+      mode: 'mirror',
+      fps: 24,
+      length: 72,
+    })
+    expect(image.color.animation.c2).toMatchObject(key)
+    expect(image.visible.animation.c0).toMatchObject(key)
+    const hidden = { ...document, layers: [{ ...document.layers[0], visible: false }] }
+    expect(scene(hidden).objects[0].visible).toBe(false)
+    expect(JSON.parse(bindDocument(hidden).files['scene.json']).objects[0].visible).toBe(false)
+    expect(image.parallaxDepth.animation.c1).toMatchObject(key)
+    expect(
+      image.effects[0].passes[0].constantshadervalues.ripplestrength.animation.c0,
+    ).toMatchObject(key)
+  })
+
+  it.skipIf(!canStream)(
+    'plays saved keyframes and seeks the editable preview to the same pixels',
+    async () => {
+      const document = newDocument('animated', WIDTH, HEIGHT)
+      const layer = document.layers[0]
+      if (layer.kind !== 'image') throw new Error('expected image')
+      document.layers[0] = {
+        ...layer,
+        tracks: {
+          'origin.1': [
+            { frame: 0, value: 180 },
+            { frame: 12, value: 240 },
+          ],
+          'visible.0': [
+            { frame: 0, value: 0 },
+            { frame: 12, value: 1 },
+          ],
+          'color.0': [
+            { frame: 0, value: 1 },
+            { frame: 12, value: 0 },
+          ],
+        },
+      }
+      const animated = { ...document, timing: { mode: 'single' as const, fps: 30, length: 12 } }
+      const projectDir = await write('wpx-animation', animated)
+      const reader = streamProject({
+        projectDir,
+        assetsDir,
+        width: WIDTH,
+        height: HEIGHT,
+        fps: 30,
+      }).getReader()
+      let end = Buffer.alloc(0)
+      try {
+        for (let i = 0; i < 30; i++) {
+          const frame = Buffer.from((await reader.read()).value!)
+          end = frame.subarray(16)
+          if (frame.readUInt32LE(12) > 24) break
+        }
+      } finally {
+        await reader.cancel()
+      }
+      const preview = await openPreview('wpx-animation')
+      try {
+        const start = await preview.next()
+        expect(start.equals(end)).toBe(false)
+        await expect.poll(() => showInPreview('wpx-animation', animated, 12)).toBe(true)
+        await expect.poll(async () => (await preview.next()).equals(end)).toBe(true)
+      } finally {
+        await preview.close()
+      }
+    },
+    30000,
+  )
+
+  it('keeps Cursor Ripple passes live and writes native brightness and ripple keys', () => {
+    const document = rippling()
+    const image = document.layers[0]
+    if (image.kind !== 'image') throw new Error('expected image')
+    const keys = [
+      { frame: 0, value: 1 },
+      { frame: 30, value: 0 },
+    ]
+    document.layers[0] = {
+      ...image,
+      tracks: { 'brightness.0': keys },
+      effects: [
+        { ...image.effects[0], effect: 'cursorripple', tracks: { 'ripplestrength.0': keys } },
+      ],
+    }
+    const saved = scene(document).objects[0]
+    expect(saved.brightness).toMatchObject({ value: 1, animation: { c0: keys } })
+    const pass = saved.effects[0].passes[2]
+    expect(pass.constantshadervalues.ripplestrength.animation.c0).toMatchObject(keys)
+    const mid = bindDocument(document, 15)
+    expect(mid.shape).toBe(bindDocument(document).shape)
+    expect(JSON.parse(mid.values).default).toMatchObject({
+      WPX_17_brightness: '0.5',
+      [`WPX_${pass.id}_ripplestrength`]: '0.5',
+    })
+  })
+
+  // One key holds a value from the first frame, so a keyed layer must look like the still one
+  it('writes keys on text, groups and particles, and seeks them without a restart', () => {
+    const { still, keyed } = lively()
+    const objects = Object.fromEntries(
+      scene(keyed).objects.map((object: { id: number }) => [object.id, object]),
+    )
+    expect(objects[40].pointsize.animation.c0).toMatchObject([{ value: 50 }, { value: 30 }])
+    expect(objects[40].color.animation).toMatchObject({ c0: [{ value: 0 }], c1: [{ value: 1 }] })
+    expect(objects[30].angles.animation.c2[0].value).toBeCloseTo(-Math.PI / 6)
+    expect(objects[30].scale.animation).toMatchObject({ c0: [{ value: 1.5 }], c1: [{ value: 1 }] })
+    expect(objects[41].origin.animation.c1).toMatchObject([{ value: 260 }])
+    expect(objects[41].instanceoverride.size.animation.c0).toMatchObject([{ value: 3 }])
+    const [start, later] = [bindDocument(keyed), bindDocument(keyed, 30)]
+    expect(later.shape).toBe(start.shape)
+    expect(JSON.parse(later.values).default).toMatchObject({
+      WPX_40_pointsize: '40',
+      WPX_41_size: '3',
+      WPX_30_scale: '1.50000 1.00000 1.00000',
+    })
+    expect(JSON.parse(bindDocument(still).values).default).not.toHaveProperty('WPX_41_origin')
+  })
+
+  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+    'plays saved text and group keys like the same layers set by hand',
+    async () => {
+      const { still, keyed } = lively()
+      const quiet = (document: MakerDocument) => ({
+        ...document,
+        // Particles start at random, and only the first frame of a caption's size is compared
+        layers: document.layers.filter(({ kind }) => kind !== 'particle'),
+        timing: { fps: 1, length: 36000, mode: 'loop' as const },
+      })
+      const expected = await render('still-layers', quiet(still), true)
+      const played = await render('keyed-layers', quiet(keyed), true)
+      expect(differingShare(played.pixels, expected.pixels)).toBeLessThan(0.002)
+      const bare = {
+        ...keyed,
+        layers: keyed.layers.map((layer) => ({ ...layer, tracks: undefined })),
+      }
+      const unkeyed = await render('unkeyed-layers', quiet(bare), true)
+      expect(differingShare(unkeyed.pixels, expected.pixels)).toBeGreaterThan(0.01)
+    },
+    60000,
+  )
+
+  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+    "moves a child particle system at its parent's speed",
+    async () => {
+      // One particle falls from the middle; the brightest it gets a hundred pixels lower
+      const below = async (speed: number) => {
+        const document: MakerDocument = {
+          ...newDocument('child-speed', WIDTH, HEIGHT),
+          layers: [
+            {
+              kind: 'particle',
+              id: 41,
+              name: 'Parent',
+              visible: true,
+              origin: [320, 180],
+              preset: 'snow-2',
+              overrides: { speed },
+            },
+          ],
+        }
+        const projectDir = await write(`child-speed-${speed}`, document)
+        const save = (name: string, particle: object) =>
+          fs.writeFile(
+            path.join(projectDir, 'particles/presets', name),
+            JSON.stringify({ material: 'materials/particle/halo.json', maxcount: 1, ...particle }),
+          )
+        await save('snowstorm.json', {
+          children: [{ id: 1, name: 'particles/presets/snowstormfog.json' }],
+          emitter: [],
+          renderer: [{ id: 2, name: 'sprite' }],
+        })
+        await save('snowstormfog.json', {
+          emitter: [{ id: 1, name: 'sphererandom', rate: 100, distancemin: 0, distancemax: 0 }],
+          initializer: [
+            { id: 2, name: 'lifetimerandom', min: 100, max: 100 },
+            { id: 3, name: 'sizerandom', min: 60, max: 60 },
+          ],
+          operator: [{ id: 4, name: 'movement', gravity: '0 -400 0', drag: 0 }],
+          renderer: [{ id: 5, name: 'sprite' }],
+        })
+        const reader = streamProject({
+          projectDir,
+          assetsDir,
+          width: WIDTH,
+          height: HEIGHT,
+          fps: 30,
+        }).getReader()
+        const peak = { middle: 0, below: 0 }
+        try {
+          // By time: a picture that stands still sends few frames
+          for (const end = Date.now() + 3000; Date.now() < end;) {
+            const pixels = Buffer.from((await reader.read()).value!).subarray(16)
+            peak.middle = Math.max(peak.middle, pixels[(180 * WIDTH + 320) * 4])
+            peak.below = Math.max(peak.below, pixels[(280 * WIDTH + 320) * 4])
+          }
+        } finally {
+          await reader.cancel()
+        }
+        return peak
+      }
+      const [moving, still] = await Promise.all([below(1), below(0)])
+      expect(moving.below - still.below).toBeGreaterThan(50)
+      expect(still.middle - still.below).toBeGreaterThan(50)
+    },
+    30000,
+  )
+
+  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+    'plays saved brightness keys in a headless render',
+    async () => {
+      const document = newDocument('brightness', WIDTH, HEIGHT)
+      const image = document.layers[0]
+      if (image.kind !== 'image') throw new Error('expected image')
+      document.layers[0] = { ...image, tracks: { 'brightness.0': [{ frame: 0, value: 0.4 }] } }
+      const keyed = await render('keyed-brightness', document, true)
+      document.layers[0] = { ...image, brightness: 0.4 }
+      const still = await render('still-brightness', document, true)
+      expect(distinctColors(still.pixels)).toBeGreaterThan(100)
+      expect(differingShare(keyed.pixels, still.pixels)).toBe(0)
+    },
+    30000,
+  )
+
   it.skipIf(!canStream)(
     'isolates a SceneScript test and reports the failing property',
     async () => {
@@ -499,6 +1068,9 @@ describe('scene project generator', () => {
         canStream: false,
         canEditLive: false,
         canAnimateModels: false,
+        canWrapLoop: false,
+        canAnimateLayers: false,
+        canRunEvents: false,
         projects: [],
       }))
       return response.text()
@@ -1798,6 +2370,17 @@ describe('scene project generator', () => {
       expect(Math.abs(flat.near - flat.far)).toBeLessThanOrEqual(1)
       const deep = await draw('caption-deep', [captionLayer({ tiltY: 60, perspective: true })])
       expect(deep.near).toBeGreaterThan(deep.far * 1.3)
+      // With effects the text is drawn into a layer first, which has to turn like the text did
+      const effects = [{ id: 40, effect: 'tint', visible: true, values: { color: '1 1 1' } }]
+      for (const [name, turn, still] of [
+        ['flat', { tiltY: 60 }, flat],
+        ['deep', { tiltY: 60, perspective: true }, deep],
+      ] as const) {
+        const layered = await draw(`caption-effect-${name}`, [captionLayer({ ...turn, effects })])
+        for (const side of ['left', 'width', 'near', 'far'] as const) {
+          expect(Math.abs(layered[side] - still[side])).toBeLessThanOrEqual(2)
+        }
+      }
 
       // 100 px right of the group's centre, which its turn brings to 50 px right, half as wide
       const solid = await draw('turned-group', [

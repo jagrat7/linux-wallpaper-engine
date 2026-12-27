@@ -5,7 +5,8 @@ import {
   boxAxes,
   cameraDistance,
   coversCanvas,
-  isLayerShown,
+  firstPose,
+  isShownAtStart,
   layerAt,
   layerBox,
   layerDrag,
@@ -14,6 +15,7 @@ import {
   moveLayer,
   removeLayer,
   stepLayer,
+  translateLayer,
   unzoomPoint,
   zoomBox,
   type CanvasBox,
@@ -100,21 +102,16 @@ export function LayerOverlay({
   // Where the preview last drew the picked layer. However it moved since (a drag, a nudge, typed
   // X/Y, an undo), that spot is veiled and a stand-in shows the layer's new place until it catches up
   const [drawn, setDrawn] = useState<{ id: number; x: number; y: number } | null>(null)
-  if (
-    !saving &&
-    !catchingUp &&
-    selected &&
-    (drawn?.id !== selected.id || drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1])
-  ) {
-    setDrawn({ id: selected.id, x: selected.origin[0], y: selected.origin[1] })
-  }
+  const [x, y] = selected ? firstPose(selected).origin : [0, 0]
+  const moved = drawn?.id !== selected?.id || drawn?.x !== x || drawn.y !== y
+  if (!saving && !catchingUp && selected && moved) setDrawn({ id: selected.id, x, y })
   const stale =
     catchingUp &&
     selected &&
     drawn?.id === selected.id &&
-    (drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1]) &&
+    moved &&
     !coversCanvas(selected, document)
-      ? layerBox({ ...selected, origin: [drawn.x, drawn.y] }, document)
+      ? layerBox(translateLayer(selected, drawn.x - x, drawn.y - y), document)
       : null
 
   // A pointer position as canvas pixels from the top left, undoing the scene's zoom
@@ -261,7 +258,7 @@ export function LayerOverlay({
             !backdrop &&
               selected.kind !== 'model' &&
               'border-primary border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)]',
-            !isLayerShown(document, selected) && 'border-dashed opacity-60',
+            !isShownAtStart(document, selected) && 'border-dashed opacity-60',
           )}
           style={backdrop ? undefined : asPercent(selectedBox, document)}
         >

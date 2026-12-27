@@ -923,6 +923,9 @@ describe('acceptedFlags', () => {
       '--frame-stream',
       '--properties-file',
     ])
+    expect(
+      acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP + '\nScene features (layer-keyframes).')),
+    ).toContain('layer-keyframes')
     expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
   })
 })

@@ -40,7 +40,6 @@ import {
   moveLayer,
   partReplacing,
   partTitle,
-  placedBox,
   pointOnBox,
   particleNote,
   pickSound,
@@ -291,7 +290,7 @@ describe('layers on the canvas', () => {
   it('finds a point and a direction along the axes of a turned picture, from its middle', () => {
     const [layer] = picture.layers
     const quarter = { ...layer, origin: [500, 300], rotation: 90 } satisfies MakerLayer
-    const box = placedBox({ ...picture, layers: [quarter], properties: [] }, quarter)
+    const box = layerBox(quarter, { ...picture, layers: [quarter], properties: [] })
     // Turned a quarter clockwise, the picture's right is down on the canvas
     const [along, across] = pointOnBox(box, structuredClone(picture), 500, 400)
     expect(along).toBeCloseTo(100)
@@ -317,7 +316,7 @@ describe('layers on the canvas', () => {
     const [layer] = picture.layers
     const leaning = { ...layer, tiltY: 60 } satisfies MakerLayer
     const document = { ...structuredClone(picture), layers: [leaning] }
-    const [along, across] = pointOnBox(placedBox(document, leaning), document, 960 + 100, 540 + 50)
+    const [along, across] = pointOnBox(layerBox(leaning, document), document, 960 + 100, 540 + 50)
     expect(along).toBeCloseTo(200)
     expect(across).toBeCloseTo(50)
   })
@@ -338,7 +337,7 @@ describe('layers on the canvas', () => {
       rotation: 90,
     }
     const document: MakerDocument = { ...picture, layers: [child, composition], properties: [] }
-    const box = placedBox(document, child)
+    const box = layerBox(child, document)
     expect(box).toMatchObject({ width: 960, height: 540 })
     // 100 to its right, at half size and a quarter turn, is 50 under it
     const middle = pointOnBox(box, document, 700, 500)
