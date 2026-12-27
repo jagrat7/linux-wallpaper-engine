@@ -10,10 +10,7 @@ import type {
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
 import { UGC_TYPE_ITEMS_READY_TO_USE, WORKSHOP_MAX_RESULTS } from '@wallpaperx/contracts/workshop'
 import { RemoteUnavailable } from '../../../../shared/rpc/schema'
-import {
-  decodeWorkshopCursor,
-  encodeWorkshopCursor,
-} from '../../../../shared/utils/workshop-cursor'
+import { decodeWorkshopCursor, encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import type { IRemote } from '../remote.interface'
 import { every, joinShared } from '../remote.utils'
 import type {

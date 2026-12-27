@@ -11,7 +11,7 @@ import {
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
 import { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   EngineOverrides,
   type Wallpaper,

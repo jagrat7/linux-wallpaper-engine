@@ -8,7 +8,7 @@ import {
   WALLHAVEN_SORT_OPTIONS,
 } from '@wallpaperx/contracts/wallhaven'
 import { params } from '#test/helpers/arbitraries'
-import { encodeWorkshopCursor } from '../../../../shared/utils/workshop-cursor'
+import { encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import {
   backoffDelay,
   categoryBits,

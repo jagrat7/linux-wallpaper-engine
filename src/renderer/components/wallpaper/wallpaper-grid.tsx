@@ -15,7 +15,7 @@ import { useWallpaperSelection } from '@/hooks/use-wallpaper-selection'
 import { useWallpaperActions } from '@/hooks/use-wallpaper-actions'
 import { useMemo, useEffect } from 'react'
 import { unsubscribedWorkshopIdsAtom } from '@/contexts/atoms/workshop-atoms'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { WallpaperActionDialogs } from './wallpaper-action-dialogs'
 import { WallpaperDetails } from './details-card/wallpaper-details'
 

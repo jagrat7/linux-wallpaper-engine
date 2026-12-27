@@ -5,7 +5,7 @@ import type {
   InstallRoute,
   ProviderBackend,
   ProviderSnapshot,
-} from '../provider'
+} from '@wallpaperx/contracts/provider'
 
 /**
  * Where a provider stands on this machine:

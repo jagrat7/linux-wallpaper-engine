@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, watch } from 'node:fs'
 import path from 'node:path'
-import { Effect, Queue, Stream } from 'effect'
+import { Effect, FiberSet, Queue, Stream } from 'effect'
 import { hostExecAsync } from '../../utils/host'
 import type { SystemThemePlatform } from './system-theme.interface'
 import type { SystemTheme, SystemThemePalette, ThemeScheme } from '@wallpaperx/contracts/theme'
@@ -116,7 +116,8 @@ const warnWatchFailed = (error: unknown) =>
 export const themeFileChanges = (filePaths: readonly string[]): Stream.Stream<void> =>
   Stream.callback<void>((queue) =>
     Effect.gen(function* () {
-      const runWarning = Effect.runForkWith(yield* Effect.context())
+      // A watch's later failure comes from Node's callback; its warning runs in the stream's scope
+      const runWarning = yield* FiberSet.makeRuntime()
       const filesByDirectory = new Map<string, Set<string>>()
       filePaths.forEach((filePath) => {
         const directory = path.dirname(filePath)

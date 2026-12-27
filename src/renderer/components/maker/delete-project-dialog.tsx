@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAtomSet } from '@effect/atom-react'
 import type { MakerProject } from '@wallpaperx/contracts/maker'
 import { ErrorMessage } from '@/components/error-message'
 import {
@@ -11,7 +12,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { LoadingButton } from '@/components/loading-button'
-import { call, refetch, registry, run } from '@/lib/rpc'
+import { call, invalidateAtom, rpcCalls, useAtomCall } from '@/lib/rpc'
+
+// Cancel closes the dialog while a delete runs, so another can start before it answers
+const deleteCalls = rpcCalls((id: MakerProject['id']) =>
+  call('maker.mutate', { kind: 'delete', id }),
+)
 
 interface DeleteProjectDialogProps {
   /** The project to delete; the dialog is open while one is set. */
@@ -24,14 +30,17 @@ interface DeleteProjectDialogProps {
 export function DeleteProjectDialog({ project, onClose, onDeleted }: DeleteProjectDialogProps) {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const deleteProject = useAtomCall(deleteCalls)
+  const invalidate = useAtomSet(invalidateAtom, { mode: 'promise' })
 
   const confirm = async () => {
     if (!project) return
     setError(null)
     setDeleting(true)
-    const result = await run(call('maker.mutate', { kind: 'delete', id: project.id })).catch(
-      () => ({ success: false as const, error: 'The project could not be deleted' }),
-    )
+    const result = await deleteProject(project.id).catch(() => ({
+      success: false as const,
+      error: 'The project could not be deleted',
+    }))
     setDeleting(false)
     if (!result.success) {
       setError(result.error)
@@ -40,7 +49,7 @@ export function DeleteProjectDialog({ project, onClose, onDeleted }: DeleteProje
     // Away first, so the editor never shows the project as gone on the way out
     onClose()
     onDeleted?.()
-    await run(refetch(registry, ['maker.snapshot']))
+    await invalidate(['maker.snapshot'])
   }
 
   return (

@@ -1,4 +1,9 @@
-import { WALLPAPER_COLORS, isCustomColor, type MainColor, type WallpaperColor } from '../color'
+import {
+  WALLPAPER_COLORS,
+  isCustomColor,
+  type MainColor,
+  type WallpaperColor,
+} from '@wallpaperx/contracts/color'
 
 const HUES = WALLPAPER_COLORS.length - 1
 const GREY = HUES
