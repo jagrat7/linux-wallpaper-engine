@@ -1,6 +1,6 @@
 # Wallpaper Engine scene JSON
 
-A loose scene that plays in Linux Wallpaper Engine consists of `project.json`, a scene JSON file, and the assets reached from its layers. A static image adds one model JSON, one material JSON, and one `.tex`. The renderer can reuse core assets from the Steam installation and read Workshop archives mounted alongside the loose project files.
+A loose scene that plays in wallpaperX consists of `project.json`, a scene JSON file, and the assets reached from its layers. A static image adds one model JSON, one material JSON, and one `.tex`. The renderer can reuse core assets from the Steam installation and read Workshop archives mounted alongside the loose project files.
 
 These notes cover the Wallpaper Engine 2.8.52 installation on this machine. Renderer requirements and source references target the installed Arch build `r627.b016d7d1-1` ([upstream revision](https://github.com/Almamu/linux-wallpaperengine/tree/b016d7d1fdcf4e5fd2f9c9fa420a8aaa07fee02d)). The corpus shows what was serialized. The renderer's parser and the screenshot tests establish a narrower set of playback guarantees.
 

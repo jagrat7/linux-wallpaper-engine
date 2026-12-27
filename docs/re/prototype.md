@@ -1,6 +1,6 @@
 # Maker backend prototype
 
-The maker is on `t3/reverse-engineer-wallpaper-maker`, based on WallpaperX. Its public contract lives in `packages/contracts/src/maker.ts`; the Effect RPC group exposes `maker.snapshot`, `maker.mutate` and `maker.render`. Mutations cover create, addImage, save and delete. The unfinished Create sidebar entry was removed; no maker page is currently exposed.
+The maker is on `t3/reverse-engineer-wallpaper-maker`, based on wallpaperX. Its public contract lives in `packages/contracts/src/maker.ts`; the Effect RPC group exposes `maker.snapshot`, `maker.mutate` and `maker.render`. Mutations cover create, addImage, save and delete. The unfinished Create sidebar entry was removed; no maker page is currently exposed.
 
 The target is Linux authoring and playback. Wallpaper Engine's compiler and editor are reference oracles for understanding formats; reopening generated projects in Windows is not a completion requirement. Renderer gaps can be addressed by adopting an existing Linux renderer fork or maintaining isolated engine changes, rather than limiting the maker to the installed renderer's current capabilities.
 
