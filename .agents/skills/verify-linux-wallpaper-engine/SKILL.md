@@ -18,7 +18,11 @@ LWE=dev/verify/lwe   # from the repo root
 | Target | Command | What runs | Use for |
 | --- | --- | --- | --- |
 | `web` (default) | `$LWE launch web` | `DEV_TARGET=web`: Electron main with no window plus the dev WS backend on `127.0.0.1`, port 5180 or the next free one. Headless Chromium opens the printed `Web preview:` URL. | Almost everything, including when the user's own `bun dev` is running. Invisible and needs no window manager. |
-| `desktop` | `$LWE launch desktop` | `DEV_TARGET=desktop`: the real Electron window with `--remote-debugging-port`. | Native-only paths: tray, window close/minimize, IPC transport. **It opens a visible window on the user's screen.** Never use it as a fallback for `web`. |
+| `desktop` | `$LWE launch desktop` | `DEV_TARGET=desktop`: the real Electron window with `--remote-debugging-port`. | Native-only paths: tray, window close/minimize, IPC transport. Runs on a virtual display (`xvfb-run`), so nothing opens on the user's screen. Never use it as a fallback for `web`. |
+
+`$LWE launch desktop --visible` opens the window on the user's screen instead. Use it only when the user asked to watch, or agreed after you said why the virtual display is not enough. The virtual display has no window manager, so tiling, focus and real minimizing need it. If `xvfb-run` is missing, launch stops and names the package: ask the user to install it, and don't switch to `--visible` on your own.
+
+A virtual display hides windows only. The run still shares the session's D-Bus, so a tray icon, a notification or the system folder picker appears on the real desktop.
 
 Both targets render the same renderer code and call the same Effect RPC group (ADR 0007). The window talks to main over a MessagePort; the browser target uses a WebSocket instead (`src/main/development/gateway.ts`).
 
@@ -27,7 +31,7 @@ Both targets render the same renderer code and call the same Effect RPC group (A
 - **Isolated:** the electron-store files `settings.json`, `active-wallpapers.json` and `wallpaper-overrides.json` (read once by the import, then left alone), and the SQLite file `library.db` that holds the library, overrides, compatibility, playlists and what each screen shows (`screen_state`). Launch sets `XDG_CONFIG_HOME=$RUN/config`, so the store lives in `$RUN/config/Linux Wallpaper Engine/` and the user's `~/.config/Linux Wallpaper Engine/` is never touched. Each run starts from default settings.
 - **Shared, read-only:** the Steam library (`~/.local/share/Steam/...workshop/content/431960`). The Installed grid shows the user's real wallpapers.
 - **Shared and writable: Steam's playlists config.** Playlists live in the run's `library.db`; the first launch imports the ones in Steam's `steamapps/common/wallpaper_engine/config.json` without changing it. Applying a playlist writes it into that file under its name, because `linux-wallpaperengine --playlist` reads it there, and that is the file the user's real app uses. Launch copies it to `$RUN/artifacts/steam-config.before.json`. `$LWE steam-config diff` shows what changed, and cleanup warns if the file differs. Only create playlists named `lwe-verify-<something>`. To apply one without touching the real file, launch with `HOME` pointing at a temporary folder holding a fake Steam library and a fake `linux-wallpaperengine` first on `PATH`. `$LWE steam-config restore` exists, but it overwrites the live file. Use it only when this run made the only change.
-- **Shared and system-wide: wallpaper processes.** Applying a wallpaper spawns `linux-wallpaperengine` on the real monitor. It first `pkill`s any backend already on that screen, so it takes over the user's real desktop wallpaper. Two stop paths run `pkill -9 -f linux-wallpaperengine` and **kill every backend on the machine**, including ones the user started: any Stop while Settings → `Run in window mode` is on, and the tray's `Stop Wallpaper`. Per-screen Stop with window mode off kills only backends on that screen, but that can still be the user's. Read `docs/features/wallpaper-apply.md` before touching Apply, Stop, Pause, Mute or Random.
+- **Shared and system-wide: wallpaper processes.** Applying a wallpaper spawns `linux-wallpaperengine` on the real monitor. It first `pkill`s any backend already on that screen, so it takes over the user's real desktop wallpaper. Two stop paths run `pkill -9 -f linux-wallpaperengine` and **kill every backend on the machine**, including ones the user started: any Stop while Settings → `Window mode` is on, and the tray's `Stop Wallpaper`. Per-screen Stop with window mode off kills only backends on that screen, but that can still be the user's. Read `docs/features/wallpaper-apply.md` before touching Apply, Stop, Pause, Mute or Random.
 - **Ports.** The user's own `bun dev` keeps the default backend port `5180`. Launch picks the next free one and passes it as `DEV_BACKEND_PORT`, and Vite and CDP ports are picked automatically too, so a web run works beside the user's instance. Never drive an instance this run didn't start.
 - The user may have their own instance running from the repo, an Electron process whose cwd is the repo root. Leave it alone; it uses the real config dir.
 
@@ -40,7 +44,7 @@ $LWE launch web         # or: $LWE launch desktop
 
 Ready means launch printed `ready: run=/tmp/lwe-verify/<run-id> target=... app=http://localhost:5173 cdp=http://127.0.0.1:9333`. Launch waits for the `Web preview:` line (web) or `Launched Electron app` (desktop), a CDP page on the app origin, and the bottom bar `Installed` button. A cold start takes about 15–40 s. Launch fails fast and prints `logs/dev.log` if the dev process dies.
 
-Prerequisites: `bun install --frozen-lockfile` already done, `bun` and `node` on PATH, and `chromium` or `google-chrome-stable` (override with `LWE_BROWSER=`). The `linux-wallpaperengine` binary is only needed to apply wallpapers.
+Prerequisites: `bun install --frozen-lockfile` already done, `bun` and `node` on PATH, `chromium` or `google-chrome-stable` for `web` (override with `LWE_BROWSER=`), and `xvfb-run` for `desktop`. The `linux-wallpaperengine` binary is only needed to apply wallpapers.
 
 The current run is the symlink `/tmp/lwe-verify/current`. Set `LWE_RUN=/tmp/lwe-verify/<id>` to address a specific run.
 
@@ -70,12 +74,12 @@ Use browser automation when you think `drive` cannot test the change or leaves g
 | `press` | `$LWE drive press --key Escape` (page-level) or with a locator |
 | `wait` | `$LWE drive wait --role heading --name Settings [--state hidden] [--timeout 15000]` |
 | `snapshot` | `$LWE drive snapshot [--css main] [--path f.aria.txt]` prints the ARIA tree. Use it to discover handles. |
-| `screenshot` | `$LWE drive screenshot --path f.png [--row "Mute audio"] [--full]`. A locator flag scrolls that element into view first. |
-| `text` / `attr` / `count` | `$LWE drive attr --row "Mute audio" --attr aria-checked` |
+| `screenshot` | `$LWE drive screenshot --path f.png [--row Mute] [--full]`. A locator flag scrolls that element into view first. |
+| `text` / `attr` / `count` | `$LWE drive attr --row Mute --attr aria-checked` |
 | `eval` | `$LWE drive eval 'document.title'` is for reading state only, never for mutating it. |
 | `url` / `reload` | |
 
-Locator flags: `--role R [--name N] [--exact]`, `--label`, `--placeholder`, `--text`, `--css` (also accepts `xpath=...`), `--nth i`, `--within <css>`, `--timeout ms`. There is also **`--row "<label>"`**: Settings and override rows render `<div><span>Label</span>control</div>` with unnamed switches, sliders and comboboxes. `--row "Mute audio"` gets the row's `switch`; add `--role combobox` or `--role slider` for other controls.
+Locator flags: `--role R [--name N] [--exact]`, `--label`, `--placeholder`, `--text`, `--css` (also accepts `xpath=...`), `--nth i`, `--within <css>`, `--timeout ms`. There is also **`--row "<label>"`**: Settings and override rows render `<div><span>Label</span>control</div>` with unnamed sliders and comboboxes (and, in override rows, switches). `--row Mute` gets the row's `switch`; add `--role combobox` or `--role slider` for other controls.
 
 Stable handles in this app:
 - The bottom bar's page buttons are `Installed`, `Browse` (the Workshop page, `#/workshop`), `Playlists`, `Displays` and `Settings`. Use `--exact`, because `Settings` also matches other buttons.

@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { pickRandomWallpaper } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { pickRandomWallpaper } from '@wallpaperx/wallpaper-key'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { params, timeout, wallpaperOverrides } from '#test/helpers/arbitraries'
 import { createTestEnv } from '#test/helpers/test-env'
@@ -36,7 +36,7 @@ const scan = async (present: ReadonlySet<string>) => {
     if (present.has(id)) env.steam.add({ id, title: `Wallpaper ${id}` })
     else env.steam.remove({ id })
   }
-  providers.refreshLibrary()
+  await app.run(providers.refreshLibrary())
   return app.run(providers.readLibrary({ settled: true }))
 }
 
@@ -101,7 +101,7 @@ describe('the library', () => {
     const folder = env.steam.add({ id, title: 'First', type: 'video' })
     const video = path.join(folder, 'clip.mp4')
     const read = async () => {
-      providers.refreshLibrary()
+      await app.run(providers.refreshLibrary())
       const library = await app.run(providers.readLibrary({ settled: true }))
       const found = library.find((wallpaper) => wallpaper.id === id)
       return { title: found?.title, resolution: found?.resolution, size: found?.fileSize }

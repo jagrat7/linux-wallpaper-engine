@@ -1,7 +1,7 @@
 import { useAtomSet } from '@effect/atom-react'
 import { ExternalLink, Store } from 'lucide-react'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { wallpaperSource } from '@wallpaperx/contracts/utils/wallpaper-source'
+import { wallpaperSource } from '@/lib/wallpaper-source'
 import { ProviderIcon } from '@/components/providers/provider-icon'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

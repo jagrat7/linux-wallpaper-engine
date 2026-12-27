@@ -20,7 +20,7 @@ import {
   providerProblem,
   providerSetup,
   providerState,
-} from '@wallpaperx/contracts/utils/provider-state'
+} from '@wallpaperx/provider-setup/provider-state'
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
   BACKEND_HELP,

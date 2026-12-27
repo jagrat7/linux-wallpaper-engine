@@ -5,9 +5,9 @@ import { call, dataOf, errorOf, isLoading, refetch, rpcQuery, runtime } from '@/
 import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 import type { MainColor, WallpaperColor } from '@wallpaperx/contracts/color'
-import { matchesColor } from '@wallpaperx/contracts/utils/main-color'
+import { matchesColor } from '@/lib/main-color'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { wallpaperColorKey } from '@/hooks/use-wallpaper-colors'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 

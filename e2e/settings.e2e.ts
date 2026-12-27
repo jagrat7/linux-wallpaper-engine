@@ -19,7 +19,7 @@ test('saves settings across a relaunch and writes the autostart entry', async ({
   const entries = () => (fs.existsSync(autostartDir) ? fs.readdirSync(autostartDir) : [])
   const launchOnStartup = settingRow({ electron }, 'Launch on startup').getByRole('switch')
   const fps = settingRow({ electron }, 'Maximum FPS').getByRole('combobox')
-  const scaling = settingRow({ electron }, 'Default scaling').getByRole('combobox')
+  const scaling = settingRow({ electron }, 'Scaling').getByRole('combobox')
 
   await screen.getByRole('button', 'Settings', { exact: true }).tap()
   await expect(screen.getByRole('heading', 'Settings')).toBeVisible()
@@ -61,4 +61,23 @@ test('saves settings across a relaunch and writes the autostart entry', async ({
   await launchOnStartup.tap()
   await expect(launchOnStartup).not.toBeChecked()
   await expect.poll(entries).toEqual([])
+})
+
+test('stores the opposite of what Mouse interaction shows, and sizes tiles from the sort menu', async ({
+  screen,
+  machine,
+}) => {
+  await screen.getByRole('button', 'Settings', { exact: true }).tap()
+  const mouse = screen.getByRole('switch', 'Mouse interaction')
+  await expect(mouse).toBeChecked()
+  await mouse.tap()
+  await expect(mouse).not.toBeChecked()
+  await expect.poll(() => machine.settings().disableMouse).toBe(true)
+
+  await screen.getByRole('button', 'Installed', { exact: true }).tap()
+  await screen.getByRole('button', 'Name', { exact: true }).tap()
+  const compact = screen.getByRole('menuitemradio', 'Compact')
+  await compact.tap()
+  await expect(compact).toHaveAttribute('aria-checked', 'true')
+  await expect.poll(() => machine.settings().wallpaperGridDensity).toBe('compact')
 })

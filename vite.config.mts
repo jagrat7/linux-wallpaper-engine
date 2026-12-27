@@ -153,6 +153,31 @@ export default defineConfig({
       ],
       // Applies to service public files only; the rule picks them out by path
       'local/service-file-shape': 'error',
+      // Effects run only at the edges (docs/adr/0015); everywhere else they are composed
+      'local/effects-run-at-edges': [
+        'error',
+        {
+          allow: [
+            // Electron's callbacks: app ready, the tray, IPC and screen events
+            'src/main/main.ts',
+            // The one runtime, and `serviceOf` for those callbacks
+            'src/main/runtime.ts',
+            // Launches the RPC server on the runtime
+            'src/main/rpc/server.ts',
+            // The dev-only browser gateway
+            'src/main/development/**',
+            // Dev and build scripts
+            'scripts/**',
+            'dev/**',
+            // Tests and their helpers
+            '**/*.test.ts',
+            '**/*.test.tsx',
+            'test/**',
+            'e2e/**',
+            'bombadil/**',
+          ],
+        },
+      ],
       'react/react-in-jsx-scope': 'off',
       'react/no-multi-comp': 'error',
       'react/set-state-in-effect': 'warn',

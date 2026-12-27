@@ -1,6 +1,6 @@
-import { providerDescriptor } from '../provider'
-import type { Wallpaper } from '../wallpaper'
-import { isSteamProject } from './wallpaper-key'
+import { providerDescriptor } from '@wallpaperx/contracts/provider'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { isSteamProject } from '@wallpaperx/wallpaper-key'
 
 /** The Steam Workshop page of item `workshopId`. */
 export const workshopItemUrl = (workshopId: string): string =>

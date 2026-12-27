@@ -66,28 +66,25 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer(
           .dispatch({
             kind: 'show',
             // Inside the queue, just before the start: stamping shuffles a random
-            // playlist's saved order, which the runner writes for the backend then.
-            // The supervisor takes these placements as a promise
+            // playlist's saved order, which the runner writes for the backend then
             placements: () =>
-              Effect.runPromise(
-                Effect.gen(function* () {
-                  if (stampLastApplied) yield* playlists.stampLastApplied(id)
-                  // Read again: the stamp may have reordered it
-                  const { items } = (yield* playlists.getPlaylist({ id })) ?? playlist
-                  const wallpaperId = yield* playlistLead(items.length > 0 ? items : playlist.items)
-                  return [
-                    {
-                      screens,
-                      item: {
-                        kind: 'wallpaper-engine' as const,
-                        wallpaperId,
-                        playlistId: playlist.id,
-                      },
-                      paused: false,
+              Effect.gen(function* () {
+                if (stampLastApplied) yield* playlists.stampLastApplied(id)
+                // Read again: the stamp may have reordered it
+                const { items } = (yield* playlists.getPlaylist({ id })) ?? playlist
+                const wallpaperId = yield* playlistLead(items.length > 0 ? items : playlist.items)
+                return [
+                  {
+                    screens,
+                    item: {
+                      kind: 'wallpaper-engine' as const,
+                      wallpaperId,
+                      playlistId: playlist.id,
                     },
-                  ]
-                }),
-              ),
+                    paused: false,
+                  },
+                ]
+              }),
           })
           .pipe(Effect.orDie)
         return showOutcome(result)
