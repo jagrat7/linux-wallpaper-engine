@@ -1,5 +1,4 @@
 import { useAtomValue } from '@effect/atom-react'
-import { Blocks } from 'lucide-react'
 import { providerState } from '@wallpaperx/provider-setup/provider-state'
 import { ProviderRow } from '@/components/providers/provider-row'
 import { SettingsSection } from '@/components/settings/settings-section'
@@ -15,12 +14,7 @@ export function ProvidersSection() {
   )
 
   return (
-    <SettingsSection
-      id="providers"
-      icon={Blocks}
-      title="Providers"
-      description="Where your wallpapers come from"
-    >
+    <SettingsSection id="providers" title="Providers">
       {providers.map((snapshot) => (
         <ProviderRow key={snapshot.id} snapshot={snapshot} />
       ))}

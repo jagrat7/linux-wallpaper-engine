@@ -1,11 +1,11 @@
 import { useAtomValue } from '@effect/atom-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { AlertTriangle, Check, Settings2 } from 'lucide-react'
+import { AlertTriangle, Check } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
 import { backendOrigin } from '@wallpaperx/provider-setup/provider-state'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
+import { SettingRowArrow } from '@/components/settings/controls/setting-row-arrow'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -44,10 +44,7 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
       }
     >
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="bg-transparent">
-          <Settings2 />
-          Configure
-        </Button>
+        <SettingRowArrow aria-label={`Configure ${descriptor.label}`} />
       </DialogTrigger>
       <DialogContent className="max-w-md">
         <DialogHeader>

@@ -54,7 +54,7 @@ const checkUpdate = async (page) => {
 
 const turnOnAutostart = async (page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  // Settings rows render `<div><span>Label</span>control</div>` with an unnamed switch
+  // Settings rows render `<div><span>Label</span>control</div>`
   const row = page.locator('div:has(> span:text-is("Launch on startup"))').last()
   const toggle = row.getByRole('switch')
   await toggle.waitFor({ timeout: 15_000 })
