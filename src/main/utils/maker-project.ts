@@ -52,6 +52,8 @@ import {
   curveKeys,
   playbackFrame,
 } from '@wallpaperx/contracts/maker-animation'
+import { type MakerParticleLinks } from '@wallpaperx/contracts/maker-particles'
+import { movableParticlePoints } from '@wallpaperx/maker-particles'
 import { followedPath, followPose, pathHandles } from '@wallpaperx/maker-path'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
@@ -65,6 +67,12 @@ import {
   collectScriptOutput,
 } from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
+import {
+  particleSystemFile,
+  particleSystemFiles,
+  writeParticleSheet,
+  type ParticleSheetFile,
+} from './maker-particles'
 import { writeMdl } from './mdl-writer'
 import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
 
@@ -91,6 +99,8 @@ export interface MakerCopy {
 export interface MakerBuild {
   files: MakerFile[]
   copies: MakerCopy[]
+  /** How a particle system's own pictures are cut into frames. */
+  sheets: ParticleSheetFile[]
   usesDepthShader: boolean
 }
 
@@ -619,7 +629,7 @@ function layerObject(
   }
 
   const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
-  if (!preset) return null
+  if (!preset && !layer.system) return null
   const { color, ...numbers } = layer.overrides ?? {}
   const tint = color === undefined ? WHITE : unitColor(color)
   const instanceoverride: Record<string, unknown> = {
@@ -631,18 +641,28 @@ function layerObject(
   for (const { field } of MAKER_PARTICLE_VALUES)
     animate(instanceoverride, layer, field, 1, timing, frame)
   animate(instanceoverride, layer, 'colorn', WHITE, timing, frame)
+  for (const { key, offset, worldspace } of movableParticlePoints(layer.system)) {
+    const from = worldspace ? [layer.origin[0], height - layer.origin[1], 0] : [0, 0, 0]
+    const place = (value: number, axis: number) => value + from[axis]
+    const resting = vector(...offset.split(/\s+/).map((part, axis) => place(Number(part), axis)))
+    animate(instanceoverride, layer, key, resting, timing, frame, place)
+    if (layer.scripts?.[key]?.trim()) {
+      instanceoverride[key] = scripted(instanceoverride[key] ?? resting, layer, key)
+    }
+  }
   if (frame === undefined) finishAnimations(layer, [base, instanceoverride])
   for (const key of PARTICLE_SCRIPT_KEYS) {
     if (!layer.scripts?.[key]?.trim()) continue
     const value = instanceoverride[key] ?? (key === 'colorn' ? WHITE : 1)
     instanceoverride[key] = scripted(value, layer, key)
   }
+  const file = layer.system ? particleSystemFile(layer) : preset?.particle
   return {
     ...base,
     particle:
-      layer.perspective === undefined
-        ? preset.particle
-        : `${particleFolder(layer.id, layer.perspective)}/${preset.particle}`,
+      layer.system || layer.perspective === undefined
+        ? file
+        : `${particleFolder(layer.id, layer.perspective)}/${file}`,
     solid: true,
     ...(Object.keys(instanceoverride).length > 0 && { instanceoverride }),
   }
@@ -735,6 +755,20 @@ function applyPath(
   finishAnimations(motion, [object])
 }
 
+/** Names the layers a particle system takes a path or a picture from, while they exist. */
+function linkParticles(
+  object: Record<string, unknown>,
+  { layers }: MakerDocument,
+  links: MakerParticleLinks,
+) {
+  const dependencies = layers.flatMap(({ id, kind }) =>
+    (id === links.path && kind === 'path') || (id === links.image && kind === 'image')
+      ? [{ id, index: 0, type: kind === 'path' ? 'path' : 'emitterimage' }]
+      : [],
+  )
+  if (dependencies.length > 0) object.dependencies = dependencies
+}
+
 function propertyEntry(property: MakerUserProperty, index: number) {
   const base = { index, order: 100 + index, text: property.text, type: property.type }
   if (property.type === 'bool') return { ...base, value: property.value === '1' }
@@ -768,6 +802,7 @@ export function buildProject(
     document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer]] : [])),
   )
   const files: MakerFile[] = []
+  const sheets: ParticleSheetFile[] = []
   const copies = new Map<string, MakerCopy>()
   const models = new Map<number, string>()
   const materials = new Set<string>()
@@ -826,7 +861,11 @@ export function buildProject(
         }),
       })
     }
-    if (layer.kind === 'particle') {
+    if (layer.kind === 'particle' && layer.system) {
+      const written = particleSystemFiles({ ...layer, system: layer.system })
+      sheets.push(...written.sheets)
+      for (const { path, content } of written.files) files.push({ path, data: makerJson(content) })
+    } else if (layer.kind === 'particle') {
       const preset = MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === layer.preset)
       for (const file of preset?.files ?? []) {
         if (file.to.startsWith('particles/') && layer.perspective !== undefined) {
@@ -917,6 +956,7 @@ export function buildProject(
         )
         if (!object) return []
         applyPath(object, document, layer, frame, native)
+        if (layer.kind === 'particle' && layer.links) linkParticles(object, document, layer.links)
         return [attachScripts(object, layer)]
       }),
       version: 5,
@@ -929,6 +969,7 @@ export function buildProject(
   return {
     files,
     copies: [...copies.values()],
+    sheets,
     usesDepthShader:
       !native && document.layers.some(({ kind }) => kind === 'model' || kind === 'particle'),
   }
@@ -1009,6 +1050,12 @@ export async function writeProject(
     await fs.mkdir(path.dirname(target), { recursive: true })
     await fs.writeFile(target, file.data)
   }
+  // One picture can be in several systems; the last one that cuts it into frames decides
+  const sheets = new Map<string, ParticleSheetFile>()
+  for (const entry of build.sheets) {
+    if (entry.sheet || !sheets.has(entry.texture)) sheets.set(entry.texture, entry)
+  }
+  for (const entry of sheets.values()) await writeParticleSheet(projectDir, entry)
   if (!assetsDir) return
   if (build.usesDepthShader) await guardDepthShader(projectDir, assetsDir)
   for (const copy of build.copies) {
@@ -1348,11 +1395,17 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
   const skeletons = document.layers.flatMap((layer) =>
     layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
   )
-  // The renderer doesn't read a path's own points: what follows it moves by its live position
+  // It reads particle files once too, and the points of the paths they use
+  const systems = document.layers.flatMap((layer) =>
+    layer.kind === 'particle' && layer.system
+      ? [layer.system, document.layers.find(({ id }) => id === layer.links?.path)]
+      : [],
+  )
+  // It doesn't read other paths' points: what follows one moves by its live position
   const objects = scene.objects.map(
     ({ path: _path, pathquality: _quality, ...object }: Record<string, unknown>) => object,
   )
-  const shape = makerJson([{ ...scene, objects }, project.general, skeletons])
+  const shape = makerJson([{ ...scene, objects }, project.general, skeletons, systems])
   Object.assign(project.general.properties, properties)
   return {
     shape,

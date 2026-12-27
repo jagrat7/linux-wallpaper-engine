@@ -46,7 +46,12 @@ const scriptDefaults: Record<string, MakerValue> = {
 export function attachScripts(object: Record<string, unknown>, layer: MakerLayer) {
   for (const [key, source] of Object.entries(layer.scripts ?? {})) {
     if (!source.trim()) continue
-    if (layer.kind === 'particle' && PARTICLE_SCRIPT_KEYS.includes(key)) continue
+    // These are in the particle layer's `instanceoverride`, which its object is built with
+    if (
+      layer.kind === 'particle' &&
+      (PARTICLE_SCRIPT_KEYS.includes(key) || key.startsWith('controlpoint'))
+    )
+      continue
     const value = object[key] ?? scriptDefaults[key]
     if (value !== undefined) object[key] = scripted(value, layer, key)
   }

@@ -6,6 +6,7 @@ import {
   MAKER_DOCUMENT_FILE,
   MAKER_MASK_DIR,
   MAKER_MAX_IMAGE_SIDE,
+  MAKER_PARTICLE_PRESETS,
   MAKER_SOUND_EXTENSIONS,
   makerProjectId,
   makerTextureStem,
@@ -28,6 +29,7 @@ import {
   showInPreview,
   writeProject,
 } from '../../utils/maker-project'
+import { readParticlePreset } from '../../utils/maker-particles'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
@@ -324,6 +326,11 @@ export const writeAction = async (
   }
   if (action.kind === 'readTexture') {
     return { success: true, image: await readTexture(dir, action.texture) }
+  }
+  if (action.kind === 'readParticles') {
+    const preset = MAKER_PARTICLE_PRESETS.find(({ id }) => id === action.preset)
+    if (!preset) return { success: false, error: 'That particle preset no longer exists' }
+    return { success: true, system: await readParticlePreset(assetsDir, preset) }
   }
   await sweepMasks(dir)
   // The document on disk with one more layer on top
