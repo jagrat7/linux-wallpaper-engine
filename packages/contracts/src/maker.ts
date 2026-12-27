@@ -476,6 +476,9 @@ const MakerLayerBase = {
   bindings: Bindings,
 }
 
+/** The kinds of light: a bulb, a lamp, sunlight and a neon tube. scene.json's `light`, without its `l`. */
+export const MAKER_LIGHT_SHAPES = ['point', 'spot', 'directional', 'tube'] as const
+
 export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
@@ -525,6 +528,25 @@ export const MakerLayer = Schema.Union([
     /** Degrees around X, Y and Z. */
     rotation: Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
   }),
+  /** A light, which 3D models are lit by. Pictures are not. */
+  Schema.Struct({
+    ...MakerLayerBase,
+    kind: Schema.Literal('light'),
+    shape: Schema.Literals(MAKER_LIGHT_SHAPES),
+    color: Schema.String,
+    intensity: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    /** How far it reaches, in canvas pixels. */
+    radius: Schema.Finite.check(Schema.isGreaterThan(0)),
+    /** How far in front of the canvas it is, in pixels; behind it when negative. */
+    depth: Schema.Finite,
+    /** Which way it points, in degrees: clockwise from the right, and into the canvas. */
+    direction: Schema.optional(Schema.Finite),
+    tilt: Schema.optional(Schema.Finite),
+    /** How wide a spot opens, in degrees: full strength inside the first, none past the second. */
+    cone: Schema.optional(Pair),
+    /** How long a tube is, in canvas pixels. */
+    length: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+  }),
   /** An empty layer the pictures and solids in it move with. */
   Schema.Struct({ ...MakerLayerBase, kind: Schema.Literal('group') }),
   Schema.Struct({
@@ -565,6 +587,14 @@ export const MakerLayer = Schema.Union([
 export type MakerLayer = typeof MakerLayer.Type
 
 export type MakerLayerKind = MakerLayer['kind']
+
+/** A light layer's settings that not every shape has, where it has not changed them. */
+export const MAKER_LIGHT_DEFAULTS = {
+  direction: 0,
+  tilt: 90,
+  cone: [45, 60],
+  length: 400,
+} as const
 
 /** A user property the project exposes in project.json, in the shape the library already reads. */
 export const MakerUserProperty = Schema.Struct({

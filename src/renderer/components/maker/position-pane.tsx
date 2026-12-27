@@ -30,6 +30,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
     layer.kind !== 'text' &&
     layer.kind !== 'group' &&
     layer.kind !== 'model' &&
+    layer.kind !== 'light' &&
     document.scene?.values.cameraparallax === true
       ? (layer.parallaxDepth ?? [1, 1])
       : null
@@ -99,6 +100,28 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
               value={layer.scale[0]}
               labelledBy={labelId}
               onChange={(scale) => setScale(scale, 'scale')}
+            />
+          )}
+        </InspectorRow>
+      )}
+      {layer.kind === 'light' && layer.shape !== 'directional' && (
+        <InspectorRow label="In front">
+          {(labelId) => (
+            <ValueSlider
+              min={-document.height}
+              max={document.height * 2}
+              step={1}
+              value={layer.depth}
+              labelledBy={labelId}
+              onChange={(depth) =>
+                change(
+                  (current) =>
+                    changeLayer(current, layer.id, (edit) =>
+                      edit.kind === 'light' ? { ...edit, depth } : edit,
+                    ),
+                  { group: `${layer.id}:depth` },
+                )
+              }
             />
           )}
         </InspectorRow>

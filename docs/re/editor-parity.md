@@ -9,7 +9,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | # | Gap | Status |
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
-| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. [ ] Lights, rigging and other file types are still open; see [3D models and puppets](#3d-models-and-puppets). |
+| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. Light layers too. [ ] Rigging and other file types are still open; see [3D models and puppets](#3d-models-and-puppets). |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
@@ -59,11 +59,13 @@ This is large because it needs an interactive canvas painting tool, stroke raste
 - IK (`FUN_14026d9b0`): FABRIK in ten rounds. A controller of kind 0 is the target, one of kind 1 the side the joints bend to, and the last bone takes the target's angle.
 - `blendin`, `blendout` and `blendtime` (`FUN_140268950`): linear, over at most half the clip. A clip that repeats fades in once, but out at every end.
 
+**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. `general.lightconfig` counts them, as Wallpaper Engine picks its shaders by it. They light 3D models only: a picture takes light in Wallpaper Engine when its material turns `LIGHTING` on, which Create doesn't offer. Shadows, volumetric light and light cookies are left out.
+
 Holding an animation on one frame is for looking at a pose in Create's preview. Scenes have no field for it, so it is not saved in scene.json.
 
 Still open:
 
-- Lights in Create, and rigging: making a mesh, bones and animations for a picture. Only compiled files can be added, not the editor's `_puppet.json` source, an OBJ or FBX file, or a puppet inside a `scene.pkg`.
+- Rigging: making a mesh, bones and animations for a picture. Only compiled files can be added, not the editor's `_puppet.json` source, an OBJ or FBX file, or a puppet inside a `scene.pkg`.
 - Joint limits (`ikce`), ropes (`ikm`) and rules that tie one bone to another. No puppet at hand has them; the renderer steps over them.
 - Bone physics on 3D models, morphs, and bone opacity.
 

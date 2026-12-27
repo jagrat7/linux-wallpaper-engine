@@ -7,6 +7,8 @@ import {
   MAKER_DOCUMENT_FILE,
   MAKER_DOCUMENT_VERSION,
   MAKER_FRAME_HEADER_BYTES,
+  MAKER_LIGHT_DEFAULTS,
+  MAKER_LIGHT_SHAPES,
   MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
   MAKER_PREVIEW_SIDE,
@@ -270,6 +272,29 @@ function layerObject(
     }
   }
 
+  if (layer.kind === 'light') {
+    const { direction, tilt, cone, length } = { ...MAKER_LIGHT_DEFAULTS, ...layer }
+    const turned = layer.shape !== 'point'
+    return {
+      ...base,
+      origin: vector(layer.origin[0], height - layer.origin[1], layer.depth),
+      // A light points along its own X. Clockwise about Z, like a picture's rotation
+      ...(turned && {
+        angles: vector(
+          0,
+          layer.shape === 'tube' ? 0 : (tilt * Math.PI) / 180,
+          (-direction * Math.PI) / 180,
+        ),
+      }),
+      light: `l${layer.shape}`,
+      color: unitColor(layer.color),
+      intensity: layer.intensity,
+      radius: layer.radius,
+      ...(layer.shape === 'spot' && { innercone: cone[0], outercone: cone[1] }),
+      ...(layer.shape === 'tube' && { controlpoint: vector(length, 0, 0) }),
+    }
+  }
+
   if (layer.kind === 'group') return base
 
   if (layer.kind === 'sound') {
@@ -401,6 +426,15 @@ export function buildProject(document: MakerDocument): MakerBuild {
       value: '0 0 0',
     },
   }
+  // How many lights of each shape there are, which Wallpaper Engine picks its shaders by
+  const lightconfig = Object.fromEntries(
+    MAKER_LIGHT_SHAPES.flatMap((shape) => {
+      const count = document.layers.filter(
+        (layer) => layer.kind === 'light' && layer.shape === shape,
+      ).length
+      return count > 0 ? [[shape, count]] : []
+    }),
+  )
   document.properties.forEach((property, index) => {
     properties[property.name] = propertyEntry(property, index)
   })
@@ -436,6 +470,7 @@ export function buildProject(document: MakerDocument): MakerBuild {
         fov: 50,
         gravitydirection: vector(0, -1, 0),
         gravitystrength: 1,
+        ...(Object.keys(lightconfig).length > 0 && { lightconfig }),
         nearz: 0.01,
         orthogonalprojection: { height: document.height, width: document.width },
         skylightcolor: vector(0.3, 0.3, 0.3),
@@ -813,7 +848,7 @@ export function bindDocument(document: MakerDocument) {
     // Particles start at random, so nothing tells whether a live edit draws them right
     if (object.font || object.particle) continue
     if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
-    bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
+    bind(object, object.id, ['origin', 'intensity', ...Object.keys(LIVE_LAYER)])
     for (const layer of object.animationlayers ?? []) {
       layer.lweframe = held.get(layer.id)
       bind(layer, layer.id, ['rate', 'blend', 'lweframe'])

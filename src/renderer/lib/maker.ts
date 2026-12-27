@@ -277,6 +277,26 @@ export const addSolidLayer = (document: MakerDocument): MakerDocument => ({
   ],
 })
 
+/** A new light in front of the canvas, up and to the left, so it shows the shape of what it lights. */
+export const addLightLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'light',
+      id: nextMakerId(document),
+      name: 'Light',
+      visible: true,
+      origin: [Math.round(document.width / 3), Math.round(document.height / 4)],
+      shape: 'point',
+      color: '1 1 1',
+      intensity: 4,
+      radius: Math.max(document.width, document.height),
+      depth: Math.round(document.height / 2),
+    },
+  ],
+})
+
 /** A new empty composition layer on the canvas's centre, at the top of the list. */
 export const addCompositionLayer = (document: MakerDocument): MakerDocument => ({
   ...document,
@@ -824,6 +844,7 @@ const SETTINGS_TITLES = {
   text: 'Caption',
   particle: 'Particles',
   sound: 'Sound',
+  light: 'Light',
   group: 'Group',
 } as const
 

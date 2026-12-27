@@ -3,6 +3,7 @@ import {
   Folder,
   Image as ImageIcon,
   Layers,
+  Lightbulb,
   Music,
   Sparkles,
   Square,
@@ -18,6 +19,7 @@ export const LAYER_ICONS = {
   text: Type,
   particle: Sparkles,
   sound: Music,
+  light: Lightbulb,
   group: Folder,
   composition: Layers,
 } as const satisfies Record<NewLayerKind, unknown>

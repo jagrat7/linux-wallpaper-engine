@@ -28,6 +28,7 @@ import { EffectSettings } from './effect-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { InspectorRow } from './inspector-row'
+import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
 
@@ -169,8 +170,22 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         </>
       )}
 
+      {layer.kind === 'light' && (
+        <LightSettings
+          layer={layer}
+          longest={Math.max(document.width, document.height)}
+          update={(field, edit) =>
+            update(field, (current) =>
+              current.kind === 'light' ? { ...current, ...edit } : current,
+            )
+          }
+        />
+      )}
+
       {layer.kind === 'model' && (
-        <p className="text-muted-foreground px-1 pb-1 text-xs">Lit by Ambient, under Scene</p>
+        <p className="text-muted-foreground px-1 pb-1 text-xs">
+          Lit by light layers, and by Ambient under Scene
+        </p>
       )}
       {layer.kind === 'model' &&
         (['X', 'Y', 'Z'] as const).map((axis, index) => {

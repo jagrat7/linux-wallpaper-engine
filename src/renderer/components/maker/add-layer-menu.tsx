@@ -4,6 +4,7 @@ import {
   Folder,
   Image as ImageIcon,
   Layers,
+  Lightbulb,
   Loader2,
   Music,
   Plus,
@@ -81,6 +82,10 @@ export function AddLayerMenu({ onAdd, addingImage }: AddLayerMenuProps) {
           <DropdownMenuItem onClick={() => add('composition')}>
             <Layers className="size-4" />
             Composition
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('light')}>
+            <Lightbulb className="size-4" />
+            Light
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('sound')}>
             <Music className="size-4" />

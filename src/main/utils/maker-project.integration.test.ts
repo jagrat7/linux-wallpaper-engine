@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
+  MAKER_LIGHT_SHAPES,
   nextMakerId,
   type MakerAnimation,
   type MakerDocument,
@@ -561,6 +562,36 @@ describe('scene project generator', () => {
     expect(JSON.parse(held.values).default.WPX_31_lweframe).toBe('1')
   })
 
+  it('writes a light where it is and how it points, and how many of each there are', () => {
+    const document = newDocument('lights', WIDTH, HEIGHT)
+    const light = (id: number, shape: 'spot' | 'tube'): MakerLayer => ({
+      kind: 'light',
+      id,
+      name: 'Light',
+      visible: true,
+      origin: [100, 60],
+      shape,
+      color: '1 0.5 0',
+      intensity: 2,
+      radius: 300,
+      depth: 50,
+      direction: 90,
+    })
+    document.layers.splice(0, 1, light(30, 'spot'), light(31, 'tube'))
+    const { general, objects } = scene(document)
+    expect(general.lightconfig).toEqual({ spot: 1, tube: 1 })
+    expect(objects[0]).toMatchObject({
+      light: 'lspot',
+      origin: '100.00000 300.00000 50.00000',
+      angles: '0.00000 1.57080 -1.57080',
+      intensity: 2,
+      radius: 300,
+      innercone: 45,
+      outercone: 60,
+    })
+    expect(objects[1]).toMatchObject({ light: 'ltube', controlpoint: '400.00000 0.00000 0.00000' })
+  })
+
   it('opens a preview without changing its project folder, whose time is its Date Added', async () => {
     const env = createTestEnv()
     try {
@@ -708,6 +739,53 @@ describe('scene project generator', () => {
       expect(at(frame, 560, 250)).toEqual(
         at(await render('plain', newDocument('plain', WIDTH, HEIGHT), true), 560, 250),
       )
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'lights a 3D model from each shape of light, and leaves pictures as they are',
+    async () => {
+      const document = newDocument('lit', WIDTH, HEIGHT)
+      const projectDir = path.join(projects, 'lit')
+      writeMaterial(projectDir, 'sign', [200, 200, 200], 8, 'generic4')
+      writeModelFile(projectDir, 'sign.mdl', squareMdl('materials/sign.json', 2))
+      const base = { name: 'Sign', visible: true, origin: [320, 180] as [number, number] }
+      document.layers.push({
+        ...base,
+        kind: 'model',
+        id: 30,
+        model: 'models/sign.mdl',
+        extent: 2,
+        size: 200,
+        rotation: [0, 0, 0],
+      })
+      const [picture, model] = document.layers
+      const shine = async (light?: Partial<MakerLayer & { kind: 'light' }>) => {
+        document.layers.splice(0, 3, picture, model)
+        if (light) {
+          document.layers.push({
+            ...base,
+            kind: 'light',
+            id: 40,
+            shape: 'point',
+            color: '1 0 0',
+            intensity: 4,
+            radius: 640,
+            depth: 180,
+            ...light,
+          })
+        }
+        const frame = await render('lit', document, true)
+        return { model: at(frame, 330, 190), picture: at(frame, 40, 40) }
+      }
+      const dark = await shine()
+      for (const shape of MAKER_LIGHT_SHAPES) {
+        const lit = await shine({ shape })
+        expect(lit.model[0], shape).toBeGreaterThan(dark.model[0] + 15)
+        expect(lit.model[1], shape).toBeLessThan(lit.model[0])
+        expect(lit.picture, shape).toEqual(dark.picture)
+      }
     },
     60_000,
   )
