@@ -246,3 +246,43 @@ it('checks only the keys a property brings when it moves to a shorter clock', ()
   })
   expect(fitsClock(at(document, 'origin.0'), short)).toBe(false)
 })
+
+it('gates brightness on renderer support and offers active Cursor Ripple values on both versions', () => {
+  const image = scene.layers[0]
+  if (image.kind !== 'image') throw new Error('expected image')
+  const layer = {
+    ...image,
+    brightness: 1.4,
+    effects: [{ ...image.effects[0], effect: 'cursorripple' }],
+  }
+  const old = channels(layer)
+  expect(old.some((c) => c.field === 'brightness.0')).toBe(false)
+  expect(channels(layer, true).find((c) => c.field === 'brightness.0')).toMatchObject({
+    base: 1.4,
+    min: 0,
+    step: 0.01,
+  })
+  expect(old.filter((c) => c.effect === 18).map((c) => c.field)).toEqual([
+    'ripplescale.0',
+    'ripplespeed.0',
+    'rippledecay.0',
+    'ripplestrength.0',
+  ])
+})
+
+it('makes brightness keys relative and links other properties to them', () => {
+  const at = (doc: MakerDocument, field: string) =>
+    channels(doc.layers[0], true).find((c) => c.effect === undefined && c.field === field)!
+  const lit = { ...scene, layers: [{ ...scene.layers[0], brightness: 1.5 }] } as MakerDocument
+  const keyed = editKeys(lit, 17, at(lit, 'brightness.0'), 60, { frame: 60, value: 0.5 })
+  const relative = configureAnimation(keyed, 17, at(keyed, 'brightness.0'), {
+    timing: DEFAULT_TIMING,
+    relative: true,
+  })
+  expect(at(relative, 'brightness.0').keys.map((key) => key.value)).toEqual([0, -1])
+  const linked = configureAnimation(keyed, 17, at(keyed, 'alpha.0'), {
+    timing: DEFAULT_TIMING,
+    parent: 'brightness',
+  })
+  expect(at(linked, 'alpha.0').owner.animations?.alpha.parent).toBe('brightness')
+})

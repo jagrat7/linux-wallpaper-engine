@@ -445,6 +445,7 @@ export function MakerEditor({
                 change={change}
                 seek={editor.seek}
                 canWrapLoop={snapshot.canWrapLoop}
+                canAnimateLayers={snapshot.canAnimateLayers}
                 live={isElectronRenderer() && snapshot.canEditLive && snapshot.canStream}
               />
             )}

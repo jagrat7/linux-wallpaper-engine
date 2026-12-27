@@ -359,6 +359,7 @@ function layerObject(
       size: vector(layer.size[0], layer.size[1]),
     }
     animate(image, layer, 'alpha', 1, timing, frame)
+    animate(image, layer, 'brightness', 1, timing, frame)
     animate(image, layer, 'angles', vector(0, 0, 0), timing, frame, (v) => (-v * Math.PI) / 180)
     animate(image, layer, 'scale', vector(1, 1, 1), timing, frame)
     animate(image, layer, 'color', WHITE, timing, frame)
@@ -928,8 +929,7 @@ export function bindDocument(document: MakerDocument, frame: MakerPlayhead = 0) 
     }
     bind(object, object.id, ['origin', 'parallaxDepth', ...Object.keys(LIVE_LAYER)])
     for (const effect of object.effects ?? []) {
-      // Its ripples build on the frames before
-      if (effect.file.includes('/cursorripple/')) continue
+      // SIGUSR1 updates uniforms in place, keeping Cursor Ripple's simulation alive.
       for (const { id, constantshadervalues = {} } of effect.passes) {
         bind(constantshadervalues, id, Object.keys(constantshadervalues))
       }

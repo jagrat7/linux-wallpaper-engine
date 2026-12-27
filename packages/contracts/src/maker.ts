@@ -620,6 +620,8 @@ export interface MakerSnapshot {
   canEditLive: boolean
   /** The renderer eases loop seams using native wraploop keys. */
   canWrapLoop: boolean
+  /** Whether saved brightness and particle position keys play on this renderer. */
+  canAnimateLayers: boolean
   projects: MakerProject[]
 }
 

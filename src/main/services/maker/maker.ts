@@ -114,6 +114,7 @@ export class MakerService extends Context.Service<
           canStream: accepts.includes('--headless') && accepts.includes('--frame-stream'),
           canEditLive: accepts.includes('--properties-file'),
           canWrapLoop: accepts.includes('wraploop'),
+          canAnimateLayers: accepts.includes('layer-keyframes'),
           projects,
         } satisfies MakerSnapshot
       })

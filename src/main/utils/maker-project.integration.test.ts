@@ -141,6 +141,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve())
       canStream: true,
       canEditLive: true,
       canWrapLoop: help.includes('wraploop'),
+      canAnimateLayers: help.includes('layer-keyframes'),
       projects: [],
     }
   })
@@ -428,6 +429,115 @@ describe('scene project generator', () => {
       } finally {
         await preview.close()
       }
+    },
+    30000,
+  )
+
+  it('keeps Cursor Ripple passes live and writes native brightness and ripple keys', () => {
+    const document = rippling()
+    const image = document.layers[0]
+    if (image.kind !== 'image') throw new Error('expected image')
+    const keys = [
+      { frame: 0, value: 1 },
+      { frame: 30, value: 0 },
+    ]
+    document.layers[0] = {
+      ...image,
+      tracks: { 'brightness.0': keys },
+      effects: [
+        { ...image.effects[0], effect: 'cursorripple', tracks: { 'ripplestrength.0': keys } },
+      ],
+    }
+    const saved = scene(document).objects[0]
+    expect(saved.brightness).toMatchObject({ value: 1, animation: { c0: keys } })
+    const pass = saved.effects[0].passes[2]
+    expect(pass.constantshadervalues.ripplestrength.animation.c0).toMatchObject(keys)
+    const mid = bindDocument(document, 15)
+    expect(mid.shape).toBe(bindDocument(document).shape)
+    expect(JSON.parse(mid.values).default).toMatchObject({
+      WPX_17_brightness: '0.5',
+      [`WPX_${pass.id}_ripplestrength`]: '0.5',
+    })
+  })
+
+  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+    "moves a child particle system at its parent's speed",
+    async () => {
+      // One particle falls from the middle; the brightest it gets a hundred pixels lower
+      const below = async (speed: number) => {
+        const document: MakerDocument = {
+          ...newDocument('child-speed', WIDTH, HEIGHT),
+          layers: [
+            {
+              kind: 'particle',
+              id: 41,
+              name: 'Parent',
+              visible: true,
+              origin: [320, 180],
+              preset: 'snow-2',
+              overrides: { speed },
+            },
+          ],
+        }
+        const projectDir = await write(`child-speed-${speed}`, document)
+        const save = (name: string, particle: object) =>
+          fs.writeFile(
+            path.join(projectDir, 'particles/presets', name),
+            JSON.stringify({ material: 'materials/particle/halo.json', maxcount: 1, ...particle }),
+          )
+        await save('snowstorm.json', {
+          children: [{ id: 1, name: 'particles/presets/snowstormfog.json' }],
+          emitter: [],
+          renderer: [{ id: 2, name: 'sprite' }],
+        })
+        await save('snowstormfog.json', {
+          emitter: [{ id: 1, name: 'sphererandom', rate: 100, distancemin: 0, distancemax: 0 }],
+          initializer: [
+            { id: 2, name: 'lifetimerandom', min: 100, max: 100 },
+            { id: 3, name: 'sizerandom', min: 60, max: 60 },
+          ],
+          operator: [{ id: 4, name: 'movement', gravity: '0 -400 0', drag: 0 }],
+          renderer: [{ id: 5, name: 'sprite' }],
+        })
+        const reader = streamProject({
+          projectDir,
+          assetsDir,
+          width: WIDTH,
+          height: HEIGHT,
+          fps: 30,
+        }).getReader()
+        const peak = { middle: 0, below: 0 }
+        try {
+          // By time: a picture that stands still sends few frames
+          for (const end = Date.now() + 3000; Date.now() < end;) {
+            const pixels = Buffer.from((await reader.read()).value!).subarray(16)
+            peak.middle = Math.max(peak.middle, pixels[(180 * WIDTH + 320) * 4])
+            peak.below = Math.max(peak.below, pixels[(280 * WIDTH + 320) * 4])
+          }
+        } finally {
+          await reader.cancel()
+        }
+        return peak
+      }
+      const [moving, still] = await Promise.all([below(1), below(0)])
+      expect(moving.below - still.below).toBeGreaterThan(50)
+      expect(still.middle - still.below).toBeGreaterThan(50)
+    },
+    30000,
+  )
+
+  it.skipIf(!canStream || !help.includes('layer-keyframes'))(
+    'plays saved brightness keys in a headless render',
+    async () => {
+      const document = newDocument('brightness', WIDTH, HEIGHT)
+      const image = document.layers[0]
+      if (image.kind !== 'image') throw new Error('expected image')
+      document.layers[0] = { ...image, tracks: { 'brightness.0': [{ frame: 0, value: 0.4 }] } }
+      const keyed = await render('keyed-brightness', document, true)
+      document.layers[0] = { ...image, brightness: 0.4 }
+      const still = await render('still-brightness', document, true)
+      expect(distinctColors(still.pixels)).toBeGreaterThan(100)
+      expect(differingShare(keyed.pixels, still.pixels)).toBe(0)
     },
     30000,
   )

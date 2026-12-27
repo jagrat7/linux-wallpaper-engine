@@ -49,6 +49,7 @@ describe('MakerService', () => {
       canStream: true,
       canEditLive: true,
       canWrapLoop: false,
+      canAnimateLayers: false,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })

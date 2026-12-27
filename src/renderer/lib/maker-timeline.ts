@@ -33,7 +33,7 @@ interface Channel {
   bound: boolean
 }
 
-export function channels(layer: MakerLayer | null) {
+export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
   const result: Channel[] = []
   if (layer?.kind !== 'image' && layer?.kind !== 'solid') return result
   function add(
@@ -76,6 +76,8 @@ export function channels(layer: MakerLayer | null) {
     add(layer, 'scale', 'Scale', layer.scale)
     add(layer, 'angles', 'Rotation (°)', layer.rotation ?? 0, { step: 1 }, 2)
     add(layer, 'alpha', 'Opacity', layer.alpha ?? 1, unit)
+    if (canAnimateLayers)
+      add(layer, 'brightness', 'Brightness', layer.brightness ?? 1, { min: 0, step: 0.01 })
   }
   add(layer, 'color', 'Tint', layer.color ?? '1 1 1', unit)
   add(layer, 'visible', 'Visible', layer.visible, { ...unit, step: 1 })
@@ -83,7 +85,7 @@ export function channels(layer: MakerLayer | null) {
   if (layer.kind === 'image')
     layer.effects.forEach((effect, index) => {
       const definition = findMakerEffect(effect.effect)
-      if (!definition || effect.effect === 'cursorripple') return
+      if (!definition) return
       for (const property of definition.properties) {
         if (property.target !== 'value' || !isMakerPropertyActive(effect, definition, property))
           continue
@@ -173,9 +175,9 @@ export function configureAnimation(
   settings: MakerAnimation,
 ) {
   const { property } = channel
-  const axes = channels(document.layers.find((layer) => layer.id === layerId) ?? null).filter(
-    (axis) => axis.effect === channel.effect,
-  )
+  // The renderer only limits what is offered, so every axis takes part here
+  const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null
+  const axes = channels(layer, true).filter((axis) => axis.effect === channel.effect)
   const parent = settings.parent
   const linking = parent && parent !== channel.owner.animations?.[property]?.parent
   if (linking) {

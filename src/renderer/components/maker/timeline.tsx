@@ -41,6 +41,7 @@ export function Timeline({
   seek,
   live,
   canWrapLoop,
+  canAnimateLayers,
 }: {
   document: MakerDocument
   layer: MakerLayer | null
@@ -48,6 +49,7 @@ export function Timeline({
   seek: (frame: MakerPlayhead) => void
   live: boolean
   canWrapLoop: boolean
+  canAnimateLayers: boolean
 }) {
   const [seconds, setSeconds] = useState(0)
   const [end, setEnd] = useState(false)
@@ -57,7 +59,7 @@ export function Timeline({
   const [drag, setDrag] = useState<KeyDrag | null>(null)
   // As in the inspector, depth has nothing to act on while camera parallax is off
   const parallax = document.scene?.values.cameraparallax === true
-  const options = channels(layer).filter(
+  const options = channels(layer, canAnimateLayers).filter(
     ({ field }) => parallax || !field.startsWith('parallaxDepth.'),
   )
   const channel =
@@ -204,6 +206,10 @@ export function Timeline({
       </div>
       {wraploop && !canWrapLoop && <p>Update the renderer for smooth loops on the desktop.</p>}
       {!live && <p>Live playback needs the desktop app and a renderer with live editing.</p>}
+      {layer?.kind === 'image' &&
+        layer.effects.some((effect) => effect.effect === 'cursorripple' && effect.visible) && (
+          <p>Scrubbing changes Cursor Ripple settings. Ripples keep moving with the pointer.</p>
+        )}
       <Curve
         curve={curve}
         discrete={discrete}
