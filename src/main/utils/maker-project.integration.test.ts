@@ -182,6 +182,33 @@ function animatedChild() {
 }
 
 describe('scene project generator', () => {
+  it('saves linked sibling references in both directions without modifying the document', () => {
+    const doc = rippling()
+    const layer = doc.layers[0]
+    if (layer.kind !== 'image') throw new Error('expected image')
+    const timing = { fps: 20, length: 48, mode: 'mirror' as const }
+    const key = [{ frame: 0, value: 1 }]
+    doc.layers[0] = {
+      ...layer,
+      tracks: { 'origin.0': key, 'alpha.0': key, 'visible.0': key },
+      animations: {
+        origin: { timing },
+        alpha: { timing, parent: 'origin' },
+        visible: { timing, parent: 'origin' },
+      },
+    }
+    const before = JSON.stringify(doc)
+    const [image] = scene(doc).objects
+    expect(image.origin.animation.options).toEqual({
+      ...timing,
+      children: [{ key: 'alpha' }, { key: 'visible' }],
+    })
+    expect(image.alpha.animation.options).toEqual({ ...timing, parent: { key: 'origin' } })
+    expect(JSON.stringify(doc)).toBe(before)
+    doc.layers[0] = { ...doc.layers[0], visible: false }
+    expect(scene(doc).objects[0].origin.animation.options.children).toEqual([{ key: 'alpha' }])
+  })
+
   it('samples simultaneous property clocks and relative Y without translating offsets twice', () => {
     const doc = animatedChild()
     const layer = doc.layers[2]

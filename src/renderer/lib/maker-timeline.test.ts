@@ -10,10 +10,12 @@ import {
 import {
   channels,
   editKeys,
+  fitsClock,
   lastKey,
   moveKey,
   configureAnimation,
   animationFor,
+  linkTargets,
 } from './maker-timeline'
 
 const scene: MakerDocument = {
@@ -186,12 +188,61 @@ it('shows a dragged key at its new frame, past its neighbours, and leaves the re
   ]
   expect(moveKey(keys, null)).toBe(keys)
   expect(moveKey(keys, { from: 20, to: 50 })).toEqual([keys[0], keys[2], { ...keys[1], frame: 50 }])
-  const x = channels(scene.layers[0])[0]
   const doc = keys.reduce(
     (current, key) => editKeys(current, 17, channels(current.layers[0])[0], key.frame, key),
     scene,
   )
   const dropped = editKeys(doc, 17, channels(doc.layers[0])[0], 20, { ...keys[1], frame: 50 })
   expect(channels(dropped.layers[0])[0].keys).toEqual(moveKey(keys, { from: 20, to: 50 }))
-  expect(x.keys).toEqual([])
+})
+
+it('links siblings, keeps separate values, and detaches children when the parent loses its keys', () => {
+  const x = channels(scene.layers[0])[0]
+  const keyed = editKeys(scene, 17, x, 0, { frame: 0, value: 15 })
+  const list = channels(keyed.layers[0])
+  const scale = list.find((c) => c.field === 'scale.0')!
+  expect(linkTargets(list, scale).map((c) => c.property)).toEqual(['origin'])
+  expect(
+    linkTargets(
+      list,
+      list.find((c) => c.effect)!,
+    ).length,
+  ).toBe(0)
+  const linked = configureAnimation(keyed, 17, scale, { timing: DEFAULT_TIMING, parent: 'origin' })
+  const child = channels(linked.layers[0]).find((c) => c.field === 'scale.0')!
+  const both = editKeys(linked, 17, child, 35, { frame: 35, value: 2 })
+  const current = channels(both.layers[0])
+  expect(lastKey(current[0])).toBe(35)
+  expect(linkTargets(current, current[0])).toEqual([])
+  const timing = { fps: 12, length: 40, mode: 'mirror' as const }
+  const changed = configureAnimation(both, 17, current[0], { timing, relative: true })
+  const after = channels(changed.layers[0])
+  expect(animationFor(changed, after[2], false)).toMatchObject({ timing, parent: 'origin' })
+  expect(after[2].keys.at(-1)?.value).toBe(2)
+  const removed = editKeys(changed, 17, after[0], 0)
+  const independent = animationFor(removed, channels(removed.layers[0])[2], false)
+  expect(independent.parent).toBeUndefined()
+  expect(independent.timing).toEqual(timing)
+})
+
+it('checks only the keys a property brings when it moves to a shorter clock', () => {
+  const at = (doc: MakerDocument, field: string) =>
+    channels(doc.layers[0]).find((c) => c.effect === undefined && c.field === field)!
+  let document = editKeys(scene, 17, at(scene, 'origin.0'), 60, { frame: 60, value: 1 })
+  const short = { ...DEFAULT_TIMING, length: 30 }
+  document = editKeys(document, 17, at(document, 'scale.0'), 0, { frame: 0, value: 1 })
+  document = configureAnimation(document, 17, at(document, 'scale.0'), { timing: short })
+  document = editKeys(document, 17, at(document, 'alpha.0'), 10, { frame: 10, value: 1 })
+  const link = (parent: string) => {
+    const alpha = at(document, 'alpha.0')
+    const settings = { ...animationFor(document, alpha, false), parent }
+    document = configureAnimation(document, 17, alpha, settings)
+  }
+  link('origin')
+  link('scale')
+  expect(animationFor(document, at(document, 'alpha.0'), false)).toMatchObject({
+    parent: 'scale',
+    timing: short,
+  })
+  expect(fitsClock(at(document, 'origin.0'), short)).toBe(false)
 })

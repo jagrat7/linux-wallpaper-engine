@@ -11,6 +11,7 @@ import {
   DEFAULT_TIMING,
   type MakerAnimation,
   type MakerKey,
+  type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
 import { changeEffect, changeLayer } from './maker'
 
@@ -19,6 +20,7 @@ type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
 interface Channel {
   owner: Owner
   property: string
+  propertyLabel: string
   label: string
   id: string
   effect?: number
@@ -56,6 +58,7 @@ export function channels(layer: MakerLayer | null) {
       result.push({
         owner,
         property,
+        propertyLabel: label,
         field,
         id: (effect ?? 'layer') + '.' + field,
         label: parts.length === 1 ? label : label + ' ' + axes[index],
@@ -140,6 +143,29 @@ export function animationFor(
   }
 }
 
+/** Only animated siblings can lead a group, and a parent cannot itself be a child. */
+export function linkTargets(options: Channel[], channel: Channel) {
+  if (Object.values(channel.owner.animations ?? {}).some((a) => a.parent === channel.property))
+    return []
+  const targets = new Map<string, Channel>()
+  for (const other of options) {
+    if (
+      other.effect !== channel.effect ||
+      other.property === channel.property ||
+      other.bound ||
+      !other.keys.length ||
+      other.owner.animations?.[other.property]?.parent
+    )
+      continue
+    targets.set(other.property, other)
+  }
+  return [...targets.values()]
+}
+
+function groupOf(owner: Owner, property: string) {
+  return owner.animations?.[property]?.parent ?? property
+}
+
 export function configureAnimation(
   document: MakerDocument,
   layerId: number,
@@ -148,24 +174,45 @@ export function configureAnimation(
 ) {
   const { property } = channel
   const axes = channels(document.layers.find((layer) => layer.id === layerId) ?? null).filter(
-    (axis) => axis.effect === channel.effect && axis.property === property,
+    (axis) => axis.effect === channel.effect,
   )
+  const parent = settings.parent
+  const linking = parent && parent !== channel.owner.animations?.[property]?.parent
+  if (linking) {
+    const target = linkTargets(axes, channel).find((c) => c.property === parent)
+    if (!target) return document
+    const { timing } = animationFor(document, target, false)
+    // An existing path must fit before it can join a shorter clock.
+    if (!fitsClock(channel, timing)) return document
+    settings = { ...settings, timing }
+  }
   return changeOwner(document, layerId, channel, (owner) => {
     const tracks = { ...owner.tracks }
+    const animations = { ...owner.animations, [property]: settings }
+    const root = parent ?? property
     const relative = !!owner.animations?.[property]?.relative
     for (const axis of axes) {
-      let keys = tracks[axis.field]
-      if (!keys) continue
-      if (settings.timing.wraploop) keys = keys.filter((key) => key.frame < settings.timing.length)
-      if (!!settings.relative !== relative)
-        keys = keys.map((key) => ({
+      if (axis.property !== property || !!settings.relative === relative) continue
+      const keys = tracks[axis.field]
+      if (keys)
+        tracks[axis.field] = keys.map((key) => ({
           ...key,
           value: key.value + (relative ? axis.base : -axis.base),
         }))
-      if (keys.length) tracks[axis.field] = keys
-      else delete tracks[axis.field]
     }
-    return { tracks, animations: { ...owner.animations, [property]: settings } }
+    // Copy the clock to every member, including inactive effect parameters.
+    animations[root] = { ...animations[root], timing: settings.timing }
+    for (const [key, animation] of Object.entries(animations)) {
+      if (animation.parent === root) animations[key] = { ...animation, timing: settings.timing }
+    }
+    for (const [field, keys] of Object.entries(tracks)) {
+      if (!settings.timing.wraploop || groupOf({ animations }, field.split('.')[0]) !== root)
+        continue
+      const kept = keys.filter((key) => key.frame < settings.timing.length)
+      if (kept.length) tracks[field] = kept
+      else delete tracks[field]
+    }
+    return { tracks, animations }
   })
 }
 
@@ -187,10 +234,13 @@ export function editKeys(
     if (key) keys.push(key)
     if (keys.length) tracks[channel.field] = keys.toSorted((a, b) => a.frame - b.frame)
     else delete tracks[channel.field]
-    return {
-      tracks: Object.keys(tracks).length ? tracks : undefined,
-      animations: { ...owner.animations, [channel.property]: settings },
+    const animations = { ...owner.animations, [channel.property]: settings }
+    if (!Object.keys(tracks).some((field) => field.startsWith(channel.property + '.'))) {
+      for (const [name, child] of Object.entries(animations)) {
+        if (child.parent === channel.property) animations[name] = { ...child, parent: undefined }
+      }
     }
+    return { tracks: Object.keys(tracks).length ? tracks : undefined, animations }
   })
 }
 
@@ -202,9 +252,17 @@ export function moveKey(keys: readonly MakerKey[], move: { from: number; to: num
     .toSorted((a, b) => a.frame - b.frame)
 }
 
+/** Whether a property's own keys, not those of its linked group, end inside a clock. */
+export const fitsClock = ({ owner, property }: Channel, { length, wraploop }: MakerTiming) =>
+  Object.entries(owner.tracks ?? {}).every(
+    ([field, keys]) =>
+      field.split('.')[0] !== property || (keys.at(-1)?.frame ?? 0) <= length - Number(!!wraploop),
+  )
+
 export function lastKey(channel: Channel) {
   let last = 0
   for (const [field, keys] of Object.entries(channel.owner.tracks ?? {}))
-    if (field.startsWith(channel.property + '.')) last = Math.max(last, keys.at(-1)?.frame ?? 0)
+    if (groupOf(channel.owner, field.split('.')[0]) === groupOf(channel.owner, channel.property))
+      last = Math.max(last, keys.at(-1)?.frame ?? 0)
   return last
 }

@@ -23,6 +23,8 @@ export type MakerPlayhead = typeof MakerPlayhead.Type
 const Animation = Schema.Struct({
   timing: MakerTiming,
   relative: Schema.optional(Schema.Boolean),
+  /** A sibling property on the same layer or effect. Children keep a copy of its timing. */
+  parent: Schema.optional(Schema.NonEmptyString),
 })
 export type MakerAnimation = typeof Animation.Type
 export const MakerAnimations = Schema.Record(Schema.String, Animation)

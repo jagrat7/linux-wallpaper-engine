@@ -19,10 +19,12 @@ import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   channels,
   editKeys,
+  fitsClock,
   lastKey,
   moveKey,
   animationFor,
   configureAnimation,
+  linkTargets,
 } from '@/lib/maker-timeline'
 import { NumberField } from './number-field'
 
@@ -50,6 +52,7 @@ export function Timeline({
   const [seconds, setSeconds] = useState(0)
   const [end, setEnd] = useState(false)
   const [playing, setPlaying] = useState(false)
+  const [linkError, setLinkError] = useState<string | null>(null)
   const [selected, setSelected] = useState('')
   const [drag, setDrag] = useState<KeyDrag | null>(null)
   // As in the inspector, depth has nothing to act on while camera parallax is off
@@ -65,7 +68,8 @@ export function Timeline({
   const settings = channel
     ? animationFor(document, channel, canWrapLoop)
     : { timing: DEFAULT_TIMING }
-  const { timing, relative } = settings
+  const { timing, relative, parent } = settings
+  const siblings = channel ? linkTargets(options, channel) : []
   const { length, fps, mode, wraploop } = timing
   const elapsed = seconds * fps
   const sample = end && Math.abs(elapsed - length) < 1e-7 ? length : playbackFrame(elapsed, timing)
@@ -116,7 +120,9 @@ export function Timeline({
     const next = { ...timing, ...patch }
     if (next.mode !== 'loop' || !next.wraploop) delete next.wraploop
     jump(frame, next)
-    change((doc) => configureAnimation(doc, layer.id, channel, { timing: next, relative: offsets }))
+    change((doc) =>
+      configureAnimation(doc, layer.id, channel, { ...settings, timing: next, relative: offsets }),
+    )
   }
   function write(key?: MakerKey, from = frame) {
     if (!layer || !channel) return
@@ -232,13 +238,52 @@ export function Timeline({
               label: (option.keys.length ? '◆ ' : '') + option.label,
             }))}
             value={channel.id}
-            onChange={setSelected}
+            onChange={(next) => {
+              setSelected(next)
+              setLinkError(null)
+            }}
             triggerClassName="data-[size=default]:h-7 text-xs max-w-60 min-w-28 flex-1"
           />
           {channel.bound ? (
             <span>Remove the user property binding to animate this channel.</span>
           ) : (
             <>
+              {(parent || siblings.length > 0) && (
+                <>
+                  <span id="timeline-parent">Clock</span>
+                  <SelectControl
+                    labelledBy="timeline-parent"
+                    options={[
+                      { value: 'own', label: 'Independent' },
+                      ...siblings.map((c) => ({ value: c.property, label: c.propertyLabel })),
+                      ...(parent && !siblings.some((c) => c.property === parent)
+                        ? [{ value: parent, label: parent }]
+                        : []),
+                    ]}
+                    value={parent ?? 'own'}
+                    onChange={(next) => {
+                      if (!layer) return
+                      const selected = siblings.find((c) => c.property === next)
+                      if (selected) {
+                        const clock = animationFor(document, selected, false).timing
+                        if (!fitsClock(channel, clock)) {
+                          setLinkError('Move the last key inside the chosen animation first.')
+                          return
+                        }
+                      }
+                      setLinkError(null)
+                      change((doc) =>
+                        configureAnimation(doc, layer.id, channel, {
+                          ...settings,
+                          parent: selected?.property,
+                        }),
+                      )
+                    }}
+                    triggerClassName="data-[size=default]:h-7 text-xs"
+                  />
+                  {linkError && <span role="alert">{linkError}</span>}
+                </>
+              )}
               <IconButton
                 icon={current ? DiamondMinus : DiamondPlus}
                 title={toggle}

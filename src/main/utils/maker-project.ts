@@ -191,7 +191,10 @@ function animate(
         : vector(...values)
     return
   }
-  const animation: Record<string, unknown> = { options: clock, ...(relative && { relative }) }
+  const animation: Record<string, unknown> = {
+    options: { ...clock },
+    ...(relative && { relative }),
+  }
   channels.forEach((keys, axis) => {
     const samples = keys.length ? keys : [{ frame: 0, value: relative ? 0 : components[axis] }]
     animation['c' + axis] = samples.map((key) => ({
@@ -202,6 +205,34 @@ function animate(
     }))
   })
   target[property] = { value: raw, animation }
+}
+
+/** Link only wrappers that made it into the scene. Bindings or a hidden layer can suppress one. */
+function linkAnimations(
+  owner: Pick<MakerEffectInstance, 'animations'>,
+  targets: Record<string, unknown>[],
+) {
+  if (!owner.animations) return
+  const options = (key: string) =>
+    targets.flatMap((target) => {
+      const wrapper = target[key]
+      if (!wrapper || typeof wrapper !== 'object' || !('animation' in wrapper)) return []
+      const { options } = wrapper.animation as {
+        options: MakerTiming & {
+          children?: { key: string }[]
+          parent?: { key: string }
+        }
+      }
+      return [options]
+    })
+  for (const [child, { parent }] of Object.entries(owner.animations)) {
+    if (!parent || parent === child || owner.animations[parent]?.parent) continue
+    const parents = options(parent)
+    const children = options(child)
+    if (!parents.length || !children.length) continue
+    for (const clock of parents) (clock.children ??= []).push({ key: child })
+    for (const clock of children) clock.parent = { key: parent }
+  }
 }
 
 function effectObject(
@@ -249,6 +280,11 @@ function effectObject(
     }
   })
 
+  if (frame === undefined)
+    linkAnimations(
+      instance,
+      passes.map((pass) => pass.constantshadervalues ?? {}),
+    )
   return {
     file: `effects/${definition.id}/effect.json`,
     id: instance.id,
@@ -326,6 +362,7 @@ function layerObject(
     animate(image, layer, 'angles', vector(0, 0, 0), timing, frame, (v) => (-v * Math.PI) / 180)
     animate(image, layer, 'scale', vector(1, 1, 1), timing, frame)
     animate(image, layer, 'color', WHITE, timing, frame)
+    if (frame === undefined) linkAnimations(layer, [image])
     return image
   }
 
@@ -337,6 +374,7 @@ function layerObject(
       color: unitColor(layer.color),
     }
     animate(solid, layer, 'color', WHITE, timing, frame)
+    if (frame === undefined) linkAnimations(layer, [solid])
     return solid
   }
 
