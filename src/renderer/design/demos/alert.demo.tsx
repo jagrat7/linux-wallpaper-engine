@@ -29,7 +29,9 @@ export default function AlertDemo() {
       <Alert variant="destructive">
         <OctagonAlert />
         <AlertTitle>Wallpaper failed to start</AlertTitle>
-        <AlertDescription>The host program exited with code 1. Open the debug log.</AlertDescription>
+        <AlertDescription>
+          The host program exited with code 1. Open the debug log.
+        </AlertDescription>
       </Alert>
     </Rows>
   )
