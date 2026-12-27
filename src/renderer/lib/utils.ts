@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from 'clsx'
 import { Predicate } from 'effect'
 import { twMerge } from 'tailwind-merge'
+import { plainPropertyText } from './property-text'
 import { BASE_FPS_OPTIONS } from '@wallpaperx/contracts/display'
 import {
   DEFAULT_WALLPAPER_GRID_DENSITY,
@@ -131,7 +132,7 @@ export function toWallpaper(item: RemoteItem, provider: ProviderId = 'steam'): W
 // keys, or author shorthand like "rain on/off" — normalize to clean
 // title-cased text.
 export function cleanLabel(text: string, fallback: string): string {
-  const cleaned = text.replace(/<[^>]+>/g, '').trim()
+  const cleaned = plainPropertyText(text).replace(/\s*\n\s*/g, ' ')
   const base = !cleaned || cleaned.startsWith('ui_') ? fallback : cleaned
   return (
     base

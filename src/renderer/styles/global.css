@@ -397,6 +397,13 @@
   }
 }
 
+/* A moving divider in a wallpaper's settings; the distance is a whole number of its repeats */
+@keyframes divider-move {
+  to {
+    background-position-x: -400%;
+  }
+}
+
 @keyframes fx-fade {
   from {
     opacity: var(--from, 1);
