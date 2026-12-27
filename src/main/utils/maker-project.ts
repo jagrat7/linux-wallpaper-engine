@@ -11,7 +11,6 @@ import {
   MAKER_DOCUMENT_VERSION,
   MAKER_FRAME_HEADER_BYTES,
   MAKER_LIGHT_DEFAULTS,
-  MAKER_LIGHT_SHAPES,
   MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
   MAKER_PREVIEW_SIDE,
@@ -66,6 +65,7 @@ import {
   collectScriptOutput,
 } from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
+import { lightCounts, lightFields } from './maker-light'
 import {
   cameraFields,
   cameraPathFile,
@@ -588,6 +588,7 @@ function layerObject(
     const model = {
       ...base,
       ...animationLayers(layer.rig),
+      ...(layer.castShadow === false && { castshadow: false }),
       model: layer.model,
     }
     if (!space) flatModel(model, layer, y, x, timing, frame)
@@ -605,6 +606,7 @@ function layerObject(
       radius: layer.radius,
       ...(layer.shape === 'spot' && { innercone: cone[0], outercone: cone[1] }),
       ...(layer.shape === 'tube' && { controlpoint: vector(length, 0, 0) }),
+      ...lightFields(layer),
     }
     if (!space) flatLight(light, layer, y, x, timing, frame)
     animate(light, layer, 'color', WHITE, timing, frame)
@@ -946,15 +948,7 @@ export function buildProject(
       value: document.schemeColor ?? '0 0 0',
     },
   }
-  // How many lights of each shape there are, which Wallpaper Engine picks its shaders by
-  const lightconfig = Object.fromEntries(
-    MAKER_LIGHT_SHAPES.flatMap((shape) => {
-      const count = document.layers.filter(
-        (layer) => layer.kind === 'light' && layer.shape === shape,
-      ).length
-      return count > 0 ? [[shape, count]] : []
-    }),
-  )
+  const lightconfig = lightCounts(document.layers)
   document.properties.forEach((property, index) => {
     properties[property.name] = propertyEntry(property, index)
   })

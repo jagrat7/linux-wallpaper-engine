@@ -1,4 +1,5 @@
 import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
+import { MakerLightFields } from './maker-light'
 import { MakerCameraFields, MakerCameraPose, MakerPlace, MakerView } from './maker-space'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
@@ -404,7 +405,49 @@ export const MAKER_SCENE_SECTIONS: MakerSceneSection[] = [
   },
 ]
 
-// The view of a 3D scene (IScene in lib.sceneScript.d.ts), with the ranges its editor offers
+const fogOption = (
+  fog: 'fogdistance' | 'fogheight',
+  key: string,
+  label: string,
+  value: number,
+  range: { min: number; max: number },
+) =>
+  sceneOption({
+    key: fog + key,
+    label,
+    control: 'slider',
+    default: value,
+    ...range,
+    step: 0.01,
+    when: onlyWhen(fog),
+  })
+
+// The settings of a 3D scene (IScene in lib.sceneScript.d.ts), with the ranges its editor offers
+for (const [fog, title] of [
+  ['fogdistance', 'Distance fog'],
+  ['fogheight', 'Height fog'],
+] as const) {
+  const reach = fog === 'fogdistance' ? { min: 0, max: 100 } : { min: -50, max: 50 }
+  const share = { min: 0, max: 1 }
+  MAKER_SCENE_SECTIONS.push({
+    title,
+    only: '3d',
+    toggle: sceneOption({ key: fog, label: title, control: 'bool', default: false }),
+    options: [
+      sceneOption({
+        key: `${fog}color`,
+        label: 'Color',
+        control: 'color',
+        default: '0.7 0.7 0.7',
+        when: onlyWhen(fog),
+      }),
+      fogOption(fog, 'start', 'Start', fog === 'fogdistance' ? 2 : 1, reach),
+      fogOption(fog, 'end', 'End', fog === 'fogdistance' ? 20 : -1, reach),
+      fogOption(fog, 'startdensity', 'Density at the start', 0, share),
+      fogOption(fog, 'enddensity', 'Density at the end', 1, share),
+    ],
+  })
+}
 MAKER_SCENE_SECTIONS.push({
   title: 'View',
   only: '3d',
@@ -741,6 +784,8 @@ export const MakerLayer = Schema.Union([
     rotation: Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
     /** How far in front of the canvas it is, in pixels. */
     depth: Schema.optional(Schema.Finite),
+    /** Whether it shades what is behind it from the lights that cast shadows. It does when left out. */
+    castShadow: Schema.optional(Schema.Boolean),
     parent: Parent,
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
@@ -750,6 +795,7 @@ export const MakerLayer = Schema.Union([
     ...MakerLayerBase,
     kind: Schema.Literal('light'),
     shape: Schema.Literals(MAKER_LIGHT_SHAPES),
+    ...MakerLightFields,
     color: Schema.String,
     intensity: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
     /** How far it reaches, in canvas pixels. */

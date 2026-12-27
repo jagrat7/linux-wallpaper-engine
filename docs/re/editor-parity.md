@@ -30,7 +30,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 20 | Paths and path-following | [x] Create draws editable cubic paths, supports handles, reverse, close/open, path transforms, follower alignment and progress animation. Linux 1.4 receives baked position channels. Wallpaper Engine export keeps native path links. |
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
-| 23 | 3D scenes | [x] A 3D template, cameras and camera paths; see [3D scenes](#3d-scenes). Workshop publishing is left out: since 2.9, uploads made outside Wallpaper Engine get the uploader banned. |
+| 23 | 3D scenes | [x] A 3D template, cameras and camera paths, lighting; see [3D scenes](#3d-scenes). Workshop publishing is left out: since 2.9, uploads made outside Wallpaper Engine get the uploader banned. |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -89,7 +89,7 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 - IK (`FUN_14026d9b0`): FABRIK in ten rounds. A controller of kind 0 is the target, one of kind 1 the side the joints bend to, and the last bone takes the target's angle.
 - `blendin`, `blendout` and `blendtime` (`FUN_140268950`): linear, over at most half the clip. A clip that repeats fades in once, but out at every end.
 
-**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. They light 3D models only: a picture takes light in Wallpaper Engine when its material turns `LIGHTING` on, which Create doesn't offer. Shadows, volumetric light and light cookies are left out.
+**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. They light 3D models only: a picture takes light in Wallpaper Engine when its material turns `LIGHTING` on, which Create doesn't offer. Shadows, light in the air and projected pictures are under [3D scenes](#3d-scenes).
 
 **OBJ and FBX files become 3D models** (`src/main/utils/model-scene.ts`). three.js reads them, and `src/main/utils/mdl-writer.ts` writes the `.mdl`: version 19 for one that stands still, which every version of the renderer draws, and 23 for one with bones. An FBX brings its bones and animations, sampled 30 times a second. Each material gets its picture (PNG, JPEG or TGA, beside the file or inside it) or its plain colour. three.js 0.183 misreads turns whose X, Y and Z have different keys, which is how Blender writes them, so `src/main/utils/fbx-keys.ts` evens them out first.
 
@@ -117,6 +117,19 @@ Still open:
 The renderer draws the scene and the editor only its outlines and handles over it, from the same view. Layers go in groups, and groups in groups. Particles do not, as the renderer draws them apart from their group.
 
 **Cameras** (`CameraSequence.cpp`) follow the [2.9 documentation](https://docs.wallpaperengine.io/en/scene/models/camera.html): the topmost visible one has the view; its paths play at random or in order, repeat or not, and can switch the camera off at the end. A path is written to `scripts/camera_paths_<id>.json` with the channels `center`, `eye`, `up`, `fov` and `zoom` beside shared `options`, as `wallpaper64.exe` 2.9.74 reads it (`0x1402508d0`). The older form with timed `transforms` (`0x14018e0ef`), which the installed default projects use, plays too. Between its timestamps we go straight; how Wallpaper Engine eases there was not read.
+
+**Lighting.** The shaders and their light functions come from the install. What they leave to the engine is `Render/SceneLighting.cpp` and the generated `LightingV1`:
+
+| Feature | Here |
+|---|---|
+| Lights | 32 of each shape at once (was 4). Wallpaper Engine sorts its lights into clusters, which changes speed and not the picture |
+| Shadows | Points, spots and directionals. Softer with the distance to what casts them (PCSS), up to 12 texels, as the shader's third quality has it |
+| Ambient occlusion | Our own horizon-based pass, read by the materials' own `SCENESSAO` code |
+| Light in the air | Points, spots and directionals, with shadows, by the formula of `volumetricsfront.frag` |
+| Projected pictures | One spot light at a time, as in Wallpaper Engine |
+| Fog | Distance and height, which the renderer already drew |
+
+`--lighting-quality low|medium|high|ultra` sets how much work these may take. Wallpaper Engine keeps the same choice in its Performance settings; the app has no setting for it yet.
 
 Still open:
 

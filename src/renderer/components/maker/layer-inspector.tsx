@@ -278,6 +278,19 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           Lit by light layers, and by Ambient under Scene
         </p>
       )}
+      {canDrawSpace && document.space && layer.kind === 'model' && (
+        <SwitchRow
+          label="Casts a shadow"
+          checked={layer.castShadow ?? true}
+          onChange={(on) =>
+            update('castShadow', (current) =>
+              current.kind === 'model'
+                ? { ...current, castShadow: on ? undefined : false }
+                : current,
+            )
+          }
+        />
+      )}
       {layer.kind === 'model' &&
         !document.space &&
         !locked &&
