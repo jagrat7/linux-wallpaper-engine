@@ -256,6 +256,7 @@ function layerObject(
       font: layer.font,
       anchor: layer.anchor ?? 'none',
       backgroundcolor: unitColor(layer.background ?? '0 0 0'),
+      blockalign: layer.justify ?? false,
       horizontalalign: layer.horizontalAlign ?? 'center',
       limitrows: layer.maxRows !== undefined,
       limituseellipsis: layer.useEllipsis ?? false,
@@ -267,9 +268,24 @@ function layerObject(
       // renderer aborts on anything but a number, and older editor projects use one too
       padding: layer.padding ?? MAKER_TEXT_PADDING,
       pointsize: layer.pointSize,
-      spacing: vector(0, 0),
+      spacing: vector(...(layer.spacing ?? ([0, 0] as const))),
       text: bound(captionText(layer.text), layer.bindings?.text, known),
       verticalalign: layer.verticalAlign ?? 'center',
+      // Smooth font scaling, which the font effects are part of
+      ...((layer.outline || layer.blur !== undefined || layer.shadow) && { msdf: true }),
+      ...(layer.outline && {
+        outline: true,
+        outlinecolor: unitColor(layer.outline.color),
+        outlinethickness: layer.outline.thickness,
+      }),
+      ...(layer.blur !== undefined && { blur: true, blursize: layer.blur }),
+      ...(layer.shadow && {
+        dropshadow: true,
+        dropshadowcolor: unitColor(layer.shadow.color),
+        dropshadowoffset: vector(...layer.shadow.offset),
+        dropshadowopacity: layer.shadow.opacity,
+        dropshadowsize: layer.shadow.size,
+      }),
     }
   }
 

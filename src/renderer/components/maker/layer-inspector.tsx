@@ -25,9 +25,10 @@ import {
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { EffectSettings } from './effect-settings'
 import { ExposeToggle } from './expose-toggle'
+import { FontEffectSettings } from './font-effect-settings'
 import { InspectorRow } from './inspector-row'
 import { PANEL_FIELD } from './number-field'
-import { TextLayoutSettings } from './text-layout-settings'
+import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
 import { ValueSlider } from './value-slider'
 
 const BLEND_OPTIONS = MAKER_BLEND_MODES.map((label, value) => ({ label, value: String(value) }))
@@ -99,6 +100,10 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
   // `field` groups quick edits to one field, such as a slider drag, into one undo step
   const update = (field: string, edit: (layer: MakerLayer) => MakerLayer) =>
     change((current) => changeLayer(current, layer.id, edit), { group: `${layer.id}:${field}` })
+  const setText = (patch: Partial<TextLayer>) =>
+    update(Object.keys(patch).join(), (current) =>
+      current.kind === 'text' ? { ...current, ...patch } : current,
+    )
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
 
@@ -256,7 +261,10 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       )}
 
       {layer.kind === 'text' && (
-        <TextLayoutSettings layer={layer} document={document} change={change} />
+        <>
+          <TextLayoutSettings layer={layer} document={document} set={setText} />
+          <FontEffectSettings layer={layer} set={setText} />
+        </>
       )}
 
       {layer.kind === 'particle' && (

@@ -6,14 +6,17 @@ import { propertyColorToHex } from '@/lib/utils'
 export function DragGhost({ layer, document }: { layer: MakerLayer; document: MakerDocument }) {
   if (layer.kind !== 'text') return <span className="bg-primary/15 absolute inset-0" />
   const font = MAKER_FONTS.find((candidate) => candidate.value === layer.font)?.label
+  const fontSize = layer.pointSize * PIXELS_PER_POINT
+  const [letterSpacing, rowSpacing] = layer.spacing ?? [0, 0]
   return (
     <span
       className="absolute inset-0 flex items-center justify-center whitespace-pre"
       style={{
         // Container units of the preview, so the text scales with it as the canvas does
-        fontSize: `${((layer.pointSize * PIXELS_PER_POINT * sceneZoom(document)) / document.width) * 100}cqw`,
+        fontSize: `${((fontSize * sceneZoom(document)) / document.width) * 100}cqw`,
         fontFamily: `"${font ?? 'Roboto Mono'}", ui-monospace, monospace`,
-        lineHeight: ROW_HEIGHT,
+        letterSpacing: `${letterSpacing / fontSize}em`,
+        lineHeight: ROW_HEIGHT + rowSpacing / fontSize,
         textAlign: layer.horizontalAlign ?? 'center',
         color: propertyColorToHex(layer.color),
         background: layer.background && propertyColorToHex(layer.background),

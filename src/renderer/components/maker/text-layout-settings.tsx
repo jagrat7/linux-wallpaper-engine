@@ -4,17 +4,15 @@ import {
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
-import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
-import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeLayer } from '@/lib/maker'
-import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { cn } from '@/lib/utils'
+import { ColorRow } from './color-row'
 import { InspectorRow } from './inspector-row'
 import { PANEL_FIELD } from './number-field'
 import { SwitchRow } from './switch-row'
 import { ValueSlider } from './value-slider'
 
-type TextLayer = Extract<MakerLayer, { kind: 'text' }>
+export type TextLayer = Extract<MakerLayer, { kind: 'text' }>
 
 const ALIGNMENTS = [
   { label: 'Left', value: 'left' },
@@ -31,19 +29,12 @@ const ANCHOR_OPTIONS = [{ label: 'None', value: 'none' }, ...MAKER_ANCHORS] as c
 interface TextLayoutSettingsProps {
   layer: TextLayer
   document: MakerDocument
-  change: MakerChange
+  set: (patch: Partial<TextLayer>) => void
 }
 
-/** How a caption's rows are laid out: alignment, screen anchor, limits and background. */
-export function TextLayoutSettings({ layer, document, change }: TextLayoutSettingsProps) {
-  const set = (patch: Partial<TextLayer>) =>
-    change(
-      (current) =>
-        changeLayer(current, layer.id, (edit) =>
-          edit.kind === 'text' ? { ...edit, ...patch } : edit,
-        ),
-      { group: `${layer.id}:${Object.keys(patch).join()}` },
-    )
+/** How a caption's rows are laid out: alignment, spacing, screen anchor, limits and background. */
+export function TextLayoutSettings({ layer, document, set }: TextLayoutSettingsProps) {
+  const [letterSpacing, rowSpacing] = layer.spacing ?? [0, 0]
   const triggerClassName = cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')
 
   return (
@@ -81,6 +72,29 @@ export function TextLayoutSettings({ layer, document, change }: TextLayoutSettin
           />
         )}
       </InspectorRow>
+      {(
+        [
+          ['Letter spacing', letterSpacing, (value) => [value, rowSpacing]],
+          ['Row spacing', rowSpacing, (value) => [letterSpacing, value]],
+        ] as Array<[string, number, (value: number) => [number, number]]>
+      ).map(([label, value, spacing]) => (
+        <InspectorRow
+          key={label}
+          label={label}
+          onReset={value === 0 ? undefined : () => set({ spacing: spacing(0) })}
+        >
+          {(labelId) => (
+            <ValueSlider
+              min={-50}
+              max={100}
+              step={1}
+              value={value}
+              labelledBy={labelId}
+              onChange={(next) => set({ spacing: spacing(next) })}
+            />
+          )}
+        </InspectorRow>
+      ))}
       <SwitchRow
         label="Wrap text"
         checked={layer.maxWidth !== undefined}
@@ -100,6 +114,13 @@ export function TextLayoutSettings({ layer, document, change }: TextLayoutSettin
             />
           )}
         </InspectorRow>
+      )}
+      {layer.maxWidth !== undefined && (
+        <SwitchRow
+          label="Justify"
+          checked={layer.justify ?? false}
+          onChange={(justify) => set({ justify })}
+        />
       )}
       <SwitchRow
         label="Limit rows"
@@ -135,15 +156,11 @@ export function TextLayoutSettings({ layer, document, change }: TextLayoutSettin
       />
       {layer.background !== undefined && (
         <>
-          <InspectorRow label="Background color">
-            {(labelId) => (
-              <ColorControl
-                value={propertyColorToHex(layer.background ?? '0 0 0')}
-                labelledBy={labelId}
-                onChange={(hex) => set({ background: hexToPropertyColor(hex) })}
-              />
-            )}
-          </InspectorRow>
+          <ColorRow
+            label="Background color"
+            value={layer.background}
+            onChange={(background) => set({ background })}
+          />
           <InspectorRow label="Padding">
             {(labelId) => (
               <ValueSlider

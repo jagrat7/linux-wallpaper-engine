@@ -142,6 +142,11 @@ export const MAKER_ANCHORS = [
 
 /** Wallpaper Engine's default space between a caption and the edge of its background. */
 export const MAKER_TEXT_PADDING = 32
+/**
+ * The widest outline, and the largest blur, shadow and shadow offset, as a share of the text's
+ * pixel size: how far the glyph images Wallpaper Engine draws them from reach.
+ */
+export const MAKER_FONT_EFFECT_REACH = { outline: 5.1 / 32, other: 6 / 32 }
 
 // ── Scene options (scene.json `general`), as the editor's Scene options panel offers them ──
 
@@ -499,12 +504,29 @@ export const MakerLayer = Schema.Union([
     maxWidth: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
     /** Draws only this many rows. */
     maxRows: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+    /** Widens the blanks of wrapped rows until they fill `maxWidth`. */
+    justify: Schema.optional(Schema.Boolean),
+    /** Canvas pixels added after every letter, and between rows. */
+    spacing: Schema.optional(Pair),
     /** Appends Wallpaper Engine's ellipsis when the row limit cuts text. */
     useEllipsis: Schema.optional(Schema.Boolean),
     /** The color of an opaque box behind the text. */
     background: Schema.optional(Schema.String),
     /** Canvas pixels between the text and the edge of its background. */
     padding: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+    // Font effects, in canvas pixels. Wallpaper Engine draws none of them wider than
+    // `MAKER_FONT_EFFECT_REACH` of the text's size
+    outline: Schema.optional(Schema.Struct({ color: Schema.String, thickness: Schema.Finite })),
+    blur: Schema.optional(Schema.Finite),
+    shadow: Schema.optional(
+      Schema.Struct({
+        color: Schema.String,
+        opacity: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+        size: Schema.Finite,
+        /** Right and down. */
+        offset: Pair,
+      }),
+    ),
   }),
   Schema.Struct({
     ...MakerLayerBase,

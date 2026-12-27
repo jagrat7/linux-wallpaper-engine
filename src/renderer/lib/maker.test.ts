@@ -228,6 +228,13 @@ describe('layers on the canvas', () => {
       width: 420,
       height: 264,
     })
+    expect(box({ text: 'one two three', maxWidth: 440, justify: true }).width).toBe(440)
+    expect(box({ text: 'two\nrows', spacing: [40, 18] })).toEqual({
+      left: 900 - 200,
+      top: 500 - 150,
+      width: 400,
+      height: 300,
+    })
     expect(box({ text: 'abcdefgh', maxWidth: 180, maxRows: 2, background: '0 0 0' })).toEqual({
       left: 900 - 90 - 32,
       top: 500 - 132 - 32,

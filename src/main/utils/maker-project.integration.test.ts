@@ -273,6 +273,43 @@ describe('scene project generator', () => {
     })
   })
 
+  it('writes text styles with the fields Wallpaper Engine reads', () => {
+    const document = newDocument('styles', WIDTH, HEIGHT)
+    document.layers.push({
+      kind: 'text',
+      id: nextMakerId(document),
+      name: 'Text',
+      visible: true,
+      origin: [100, 100],
+      text: 'one two',
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 32,
+      color: '1 1 1',
+      maxWidth: 640,
+      justify: true,
+      spacing: [4, -10],
+      outline: { color: '1 0 0', thickness: 3 },
+      blur: 2,
+      shadow: { color: '0 0 1', opacity: 0.5, size: 5, offset: [2, 6] },
+    })
+    const caption = scene(document).objects.find((object: { text?: string }) => object.text)
+    expect(caption).toMatchObject({
+      blockalign: true,
+      blur: true,
+      blursize: 2,
+      dropshadow: true,
+      dropshadowcolor: '0.00000 0.00000 1.00000',
+      dropshadowoffset: '2.00000 6.00000',
+      dropshadowopacity: 0.5,
+      dropshadowsize: 5,
+      msdf: true,
+      outline: true,
+      outlinecolor: '1.00000 0.00000 0.00000',
+      outlinethickness: 3,
+      spacing: '4.00000 -10.00000',
+    })
+  })
+
   it('writes a solid color as a utility model with its own dimensions', () => {
     const document = newDocument('solid color', WIDTH, HEIGHT)
     document.layers.push({

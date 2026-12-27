@@ -856,13 +856,18 @@ const SHARE_BEFORE = { left: 0, top: 0, center: 0.5, right: 1, bottom: 1 } as co
 
 function captionBox(layer: Extract<MakerLayer, { kind: 'text' }>): CanvasBox {
   const fontSize = layer.pointSize * PIXELS_PER_POINT
-  const rows = captionRows(
-    layer.text,
-    (layer.maxWidth ?? Infinity) / (fontSize * CHARACTER_WIDTH),
-  ).slice(0, layer.maxRows)
+  const [letterSpacing, rowSpacing] = layer.spacing ?? [0, 0]
+  // Letters pushed closer than this only overlap
+  const letter = Math.max(1, fontSize * CHARACTER_WIDTH + letterSpacing)
+  const rows = captionRows(layer.text, (layer.maxWidth ?? Infinity) / letter).slice(
+    0,
+    layer.maxRows,
+  )
   const longest = Math.max(1, ...rows.map((row) => row.length))
-  const width = longest * fontSize * CHARACTER_WIDTH
-  const height = rows.length * fontSize * ROW_HEIGHT
+  // Justified rows fill the whole limit
+  const width =
+    layer.justify && layer.maxWidth && rows.length > 1 ? layer.maxWidth : longest * letter
+  const height = Math.max(fontSize, rows.length * (fontSize * ROW_HEIGHT + rowSpacing))
   const padding = layer.background === undefined ? 0 : (layer.padding ?? MAKER_TEXT_PADDING)
   return {
     left: layer.origin[0] - width * SHARE_BEFORE[layer.horizontalAlign ?? 'center'] - padding,

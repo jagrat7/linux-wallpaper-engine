@@ -11,7 +11,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
-| 4 | More text options (several lines, background, padding) | [x] Done in #281; see [Text layout](#text-layout) for what is left |
+| 4 | More text options (several lines, background, padding) | [x] Done in #281; styles on top of it; see [Text layout](#text-layout) for what is left |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
 | 7 | Rotate a layer, or change its opacity, tint, brightness or blend mode | [x] Done in #230. Tilting a layer isn't possible, because the renderer doesn't support it. |
@@ -76,7 +76,20 @@ A caption can have several rows, a wrap width, a row limit, horizontal and verti
 | `opaquebackground`, `backgroundcolor`, `padding` | Fills a box `padding` pixels (at most 512) past the text on each side. Padding does nothing without the background or an effect, and never moves the text. | `FUN_140253d10`, `FUN_140253e50` |
 | `anchor` | A *screen* anchor: moves the text by what the screen crops off the canvas, so it keeps its distance from that edge. `none` is the default. | `0x1402546a0` |
 
-Still missing, in the editor and the renderer: `blockalign` (justified rows), `spacing`, `backgroundbrightness`, outlines, drop shadows and effects on text. The renderer does not kern.
+### Text styles
+
+| Setting | What it does | Evidence |
+|---|---|---|
+| `spacing` | Pixels added after every glyph, and between rows | `FUN_1401ac4e0` |
+| `blockalign` | "Justify text": shares what a wrapped row lacks to `maxwidth` over its blanks. The last row of a line keeps its width. | `FUN_1401ac4e0` |
+| `msdf` | "Smooth font scaling": draws glyphs from distance fields of 32 pixels per em that reach 12 pixels past the glyph | `FUN_1401aa150`, `assets/shaders/font.frag` |
+| `outline`, `outlinethickness` (4), `outlinecolor` | Font effect | `FUN_1401afc30`; defaults from `FUN_140252bc0` |
+| `blur`, `blursize` (6) | Font effect | same |
+| `dropshadow`, `dropshadowsize` (6), `dropshadowopacity` (1), `dropshadowcolor`, `dropshadowoffset` (4 4, right and down) | Font effect | same |
+
+Font effects are part of the text object, not layer effects, and any of them turns the distance fields on. Their sizes are text pixels, limited to what a field holds: an outline to 5.1/32 em, less the blur, and the rest to 6/32 em. The renderer makes its fields with FreeType, as one channel at 64 pixels per em instead of three at 32.
+
+Still missing, in the editor and the renderer: `backgroundbrightness`, which only HDR scenes use, and effects on text. The renderer does not kern. The editor has no switch for `msdf` alone, as it can't scale a caption.
 
 ## Decision: scene gravity and wind
 
