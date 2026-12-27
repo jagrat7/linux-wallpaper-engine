@@ -32,6 +32,8 @@ import { ValueSlider } from './value-slider'
 const BLEND_OPTIONS = MAKER_BLEND_MODES.map((label, value) => ({ label, value: String(value) }))
 const IMAGE_VALUES = [
   { field: 'rotation', label: 'Rotation', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
+  { field: 'tiltX', label: 'Tilt X', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
+  { field: 'tiltY', label: 'Tilt Y', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
   {
     field: 'alpha',
     label: 'Opacity',
@@ -129,6 +131,22 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
+          {(layer.tiltX || layer.tiltY || layer.perspective) && (
+            <InspectorRow label="Perspective">
+              {(labelId) => (
+                <Switch
+                  checked={layer.perspective ?? false}
+                  onCheckedChange={(perspective) =>
+                    update('perspective', (current) =>
+                      current.kind === 'image' ? { ...current, perspective } : current,
+                    )
+                  }
+                  aria-labelledby={labelId}
+                  className="ml-auto"
+                />
+              )}
+            </InspectorRow>
+          )}
           <InspectorRow label="Tint">
             {(labelId) => (
               <ColorControl

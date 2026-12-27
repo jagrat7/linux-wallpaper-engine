@@ -3,6 +3,7 @@ import {
   MAKER_FONTS,
   MAKER_IMAGE_TYPES,
   MAKER_PARTICLE_PRESETS,
+  MAKER_SCENE_OPTIONS,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
   isMakerGroup,
@@ -811,7 +812,12 @@ export interface CanvasBox {
   top: number
   width: number
   height: number
+  /** Degrees, as on the layer: about its X axis, then its Y axis, then clockwise. */
+  tiltX?: number
+  tiltY?: number
   rotation?: number
+  /** Drawn through the scene's camera, so a tilted box's near side is larger. */
+  perspective?: boolean
 }
 
 // The renderer draws a caption about this wide and tall per point of size and character
@@ -844,7 +850,12 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
     top: y - height / 2,
     width,
     height,
-    ...(layer.kind === 'image' && layer.rotation && { rotation: layer.rotation }),
+    ...(layer.kind === 'image' && {
+      ...(layer.tiltX && { tiltX: layer.tiltX }),
+      ...(layer.tiltY && { tiltY: layer.tiltY }),
+      ...(layer.rotation && { rotation: layer.rotation }),
+      ...(layer.perspective && { perspective: true }),
+    }),
   }
 }
 
@@ -860,6 +871,19 @@ const textExtent = (text: string, pointSize: number): [number, number] => {
 /** The scene's zoom: the renderer magnifies the canvas this much about its centre. */
 export const sceneZoom = (document: MakerDocument): number =>
   Number(document.scene?.values.zoom ?? 1) || 1
+
+const DEFAULT_PERSPECTIVE_FOV = MAKER_SCENE_OPTIONS.find(
+  ({ key }) => key === 'perspectiveoverridefov',
+)?.default
+
+/**
+ * How far the scene's camera is from the canvas, as a share of the preview's height. It looks at
+ * the canvas's centre, and only layers drawn in perspective show its distance.
+ */
+export const cameraDistance = (document: MakerDocument): number => {
+  const fov = Number(document.scene?.values.perspectiveoverridefov ?? DEFAULT_PERSPECTIVE_FOV)
+  return 0.5 / Math.tan(toRadians(fov) / 2)
+}
 
 /** Where a box on the canvas shows in the zoomed preview, in canvas pixels. */
 export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
@@ -888,6 +912,8 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
   const box = layerBox(layer, document)
   return (
     !box.rotation &&
+    !box.tiltX &&
+    !box.tiltY &&
     box.left <= 0 &&
     box.top <= 0 &&
     box.left + box.width >= document.width &&
@@ -908,6 +934,49 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   return !property || property.value === binding.condition
 }
 
+type Vector = [number, number, number]
+const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+/**
+ * The spot on a turned box that shows at a canvas point, from the box's centre along its own
+ * sides. Not finite when the box is edge-on there or that spot is behind the camera.
+ */
+function pointOnBox(
+  box: CanvasBox,
+  document: MakerDocument,
+  x: number,
+  y: number,
+): [number, number] {
+  const [tiltX, tiltY, turn] = [box.tiltX, box.tiltY, box.rotation].map((degrees) =>
+    toRadians(degrees ?? 0),
+  )
+  const [sinX, cosX] = [Math.sin(tiltX), Math.cos(tiltX)]
+  const [sinY, cosY] = [Math.sin(tiltY), Math.cos(tiltY)]
+  const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+  // The box's sides and the direction it faces, with Z towards the viewer
+  const across: Vector = [cos * cosY, sin * cosY, -sinY]
+  const down: Vector = [cos * sinX * sinY - sin * cosX, sin * sinX * sinY + cos * cosX, sinX * cosY]
+  const facing: Vector = [
+    cos * cosX * sinY + sin * sinX,
+    sin * cosX * sinY - cos * sinX,
+    cosX * cosY,
+  ]
+
+  const fromCentre = [x - box.left - box.width / 2, y - box.top - box.height / 2] as const
+  const distance = (cameraDistance(document) * document.height) / sceneZoom(document)
+  const towardsViewer: Vector = box.perspective
+    ? [document.width / 2 - x, document.height / 2 - y, distance]
+    : [0, 0, 1]
+  const along = -dot(facing, [...fromCentre, 0]) / dot(facing, towardsViewer)
+  if (box.perspective && along >= 1) return [Infinity, Infinity]
+  const hit: Vector = [
+    fromCentre[0] + towardsViewer[0] * along,
+    fromCentre[1] + towardsViewer[1] * along,
+    towardsViewer[2] * along,
+  ]
+  return [dot(hit, across), dot(hit, down)]
+}
+
 /**
  * The top layer the preview draws under a point on the canvas, in pixels from the top left. A
  * group is found only while picked, by its centre, ahead of the layers over it.
@@ -921,15 +990,8 @@ export function layerAt(
   const under = (layer: MakerLayer) => {
     if (!isLayerShown(document, layer) || layer.kind === 'sound') return false
     const box = layerBox(layer, document)
-    const dx = x - layer.origin[0]
-    const dy = y - layer.origin[1]
-    const angle = toRadians(box.rotation ?? 0)
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
-    return (
-      Math.abs(dx * cos + dy * sin) <= box.width / 2 &&
-      Math.abs(dy * cos - dx * sin) <= box.height / 2
-    )
+    const point = pointOnBox(box, document, x, y)
+    return Math.abs(point[0]) <= box.width / 2 && Math.abs(point[1]) <= box.height / 2
   }
   if (picked?.kind === 'group' && under(picked)) return picked
   return document.layers.findLast((layer) => layer.kind !== 'group' && under(layer)) ?? null

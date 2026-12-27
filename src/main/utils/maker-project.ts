@@ -171,10 +171,16 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
   }
 }
 
+// The editor's Y runs down and scene.json's runs up, which reverses turns about X and Z
+const layerAngles = ({ tiltX = 0, tiltY = 0, rotation = 0 }: MakerLayer & { kind: 'image' }) => {
+  const radians = [-tiltX, tiltY, -rotation].map((degrees) => (degrees * Math.PI) / 180)
+  return vector(...radians)
+}
+
 function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
-  groups: ReadonlyMap<number, readonly [number, number]>,
+  groups: ReadonlyMap<number, MakerLayer>,
   height: number,
 ): Record<string, unknown> | null {
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
@@ -190,13 +196,17 @@ function layerObject(
   // bottom. A layer in a group sits relative to it, and the renderer adds the group's origin back
   const parent = 'parent' in layer ? layer.parent : undefined
   const group = parent === undefined ? undefined : groups.get(parent)
-  const [x, y] = group ?? [0, height]
+  const [x, y] = group?.origin ?? [0, height]
+  // Wallpaper Engine picks the camera layer by layer, so a composition's has to be set on the
+  // layers in it too
+  const perspective = [layer, group].some((drawn) => drawn?.kind === 'image' && drawn.perspective)
   const base = {
     disablepropagation: false,
     id: layer.id,
     name: layer.name,
     origin: vector(layer.origin[0] - x, y - layer.origin[1], 0),
     ...(group && { parent }),
+    ...(perspective && { perspective }),
     ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
     ...(visible !== true && { visible }),
   }
@@ -209,7 +219,7 @@ function layerObject(
     return {
       ...base,
       ...(alpha !== 1 && { alpha }),
-      ...(layer.rotation && { angles: vector(0, 0, (-layer.rotation * Math.PI) / 180) }),
+      ...((layer.tiltX || layer.tiltY || layer.rotation) && { angles: layerAngles(layer) }),
       ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
       ...(color !== WHITE && { color }),
       ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
@@ -312,7 +322,7 @@ function propertyEntry(property: MakerUserProperty, index: number) {
 export function buildProject(document: MakerDocument): MakerBuild {
   const known = new Set(document.properties.map((property) => property.name))
   const groups = new Map(
-    document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer.origin]] : [])),
+    document.layers.flatMap((layer) => (isMakerGroup(layer) ? [[layer.id, layer]] : [])),
   )
   const files: MakerFile[] = []
   const copies = new Map<string, MakerCopy>()

@@ -106,6 +106,12 @@ const composed = (dx: number): MakerDocument => {
   return document
 }
 
+const tiltedDocument = (perspective: boolean): MakerDocument => {
+  const document = newDocument('tilted', WIDTH, HEIGHT)
+  Object.assign(document.layers[0], { size: [200, 120], tiltY: 60, perspective })
+  return { ...document, scene: { values: { clearcolor: '0 0 0' } } }
+}
+
 const at = ({ pixels }: { pixels: ReturnType<typeof decodePng> }, x: number, y: number) => [
   ...pixels.rgba.subarray((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3),
 ]
@@ -280,6 +286,19 @@ describe('scene project generator', () => {
       color: '1.00000 0.50000 0.00000',
       colorBlendMode: 2,
     })
+  })
+
+  it('writes a tilt in scene.json’s y-up space, and a composition’s perspective on its layers', () => {
+    const document = composed(0)
+    const composition = document.layers.find(({ id }) => id === 30)
+    Object.assign(composition ?? {}, { tiltX: 90, tiltY: 180 })
+    const flat = scene(document).objects
+    expect(flat.find(({ id }: MakerLayer) => id === 30).angles).toBe('-1.57080 3.14159 0.00000')
+    expect(flat.some((object: object) => 'perspective' in object)).toBe(false)
+
+    Object.assign(composition ?? {}, { perspective: true })
+    const drawn = scene(document).objects.filter((object: any) => object.perspective)
+    expect(drawn.map(({ id }: MakerLayer) => id)).toEqual([31, 32, 30])
   })
 
   it('writes the editor’s scene defaults for a document with no scene options', () => {
@@ -503,6 +522,7 @@ describe('scene project generator', () => {
     }
     for (const edit of [
       ([picture]: any[]) => (picture.rotation = 30),
+      ([picture]: any[]) => (picture.tiltY = 30),
       ([picture]: any[]) => (picture.effects[0].values.ripplestrength = 0.1),
       ([, solid]: any[]) => Object.assign(solid, { origin: [10, 20], color: '0 1 0' }),
     ]) {
@@ -512,6 +532,7 @@ describe('scene project generator', () => {
     for (const edit of [
       ([picture]: any[]) => (picture.visible = false),
       ([picture]: any[]) => (picture.colorBlendMode = 2),
+      ([picture]: any[]) => (picture.perspective = true),
       ([picture]: any[]) => (picture.effects = []),
       ([, solid]: any[]) => (solid.size = [10, 10]),
       (layers: any[]) => layers.push(layers.shift()),
@@ -632,6 +653,51 @@ describe('scene project generator', () => {
       expect(at(moved, 270, 180)).toEqual([0, 0, 0])
       expect(at(moved, 370, 180)).toEqual([255, 0, 0])
       expect(at(moved, 500, 180)).toEqual([0, 0, 255])
+    },
+    60_000,
+  )
+
+  it.skipIf(!canStream)(
+    'draws a tilted picture narrower, and its near side taller in perspective',
+    async () => {
+      const shown = (frame: Awaited<ReturnType<typeof render>>, points: [number, number][]) =>
+        points.map(([x, y]) => at(frame, x, y).some((channel) => channel > 0))
+
+      const flat = await render('tilted', tiltedDocument(false), true)
+      const [left, right, top] = [270, 370, 120]
+      expect(
+        shown(flat, [
+          [left - 2, 180],
+          [right + 2, 180],
+          [left + 5, top - 2],
+        ]),
+      ).toEqual([false, false, false])
+      expect(
+        shown(flat, [
+          [left + 2, 180],
+          [right - 2, 180],
+          [left + 5, top + 2],
+        ]),
+      ).toEqual([true, true, true])
+
+      // The camera is 180 px away: the near side is drawn 1.93 times as large, the far side 0.68
+      const deep = await render('tilted-deep', tiltedDocument(true), true)
+      expect(
+        shown(deep, [
+          [221, 180],
+          [356, 180],
+          [226, 62],
+          [351, 134],
+        ]),
+      ).toEqual([false, false, false, false])
+      expect(
+        shown(deep, [
+          [226, 180],
+          [352, 180],
+          [226, 70],
+          [351, 146],
+        ]),
+      ).toEqual([true, true, true, true])
     },
     60_000,
   )
