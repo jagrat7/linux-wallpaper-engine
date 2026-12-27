@@ -87,8 +87,8 @@ export function LayerRow({
         }}
         onKeyDown={(event) => {
           if (event.key !== 'Delete' && event.key !== 'Backspace') return
-          // While its points are edited, Delete is for the picked one
-          if (editingPath && layer.kind === 'path') return
+          // While this path's points are edited, Delete is for the picked one
+          if (editingPath && layer.kind === 'path' && part !== null) return
           event.preventDefault()
           onRemove()
         }}
