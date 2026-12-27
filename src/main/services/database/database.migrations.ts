@@ -36,6 +36,7 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
     path.join(oldFilesFolder, 'wallpaper-overrides.json'),
   ),
   '0005_playlist_rotations': playlistRotations,
+  '0006_day_night_playlists': dayNightPlaylists,
 })
 
 /**
@@ -166,6 +167,19 @@ const playlistRotations = Effect.gen(function* () {
       ) STRICT
     `
   yield* sql`CREATE INDEX playlist_rotations_playlist ON playlist_rotations (playlist_id)`
+})
+
+/**
+ * A playlist with `day_night` (JSON, without its items) has two lists: its items marked `night`,
+ * after the others in `position`, and the rest. A rotation plays the one `half` names, and keeps
+ * its place in the other in `parked` (JSON, a sequence and position). An older release plays both as one.
+ */
+const dayNightPlaylists = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`ALTER TABLE playlists ADD COLUMN day_night TEXT`
+  yield* sql`ALTER TABLE playlist_items ADD COLUMN night INTEGER NOT NULL DEFAULT 0`
+  yield* sql`ALTER TABLE playlist_rotations ADD COLUMN half TEXT NOT NULL DEFAULT 'day'`
+  yield* sql`ALTER TABLE playlist_rotations ADD COLUMN parked TEXT`
 })
 
 /**

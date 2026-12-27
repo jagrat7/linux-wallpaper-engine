@@ -1,6 +1,8 @@
 import { mediaUrl } from '@/lib/platform'
 import {
   Clock,
+  Moon,
+  Sun,
   Shuffle,
   MoreVertical,
   Pencil,
@@ -65,13 +67,23 @@ export function PlaylistRow({
   glassClassName,
 }: PlaylistRowProps) {
   // Get wallpapers for this playlist
-  const playlistWallpapers = playlist.items
-    .map((id) => wallpapers.find((w) => wallpaperKey(w.provider, w.id) === id))
-    .filter((wallpaper) => wallpaper !== undefined)
+  const { items, dayNight } = playlist
+  const lists = [
+    { half: 'day', ids: items },
+    { half: 'night', ids: dayNight?.items ?? [] },
+  ] as const
+  const playlistWallpapers = lists.flatMap(({ half, ids }) =>
+    ids.flatMap((id) => {
+      const wallpaper = wallpapers.find((w) => wallpaperKey(w.provider, w.id) === id)
+      return wallpaper ? [{ wallpaper, half }] : []
+    }),
+  )
 
   const activeScreens = playing.map((entry) => entry.screen)
   // The item each rotating screen shows, at its place in the playlist; paused ones apart
-  const shown = new Map(playing.map((entry) => [entry.wallpaperId, entry.paused]))
+  const shown = new Map(
+    playing.map(({ half = 'day', wallpaperId, paused }) => [`${half} ${wallpaperId}`, paused]),
+  )
   const interval = minutesToDelay(playlist.settings.delay)
 
   // Translate vertical wheel/trackpad scroll into horizontal carousel movement
@@ -106,10 +118,22 @@ export function PlaylistRow({
         <div className="flex min-w-0 flex-col gap-1.5">
           <h3 className="truncate text-xl font-bold tracking-tight">{playlist.name}</h3>
           <div className="text-muted-foreground flex items-center gap-3 text-xs">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Images className="size-3.5" />
-              {playlist.items.length}
-            </span>
+            {dayNight ? (
+              [
+                { label: 'Day', icon: Sun, count: items.length },
+                { label: 'Night', icon: Moon, count: dayNight.items.length },
+              ].map(({ label, icon: Icon, count }) => (
+                <span key={label} title={label} className="flex items-center gap-1.5 font-medium">
+                  <Icon aria-label={label} className="size-3.5" />
+                  {count}
+                </span>
+              ))
+            ) : (
+              <span className="flex items-center gap-1.5 font-medium">
+                <Images className="size-3.5" />
+                {items.length}
+              </span>
+            )}
             <span className="flex items-center gap-1">
               <Clock className="size-3" />
               {interval.value}
@@ -186,9 +210,8 @@ export function PlaylistRow({
           className="h-full w-full"
         >
           <CarouselContent className="-ml-3 gap-3 p-3">
-            {playlistWallpapers.map((wallpaper, index) => {
-              const key = wallpaperKey(wallpaper.provider, wallpaper.id)
-              const paused = shown.get(key)
+            {playlistWallpapers.map(({ wallpaper, half }, index) => {
+              const paused = shown.get(`${half} ${wallpaperKey(wallpaper.provider, wallpaper.id)}`)
               return (
                 <CarouselItem key={`${index}:${wallpaper.path}`} className="basis-auto pl-3">
                   <div
@@ -208,6 +231,14 @@ export function PlaylistRow({
                       alt={wallpaper.title ?? wallpaper.path.split('/').pop() ?? 'Wallpaper'}
                       className="size-full object-cover"
                     />
+                    {half === 'night' && (
+                      <span
+                        title="Plays at night"
+                        className="bg-background/80 text-foreground absolute top-2 right-2 rounded-full p-1"
+                      >
+                        <Moon aria-label="Night" className="size-3" />
+                      </span>
+                    )}
                   </div>
                 </CarouselItem>
               )

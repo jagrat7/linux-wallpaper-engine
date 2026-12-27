@@ -15,6 +15,7 @@ The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibe
 - `playlist-rotate`: every interval the screen's backend is replaced with the next item. The row rings the item each screen shows (green playing, amber paused).
 - `playlist-controls`: `Previous wallpaper` and `Next wallpaper` in the row (all its screens) and in the status bar (the shown screen), and in the tray while a playlist rotates. Pause in the status bar or tray freezes the backend and the clock; resume continues with the time left.
 - `playlist-manual-apply`: applying a wallpaper on a rotating screen ends its rotation first.
+- `playlist-day-night`: the editor's `Day and night` switch splits the playlist into two lists that take turns, at set times, at sunrise and sunset, or with the desktop's light and dark theme. `Day` and `Night` pick the list the grid fills. Each list keeps its own place. The sun is followed over the city of the system's timezone, read from tzdata's `zone.tab`, or a latitude and longitude typed in; nothing is looked up online. The row counts both lists and marks the night's wallpapers with a moon.
 - `playlist-cancel`: `Cancel` in the editor discards the draft.
 
 ## How to get to it (user POV)

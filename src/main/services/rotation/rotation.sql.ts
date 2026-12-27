@@ -18,6 +18,15 @@ const RotationRow = Schema.Struct({
   due_at: Schema.NullOr(Schema.Number),
   remaining_ms: Schema.NullOr(Schema.Number),
   failures: Schema.Number,
+  half: Schema.Literals(['day', 'night']),
+  parked: Schema.NullOr(
+    Schema.fromJsonString(
+      Schema.Struct({
+        sequence: Schema.mutable(Schema.NonEmptyArray(WallpaperKey)),
+        position: Schema.Number,
+      }),
+    ),
+  ),
 })
 const decodeRow = Schema.decodeUnknownOption(RotationRow)
 
@@ -35,11 +44,13 @@ const toState = (raw: unknown): RotationState | undefined => {
     dueAt: row.due_at,
     remainingMs: row.remaining_ms,
     failures: row.failures,
+    half: row.half,
+    parked: row.parked,
   }
 }
 
 const COLUMNS =
-  'screen, playlist_id, revision, sequence, position, phase, due_at, remaining_ms, failures'
+  'screen, playlist_id, revision, sequence, position, phase, due_at, remaining_ms, failures, half, parked'
 
 /** Every saved rotation, by screen. Logs and leaves out a row that does not decode. */
 export const savedRotations = Effect.gen(function* () {
@@ -99,6 +110,8 @@ export const changeRotation = (
         due_at: state.dueAt === null ? null : Math.round(state.dueAt),
         remaining_ms: state.remainingMs === null ? null : Math.round(state.remainingMs),
         failures: state.failures,
+        half: state.half,
+        parked: state.parked && JSON.stringify(state.parked),
         updated_at: Math.round(at),
       }
       yield* sql`
@@ -107,7 +120,8 @@ export const changeRotation = (
           playlist_id = excluded.playlist_id, revision = excluded.revision,
           sequence = excluded.sequence, position = excluded.position, phase = excluded.phase,
           due_at = excluded.due_at, remaining_ms = excluded.remaining_ms,
-          failures = excluded.failures, updated_at = excluded.updated_at`
+          failures = excluded.failures, half = excluded.half,
+          parked = excluded.parked, updated_at = excluded.updated_at`
       return state
     })
     return yield* sql.withTransaction(write)

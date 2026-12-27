@@ -6,6 +6,7 @@ import {
   VirtualizedWallpaperGrid,
   type VirtualizedWallpaperGridHandle,
 } from '../wallpaper/virtualized-wallpaper-grid'
+import { DayNightSettings } from './day-night-settings'
 import { PlaylistSettingsBar } from './playlist-settings-bar'
 import { SelectedChips } from './selected-chips'
 import type { Playlist } from '@wallpaperx/contracts/playlist'
@@ -183,6 +184,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
           serverError={editor.serverError}
           onClearServerError={editor.clearServerError}
         />
+        <DayNightSettings editor={editor} />
 
         {/* Selected wallpapers as removable chips */}
         <SelectedChips

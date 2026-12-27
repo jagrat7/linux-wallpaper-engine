@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { PLAYLIST_TIME_UNIT_VALUES, type PlaylistSettings } from '@wallpaperx/contracts/playlist'
+import {
+  DEFAULT_DAY_NIGHT,
+  DEFAULT_PLAYLIST_SETTINGS,
+  PLAYLIST_TIME_UNIT_VALUES,
+  type PlaylistSettings,
+} from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   MIN_DELAY_MS,
   delayMs,
+  hasTwoLists,
+  moveOn,
   planRecovery,
   playOrder,
   reorder,
+  replan,
   retryDelayMs,
   skip,
   step,
@@ -160,5 +168,46 @@ describe('planRecovery', () => {
     })
     expect(planRecovery({ phase: 'waiting', dueAt: 100 }, 100)).toEqual({ kind: 'switch-now' })
     expect(planRecovery({ phase: 'waiting', dueAt: 50 }, 100)).toEqual({ kind: 'switch-now' })
+  })
+})
+
+describe('a day and night playlist', () => {
+  const playlist = {
+    id: 'a',
+    name: 'A',
+    items: keys('a', 'b'),
+    settings: DEFAULT_PLAYLIST_SETTINGS,
+    dayNight: { ...DEFAULT_DAY_NIGHT, items: keys('x', 'y', 'z') },
+  }
+  const day = { sequence: keys('a', 'b'), position: 0, half: 'day' as const, parked: null }
+
+  it('starts the other list from the top, and later goes on after what it showed last', () => {
+    const night = moveOn(day, playlist, 'night')
+    expect(night).toEqual({
+      sequence: keys('x', 'y', 'z'),
+      position: 0,
+      half: 'night',
+      parked: { sequence: keys('a', 'b'), position: 0 },
+    })
+    const morning = moveOn(night, playlist, 'day')
+    expect(morning).toMatchObject({ half: 'day', sequence: keys('a', 'b'), position: 1 })
+    expect(moveOn(morning, playlist, 'night')).toMatchObject({ half: 'night', position: 1 })
+  })
+
+  it('steps along the list that plays, both ways', () => {
+    expect(moveOn(day, playlist, 'day', -1)).toEqual({ ...day, position: 1 })
+  })
+
+  it('keeps the place in both lists through an edit, and drops the other one with the split', () => {
+    const night = { ...moveOn(day, playlist, 'night'), position: 2 }
+    const edited = { ...playlist, items: keys('c', 'a', 'b') }
+    expect(replan(night, edited, 'night')).toMatchObject({
+      position: 2,
+      kept: true,
+      parked: { sequence: keys('c', 'a', 'b'), position: 1 },
+    })
+    const { dayNight: _gone, ...plain } = playlist
+    expect(hasTwoLists(plain)).toBe(false)
+    expect(replan(night, plain, 'day')).toMatchObject({ half: 'day', kept: false, parked: null })
   })
 })

@@ -1,6 +1,11 @@
 import { Rpc, RpcGroup } from 'effect/rpc'
 import { Schema } from 'effect'
-import { PlaylistDraft, type ActivePlaylist, type Playlist } from '@wallpaperx/contracts/playlist'
+import {
+  PlaylistDraft,
+  type ActivePlaylist,
+  type Playlist,
+  type TimezonePlace,
+} from '@wallpaperx/contracts/playlist'
 import type { ApplyResult } from '@wallpaperx/contracts/wallpaper'
 import { contract, type SuccessResult } from './schema'
 
@@ -55,4 +60,7 @@ export const PlaylistRpcs = RpcGroup.make(
   }),
   // The playlist on each screen that plays one, with the wallpaper it shows
   Rpc.make('playlist.active', { success: contract<ActivePlaylist[]>() }),
+  // The city of the system's timezone, where sunrise and sunset are timed until the user
+  // types a place; null for a timezone without one. Read on this machine, never looked up online
+  Rpc.make('playlist.timezonePlace', { success: contract<TimezonePlace | null>() }),
 )

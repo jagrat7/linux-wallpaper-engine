@@ -577,6 +577,7 @@ const expectedTables = (files: LegacyFiles) => {
         play_order: settings.order,
         update_on_pause: settings.updateonpause ? 1 : 0,
         video_sequence: settings.videosequence ? 1 : 0,
+        day_night: null,
         overrides:
           playlist.settings?.overrides === undefined
             ? null
@@ -633,7 +634,12 @@ const expectedTables = (files: LegacyFiles) => {
       .toSorted((a, b) => byKey(String(a.name), String(b.name))),
     items: [...playlists.values()]
       .flatMap(({ row, items }) =>
-        items.map((key, position) => ({ playlist: row.name, position, wallpaper_id: key })),
+        items.map((key, position) => ({
+          playlist: row.name,
+          position,
+          wallpaper_id: key,
+          night: 0,
+        })),
       )
       .toSorted((a, b) =>
         `${String(a.playlist)}\0${String(a.position).padStart(6)}` <

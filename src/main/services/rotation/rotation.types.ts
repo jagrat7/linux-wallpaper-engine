@@ -1,3 +1,4 @@
+import type { PlaylistHalf } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement } from '@wallpaperx/contracts/supervisor'
 import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
@@ -73,6 +74,10 @@ export interface RotationState {
   remainingMs: number | null
   /** Items in a row that could not be shown. */
   failures: number
+  /** The list `sequence` comes from; always `day` for a playlist that is not split. */
+  half: PlaylistHalf
+  /** Where the other list of a day and night playlist stopped; null until it has played. */
+  parked: Pick<RotationState, 'sequence' | 'position'> | null
 }
 
 /** What a rotation does after a restart, from its saved row alone. */

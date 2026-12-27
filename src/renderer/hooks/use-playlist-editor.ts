@@ -5,9 +5,12 @@ import { Schema } from 'effect'
 import {
   PLAYLIST_ORDER_VALUES,
   PLAYLIST_TIME_UNIT_VALUES,
+  DEFAULT_DAY_NIGHT,
   DEFAULT_PLAYLIST_SETTINGS,
+  DayNight,
   type Playlist,
   type PlaylistDraft,
+  type PlaylistHalf,
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
 import { WallpaperKey } from '@wallpaperx/contracts/provider'
@@ -20,6 +23,7 @@ import {
 import { appendMissing, delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
 import { useAtomSet } from '@effect/atom-react'
 import { invalidateAtom, rpcMutation } from '@/lib/rpc'
+import { formatPlace, parsePlace } from '@/lib/day-night'
 
 const createAtom = rpcMutation('playlist.create')
 const updateAtom = rpcMutation('playlist.update')
@@ -33,6 +37,15 @@ const playlistFormSchema = Schema.Struct({
   timeUnit: Schema.Literals(PLAYLIST_TIME_UNIT_VALUES),
   order: Schema.Literals(PLAYLIST_ORDER_VALUES),
   overrides: EngineOverrides,
+  /** Whether it has a night list; one filled before it is turned off comes back while editing. */
+  split: Schema.Boolean,
+  dayNight: DayNight,
+  /** The place typed for the sun; empty for the timezone's. */
+  place: Schema.String.check(
+    Schema.makeFilter(
+      (text) => !text.trim() || parsePlace(text) !== null || 'Such as 52.52, 13.41',
+    ),
+  ),
 })
 
 const fullSchema = Schema.toStandardSchemaV1(
@@ -55,6 +68,9 @@ function buildDefaults(playlist?: Playlist | null) {
       order: playlist.settings.order,
       overrides: (playlist.settings.overrides ?? {}) as WallpaperOverrides,
       wallpapers: playlist.items,
+      split: playlist.dayNight !== undefined,
+      dayNight: playlist.dayNight ?? DEFAULT_DAY_NIGHT,
+      place: playlist.dayNight?.location ? formatPlace(playlist.dayNight.location) : '',
     }
   }
   return {
@@ -64,6 +80,9 @@ function buildDefaults(playlist?: Playlist | null) {
     order: DEFAULT_PLAYLIST_SETTINGS.order,
     overrides: {} as WallpaperOverrides,
     wallpapers: [] as WallpaperKey[],
+    split: false,
+    dayNight: DEFAULT_DAY_NIGHT,
+    place: '',
   }
 }
 
@@ -75,14 +94,25 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
 
   const isEditing = !!editPlaylist
   const [serverError, setServerError] = useState<string | null>(null)
+  // The list that wallpapers picked in the grid go in
+  const [half, setHalf] = useState<PlaylistHalf>('day')
+  const [emptyNight, setEmptyNight] = useState(false)
 
   const form = useForm({
     defaultValues: buildDefaults(editPlaylist),
     validators: { onSubmit: fullSchema },
     onSubmit: async ({ value }) => {
+      if (value.split && value.dayNight.items.length === 0) {
+        setHalf('night')
+        setEmptyNight(true)
+        return
+      }
+      const { location: _saved, ...dayNight } = value.dayNight
+      const location = parsePlace(value.place)
       const playlist: PlaylistDraft = {
         name: value.name.trim(),
         items: value.wallpapers,
+        ...(value.split && { dayNight: { ...dayNight, ...(location && { location }) } }),
         settings: editedPlaylistSettings(editPlaylist?.settings, {
           delay: delayToMinutes(value.delay, value.timeUnit),
           order: value.order,
@@ -104,8 +134,20 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     },
   })
 
-  // The playlist's items by wallpaper id, in play order; one not installed keeps its place
-  const selectedIds = useStore(form.store, (state) => state.values.wallpapers)
+  const split = useStore(form.store, (state) => state.values.split)
+  const dayIds = useStore(form.store, (state) => state.values.wallpapers)
+  const nightIds = useStore(form.store, (state) => state.values.dayNight.items)
+  const filling = split ? half : 'day'
+  // The items of the list being filled by wallpaper id, in play order; one not installed keeps its place
+  const selectedIds = filling === 'night' ? nightIds : dayIds
+
+  const changeItems = useCallback(
+    (change: (items: WallpaperKey[]) => WallpaperKey[]) => {
+      if (filling === 'day') form.setFieldValue('wallpapers', change)
+      else form.setFieldValue('dayNight', (prev) => ({ ...prev, items: change(prev.items) }))
+    },
+    [form, filling],
+  )
 
   // O(1) lookup for selection checks
   const selectedSet = useMemo(() => new Set<string>(selectedIds), [selectedIds])
@@ -113,33 +155,33 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   const handleToggleWallpaper = useCallback(
     (wallpaper: Wallpaper) => {
       const id = wallpaperKey(wallpaper.provider, wallpaper.id)
-      form.setFieldValue('wallpapers', (prev) =>
+      changeItems((prev) =>
         prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
       )
     },
-    [form],
+    [changeItems],
   )
 
   const handleRemoveWallpaper = useCallback(
     (id: WallpaperKey) => {
-      form.setFieldValue('wallpapers', (prev) => prev.filter((item) => item !== id))
+      changeItems((prev) => prev.filter((item) => item !== id))
     },
-    [form],
+    [changeItems],
   )
 
   const handleSelectAll = useCallback(
     (ids: WallpaperKey[]) => {
-      form.setFieldValue('wallpapers', (prev) => appendMissing(prev, ids))
+      changeItems((prev) => appendMissing(prev, ids))
     },
-    [form],
+    [changeItems],
   )
 
   const handleDeselectAll = useCallback(
     (ids: WallpaperKey[]) => {
       const idSet = new Set(ids)
-      form.setFieldValue('wallpapers', (prev) => prev.filter((item) => !idSet.has(item)))
+      changeItems((prev) => prev.filter((item) => !idSet.has(item)))
     },
-    [form],
+    [changeItems],
   )
 
   const handleBack = useCallback(() => {
@@ -155,6 +197,12 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     isEditing,
     selectedIds,
     selectedSet,
+    split,
+    half: filling,
+    setHalf,
+    counts: { day: dayIds.length, night: nightIds.length },
+    listError:
+      emptyNight && nightIds.length === 0 ? 'Pick at least 1 wallpaper for the night' : null,
     serverError,
     clearServerError,
     isSaving: form.state.isSubmitting,

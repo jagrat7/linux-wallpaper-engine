@@ -45,6 +45,56 @@ export const DEFAULT_PLAYLIST_SETTINGS: PlaylistSettings = {
   videosequence: false,
 }
 
+// ── Day and night ──────────────────────────────────────────────────────────
+
+export const DAY_NIGHT_SOURCE_OPTIONS = [
+  { label: 'Set times', value: 'times' },
+  { label: 'Sunrise and sunset', value: 'sun' },
+  { label: 'System theme', value: 'theme' },
+] as const
+export type DayNightSource = (typeof DAY_NIGHT_SOURCE_OPTIONS)[number]['value']
+
+/** Which of a day and night playlist's two lists plays. */
+export type PlaylistHalf = 'day' | 'night'
+
+/** Roughly where the user is, to tell when the sun rises and sets. */
+export const GeoPoint = Schema.Struct({
+  latitude: Schema.Finite.check(Schema.isBetween({ minimum: -90, maximum: 90 })),
+  longitude: Schema.Finite.check(Schema.isBetween({ minimum: -180, maximum: 180 })),
+})
+export type GeoPoint = typeof GeoPoint.Type
+
+const MinuteOfDay = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1439 }))
+
+/** What makes a playlist play its own items by day and `items` here by night. */
+export const DayNight = Schema.Struct({
+  /** What tells day from night: `sunrise` and `sunset` below, the sun, or a light and a dark theme. */
+  source: Schema.Literals(DAY_NIGHT_SOURCE_OPTIONS.map((o) => o.value)),
+  /** When the day starts, in minutes after midnight, as Wallpaper Engine saves it. */
+  sunrise: MinuteOfDay,
+  /** When the night starts. */
+  sunset: MinuteOfDay,
+  /** Where the sun is followed; the city of the system's timezone when left out. */
+  location: Schema.optional(GeoPoint),
+  /** The night's wallpapers in play order; the playlist's own `items` are the day's. */
+  items: Schema.mutable(Schema.Array(WallpaperKey)),
+})
+export type DayNight = typeof DayNight.Type
+
+/** Wallpaper Engine's own defaults: 7:00 and 20:00. */
+export const DEFAULT_DAY_NIGHT: DayNight = {
+  source: 'times',
+  sunrise: 420,
+  sunset: 1200,
+  items: [],
+}
+
+/** The city of the system's timezone, where the sun is followed when the user typed no place. */
+export interface TimezonePlace extends GeoPoint {
+  /** Such as `New York`. */
+  city: string
+}
+
 /** A playlist as the editor saves it; the database gives it its id. */
 export const PlaylistDraft = Schema.Struct({
   name: Schema.NonEmptyString,
@@ -54,6 +104,8 @@ export const PlaylistDraft = Schema.Struct({
    */
   items: Schema.mutable(Schema.Array(WallpaperKey)),
   settings: PlaylistSettings,
+  /** Splits it into a day and a night list, which play and keep their place on their own. */
+  dayNight: Schema.optional(DayNight),
 })
 export type PlaylistDraft = typeof PlaylistDraft.Type
 
@@ -77,6 +129,8 @@ export interface Rotation {
   /** The wallpaper it shows, or is about to while it switches. */
   wallpaperId: WallpaperKey
   paused: boolean
+  /** The list it plays; always `day` for a playlist that is not split. */
+  half: PlaylistHalf
 }
 
 /** A rotation as the Playlists page and the status bar show it. */
@@ -84,6 +138,8 @@ export interface ActivePlaylist extends Pick<Rotation, 'screen' | 'wallpaperId' 
   /** The playlist's id. */
   id: string
   name: string
+  /** The list it plays, of a day and night playlist. */
+  half?: PlaylistHalf
   /** The title of the wallpaper it shows, once the library has read it. */
   title: string | null
 }

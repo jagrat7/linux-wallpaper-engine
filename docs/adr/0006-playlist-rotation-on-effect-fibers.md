@@ -150,6 +150,18 @@ The ADR left these open. Each follows its leaning unless noted.
 - **When the database cannot be opened** there are no playlists to rotate: the playlist service finds none, so starting one reports that it was not found, and the editor already reports that saving fails. Restore still places the other screens. A write that fails while running stops that screen's rotation for the run and keeps its row.
 - **Leftovers from the release before native playlists.** A per-screen `--playlist` backend is found by its `--screen-root`. On the window-mode screen it is found by the name of the playlist the screen saved. One renamed or deleted since the crash is not found; matching any windowed `--playlist` instead would also kill another instance's.
 
+## Added later: day and night playlists
+
+Wallpaper Engine 2.9 splits a playlist into two independent lists, switched at set times, at sunrise and sunset, or by the system's theme. It fits this design without another timer:
+
+- **The row names its list.** `half` is `day` or `night`, and `parked` holds the sequence and position of the list that is not playing. A plain playlist is always on `day`.
+- **The screen's own fiber turns it over.** Its wait ends when the interval is up or when the other list's time comes, whichever is first (`untilTurn`). Then it saves and shows as any switch does, so crashes, revisions and commands need no new rule. Launch, resume, next and an edit look at the time too.
+- **A list goes on after the item it showed last**, so one that plays a few hours a day still gets to its end.
+- **A paused screen stays on its item** past sunset, and changes lists when it is resumed.
+- **A list with nothing installed waits for the other one** instead of ending the rotation. An empty list never gets its turn.
+- **Day and night are worked out on this machine** (`shared/utils/day-night.ts`): the sun's height over a place, which has no special case for the midnight sun. The place is the city of the system's timezone, from tzdata's `zone.tab`, or typed in. The theme is the one the system theme service already watches.
+- **Not built:** Wallpaper Engine's other timings inside a list (at login, never), since rotation only has the timer.
+
 ## Why
 
 - **Every crash case passed with the least code.** 154 lines against 269 for XState and 225 for workflows, with the same SQL underneath.

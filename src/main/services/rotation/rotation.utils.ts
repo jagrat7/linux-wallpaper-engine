@@ -1,8 +1,16 @@
 import { randomInt } from 'node:crypto'
-import type { PlaylistSettings, Rotation } from '@wallpaperx/contracts/playlist'
+import type {
+  DayNight,
+  GeoPoint,
+  Playlist,
+  PlaylistHalf,
+  PlaylistSettings,
+  Rotation,
+} from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Placement, ShowResult } from '@wallpaperx/contracts/supervisor'
 import { Clock, Effect } from 'effect'
+import { timezonePlace } from '../../utils/timezone'
 import type {
   Outcome,
   Recovery,
@@ -17,6 +25,7 @@ type RandomIndex = (maxExclusive: number) => number
 // ── Time ───────────────────────────────────────────────────────────────────
 
 const MS_PER_MINUTE = 60_000
+export const DAY_MS = 24 * 60 * MS_PER_MINUTE
 
 /** The shortest interval a rotation waits, as the editor allows. */
 export const MIN_DELAY_MS = 1_000
@@ -135,6 +144,82 @@ export const reorder = (
   return { sequence: [...items], position: Math.min(position, items.length - 1), kept: false }
 }
 
+// ── Day and night ──────────────────────────────────────────────────────────
+
+/** The items `playlist` plays by `half`; all of them, whichever it is, when it is not split. */
+export const listOf = (
+  { items, dayNight }: Pick<Playlist, 'items' | 'dayNight'>,
+  half: PlaylistHalf,
+): readonly WallpaperKey[] => (half === 'night' && dayNight ? dayNight.items : items)
+
+/** Whether `playlist` has two lists that can take turns. One with an empty list plays the other all day. */
+export const hasTwoLists = ({ items, dayNight }: Pick<Playlist, 'items' | 'dayNight'>): boolean =>
+  items.length > 0 && (dayNight?.items.length ?? 0) > 0
+
+/** Whether `playlist` has nothing to play, day or night. */
+export const isEmpty = ({ items, dayNight }: Pick<Playlist, 'items' | 'dayNight'>): boolean =>
+  items.length === 0 && !dayNight?.items.length
+
+/** Where the sun is followed for `dayNight`; null when nothing needs it, or no place is known. */
+export const placeOf = ({
+  source,
+  location,
+}: Pick<DayNight, 'source' | 'location'>): Effect.Effect<GeoPoint | null> =>
+  source === 'sun' && !location ? Effect.promise(timezonePlace) : Effect.succeed(location ?? null)
+
+type Place = Pick<RotationState, 'sequence' | 'position' | 'half' | 'parked'>
+
+/**
+ * Where `row` goes from here while `playlist` plays its list for `half`: one step along the list
+ * it is on, or over to the other one. That one goes on with the item after the last it showed, so
+ * a list seen a few hours a day still gets to its end; the first time, it starts from the top.
+ */
+export const moveOn = (
+  { sequence, position, half: from, parked }: Place,
+  playlist: Playlist,
+  half: PlaylistHalf,
+  by: 1 | -1 = 1,
+  randomIndex: RandomIndex = randomInt,
+): Place => {
+  const { order } = playlist.settings
+  if (half === from) {
+    return { half, parked, ...step({ sequence, position }, by, order, randomIndex) }
+  }
+  return {
+    half,
+    parked: { sequence, position },
+    ...(parked
+      ? step(parked, 1, order, randomIndex)
+      : {
+          sequence: playOrder(listOf(playlist, half), order, undefined, randomIndex),
+          position: 0,
+        }),
+  }
+}
+
+/**
+ * `reorder` for a playlist that can be split: `row` on the list for `half`, keeping the item shown
+ * when it is on it, and the other list's place kept too, unless the edit changed which one plays.
+ */
+export const replan = (
+  row: Place,
+  playlist: Playlist,
+  half: PlaylistHalf,
+  randomIndex: RandomIndex = randomInt,
+): Place & { kept: boolean } => {
+  const { order } = playlist.settings
+  const other = listOf(playlist, half === 'day' ? 'night' : 'day')
+  const parked =
+    half === row.half && row.parked && hasTwoLists(playlist)
+      ? reorder(row.parked, other, order, randomIndex)
+      : null
+  return {
+    ...reorder(row, listOf(playlist, half), order, randomIndex),
+    half,
+    parked: parked && { sequence: parked.sequence, position: parked.position },
+  }
+}
+
 // ── Recovery ───────────────────────────────────────────────────────────────
 
 /** What rotation `state` needs after a restart at `now`, from its saved row alone. */
@@ -197,4 +282,5 @@ export const toRotation = (state: RotationState): Rotation => ({
   playlistId: state.playlistId,
   wallpaperId: state.sequence[state.position],
   paused: state.phase === 'paused',
+  half: state.half,
 })

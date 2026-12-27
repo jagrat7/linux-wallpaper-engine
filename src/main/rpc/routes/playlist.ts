@@ -10,6 +10,7 @@ import { PlaylistService } from '../../services/playlists/playlist'
 import { ProviderService } from '../../services/providers/provider'
 import { RotationService } from '../../services/rotation/rotation'
 import { SupervisorService } from '../../services/supervisor/supervisor'
+import { timezonePlace } from '../../utils/timezone'
 
 type RotationAnswer = Effect.Success<ReturnType<RotationService['Service']['dispatch']>>
 type RotationFailure = RotationAnswer['failed'][number]
@@ -91,10 +92,20 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer(
         ],
         { concurrency: 'unbounded' },
       )
-      return rotations.flatMap(({ playlistId, ...shown }): ActivePlaylist[] => {
+      return rotations.flatMap(({ playlistId, half, ...shown }): ActivePlaylist[] => {
         const playlist = all.find(({ id }) => id === playlistId)
         const title = wallpapers.find(({ id }) => id === shown.wallpaperId)?.title ?? null
-        return playlist ? [{ id: playlistId, name: playlist.name, title, ...shown }] : []
+        return playlist
+          ? [
+              {
+                id: playlistId,
+                name: playlist.name,
+                title,
+                ...shown,
+                ...(playlist.dayNight && { half }),
+              },
+            ]
+          : []
       })
     })
 
@@ -141,6 +152,7 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer(
       'playlist.step': ({ direction, screens }) =>
         Effect.map(rotation.dispatch({ kind: direction, screens }), rotationOutcome),
       'playlist.active': () => activePlaylists,
+      'playlist.timezonePlace': () => Effect.promise(timezonePlace),
     }
   }),
 )
