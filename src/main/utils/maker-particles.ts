@@ -89,14 +89,16 @@ export function particleSystemFiles(layer: ParticleLayer & { system: MakerPartic
         })),
         children: system.children.map(({ id, name, values, system: child }) => {
           add(child, `${stem}-${id}`)
-          const { scale = 1, ...rest } = values
+          const { scale, ...rest } = values
           return {
             ...rest,
             id,
             name: `particles/${stem}-${id}.json`,
             // The renderer and Wallpaper Engine read the name as the file; this one is only ours
             wpxname: name,
-            scale: `${scale} ${scale} ${scale}`,
+            scale: Array(3)
+              .fill(Number(scale ?? 1))
+              .join(' '),
           }
         }),
       },
@@ -204,7 +206,7 @@ export async function readParticlePreset(
       records(depth < PARTICLE_MAX_DEPTH ? definition.children : []).map(async (child) => {
         const id = nextId++
         const source = String(child.name)
-        const scale = Number(String(child.scale ?? 1).split(' ')[0]) || 1
+        const scale = Number(String(fieldValue(child.scale)).split(' ')[0]) || 1
         const known = new Set(PARTICLE_CHILD_FIELDS.map(({ key }) => key))
         const values = Object.fromEntries(
           Object.entries(fieldValues(child)).filter(([key]) => known.has(key)),
