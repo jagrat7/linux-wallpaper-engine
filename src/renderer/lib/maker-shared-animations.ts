@@ -5,6 +5,7 @@ import {
   type MakerDocument,
 } from '@wallpaperx/contracts/maker'
 import type { MakerSharedAnimation, MakerTiming } from '@wallpaperx/contracts/maker-animation'
+import { endKeys } from './maker-paths'
 import { animationFor, changeOwner, groupOf, type Channel, type Owner } from './maker-timeline'
 
 /** A clock changes for everything that plays on it: one of an owner's animations and what is linked to it. */
@@ -21,11 +22,11 @@ function retime(owner: Owner, root: string, timing: MakerTiming, shared?: number
   )
   const tracks = Object.fromEntries(
     Object.entries(owner.tracks ?? {}).flatMap(([field, keys]) => {
+      if (groupOf({ animations }, field.split('.')[0]) !== root) return [[field, keys]]
       // A smooth loop comes back to its first key at the end, so no key can be there
-      const kept =
-        timing.wraploop && groupOf({ animations }, field.split('.')[0]) === root
-          ? keys.filter(({ frame }) => frame < timing.length)
-          : keys
+      const kept = timing.wraploop
+        ? keys.filter(({ frame }) => frame < timing.length)
+        : endKeys(keys, timing.length)
       return kept.length ? [[field, kept]] : []
     }),
   )

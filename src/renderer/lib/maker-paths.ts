@@ -270,7 +270,7 @@ export function detachPath(document: MakerDocument, id: number): MakerDocument {
 }
 
 /** Ends keys at `length`, with a key there that holds the value they had. */
-function endKeys(keys: readonly MakerKey[], length: number): readonly MakerKey[] {
+export function endKeys(keys: readonly MakerKey[], length: number): readonly MakerKey[] {
   const past = keys.find((key) => key.frame > length)
   if (!past) return keys
   const kept = keys.filter((key) => key.frame <= length)

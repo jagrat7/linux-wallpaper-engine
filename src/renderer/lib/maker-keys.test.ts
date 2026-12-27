@@ -106,6 +106,15 @@ describe('an animation that layers share', () => {
     expect(synced.layers[1]).toMatchObject({ animations: { alpha: { timing } } })
   })
 
+  it('cuts the keys of every member off where a shorter clock ends', () => {
+    const shorter = changeShared(both, 1, { timing: { ...DEFAULT_TIMING, length: 40 } })
+    expect(tracks(shorter, 1)?.['origin.0']).toEqual(keys(0, 30))
+    const alpha = tracks(shorter, 2)?.['alpha.0']
+    expect(alpha?.map(({ frame }) => frame)).toEqual([0, 40])
+    expect(alpha?.[1].value).toBeGreaterThan(30)
+    expect(alpha?.[1].value).toBeLessThan(50)
+  })
+
   it('leaves with its last member', () => {
     const left = shareAnimation(both, 2, row(both, 2, 'alpha.0'), undefined)
     expect(left.sharedAnimations).toHaveLength(1)
