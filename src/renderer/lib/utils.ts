@@ -14,9 +14,10 @@ import {
   type PlaylistSettings,
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
-import type { ProviderId } from '@wallpaperx/contracts/provider'
+import type { ProviderId, WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { RemoteItem } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -91,6 +92,21 @@ export function minutesToDelay(minutes: number): { value: number; unit: Playlist
 export function appendMissing<T>(items: readonly T[], added: readonly T[]): T[] {
   const present = new Set(items)
   return [...items, ...new Set(added.filter((item) => !present.has(item)))]
+}
+
+/** `wallpapers` by the key a playlist's items name them with. */
+export const wallpapersByKey = (wallpapers: readonly Wallpaper[]): Map<WallpaperKey, Wallpaper> =>
+  new Map(
+    wallpapers.map((wallpaper) => [wallpaperKey(wallpaper.provider, wallpaper.id), wallpaper]),
+  )
+
+/** At most `max` of `items`, in order and spread over all of them. */
+export function pickEvenly<T>(items: readonly T[], max: number): T[] {
+  return items.filter(
+    (_, index) =>
+      items.length <= max ||
+      Math.ceil((index * max) / items.length) < Math.ceil(((index + 1) * max) / items.length),
+  )
 }
 
 /**

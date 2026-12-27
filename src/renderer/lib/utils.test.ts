@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { DEFAULT_PLAYLIST_SETTINGS } from '@wallpaperx/contracts/playlist'
-import { appendMissing, columnsForWidth, editedPlaylistSettings, replaceEqualDeep } from './utils'
+import fc from 'fast-check'
+import { params } from '#test/helpers/arbitraries'
+import {
+  appendMissing,
+  columnsForWidth,
+  editedPlaylistSettings,
+  pickEvenly,
+  replaceEqualDeep,
+} from './utils'
 
 describe('columnsForWidth', () => {
   it.each([
@@ -25,6 +33,23 @@ describe('columnsForWidth', () => {
 describe('appendMissing', () => {
   it('keeps every item, repeats too, and adds only what is not there yet', () => {
     expect(appendMissing(['a', 'b', 'a'], ['c', 'a', 'c'])).toEqual(['a', 'b', 'a', 'c'])
+  })
+})
+
+describe('pickEvenly', () => {
+  it('fills up to the most it may, in order, with no part of the list left out', () => {
+    fc.assert(
+      fc.property(fc.nat(400), fc.integer({ min: 1, max: 30 }), (length, max) => {
+        const items = Array.from({ length }, (_, index) => index)
+        const picked = pickEvenly(items, max)
+        expect(picked).toHaveLength(Math.min(length, max))
+        // The gaps between neighbours, and after the last one, differ by one item at most
+        const gaps = picked.map((item, index) => (picked[index + 1] ?? length) - item)
+        if (length > 0) expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(1)
+        if (length > 0) expect(picked[0]).toBe(0)
+      }),
+      params(200),
+    )
   })
 })
 
