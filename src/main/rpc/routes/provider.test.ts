@@ -8,7 +8,7 @@ import {
   WALLPAPER_ENGINE_BACKEND,
   type ImageRendererId,
 } from '@wallpaperx/contracts/provider'
-import { providerSetup } from '@wallpaperx/contracts/utils/provider-state'
+import { providerSetup } from '@wallpaperx/provider-setup/provider-state'
 import { bootApp, onInvalidate } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'

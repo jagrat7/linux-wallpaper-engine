@@ -6,7 +6,7 @@ import {
   type ProviderId,
   type ProviderSnapshot,
 } from '@wallpaperx/contracts/provider'
-import { providerProblem, providerSetup } from '@wallpaperx/contracts/utils/provider-state'
+import { providerProblem, providerSetup } from '@wallpaperx/provider-setup/provider-state'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { Badge } from '@/components/ui/badge'
 import { rpcMutation } from '@/lib/rpc'

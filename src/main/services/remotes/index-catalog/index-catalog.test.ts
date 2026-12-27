@@ -18,7 +18,7 @@ import type {
   RemoteItem,
 } from '@wallpaperx/contracts/remote'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { encodeWorkshopCursor } from '../../../../shared/utils/workshop-cursor'
+import { encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'

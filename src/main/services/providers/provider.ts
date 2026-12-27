@@ -9,7 +9,7 @@ import {
   type ProviderStatus,
   type WallpaperKey,
 } from '@wallpaperx/contracts/provider'
-import { parseWallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { parseWallpaperKey } from '@wallpaperx/wallpaper-key'
 import type {
   Catalog,
   MutationResult,

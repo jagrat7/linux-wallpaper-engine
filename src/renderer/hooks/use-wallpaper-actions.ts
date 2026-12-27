@@ -24,7 +24,7 @@ import {
   type WallpaperState,
 } from '@/components/wallpaper/wallpaper-actions.utils'
 import type { RemoteId } from '@wallpaperx/contracts/remote'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   WALLPAPER_APPLY_FAILED_MESSAGE,

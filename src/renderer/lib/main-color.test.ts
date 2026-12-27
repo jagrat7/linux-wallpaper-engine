@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { WALLPAPER_COLORS, type CustomColor } from '../color'
+import { WALLPAPER_COLORS, type CustomColor } from '@wallpaperx/contracts/color'
 import { mainColors, matchesColor } from './main-color'
 
 const pixels = (hex: string, count = 1) =>

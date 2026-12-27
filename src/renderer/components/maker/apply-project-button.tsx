@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAtomSet, useAtomValue } from '@effect/atom-react'
 import { Effect } from 'effect'
 import type { MakerProject } from '@wallpaperx/contracts/maker'
-import { isSteamProject } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { isSteamProject } from '@wallpaperx/wallpaper-key'
 import {
   BACKEND_NOT_INSTALLED_ERROR_MESSAGE,
   WALLPAPER_APPLY_FAILED_MESSAGE,
