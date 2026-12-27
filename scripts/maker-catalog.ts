@@ -16,6 +16,7 @@ import {
   type MakerEffectDefinition,
   type MakerEffectProperty,
   type MakerEffectSupport,
+  type MakerPaint,
   type MakerParticlePreset,
 } from '@wallpaperx/contracts/maker'
 
@@ -61,6 +62,8 @@ interface SurveyTextureAnnotation {
     hidden?: boolean
     label?: string
     combo?: string
+    /** What the editor's brush paints in the slot: `opacitymask`, `flowmask`, `rgbmask` or `depth`. */
+    mode?: string
     require?: Record<string, number>
   }
 }
@@ -227,6 +230,13 @@ const holds = (fixed: Map<string, number>, { key, value, negate, atLeast }: Make
   return (atLeast ? current >= value : current === value) !== Boolean(negate)
 }
 
+const PAINTS: Partial<Record<string, MakerPaint>> = {
+  opacitymask: 'mask',
+  depth: 'depth',
+  flowmask: 'flow',
+  rgbmask: 'color',
+}
+
 // A slot the shader names takes a picked picture, which can switch on a combo
 function pickableTexture(texture: SurveyTexture) {
   const annotation = texture.annotations?.find(
@@ -316,6 +326,7 @@ function properties(effect: SurveyEffect): MakerEffectProperty[] {
       }
       const when = all.filter((condition) => offered.has(condition.key))
       const label = formatLabel(annotation.label ?? annotation.metadata.label, key)
+      const paint = PAINTS[annotation.metadata.mode ?? '']
       const seen = (labelCounts.get(label) ?? 0) + 1
       labelCounts.set(label, seen)
       byKey.set(key, {
@@ -328,6 +339,7 @@ function properties(effect: SurveyEffect): MakerEffectProperty[] {
         default: '',
         slot: texture.index,
         ...(combo ? { combo } : {}),
+        ...(paint ? { paint } : {}),
       })
     }
   })

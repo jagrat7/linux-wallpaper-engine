@@ -34,7 +34,14 @@ export type MakerEffectProperty = MakerEffectPropertyBase &
     /** Space-separated components. */
     | { control: 'vector'; default: string; size: number }
     /** Imported texture stem under materials/, or empty for the effect's own default. */
-    | { control: 'texture'; default: string; slot: number; combo?: string }
+    | {
+        control: 'texture'
+        default: string
+        slot: number
+        combo?: string
+        /** What the brush paints in the slot; absent when it only takes a picture. */
+        paint?: MakerPaint
+      }
   )
 
 /**
@@ -573,6 +580,21 @@ export interface MakerProject {
 
 // ── Maker service input and results ────────────────────────────────────────
 
+/** The folder under materials/ painted masks are in, where Wallpaper Engine keeps its own. */
+export const MAKER_MASK_DIR = 'masks'
+/**
+ * What Wallpaper Engine's brush paints: where an effect shows, how near each part of the picture is,
+ * which way it flows, or its colours.
+ */
+export const MAKER_PAINTS = ['mask', 'depth', 'flow', 'color'] as const
+export type MakerPaint = (typeof MAKER_PAINTS)[number]
+/** What an effect's texture slot holds: a texture under materials/, or a painted mask. */
+const MakerTexture = Schema.String.check(
+  Schema.isPattern(new RegExp(`^(${MAKER_MASK_DIR}/)?[a-z0-9_-]+$`)),
+)
+/** The longest side of a painted mask; a larger picture's is painted at a lower resolution. */
+export const MAKER_MAX_MASK_SIDE = 2048
+
 /** A picked file, a picture or a sound: its name, and its bytes base64 encoded. */
 export const MakerImageInput = Schema.Struct({ name: Schema.String, data: Schema.NonEmptyString })
 export type MakerImageInput = typeof MakerImageInput.Type
@@ -584,13 +606,15 @@ export const MakerAction = Schema.Union([
     title: Schema.Trim.check(Schema.isNonEmpty()),
     image: MakerImageInput,
   }),
-  /** Another picture as a new image layer, or as a texture file for an effect slot */
+  /** Another picture as a new image layer, a texture file for an effect slot, or what was painted in one */
   Schema.Struct({
     kind: Schema.Literal('addImage'),
     id: MakerProjectId,
     image: MakerImageInput,
-    target: Schema.optional(Schema.Literals(['layer', 'texture'])),
+    target: Schema.optional(Schema.Literals(['layer', 'texture', ...MAKER_PAINTS])),
   }),
+  /** The picture an effect slot's texture was made from, to paint on */
+  Schema.Struct({ kind: Schema.Literal('readTexture'), id: MakerProjectId, texture: MakerTexture }),
   /** An audio file as a new sound layer, copied into the project */
   Schema.Struct({ kind: Schema.Literal('addSound'), id: MakerProjectId, sound: MakerImageInput }),
   /** Regenerate a project's files from an edited document */
@@ -627,10 +651,11 @@ export interface MakerSnapshot {
 
 export type MakerResult =
   /**
-   * The project as it is on disk now (absent after a preview, a delete or texture import), or the
-   * imported texture stem. `live` when the running preview shows the document sent.
+   * The project as it is on disk now (absent after a preview, a delete or texture import), the
+   * imported texture stem, or a read texture's picture as a data URL. `live` when the running
+   * preview shows the document sent.
    */
-  | { success: true; project?: MakerProject; texture?: string; live?: boolean }
+  | { success: true; project?: MakerProject; texture?: string; image?: string; live?: boolean }
   | { success: false; error: string }
 
 export type MakerRender =
@@ -653,9 +678,12 @@ export const MAKER_FRAME_HEADER_BYTES = 16
 /** Two big-endian uint16 canvas fractions and one byte for left, right and presence. */
 export const MAKER_POINTER_SAMPLE_BYTES = 5
 
-/** Where the page fetches a project's live preview; `version` starts a new stream after a save. */
-export const makerPreviewUrl = (id: string, version: number): string =>
-  `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}`
+/**
+ * Where the page fetches a project's live preview; `version` starts a new stream after a save, and
+ * `steady` plays it without the scene's camera shake.
+ */
+export const makerPreviewUrl = (id: string, version: number, steady = false): string =>
+  `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}${steady ? '&steady' : ''}`
 export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg'] as const
 /** Audio a sound layer takes, by file extension: what Wallpaper Engine imports. */
 export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav'] as const

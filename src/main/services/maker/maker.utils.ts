@@ -1,8 +1,10 @@
 import { nativeImage } from 'electron'
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import {
   MAKER_DOCUMENT_FILE,
+  MAKER_MASK_DIR,
   MAKER_MAX_IMAGE_SIDE,
   MAKER_SOUND_EXTENSIONS,
   makerProjectId,
@@ -12,6 +14,7 @@ import {
   type MakerDocument,
   type MakerImageInput,
   type MakerLayer,
+  type MakerPaint,
   type MakerResult,
 } from '@wallpaperx/contracts/maker'
 import {
@@ -35,6 +38,8 @@ interface Picture {
 }
 
 const THUMBNAIL_WIDTH = 512
+const PAINT_SETTINGS = { clampuvs: true, nomip: true, nonpoweroftwo: true }
+const PAINT_FORMATS = { mask: 'r8', depth: 'r8', flow: 'rg88', color: 'rgba8888' }
 // Particles need a few seconds on screen before a frame shows them
 export const NO_INSTALL_MESSAGE = 'Install Wallpaper Engine through Steam to make wallpapers'
 export const PARTICLE_SETTLE_MS = 2500
@@ -115,6 +120,64 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
 }
 
 /**
+ * A painted texture's files, as `writeTexture` lays them out, but in the folder and format Wallpaper
+ * Engine gives its own. Every stroke makes a new mask, named after its contents, so undoing one
+ * only has to name the mask before it.
+ */
+async function writeMask(
+  dir: string,
+  input: MakerImageInput,
+  { image, file, ...size }: Picture,
+  paint: MakerPaint,
+) {
+  const hash = createHash('sha1').update(file).digest('hex')
+  const texture = `${MAKER_MASK_DIR}/${makerTextureStem(input.name)}_${hash}`
+  const target = path.join(dir, 'materials', texture)
+  await fs.mkdir(path.dirname(target), { recursive: true })
+  await fs.writeFile(`${target}.png`, file)
+  await fs.writeFile(
+    `${target}.tex-json`,
+    makerJson({ ...PAINT_SETTINGS, format: PAINT_FORMATS[paint] }),
+  )
+  const rgba = toRgba(image)
+  const first = (channels: number) =>
+    Uint8Array.from(
+      { length: size.width * size.height * channels },
+      (_, place) => rgba[Math.floor(place / channels) * 4 + (place % channels)],
+    )
+  const pixels =
+    paint === 'color' ? { rgba } : paint === 'flow' ? { flow: first(2) } : { gray: first(1) }
+  await fs.writeFile(`${target}.tex`, encodeTex({ ...size, ...pixels, flags: TEX_FLAGS.clampUvs }))
+  return texture
+}
+
+// The projects whose old masks are gone
+const swept = new Set<string>()
+
+/**
+ * Deletes the masks that strokes before the last left behind, on a project's first edit since the
+ * app started: what is on disk then is the furthest back that undoing can go.
+ */
+async function sweepMasks(dir: string) {
+  if (swept.has(dir)) return
+  swept.add(dir)
+  const saved = await fs.readFile(path.join(dir, MAKER_DOCUMENT_FILE), 'utf8')
+  const masks = path.join(dir, 'materials', MAKER_MASK_DIR)
+  for (const file of await fs.readdir(masks).catch(() => [])) {
+    if (saved.includes(`"${MAKER_MASK_DIR}/${path.parse(file).name}"`)) continue
+    await fs.rm(path.join(masks, file))
+  }
+}
+
+/** The picture a texture was made from, as a data URL. */
+async function readTexture(dir: string, texture: string): Promise<string> {
+  const source = path.join(dir, 'materials', texture)
+  const png = await fs.readFile(`${source}.png`).catch(() => null)
+  const data = png ?? (await fs.readFile(`${source}.jpg`))
+  return `data:image/${png ? 'png' : 'jpeg'};base64,${data.toString('base64')}`
+}
+
+/**
  * A picked audio file copied under sounds/, where the editor puts imported sounds. Returns its
  * path in the project, or why it cannot be a sound.
  */
@@ -142,7 +205,7 @@ export const writeThumbnail = (dir: string, image: Electron.NativeImage): Promis
       .toJPEG(85),
   )
 
-/** Writes a create, save, added layer or delete to the project folders under `root`. */
+/** Writes a create, save, added layer or delete to the project folders under `root`, or reads a texture. */
 export const writeAction = async (
   action: Exclude<MakerAction, { kind: 'preview' }>,
   root: string,
@@ -168,6 +231,10 @@ export const writeAction = async (
     await fs.rm(dir, { recursive: true })
     return { success: true }
   }
+  if (action.kind === 'readTexture') {
+    return { success: true, image: await readTexture(dir, action.texture) }
+  }
+  await sweepMasks(dir)
   // The document on disk with one more layer on top
   const addLayer = async (layer: (document: MakerDocument) => MakerLayer) => {
     const { document } = await readProject(action.id, dir)
@@ -180,8 +247,14 @@ export const writeAction = async (
   if (action.kind === 'addImage') {
     const picture = decodePicture(action.image)
     if ('error' in picture) return { success: false, error: picture.error }
+    if (action.target && action.target !== 'layer') {
+      const texture =
+        action.target === 'texture'
+          ? await writeTexture(dir, action.image, picture)
+          : await writeMask(dir, action.image, picture, action.target)
+      return { success: true, texture }
+    }
     const texture = await writeTexture(dir, action.image, picture)
-    if (action.target === 'texture') return { success: true, texture }
     await addLayer((document) =>
       imageLayer(document, nextMakerId(document), texture, picture.width, picture.height),
     )

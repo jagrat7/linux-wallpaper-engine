@@ -33,6 +33,8 @@ import {
   moveLayer,
   partReplacing,
   partTitle,
+  placedBox,
+  pointOnBox,
   particleNote,
   pickSound,
   changeLayer,
@@ -52,6 +54,8 @@ import {
   toggleSceneBinding,
   unzoomPoint,
   zoomBox,
+  type PictureLayer,
+  directionOnBox,
 } from './maker'
 
 type Turn = { tiltX: number; tiltY: number; rotation: number }
@@ -161,7 +165,7 @@ describe('what the editor offers', () => {
     )
     const reflection = MAKER_EFFECTS.find(({ id }) => id === 'reflection')
     expect(reflection && makerEffectSummary(reflection)).toBe(
-      'Adds a reflection effect to the image.',
+      'Adds a reflection effect to the image. Draw a mask to define where the reflection should appear.',
     )
     expect(MAKER_PARTICLE_OPTIONS.every(({ support }) => support !== 'broken')).toBe(true)
   })
@@ -240,6 +244,50 @@ describe('layers on the canvas', () => {
       width: 1920,
       height: 1080,
     })
+  })
+
+  it('finds a point and a direction along the axes of a turned picture, from its middle', () => {
+    const [layer] = picture.layers
+    const quarter = { ...layer, origin: [500, 300], rotation: 90 } satisfies MakerLayer
+    const box = placedBox({ ...picture, layers: [quarter], properties: [] }, quarter)
+    // Turned a quarter clockwise, the picture's right is down on the canvas
+    const [along, across] = pointOnBox(box, structuredClone(picture), 500, 400)
+    expect(along).toBeCloseTo(100)
+    expect(across).toBeCloseTo(0)
+    expect(directionOnBox(box, -90)).toBeCloseTo(0)
+  })
+
+  it('finds a point on a tilted picture, whose far side is squeezed on the canvas', () => {
+    const [layer] = picture.layers
+    const leaning = { ...layer, tiltY: 60 } satisfies MakerLayer
+    const document = { ...structuredClone(picture), layers: [leaning] }
+    const [along, across] = pointOnBox(placedBox(document, leaning), document, 960 + 100, 540 + 50)
+    expect(along).toBeCloseTo(200)
+    expect(across).toBeCloseTo(50)
+  })
+
+  it('places a picture in a turned, scaled composition where the renderer draws it', () => {
+    const child: PictureLayer = {
+      ...structuredClone(picture.layers[0]),
+      parent: 30,
+      origin: [800, 450],
+      rotation: 10,
+    }
+    const composition: PictureLayer = {
+      ...structuredClone(picture.layers[0]),
+      id: 30,
+      texture: undefined,
+      origin: [700, 450],
+      scale: [0.5, 0.5],
+      rotation: 90,
+    }
+    const document: MakerDocument = { ...picture, layers: [child, composition], properties: [] }
+    const box = placedBox(document, child)
+    expect(box).toMatchObject({ width: 960, height: 540 })
+    // 100 to its right, at half size and a quarter turn, is 50 under it
+    const middle = pointOnBox(box, document, 700, 500)
+    expect(middle.map((value) => Math.round(value) + 0)).toEqual([0, 0])
+    expect(directionOnBox(box, -100)).toBeCloseTo(0)
   })
 
   it('keeps a moved layer on the canvas, in whole pixels', () => {
