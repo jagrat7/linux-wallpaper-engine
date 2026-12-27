@@ -465,6 +465,42 @@ export type MakerRig = typeof MakerRig.Type
 export const MakerPuppet = Schema.Struct({ model: ModelFile, ...Rig })
 export type MakerPuppet = typeof MakerPuppet.Type
 
+/** How a bone moves besides swinging: not at all, springing after what it hangs on, or hanging. */
+export const MAKER_BONE_PHYSICS = ['none', 'spring', 'hang'] as const
+
+/** A bone placed on a picture. Places are in the picture's own pixels, from its top left. */
+export const MakerBone = Schema.Struct({
+  /** Unique among the picture's bones. */
+  id: ObjectId,
+  name: Schema.String,
+  /** The bone it hangs on; without one, the picture itself. */
+  parent: Schema.optional(ObjectId),
+  /** Where it turns, and where it ends. */
+  joint: Pair,
+  tip: Pair,
+  /** How far around it the picture moves with it, in pixels, less and less towards the edge. */
+  reach: Schema.Finite.check(Schema.isGreaterThan(0)),
+  /** How far it swings to either side, in degrees. */
+  swing: Schema.Finite,
+  /** How many times it swings each time the motion repeats. */
+  times: Schema.Int.check(Schema.isGreaterThan(0)),
+  /** Where in a swing it starts, from 0 to 1, so bones can follow one another. */
+  delay: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  physics: Schema.Literals(MAKER_BONE_PHYSICS),
+})
+export type MakerBone = typeof MakerBone.Type
+
+/** Bones that bend a picture, which the app makes a puppet of. */
+export const MakerSkeleton = Schema.Struct({
+  /** The id of the motion they make, unique within the project like a layer's. */
+  id: ObjectId,
+  /** How long the motion takes before it repeats. */
+  seconds: Schema.Finite.check(Schema.isBetween({ minimum: 0.5, maximum: 60 })),
+  /** Each after the one it hangs on. */
+  bones: Schema.mutable(Schema.Array(MakerBone)),
+})
+export type MakerSkeleton = typeof MakerSkeleton.Type
+
 const MakerLayerBase = {
   /** Unique within the project; also the object's `id` in scene.json. */
   id: ObjectId,
@@ -490,6 +526,8 @@ export const MakerLayer = Schema.Union([
      */
     texture: Schema.optional(Stem),
     puppet: Schema.optional(MakerPuppet),
+    /** Bones placed on it here; a picture that came as a puppet has its own. */
+    skeleton: Schema.optional(MakerSkeleton),
     /** The picture's size in pixels. */
     size: Pair,
     scale: Pair,
@@ -810,6 +848,7 @@ export const nextMakerId = (document: MakerDocument): number =>
           )
         : []),
       ...(makerRig(layer)?.animations ?? []).map(({ id }) => id),
+      ...(layer.kind === 'image' && layer.skeleton ? [layer.skeleton.id] : []),
     ]),
   ) + 1
 

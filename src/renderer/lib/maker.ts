@@ -13,6 +13,7 @@ import {
   nextMakerId,
   type MakerAnimation,
   type MakerBinding,
+  type MakerBone,
   type MakerDocument,
   type MakerEffectDefinition,
   type MakerEffectInstance,
@@ -430,6 +431,111 @@ export const addAnimation = (document: MakerDocument, layerId: number): MakerDoc
     },
   ])
 }
+
+// ── Bones on a picture ─────────────────────────────────────────────────────
+
+type Picture = MakerLayer & { kind: 'image' }
+
+/** Whether bones can be placed on a layer: a picture, and not one that came as a puppet. */
+export const canHaveBones = (layer: MakerLayer): layer is Picture =>
+  layer.kind === 'image' && layer.texture !== undefined && !layer.puppet
+
+const turned = ([x, y]: readonly [number, number], degrees: number): [number, number] => {
+  const angle = toRadians(degrees)
+  return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)]
+}
+
+/** Where a point of a picture, in its own pixels, is on the canvas. */
+export function pictureToCanvas(
+  { origin, size, scale, rotation = 0 }: Picture,
+  [x, y]: readonly [number, number],
+): [number, number] {
+  const [dx, dy] = turned([(x - size[0] / 2) * scale[0], (y - size[1] / 2) * scale[1]], rotation)
+  return [origin[0] + dx, origin[1] + dy]
+}
+
+/** The point of a picture, in its own pixels and never outside it, at a point on the canvas. */
+export function canvasToPicture(
+  { origin, size, scale, rotation = 0 }: Picture,
+  [x, y]: readonly [number, number],
+): [number, number] {
+  const local = turned([x - origin[0], y - origin[1]], -rotation)
+  const [px, py] = [0, 1].map((axis) =>
+    Math.round(Math.min(size[axis], Math.max(0, local[axis] / scale[axis] + size[axis] / 2))),
+  )
+  return [px, py]
+}
+
+/** Changes a picture's bones; one without any left is a plain picture again. */
+export const changeBones = (
+  document: MakerDocument,
+  layerId: number,
+  change: (bones: MakerBone[]) => MakerBone[],
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) => {
+    if (!canHaveBones(layer)) return layer
+    const skeleton = layer.skeleton ?? { id: nextMakerId(document), seconds: 4, bones: [] }
+    const bones = change(skeleton.bones)
+    return { ...layer, skeleton: bones.length > 0 ? { ...skeleton, bones } : undefined }
+  })
+
+/** Places a bone from `joint` to `tip`, on the one that ends where it starts, if any. */
+export function addBone(
+  document: MakerDocument,
+  layerId: number,
+  joint: [number, number],
+  tip: [number, number],
+): MakerDocument {
+  return changeBones(document, layerId, (bones) => {
+    const length = Math.hypot(tip[0] - joint[0], tip[1] - joint[1])
+    const parent = bones.find(
+      (bone) => Math.hypot(bone.tip[0] - joint[0], bone.tip[1] - joint[1]) < length / 3,
+    )
+    const id = Math.max(0, ...bones.map((bone) => bone.id)) + 1
+    return [
+      ...bones,
+      {
+        id,
+        name: `Bone ${id}`,
+        ...(parent && { parent: parent.id }),
+        joint: parent ? parent.tip : joint,
+        tip,
+        reach: Math.max(8, Math.round(length * 0.8)),
+        swing: 10,
+        times: 1,
+        // Each follows the one it hangs on
+        delay: parent ? (parent.delay + 0.9) % 1 : 0,
+        physics: 'none',
+      },
+    ]
+  })
+}
+
+/** Removes a bone; those on it hang on what it hung on. */
+export const removeBone = (document: MakerDocument, layerId: number, id: number): MakerDocument =>
+  changeBones(document, layerId, (bones) => {
+    const removed = bones.find((bone) => bone.id === id)
+    return bones.flatMap((bone) => {
+      if (bone.id === id) return []
+      return bone.parent === id ? [{ ...bone, parent: removed?.parent }] : [bone]
+    })
+  })
+
+/** Moves a bone's end; the ends of others at the same point stay joined to it. */
+export const moveBone = (
+  document: MakerDocument,
+  layerId: number,
+  id: number,
+  end: 'joint' | 'tip',
+  to: [number, number],
+): MakerDocument =>
+  changeBones(document, layerId, (bones) => {
+    const from = bones.find((bone) => bone.id === id)?.[end]
+    if (!from) return bones
+    const follow = (point: readonly [number, number]): [number, number] =>
+      point[0] === from[0] && point[1] === from[1] ? to : [point[0], point[1]]
+    return bones.map((bone) => ({ ...bone, joint: follow(bone.joint), tip: follow(bone.tip) }))
+  })
 
 // The string a user property stores for a value: project.json keeps bools as 1 and 0
 const propertyValue = (value: MakerValue) =>

@@ -5,11 +5,13 @@ import {
   findMakerEffect,
   isMakerPropertyActive,
   type MakerDocument,
+  type MakerLayer,
 } from '@wallpaperx/contracts/maker'
 import {
   MAKER_EFFECT_GROUPS,
   MAKER_PARTICLE_OPTIONS,
   addAnimation,
+  addBone,
   addCompositionLayer,
   addEffect,
   addGroupLayer,
@@ -20,7 +22,12 @@ import {
   isAngleProperty,
   isLayerShown,
   layerAt,
+  canHaveBones,
+  canvasToPicture,
   layerBox,
+  moveBone,
+  pictureToCanvas,
+  removeBone,
   layerParts,
   layerReplacing,
   makerEffectSummary,
@@ -406,6 +413,55 @@ describe('puppet animations', () => {
     expect(playing.map(({ clip }) => clip)).toEqual([7, 9, 7])
     expect(playing.map(({ additive }) => additive)).toEqual([false, true, true])
     expect(new Set([image.id, ...playing.map(({ id }) => id)]).size).toBe(4)
+  })
+})
+
+describe('bones on a picture', () => {
+  const [image] = picture.layers
+  const bonesOf = (document: MakerDocument) => {
+    const layer = document.layers.find(({ id }) => id === image.id)
+    return layer?.kind === 'image' ? (layer.skeleton?.bones ?? []) : []
+  }
+
+  it('finds a point of a scaled, turned picture again from the canvas', () => {
+    if (image.kind !== 'image') throw new Error('expected the picture')
+    const turned: MakerLayer & { kind: 'image' } = {
+      ...image,
+      origin: [500, 300],
+      size: [200, 100],
+      scale: [2, 2],
+      rotation: 90,
+    }
+    expect(canHaveBones(turned)).toBe(true)
+    // Its right end points down
+    expect(pictureToCanvas(turned, [200, 50]).map(Math.round)).toEqual([500, 500])
+    expect(canvasToPicture(turned, [500, 500])).toEqual([200, 50])
+    expect(canvasToPicture(turned, [500, 9000])).toEqual([200, 50])
+  })
+
+  it('hangs a bone on the one that ends where it starts, and keeps them joined', () => {
+    let document = addBone(structuredClone(picture), image.id, [10, 10], [110, 10])
+    document = addBone(document, image.id, [115, 12], [115, 112])
+    expect(bonesOf(document)).toMatchObject([
+      { id: 1, joint: [10, 10], tip: [110, 10] },
+      { id: 2, parent: 1, joint: [110, 10], tip: [115, 112] },
+    ])
+    document = moveBone(document, image.id, 1, 'tip', [100, 40])
+    expect(bonesOf(document).map(({ joint, tip }) => [joint, tip])).toEqual([
+      [
+        [10, 10],
+        [100, 40],
+      ],
+      [
+        [100, 40],
+        [115, 112],
+      ],
+    ])
+    document = removeBone(document, image.id, 1)
+    expect(bonesOf(document)).toMatchObject([{ id: 2, joint: [100, 40] }])
+    expect(bonesOf(document)[0].parent).toBeUndefined()
+    // Without any left it is a plain picture again
+    expect(removeBone(document, image.id, 2).layers[0]).not.toHaveProperty('skeleton.bones')
   })
 })
 

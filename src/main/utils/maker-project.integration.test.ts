@@ -7,6 +7,7 @@ import {
   MAKER_LIGHT_SHAPES,
   nextMakerId,
   type MakerAnimation,
+  type MakerBone,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
@@ -25,6 +26,7 @@ import {
   streamProject,
   writeProject,
 } from './maker-project'
+import { readMdl } from './mdl'
 import { TEX_FLAGS, encodeTex } from './tex'
 
 const assetsDir = path.join(
@@ -59,7 +61,7 @@ afterAll(async () => {
 
 const scene = (document: MakerDocument) => {
   const file = buildProject(document).files.find((entry) => entry.path === 'scene.json')
-  return JSON.parse(file?.data ?? '{}')
+  return JSON.parse(String(file?.data ?? '{}'))
 }
 
 async function render(name: string, document: MakerDocument, headless = false) {
@@ -487,7 +489,9 @@ describe('scene project generator', () => {
       { name: 'caption', text: 'Caption', type: 'textinput', value: 'Good evening' },
     )
     const build = buildProject(document)
-    const project = JSON.parse(build.files.find((file) => file.path === 'project.json')?.data ?? '')
+    const project = JSON.parse(
+      String(build.files.find((file) => file.path === 'project.json')?.data),
+    )
     expect(project.general.properties).toMatchObject({
       choice: { type: 'combo', value: '2', options: [{ label: 'Picture', value: '1' }, {}] },
       caption: { type: 'textinput', value: 'Good evening' },
@@ -739,6 +743,80 @@ describe('scene project generator', () => {
       expect(at(frame, 560, 250)).toEqual(
         at(await render('plain', newDocument('plain', WIDTH, HEIGHT), true), 560, 250),
       )
+    },
+    60_000,
+  )
+
+  const boned = (bone: Partial<MakerBone> = {}, seconds = 60) => {
+    const document = newDocument('wpx-boned', WIDTH, HEIGHT)
+    const picture: MakerLayer = {
+      kind: 'image',
+      id: 30,
+      name: 'Arm',
+      visible: true,
+      origin: [320, 180],
+      texture: 'arm',
+      size: [200, 40],
+      scale: [1, 1],
+      effects: [],
+      skeleton: {
+        id: 31,
+        seconds,
+        bones: [
+          {
+            id: 1,
+            name: 'Bone 1',
+            joint: [100, 20],
+            tip: [200, 20],
+            reach: 40,
+            swing: 90,
+            times: 1,
+            // At the far end of its swing to begin with
+            delay: 0.25,
+            physics: 'none',
+            ...bone,
+          },
+        ],
+      },
+    }
+    document.layers.push(picture)
+    return document
+  }
+
+  it('makes a puppet of a picture with bones, and starts the preview again for new ones', () => {
+    const files = new Map(buildProject(boned()).files.map(({ path: file, data }) => [file, data]))
+    expect(JSON.parse(String(files.get('models/arm.json'))).puppet).toBe('models/arm-bones.mdl')
+    const info = readMdl(files.get('models/arm-bones.mdl') as Buffer)
+    expect(info).toMatchObject({ puppet: true, drawable: true, clips: [{ id: 1, frames: 1800 }] })
+    expect(scene(boned()).objects[1].animationlayers).toMatchObject([{ id: 31, animation: 1 }])
+    const { shape } = bindDocument(boned())
+    expect(bindDocument(boned()).shape).toBe(shape)
+    expect(bindDocument(boned({ swing: 45 })).shape).not.toBe(shape)
+  })
+
+  it.skipIf(!canStream)(
+    'swings the part of a picture a bone holds, and leaves the rest',
+    async () => {
+      const projectDir = path.join(projects, 'wpx-boned')
+      await fs.mkdir(path.join(projectDir, 'materials'), { recursive: true })
+      const red = Uint8Array.from({ length: 200 * 40 * 4 }, (_, index) =>
+        index % 4 === 0 || index % 4 === 3 ? 255 : 0,
+      )
+      await fs.writeFile(
+        path.join(projectDir, 'materials/arm.tex'),
+        encodeTex({ width: 200, height: 40, rgba: red }),
+      )
+      const isRed = async (document: MakerDocument) => {
+        const frame = await render('wpx-boned', document, true)
+        // Its left end, its right end, and straight up from the middle
+        return [
+          [240, 180],
+          [400, 180],
+          [320, 110],
+        ].map(([x, y]) => String(at(frame, x, y)) === '255,0,0')
+      }
+      expect(await isRed(boned({ swing: 0 }))).toEqual([true, true, false])
+      expect(await isRed(boned())).toEqual([true, false, true])
     },
     60_000,
   )

@@ -14,6 +14,7 @@ import { Switch } from '@/components/ui/switch'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
+  canHaveBones,
   changeLayer,
   layerLabel,
   particleNote,
@@ -24,6 +25,7 @@ import {
   type LayerPart,
 } from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
@@ -113,6 +115,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
 
   return (
     <div>
+      {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
       {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
 
       {layer.kind === 'image' && (

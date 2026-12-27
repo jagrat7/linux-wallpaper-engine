@@ -39,6 +39,8 @@ import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
 import { Duplex } from 'node:stream'
 import { hostExecFileAsync, hostSpawn } from './host'
+import { writeMdl } from './mdl-writer'
+import { skeletonFile, skeletonModel, skeletonRig } from './skeleton'
 
 // ── Scene generation (pure) ────────────────────────────────────────────────
 //
@@ -49,7 +51,7 @@ import { hostExecFileAsync, hostSpawn } from './host'
 /** A file the maker writes itself, relative to the project folder. */
 export interface MakerFile {
   path: string
-  data: string
+  data: string | Buffer
 }
 
 /** A file copied as is from the Wallpaper Engine assets directory. */
@@ -239,7 +241,7 @@ function layerObject(
       ...((layer.brightness ?? 1) !== 1 && { brightness: layer.brightness }),
       ...(color !== WHITE && { color }),
       ...(layer.colorBlendMode && { colorBlendMode: layer.colorBlendMode }),
-      ...animationLayers(layer.puppet),
+      ...animationLayers(layer.puppet ?? (layer.skeleton && skeletonRig(layer.skeleton))),
       ...(effects.length > 0 && { effects }),
       image:
         layer.texture === undefined
@@ -393,8 +395,13 @@ export function buildProject(document: MakerDocument): MakerBuild {
           autosize: true,
           material: `materials/${layer.texture}.json`,
           ...(layer.puppet && { puppet: layer.puppet.model }),
+          ...(layer.skeleton && { puppet: skeletonFile(layer.texture) }),
         }),
       })
+      if (layer.skeleton) {
+        const model = skeletonModel(layer.skeleton, layer.size, `materials/${layer.texture}.json`)
+        files.push({ path: skeletonFile(layer.texture), data: writeMdl(model) })
+      }
       // A puppet keeps the material it came with, which adding it wrote
       if (layer.puppet) continue
       files.push({
@@ -820,7 +827,7 @@ const LIVE_LAYER = {
 export function bindDocument(document: MakerDocument) {
   const { files } = buildProject(document)
   const [project, scene] = ['project.json', 'scene.json'].map((name) =>
-    JSON.parse(files.find((file) => file.path === name)?.data ?? ''),
+    JSON.parse(String(files.find((file) => file.path === name)?.data)),
   )
   const values: Record<string, string> = {}
   const properties: Record<string, unknown> = {}
@@ -863,7 +870,11 @@ export function bindDocument(document: MakerDocument) {
       }
     }
   }
-  const shape = makerJson([scene, project.general])
+  // The renderer reads a model once, so new bones start it again
+  const skeletons = document.layers.flatMap((layer) =>
+    layer.kind === 'image' && layer.skeleton ? [layer.skeleton] : [],
+  )
+  const shape = makerJson([scene, project.general, skeletons])
   Object.assign(project.general.properties, properties)
   return {
     shape,

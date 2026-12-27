@@ -9,7 +9,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | # | Gap | Status |
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
-| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. Light layers too. So are models from scene packages, the editor's own puppets, OBJ and FBX. [ ] Rigging is still open; see [3D models and puppets](#3d-models-and-puppets). |
+| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. Light layers too. So are models from scene packages, the editor's own puppets, OBJ and FBX. So are bones placed on a picture in Create. [ ] What is left is small; see [3D models and puppets](#3d-models-and-puppets). |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
@@ -63,11 +63,13 @@ This is large because it needs an interactive canvas painting tool, stroke raste
 
 **OBJ and FBX files become 3D models** (`src/main/utils/model-scene.ts`). three.js reads them, and `src/main/utils/mdl-writer.ts` writes the `.mdl`: version 19 for one that stands still, which every version of the renderer draws, and 23 for one with bones. An FBX brings its bones and animations, sampled 30 times a second. Each material gets its picture (PNG, JPEG or TGA, beside the file or inside it) or its plain colour. three.js 0.183 misreads turns whose X, Y and Z have different keys, which is how Blender writes them, so `src/main/utils/fbx-keys.ts` evens them out first.
 
+**A picture can be rigged in Create** (`src/main/utils/skeleton.ts`). Bones are dragged onto it; the app lays a grid over the picture, lets each bone move what is within its reach, less towards the edge, and writes a puppet with one motion in which every bone swings by its own angle, count and delay. A bone can also spring or hang, with Wallpaper Engine's own settings for those. This is a simpler tool than Wallpaper Engine's puppet editor, whose output it shares.
+
 Holding an animation on one frame is for looking at a pose in Create's preview. Scenes have no field for it, so it is not saved in scene.json.
 
 Still open:
 
-- Rigging: making a mesh, bones and animations for a picture.
+- In rigging: drawing the mesh and painting weights by hand, keyframes per bone, several motions, and IK.
 - Joint limits (`ikce`), ropes (`ikm`) and rules that tie one bone to another. No puppet at hand has them; the renderer steps over them.
 - In a puppet the editor saved: blend shapes, clipping masks, controllers, IK sets, attachments, and the curves of its keys, which are followed in straight lines.
 - Bone physics on 3D models, morphs, and bone opacity.
