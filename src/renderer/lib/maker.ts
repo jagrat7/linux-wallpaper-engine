@@ -211,7 +211,8 @@ export const defaultTextSize = (document: MakerDocument): number =>
 // One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
 const placeOnAxis = (value: number, current: number, size: number, free: boolean) => {
   if (value === current || value === size / 2) return value
-  return Math.round(free ? value : Math.min(size, Math.max(0, value)))
+  // Adding 0 turns the -0 a turned group can give into 0
+  return Math.round(free ? value : Math.min(size, Math.max(0, value))) + 0
 }
 
 /**
@@ -1062,7 +1063,7 @@ function regroup(
   return {
     ...layer,
     parent,
-    origin: [Math.round(gx + x), Math.round(gy + y)],
+    origin: [Math.round(gx + x) + 0, Math.round(gy + y) + 0],
     ...anglesOf([within(sides, across), within(sides, down), within(sides, facing)]),
   }
 }
