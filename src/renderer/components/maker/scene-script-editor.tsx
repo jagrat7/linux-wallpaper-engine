@@ -13,17 +13,23 @@ import {
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { ScriptPanel, type ScriptEditorProps } from './script-panel'
-import { scriptTargets } from './scene-scripts'
+import { scriptTargets, type ScriptValues } from './scene-scripts'
 
 export function SceneScriptEditor(props: ScriptEditorProps) {
   const [open, setOpen] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const targets = scriptTargets(props.document.layers)
+  const [picks, setPicks] = useState<Record<string, ScriptValues>>({})
+  const targets = scriptTargets(props.document.layers, props.document.scene)
   const count = targets.filter((target) => target.source).length
-  const dirty = targets.some(({ id, source }) => (drafts[id] ?? source) !== source)
+  const dirty = targets.some(
+    ({ id, source, values }) =>
+      (drafts[id] ?? source) !== source ||
+      (picks[id] && JSON.stringify(picks[id]) !== JSON.stringify(values)),
+  )
   const show = (next: boolean) => {
     setDrafts({})
+    setPicks({})
     setOpen(next)
   }
   const requestClose = () => (dirty ? setDiscarding(true) : show(false))
@@ -46,6 +52,8 @@ export function SceneScriptEditor(props: ScriptEditorProps) {
             {...props}
             targets={targets}
             drafts={drafts}
+            picks={picks}
+            setPicks={setPicks}
             setDrafts={setDrafts}
             dirty={dirty}
             cancel={requestClose}

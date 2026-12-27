@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { CodeXml, Play, Square, Trash2 } from 'lucide-react'
-import { makerPreviewUrl, type MakerDocument } from '@wallpaperx/contracts/maker'
+import {
+  makerPreviewUrl,
+  type MakerDocument,
+  type ScriptConsole,
+  type ScriptControl,
+} from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import { DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { usePreviewStream } from '@/hooks/use-preview-stream'
 import { cn } from '@/lib/utils'
-import { withScripts, type ScriptTarget } from './scene-scripts'
+import { withScripts, type ScriptTarget, type ScriptValues } from './scene-scripts'
+import { ScriptControls } from './script-controls'
 
 export interface ScriptEditorProps {
   id: string
@@ -30,6 +36,8 @@ export function ScriptPanel({
   targets,
   drafts,
   setDrafts,
+  picks,
+  setPicks,
   dirty,
   change,
   cancel,
@@ -38,6 +46,8 @@ export function ScriptPanel({
   targets: ScriptTarget[]
   drafts: Record<string, string>
   setDrafts: (drafts: Record<string, string>) => void
+  picks: Record<string, ScriptValues>
+  setPicks: (picks: Record<string, ScriptValues>) => void
   dirty: boolean
   cancel: () => void
   saved: () => void
@@ -49,10 +59,13 @@ export function ScriptPanel({
       targets[0],
   )
   const [errors, report] = useState<Record<string, string>>({})
+  const [logs, setLogs] = useState<ScriptConsole['logs']>([])
+  const [controls, setControls] = useState<Record<string, ScriptControl[]>>({})
   const [test, setTest] = useState<{ document: MakerDocument; url: string } | null>(null)
   const [stuck, setStuck] = useState<string | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const code = useRef<HTMLTextAreaElement>(null)
+  const rerun = useRef<ReturnType<typeof setTimeout>>(undefined)
   const live = usePreviewStream(canvas, test?.url ?? null, test?.document)
 
   useEffect(() => {
@@ -60,8 +73,11 @@ export function ScriptPanel({
     let ended = false
     const poll = async () => {
       const response = await fetch(`${test.url}&console`, { cache: 'no-store' })
-      const found = await response.json()
-      if (!ended && Object.keys(found).length > 0) report(found)
+      const found: ScriptConsole = await response.json()
+      if (ended) return
+      report(found.errors)
+      setLogs(found.logs)
+      setControls((known) => ({ ...known, ...found.properties }))
     }
     const timer = setInterval(() => void poll().catch(() => undefined), 500)
     return () => {
@@ -78,8 +94,12 @@ export function ScriptPanel({
   }, [waitingFor])
 
   const source = (target: ScriptTarget) => drafts[target.id] ?? target.source
-  const edit = (value: string) => {
+  const stop = () => {
+    clearTimeout(rerun.current)
     setTest(null)
+  }
+  const edit = (value: string) => {
+    stop()
     report(
       Object.fromEntries(
         Object.entries(errors).filter(([module]) => !current.modules.includes(module)),
@@ -87,7 +107,6 @@ export function ScriptPanel({
     )
     setDrafts({ ...drafts, [current.id]: value })
   }
-  const apply = (value: MakerDocument) => withScripts(value, targets, drafts)
   const pointer = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     live.setPointer(
@@ -96,12 +115,41 @@ export function ScriptPanel({
       (event.buttons & 3) | 4,
     )
   }
-  const run = () => {
+  const run = (values = picks) => {
     report({})
+    setLogs([])
     setTest({
-      document: apply(document),
+      document: withScripts(document, targets, drafts, values),
       url: `${makerPreviewUrl(id, Date.now())}&test=${crypto.randomUUID()}`,
     })
+  }
+  const pick = (values: ScriptValues) => {
+    const next = { ...picks, [current.id]: values }
+    setPicks(next)
+    if (!test) return
+    // A running test shows the new value once the control settles
+    clearTimeout(rerun.current)
+    rerun.current = setTimeout(() => run(next), 400)
+  }
+  // Each material pass runs its own copy of the script and declares the same values
+  const declared = controls[current.modules[0]] ?? []
+  const undeclared = declared.length === 0 && source(current).includes('createScriptProperties')
+  const open = (target?: ScriptTarget) => {
+    if (target) select(target)
+    requestAnimationFrame(() => code.current?.focus())
+  }
+  const line = (module: string, message: string, error: boolean, key: string | number) => {
+    const target = targets.find((t) => t.modules.includes(module))
+    return (
+      <button
+        key={key}
+        type="button"
+        className={cn('block text-left break-words hover:underline', error && 'text-destructive')}
+        onClick={() => open(target)}
+      >
+        {target ? target.group + ' / ' + target.label : module} · {message}
+      </button>
+    )
   }
   return (
     <DialogContent className="w-[94vw] max-w-5xl gap-0 overflow-hidden p-0">
@@ -191,35 +239,40 @@ export function ScriptPanel({
               </div>
             )}
           </div>
-          <div className="scrollbar-styled min-h-20 overflow-y-auto border-t pt-3 text-xs">
+          {source(current) && declared.length > 0 && (
+            <ScriptControls
+              controls={declared}
+              values={picks[current.id] ?? current.values}
+              change={pick}
+            />
+          )}
+          {undeclared && (
+            <p className="text-muted-foreground text-xs">
+              {live.showing && test && !live.starting
+                ? 'No script settings reported. They need a newer linux-wallpaperengine.'
+                : 'Test scripts to load this script’s settings.'}
+            </p>
+          )}
+          <div className="flex max-h-36 min-h-20 shrink-0 flex-col border-t pt-3 text-xs">
             <h3 className="mb-2 font-semibold">Console</h3>
             {live.error && (
               <p role="alert" className="text-destructive">
                 {live.error}
               </p>
             )}
-            {Object.keys(errors).length > 0 ? (
-              Object.entries(errors).map(([key, message]) => {
-                const target = targets.find((t) => t.modules.includes(key))
-                return (
-                  <button
-                    key={key}
-                    className="text-destructive block text-left break-words hover:underline"
-                    onClick={() => {
-                      if (target) select(target)
-                      requestAnimationFrame(() => code.current?.focus())
-                    }}
-                  >
-                    {target ? target.group + ' / ' + target.label : key} · {message}
-                  </button>
-                )
-              })
-            ) : live.error ? null : (
+            {Object.entries(errors).map(([module, message]) => line(module, message, true, module))}
+            {/* Reversed twice, so it opens at the newest line and stays there */}
+            <div className="scrollbar-styled flex min-h-0 flex-col-reverse items-start overflow-y-auto">
+              {logs
+                .map((log, index) => line(log.module, log.message, log.error, index))
+                .toReversed()}
+            </div>
+            {!live.error && !logs.length && Object.keys(errors).length === 0 && (
               <p className="text-muted-foreground">
                 {!canTest
                   ? 'Testing needs the app window and a linux-wallpaperengine with live preview support.'
                   : !test
-                    ? 'Test scripts to see errors here.'
+                    ? 'Test scripts to see errors and console.log output here.'
                     : live.starting
                       ? stuck === test.url
                         ? 'Still no picture. A script may be stuck in a loop.'
@@ -235,7 +288,7 @@ export function ScriptPanel({
           size="sm"
           variant="outline"
           disabled={!canTest}
-          onClick={() => (test ? setTest(null) : run())}
+          onClick={() => (test ? stop() : run())}
         >
           {test ? (
             <>
@@ -256,7 +309,7 @@ export function ScriptPanel({
           size="sm"
           disabled={!dirty}
           onClick={() => {
-            change(apply)
+            change((value) => withScripts(value, targets, drafts, picks))
             saved()
           }}
         >
