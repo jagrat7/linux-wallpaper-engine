@@ -10,7 +10,7 @@ The full list from the December 2026 parity review: open items first, then partl
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
 | 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
-| 3 | Scripts | [x] Scripts on layer, text and effect values, with test runs and linked errors. [ ] Autocomplete, script property controls and a few targets are still open; see [SceneScript](#scenescript) |
+| 3 | Scripts | [x] Scripts on layers, groups, sounds, particles, effects and the scene, with their settings, test runs, errors and logs. [ ] Autocomplete is still open; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [ ] Open, large; see [Text layout](#text-layout) |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
 | 6 | Masks, or a second picture for effects that need one | [x] Picture inputs done in #229, which un-hides 8 effects. Refraction stays hidden. [ ] Painting masks is still open; see [Painting masks](#painting-masks). |
@@ -57,18 +57,19 @@ This is large because it needs a model import pipeline (meshes, materials, skele
 
 ## SceneScript
 
-**Create → Scripts** lists the properties of every layer and active effect that take a script. **Test scripts** plays the draft from a temporary copy of the project, with its own `localStorage`, and lists each error with a link to its property. Nothing is saved until **Save scripts**, which is one undo step. Clearing a script detaches it.
+**Create → Scripts** lists every property that takes a script: those of layers, groups, sounds and particles, active effects and whether they are shown, and the scene options. **Test scripts** plays the draft from a temporary copy of the project, with its own `localStorage`. Its console lists errors and `console.log` output, each linked to its property. Nothing is saved until **Save scripts**, which is one undo step. Clearing a script detaches it.
 
-Scripts are kept in `maker.json` and written to `scene.json` as `{ value, script }`, next to a user binding if the property has one (`src/main/utils/maker-scripts.ts`).
+A test also reports what a script declares with `createScriptProperties`, and the editor shows a control for each value. Changing one restarts a running test. Only changed values are saved.
 
-The renderer runs scripts on layer properties, text and effect values (`Scripting/ScriptEngine.cpp`, `Render/Objects/CImage.cpp`). Effect values, brightness, the full script API in captions, and errors that name their property need a renderer release newer than v1.3.3. On an older one those scripts do nothing or report no error.
+Scripts are kept in `maker.json` and written to `scene.json` as `{ value, script, scriptproperties }`, next to a user binding if the property has one (`src/main/utils/maker-scripts.ts`).
+
+The renderer runs scripts in `Scripting/ScriptEngine.cpp`. On v1.3.3 and older, scripts on effects, brightness, groups, sounds and scene options do nothing, and script settings and `console.log` output do not reach the editor.
 
 Still open:
 
-- Monaco with autocomplete; the editor is a plain text field with a starter snippet.
-- Controls for the values a script declares with `createScriptProperties`. The script runs with the defaults it declares.
-- Scripts on effect visibility, particle settings, sound volume, groups and scene options.
-- `console.log` output; the console lists errors only.
+- Autocomplete and syntax colouring; the editor is a plain text field with a starter snippet.
+- Driving a declared value from a user property. Wallpaper Engine allows it.
+- HDR, and HDR bloom's scatter, iterations, threshold and smoothing. The renderer reads them once.
 
 ## Text layout
 

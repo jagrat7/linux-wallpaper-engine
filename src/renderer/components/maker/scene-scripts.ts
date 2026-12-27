@@ -1,11 +1,18 @@
 import {
   findMakerEffect,
+  MAKER_SCENE_OPTIONS,
+  MAKER_SCENE_SECTIONS,
+  PARTICLE_SCRIPT_KEYS,
+  type MakerValue,
+  type MakerSceneSettings,
   isMakerPropertyActive,
   type MakerDocument,
   type MakerLayer,
   type MakerEffectInstance,
 } from '@wallpaperx/contracts/maker'
 import { layerLabel, makerPropertyLabel } from '@/lib/maker'
+
+export type ScriptValues = Record<string, MakerValue>
 
 export interface ScriptTarget {
   id: string
@@ -16,14 +23,15 @@ export interface ScriptTarget {
   type: string
   source: string
   modules: string[]
+  /** The values picked for what the script declares with createScriptProperties. */
+  values: ScriptValues
 }
 
 /** The renderer names modules by field and layer id, with one module per material pass. */
-export function scriptTargets(layers: MakerLayer[]) {
+export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) {
   const targets: ScriptTarget[] = []
   for (const layer of layers) {
-    if (layer.kind === 'group' || layer.kind === 'sound') continue
-    const add = (key: string, label: string, type: string) => {
+    const add = (key: string, label: string, type: string, module = key) => {
       const id = key + '_' + layer.id
       targets.push({
         id,
@@ -33,26 +41,57 @@ export function scriptTargets(layers: MakerLayer[]) {
         label,
         type,
         source: layer.scripts?.[key] ?? '',
-        modules: [id],
+        modules: [module + '_' + layer.id],
+        values: layer.scriptProperties?.[key] ?? {},
       })
     }
-    if (layer.kind === 'text') add('text', 'Text', 'String')
-    if (layer.kind !== 'particle') {
+    if (layer.kind === 'sound') {
+      if (layer.visible) add('volume', 'Volume', 'Number · 0–1')
+      continue
+    }
+    if (layer.kind === 'particle') {
+      for (const key of PARTICLE_SCRIPT_KEYS) {
+        const label =
+          key === 'colorn'
+            ? 'Color'
+            : key === 'alpha'
+              ? 'Opacity'
+              : key[0].toUpperCase() + key.slice(1)
+        add(key, label, key === 'colorn' ? 'Vec3 · RGB, 0–1' : 'Number')
+      }
+    }
+    if (layer.kind === 'text') {
+      add('text', 'Text', 'String')
+      add('pointsize', 'Size', 'Number', 'pointSize')
+    }
+    if (layer.kind !== 'particle' && layer.kind !== 'group') {
       add('alpha', 'Opacity', 'Number')
-      add('scale', 'Scale', 'Vec3')
       add('color', 'Color', 'Vec3 · RGB, 0–1')
     }
-    if (layer.kind === 'image') {
-      add('brightness', 'Brightness', 'Number')
+    add('scale', 'Scale', 'Vec3')
+    if (layer.kind === 'image') add('brightness', 'Brightness', 'Number')
+    if (layer.kind !== 'text') {
       add('angles', 'Rotation', 'Vec3 · degrees')
     }
     add('visible', 'Shown', 'Boolean')
     add('origin', 'Position', 'Vec3 · Y increases upwards')
-    if (layer.kind !== 'text') add('parallaxDepth', 'Parallax depth', 'Vec2')
+    if (layer.kind !== 'text' && layer.kind !== 'group')
+      add('parallaxDepth', 'Parallax depth', 'Vec2')
     if (layer.kind !== 'image') continue
     for (const effect of layer.effects) {
       const definition = findMakerEffect(effect.effect)
       if (!definition) continue
+      targets.push({
+        id: 'visible_' + effect.id,
+        owner: effect.id,
+        key: 'visible',
+        group: layerLabel(layer) + ' / ' + definition.name,
+        label: 'Shown',
+        type: 'Boolean',
+        source: effect.scripts?.visible ?? '',
+        values: effect.scriptProperties?.visible ?? {},
+        modules: [`effect_${effect.id}_visible_${layer.id}`],
+      })
       for (const property of definition.properties) {
         if (property.target !== 'value' || !isMakerPropertyActive(effect, definition, property))
           continue
@@ -71,12 +110,39 @@ export function scriptTargets(layers: MakerLayer[]) {
                 : control === 'bool'
                   ? 'Boolean'
                   : 'Number',
+          values: effect.scriptProperties?.[key] ?? {},
           source: effect.scripts?.[key] ?? '',
           modules: property.passes.map(
             (index) => `effect_${effect.id}_${index}_${key}_${layer.id}`,
           ),
         })
       }
+    }
+  }
+  for (const { title, toggle, options } of MAKER_SCENE_SECTIONS) {
+    for (const option of toggle ? [toggle, ...options] : options) {
+      const { key, label, control } = option
+      // The renderer sets up HDR bloom once, except for its strength
+      if (key === 'hdr' || (key.startsWith('bloomhdr') && key !== 'bloomhdrstrength')) continue
+      const source = scene?.scripts?.[key] ?? ''
+      const active = isMakerPropertyActive(
+        { values: scene?.values ?? {} },
+        { properties: MAKER_SCENE_OPTIONS },
+        option,
+      )
+      // A scripted toggle can turn the section on, so its options count too
+      if (!active && !source && !(toggle && scene?.scripts?.[toggle.key])) continue
+      targets.push({
+        id: key + '_0',
+        owner: 0,
+        key,
+        group: 'Scene / ' + title,
+        label,
+        type: control === 'bool' ? 'Boolean' : control === 'color' ? 'Vec3 · RGB, 0–1' : 'Number',
+        source,
+        values: scene?.scriptProperties?.[key] ?? {},
+        modules: [key + '_0'],
+      })
     }
   }
   return targets
@@ -87,25 +153,45 @@ export function withScripts(
   document: MakerDocument,
   targets: ScriptTarget[],
   drafts: Record<string, string>,
+  picks: Record<string, ScriptValues> = {},
 ): MakerDocument {
-  function update<T extends MakerLayer | MakerEffectInstance>(owner: T): T {
+  function update<T extends MakerLayer | MakerEffectInstance | MakerSceneSettings>(
+    owner: T,
+    ownerId: number,
+  ): T {
     const edits = targets.filter(
-      (target) => target.owner === owner.id && Object.hasOwn(drafts, target.id),
+      ({ owner: of, id }) =>
+        of === ownerId && (Object.hasOwn(drafts, id) || Object.hasOwn(picks, id)),
     )
     if (!edits.length) return owner
     const scripts = { ...owner.scripts }
-    for (const { key, id } of edits) {
-      if (drafts[id].trim()) scripts[key] = drafts[id]
+    const scriptProperties = { ...owner.scriptProperties }
+    for (const { key, id, source, values } of edits) {
+      const script = drafts[id] ?? source
+      const picked = picks[id] ?? values
+      if (script.trim()) scripts[key] = script
       else delete scripts[key]
+      if (script.trim() && Object.keys(picked).length) scriptProperties[key] = picked
+      else delete scriptProperties[key]
     }
-    return { ...owner, scripts: Object.keys(scripts).length ? scripts : undefined }
+    return {
+      ...owner,
+      scripts: Object.keys(scripts).length ? scripts : undefined,
+      scriptProperties: Object.keys(scriptProperties).length ? scriptProperties : undefined,
+    }
   }
+  const settings = document.scene ?? { values: {} }
+  const scene = update(settings, 0)
   return {
     ...document,
+    ...(scene !== settings && { scene }),
     layers: document.layers.map((layer) =>
       layer.kind === 'image'
-        ? { ...update(layer), effects: layer.effects.map(update) }
-        : update(layer),
+        ? {
+            ...update(layer, layer.id),
+            effects: layer.effects.map((effect) => update(effect, effect.id)),
+          }
+        : update(layer, layer.id),
     ),
   }
 }

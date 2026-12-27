@@ -3,7 +3,13 @@ import { existsSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
+import {
+  MAKER_PARTICLE_PRESETS,
+  nextMakerId,
+  type MakerDocument,
+  type MakerLayer,
+  type ScriptConsole,
+} from '@wallpaperx/contracts/maker'
 import { createTestEnv } from '#test/helpers/test-env'
 import { waitFor } from '#test/helpers/fake-commands'
 import { decodePng, differingShare, distinctColors, testPicture } from '../../../dev/maker/png'
@@ -181,6 +187,14 @@ const caption = (
   scripts,
 })
 
+/** What every kind of layer has. */
+const base = (id: number) => ({
+  id,
+  name: 'Layer',
+  visible: true,
+  origin: [WIDTH / 2, HEIGHT / 2] as [number, number],
+})
+
 /** Plays a draft as the script editor does, up to its second frame. */
 async function testScripts(id: string, document: MakerDocument) {
   const url = `maker-preview://project/${id}?v=1&test=${id}`
@@ -199,7 +213,7 @@ async function testScripts(id: string, document: MakerDocument) {
   await reader.read()
   await reader.read()
   return {
-    errors: async () =>
+    console: async (): Promise<ScriptConsole> =>
       (await makerPreviewResponse(new Request(`${url}&console`), snapshot)).json(),
     close: () => reader.cancel(),
   }
@@ -249,9 +263,9 @@ describe('scene project generator', () => {
           },
         })
       }
-      const { errors, close } = await testScripts('wpx-scripts', document)
+      const { console: output, close } = await testScripts('wpx-scripts', document)
       try {
-        expect(await errors()).toEqual({
+        expect((await output()).errors).toEqual({
           [`alpha_${layer.id}`]: expect.stringContaining('SyntaxError'),
           [`effect_${effect.id}_0_ripplestrength_${layer.id}`]:
             expect.stringContaining('bad ripple'),
@@ -299,15 +313,17 @@ describe('scene project generator', () => {
         }),
       )
       await write('wpx-script-errors', document)
-      const { errors, close } = await testScripts('wpx-script-errors', document)
+      const { console: output, close } = await testScripts('wpx-script-errors', document)
       try {
-        await expect.poll(errors).toEqual({
-          visible_40: expect.stringContaining('late 40'),
-          visible_41: expect.stringContaining('late 41'),
-          alpha_42: expect.stringContaining('wrong type'),
-          alpha_43: expect.stringContaining('left unchanged'),
-          text_45: expect.stringContaining('bad caption'),
-        })
+        await expect
+          .poll(async () => (await output()).errors)
+          .toEqual({
+            visible_40: expect.stringContaining('late 40'),
+            visible_41: expect.stringContaining('late 41'),
+            alpha_42: expect.stringContaining('wrong type'),
+            alpha_43: expect.stringContaining('left unchanged'),
+            text_45: expect.stringContaining('bad caption'),
+          })
       } finally {
         await close()
       }
@@ -417,9 +433,221 @@ describe('scene project generator', () => {
         caption(50, scripts),
         { ...composed(0).layers[1], id: 51, scripts },
         { ...caption(52), scripts: { scale: 'export const update = () => new Vec3(0, 0, 0)' } },
+        { ...caption(53), scripts: { pointsize: 'export const update = () => 1' } },
       )
       const all = await render('script-all-hidden', document, true)
-      expect(differingShare(hidden.pixels, all.pixels)).toBe(0)
+      // A caption at size 1 still draws a few dots
+      expect(differingShare(hidden.pixels, all.pixels)).toBeLessThan(0.001)
+    },
+    30000,
+  )
+
+  it('writes scripts on particles, sounds, groups, effects and the scene, with their settings', () => {
+    const document = rippling()
+    const script = 'export function update(value) { return value }'
+    const scripts = (key: string) => ({
+      scripts: { [key]: script },
+      scriptProperties: { [key]: { speed: 0.5 }, gone: { speed: 1 } },
+    })
+    const [picture] = document.layers
+    if (picture.kind !== 'image') throw new Error('expected a picture')
+    Object.assign(picture.effects[0], scripts('visible'))
+    Object.assign(document, { scene: { values: {}, ...scripts('clearcolor') } })
+    document.layers.push(
+      { ...sound(true), ...scripts('volume') },
+      { ...base(40), kind: 'group', ...scripts('angles') },
+      {
+        ...base(41),
+        kind: 'particle',
+        preset: MAKER_PARTICLE_PRESETS[0].id,
+        overrides: { rate: 2 },
+        scripts: { rate: script, colorn: script },
+      },
+    )
+    const { general, objects } = scene(document)
+    const attached = { script, scriptproperties: { speed: 0.5 } }
+    expect(general.clearcolor).toEqual({ value: expect.any(String), ...attached })
+    expect(objects[0].effects[0].visible).toEqual({ value: true, ...attached })
+    expect(objects[1].volume).toEqual({ value: 0.5, ...attached })
+    expect(objects[2].angles).toEqual({ value: '0.00000 0.00000 0.00000', ...attached })
+    expect(objects[3].instanceoverride).toEqual({
+      rate: { value: 2, script },
+      colorn: { value: '1.00000 1.00000 1.00000', script },
+    })
+    expect(objects[3]).not.toHaveProperty('rate')
+  })
+
+  it.skipIf(!canStream)(
+    'draws what scripts do to effect visibility, groups and the scene',
+    async () => {
+      const returns = (value: string) => `export function update() { return ${value} }`
+      const picture = (effect?: { visible: boolean; script?: string }) => {
+        const document = newDocument('tinted', WIDTH, HEIGHT)
+        const [layer] = document.layers
+        if (layer.kind !== 'image') throw new Error('expected a picture')
+        if (effect) {
+          layer.effects.push({
+            id: 19,
+            effect: 'tint',
+            visible: effect.visible,
+            values: {},
+            ...(effect.script && { scripts: { visible: effect.script } }),
+          })
+        }
+        return document
+      }
+      const plain = await render('visible-plain', picture(), true)
+      const tinted = await render('visible-tint', picture({ visible: true }), true)
+      expect(differingShare(plain.pixels, tinted.pixels)).toBeGreaterThan(0.1)
+      const off = picture({ visible: true, script: returns('false') })
+      const on = picture({ visible: false, script: returns('true') })
+      const { pixels: turnedOff } = await render('visible-off', off, true)
+      const { pixels: turnedOn } = await render('visible-on', on, true)
+      expect(differingShare(plain.pixels, turnedOff)).toBe(0)
+      expect(differingShare(tinted.pixels, turnedOn)).toBe(0)
+
+      // A red square in a group at the centre, over a scripted clear color
+      const grouped = async (name: string, scripts: Record<string, string>) => {
+        const document = newDocument(name, WIDTH, HEIGHT)
+        // The project's own picture stays, hidden, so its files are written
+        Object.assign(document.layers[0], { visible: false })
+        document.layers.push(
+          { ...base(30), kind: 'group', origin: [320, 180], scripts },
+          {
+            ...base(31),
+            kind: 'solid',
+            parent: 30,
+            origin: [420, 180],
+            size: [60, 60],
+            color: '1 0 0',
+          },
+        )
+        Object.assign(document, {
+          scene: { values: {}, scripts: { clearcolor: returns('new Vec3(0, 0, 1)') } },
+        })
+        return render(name, document, true)
+      }
+      const still = await grouped('group-still', {})
+      expect([at(still, 420, 180), at(still, 320, 80)]).toEqual([
+        [255, 0, 0],
+        [0, 0, 255],
+      ])
+      // Degrees, counted anticlockwise
+      const turned = await grouped('group-turned', { angles: returns('new Vec3(0, 0, 90)') })
+      expect([at(turned, 420, 180), at(turned, 320, 80)]).toEqual([
+        [0, 0, 255],
+        [255, 0, 0],
+      ])
+      const moved = await grouped('group-moved', { origin: returns('new Vec3(120, 180, 0)') })
+      expect(at(moved, 220, 180)).toEqual([255, 0, 0])
+      const hidden = await grouped('group-hidden', { visible: returns('false') })
+      expect(distinctColors(hidden.pixels)).toBe(1)
+    },
+    60000,
+  )
+
+  it.skipIf(!canStream)(
+    'drives particle settings from a script',
+    async () => {
+      const particles = (scripts?: Record<string, string>) => {
+        const document = newDocument('particles', WIDTH, HEIGHT)
+        Object.assign(document, { scene: { values: { clearcolor: '0 0 0' } } })
+        Object.assign(document.layers[0], { visible: false })
+        document.layers.push({
+          ...base(20),
+          kind: 'particle',
+          preset: MAKER_PARTICLE_PRESETS[0].id,
+          scripts,
+        })
+        return document
+      }
+      const seen = await render('particles', particles(), true)
+      expect(distinctColors(seen.pixels)).toBeGreaterThan(4)
+      const zero = 'export function update() { return 0 }'
+      const faded = await render('particles-alpha', particles({ alpha: zero }), true)
+      expect(distinctColors(faded.pixels)).toBeLessThan(4)
+      const green = 'export function update() { return new Vec3(0, 1, 0) }'
+      const colored = await render('particles-color', particles({ colorn: green }), true)
+      const brightest = (channel: number) =>
+        colored.pixels.rgba.reduce(
+          (most, value, index) => (index % 4 === channel ? Math.max(most, value) : most),
+          0,
+        )
+      expect(brightest(1)).toBeGreaterThan(40)
+      expect(brightest(0)).toBeLessThan(40)
+    },
+    60000,
+  )
+
+  it.skipIf(!canStream)(
+    'reports what scripts print and declare, and gives them the picked settings',
+    async () => {
+      const document = newDocument('settings', WIDTH, HEIGHT)
+      const scripts = {
+        alpha: `
+          export const scriptProperties = createScriptProperties()
+            .addSlider({ name: 'speed', label: 'Speed', value: 1, min: 0, max: 2, integer: false })
+            .addCheckbox({ name: 'on', label: 'On', value: true })
+            .addText({ name: 'word', label: 'Word', value: 'a b' })
+            .addColor({ name: 'tint', label: 'Tint', value: new Vec3(1, 0, 0) })
+            .addCombo({ name: 'side', label: 'Side', options: [
+              { label: 'Left', value: '1' }, { label: 'Right', value: '2' }] })
+            .finish()
+          export function init() {
+            const { speed, on, word, tint, side } = scriptProperties
+            console.log(speed, on, word, tint.y, side === '2')
+            console.error('ScriptProperty [alpha_17] bool: {"name":"forged"}')
+          }`,
+      }
+      const scriptProperties = {
+        alpha: { speed: 1.5, word: '1 2 3', tint: '0 0.5 1', side: '2' },
+      }
+      Object.assign(document.layers[0], { scripts, scriptProperties })
+      await write('wpx-settings', document)
+      const { console: output, close } = await testScripts('wpx-settings', document)
+      try {
+        const module = `alpha_${document.layers[0].id}`
+        await expect.poll(async () => (await output()).logs).toHaveLength(2)
+        const { logs, properties, errors } = await output()
+        expect(errors).toEqual({})
+        expect(logs).toEqual([
+          { module, message: '1.5 true 1 2 3 0.5 true', error: false },
+          { module, message: 'ScriptProperty [alpha_17] bool: {"name":"forged"}', error: true },
+        ])
+        expect(properties).toEqual({
+          [module]: [
+            { name: 'speed', label: 'Speed', kind: 'slider', min: 0, max: 2, step: 0.01, value: 1 },
+            { name: 'on', label: 'On', kind: 'bool', value: true },
+            { name: 'word', label: 'Word', kind: 'text', value: 'a b' },
+            { name: 'tint', label: 'Tint', kind: 'color', value: '1.00000 0.00000 0.00000' },
+            {
+              name: 'side',
+              label: 'Side',
+              kind: 'combo',
+              value: '1',
+              options: [
+                { label: 'Left', value: '1' },
+                { label: 'Right', value: '2' },
+              ],
+            },
+          ],
+        })
+      } finally {
+        await close()
+      }
+    },
+    30000,
+  )
+
+  it.skipIf(!canStream)(
+    'takes hue from 0 to 1 and wraps it, as Wallpaper Engine does',
+    async () => {
+      const document = newDocument('hue', WIDTH, HEIGHT)
+      Object.assign(document.layers[0], { visible: false })
+      const script = `import * as WEColor from 'WEColor'
+        export const update = () => WEColor.hsv2rgb({ x: 4 + WEColor.rgb2hsv(new Vec3(0, 1, 0)).x, y: 1, z: 1 })`
+      Object.assign(document, { scene: { values: {}, scripts: { clearcolor: script } } })
+      expect(at(await render('hue', document, true), 320, 180)).toEqual([0, 255, 0])
     },
     30000,
   )

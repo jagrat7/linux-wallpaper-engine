@@ -3,6 +3,8 @@ import * as fs from 'node:fs/promises'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {
+  PARTICLE_SCRIPT_KEYS,
+  type ScriptConsole,
   MAKER_DOCUMENT_FILE,
   MAKER_DOCUMENT_VERSION,
   MAKER_FRAME_HEADER_BYTES,
@@ -38,8 +40,8 @@ import {
   scripted,
   LIVE_LAYER,
   vector,
-  scriptErrors,
-  collectScriptErrors,
+  scriptConsoles,
+  collectScriptOutput,
 } from './maker-scripts'
 import { hostExecFileAsync, hostSpawn } from './host'
 
@@ -123,7 +125,10 @@ function sceneOptions(scene: MakerSceneSettings | undefined, known: ReadonlySet<
     MAKER_SCENE_OPTIONS.map((option) => {
       const value = makerEffectValue(settings, option)
       const written = option.control === 'color' ? unitColor(String(value)) : value
-      return [option.key, bound(written, settings.bindings?.[option.key], known)]
+      return [
+        option.key,
+        scripted(bound(written, settings.bindings?.[option.key], known), settings, option.key),
+      ]
     }),
   )
 }
@@ -153,7 +158,8 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
       } else if (isMakerPropertyActive(instance, definition, property)) {
         constantshadervalues[property.key] = scripted(
           bound(makerEffectValue(instance, property), instance.bindings?.[property.key], known),
-          instance.scripts?.[property.key],
+          instance,
+          property.key,
         )
       }
     }
@@ -171,7 +177,11 @@ function effectObject(instance: MakerEffectInstance, known: ReadonlySet<string>)
     id: instance.id,
     name: '',
     passes,
-    visible: bound(instance.visible, instance.bindings?.visible, known),
+    visible: scripted(
+      bound(instance.visible, instance.bindings?.visible, known),
+      instance,
+      'visible',
+    ),
   }
 }
 
@@ -281,11 +291,16 @@ function layerObject(
   if (!preset) return null
   const { color, ...numbers } = layer.overrides ?? {}
   const tint = color === undefined ? WHITE : unitColor(color)
-  const instanceoverride = {
+  const instanceoverride: Record<string, unknown> = {
     ...Object.fromEntries(
       Object.entries(numbers).filter(([, value]) => value !== undefined && value !== 1),
     ),
     ...(tint !== WHITE && { colorn: tint }),
+  }
+  for (const key of PARTICLE_SCRIPT_KEYS) {
+    if (!layer.scripts?.[key]?.trim()) continue
+    const value = instanceoverride[key] ?? (key === 'colorn' ? WHITE : 1)
+    instanceoverride[key] = scripted(value, layer, key)
   }
   return {
     ...base,
@@ -898,22 +913,22 @@ export function streamProject({
   const proc = hostSpawn('linux-wallpaperengine', args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     // QuickJS persists localStorage under HOME, separately from scene.json.
-    ...(testSession && { env: { ...process.env, HOME: projectDir } }),
+    ...(testSession && { env: { ...process.env, HOME: projectDir, LWE_SCRIPT_CONSOLE: '1' } }),
   })
   const { exited, detail } = watchRenderer(proc)
   if (live || testSession) void exited.then(() => removeLiveCopy(projectDir))
   if (testSession) {
-    const errors = new Map<string, string>()
-    scriptErrors.set(testSession, errors)
+    const output: ScriptConsole = { errors: {}, logs: [], properties: {} }
+    scriptConsoles.set(testSession, output)
     let partial = ''
     proc.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
       const lines = (partial + chunk).split('\n')
-      partial = lines.pop()!.slice(-4000)
-      for (const line of lines) collectScriptErrors(errors, line)
+      partial = lines.pop()!.slice(-20_000)
+      for (const line of lines) collectScriptOutput(output, line)
     })
     // The console can still read why a renderer stopped on its own
     void exited.then(() => {
-      setTimeout(() => scriptErrors.delete(testSession), 30_000).unref()
+      setTimeout(() => scriptConsoles.delete(testSession), 30_000).unref()
     })
   }
   const frames = proc.stdio[3]
@@ -1002,8 +1017,8 @@ export async function makerPreviewResponse(
   const url = new URL(request.url)
   const testSession = url.searchParams.get('test')
   if (url.searchParams.has('console')) {
-    const errors = scriptErrors.get(testSession ?? '') ?? []
-    return Response.json(Object.fromEntries(errors), { headers })
+    const output = scriptConsoles.get(testSession ?? '') ?? { errors: {}, logs: [], properties: {} }
+    return Response.json(output, { headers })
   }
   const test = request.method === 'POST' && url.searchParams.has('draft')
   if (!test && request.method === 'POST') {
