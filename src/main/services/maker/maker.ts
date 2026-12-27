@@ -71,6 +71,9 @@ export class MakerService extends Context.Service<
       const settings = yield* SettingsService
       // One permit, so edits and captures run in the order they came
       const turn = yield* Semaphore.make(1)
+      // Held while projects are read or written: a project listed halfway through its save would
+      // look gone, and close its editor
+      const files = yield* Semaphore.make(1)
       // Each runs in a fiber of its own here, so leaving the editor never cuts a save short
       const work = yield* FiberSet.make()
       // The renders still waiting their turn, by project
@@ -105,7 +108,10 @@ export class MakerService extends Context.Service<
       const snapshot = Effect.gen(function* () {
         const found = yield* install
         const [{ installed, accepts }, projects] = yield* Effect.all(
-          [engine, Effect.promise(async () => (found ? readProjects(found.root) : []))],
+          [
+            engine,
+            files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
+          ],
           { concurrency: 'unbounded' },
         )
         return {
@@ -133,7 +139,9 @@ export class MakerService extends Context.Service<
             return { success: true, live } satisfies MakerResult
           }
           const { root, assetsDir } = yield* folders
-          const result = yield* fromPromise(() => writeAction(action, root, assetsDir))
+          const result = yield* files.withPermit(
+            fromPromise(() => writeAction(action, root, assetsDir)),
+          )
           if (result.success && (action.kind === 'create' || action.kind === 'delete')) {
             invalidation.emit('wallpaper.getWallpapers')
           }
