@@ -91,7 +91,7 @@ const SocketLive = isElectronRenderer()
 export class AppClient extends Context.Service<
   AppClient,
   RpcClient.RpcClient.Flat<AppRpc, RpcClientError.RpcClientError>
->()('linux-wallpaper-engine/AppClient') {}
+>()('wallpaperx/AppClient') {}
 
 /** A query: the procedure and the input its atom reads. */
 interface QueryKey {

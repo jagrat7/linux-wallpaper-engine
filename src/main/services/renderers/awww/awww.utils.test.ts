@@ -37,7 +37,7 @@ const hash8 = (text: string) => createHash('sha256').update(text).digest('hex').
 describe('awwwNamespace', () => {
   it('is wallpaperx- and the first 8 hex digits of the SHA-256 of the cache folder', () => {
     expect(awwwNamespace({ XDG_CACHE_HOME: '/home/u/.cache' })).toBe(
-      `wallpaperx-${hash8('/home/u/.cache/linux-wallpaper-engine')}`,
+      `wallpaperx-${hash8('/home/u/.cache/wallpaperx')}`,
     )
   })
 
@@ -65,10 +65,10 @@ describe('awwwNamespace', () => {
 
 describe('the cache folder and environment', () => {
   it("keeps awww's cache under the app's own folder, never the user's ~/.cache/awww", () => {
-    expect(awwwCacheHome({ XDG_CACHE_HOME: '/c' })).toBe('/c/linux-wallpaper-engine')
-    expect(awwwCacheDir({ XDG_CACHE_HOME: '/c' })).toBe('/c/linux-wallpaper-engine/awww')
+    expect(awwwCacheHome({ XDG_CACHE_HOME: '/c' })).toBe('/c/wallpaperx')
+    expect(awwwCacheDir({ XDG_CACHE_HOME: '/c' })).toBe('/c/wallpaperx/awww')
     // An empty XDG_CACHE_HOME means the default, as the spec says
-    expect(awwwCacheHome({ XDG_CACHE_HOME: '' })).toMatch(/\/\.cache\/linux-wallpaper-engine$/)
+    expect(awwwCacheHome({ XDG_CACHE_HOME: '' })).toMatch(/\/\.cache\/wallpaperx$/)
   })
 
   it("drops the user's AWWW_* variables, INVERT_Y and NOTIFY_SOCKET, keeps the rest, and sets the cache home", () => {

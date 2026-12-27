@@ -1103,8 +1103,8 @@ export function previewSize(width: number, height: number, longestSide = MAKER_P
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const HYPRLAND_PREVIEW_RULE = {
-  on: 'hl.window_rule({ name = "lwe-maker-preview", enabled = true, match = { title = "^wallpaperengine$", class = "^$" }, workspace = "special:lwe-maker-preview silent", no_focus = true, no_initial_focus = true, render_unfocused = true, no_anim = true })',
-  off: 'hl.window_rule({ name = "lwe-maker-preview", enabled = false })',
+  on: 'hl.window_rule({ name = "wpx-maker-preview", enabled = true, match = { title = "^wallpaperengine$", class = "^$" }, workspace = "special:wpx-maker-preview silent", no_focus = true, no_initial_focus = true, render_unfocused = true, no_anim = true })',
+  off: 'hl.window_rule({ name = "wpx-maker-preview", enabled = false })',
 }
 let previewsRendering = 0
 let previewRuleChange: Promise<unknown> = Promise.resolve()
@@ -1191,7 +1191,7 @@ export async function renderProject({
   headless = false,
 }: RenderOptions): Promise<Buffer> {
   const fps = Math.min(60, Math.max(1, Math.round((CAPTURE_FRAME * 1000) / settleMs)))
-  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-'))
+  const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'wpx-maker-'))
   const screenshot = path.join(scratch, 'frame.png')
   const args = [
     ...(headless ? ['--headless'] : []),

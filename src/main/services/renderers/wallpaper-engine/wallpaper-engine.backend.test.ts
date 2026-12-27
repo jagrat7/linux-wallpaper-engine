@@ -10,11 +10,11 @@ import { RendererService } from '../renderer'
 // The Wallpaper Engine renderer with the real linux-wallpaperengine, on a virtual
 // display with software OpenGL. The release workflow runs these through
 // `bun run test:backend` (.github/workflows/backend-test.yml); without
-// LWE_REAL_BACKEND, the path of the real program, they are skipped.
+// WPX_REAL_BACKEND, the path of the real program, they are skipped.
 
-const REAL = process.env.LWE_REAL_BACKEND
+const REAL = process.env.WPX_REAL_BACKEND
 /** A screen of the virtual display, as `xrandr` names it, for `--screen-root`. */
-const SCREEN = process.env.LWE_REAL_SCREEN
+const SCREEN = process.env.WPX_REAL_SCREEN
 const VIDEO = path.join(import.meta.dirname, 'fixtures/video-wallpaper')
 const PLAYS = '700000001'
 const BROKEN = '700000002'

@@ -6,14 +6,14 @@ import { afterAll, afterEach, describe, expect, it } from 'vite-plus/test'
 import { params } from '#test/helpers/arbitraries'
 import { hostCommandExists, resolveHostCommand } from './host'
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-host-'))
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wpx-host-'))
 const folder = (name: string) => {
   const dir = path.join(root, name)
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
 const write = (dir: string, mode: number) => {
-  const file = path.join(dir, 'lwe-backend')
+  const file = path.join(dir, 'wpx-backend')
   fs.writeFileSync(file, '#!/bin/sh\n', { mode })
   return file
 }
@@ -29,14 +29,14 @@ describe('hostCommandExists', () => {
     const dir = folder('runnable')
     write(dir, 0o755)
     process.env.PATH = dir
-    expect(await hostCommandExists('lwe-backend')).toBe(true)
+    expect(await hostCommandExists('wpx-backend')).toBe(true)
   })
 
   it('passes over a copy without execute permission', async () => {
     const dir = folder('not-runnable')
     write(dir, 0o644)
     process.env.PATH = dir
-    expect(await hostCommandExists('lwe-backend')).toBe(false)
+    expect(await hostCommandExists('wpx-backend')).toBe(false)
   })
 
   it('keeps looking after a copy it cannot run', async () => {
@@ -45,7 +45,7 @@ describe('hostCommandExists', () => {
     write(blocked, 0o644)
     write(runnable, 0o755)
     process.env.PATH = [blocked, runnable].join(path.delimiter)
-    expect(await hostCommandExists('lwe-backend')).toBe(true)
+    expect(await hostCommandExists('wpx-backend')).toBe(true)
   })
 
   it('checks a path as it is, and never counts a folder', async () => {
@@ -70,7 +70,7 @@ describe('resolveHostCommand', () => {
           const dirs = entries.map((entry, index) => {
             const dir = path.join(folders, String(index))
             fs.mkdirSync(dir, { recursive: true })
-            const file = path.join(dir, 'lwe-tool')
+            const file = path.join(dir, 'wpx-tool')
             if (entry === 'runnable') fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o755 })
             if (entry === 'not-runnable') fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o644 })
             if (entry === 'folder') fs.mkdirSync(file)
@@ -78,8 +78,8 @@ describe('resolveHostCommand', () => {
           })
           process.env.PATH = dirs.join(path.delimiter)
           const first = entries.indexOf('runnable')
-          expect(await resolveHostCommand('lwe-tool')).toBe(
-            first === -1 ? undefined : path.join(dirs[first], 'lwe-tool'),
+          expect(await resolveHostCommand('wpx-tool')).toBe(
+            first === -1 ? undefined : path.join(dirs[first], 'wpx-tool'),
           )
         },
       ),

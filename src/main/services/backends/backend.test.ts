@@ -688,7 +688,7 @@ const isHelper = (pid: number): boolean => {
   try {
     const environ = fs.readFileSync(`/proc/${pid}/environ`, 'utf8')
     const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')
-    return environ.includes(`LWE_TEST_RUN=${env.runId}`) && cmdline === 'sleep\u0000600\u0000'
+    return environ.includes(`WPX_TEST_RUN=${env.runId}`) && cmdline === 'sleep\u0000600\u0000'
   } catch {
     return false
   }

@@ -5,7 +5,7 @@ import { REMOTE_DOWNLOADS_FOLDER, type RemoteId } from '@wallpaperx/contracts/re
 
 /**
  * The folder the app manages for `remote`'s downloads, such as
- * `~/.config/Linux Wallpaper Engine/downloads/wallhaven`. The remote writes it
+ * `~/.config/wallpaperx/downloads/wallhaven`. The remote writes it
  * and the provider with the same id reads it. Electron loads on first use, so
  * modules that read the library load without it.
  */

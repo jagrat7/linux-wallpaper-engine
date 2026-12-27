@@ -18,7 +18,7 @@ export function acceptingSocketServer() {
       Queue.offerAllUnsafe(queue, waiting.splice(0))
       connections = queue
       return SocketServer.SocketServer.of({
-        address: NetAddress.unixPathAddress('linux-wallpaper-engine'),
+        address: NetAddress.unixPathAddress('wallpaperx'),
         run: (handler) =>
           Queue.take(queue).pipe(
             Effect.flatMap((connection) =>

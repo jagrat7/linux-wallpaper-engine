@@ -39,9 +39,9 @@ const assetsDir = path.join(
   '.local/share/Steam/steamapps/common/wallpaper_engine/assets',
 )
 // Rendering opens a renderer window for a second per capture, so it is opt-in:
-//   LWE_RENDER_TESTS=1 bun run test src/main/utils/maker-project.integration.test.ts
+//   WPX_RENDER_TESTS=1 bun run test src/main/utils/maker-project.integration.test.ts
 const canRender =
-  process.env.LWE_RENDER_TESTS === '1' &&
+  process.env.WPX_RENDER_TESTS === '1' &&
   existsSync(assetsDir) &&
   (await hostCommandExists('linux-wallpaperengine'))
 
@@ -57,7 +57,7 @@ const canAnimateModels = canStream && /\s--check-model\s/.test(help)
 
 const WIDTH = 640
 const HEIGHT = 360
-const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-test-'))
+const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'wpx-maker-test-'))
 const projects = path.join(scratch, 'projects')
 
 afterAll(async () => {

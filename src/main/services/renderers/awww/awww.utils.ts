@@ -28,7 +28,7 @@ export const awwwNamespace = (env: NodeJS.ProcessEnv = process.env): string =>
  * is emptied before each daemon starts, so the daemon has nothing to bring back.
  */
 export const awwwCacheHome = (env: NodeJS.ProcessEnv = process.env): string =>
-  path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'linux-wallpaper-engine')
+  path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'wallpaperx')
 
 /** The folder awww keeps its cache in under `awwwCacheHome`, emptied before each daemon starts. */
 export const awwwCacheDir = (env: NodeJS.ProcessEnv = process.env): string =>
