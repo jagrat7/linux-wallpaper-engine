@@ -601,7 +601,13 @@ describe('scene project generator', () => {
 
   it('gives edits that can be shown live the same shape, and any other a new one', () => {
     const document = rippling()
-    document.layers.push(...composed(0).layers.slice(2))
+    document.layers.push(...composed(0).layers.slice(2), {
+      kind: 'group',
+      id: 60,
+      name: 'Group',
+      visible: true,
+      origin: [320, 180],
+    })
     const { shape, values } = bindDocument(document)
     const edited = (edit: (layers: any[]) => void) => {
       const copy = structuredClone(document)
@@ -611,6 +617,7 @@ describe('scene project generator', () => {
     for (const edit of [
       ([picture]: any[]) => (picture.rotation = 30),
       ([picture]: any[]) => (picture.tiltY = 30),
+      (layers: any[]) => (layers.at(-1).tiltY = 30),
       ([picture]: any[]) => (picture.effects[0].values.ripplestrength = 0.1),
       ([, solid]: any[]) => Object.assign(solid, { origin: [10, 20], color: '0 1 0' }),
     ]) {

@@ -17,6 +17,7 @@ import {
   layerLabel,
   layerBox,
   particleNote,
+  presetPerspective,
   setCaption,
   setLayerGroup,
   showLayerWhen,
@@ -150,7 +151,15 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                     checked={box.perspective ?? false}
                     disabled={box.inheritedPerspective}
                     onCheckedChange={(perspective) =>
-                      update('perspective', (current) => ({ ...current, perspective }))
+                      update('perspective', (current) => ({
+                        ...current,
+                        // As its preset has it, a particle layer leaves it to the preset
+                        perspective:
+                          current.kind === 'particle' &&
+                          perspective === presetPerspective(current.preset)
+                            ? undefined
+                            : perspective,
+                      }))
                     }
                     aria-labelledby={labelId}
                     className="ml-auto"
@@ -299,7 +308,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                   update('preset', (current) => {
                     const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
                     return current.kind === 'particle' && preset
-                      ? { ...current, preset: preset.id, name: preset.name }
+                      ? { ...current, preset: preset.id, name: preset.name, perspective: undefined }
                       : current
                   })
                 }

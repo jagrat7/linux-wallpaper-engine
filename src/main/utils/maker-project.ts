@@ -809,7 +809,7 @@ export function bindDocument(document: MakerDocument) {
     // Particles start at random, so nothing tells whether a live edit draws them right
     if (object.font || object.particle) continue
     if (object.image) Object.assign(object, { ...LIVE_LAYER, ...object })
-    else object.angles ??= LIVE_LAYER.angles
+    else if (!object.sound) object.angles ??= LIVE_LAYER.angles
     bind(object, object.id, ['origin', ...Object.keys(LIVE_LAYER)])
     for (const effect of object.effects ?? []) {
       // Its ripples build on the frames before

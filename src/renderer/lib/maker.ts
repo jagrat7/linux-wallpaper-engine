@@ -167,7 +167,10 @@ export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocu
   layers: keepGroupsTogether(inOrder(document.layers, ids.toReversed())),
 })
 
-/** Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`). */
+/**
+ * Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`).
+ * It keeps its place and turn on the canvas, whichever way the groups are turned.
+ */
 export const setLayerGroup = (
   document: MakerDocument,
   id: number,
@@ -177,7 +180,7 @@ export const setLayerGroup = (
   layers: keepGroupsTogether(
     document.layers.map((layer) =>
       layer.id === id && (layer.kind === 'image' || layer.kind === 'solid')
-        ? { ...layer, parent }
+        ? regroup(layer, parent, document)
         : layer,
     ),
   ),
@@ -189,7 +192,9 @@ export const removeLayer = (document: MakerDocument, id: number): MakerDocument 
     ...document,
     layers: document.layers.flatMap((layer) => {
       if (layer.id === id) return []
-      return layerGroup(layer) === id ? [{ ...layer, parent: undefined }] : [layer]
+      return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
+        ? [regroup(layer, undefined, document)]
+        : [layer]
     }),
   })
 
@@ -204,13 +209,16 @@ export const defaultTextSize = (document: MakerDocument): number =>
   Math.max(16, Math.round(document.height / 12))
 
 // One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
-const placeOnAxis = (value: number, current: number, size: number) =>
-  value === current || value === size / 2 ? value : Math.round(Math.min(size, Math.max(0, value)))
+const placeOnAxis = (value: number, current: number, size: number, free: boolean) => {
+  if (value === current || value === size / 2) return value
+  return Math.round(free ? value : Math.min(size, Math.max(0, value)))
+}
 
 /**
  * Moves a layer's centre to a point on the canvas, in whole pixels from the top left. The exact
  * centre and an axis left as it was are kept, even off the pixel grid on an odd-sized canvas. A
- * move that changes nothing returns the same document, so it is not an edit.
+ * move that changes nothing returns the same document, so it is not an edit. In a turned group a
+ * layer's own place can lie past the canvas while it shows on it, so there it is not a limit.
  */
 export function moveLayer(
   document: MakerDocument,
@@ -219,8 +227,9 @@ export function moveLayer(
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
   if (!layer) return document
-  const x = placeOnAxis(origin[0], layer.origin[0], document.width)
-  const y = placeOnAxis(origin[1], layer.origin[1], document.height)
+  const free = layerBox(layer, document).parentAxes !== undefined
+  const x = placeOnAxis(origin[0], layer.origin[0], document.width, free)
+  const y = placeOnAxis(origin[1], layer.origin[1], document.height, free)
   if (x === layer.origin[0] && y === layer.origin[1]) return document
   // A group's layers move by as much as it does
   const [dx, dy] = [x - layer.origin[0], y - layer.origin[1]]
@@ -830,6 +839,10 @@ const TEXT_HEIGHT_PER_POINT = 1.3
 // A particle layer or group has no size of its own; it is picked within this share of the canvas
 const PARTICLE_REACH = 0.04
 
+/** Whether a particle preset draws its near side larger by itself. */
+export const presetPerspective = (preset: string): boolean =>
+  MAKER_PARTICLE_PRESETS.find(({ id }) => id === preset)?.perspective ?? false
+
 /**
  * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
  * or a small square around a particle emitter or a group's centre.
@@ -854,11 +867,8 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
   if (layer.tiltX) box.tiltX = layer.tiltX
   if (layer.tiltY) box.tiltY = layer.tiltY
   if (layer.rotation) box.rotation = layer.rotation
-  const preset =
-    layer.kind === 'particle'
-      ? MAKER_PARTICLE_PRESETS.find(({ id }) => id === layer.preset)
-      : undefined
-  if (layer.kind !== 'group' && (layer.perspective ?? preset?.perspective)) box.perspective = true
+  const preset = layer.kind === 'particle' && presetPerspective(layer.preset)
+  if (layer.kind !== 'group' && (layer.perspective ?? preset)) box.perspective = true
 
   const parent = layerGroup(layer)
   const group = parent === undefined ? undefined : document.layers.find(({ id }) => id === parent)
@@ -995,6 +1005,66 @@ export function boxAxes(box: CanvasBox): Axes {
   return parent
     ? [rotate(parent, local[0]), rotate(parent, local[1]), rotate(parent, local[2])]
     : local
+}
+
+// How far along a turned group's sides goes that far across and down the canvas, seen flat. A
+// group seen edge-on has no such distance, so it counts as not turned
+function alongGroup([across, down]: Axes, dx: number, dy: number): [number, number] {
+  const area = across[0] * down[1] - down[0] * across[1]
+  if (Math.abs(area) < 1e-6) return [dx, dy]
+  return [(dx * down[1] - dy * down[0]) / area, (dy * across[0] - dx * across[1]) / area]
+}
+
+/** A layer's place after a step across the canvas, which a turned group's layers show turned. */
+export function stepLayer(layer: MakerLayer, document: MakerDocument, dx: number, dy: number) {
+  const group = layerBox(layer, document).parentAxes
+  const [x, y] = group ? alongGroup(group, dx, dy) : [dx, dy]
+  return [layer.origin[0] + x, layer.origin[1] + y] as const
+}
+
+// The angles `axes` would build these from
+function anglesOf([across, down, facing]: Axes) {
+  const edgeOn = Math.abs(across[2]) > 1 - 1e-9
+  const degrees = [
+    edgeOn ? Math.atan2(-facing[1], down[1]) : Math.atan2(down[2], facing[2]),
+    Math.asin(Math.max(-1, Math.min(1, -across[2]))),
+    edgeOn ? 0 : Math.atan2(across[1], across[0]),
+  ]
+  const [tiltX, tiltY, rotation] = degrees.map(
+    (radians) => Math.round((radians * 180_000) / Math.PI) / 1000 || undefined,
+  )
+  return { tiltX, tiltY, rotation }
+}
+
+/** A layer moved to another group, or out of one, that still shows where and how it did. */
+function regroup(
+  layer: MakerLayer & { kind: 'image' | 'solid' },
+  parent: number | undefined,
+  document: MakerDocument,
+): MakerLayer {
+  const box = layerBox(layer, document)
+  const group = document.layers.find(({ id }) => id === parent)
+  const turned =
+    (group?.kind === 'group' || group?.kind === 'image') &&
+    (group.rotation || group.tiltX || group.tiltY)
+      ? group
+      : null
+  if (!turned && !box.parentAxes) return { ...layer, parent }
+  const sides = axes(turned ?? {})
+  const [gx, gy] = turned?.origin ?? [0, 0]
+  const [x, y] = alongGroup(sides, box.left + box.width / 2 - gx, box.top + box.height / 2 - gy)
+  const within = ([a, b, c]: Axes, side: Vector): Vector => [
+    dot(a, side),
+    dot(b, side),
+    dot(c, side),
+  ]
+  const [across, down, facing] = boxAxes(box)
+  return {
+    ...layer,
+    parent,
+    origin: [Math.round(gx + x), Math.round(gy + y)],
+    ...anglesOf([within(sides, across), within(sides, down), within(sides, facing)]),
+  }
 }
 
 /**

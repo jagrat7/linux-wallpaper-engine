@@ -18,6 +18,7 @@ import {
   addParticleLayer,
   addSolidLayer,
   addTextLayer,
+  boxAxes,
   editedAgo,
   effectNote,
   isAngleProperty,
@@ -42,6 +43,7 @@ import {
   setCaption,
   setLayerGroup,
   showLayerWhen,
+  stepLayer,
   toggleCaptionInput,
   searchMakerEffects,
   setSceneValue,
@@ -349,7 +351,8 @@ describe('layers on the canvas', () => {
   it('keeps the grabbed spot of a layer in a turned group under the pointer', () => {
     const across = fc.integer({ min: -50, max: 50 })
     const down = fc.integer({ min: -15, max: 15 })
-    const move = fc.integer({ min: -80, max: 80 })
+    // Far enough that the layer's own place leaves the canvas
+    const move = fc.integer({ min: -1500, max: 1500 })
     fc.assert(
       fc.property(
         fc.tuple(angles, angles, fc.boolean()),
@@ -362,11 +365,56 @@ describe('layers on the canvas', () => {
           const after = shows([900 + dx, 560 + dy], ...spot)
           fc.pre(facing > 0.1 && Math.abs(tilted(group, [0, 0, 1])[2]) > 0.1)
           fc.pre(!before.behind && !after.behind)
-          const target = layerDrag(layer, document, before.point)(...after.point)
-          expect(target?.[0]).toBeCloseTo(900 + dx, 3)
-          expect(target?.[1]).toBeCloseTo(560 + dy, 3)
+          const target = layerDrag(layer, document, before.point)(...after.point)!
+          const moved = moveLayer(document, 19, target).layers.find(({ id }) => id === 19)
+          expect(moved?.origin).toEqual([900 + dx, 560 + dy])
         },
       ),
+      params(300),
+    )
+  })
+
+  it('steps a layer in a turned group across the canvas, not along the group', () => {
+    const turn = { rotation: 180, tiltX: 0, tiltY: 0 }
+    const flat = { rotation: 0, tiltX: 0, tiltY: 0, perspective: false }
+    const { document } = member(turn, flat, [900, 560])
+    const before = layerBox(document.layers.at(-2)!, document)
+    const layer = document.layers.find(({ id }) => id === 19)!
+    const moved = moveLayer(document, 19, stepLayer(layer, document, 10, 0))
+    const after = layerBox(
+      moved.layers.find(({ id }) => id === 19)!,
+      moved,
+    )
+    expect(after.left - before.left).toBeCloseTo(10)
+    expect(after.top - before.top).toBeCloseTo(0)
+  })
+
+  it('keeps a layer’s place and turn when it leaves, joins or outlives a turned group', () => {
+    const place = (document: MakerDocument) => {
+      const box = layerBox(
+        document.layers.find(({ id }) => id === 19)!,
+        document,
+      )
+      return {
+        at: [box.left + box.width / 2, box.top + box.height / 2],
+        sides: boxAxes(box).flat(),
+      }
+    }
+    fc.assert(
+      fc.property(angles, angles, (group, own) => {
+        const { document } = member(group, { ...own, perspective: false }, [900, 560])
+        fc.pre(Math.abs(tilted(group, [0, 0, 1])[2]) > 0.1)
+        const before = place(document)
+        const out = setLayerGroup(document, 19, undefined)
+        for (const next of [out, setLayerGroup(out, 19, 18), removeLayer(document, 18)]) {
+          const after = place(next)
+          // Places are whole pixels, which a turned group shows up to a pixel off
+          after.at.forEach((value, axis) =>
+            expect(Math.abs(value - before.at[axis])).toBeLessThan(2),
+          )
+          after.sides.forEach((value, index) => expect(value).toBeCloseTo(before.sides[index], 3))
+        }
+      }),
       params(300),
     )
   })

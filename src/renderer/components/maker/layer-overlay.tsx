@@ -13,6 +13,7 @@ import {
   layerReplacing,
   moveLayer,
   removeLayer,
+  stepLayer,
   unzoomPoint,
   zoomBox,
   type CanvasBox,
@@ -242,10 +243,11 @@ export function LayerOverlay({
             const step = event.shiftKey ? NUDGE.large : NUDGE.small
             change(
               (next) =>
-                moveLayer(next, selected.id, [
-                  selected.origin[0] + arrow[0] * step,
-                  selected.origin[1] + arrow[1] * step,
-                ]),
+                moveLayer(
+                  next,
+                  selected.id,
+                  stepLayer(selected, document, arrow[0] * step, arrow[1] * step),
+                ),
               { group: `nudge:${selected.id}` },
             )
           }}

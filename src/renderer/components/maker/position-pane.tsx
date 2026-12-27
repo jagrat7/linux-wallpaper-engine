@@ -1,6 +1,6 @@
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { changeLayer, layerKind, moveLayer } from '@/lib/maker'
+import { changeLayer, layerBox, layerKind, moveLayer } from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
 import { NumberField } from './number-field'
 import { ValueSlider } from './value-slider'
@@ -25,6 +25,8 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
     )
   }
 
+  // In a turned group a layer's own place can lie past the canvas
+  const free = layerBox(layer, document).parentAxes !== undefined
   const centred = layer.origin[0] === document.width / 2 && layer.origin[1] === document.height / 2
   const depth =
     layer.kind !== 'text' &&
@@ -62,8 +64,8 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
               prefix="x"
               value={Math.round(layer.origin[0])}
               step={1}
-              min={0}
-              max={document.width}
+              min={free ? undefined : 0}
+              max={free ? undefined : document.width}
               className="flex-1"
               onChange={(x) =>
                 change((current) => moveLayer(current, layer.id, [x, layer.origin[1]]))
@@ -74,8 +76,8 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
               prefix="y"
               value={Math.round(layer.origin[1])}
               step={1}
-              min={0}
-              max={document.height}
+              min={free ? undefined : 0}
+              max={free ? undefined : document.height}
               className="flex-1"
               onChange={(y) =>
                 change((current) => moveLayer(current, layer.id, [layer.origin[0], y]))
