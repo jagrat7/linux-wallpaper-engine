@@ -33,6 +33,7 @@ export interface ScriptTarget {
 export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) {
   const targets: ScriptTarget[] = []
   for (const layer of layers) {
+    if (layer.kind === 'path') continue
     const add = (key: string, label: string, type: string, module = key) => {
       const id = key + '_' + layer.id
       targets.push({
@@ -73,9 +74,10 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
     if (layer.kind === 'light') add('intensity', 'Strength', 'Number')
     else add('scale', 'Scale', 'Vec3')
     if (layer.kind === 'image') add('brightness', 'Brightness', 'Number')
-    add('angles', 'Rotation', 'Vec3 · degrees')
+    if (!('follow' in layer && layer.follow?.align)) add('angles', 'Rotation', 'Vec3 · degrees')
     add('visible', 'Shown', 'Boolean')
-    add('origin', 'Position', 'Vec3 · Y increases upwards')
+    if (!('follow' in layer && layer.follow))
+      add('origin', 'Position', 'Vec3 · Y increases upwards')
     if (layer.kind === 'image' || layer.kind === 'solid' || layer.kind === 'particle')
       add('parallaxDepth', 'Parallax depth', 'Vec2')
     for (const effect of makerLayerEffects(layer)) {

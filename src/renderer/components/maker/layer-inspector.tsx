@@ -21,6 +21,7 @@ import {
   changeLayer,
   keyed,
   layerLabel,
+  layerLocked,
   layerBox,
   particleNote,
   presetPerspective,
@@ -33,6 +34,7 @@ import {
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
+import { FollowSettings, PathSettings } from './path-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
@@ -40,6 +42,8 @@ import { InspectorRow } from './inspector-row'
 import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
 import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
+import { NameField } from './name-field'
+import { SwitchRow } from './switch-row'
 import { ValueSlider } from './value-slider'
 
 const BLEND_OPTIONS = MAKER_BLEND_MODES.map((label, value) => ({ label, value: String(value) }))
@@ -124,38 +128,55 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
   }
 
   const box = layerBox(layer, document)
+  const locked = layerLocked(document, layer)
   const numbers: { [Field in (typeof IMAGE_VALUES)[number]['field']]?: number } =
     isMakerLayerTurnable(layer) ? layer : {}
   return (
     <div>
+      <InspectorRow label="Name">
+        {() => (
+          <NameField
+            label="Layer name"
+            text={layer.name}
+            onRename={(name) => update('name', (current) => ({ ...current, name }))}
+          />
+        )}
+      </InspectorRow>
+      {layer.kind === 'path' && <PathSettings path={layer} change={change} />}
+      {isMakerLayerTurnable(layer) && !locked && (
+        <FollowSettings layer={layer} document={document} change={change} />
+      )}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
       {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
 
       {isMakerLayerTurnable(layer) && (
         <>
-          {(layer.kind === 'image' ? IMAGE_VALUES : ANGLES).map(
-            ({ field, label, initial, ...range }) => {
-              const value = numbers[field] ?? initial
-              const set = (next: number | undefined) =>
-                update(field, (current) => ({ ...current, [field]: next }))
-              return (
-                <InspectorRow
-                  key={field}
-                  animated={
-                    field !== 'tiltX' &&
-                    field !== 'tiltY' &&
-                    keyed(layer, field === 'rotation' ? 'angles' : field)
-                  }
-                  label={label}
-                  onReset={value === initial ? undefined : () => set(undefined)}
-                >
-                  {(labelId) => (
-                    <ValueSlider {...range} value={value} labelledBy={labelId} onChange={set} />
-                  )}
-                </InspectorRow>
-              )
-            },
-          )}
+          {IMAGE_VALUES.filter(({ field }) => {
+            if (field === 'alpha') return ['image', 'text', 'solid'].includes(layer.kind)
+            if (field === 'brightness') return layer.kind === 'image'
+            if (field === 'rotation' && layer.follow?.align) return false
+            return !locked
+          }).map(({ field, label, initial, ...range }) => {
+            const value = numbers[field] ?? initial
+            const set = (next: number | undefined) =>
+              update(field, (current) => ({ ...current, [field]: next }))
+            return (
+              <InspectorRow
+                key={field}
+                animated={
+                  field !== 'tiltX' &&
+                  field !== 'tiltY' &&
+                  keyed(layer, field === 'rotation' ? 'angles' : field)
+                }
+                label={label}
+                onReset={value === initial ? undefined : () => set(undefined)}
+              >
+                {(labelId) => (
+                  <ValueSlider {...range} value={value} labelledBy={labelId} onChange={set} />
+                )}
+              </InspectorRow>
+            )
+          })}
           {layer.kind !== 'group' &&
             (layer.kind === 'particle' ||
               box.tiltX ||
@@ -241,6 +262,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         </p>
       )}
       {layer.kind === 'model' &&
+        !locked &&
         (['X', 'Y', 'Z'] as const).map((axis, index) => {
           const set = (degrees: number) =>
             update(`rotation${axis}`, (current) => {
@@ -319,6 +341,13 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
+          {!layer.outline && layer.blur === undefined && !layer.shadow && (
+            <SwitchRow
+              label="Smooth scaling"
+              checked={layer.smooth ?? false}
+              onChange={(smooth) => setText({ smooth })}
+            />
+          )}
           <InspectorRow label="Size" animated={keyed(layer, 'pointsize')}>
             {(labelId) => (
               <ValueSlider
@@ -380,7 +409,17 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                   update('preset', (current) => {
                     const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
                     return current.kind === 'particle' && preset
-                      ? { ...current, preset: preset.id, name: preset.name, perspective: undefined }
+                      ? {
+                          ...current,
+                          preset: preset.id,
+                          name:
+                            current.name ===
+                            MAKER_PARTICLE_OPTIONS.find((entry) => entry.id === current.preset)
+                              ?.name
+                              ? preset.name
+                              : current.name,
+                          perspective: undefined,
+                        }
                       : current
                   })
                 }
@@ -491,6 +530,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                 {(labelId) => (
                   <Switch
                     checked={member.parent === layer.id}
+                    disabled={locked || layerLocked(document, member) || !!member.follow}
                     onCheckedChange={(inGroup) =>
                       change((current) =>
                         setLayerGroup(current, member.id, inGroup ? layer.id : undefined),

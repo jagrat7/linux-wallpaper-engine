@@ -1,5 +1,6 @@
 import {
   Box,
+  Spline,
   Folder,
   Image as ImageIcon,
   Layers,
@@ -21,5 +22,6 @@ export const LAYER_ICONS = {
   sound: Music,
   light: Lightbulb,
   group: Folder,
+  path: Spline,
   composition: Layers,
 } as const satisfies Record<NewLayerKind, unknown>

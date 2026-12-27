@@ -2,6 +2,30 @@ import { describe, expect, it } from 'vite-plus/test'
 import { TEX_FLAGS, encodeTex } from './tex'
 
 describe('encodeTex', () => {
+  it('writes every animated frame at its atlas offset with the original timing', () => {
+    const sheet = { width: 3, height: 2, durations: [0.125, 0.33, 0.2], pointFilter: false }
+    const image = {
+      width: 6,
+      height: 4,
+      rgba: new Uint8Array(6 * 4 * 4),
+      sheet,
+      flags: TEX_FLAGS.clampUvs,
+    }
+    const tex = encodeTex(image)
+    expect(tex.readUInt32LE(22)).toBe(TEX_FLAGS.animated | TEX_FLAGS.clampUvs)
+    const header = tex.indexOf('TEXS0003') + 9
+    expect([0, 4, 8].map((i) => tex.readUInt32LE(header + i))).toEqual([3, 3, 2])
+    const frame = (index: number) =>
+      Array.from({ length: 8 }, (_, i) => tex.readFloatLE(header + 12 + 32 * index + i * 4))
+    expect(frame(0)).toEqual([0, 0.125, 0, 0, 3, 0, 0, 2])
+    expect(frame(1)).toEqual([0, Math.fround(0.33), 3, 0, 3, 0, 0, 2])
+    expect(frame(2)).toEqual([0, Math.fround(0.2), 0, 2, 3, 0, 0, 2])
+    expect(() => encodeTex({ ...image, sheet: { ...sheet, width: 4 } })).toThrow(/texture size/)
+    expect(() => encodeTex({ ...image, sheet: { ...sheet, durations: [0.1, 0, 0.2] } })).toThrow(
+      /timing/,
+    )
+  })
+
   it('writes a mask as R8, a byte per pixel, as Wallpaper Engine does', () => {
     const gray = Uint8Array.of(0, 128, 255, 64, 32, 16)
     const tex = encodeTex({ width: 3, height: 2, gray, flags: TEX_FLAGS.clampUvs })

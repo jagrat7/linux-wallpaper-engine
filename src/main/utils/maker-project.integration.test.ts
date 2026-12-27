@@ -374,6 +374,128 @@ async function testScripts(id: string, document: MakerDocument) {
 }
 
 describe('scene project generator', () => {
+  const pathScene = (): MakerDocument => ({
+    ...newDocument('traversal', WIDTH, HEIGHT, null),
+    scene: { values: { clearcolor: '0 0 0' } },
+    layers: [
+      {
+        kind: 'path',
+        id: 17,
+        name: 'Path',
+        origin: [100, 180],
+        visible: true,
+        closed: false,
+        quality: 1,
+        points: [
+          { id: 1, mode: 'Auto', position: [0, 0] },
+          { id: 2, mode: 'Mirror', position: [440, 0], incoming: [-100, 0], outgoing: [100, 0] },
+        ],
+      },
+      {
+        kind: 'solid',
+        id: 18,
+        name: 'Ball',
+        origin: [20, 50],
+        size: [50, 30],
+        color: '1 0 0',
+        visible: true,
+        follow: { source: 17, progress: 0, align: true },
+        tracks: {
+          'pathprogress.0': [
+            { frame: 0, value: 0, linear: true },
+            { frame: 30, value: 1, linear: true },
+          ],
+        },
+        animations: { pathprogress: { timing: { mode: 'mirror', fps: 30, length: 30 } } },
+      },
+    ],
+  })
+
+  it('keeps the native path editable and bakes a follower into Linux channels only on export', () => {
+    const document = pathScene()
+    const before = structuredClone(document)
+    const [path, ball] = scene(document).objects
+    expect(path).toMatchObject({
+      pathquality: 1,
+      path: {
+        closed: false,
+        points: [
+          { id: 1, mode: 0, position: '0.00000 0.00000 0.00000' },
+          { id: 2, mode: 1, incoming: '-100.00000 0.00000 0.00000' },
+        ],
+      },
+    })
+    expect(ball.origin.animation.options).toMatchObject({ mode: 'mirror', length: 30 })
+    expect(ball.origin.animation.c0[15].value).toBeCloseTo(320, 0)
+    expect(ball.origin.animation.c0[30].value).toBeCloseTo(540)
+    expect(ball.angles.animation.c2[15].value).toBeCloseTo(0)
+    const native = buildProject(document, undefined, 'native').files.find(
+      (file) => file.path === 'scene.json',
+    )
+    expect(JSON.parse(String(native?.data)).objects[1]).toMatchObject({
+      pathsource: 17,
+      pathalign: true,
+      pathfollow: true,
+      origin: '0.00000 0.00000 0.00000',
+      pathprogress: {
+        animation: {
+          options: { mode: 'mirror' },
+          c0: [
+            { frame: 0, value: 0, front: { enabled: false } },
+            { frame: 30, value: 1, back: { enabled: false } },
+          ],
+        },
+      },
+    })
+    expect(document).toEqual(before)
+  })
+
+  it.skipIf(!canStream)(
+    'seeks a path follower out and back on the live renderer',
+    async () => {
+      const document = pathScene()
+      await write('wpx-traversal', document)
+      const reader = await openPreview('wpx-traversal')
+      const red = async (x: number) => (await reader.next())[(WIDTH * 180 + x) * 4]
+      try {
+        expect(await red(100)).toBeGreaterThan(200)
+        for (const [frame, x] of [
+          [15, 320],
+          [30, 540],
+          [45, 320],
+          [60, 100],
+        ]) {
+          await expect.poll(() => showInPreview('wpx-traversal', document, frame)).toBe(true)
+          await expect.poll(() => red(x)).toBeGreaterThan(200)
+        }
+      } finally {
+        await reader.close()
+      }
+      // A saved project plays the baked animation without any editor binding.
+      const playback = streamProject({
+        projectDir: path.join(projects, 'wpx-traversal'),
+        assetsDir,
+        width: WIDTH,
+        height: HEIGHT,
+        fps: 30,
+      }).getReader()
+      try {
+        await expect
+          .poll(
+            async () => {
+              const { value } = await playback.read()
+              return value?.[16 + (WIDTH * 180 + 320) * 4]
+            },
+            { interval: 10, timeout: 6000 },
+          )
+          .toBeGreaterThan(200)
+      } finally {
+        await playback.cancel()
+      }
+    },
+    30000,
+  )
+
   it('saves linked sibling references in both directions without modifying the document', () => {
     const doc = rippling()
     const layer = doc.layers[0]

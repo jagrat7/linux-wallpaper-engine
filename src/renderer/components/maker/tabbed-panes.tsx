@@ -7,6 +7,7 @@ import { HANDLE, SidebarSection, type SectionHandle } from './sidebar-section'
 
 interface TabbedPanesProps {
   section: PaneSection
+  divider: boolean
   /** The section's panes, left first. */
   panes: SidePane[]
   sectionRef: Ref<SectionHandle>
@@ -14,7 +15,7 @@ interface TabbedPanesProps {
 }
 
 /** Panes sharing one section as tabs, followed by its resize line. */
-export function TabbedPanes({ section, panes, sectionRef, onSelect }: TabbedPanesProps) {
+export function TabbedPanes({ section, panes, sectionRef, onSelect, divider }: TabbedPanesProps) {
   const shown = panes.find((pane) => pane.id === section.tab) ?? panes[0]
   // Before any size is kept, it starts as tall as the panes would be stacked
   const stacked = panes.reduce((sum, pane) => sum + Number.parseFloat(pane.defaultSize), 0)
@@ -46,7 +47,7 @@ export function TabbedPanes({ section, panes, sectionRef, onSelect }: TabbedPane
           </div>
         ))}
       </SidebarSection>
-      <ResizableHandle aria-label="Resize sections" className={HANDLE} />
+      {divider && <ResizableHandle aria-label="Resize sections" className={HANDLE} />}
     </>
   )
 }

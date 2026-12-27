@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import {
   Box,
+  ChevronDown,
   Folder,
   Image as ImageIcon,
   Layers,
@@ -9,6 +10,7 @@ import {
   Music,
   Plus,
   Sparkles,
+  Spline,
   Square,
   Type,
 } from 'lucide-react'
@@ -25,10 +27,11 @@ interface AddLayerMenuProps {
   /** Adds a layer of a kind; a picture, model or sound one asks for its file first. */
   onAdd: (kind: NewLayerKind) => void
   addingImage: boolean
+  browse: () => void
 }
 
 /** Adds a layer; it spins while a picture or sound is being added. */
-export function AddLayerMenu({ onAdd, addingImage }: AddLayerMenuProps) {
+export function AddLayerMenu({ onAdd, addingImage, browse }: AddLayerMenuProps) {
   // A caption is added once the menu has closed, so focus can go to its text and stay: added
   // straight away, it can unfold Effects and move the closing menu under the pointer, which takes
   // focus back. Other kinds put focus nowhere, so it goes back to Add
@@ -43,11 +46,25 @@ export function AddLayerMenu({ onAdd, addingImage }: AddLayerMenuProps) {
       {addingImage && (
         <Loader2 className="text-muted-foreground size-3 animate-spin" aria-label="Adding layer" />
       )}
+      <Button
+        size="xs"
+        className="flex-1"
+        variant="outline"
+        disabled={addingImage}
+        onClick={browse}
+      >
+        <Plus /> Add asset
+      </Button>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button size="xs" variant="ghost" disabled={addingImage}>
-            <Plus />
-            Add
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            disabled={addingImage}
+            aria-label="Quick add"
+            title="Quick add"
+          >
+            <ChevronDown />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -82,6 +99,10 @@ export function AddLayerMenu({ onAdd, addingImage }: AddLayerMenuProps) {
           <DropdownMenuItem onClick={() => add('composition')}>
             <Layers className="size-4" />
             Composition
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('path')}>
+            <Spline className="size-4" />
+            Path
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('light')}>
             <Lightbulb className="size-4" />

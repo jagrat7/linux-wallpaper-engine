@@ -13,18 +13,22 @@ function RootLayout() {
   const standalone = useRouterState({
     select: (state) => import.meta.env.DEV && state.location.pathname === '/design',
   })
-  // The library's grid and the project editor reach the window's edges
-  const fullWidth = useRouterState({
-    select: (state) => ['/', '/create/editor'].includes(state.location.pathname),
-  })
+  // The editor has its own navigation and needs the full height of the window.
+  const path = useRouterState({ select: (state) => state.location.pathname })
   if (standalone) return <Outlet />
   return (
     <ThemeProvider>
       <WallpaperSearchProvider>
         <WorkshopSearchProvider>
-          <AppShell className={fullWidth ? 'px-0' : undefined}>
-            <Outlet />
-          </AppShell>
+          {path === '/create/editor' ? (
+            <main className="bg-background h-screen overflow-hidden">
+              <Outlet />
+            </main>
+          ) : (
+            <AppShell className={path === '/' ? 'px-0' : undefined}>
+              <Outlet />
+            </AppShell>
+          )}
         </WorkshopSearchProvider>
       </WallpaperSearchProvider>
     </ThemeProvider>

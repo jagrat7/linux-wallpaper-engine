@@ -140,10 +140,7 @@ export function Timeline({
   }
   const toggle = current ? 'Remove keyframe' : 'Add keyframe'
   return (
-    <section
-      aria-label="Timeline"
-      className="bg-card scrollbar-styled mt-3 max-h-[55%] shrink-0 overflow-auto rounded-lg border p-2 text-xs"
-    >
+    <section aria-label="Timeline" className="min-w-0 p-2 text-xs">
       <div
         className="flex flex-wrap items-center gap-1"
         onFocus={(event) => {
@@ -365,8 +362,8 @@ export function Timeline({
                           min={0.05}
                           max={0.95}
                           step={0.05}
-                          value={current[side] ?? 0.5}
-                          onChange={(n) => write({ ...current, [side]: n })}
+                          value={current.linear ? 0 : (current[side] ?? 0.5)}
+                          onChange={(n) => write({ ...current, linear: false, [side]: n })}
                         />
                       </label>
                     ))}
@@ -379,7 +376,7 @@ export function Timeline({
         </div>
       ) : (
         <p className="p-2">
-          {layer ? 'A sound has nothing to animate.' : 'Select a layer to animate it.'}
+          {layer ? 'Choose a layer with animatable properties.' : 'Select a layer to animate it.'}
         </p>
       )}
       {layer && channel && !channel.bound && (keys.length > 0 || events.length > 0) && (

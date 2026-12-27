@@ -40,3 +40,27 @@ test('adds a puppet with the picture beside it, and picks its animation', async 
   await expect.poll(() => layer()?.animationlayers?.[0]?.name).toBe('Down')
   expect(fs.existsSync(path.join(project, folder, 'materials/hero.tex'))).toBe(true)
 })
+
+test('creates a scene with a path and exposes path animation controls', async ({
+  screen,
+  electron,
+}) => {
+  await screen.getByRole('button', 'Create').tap()
+  await screen.getByRole('button', 'New 2D scene').tap()
+  const dialog = electron.locator('[role="dialog"]')
+  await dialog.getByRole('textbox', 'Project name').fill('Path parity')
+  await dialog.getByRole('button', 'Create scene').tap()
+
+  await screen.getByRole('button', 'Quick add').tap()
+  await screen.getByRole('menuitem', 'Path').tap()
+  await expect(electron.locator('button').filter({ hasText: 'Path editing' })).toBeVisible()
+  await expect(electron.locator('button').filter({ hasText: 'Finish editing path' })).toBeVisible()
+
+  await screen.getByRole('button', 'Quick add').tap()
+  await screen.getByRole('menuitem', 'Caption').tap()
+  await screen.getByRole('combobox', 'Follow path').tap()
+  await screen.getByRole('option', 'Path').tap()
+  await expect(screen.getByRole('combobox', 'Follow path')).toContainText('Path')
+  await screen.getByRole('button', 'Animate').tap()
+  await expect(screen.getByRole('button', 'Animate path following')).toBeVisible()
+})

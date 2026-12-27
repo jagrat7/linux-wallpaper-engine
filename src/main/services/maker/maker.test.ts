@@ -68,6 +68,114 @@ beforeEach(async () => {
 })
 
 describe('MakerService', () => {
+  it('creates and reopens a blank scene with the chosen projection, including after its last layer is deleted', async () => {
+    const result = await app.run(
+      maker.mutate({ kind: 'create', title: '  Dawn ', width: 1080, height: 1920 }),
+    )
+    if (!result.success || !result.project) throw new Error('Failed to create a scene')
+    const { id, path: dir, document } = result.project
+    try {
+      expect(document).toMatchObject({ title: 'Dawn', layers: [], width: 1080, height: 1920 })
+      const scene = () => JSON.parse(fs.readFileSync(path.join(dir, 'scene.json'), 'utf8'))
+      expect(scene()).toMatchObject({
+        general: { orthogonalprojection: { width: 1080, height: 1920 } },
+        objects: [],
+      })
+      const layer = { ...titled('Dawn').layers[0], locked: true }
+      await app.run(
+        maker.mutate({
+          kind: 'save',
+          id,
+          document: { ...document, layers: [layer], schemeColor: '0.1 0.2 0.3' },
+        }),
+      )
+      expect(scene().objects[0]).toHaveProperty('locktransforms', true)
+      const metadata = JSON.parse(fs.readFileSync(path.join(dir, 'project.json'), 'utf8'))
+      expect(metadata.general.properties.schemecolor.value).toBe('0.1 0.2 0.3')
+      await app.run(maker.mutate({ kind: 'save', id, document }))
+      expect(
+        (await app.run(maker.snapshot)).projects.find((item) => item.id === id)?.document,
+      ).toEqual(document)
+      expect(scene().objects).toEqual([])
+    } finally {
+      await app.run(maker.mutate({ kind: 'delete', id }))
+    }
+  })
+
+  it('saves a separate copy, including assets, without overwriting a project of the same name', async () => {
+    const copy = () => app.run(maker.mutate({ kind: 'create', title: 'Dusk', from: ID }))
+    const file = 'picture.png'
+    fs.writeFileSync(path.join(project, file), 'original')
+    const result = await copy()
+    if (!result.success || !result.project) throw new Error('Failed to copy a project')
+    const { id, path: dir } = result.project
+    try {
+      expect(id).toBe('wpx-dusk-2')
+      expect(fs.readFileSync(path.join(dir, file), 'utf8')).toBe('original')
+      fs.writeFileSync(path.join(dir, file), 'copy')
+      await app.run(maker.mutate({ kind: 'save', id, document: titled('Edited copy') }))
+      expect(savedTitle()).toBe('Dusk')
+      expect(fs.readFileSync(path.join(project, file), 'utf8')).toBe('original')
+    } finally {
+      await app.run(maker.mutate({ kind: 'delete', id }))
+    }
+    fs.symlinkSync(path.join(project, file), path.join(project, 'link'))
+    expect((await copy()).success).toBe(false)
+    expect(fs.existsSync(dir)).toBe(false)
+  })
+
+  it('exports a native project without a stale editable document or any link to the source', async () => {
+    const document = titled('Dusk')
+    document.layers.push({
+      kind: 'text',
+      id: 18,
+      name: 'Title',
+      text: 'Two words',
+      padding: 16,
+      font: 'fonts/RobotoMono-Regular.ttf',
+      pointSize: 24,
+      color: '1 1 1',
+      origin: [100, 50],
+      visible: true,
+    })
+    await app.run(maker.mutate({ kind: 'save', id: ID, document }))
+    fs.writeFileSync(path.join(project, 'preview.jpg'), 'cover')
+    const result = await app.run(
+      maker.mutate({ kind: 'create', from: ID, title: 'Dusk', format: 'native' }),
+    )
+    if (!result.success || !result.exported) throw new Error('Failed to export a project')
+    const dir = result.exported
+    try {
+      expect(dir).toBe(project + '-2')
+      expect(fs.existsSync(path.join(dir, 'maker.json'))).toBe(false)
+      expect(fs.readFileSync(path.join(dir, 'preview.jpg'), 'utf8')).toBe('cover')
+      const text = (folder: string) =>
+        JSON.parse(fs.readFileSync(path.join(folder, 'scene.json'), 'utf8')).objects[1]
+      expect(text(dir)).toMatchObject({ text: 'Two words', padding: '16.00000 16.00000' })
+      expect(text(project)).toMatchObject({ text: 'Two\twords', padding: 16 })
+      expect((await app.run(maker.snapshot)).projects.map(({ id }) => id)).toEqual([ID])
+      expect(
+        (await app.run(maker.mutate({ kind: 'delete', id: path.basename(dir) }))).success,
+      ).toBe(false)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects invalid template sizes and a copy without a source before listing any new project', async () => {
+    for (const width of [0, -1, 8193, 1.5, Infinity]) {
+      const result = await app.run(
+        maker.mutate({ kind: 'create', title: 'Invalid', width, height: 540 }),
+      )
+      expect(result.success).toBe(false)
+    }
+    expect(
+      (await app.run(maker.mutate({ kind: 'create', title: 'Invalid', from: 'wpx-missing' })))
+        .success,
+    ).toBe(false)
+    expect(fs.existsSync(path.join(path.dirname(project), 'wpx-invalid'))).toBe(false)
+  })
+
   it('lists a project while it is being saved, so its editor stays open', async () => {
     // A long title keeps the file half written for longer
     const title = 'Dusk '.repeat(200_000)

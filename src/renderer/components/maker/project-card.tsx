@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Layers, Monitor, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
+import { Copy, Layers, Monitor, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
 import { makerLayerEffects, type MakerProject } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,6 +17,7 @@ interface ProjectCardProps {
   /** Whether the wallpaper is on a screen now. */
   onDesktop?: boolean
   onOpen: () => void
+  onCopy: () => void
   onDelete: () => void
   glassClassName?: string
 }
@@ -28,6 +29,7 @@ export function ProjectCard({
   project,
   onDesktop,
   onOpen,
+  onCopy,
   onDelete,
   glassClassName,
 }: ProjectCardProps) {
@@ -100,6 +102,10 @@ export function ProjectCard({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={onCopy}>
+            <Copy />
+            Save as…
+          </DropdownMenuItem>
           <DropdownMenuItem className="text-destructive hover:text-destructive" onClick={onDelete}>
             <Trash2 className="text-destructive size-4" />
             Delete

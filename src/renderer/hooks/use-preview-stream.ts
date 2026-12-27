@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import {
   MAKER_POINTER_SAMPLE_BYTES,
   MAKER_PREVIEW_FPS,
@@ -28,7 +28,11 @@ export function usePreviewStream(
   canvasRef: RefObject<HTMLCanvasElement | null>,
   url: string | null,
   draft?: MakerDocument,
+  onStats?: (stats: { width: number; height: number; fps: number }) => void,
 ): PreviewStream {
+  const report = useEffectEvent((width: number, height: number, fps: number) =>
+    onStats?.({ width, height, fps }),
+  )
   const [drawn, setDrawn] = useState<{ url: string | null; any: boolean }>({
     url: null,
     any: false,
@@ -83,6 +87,8 @@ export function usePreviewStream(
     signal.addEventListener('abort', maybeWake)
 
     let first = true
+    let frames = 0
+    let since = performance.now()
     const push = frameSplitter((frame) => {
       if (canvas.width !== frame.width) canvas.width = frame.width
       if (canvas.height !== frame.height) canvas.height = frame.height
@@ -90,6 +96,13 @@ export function usePreviewStream(
       if (first) {
         first = false
         setDrawn({ url, any: true })
+      }
+      const now = performance.now()
+      frames++
+      if (now - since >= 1000) {
+        report(frame.width, frame.height, Math.round((frames * 1000) / (now - since)))
+        since = now
+        frames = 0
       }
       unpainted += 1
       if (unpainted > 1) return

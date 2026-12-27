@@ -47,7 +47,7 @@ export class MakerService extends Context.Service<
     readonly snapshot: Effect.Effect<MakerSnapshot>
 
     /**
-     * Create a project from a picture, save an edited one, show an edit in its preview, or
+     * Start empty, from a picture or from another project, save, preview or import an asset, or
      * delete one. Edits and captures run one at a time, in the order they came, so file writes
      * cannot overlap or race a preview, and one that started finishes when its caller goes away.
      */
@@ -57,7 +57,7 @@ export class MakerService extends Context.Service<
      * One frame of a project as linux-wallpaperengine plays it. Drawn off screen where the
      * renderer takes `--headless`, else in a window of its own, never on a screen's background.
      * Callers that ask for the same project while its render waits share it. The frame also
-     * replaces the project's preview image.
+     * replaces the project's preview image unless the author picked a custom cover.
      */
     render(id: string): Effect.Effect<MakerRender>
   }
@@ -152,7 +152,9 @@ export class MakerService extends Context.Service<
           const { root, assetsDir } = yield* folders
           // Only a model asks what the renderer can do, as that takes running it
           const { canAnimateModels } =
-            action.kind === 'addModel' ? yield* engine : { canAnimateModels: false }
+            action.kind === 'addModel' || (action.kind === 'create' && 'path' in action)
+              ? yield* engine
+              : { canAnimateModels: false }
           const result = yield* files.withPermit(
             fromPromise(() => writeAction(action, root, assetsDir, canAnimateModels)),
           )
@@ -204,7 +206,7 @@ export class MakerService extends Context.Service<
               headless: accepts.includes('--headless'),
             })
             // The library and the project list show the wallpaper as it now looks
-            await writeThumbnail(dir, nativeImage.createFromBuffer(drawn))
+            if (!document.preview) await writeThumbnail(dir, nativeImage.createFromBuffer(drawn))
             return drawn
           })
           return {
