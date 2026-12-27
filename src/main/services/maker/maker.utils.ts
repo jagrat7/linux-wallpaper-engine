@@ -29,6 +29,8 @@ import {
   writeProject,
 } from '../../utils/maker-project'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
+import { freeAsset, freeName, toRgba } from './maker.files'
+import { addModel } from './maker.models'
 
 interface Picture {
   image: Electron.NativeImage
@@ -61,38 +63,6 @@ function decodePicture(input: MakerImageInput): Picture | { error: string } {
   return { image, file, width, height }
 }
 
-/** The first of `name`, `name-2`, `name-3`, ... that nothing in `directory` uses yet. */
-async function freeName(directory: string, name: string, extension = ''): Promise<string> {
-  for (let attempt = 1; ; attempt++) {
-    const candidate = attempt === 1 ? name : `${name}-${attempt}`
-    const taken = await fs.access(path.join(directory, `${candidate}${extension}`)).then(
-      () => true,
-      () => false,
-    )
-    if (!taken) return candidate
-  }
-}
-
-// Electron hands out premultiplied BGRA; a texture stores straight RGBA
-function toRgba(image: Electron.NativeImage): Uint8Array {
-  const pixels = new Uint8Array(image.toBitmap())
-  for (let offset = 0; offset < pixels.length; offset += 4) {
-    const alpha = pixels[offset + 3]
-    const blue = pixels[offset]
-    const red = pixels[offset + 2]
-    if (alpha === 255 || alpha === 0) {
-      pixels[offset] = red
-      pixels[offset + 2] = blue
-      continue
-    }
-    const scale = 255 / alpha
-    pixels[offset] = Math.min(255, Math.round(red * scale))
-    pixels[offset + 1] = Math.min(255, Math.round(pixels[offset + 1] * scale))
-    pixels[offset + 2] = Math.min(255, Math.round(blue * scale))
-  }
-  return pixels
-}
-
 /**
  * A picture's files under materials/, as the editor lays them out: the source image, the
  * compiler settings and the compiled texture. Returns the texture's stem.
@@ -101,7 +71,7 @@ async function writeTexture(dir: string, input: MakerImageInput, picture: Pictur
   const materials = path.join(dir, 'materials')
   await fs.mkdir(materials, { recursive: true })
   const extension = path.extname(input.name).toLowerCase() === '.png' ? '.png' : '.jpg'
-  const texture = await freeName(materials, makerTextureStem(input.name), '.tex')
+  const texture = await freeAsset(dir, input.name)
   await Promise.all([
     fs.writeFile(path.join(materials, `${texture}${extension}`), picture.file),
     fs.writeFile(path.join(materials, `${texture}.tex-json`), makerJson(MAKER_TEXTURE_SETTINGS)),
@@ -191,7 +161,9 @@ async function writeSound(
   }
   const sounds = path.join(dir, 'sounds')
   await fs.mkdir(sounds, { recursive: true })
-  const stem = await freeName(sounds, makerTextureStem(input.name), extension)
+  const stem = await freeName(sounds, makerTextureStem(input.name), (name) => [
+    `${name}${extension}`,
+  ])
   await fs.writeFile(path.join(sounds, `${stem}${extension}`), Buffer.from(input.data, 'base64'))
   return `sounds/${stem}${extension}`
 }
@@ -210,6 +182,8 @@ export const writeAction = async (
   action: Exclude<MakerAction, { kind: 'preview' }>,
   root: string,
   assetsDir: string,
+  /** Whether linux-wallpaperengine does; see `MakerSnapshot`. */
+  canAnimateModels: boolean,
 ): Promise<MakerResult> => {
   if (action.kind === 'create') {
     const picture = decodePicture(action.image)
@@ -271,6 +245,11 @@ export const writeAction = async (
       loop: true,
       volume: 1,
     }))
+  } else if (action.kind === 'addModel') {
+    const added = await addModel(dir, action, assetsDir, canAnimateModels)
+    if ('models' in added) return { success: true, models: added.models }
+    await addLayer(added.layer)
+    return { success: true, project: await readProject(action.id, dir), note: added.note }
   } else {
     await writeProject(dir, buildProject(action.document), assetsDir)
     const live = await showInPreview(action.id, action.document)

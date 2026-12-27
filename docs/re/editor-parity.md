@@ -9,7 +9,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | # | Gap | Status |
 |---|---|---|
 | 1 | Animation over time (keyframes) | [ ] Open, large; see [Keyframe animation and a timeline](#keyframe-animation-and-a-timeline) |
-| 2 | 3D models and puppets | [ ] Open, large; see [3D models and puppets](#3d-models-and-puppets) |
+| 2 | 3D models and puppets | [x] Adding puppets and picking their animations, and adding still 3D models, done in #280. Every 3D model format, moving models, IK, bone physics and fades done on top of it. Light layers too. So are models from scene packages, the editor's own puppets, OBJ and FBX. So are bones placed on a picture in Create. [ ] What is left is small; see [3D models and puppets](#3d-models-and-puppets). |
 | 3 | Scripts | [ ] Open, large; see [SceneScript](#scenescript) |
 | 4 | More text options (several lines, background, padding) | [x] Done in #281; styles on top of it; see [Text layout](#text-layout) for what is left |
 | 5 | Tint's Hue, Saturation, Color and Luminosity modes ignore the low-quality setting in HDR scenes | [ ] Open, skipped: neither the app nor the renderer has a quality setting to read yet |
@@ -61,11 +61,30 @@ Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it eithe
 
 ## 3D models and puppets
 
-The editor has no 3D model or puppet import, rigging or animation controls.
+**Puppets work.** Add takes a compiled `.mdl` from the project folder it was made in, or one inside a `scene.pkg` (`src/main/utils/pkg.ts`), or the `_puppet.json` Wallpaper Engine's editor saves, which the app compiles itself (`src/main/utils/puppet-source.ts`). It brings the picture its material names, and the material as it is: its shader, combos, values and other pictures. A puppet is a picture layer with a `puppet` (`packages/contracts/src/maker.ts`), so effects, blend modes and groups work on it. Its animations are read from the file (`src/main/utils/mdl.ts`); each has a speed, a strength, and whether it adds to the ones before it, which become scene.json's `animationlayers`. All 64 rigged puppets in the local Workshop library, versions 13 to 23, read the same as `dev/re/tools/mdl.py` reads them.
 
-In the renderer, puppets skin and play animations, but IK stops parsing early and there is no bone physics (`Render/Objects/PuppetModel.cpp:175-191`). Standalone 3D models draw only their rest pose (`Render/Objects/CModel.cpp:412-424, 582-590`).
+**3D models work.** They get a layer kind of their own, drawn from a scene object's `model`, with a size, three rotations and the animations in the file. The renderer reads versions 4 to 26, several meshes, and meshes without normals or tangents, which it works out itself (`Render/Objects/PuppetModel.cpp`, one reader for puppets and models). A shader the model's project has comes along with the files it includes. The app asks the renderer about a file with `--check-model`; a renderer without that option (1.3.3 and before) only gets the models it could already draw. All 28 models in the Wallpaper Engine install are read, and 26 can be added; the other two name files their projects don't have.
 
-This is large because it needs a model import pipeline (meshes, materials, skeletons and clips) and model/puppet authoring tools, on top of the missing renderer support.
+**Bones move as in `wallpaper64.exe` 2.8.52**, whose steps the renderer follows in the puppet's plane:
+
+- Springs, rigid drag and gravity (`FUN_1401fa060`, settings read by `FUN_140261cd0`). The tip of a bone stays behind as the bone moves, which turns it by up to `900 × dt` units' worth a frame; stiffness pulls it back, friction slows it, and `lamin`, `lamax`, `ltmax` and `tm` limit it. A puppet that moves across the scene drags its bones too.
+- IK (`FUN_14026d9b0`): FABRIK in ten rounds. A controller of kind 0 is the target, one of kind 1 the side the joints bend to, and the last bone takes the target's angle.
+- `blendin`, `blendout` and `blendtime` (`FUN_140268950`): linear, over at most half the clip. A clip that repeats fades in once, but out at every end.
+
+**Lights are layers** of a kind of their own: scene.json's `lpoint`, `lspot`, `ldirectional` and `ltube`, with a colour, a strength, a reach and what each shape has besides. `general.lightconfig` counts them, as Wallpaper Engine picks its shaders by it. They light 3D models only: a picture takes light in Wallpaper Engine when its material turns `LIGHTING` on, which Create doesn't offer. Shadows, volumetric light and light cookies are left out.
+
+**OBJ and FBX files become 3D models** (`src/main/utils/model-scene.ts`). three.js reads them, and `src/main/utils/mdl-writer.ts` writes the `.mdl`: version 19 for one that stands still, which every version of the renderer draws, and 23 for one with bones. An FBX brings its bones and animations, sampled 30 times a second. Each material gets its picture (PNG, JPEG or TGA, beside the file or inside it) or its plain colour. three.js 0.183 misreads turns whose X, Y and Z have different keys, which is how Blender writes them, so `src/main/utils/fbx-keys.ts` evens them out first.
+
+**A picture can be rigged in Create** (`src/main/utils/skeleton.ts`). Bones are dragged onto it; the app lays a grid over the picture, lets each bone move what is within its reach, less towards the edge, and writes a puppet with one motion in which every bone swings by its own angle, count and delay. A bone can also spring or hang, with Wallpaper Engine's own settings for those. This is a simpler tool than Wallpaper Engine's puppet editor, whose output it shares.
+
+Holding an animation on one frame is for looking at a pose in Create's preview. Scenes have no field for it, so it is not saved in scene.json.
+
+Still open:
+
+- In rigging: drawing the mesh and painting weights by hand, keyframes per bone, several motions, and IK.
+- Joint limits (`ikce`), ropes (`ikm`) and rules that tie one bone to another. No puppet at hand has them; the renderer steps over them.
+- In a puppet the editor saved: blend shapes, clipping masks, controllers, IK sets, attachments, and the curves of its keys, which are followed in straight lines.
+- Bone physics on 3D models, morphs, and bone opacity.
 
 ## SceneScript
 

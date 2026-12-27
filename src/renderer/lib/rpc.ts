@@ -45,7 +45,7 @@ export type RpcError<T extends RpcTag> =
 
 declare global {
   interface Window {
-    electronRpc?: { connect: () => void }
+    electronRpc?: { connect: () => void; filePath: (file: File) => string }
   }
 }
 

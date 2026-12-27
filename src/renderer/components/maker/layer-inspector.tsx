@@ -3,7 +3,9 @@ import {
   MAKER_BLEND_MODES,
   MAKER_FONTS,
   isMakerGroup,
+  isMakerLayerTurnable,
   makerLayerEffects,
+  makerRig,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
@@ -14,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
+  canHaveBones,
   changeLayer,
   layerLabel,
   layerBox,
@@ -26,10 +29,13 @@ import {
   type LayerPart,
 } from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
+import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
 import { InspectorRow } from './inspector-row'
+import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
 import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
 import { ValueSlider } from './value-slider'
@@ -114,6 +120,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
     )
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
+  const rig = makerRig(layer)
 
   if (typeof part === 'number') {
     const instance = makerLayerEffects(layer).find(({ id }) => id === part)
@@ -124,10 +131,13 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
 
   const box = layerBox(layer, document)
   const numbers: { [Field in (typeof IMAGE_VALUES)[number]['field']]?: number } =
-    layer.kind === 'sound' ? {} : layer
+    isMakerLayerTurnable(layer) ? layer : {}
   return (
     <div>
-      {layer.kind !== 'sound' && (
+      {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
+      {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
+
+      {isMakerLayerTurnable(layer) && (
         <>
           {(layer.kind === 'image' ? IMAGE_VALUES : ANGLES).map(
             ({ field, label, initial, ...range }) => {
@@ -213,6 +223,53 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           </InspectorRow>
         </>
       )}
+
+      {layer.kind === 'light' && (
+        <LightSettings
+          layer={layer}
+          longest={Math.max(document.width, document.height)}
+          update={(field, edit) =>
+            update(field, (current) =>
+              current.kind === 'light' ? { ...current, ...edit } : current,
+            )
+          }
+        />
+      )}
+
+      {layer.kind === 'model' && (
+        <p className="text-muted-foreground px-1 pb-1 text-xs">
+          Lit by light layers, and by Ambient under Scene
+        </p>
+      )}
+      {layer.kind === 'model' &&
+        (['X', 'Y', 'Z'] as const).map((axis, index) => {
+          const set = (degrees: number) =>
+            update(`rotation${axis}`, (current) => {
+              if (current.kind !== 'model') return current
+              const rotation: [number, number, number] = [...current.rotation]
+              rotation[index] = degrees
+              return { ...current, rotation }
+            })
+          return (
+            <InspectorRow
+              key={axis}
+              label={`Rotation ${axis}`}
+              onReset={layer.rotation[index] === 0 ? undefined : () => set(0)}
+            >
+              {(labelId) => (
+                <ValueSlider
+                  min={-180}
+                  max={180}
+                  step={1}
+                  suffix="°"
+                  value={layer.rotation[index]}
+                  labelledBy={labelId}
+                  onChange={set}
+                />
+              )}
+            </InspectorRow>
+          )
+        })}
 
       {layer.kind === 'text' && (
         <>
