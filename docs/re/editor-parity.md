@@ -68,6 +68,7 @@ The renderer runs scripts in `Scripting/ScriptEngine.cpp`. On v1.3.3 and older, 
 Still open:
 
 - Autocomplete and syntax colouring; the editor is a plain text field with a starter snippet.
+- The script API our renderer lacks, such as `thisLayer.getEffect`. A test reports an error.
 - Driving a declared value from a user property. Wallpaper Engine allows it.
 - HDR, and HDR bloom's scatter, iterations, threshold and smoothing. The renderer reads them once.
 

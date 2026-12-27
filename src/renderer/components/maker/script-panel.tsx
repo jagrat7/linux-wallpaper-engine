@@ -68,6 +68,7 @@ export function ScriptPanel({
   const rerun = useRef<ReturnType<typeof setTimeout>>(undefined)
   const live = usePreviewStream(canvas, test?.url ?? null, test?.document)
 
+  const { starting } = live
   useEffect(() => {
     if (!test) return undefined
     let ended = false
@@ -77,14 +78,15 @@ export function ScriptPanel({
       if (ended) return
       report(found.errors)
       setLogs(found.logs)
-      setControls((known) => ({ ...known, ...found.properties }))
+      // Until the scripts have run, the controls of the test before stay
+      if (!starting) setControls(found.properties)
     }
     const timer = setInterval(() => void poll().catch(() => undefined), 500)
     return () => {
       ended = true
       clearInterval(timer)
     }
-  }, [test])
+  }, [test, starting])
 
   const waitingFor = live.starting ? test?.url : undefined
   useEffect(() => {
@@ -106,6 +108,7 @@ export function ScriptPanel({
       ),
     )
     setDrafts({ ...drafts, [current.id]: value })
+    if (!value.trim()) setPicks({ ...picks, [current.id]: {} })
   }
   const pointer = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
@@ -152,7 +155,13 @@ export function ScriptPanel({
     )
   }
   return (
-    <DialogContent className="w-[94vw] max-w-5xl gap-0 overflow-hidden p-0">
+    <DialogContent
+      className="w-[94vw] max-w-5xl gap-0 overflow-hidden p-0"
+      onEscapeKeyDown={(event) => {
+        // In a setting's field, Escape drops what was typed
+        if (event.target instanceof HTMLInputElement) event.preventDefault()
+      }}
+    >
       <header className="border-b px-5 py-4">
         <DialogTitle className="flex items-center gap-2">
           <CodeXml className="size-5" />

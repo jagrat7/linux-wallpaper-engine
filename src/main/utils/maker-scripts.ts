@@ -78,7 +78,7 @@ function scriptControl(kind: string, json: string): ScriptControl | undefined {
         kind,
         min,
         max,
-        step: integer ? 1 : 0.01,
+        step: integer ? 1 : Math.min(0.01, (max - min) / 100),
         value: Number.isFinite(value) ? value : min,
       }
     case 'combo': {

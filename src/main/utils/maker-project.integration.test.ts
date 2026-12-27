@@ -506,6 +506,20 @@ describe('scene project generator', () => {
       expect(differingShare(plain.pixels, turnedOff)).toBe(0)
       expect(differingShare(tinted.pixels, turnedOn)).toBe(0)
 
+      // A layer hidden at first, and one whose effect changes while it is hidden
+      const after = (frames: number) =>
+        `let n = 0; export function update() { return n++ > ${frames} }`
+      const late = picture()
+      Object.assign(late.layers[0], { visible: false, scripts: { visible: after(3) } })
+      const { pixels: shown } = await render('visible-late', late, true)
+      expect(differingShare(plain.pixels, shown)).toBe(0)
+      const both = picture({ visible: false, script: after(2) })
+      Object.assign(both.layers[0], {
+        scripts: { visible: 'let n = 0; export function update() { return n++ < 1 || n > 5 }' },
+      })
+      const { pixels: back } = await render('visible-back', both, true)
+      expect(differingShare(tinted.pixels, back)).toBe(0)
+
       // A red square in a group at the centre, over a scripted clear color
       const grouped = async (name: string, scripts: Record<string, string>) => {
         const document = newDocument(name, WIDTH, HEIGHT)
