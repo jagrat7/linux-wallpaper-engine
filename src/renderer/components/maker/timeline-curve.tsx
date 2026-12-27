@@ -1,4 +1,14 @@
+import { useRef, useState } from 'react'
 import type { MakerKey } from '@wallpaperx/contracts/maker-animation'
+
+// How far the pointer travels before a press on a key becomes a drag, in screen pixels
+const DRAG_THRESHOLD = 3
+
+/** A key on its way from one frame to another. */
+export interface KeyDrag {
+  from: number
+  to: number
+}
 
 export function Curve({
   discrete,
@@ -7,6 +17,9 @@ export function Curve({
   length,
   frame,
   seek,
+  drag,
+  onDrag,
+  onDrop,
 }: {
   discrete: boolean
   keys: readonly MakerKey[]
@@ -14,7 +27,17 @@ export function Curve({
   length: number
   frame: number
   seek: (frame: number) => void
+  /** The key being dragged, already at its new frame in `keys` and `curve`. */
+  drag: KeyDrag | null
+  onDrag: (drag: KeyDrag | null) => void
+  onDrop: (drag: KeyDrag) => void
 }) {
+  const track = useRef<HTMLDivElement>(null)
+  const [pressed, setPressed] = useState<{ frame: number; x: number } | null>(null)
+  const end = () => {
+    setPressed(null)
+    onDrag(null)
+  }
   const values = keys.map((key) => key.value)
   const low = Math.min(...values)
   const high = Math.max(...values)
@@ -43,6 +66,11 @@ export function Curve({
         y(key.value),
       ].join(' ')
   })
+  // The dragged key keeps its element and its place among the others while it passes them, as a
+  // moved element loses the pointer
+  const handles = keys
+    .map((key) => ({ id: drag?.to === key.frame ? drag.from : key.frame, key }))
+    .toSorted((a, b) => a.id - b.id)
   return (
     <div className="relative mx-3 mt-1">
       <div className="text-muted-foreground flex justify-between text-[10px] tabular-nums">
@@ -50,7 +78,10 @@ export function Curve({
           <span key={n}>{Number(((n * length) / 4).toFixed(2))}</span>
         ))}
       </div>
-      <div className="bg-muted/35 has-focus-visible:ring-ring relative h-20 rounded-sm border-y has-focus-visible:ring-1">
+      <div
+        ref={track}
+        className="bg-muted/35 has-focus-visible:ring-ring relative h-20 rounded-sm border-y has-focus-visible:ring-1"
+      >
         <svg
           className="absolute size-full"
           viewBox="0 0 100 100"
@@ -82,24 +113,43 @@ export function Curve({
           onChange={(e) => seek(e.target.valueAsNumber)}
           className="absolute size-full cursor-ew-resize opacity-0"
         />
-        {keys.map((key) => (
-          <button
-            type="button"
-            key={key.frame}
-            aria-label={'Go to keyframe ' + key.frame}
-            onClick={() => seek(key.frame)}
-            style={{ left: x(key.frame) + '%', top: y(key.value) + '%' }}
-            className="absolute flex size-5 -translate-1/2 items-center justify-center"
-          >
-            <span
-              className={
-                key.frame === frame
-                  ? 'bg-foreground size-2.5 rotate-45'
-                  : 'bg-primary size-2 rotate-45'
-              }
-            />
-          </button>
-        ))}
+        {handles.map(({ id, key }) => {
+          return (
+            <button
+              type="button"
+              key={id}
+              aria-label={'Go to keyframe ' + key.frame}
+              onClick={() => seek(key.frame)}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return
+                event.currentTarget.setPointerCapture(event.pointerId)
+                setPressed({ frame: key.frame, x: event.clientX })
+              }}
+              onPointerMove={(event) => {
+                if (!pressed || !track.current) return
+                if (!drag && Math.abs(event.clientX - pressed.x) < DRAG_THRESHOLD) return
+                const { width } = track.current.getBoundingClientRect()
+                const moved = ((event.clientX - pressed.x) / width) * length
+                onDrag({ from: pressed.frame, to: Math.round(pressed.frame + moved) })
+              }}
+              onPointerUp={() => {
+                if (drag) onDrop(drag)
+                end()
+              }}
+              onPointerCancel={end}
+              style={{ left: x(key.frame) + '%', top: y(key.value) + '%' }}
+              className="absolute flex size-5 -translate-1/2 cursor-ew-resize touch-none items-center justify-center"
+            >
+              <span
+                className={
+                  id === (drag?.from ?? frame)
+                    ? 'bg-foreground size-2.5 rotate-45'
+                    : 'bg-primary size-2 rotate-45'
+                }
+              />
+            </button>
+          )
+        })}
       </div>
     </div>
   )

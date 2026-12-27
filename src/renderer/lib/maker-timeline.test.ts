@@ -7,7 +7,14 @@ import {
   playbackFrame,
   curveKeys,
 } from '@wallpaperx/contracts/maker-animation'
-import { channels, editKeys, lastKey, configureAnimation, animationFor } from './maker-timeline'
+import {
+  channels,
+  editKeys,
+  lastKey,
+  moveKey,
+  configureAnimation,
+  animationFor,
+} from './maker-timeline'
 
 const scene: MakerDocument = {
   version: 1,
@@ -169,4 +176,22 @@ it('uses the installed renderer capability only for new clocks and starts offset
   )
   expect(channels(changed.layers[0])[0].keys[0]).toEqual({ frame: 0, value: 0 })
   expect(firstPose(changed.layers[0]).origin).toEqual([50, 50])
+})
+
+it('shows a dragged key at its new frame, past its neighbours, and leaves the rest alone', () => {
+  const keys = [
+    { frame: 0, value: 1 },
+    { frame: 20, value: 2, outgoing: 0.3 },
+    { frame: 40, value: 3 },
+  ]
+  expect(moveKey(keys, null)).toBe(keys)
+  expect(moveKey(keys, { from: 20, to: 50 })).toEqual([keys[0], keys[2], { ...keys[1], frame: 50 }])
+  const x = channels(scene.layers[0])[0]
+  const doc = keys.reduce(
+    (current, key) => editKeys(current, 17, channels(current.layers[0])[0], key.frame, key),
+    scene,
+  )
+  const dropped = editKeys(doc, 17, channels(doc.layers[0])[0], 20, { ...keys[1], frame: 50 })
+  expect(channels(dropped.layers[0])[0].keys).toEqual(moveKey(keys, { from: 20, to: 50 }))
+  expect(x.keys).toEqual([])
 })

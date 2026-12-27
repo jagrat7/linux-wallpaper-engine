@@ -1,6 +1,6 @@
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Switch } from '@/components/ui/switch'
-import { Curve } from './timeline-curve'
+import { Curve, type KeyDrag } from './timeline-curve'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { MAKER_PREVIEW_FPS } from '@wallpaperx/contracts/maker'
 import { ChevronLeft, ChevronRight, DiamondPlus, DiamondMinus, Play, Pause } from 'lucide-react'
@@ -16,7 +16,14 @@ import {
 } from '@wallpaperx/contracts/maker-animation'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import { channels, editKeys, lastKey, animationFor, configureAnimation } from '@/lib/maker-timeline'
+import {
+  channels,
+  editKeys,
+  lastKey,
+  moveKey,
+  animationFor,
+  configureAnimation,
+} from '@/lib/maker-timeline'
 import { NumberField } from './number-field'
 
 const modes = [
@@ -44,6 +51,7 @@ export function Timeline({
   const [end, setEnd] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [selected, setSelected] = useState('')
+  const [drag, setDrag] = useState<KeyDrag | null>(null)
   // As in the inspector, depth has nothing to act on while camera parallax is off
   const parallax = document.scene?.values.cameraparallax === true
   const options = channels(layer).filter(
@@ -63,7 +71,7 @@ export function Timeline({
   const sample = end && Math.abs(elapsed - length) < 1e-7 ? length : playbackFrame(elapsed, timing)
   const maximum = wraploop ? length - 1 : length
   const frame = Math.min(maximum, Math.round(sample))
-  const keys = channel?.keys ?? []
+  const keys = moveKey(channel?.keys ?? [], drag)
   const curve = curveKeys(keys, timing)
   const current = keys.find((key) => key.frame === frame)
   const value = discrete
@@ -110,11 +118,11 @@ export function Timeline({
     jump(frame, next)
     change((doc) => configureAnimation(doc, layer.id, channel, { timing: next, relative: offsets }))
   }
-  function write(key?: MakerKey) {
+  function write(key?: MakerKey, from = frame) {
     if (!layer || !channel) return
     setSelected(channel.id)
     jump(key?.frame ?? frame)
-    change((doc) => editKeys(doc, layer.id, channel, frame, key, settings))
+    change((doc) => editKeys(doc, layer.id, channel, from, key, settings))
   }
   const toggle = current ? 'Remove keyframe' : 'Add keyframe'
   return (
@@ -197,6 +205,20 @@ export function Timeline({
         length={length}
         frame={frame}
         seek={jump}
+        drag={drag}
+        onDrag={(next) => {
+          if (!next) return setDrag(null)
+          if (channel?.bound) return
+          if (playing) pause()
+          const to = Math.min(maximum, Math.max(0, next.to))
+          // Another key's frame is taken, so the key waits at the last free one
+          if (to !== next.from && channel?.keys.some((key) => key.frame === to)) return
+          setDrag({ from: next.from, to })
+        }}
+        onDrop={({ from, to }) => {
+          const key = channel?.keys.find((candidate) => candidate.frame === from)
+          if (key && to !== from) write({ ...key, frame: to }, from)
+        }}
       />
       {channel ? (
         <div className="mt-2 flex flex-wrap items-center gap-2" onFocus={pause}>

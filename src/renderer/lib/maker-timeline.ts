@@ -194,6 +194,14 @@ export function editKeys(
   })
 }
 
+/** Keys with one of them at another frame, in order. */
+export function moveKey(keys: readonly MakerKey[], move: { from: number; to: number } | null) {
+  if (!move) return keys
+  return keys
+    .map((key) => (key.frame === move.from ? { ...key, frame: move.to } : key))
+    .toSorted((a, b) => a.frame - b.frame)
+}
+
 export function lastKey(channel: Channel) {
   let last = 0
   for (const [field, keys] of Object.entries(channel.owner.tracks ?? {}))
