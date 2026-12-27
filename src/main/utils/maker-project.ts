@@ -238,11 +238,9 @@ function animate(
     return
   }
   const animation: Record<string, unknown> = {
-    // A renderer that doesn't know shared animations plays the copy of the timing
-    options: {
-      ...clock,
-      ...(settings?.shared && { scope: 'global', globalanimation: settings.shared }),
-    },
+    // A renderer that doesn't know shared animations plays this copy of the timing
+    options: { ...clock },
+    ...(settings?.shared && { scope: 'global', globalanimation: settings.shared }),
     ...(relative && { relative }),
   }
   channels.forEach((keys, axis) => {

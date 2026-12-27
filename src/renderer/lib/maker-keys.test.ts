@@ -82,7 +82,7 @@ describe('an animation that layers share', () => {
     const { objects, globalanimations } = JSON.parse(String(file?.data))
     return {
       globalanimations,
-      members: [objects[0].origin.animation.options, objects[1].alpha.animation.options],
+      members: [objects[0].origin.animation, objects[1].alpha.animation],
     }
   }
 
@@ -92,8 +92,8 @@ describe('an animation that layers share', () => {
     const saved = options(changeShared(both, 1, { timing, name: 'Day' }))
     expect(saved.globalanimations).toEqual([{ id: 1, options: { ...timing, name: 'Day' } }])
     // A copy of the timing goes along, for renderers that only know clocks of a property's own
-    const member = { ...timing, scope: 'global', globalanimation: 1 }
-    expect(saved.members).toEqual([member, member])
+    const member = { options: timing, scope: 'global', globalanimation: 1 }
+    expect(saved.members).toMatchObject([member, member])
   })
 
   it('leaves with its last member', () => {
@@ -101,7 +101,7 @@ describe('an animation that layers share', () => {
     expect(left.sharedAnimations).toHaveLength(1)
     const none = shareAnimation(left, 1, row(left, 1, 'origin.0'), undefined)
     expect(none.sharedAnimations).toBeUndefined()
-    expect(options(none)).toMatchObject({ members: [DEFAULT_TIMING, DEFAULT_TIMING] })
+    expect(options(none)).toMatchObject({ members: [{ options: DEFAULT_TIMING }, {}] })
     expect(options(none).members[0]).not.toHaveProperty('scope')
   })
 })

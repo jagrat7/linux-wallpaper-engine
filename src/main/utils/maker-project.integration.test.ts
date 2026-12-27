@@ -599,6 +599,64 @@ describe('scene project generator', () => {
     30000,
   )
 
+  it.skipIf(!canStream || !help.includes('scene-script'))(
+    'makes layers from a script, with a value the user sets, and moves two on one clock',
+    async () => {
+      const timing = { mode: 'timeofday' as const, fps: 30, length: 60 }
+      const solid = (id: number, x: number, y: number, extra: object): MakerLayer => ({
+        kind: 'solid',
+        id,
+        name: `Solid ${id}`,
+        visible: true,
+        origin: [x, y],
+        size: [40, 40],
+        color: '1 0 0',
+        ...extra,
+      })
+      const script = `
+        export var scriptProperties = createScriptProperties()
+          .addSlider({ name: 'green', label: 'Green', value: 0, min: 0, max: 1 }).finish()
+        export function init(value) {
+          const made = thisScene.createLayer({ image: 'models/util/solidlayer.json', size: '60 60' })
+          made.origin = new Vec3(320, 180, 0)
+          made.color = new Vec3(0, scriptProperties.green, 0)
+          return value
+        }`
+      // Away from the middle at any time of the day, so only where the clock puts it says it moved
+      const shared = {
+        tracks: { 'origin.0': [0, 60].map((frame) => ({ frame, value: 600, linear: true })) },
+        animations: { origin: { timing, shared: 1 } },
+      }
+      const document: MakerDocument = {
+        ...newDocument('scripted', WIDTH, HEIGHT, null),
+        scene: { values: { clearcolor: '0 0 0' } },
+        sharedAnimations: [{ id: 1, name: 'Day', timing }],
+        properties: [
+          { name: 'green', text: 'Green', type: 'slider', value: '1', min: 0, max: 1, step: 0.1 },
+        ],
+        layers: [
+          solid(17, 50, 50, {
+            scripts: { alpha: script },
+            scriptProperties: { alpha: { green: 0 } },
+            scriptBindings: { alpha: { green: 'green' } },
+          }),
+          solid(18, 100, 100, shared),
+          solid(19, 100, 300, shared),
+        ],
+      }
+      const { pixels } = await render('wpx-scripted', document, true)
+      const at = (x: number, y: number) => [
+        ...pixels.rgba.subarray((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3),
+      ]
+      expect(at(320, 180)).toEqual([0, 255, 0])
+      expect([at(600, 100), at(600, 300)]).toEqual([
+        [255, 0, 0],
+        [255, 0, 0],
+      ])
+    },
+    30000,
+  )
+
   it('saves linked sibling references in both directions without modifying the document', () => {
     const doc = rippling()
     const layer = doc.layers[0]
@@ -1387,7 +1445,7 @@ describe('scene project generator', () => {
       expect(differingShare(plain.pixels, shown)).toBe(0)
       const both = picture({ visible: false, script: after(2) })
       Object.assign(both.layers[0], {
-        scripts: { visible: 'let n = 0; export function update() { return n++ < 1 || n > 5 }' },
+        scripts: { visible: 'let n = 0; export function update() { return n++ < 1 || n > 4 }' },
       })
       const { pixels: back } = await render('visible-back', both, true)
       expect(differingShare(tinted.pixels, back)).toBe(0)
