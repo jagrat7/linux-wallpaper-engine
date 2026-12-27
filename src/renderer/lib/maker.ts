@@ -854,9 +854,10 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
   if (layer.tiltX) box.tiltX = layer.tiltX
   if (layer.tiltY) box.tiltY = layer.tiltY
   if (layer.rotation) box.rotation = layer.rotation
-  const preset = layer.kind === 'particle'
-    ? MAKER_PARTICLE_PRESETS.find(({ id }) => id === layer.preset)
-    : undefined
+  const preset =
+    layer.kind === 'particle'
+      ? MAKER_PARTICLE_PRESETS.find(({ id }) => id === layer.preset)
+      : undefined
   if (layer.kind !== 'group' && (layer.perspective ?? preset?.perspective)) box.perspective = true
 
   const parent = layerGroup(layer)
@@ -961,7 +962,11 @@ const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 type Axes = [Vector, Vector, Vector]
 
 function rotate([a, b, c]: Axes, [x, y, z]: Vector): Vector {
-  return [a[0]*x + b[0]*y + c[0]*z, a[1]*x + b[1]*y + c[1]*z, a[2]*x + b[2]*y + c[2]*z]
+  return [
+    a[0] * x + b[0] * y + c[0] * z,
+    a[1] * x + b[1] * y + c[1] * z,
+    a[2] * x + b[2] * y + c[2] * z,
+  ]
 }
 
 function axes(box: Pick<CanvasBox, 'tiltX' | 'tiltY' | 'rotation'>): Axes {
@@ -987,7 +992,9 @@ function axes(box: Pick<CanvasBox, 'tiltX' | 'tiltY' | 'rotation'>): Axes {
 export function boxAxes(box: CanvasBox): Axes {
   const local = axes(box)
   const parent = box.parentAxes
-  return parent ? [rotate(parent, local[0]), rotate(parent, local[1]), rotate(parent, local[2])] : local
+  return parent
+    ? [rotate(parent, local[0]), rotate(parent, local[1]), rotate(parent, local[2])]
+    : local
 }
 
 /**
@@ -1027,12 +1034,19 @@ export function layerDrag(layer: MakerLayer, document: MakerDocument, start: [nu
   const hit = pointOnBox(box, document, ...start)
   const [dx, dy, dz] = rotate(boxAxes(box), [...hit, 0])
   const plane: CanvasBox = {
-    left: box.left + dx, top: box.top + dy, width: box.width, height: box.height,
-    depth: (box.depth ?? 0) + dz, parentAxes: box.parentAxes, perspective: box.perspective,
+    left: box.left + dx,
+    top: box.top + dy,
+    width: box.width,
+    height: box.height,
+    depth: (box.depth ?? 0) + dz,
+    parentAxes: box.parentAxes,
+    perspective: box.perspective,
   }
   return (x: number, y: number): [number, number] | null => {
     const [u, v] = pointOnBox(plane, document, x, y)
-    return Number.isFinite(u) && Number.isFinite(v) ? [layer.origin[0] + u, layer.origin[1] + v] : null
+    return Number.isFinite(u) && Number.isFinite(v)
+      ? [layer.origin[0] + u, layer.origin[1] + v]
+      : null
   }
 }
 

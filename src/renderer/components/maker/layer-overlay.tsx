@@ -49,6 +49,8 @@ interface Drag {
   startX: number
   startY: number
   target: ReturnType<typeof layerDrag>
+  /** A turned group's layers move along its axes, not the canvas's centre lines. */
+  snaps: boolean
   /** A press on a full-canvas picture that was not picked yet only picks it. */
   movable: boolean
 }
@@ -157,6 +159,7 @@ export function LayerOverlay({
           startX: event.clientX,
           startY: event.clientY,
           target: layerDrag(layer, document, point),
+          snaps: !layerBox(layer, document).parentAxes,
           movable: movable(layer),
         }
       }}
@@ -181,9 +184,10 @@ export function LayerOverlay({
         const target = current.target(x, y)
         if (!target) return
         // Near the canvas's centre lines the layer snaps to them, unless Alt is held
+        const snaps = current.snaps && !event.altKey
         const snap = {
-          x: !event.altKey && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
-          y: !event.altKey && Math.abs(target[1] - document.height / 2) < document.height * SNAP,
+          x: snaps && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
+          y: snaps && Math.abs(target[1] - document.height / 2) < document.height * SNAP,
         }
         if (snap.x) target[0] = document.width / 2
         if (snap.y) target[1] = document.height / 2

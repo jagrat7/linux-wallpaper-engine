@@ -114,43 +114,50 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
   }
 
   const box = layerBox(layer, document)
+  const numbers: { [Field in (typeof IMAGE_VALUES)[number]['field']]?: number } =
+    layer.kind === 'sound' ? {} : layer
   return (
     <div>
       {layer.kind !== 'sound' && (
         <>
-          {(layer.kind === 'image' ? IMAGE_VALUES : ANGLES).map(({ field, label, initial, ...range }) => {
-            const value = (field === 'alpha' || field === 'brightness'
-              ? layer.kind === 'image' ? layer[field] : undefined
-              : layer[field]) ?? initial
-            const set = (next: number | undefined) =>
-              update(field, (current) => ({ ...current, [field]: next }))
-            return (
-              <InspectorRow
-                key={field}
-                label={label}
-                onReset={value === initial ? undefined : () => set(undefined)}
-              >
+          {(layer.kind === 'image' ? IMAGE_VALUES : ANGLES).map(
+            ({ field, label, initial, ...range }) => {
+              const value = numbers[field] ?? initial
+              const set = (next: number | undefined) =>
+                update(field, (current) => ({ ...current, [field]: next }))
+              return (
+                <InspectorRow
+                  key={field}
+                  label={label}
+                  onReset={value === initial ? undefined : () => set(undefined)}
+                >
+                  {(labelId) => (
+                    <ValueSlider {...range} value={value} labelledBy={labelId} onChange={set} />
+                  )}
+                </InspectorRow>
+              )
+            },
+          )}
+          {layer.kind !== 'group' &&
+            (layer.kind === 'particle' ||
+              box.tiltX ||
+              box.tiltY ||
+              box.parentAxes ||
+              layer.perspective) && (
+              <InspectorRow label="Perspective">
                 {(labelId) => (
-                  <ValueSlider {...range} value={value} labelledBy={labelId} onChange={set} />
+                  <Switch
+                    checked={box.perspective ?? false}
+                    disabled={box.inheritedPerspective}
+                    onCheckedChange={(perspective) =>
+                      update('perspective', (current) => ({ ...current, perspective }))
+                    }
+                    aria-labelledby={labelId}
+                    className="ml-auto"
+                  />
                 )}
               </InspectorRow>
-            )
-          })}
-          {layer.kind !== 'group' && (layer.kind === 'particle' || box.tiltX || box.tiltY || box.parentAxes || layer.perspective) && (
-            <InspectorRow label="Perspective">
-              {(labelId) => (
-                <Switch
-                  checked={box.perspective ?? false}
-                  disabled={box.inheritedPerspective}
-                  onCheckedChange={(perspective) =>
-                    update('perspective', (current) => ({ ...current, perspective }))
-                  }
-                  aria-labelledby={labelId}
-                  className="ml-auto"
-                />
-              )}
-            </InspectorRow>
-          )}
+            )}
         </>
       )}
       {layer.kind === 'image' && (
