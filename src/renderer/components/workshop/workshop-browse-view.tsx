@@ -6,7 +6,7 @@ import { WorkshopConnectionPrompt } from '@/components/workshop/workshop-connect
 import { WorkshopPagination } from '@/components/workshop/workshop-pagination'
 import { dataOf, errorOf, isLoading, rpcQuery } from '@/lib/rpc'
 import { toWallpaper } from '@/lib/utils'
-import { encodeWorkshopCursor } from '../../../shared/utils/workshop-cursor'
+import { encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import type { BrowseQuery, RemoteId } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'

@@ -1,12 +1,13 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { Clock, Effect, Layer, ManagedRuntime } from 'effect'
+import { Cause, Clock, type Context, Effect, Exit, Layer, Scope } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import * as Migrator from 'effect/sql/Migrator'
 import * as SqliteClient from '@effect/sql-sqlite-node/SqliteClient'
 import * as SqliteMigrator from '@effect/sql-sqlite-node/SqliteMigrator'
 import { appImports, appMigrations } from './database.migrations'
-import type { Database, DatabaseOptions, Imports } from './database.types'
+import { toError } from '../../utils/effect'
+import type { DatabaseOptions, Imports } from './database.types'
 
 const SQLITE_CORRUPT = 11
 const SQLITE_NOTADB = 26
@@ -126,26 +127,31 @@ export const layer = ({
   ).pipe(Layer.provideMerge(SqliteClient.layer({ filename })))
 
 /**
- * Opens the database and brings its schema up to date before resolving.
- * Rejects with a message the user can act on when the file is damaged.
+ * Opens the database and brings its schema up to date, in a scope of its own
+ * under the current one: closing either closes the file. Gives back what a
+ * query program runs with. Fails with a message the user can act on when the
+ * file is damaged; a failed open leaves nothing open.
  */
-export async function openDatabase(options: DatabaseOptions): Promise<Database> {
-  const runtime = ManagedRuntime.make(layer(options))
-  try {
-    await runtime.runPromise(Effect.void)
-  } catch (error) {
-    await runtime.dispose()
-    if (!isDamagedDatabase(error)) throw error
-    throw new Error(
-      `The database at ${options.filename} is damaged or is not a SQLite database. ` +
-        'Quit the app, move that file and any -wal and -shm files next to it out of the folder, ' +
-        'then start the app again to create a new one.',
-      { cause: error },
+export const openDatabase = (
+  options: DatabaseOptions,
+): Effect.Effect<Context.Context<SqlClient.SqlClient>, Error, Scope.Scope> =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.fork(yield* Effect.scope, 'sequential')
+    return yield* Layer.buildWithScope(layer(options), scope).pipe(
+      Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
     )
-  }
-  return {
-    run: (program) => runtime.runPromise(program),
-    runExit: (program) => runtime.runPromiseExit(program),
-    close: () => runtime.dispose(),
-  }
-}
+  }).pipe(
+    Effect.catchCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+      const error = Cause.squash(cause)
+      if (!isDamagedDatabase(error)) return Effect.fail(toError(error))
+      return Effect.fail(
+        new Error(
+          `The database at ${options.filename} is damaged or is not a SQLite database. ` +
+            'Quit the app, move that file and any -wal and -shm files next to it out of the folder, ' +
+            'then start the app again to create a new one.',
+          { cause: error },
+        ),
+      )
+    }),
+  )

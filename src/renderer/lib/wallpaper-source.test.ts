@@ -1,8 +1,12 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vite-plus/test'
 import { params } from '#test/helpers/arbitraries'
-import { PROVIDER_DESCRIPTORS, PROVIDER_IDS, providerDescriptor } from '../provider'
-import { REMOTE_IDS } from '../remote'
+import {
+  PROVIDER_DESCRIPTORS,
+  PROVIDER_IDS,
+  providerDescriptor,
+} from '@wallpaperx/contracts/provider'
+import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
 import { wallpaperSource, workshopItemUrl } from './wallpaper-source'
 
 describe('wallpaperSource', () => {

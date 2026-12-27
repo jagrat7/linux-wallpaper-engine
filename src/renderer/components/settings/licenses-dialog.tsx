@@ -11,6 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { SettingRowArrow } from '@/components/settings/controls/setting-row-arrow'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { dataOf, rpcMutation } from '@/lib/rpc'
@@ -39,9 +40,7 @@ export function LicensesDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="bg-transparent">
-          View
-        </Button>
+        <SettingRowArrow aria-label="Open source licenses" />
       </DialogTrigger>
       <DialogContent className="flex max-h-[80vh] w-[90vw] max-w-2xl flex-col">
         <DialogHeader>

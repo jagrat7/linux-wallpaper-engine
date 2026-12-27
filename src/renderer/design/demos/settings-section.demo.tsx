@@ -1,5 +1,5 @@
-import { Palette } from 'lucide-react'
-
+import { SettingRowArrow } from '@/components/settings/controls/setting-row-arrow'
+import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { SettingsSection } from '@/components/settings/settings-section'
 import { Switch } from '@/components/ui/switch'
 
@@ -14,24 +14,19 @@ export const meta: DemoMeta = {
   },
 }
 
-const ROWS = [
-  { label: 'Dynamic background', description: 'Show the active wallpaper behind the app' },
-  { label: 'Show displays in bottom bar', description: 'What each screen is playing' },
-]
-
 export default function SettingsSectionDemo() {
   return (
     <Rows>
-      <SettingsSection icon={Palette} title="Appearance" description="How the app looks">
-        {ROWS.map((row, i) => (
-          <div key={row.label} className="flex items-center justify-between gap-4 p-4">
-            <div>
-              <p className="text-sm font-medium">{row.label}</p>
-              <p className="text-muted-foreground text-sm">{row.description}</p>
-            </div>
-            <Switch defaultChecked={i === 0} aria-label={row.label} />
-          </div>
-        ))}
+      <SettingsSection title="Appearance" className="max-w-xs">
+        <SettingRow label="Dynamic background">
+          <Switch defaultChecked aria-label="Dynamic background" />
+        </SettingRow>
+        <SettingRow label="Displays in bottom bar">
+          <Switch aria-label="Displays in bottom bar" />
+        </SettingRow>
+        <SettingRow label="Open source licenses">
+          <SettingRowArrow aria-label="Open source licenses" />
+        </SettingRow>
       </SettingsSection>
     </Rows>
   )

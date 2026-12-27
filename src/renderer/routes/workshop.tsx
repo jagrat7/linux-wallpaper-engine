@@ -21,7 +21,7 @@ import { call, refetch, runtime } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 import { z } from 'zod'
 import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { BrowseProviderDropdown } from '@/components/workshop/browse-provider-dropdown'
 import { selectionOn } from '@/components/workshop/browse-source.utils'
 

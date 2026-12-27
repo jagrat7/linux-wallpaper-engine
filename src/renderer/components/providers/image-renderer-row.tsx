@@ -5,8 +5,8 @@ import {
   type KindRenderers,
   type RendererOption,
 } from '@wallpaperx/contracts/provider'
-import { backendOrigin } from '@wallpaperx/contracts/utils/provider-state'
-import { rendererProblem, rendererSetup } from '@wallpaperx/contracts/utils/renderer-setup'
+import { backendOrigin } from '@wallpaperx/provider-setup/provider-state'
+import { rendererProblem, rendererSetup } from '@wallpaperx/provider-setup/renderer-setup'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import {
   Select,

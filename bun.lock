@@ -25,6 +25,9 @@
         "@tanstack/react-virtual": "^3.14.2",
         "@uidotdev/usehooks": "^2.4.1",
         "@wallpaperx/contracts": "workspace:*",
+        "@wallpaperx/provider-setup": "workspace:*",
+        "@wallpaperx/wallpaper-key": "workspace:*",
+        "@wallpaperx/workshop-cursor": "workspace:*",
         "better-result": "^2.8.2",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
@@ -75,6 +78,27 @@
       "version": "0.0.0",
       "dependencies": {
         "effect": "4.1.7",
+      },
+    },
+    "packages/provider-setup": {
+      "name": "@wallpaperx/provider-setup",
+      "version": "0.0.0",
+      "dependencies": {
+        "@wallpaperx/contracts": "workspace:*",
+      },
+    },
+    "packages/wallpaper-key": {
+      "name": "@wallpaperx/wallpaper-key",
+      "version": "0.0.0",
+      "dependencies": {
+        "@wallpaperx/contracts": "workspace:*",
+      },
+    },
+    "packages/workshop-cursor": {
+      "name": "@wallpaperx/workshop-cursor",
+      "version": "0.0.0",
+      "dependencies": {
+        "@wallpaperx/contracts": "workspace:*",
       },
     },
   },
@@ -792,6 +816,12 @@
     "@voidzero-dev/vite-plus-win32-x64-msvc": ["@voidzero-dev/vite-plus-win32-x64-msvc@1.7.0", "", { "os": "win32", "cpu": "x64" }, "sha512-eA/Lg7eQTLwTiNhGBav9Lik6qiTSv8IPAETIziGgjNjEiTviCcFHNFlUyDOIFTY7uIWraGgMl8THY3zPnikoRg=="],
 
     "@wallpaperx/contracts": ["@wallpaperx/contracts@workspace:packages/contracts"],
+
+    "@wallpaperx/provider-setup": ["@wallpaperx/provider-setup@workspace:packages/provider-setup"],
+
+    "@wallpaperx/wallpaper-key": ["@wallpaperx/wallpaper-key@workspace:packages/wallpaper-key"],
+
+    "@wallpaperx/workshop-cursor": ["@wallpaperx/workshop-cursor@workspace:packages/workshop-cursor"],
 
     "@xmldom/xmldom": ["@xmldom/xmldom@0.8.11", "", {}, "sha512-cQzWCtO6C8TQiYl1ruKNn2U6Ao4o4WBBcbL61yJl84x+j5sOWWFU9X7DpND8XZG3daDppSsigMdfAIl2upQBRw=="],
 

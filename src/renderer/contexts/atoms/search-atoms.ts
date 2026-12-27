@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS } from '@wallpaperx/contracts/app'
 import type { AgeRating, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
 import { WALLPAPER_COLORS, type WallpaperColor } from '@wallpaperx/contracts/color'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
-import { localStorageAtom } from '@/lib/utils'
+import { localStorageAtom } from '@/lib/rpc'
 
 const keep = Atom.keepAlive
 

@@ -13,7 +13,7 @@ import {
   type WallpaperKey,
 } from '@wallpaperx/contracts/provider'
 import { MissingBackend, StartFailed, UnusableBackend } from '@wallpaperx/contracts/renderer'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   WALLPAPER_KINDS,
   type DebugInfo,

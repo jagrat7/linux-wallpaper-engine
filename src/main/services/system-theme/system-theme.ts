@@ -28,10 +28,10 @@ export class SystemThemeService extends Context.Service<
     configureElectronPlatform(
       nativeTheme: typeof import('electron').nativeTheme,
       systemPreferences: typeof import('electron').systemPreferences,
-    ): void
+    ): Effect.Effect<void>
 
     /** Reads the scheme from `platform` from now on, moving the watch over to it when watching. */
-    configurePlatform(platform: SystemThemePlatform): void
+    configurePlatform(platform: SystemThemePlatform): Effect.Effect<void>
 
     /**
      * The current system theme, read again. The first read starts the watch. A read
@@ -96,12 +96,13 @@ export class SystemThemeService extends Context.Service<
         return Effect.asVoid(Effect.forkIn(watch, scope))
       })
 
-      const configurePlatform = (next: SystemThemePlatform): void =>
-        Effect.runSync(SubscriptionRef.set(platform, next))
+      const configurePlatform = (next: SystemThemePlatform) => SubscriptionRef.set(platform, next)
 
       return SystemThemeService.of({
         configureElectronPlatform: (nativeTheme, systemPreferences) =>
-          configurePlatform(electronTheme.createPlatform(nativeTheme, systemPreferences)),
+          Effect.suspend(() =>
+            configurePlatform(electronTheme.createPlatform(nativeTheme, systemPreferences)),
+          ),
         configurePlatform,
         getTheme: startWatching.pipe(Effect.andThen(refresh), Effect.orDie),
       })

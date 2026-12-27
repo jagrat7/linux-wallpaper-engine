@@ -131,11 +131,13 @@ src/
 │   └── lib/               # Utilities (cn, RPC client, platform)
 ├── preload/               # IPC bridge
 └── shared/
-    ├── rpc/               # Effect RPC procedures: what each call takes, returns and fails with
-    └── utils/             # Pure helpers shared across layers
+    └── rpc/               # Effect RPC procedures: what each call takes, returns and fails with
 
 packages/
-└── contracts/             # @wallpaperx/contracts: types, constants and schemas shared across layers
+├── contracts/             # @wallpaperx/contracts: types, constants and schemas shared across layers
+├── provider-setup/        # @wallpaperx/provider-setup: what a provider or renderer needs, and what its button offers
+├── wallpaper-key/         # @wallpaperx/wallpaper-key: builds and reads wallpaper keys
+└── workshop-cursor/       # @wallpaperx/workshop-cursor: the page cursor used when browsing
 
 dev/                       # Dev tooling: custom Oxlint rules, app verification driver
 scripts/                   # Dev runner (app.mjs), CI package tests, design preset, tray icons
@@ -164,6 +166,7 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
 
 - **Constants** — `packages/contracts/src/`, imported as `@wallpaperx/contracts/<file>` (e.g. `import { SORT_OPTIONS } from '@wallpaperx/contracts/sort'`)
 - **Types** — Don't redefine a shared type. Look in `packages/contracts/src/` first; it probably already exists
+- **Logic** — Not in contracts. A function more than one layer uses goes in the package for its topic in `packages/`, such as `@wallpaperx/wallpaper-key`; one only the renderer uses goes in `src/renderer/lib/`, and one only main uses in `src/main/utils/`
 - **Import aliases** — Use `@` or `~` import aliases instead of relative paths (e.g. `import { cn } from '@/lib/utils'`)
 
 ### "Backend" (`src/main/`)
@@ -176,7 +179,7 @@ Make your best effort to keep it DRY and organized. Before writing new code, che
   - One action with a discriminated input (`apply({ kind: 'random' })`) instead of `applyRandom`, `applyPlaylist`, ...
   - One read that returns a snapshot (`getActive()`) instead of a getter per field (`getActiveScreens`, `getPausedScreens`, ...)
   - Pure helpers that need no service state go in utils, not on the service
-- **Service public files** — A service's public file (`<name>.ts`, or `<folder>/<name>.ts` as below) holds only imports and one service: a class and its instance, or one object (`{ ... } satisfies IXService`). It exports nothing else, not even types: callers get them from the service's return types, and a type another folder or layer needs by name goes in `packages/contracts/src/`. The folder's own types go in `<name>.types.ts`. Constants and helpers only the folder uses go in `<name>.utils.ts`; shared constants go in `packages/contracts/src/`. Module state becomes fields of the service, so a service with state is a class. Oxlint's `local/service-file-shape` enforces it
+- **Service public files** — A service's public file (`<name>.ts`, or `<folder>/<name>.ts` as below) holds only imports and one service: a class and its instance, or one object (`{ ... } satisfies IXService`). It exports nothing else, not even types: callers get them from the service's return types, and a type another folder or layer needs by name goes in `packages/contracts/src/`. The folder's own types go in `<name>.types.ts`. Constants and helpers only the folder uses go in `<name>.utils.ts`; shared constants go in `packages/contracts/src/`, and shared functions in the package for their topic. Module state becomes fields of the service, so a service with state is a class. Oxlint's `local/service-file-shape` enforces it
 - **Service imports** — A nested service's public file matches its folder name (singular for a plural folder), such as `../../services/providers/provider` or `../../services/playlists/playlist`. Call the service API from outside its folder. A nested service's own public file, such as `remotes/wallhaven/wallhaven.ts`, is an entry point too, so a test can build one with its own dependencies. Oxlint rejects imports into any other file in a service folder from outside it.
 - **RPC routes** — procedures in `src/shared/rpc/`, handlers in `src/main/rpc/routes/`. The handler layer is for assembling service calls and returning data. Low-complexity logic (e.g. `window.ts`) can live here directly, but anything more complex should go in a service. Validate input with Effect Schema on the procedure, and declare known failures as tagged errors. [ADR 0007](../docs/adr/0007-effect-rpc-between-renderer-and-main.md) has a guide to adding or porting one
 

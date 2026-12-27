@@ -1,4 +1,4 @@
-import type { RendererOption } from '../provider'
+import type { RendererOption } from '@wallpaperx/contracts/provider'
 import { backendProblem, needsUpdate, type ProviderSetup } from './provider-state'
 
 /**
