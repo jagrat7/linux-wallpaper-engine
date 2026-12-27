@@ -84,6 +84,8 @@ import { ModelChoiceDialog } from './model-choice-dialog'
 import { SaveStatus } from './save-status'
 import { SceneSettings } from './scene-settings'
 import { SceneScriptEditor } from './scene-script-editor'
+import { OwnEffectsContext } from './own-effects'
+import { useOwnEffects } from './own-effect-dialogs'
 import { PositionPane } from './position-pane'
 import type { SidePanesHandle } from './side-panes'
 import { EditorWorkspace } from './editor-workspace'
@@ -244,7 +246,7 @@ export function MakerEditor({
     const next = partReplacing(layer, effectId)
     flushSync(() => {
       change((current) => removeEffect(current, layerId, effectId), {
-        removed: partTitle(layer, effectId),
+        removed: partTitle(layer, effectId, document.effects),
       })
       select(layerId, next ?? undefined)
     })
@@ -290,6 +292,18 @@ export function MakerEditor({
     return editor.flush()
   }
 
+  const own = useOwnEffects({
+    project,
+    snapshot,
+    document,
+    layer: selected,
+    flush,
+    replace: editor.replace,
+    change,
+    pick,
+    report: setMessage,
+  })
+
   const save = async () => {
     const saved = editor.error ? await editor.retry() : await flush()
     if (saved && !editor.saving && !editor.error) log.append('Saved ' + document.title)
@@ -299,6 +313,7 @@ export function MakerEditor({
   // is painted, [ and ] resize the brush, I picks up a grey level and Escape puts the brush down
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (addingImage || event.defaultPrevented || dialog || assets || deleting || modelChoice) return
+    if (own.open) return
     if (
       event.target instanceof Element &&
       event.target.closest(
@@ -466,7 +481,7 @@ export function MakerEditor({
     withResolver: true,
   })
 
-  return (
+  const content = (
     <PathContext
       value={{
         editing: editingPath,
@@ -865,5 +880,12 @@ export function MakerEditor({
         </BoneContext>
       </TextureContext>
     </PathContext>
+  )
+
+  return (
+    <OwnEffectsContext value={own.context}>
+      {content}
+      {own.dialogs}
+    </OwnEffectsContext>
   )
 }

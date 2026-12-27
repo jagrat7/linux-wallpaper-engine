@@ -65,7 +65,7 @@ export function Timeline({
   const [drag, setDrag] = useState<KeyDrag | null>(null)
   // As in the inspector, depth has nothing to act on while camera parallax is off
   const parallax = document.scene?.values.cameraparallax === true
-  const options = channels(layer, canAnimateLayers).filter(
+  const options = channels(layer, canAnimateLayers, document.effects).filter(
     ({ field }) => parallax || !field.startsWith('parallaxDepth.'),
   )
   const channel =

@@ -31,8 +31,10 @@ import {
   makerRig,
   nextMakerId,
   MakerDocument,
+  MakerDraft,
   MakerProjectId,
   type MakerBinding,
+  type MakerEffectFile,
   type MakerEffectInstance,
   type MakerLayer,
   type MakerProject,
@@ -284,11 +286,12 @@ function finishAnimations(
 
 function effectObject(
   instance: MakerEffectInstance,
+  own: MakerDocument['effects'],
   known: ReadonlySet<string>,
   timing: MakerTiming,
   frame?: MakerPlayhead,
 ) {
-  const definition = findMakerEffect(instance.effect)
+  const definition = findMakerEffect(instance.effect, own)
   if (!definition) return null
 
   // One override block per material pass, in pass order. The editor writes every value of
@@ -396,7 +399,7 @@ function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
   groups: ReadonlyMap<number, MakerLayer>,
-  canvas: Pick<MakerDocument, 'width' | 'height'>,
+  canvas: Pick<MakerDocument, 'width' | 'height' | 'effects'>,
   timing: MakerTiming,
   frame?: MakerPlayhead,
   modelStem?: string,
@@ -439,7 +442,7 @@ function layerObject(
   }
 
   const effects = makerLayerEffects(layer).flatMap(
-    (instance) => effectObject(instance, known, timing, frame) ?? [],
+    (instance) => effectObject(instance, canvas.effects, known, timing, frame) ?? [],
   )
 
   if ('tracks' in layer) {
@@ -785,7 +788,8 @@ export function buildProject(
 
   for (const layer of document.layers) {
     for (const instance of makerLayerEffects(layer)) {
-      for (const file of findMakerEffect(instance.effect)?.files ?? []) copies.set(file.to, file)
+      const effect = findMakerEffect(instance.effect, document.effects)
+      for (const file of effect?.files ?? []) copies.set(file.to, file)
     }
     if (layer.kind === 'image' && layer.texture !== undefined) {
       // Copies share the pixels but their bones and motions are edited independently.
@@ -1466,7 +1470,13 @@ export async function captureProject(
  * of projects, as a change inside a project would make it look newly added to the library. Folders
  * left by an app that was killed go.
  */
-async function writeLiveCopy(root: string, id: string, document: MakerDocument, test = false) {
+async function writeLiveCopy(
+  root: string,
+  id: string,
+  document: MakerDocument,
+  /** Effect files being edited, for a test of the document as it is applied. */
+  test?: readonly MakerEffectFile[],
+) {
   const copy = await newLiveCopy(root)
   try {
     const entries = await fs.readdir(path.join(root, id), { withFileTypes: true })
@@ -1482,6 +1492,10 @@ async function writeLiveCopy(root: string, id: string, document: MakerDocument, 
         if (name === MAKER_DOCUMENT_FILE) continue
         await fs.mkdir(path.dirname(path.join(copy, name)), { recursive: true })
         await fs.writeFile(path.join(copy, name), data)
+      }
+      for (const file of test) {
+        await fs.mkdir(path.dirname(path.join(copy, file.path)), { recursive: true })
+        await fs.writeFile(path.join(copy, file.path), file.text)
       }
       return { dir: copy }
     }
@@ -1562,7 +1576,7 @@ export function streamProject({
   const { exited, detail } = watchRenderer(proc)
   if (live || testSession || preset) void exited.then(() => removeLiveCopy(projectDir))
   if (testSession) {
-    const output: ScriptConsole = { errors: {}, logs: [], properties: {} }
+    const output: ScriptConsole = { errors: {}, logs: [], properties: {}, shaders: [] }
     scriptConsoles.set(testSession, output)
     let partial = ''
     proc.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
@@ -1661,7 +1675,12 @@ export async function makerPreviewResponse(
   const url = new URL(request.url)
   const testSession = url.searchParams.get('test')
   if (url.searchParams.has('console')) {
-    const output = scriptConsoles.get(testSession ?? '') ?? { errors: {}, logs: [], properties: {} }
+    const output = scriptConsoles.get(testSession ?? '') ?? {
+      errors: {},
+      logs: [],
+      properties: {},
+      shaders: [],
+    }
     return Response.json(output, { headers })
   }
   if (url.searchParams.has('declarations')) {
@@ -1739,9 +1758,11 @@ export async function makerPreviewResponse(
   }
   if (test) {
     const draft: unknown = await request.json().catch(() => null)
-    if (!testSession || !Schema.is(MakerDocument)(draft))
+    if (!testSession || !Schema.is(MakerDraft)(draft))
       return new Response('Invalid test document', { status: 400, headers })
-    const copy = await writeLiveCopy(install.root, id, draft, true).catch(() => null)
+    const copy = await writeLiveCopy(install.root, id, draft.document, draft.files ?? []).catch(
+      () => null,
+    )
     if (!copy)
       return new Response('Could not prepare a temporary preview', { status: 500, headers })
     url.searchParams.delete('draft')
@@ -1749,7 +1770,7 @@ export async function makerPreviewResponse(
       streamProject({
         projectDir: copy.dir,
         assetsDir: install.assetsDir,
-        ...previewSize(draft.width, draft.height),
+        ...previewSize(draft.document.width, draft.document.height),
         fps: MAKER_PREVIEW_FPS,
         testSession,
         pointerSession: url.href,

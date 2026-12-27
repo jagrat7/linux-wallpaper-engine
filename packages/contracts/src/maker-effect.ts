@@ -118,3 +118,32 @@ export const MakerEffectDefinition = Schema.Struct({
   support: Schema.Literals(MAKER_EFFECT_SUPPORT),
 })
 export type MakerEffectDefinition = typeof MakerEffectDefinition.Type
+
+/** Wallpaper Engine's empty effect, which a new one starts as a copy of. */
+export const MAKER_EMPTY_EFFECT = '_empty'
+
+/** A text file of one of the project's own effects, by its path in the project. */
+export const MakerEffectFile = Schema.Struct({
+  path: Schema.String.check(
+    Schema.isPattern(/^(effects|materials|shaders)(\/[A-Za-z0-9_-]+)+\.(json|vert|frag|geom|h)$/),
+  ),
+  text: Schema.String,
+})
+export type MakerEffectFile = typeof MakerEffectFile.Type
+
+/** An effect that can be imported into a project. */
+export interface MakerFoundEffect {
+  /** Its effect.json, as an absolute path. */
+  path: string
+  name: string
+  /** The Workshop item or folder it is in. */
+  from: string
+}
+
+/** What stops a shader from compiling, at the line of the file it was written on. */
+export interface MakerShaderError {
+  /** The file's path in the project, or the shader's without an extension when it has no line. */
+  file: string
+  line?: number
+  message: string
+}

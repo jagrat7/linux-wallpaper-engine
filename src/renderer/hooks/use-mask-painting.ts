@@ -98,7 +98,7 @@ export function useMaskPainting({
   const picture = layer?.kind === 'image' ? layer : null
   const effect =
     slot?.effect === part ? picture?.effects.find(({ id }) => id === slot?.effect) : undefined
-  const definition = effect && findMakerEffect(effect.effect)
+  const definition = effect && findMakerEffect(effect.effect, document.effects)
   const property =
     effect &&
     definition?.properties.find(

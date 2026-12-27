@@ -97,7 +97,7 @@ function* annotations(
     const include = INCLUDE.exec(line)
     if (include) yield* annotations(read, `shaders/${include[1]}`, active, [...seen, file])
     const combo = COMBO.exec(line)
-    const uniform = combo ? null : UNIFORM.exec(line)
+    const uniform = combo || /^\s*\/\//.test(line) ? null : UNIFORM.exec(line)
     if (!combo && !uniform) continue
     let metadata: Metadata
     try {

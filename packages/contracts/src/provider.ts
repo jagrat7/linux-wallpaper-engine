@@ -128,6 +128,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       '--check-model',
       'wraploop',
       'layer-keyframes',
+      'shader-errors',
       'animation-events',
     ],
     // The fork's release this version of the app was released with. The app's

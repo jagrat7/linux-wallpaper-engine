@@ -199,6 +199,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canAnimateModels,
       canWrapLoop: help.includes('wraploop'),
       canAnimateLayers: help.includes('layer-keyframes'),
+      canReportShaders: help.includes('shader-errors'),
       canRunEvents: help.includes('animation-events'),
       projects: [],
     }
@@ -356,11 +357,12 @@ async function testScripts(id: string, document: MakerDocument) {
     canAnimateModels: false,
     canWrapLoop: false,
     canAnimateLayers: false,
+    canReportShaders: help.includes('shader-errors'),
     canRunEvents: false,
     projects: [],
   })
   const response = await makerPreviewResponse(
-    new Request(`${url}&session=1&draft`, { method: 'POST', body: JSON.stringify(document) }),
+    new Request(`${url}&session=1&draft`, { method: 'POST', body: JSON.stringify({ document }) }),
     snapshot,
   )
   const reader = response.body!.getReader()
@@ -1192,6 +1194,7 @@ describe('scene project generator', () => {
         canAnimateModels: false,
         canWrapLoop: false,
         canAnimateLayers: false,
+        canReportShaders: help.includes('shader-errors'),
         canRunEvents: false,
         projects: [],
       }))

@@ -3,10 +3,13 @@ import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
 import {
   MAKER_PAINTS,
-  type MakerEffectDefinition,
+  MakerEffectDefinition,
+  MakerEffectFile,
   MakerEffectId,
   type MakerEffectProperty,
   type MakerEffectSupport,
+  type MakerFoundEffect,
+  type MakerShaderError,
 } from './maker-effect'
 import { PROPERTY_CONTROL_TYPES } from './wallpaper'
 
@@ -16,7 +19,9 @@ export * from './maker-effect'
 
 export const MAKER_EFFECTS = MAKER_CATALOG.effects
 
-export const findMakerEffect = (id: string) => MAKER_EFFECTS.find((effect) => effect.id === id)
+/** An effect Wallpaper Engine ships, or one of the project's `own` (`MakerDocument.effects`). */
+export const findMakerEffect = (id: string, own?: readonly MakerEffectDefinition[]) =>
+  own?.find((effect) => effect.id === id) ?? MAKER_EFFECTS.find((effect) => effect.id === id)
 
 // ── Particle presets and fonts shipped with Wallpaper Engine ───────────────
 
@@ -400,6 +405,8 @@ export interface ScriptConsole {
   logs: { module: string; message: string; error: boolean }[]
   /** What each script declares with `createScriptProperties`. */
   properties: Record<string, ScriptControl[]>
+  /** The shaders that did not compile, so their effects are left out. */
+  shaders: MakerShaderError[]
 }
 
 /** One value a script declares, with its default. */
@@ -823,6 +830,8 @@ export const MakerDocument = Schema.Struct({
   /** Bottom layer first, the order scene.json draws them in. */
   layers: Schema.mutable(Schema.Array(MakerLayer)),
   properties: Schema.mutable(Schema.Array(MakerUserProperty)),
+  /** The project's own effects, written here or imported, as their files describe them. */
+  effects: Schema.optional(Schema.Array(MakerEffectDefinition)),
   /** The scene options; absent until one is changed. */
   scene: Schema.optional(MakerSceneSettings),
 })
@@ -844,6 +853,13 @@ export interface MakerProject {
 }
 
 // ── Maker service input and results ────────────────────────────────────────
+
+/** A document to test without saving it, with the effect files being edited. */
+export const MakerDraft = Schema.Struct({
+  document: MakerDocument,
+  files: Schema.optional(Schema.Array(MakerEffectFile)),
+})
+export type MakerDraft = typeof MakerDraft.Type
 
 /** The folder under materials/ painted masks are in, where Wallpaper Engine keeps its own. */
 export const MAKER_MASK_DIR = 'masks'
@@ -926,6 +942,32 @@ export const MakerAction = Schema.Union([
     /** Which model of a `scene.pkg` that has several, one of the `models` it answered with. */
     model: Schema.optional(Schema.String),
   }),
+  /**
+   * An effect of the project's own: a copy of a shipped one or another of its own, or one imported
+   * from an effect.json elsewhere, with the materials, shaders and pictures it uses
+   */
+  Schema.Struct({
+    kind: Schema.Literal('addEffect'),
+    id: MakerProjectId,
+    /** What to call it; an imported one keeps its name. */
+    name: Schema.optional(Schema.Trim.check(Schema.isNonEmpty())),
+    from: Schema.Union([
+      Schema.Struct({ effect: MakerEffectId }),
+      Schema.Struct({ path: Schema.String }),
+    ]),
+  }),
+  /** The files of one of the project's own effects, after writing those given */
+  Schema.Struct({
+    kind: Schema.Literal('editEffect'),
+    id: MakerProjectId,
+    effect: MakerEffectId,
+    files: Schema.optional(Schema.Array(MakerEffectFile)),
+  }),
+  /** The effects to import from a folder, or without one from the Workshop items on this computer */
+  Schema.Struct({
+    kind: Schema.Literal('findEffects'),
+    folder: Schema.optional(Schema.String),
+  }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */
@@ -969,6 +1011,8 @@ export interface MakerSnapshot {
   canWrapLoop: boolean
   /** Whether saved brightness, text color and particle position keys play on this renderer. */
   canAnimateLayers: boolean
+  /** Whether it says where a shader does not compile. */
+  canReportShaders: boolean
   /** Whether the renderer calls `animationEvent` in a layer's scripts. */
   canRunEvents: boolean
   projects: MakerProject[]
@@ -992,6 +1036,12 @@ export type MakerResult =
       live?: boolean
       models?: string[]
       note?: string
+      /** The id of an effect just added. */
+      effect?: string
+      /** The files of an effect being edited. */
+      files?: MakerEffectFile[]
+      /** The effects found to import. */
+      found?: MakerFoundEffect[]
     }
   | { success: false; error: string }
 
@@ -1083,7 +1133,8 @@ export const nextMakerId = (document: MakerDocument): number =>
     ...document.layers.flatMap((layer) => [
       layer.id,
       ...makerLayerEffects(layer).map(
-        (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
+        (effect) =>
+          effect.id + (findMakerEffect(effect.effect, document.effects)?.passes.length ?? 0),
       ),
       ...(makerRig(layer)?.animations ?? []).map(({ id }) => id),
       ...(layer.kind === 'image' && layer.skeleton ? [layer.skeleton.id] : []),

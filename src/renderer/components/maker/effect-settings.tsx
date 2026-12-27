@@ -13,6 +13,7 @@ import {
   toggleBinding,
 } from '@/lib/maker'
 import { TextureContext } from '@/hooks/use-mask-painting'
+import { OwnEffectsContext } from './own-effects'
 import { BrushSettings } from './brush-settings'
 import { PropertyRow } from './property-row'
 
@@ -24,7 +25,8 @@ interface EffectSettingsProps {
 
 /** The picked effect's settings: a control per property it uses. */
 export function EffectSettings({ layerId, instance, change }: EffectSettingsProps) {
-  const definition = findMakerEffect(instance.effect)
+  const { effects } = use(OwnEffectsContext)
+  const definition = findMakerEffect(instance.effect, effects)
   const name = definition?.name ?? instance.effect
   const properties =
     definition?.properties

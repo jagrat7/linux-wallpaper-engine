@@ -29,7 +29,14 @@ import {
   writeProject,
 } from '../../utils/maker-project'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
-import { freeAsset, freeName, toRgba } from './maker.files'
+import {
+  addEffect,
+  findEffects,
+  readEffectFiles,
+  withEffect,
+  writeEffectFiles,
+} from './maker.effects'
+import { channels, freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
 
 interface Picture {
@@ -49,13 +56,6 @@ export const PARTICLE_SETTLE_MS = 2500
 
 export const message = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback
-
-/** The first `count` channels of RGBA pixels. */
-const channels = (rgba: Uint8Array, count: number) =>
-  Uint8Array.from(
-    { length: (rgba.length / 4) * count },
-    (_, place) => rgba[Math.floor(place / count) * 4 + (place % count)],
-  )
 
 /** A picked file as a picture, or why it cannot be one. */
 function decodePicture(input: MakerImageInput): Picture | { error: string } {
@@ -337,6 +337,9 @@ export const writeAction = async (
   canAnimateModels: boolean,
 ): Promise<MakerResult> => {
   if (action.kind === 'create') return createProject(action, root, assetsDir)
+  if (action.kind === 'findEffects') {
+    return { success: true, found: await findEffects(action.folder, assetsDir) }
+  }
 
   const dir = path.join(root, action.id)
   await fs.access(path.join(dir, MAKER_DOCUMENT_FILE))
@@ -393,6 +396,18 @@ export const writeAction = async (
       loop: true,
       volume: 1,
     }))
+  } else if (action.kind === 'addEffect' || action.kind === 'editEffect') {
+    if (action.kind === 'editEffect' && !action.files) {
+      return { success: true, files: await readEffectFiles(dir, action.effect) }
+    }
+    const definition =
+      action.kind === 'addEffect'
+        ? await addEffect(dir, action, assetsDir)
+        : await writeEffectFiles(dir, assetsDir, action.effect, action.files ?? [])
+    const { document } = await readProject(action.id, dir)
+    await writeProject(dir, buildProject(withEffect(document, definition)), assetsDir)
+    const project = await readProject(action.id, dir)
+    return { success: true, project, effect: definition.id }
   } else if (action.kind === 'addModel') {
     const added = await addModel(dir, action, assetsDir, canAnimateModels)
     if ('models' in added) return { success: true, models: added.models }

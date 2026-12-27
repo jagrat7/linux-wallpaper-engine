@@ -95,6 +95,20 @@ function scriptControl(kind: string, json: string): ScriptControl | undefined {
 
 /** Takes what a line of the renderer's log says about a script: output, a declared value or an error. */
 export function collectScriptOutput(output: ScriptConsole, line: string) {
+  const shader = /ShaderError \[([^\]]+?)(?::(\d+))?\]: (.+)/.exec(line)
+  if (shader) {
+    const [, file, at, text] = shader
+    const message = text.replace(/^'([^']*)' : +/, '$1: ').slice(0, 500)
+    // Each pass of each layer that uses a shader reports it again
+    const known = output.shaders.some((other) => other.file === file && other.message === message)
+    // What the compiler adds as it gives up at the error before
+    const follows =
+      /missing #endif|compilation terminated/.test(message) &&
+      output.shaders.some((other) => other.file === file)
+    if (!known && !follows && output.shaders.length < 50)
+      output.shaders.push({ file, ...(at && { line: Number(at) }), message })
+    return
+  }
   // Output first: its text is the script's own and may look like the other two
   const log = /^Script(Log|Error) \[(\w+_\d+)\]: (.*)/.exec(line)
   if (log) {

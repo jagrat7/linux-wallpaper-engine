@@ -137,6 +137,10 @@
     url = "https://registry.npmjs.org/@codemirror/language/-/language-6.13.1.tgz";
     hash = "sha512-zfvU2r3TyylQLMj/te+5CnQ0rSqZi8B1oTCBbQkagcLW4Xc6imab6qN+pEJhsuNOLaJqiRyBXp9UhWA1DhVvDw==";
   };
+  "@codemirror/legacy-modes@6.5.5" = fetchurl {
+    url = "https://registry.npmjs.org/@codemirror/legacy-modes/-/legacy-modes-6.5.5.tgz";
+    hash = "sha512-9ltT214oMb3Y1w5eAZMSigzrjzZnMI2Wa3Feq73rU/i4C56MkwrpfswfQYOr28C5pXr6dWwspNTMyeHXlzWMxg==";
+  };
   "@codemirror/lint@6.9.8" = fetchurl {
     url = "https://registry.npmjs.org/@codemirror/lint/-/lint-6.9.8.tgz";
     hash = "sha512-qNvtcE73xUto/D1RvtgSRI4A1Hg8ekxlvtZpjHpdpisLBnhyu82EUEJMEgaxkjuQCA8vqnrylENWKOsEDCOHcw==";

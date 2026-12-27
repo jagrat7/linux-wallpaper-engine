@@ -677,13 +677,14 @@ interface Owner<S extends MakerSceneSettings> {
 }
 
 const effectOwner = (
+  { effects }: MakerDocument,
   layerId: number,
   instance: MakerEffectInstance,
 ): Owner<MakerEffectInstance> => ({
   settings: instance,
   change: (document, update) => changeEffect(document, layerId, instance.id, update),
   name: instance.effect,
-  title: findMakerEffect(instance.effect)?.name ?? instance.effect,
+  title: findMakerEffect(instance.effect, effects)?.name ?? instance.effect,
 })
 
 const sceneOwner = (document: MakerDocument, section: string): Owner<MakerSceneSettings> => ({
@@ -738,7 +739,10 @@ function toggleOwnerBinding<S extends MakerSceneSettings>(
 
   const name = freeName(
     document,
-    `${owner.name}_${property.key}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+    `${owner.name}_${property.key}`
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^\d/, '_$&'),
   )
 
   const userProperty: MakerUserProperty = {
@@ -763,7 +767,7 @@ export const setEffectValue = (
   instance: MakerEffectInstance,
   property: MakerEffectProperty,
   value: MakerValue,
-): MakerDocument => setValue(document, effectOwner(layerId, instance), property, value)
+): MakerDocument => setValue(document, effectOwner(document, layerId, instance), property, value)
 
 // Scene options the renderer reads only as plain numbers, so a user property cannot drive them
 const UNBINDABLE = new Set([
@@ -785,7 +789,7 @@ export const toggleBinding = (
   layerId: number,
   instance: MakerEffectInstance,
   property: MakerEffectProperty,
-): MakerDocument => toggleOwnerBinding(document, effectOwner(layerId, instance), property)
+): MakerDocument => toggleOwnerBinding(document, effectOwner(document, layerId, instance), property)
 
 /** Sets a scene option; see `setValue`. */
 export const setSceneValue = (
@@ -1019,7 +1023,10 @@ export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
  * first: a name equal to the query, then one starting with it, then one holding every word, then
  * the rest, each in catalog order.
  */
-export function searchMakerEffects(query: string): MakerEffectDefinition[] {
+export function searchMakerEffects(
+  query: string,
+  own: MakerDocument['effects'] = [],
+): MakerEffectDefinition[] {
   const typed = query.trim().toLowerCase()
   const words = typed.split(/\s+/).filter(Boolean)
   const rank = (effect: MakerEffectDefinition) => {
@@ -1028,12 +1035,15 @@ export function searchMakerEffects(query: string): MakerEffectDefinition[] {
     if (name.startsWith(typed)) return 1
     return words.every((word) => name.includes(word)) ? 2 : 3
   }
-  return MAKER_EFFECT_GROUPS.flatMap(({ group, effects }) =>
-    effects.filter((effect) => {
-      const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
-      return words.every((word) => text.includes(word))
-    }),
-  ).toSorted((a, b) => rank(a) - rank(b))
+  const groups = [{ group: 'This project', effects: own }, ...MAKER_EFFECT_GROUPS]
+  return groups
+    .flatMap(({ group, effects }) =>
+      effects.filter((effect) => {
+        const text = `${effect.name} ${makerEffectSummary(effect)} ${group}`.toLowerCase()
+        return words.every((word) => text.includes(word))
+      }),
+    )
+    .toSorted((a, b) => rank(a) - rank(b))
 }
 
 /** Particle presets the editor offers, leaving out those the renderer cannot draw. */
@@ -1087,10 +1097,14 @@ export const layerParts = (layer: MakerLayer): LayerPart[] => [
 ]
 
 /** What a row under a layer is called: its effect's name, or the group of settings it holds. */
-export function partTitle(layer: MakerLayer, part: LayerPart): string {
+export function partTitle(
+  layer: MakerLayer,
+  part: LayerPart,
+  own?: MakerDocument['effects'],
+): string {
   if (typeof part === 'number') {
     const effect = makerLayerEffects(layer).find(({ id }) => id === part)
-    return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
+    return findMakerEffect(effect?.effect ?? '', own)?.name ?? effect?.effect ?? 'Effect'
   }
   return SETTINGS_TITLES[layer.kind]
 }

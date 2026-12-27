@@ -38,7 +38,11 @@ interface Channel {
   bound: boolean
 }
 
-export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
+export function channels(
+  layer: MakerLayer | null,
+  canAnimateLayers = false,
+  own?: MakerDocument['effects'],
+) {
   const result: Channel[] = []
   if (!layer || !isMakerLayerTurnable(layer)) return result
   function add(
@@ -121,7 +125,7 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
     if (placed) add(layer, 'parallaxDepth', 'Parallax', layer.parallaxDepth ?? [1, 1])
   }
   makerLayerEffects(layer).forEach((effect, index) => {
-    const definition = findMakerEffect(effect.effect)
+    const definition = findMakerEffect(effect.effect, own)
     if (!definition) return
     for (const property of definition.properties) {
       if (property.target !== 'value' || !isMakerPropertyActive(effect, definition, property))
@@ -237,7 +241,9 @@ export function configureAnimation(
   const { property } = channel
   // The renderer only limits what is offered, so every axis takes part here
   const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null
-  const axes = channels(layer, true).filter((axis) => axis.effect === channel.effect)
+  const axes = channels(layer, true, document.effects).filter(
+    (axis) => axis.effect === channel.effect,
+  )
   const parent = settings.parent
   const linking = parent && parent !== channel.owner.animations?.[property]?.parent
   if (linking) {

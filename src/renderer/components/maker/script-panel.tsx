@@ -3,6 +3,7 @@ import { CodeXml, Play, Square, Trash2 } from 'lucide-react'
 import {
   makerPreviewUrl,
   type MakerDocument,
+  type MakerDraft,
   type ScriptConsole,
   type ScriptControl,
 } from '@wallpaperx/contracts/maker'
@@ -63,12 +64,12 @@ export function ScriptPanel({
   const [errors, report] = useState<Record<string, string>>({})
   const [logs, setLogs] = useState<ScriptConsole['logs']>([])
   const [controls, setControls] = useState<Record<string, ScriptControl[]>>({})
-  const [test, setTest] = useState<{ document: MakerDocument; url: string } | null>(null)
+  const [test, setTest] = useState<{ draft: MakerDraft; url: string } | null>(null)
   const [stuck, setStuck] = useState<string | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const code = useRef<HTMLElement>(null)
   const rerun = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const live = usePreviewStream(canvas, test?.url ?? null, test?.document)
+  const live = usePreviewStream(canvas, test?.url ?? null, test?.draft)
 
   const { starting } = live
   useEffect(() => {
@@ -124,7 +125,7 @@ export function ScriptPanel({
     report({})
     setLogs([])
     setTest({
-      document: withScripts(document, targets, drafts, values),
+      draft: { document: withScripts(document, targets, drafts, values) },
       url: `${makerPreviewUrl(id, Date.now())}&test=${crypto.randomUUID()}`,
     })
   }

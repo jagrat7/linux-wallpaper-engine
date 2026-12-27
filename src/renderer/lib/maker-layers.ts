@@ -35,10 +35,14 @@ function allocateIds(document: MakerDocument) {
 }
 
 /** Effects own a consecutive run of pass ids immediately after the instance id. */
-function copyEffects(effects: MakerEffectInstance[], reserve: (count?: number) => number) {
+function copyEffects(
+  effects: MakerEffectInstance[],
+  own: MakerDocument['effects'],
+  reserve: (count?: number) => number,
+) {
   return effects.map((effect) => ({
     ...structuredClone(effect),
-    id: reserve(1 + (findMakerEffect(effect.effect)?.passes.length ?? 0)),
+    id: reserve(1 + (findMakerEffect(effect.effect, own)?.passes.length ?? 0)),
   }))
 }
 
@@ -51,7 +55,7 @@ export function duplicateLayer(document: MakerDocument, id: number) {
   const copy = (original: MakerLayer): MakerLayer => {
     const layer = { ...structuredClone(original), id: reserve() }
     if (takesMakerEffects(layer)) {
-      const effects = copyEffects(makerLayerEffects(layer), reserve)
+      const effects = copyEffects(makerLayerEffects(layer), document.effects, reserve)
       if (layer.kind === 'text') return { ...layer, effects }
       return {
         ...layer,
@@ -87,7 +91,7 @@ export function duplicateLayer(document: MakerDocument, id: number) {
 
 /** Append independent instances. A deleted user property must not leave a phantom binding. */
 export function pasteEffects(document: MakerDocument, id: number, effects: MakerEffectInstance[]) {
-  const copies = copyEffects(effects, allocateIds(document))
+  const copies = copyEffects(effects, document.effects, allocateIds(document))
   const known = new Set(document.properties.map(({ name }) => name))
   const cleaned = copies.map((effect) =>
     !effect.bindings

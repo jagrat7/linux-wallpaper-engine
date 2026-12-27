@@ -33,7 +33,11 @@ export interface ScriptTarget {
 const PLACE_KEYS = ['origin', 'scale', 'angles', 'parallaxDepth']
 
 /** The renderer names modules by field and layer id, with one module per material pass. */
-export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) {
+export function scriptTargets(
+  layers: MakerLayer[],
+  scene?: MakerSceneSettings,
+  own?: MakerDocument['effects'],
+) {
   const targets: ScriptTarget[] = []
   for (const layer of layers) {
     if (layer.kind === 'path') continue
@@ -85,7 +89,7 @@ export function scriptTargets(layers: MakerLayer[], scene?: MakerSceneSettings) 
     if (layer.kind === 'image' || layer.kind === 'solid' || layer.kind === 'particle')
       add('parallaxDepth', 'Parallax depth', 'Vec2')
     for (const effect of makerLayerEffects(layer)) {
-      const definition = findMakerEffect(effect.effect)
+      const definition = findMakerEffect(effect.effect, own)
       if (!definition) continue
       targets.push({
         id: 'visible_' + effect.id,

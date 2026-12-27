@@ -31,6 +31,8 @@ The full list from the December 2026 parity review: open items first, then partl
 | 21 | Animated GIF and TGA imports | [x] GIFs are composited into a TEXS0003 sprite sheet and play in the live renderer. TGA files are decoded through three.js and imported as PNG pixels. |
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
+| 24 | Whole-screen layers | [x] Post-processing and full composition layers; see [Whole-screen layers](#whole-screen-layers) |
+| 25 | Writing and importing effects | [x] An editor for an effect's shaders and materials, with its settings read from them; see [Effects of your own](#effects-of-your-own) |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -73,9 +75,21 @@ The brush also paints Wallpaper Engine's other three kinds (the catalog's `paint
 | `rgbmask` | Blend and Blend Gradient's blend textures | RGBA8888 | The picked colour |
 | `depth` | Depth Parallax, Depth Shimmer | R8 | The amount, on black |
 
-A flow stroke moves the picture the way the brush goes. Fixed, Spin, Spread and Pinch follow the same shader and the stroke function in `wallpaperui.exe` (`0x1402a6ea0`), which also turns the direction over the last 20 texels. Two things differ: Erase is ours, as Wallpaper Engine paints with a strength of 0 instead, and a stroke that crosses itself stops at its opacity. Depth maps can't be generated: that needs Wallpaper Engine's Editor Extensions DLC.
+A flow stroke moves the picture the way the brush goes. Fixed, Spin, Spread and Pinch follow the same shader and the stroke function in `wallpaperui.exe` (`0x1402a6ea0`), which also turns the direction over the last 20 texels. Two things differ: Erase is ours, as Wallpaper Engine paints with a strength of 0 instead, and a stroke that crosses itself stops at its opacity. Depth maps can't be generated yet.
 
 Isolate Effect is left out because Wallpaper Engine 2.8.52 doesn't have it either: its button is commented out of the brush panel's template, and `togglePaintIsolateEffect` only logs the effect list.
+
+## Whole-screen layers
+
+**Post-processing** and **Full composition** cover everything, so their effects apply to all that is drawn below them. They are image objects of `models/util/fullscreenlayer.json` and `models/util/projectlayer.json`, and picture layers with `covers` in the document. The first follows the screen, whatever part of the canvas it shows, and the second the canvas, which painted masks need. Both are written at the canvas's centre and size with a parallax depth of `0 0`, like the 59 of them in the installed Workshop scenes. They can't be moved, take no clicks on the canvas, and hold no layers.
+
+## Effects of your own
+
+**Add effect → + → Write a new effect** starts from a copy of Wallpaper Engine's `_empty`, as its own editor does. **Edit a copy** on a shipped effect starts from that one. The editor holds the effect's `effect.json`, materials, shaders and includes. **Test** plays the wallpaper with the edited files from a temporary copy, and shader errors are marked at their lines. That needs a renderer that lists `shader-errors`.
+
+`src/main/utils/effect-source.ts` reads what the shaders declare: uniforms with an annotation and `// [COMBO]` lines, the `#if`s they are in, and what a sampler is painted with. `scripts/maker-catalog.ts` uses the same reader for the shipped effects, so both get the same settings, which can be keyed, scripted and exposed. The definitions are kept in the document's `effects`.
+
+**Import effects** lists the effects in the Workshop items Steam has downloaded, or in any folder, and copies one with the materials, shaders, includes and textures that come with it. Those get names of their own in the project: `workshop/<item>/…`, where Wallpaper Engine puts them, or `effects/<name>/…`. No asset item was installed to try this on; the layout is that of the effects inside installed scenes.
 
 ## 3D models and puppets
 

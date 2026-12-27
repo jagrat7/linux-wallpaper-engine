@@ -3,7 +3,12 @@ import { existsSync } from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
-import type { MakerDocument, MakerValue } from '@wallpaperx/contracts/maker'
+import type {
+  MakerDocument,
+  MakerEffectFile,
+  MakerValue,
+  ScriptConsole,
+} from '@wallpaperx/contracts/maker'
 import {
   decodePng,
   differingShare,
@@ -11,8 +16,15 @@ import {
   testPicture,
   type Pixels,
 } from '../../../dev/maker/png'
+import { readEffect } from './effect-source'
 import { hostCommandExists } from './host'
-import { buildProject, newDocument, renderProject, writeProject } from './maker-project'
+import {
+  buildProject,
+  makerPreviewResponse,
+  newDocument,
+  renderProject,
+  writeProject,
+} from './maker-project'
 import { TEX_FLAGS, encodeTex } from './tex'
 
 // Effects and layer materials as linux-wallpaperengine draws them, off screen and opt-in:
@@ -45,7 +57,6 @@ async function draw(
   files: Record<string, Buffer> = {},
 ): Promise<Pixels> {
   const projectDir = path.join(scratch, name)
-  await writeProject(projectDir, buildProject(document), assetsDir)
   const background = encodeTex({
     width: WIDTH,
     height: HEIGHT,
@@ -56,6 +67,8 @@ async function draw(
     await fs.mkdir(path.dirname(path.join(projectDir, file)), { recursive: true })
     await fs.writeFile(path.join(projectDir, file), data)
   }
+  // Last, as it puts surface maps together from the pictures above
+  await writeProject(projectDir, buildProject(document), assetsDir)
   const options = { projectDir, assetsDir, width: WIDTH, height: HEIGHT, headless: true }
   return decodePng(await renderProject(options))
 }
@@ -103,6 +116,84 @@ it('writes a layer over everything as Wallpaper Engine saves it, whatever the do
   }
   expect(object('screen')).toMatchObject({ image: 'models/util/fullscreenlayer.json', ...place })
   expect(object('canvas')).toMatchObject({ image: 'models/util/projectlayer.json', ...place })
+})
+
+/** The colour at a spot, given as shares of the width and height. */
+const colorAt = ({ width, height, rgba }: Pixels, x: number, y = 0.5) => {
+  const at = (Math.floor(y * height) * width + Math.floor(x * width)) * 4
+  return [rgba[at], rgba[at + 1], rgba[at + 2]]
+}
+
+describe.skipIf(!canRender)('a project’s own effect in linux-wallpaperengine', () => {
+  const frag = (body: string) => `uniform sampler2D g_Texture0; // {"hidden":true}
+uniform vec3 u_Color; // {"material":"color","label":"Color","type":"color","default":"0 0 1"}
+varying vec2 v_TexCoord;
+void main() {
+${body}
+}
+`
+  const files: Record<string, string> = {
+    'effects/mine/effect.json': '{"passes":[{"material":"materials/effects/mine.json"}]}',
+    'materials/effects/mine.json': '{"passes":[{"shader":"effects/mine"}]}',
+    'shaders/effects/mine.vert': `uniform mat4 g_ModelViewProjectionMatrix;
+attribute vec3 a_Position;
+attribute vec2 a_TexCoord;
+varying vec2 v_TexCoord;
+void main() {
+  gl_Position = mul(vec4(a_Position, 1.0), g_ModelViewProjectionMatrix);
+  v_TexCoord = a_TexCoord;
+}
+`,
+    'shaders/effects/mine.frag': frag(
+      '  gl_FragColor = vec4(texSample2D(g_Texture0, v_TexCoord).rgb * 0.0 + u_Color, 1.0);',
+    ),
+  }
+  const own = (values: Record<string, MakerValue>): MakerDocument => {
+    const { dependencies: _dependencies, ...effect } = readEffect(
+      'mine',
+      (file) => files[file] ?? null,
+    )
+    return { ...withEffect('mine', values), effects: [{ ...effect, files: [], support: 'works' }] }
+  }
+  const written = Object.fromEntries(
+    Object.entries(files).map(([file, text]) => [file, Buffer.from(text)]),
+  )
+
+  it('draws with the settings its shader declares', async () => {
+    expect(colorAt(await draw('own-default', own({}), written), 0.5)).toEqual([0, 0, 255])
+    const red = await draw('own-red', own({ color: '1 0 0' }), written)
+    expect(colorAt(red, 0.5)).toEqual([255, 0, 0])
+  })
+
+  it('tests edited files from a copy, and says where a shader does not compile', async () => {
+    const id = 'wpx-own'
+    await draw(id, own({}), written)
+    const path = 'shaders/effects/mine.frag'
+    const draft: MakerEffectFile[] = [{ path, text: frag('  gl_FragColor = vec4(missing);') }]
+    const url = `maker-preview://project/${id}?v=1&test=own`
+    const snapshot = async () => ({
+      install: { root: scratch, assetsDir },
+      canRender: true,
+      canStream: true,
+      canEditLive: true,
+      canAnimateModels: false,
+      canWrapLoop: false,
+      canAnimateLayers: false,
+      canReportShaders: true,
+      canRunEvents: false,
+      projects: [],
+    })
+    const body = JSON.stringify({ document: own({}), files: draft })
+    const request = new Request(`${url}&session=1&draft`, { method: 'POST', body })
+    const reader = (await makerPreviewResponse(request, snapshot)).body!.getReader()
+    await reader.read()
+    const console = await makerPreviewResponse(new Request(`${url}&console`), snapshot)
+    const { shaders }: ScriptConsole = await console.json()
+    await reader.cancel()
+    expect(shaders[0]).toMatchObject({ file: path, line: 5 })
+    expect(shaders[0].message).toContain('missing')
+    expect(await fs.readFile(`${scratch}/${id}/${path}`, 'utf8')).toBe(files[path])
+  })
 })
 
 describe.skipIf(!canRender)('effects in linux-wallpaperengine', () => {
