@@ -62,7 +62,7 @@ export class SupervisorService extends Context.Service<
   {
     /**
      * Commands run one at a time, in order. Fails with `SupervisorQuitting`
-     * once the app is quitting, as does a command `shutdown` cut short; a
+     * once the app is quitting, as does a command the quit cut short; a
      * `restart` whose `instead` fails, fails with its error.
      * A start refused because the app is quitting never forgets a screen.
      * When a backend dies by itself, its screens are forgotten and `wallpaper.stopped` is announced.
@@ -76,12 +76,6 @@ export class SupervisorService extends Context.Service<
      * last run are read before the first command, so it is empty until then.
      */
     screens(): ReadonlyMap<string, ScreenState>
-
-    /**
-     * Synchronous. Refuses new work, tells every renderer to stop, interrupts
-     * the command running and those waiting, and keeps the saved screens for next launch.
-     */
-    shutdown(): void
   }
 >()('wallpaperx/SupervisorService') {
   static readonly layer = Layer.effect(
@@ -103,8 +97,19 @@ export class SupervisorService extends Context.Service<
       // One permit, so commands run one at a time, in the order they came
       const commandLock = yield* Semaphore.make(1)
       // Each command runs in a fiber of its own here: a caller that stops waiting
-      // does not cut it short, and `shutdown` interrupts them all
+      // does not cut it short, and quitting interrupts them all
       const commands = yield* FiberSet.make()
+      // Quitting, as the layer is released: refuses new work, tells every renderer
+      // to stop before the commands are cut short, so none of them starts a backend
+      // that outlives the app, interrupts the command running and those waiting,
+      // and keeps the saved screens for next launch
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          closed = true
+          for (const each of Object.values(renderer.renderers)) each.shutdown()
+          for (const fiber of commands) fiber.interruptUnsafe()
+        }),
+      )
       // Saves waiting to be written, each with the screens as they were when it was asked for
       const saves = yield* Queue.unbounded<{
         screens: ReadonlyMap<string, SavedScreen>
@@ -139,7 +144,7 @@ export class SupervisorService extends Context.Service<
           if (closed) return yield* new SupervisorQuitting()
           const fiber = yield* FiberSet.run(commands, run)
           const exit = yield* Fiber.await(fiber)
-          // Cut short by `shutdown`
+          // Cut short by the quit
           if (Exit.hasInterrupts(exit)) return yield* new SupervisorQuitting()
           return yield* exit
         })
@@ -152,12 +157,6 @@ export class SupervisorService extends Context.Service<
             { item, paused, live: session !== undefined },
           ]),
         )
-      }
-
-      function shutdown(): void {
-        closed = true
-        for (const each of Object.values(renderer.renderers)) each.shutdown()
-        for (const fiber of commands) fiber.interruptUnsafe()
       }
 
       // ── Commands ───────────────────────────────────────────────────────────
@@ -464,7 +463,6 @@ export class SupervisorService extends Context.Service<
       return SupervisorService.of({
         dispatch,
         screens: snapshot,
-        shutdown,
       })
     }),
   )

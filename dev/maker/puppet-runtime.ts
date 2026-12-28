@@ -93,7 +93,7 @@ for (const name of cases) {
     )
     const sceneFile = build.files.find((entry) => entry.path === 'scene.json')
     assert(sceneFile)
-    const scene: { objects: Array<Record<string, unknown>> } = JSON.parse(sceneFile.data)
+    const scene: { objects: Array<Record<string, unknown>> } = JSON.parse(String(sceneFile.data))
     const animationLayers = [
       {
         id: 42,

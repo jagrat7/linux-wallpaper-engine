@@ -2,20 +2,29 @@ import { useRef } from 'react'
 import {
   MAKER_BLEND_MODES,
   MAKER_FONTS,
+  MAKER_PARTICLE_VALUES,
   isMakerGroup,
+  isMakerLayerTurnable,
+  makerLayerEffects,
+  makerRig,
   type MakerDocument,
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
 import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
-import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
+  canHaveBones,
   changeLayer,
+  keyed,
   layerLabel,
+  layerLocked,
+  layerBox,
   particleNote,
+  presetPerspective,
   setCaption,
   setLayerGroup,
   showLayerWhen,
@@ -23,15 +32,29 @@ import {
   type LayerPart,
 } from '@/lib/maker'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
+import { FollowSettings } from './follow-settings'
+import { PathSettings } from './path-settings'
+import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
+import { FontEffectSettings } from './font-effect-settings'
 import { InspectorRow } from './inspector-row'
+import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
+import { TextLayoutSettings, type TextLayer } from './text-layout-settings'
+import { NameField } from './name-field'
+import { SwitchRow } from './switch-row'
 import { ValueSlider } from './value-slider'
 
 const BLEND_OPTIONS = MAKER_BLEND_MODES.map((label, value) => ({ label, value: String(value) }))
-const IMAGE_VALUES = [
+const ANGLES = [
   { field: 'rotation', label: 'Rotation', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
+  { field: 'tiltX', label: 'Tilt X', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
+  { field: 'tiltY', label: 'Tilt Y', initial: 0, min: -180, max: 180, step: 1, suffix: '°' },
+] as const
+const IMAGE_VALUES = [
+  ...ANGLES,
   {
     field: 'alpha',
     label: 'Opacity',
@@ -44,14 +67,8 @@ const IMAGE_VALUES = [
   },
   { field: 'brightness', label: 'Brightness', initial: 1, min: 0, max: 2, step: 0.01, floor: 0 },
 ] as const
-const PARTICLE_VALUES = [
-  { field: 'count', label: 'Count' },
-  { field: 'rate', label: 'Playback rate' },
-  { field: 'size', label: 'Size' },
-  { field: 'speed', label: 'Speed' },
-  { field: 'lifetime', label: 'Lifetime' },
-  { field: 'alpha', label: 'Opacity' },
-] as const
+// Wallpaper Engine draws no text bigger than this
+const MAX_POINT_SIZE = 256
 
 // The Shown select's values: always, `<dropdown>=<choice>`, a new choice `<dropdown>=`, or a
 // new dropdown `=`
@@ -90,36 +107,68 @@ interface LayerInspectorProps {
 }
 
 /**
- * The settings of the row picked under a layer: its own settings or one of a picture's effects.
+ * The settings of the row picked under a layer: its own settings or one of its effects.
  */
 export function LayerInspector({ document, layer, part, change, focusText }: LayerInspectorProps) {
   // `field` groups quick edits to one field, such as a slider drag, into one undo step
   const update = (field: string, edit: (layer: MakerLayer) => MakerLayer) =>
     change((current) => changeLayer(current, layer.id, edit), { group: `${layer.id}:${field}` })
+  const setText = (patch: Partial<TextLayer>) =>
+    update(Object.keys(patch).join(), (current) =>
+      current.kind === 'text' ? { ...current, ...patch } : current,
+    )
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
+  const rig = makerRig(layer)
 
   if (typeof part === 'number') {
-    const instance =
-      layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    const instance = makerLayerEffects(layer).find(({ id }) => id === part)
     return instance ? (
       <EffectSettings layerId={layer.id} instance={instance} change={change} />
     ) : null
   }
 
+  const box = layerBox(layer, document)
+  const locked = layerLocked(document, layer)
+  const numbers: { [Field in (typeof IMAGE_VALUES)[number]['field']]?: number } =
+    isMakerLayerTurnable(layer) ? layer : {}
   return (
     <div>
-      {layer.kind === 'image' && (
+      <InspectorRow label="Name">
+        {() => (
+          <NameField
+            label="Layer name"
+            text={layer.name}
+            onRename={(name) => update('name', (current) => ({ ...current, name }))}
+          />
+        )}
+      </InspectorRow>
+      {layer.kind === 'path' && <PathSettings path={layer} change={change} />}
+      {isMakerLayerTurnable(layer) && !locked && (
+        <FollowSettings layer={layer} document={document} change={change} />
+      )}
+      {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
+      {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
+
+      {isMakerLayerTurnable(layer) && (
         <>
-          {IMAGE_VALUES.map(({ field, label, initial, ...range }) => {
-            const value = layer[field] ?? initial
+          {IMAGE_VALUES.filter(({ field }) => {
+            if (field === 'alpha') return ['image', 'text', 'solid'].includes(layer.kind)
+            if (field === 'brightness') return layer.kind === 'image'
+            if (field === 'rotation' && layer.follow?.align) return false
+            return !locked
+          }).map(({ field, label, initial, ...range }) => {
+            const value = numbers[field] ?? initial
             const set = (next: number | undefined) =>
-              update(field, (current) =>
-                current.kind === 'image' ? { ...current, [field]: next } : current,
-              )
+              update(field, (current) => ({ ...current, [field]: next }))
             return (
               <InspectorRow
                 key={field}
+                animated={
+                  field !== 'tiltX' &&
+                  field !== 'tiltY' &&
+                  keyed(layer, field === 'rotation' ? 'angles' : field)
+                }
                 label={label}
                 onReset={value === initial ? undefined : () => set(undefined)}
               >
@@ -129,7 +178,39 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          <InspectorRow label="Tint">
+          {layer.kind !== 'group' &&
+            (layer.kind === 'particle' ||
+              box.tiltX ||
+              box.tiltY ||
+              box.parentAxes ||
+              layer.perspective) && (
+              <InspectorRow label="Perspective">
+                {(labelId) => (
+                  <Switch
+                    checked={box.perspective ?? false}
+                    disabled={box.inheritedPerspective}
+                    onCheckedChange={(perspective) =>
+                      update('perspective', (current) => ({
+                        ...current,
+                        // As its preset has it, a particle layer leaves it to the preset
+                        perspective:
+                          current.kind === 'particle' &&
+                          perspective === presetPerspective(current.preset)
+                            ? undefined
+                            : perspective,
+                      }))
+                    }
+                    aria-labelledby={labelId}
+                    className="ml-auto"
+                  />
+                )}
+              </InspectorRow>
+            )}
+        </>
+      )}
+      {layer.kind === 'image' && (
+        <>
+          <InspectorRow label="Tint" animated={keyed(layer, 'color')}>
             {(labelId) => (
               <ColorControl
                 value={propertyColorToHex(layer.color ?? '1 1 1')}
@@ -164,6 +245,55 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         </>
       )}
 
+      {layer.kind === 'light' && (
+        <LightSettings
+          layer={layer}
+          longest={Math.max(document.width, document.height)}
+          locked={locked}
+          update={(field, edit) =>
+            update(field, (current) =>
+              current.kind === 'light' ? { ...current, ...edit } : current,
+            )
+          }
+        />
+      )}
+
+      {layer.kind === 'model' && (
+        <p className="text-muted-foreground px-1 pb-1 text-xs">
+          Lit by light layers, and by Ambient under Scene
+        </p>
+      )}
+      {layer.kind === 'model' &&
+        !locked &&
+        (['X', 'Y', 'Z'] as const).map((axis, index) => {
+          const set = (degrees: number) =>
+            update(`rotation${axis}`, (current) => {
+              if (current.kind !== 'model') return current
+              const rotation: [number, number, number] = [...current.rotation]
+              rotation[index] = degrees
+              return { ...current, rotation }
+            })
+          return (
+            <InspectorRow
+              key={axis}
+              label={`Rotation ${axis}`}
+              onReset={layer.rotation[index] === 0 ? undefined : () => set(0)}
+            >
+              {(labelId) => (
+                <ValueSlider
+                  min={-180}
+                  max={180}
+                  step={1}
+                  suffix="°"
+                  value={layer.rotation[index]}
+                  labelledBy={labelId}
+                  onChange={set}
+                />
+              )}
+            </InspectorRow>
+          )
+        })}
+
       {layer.kind === 'text' && (
         <>
           <InspectorRow
@@ -178,7 +308,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             }
           >
             {(labelId) => (
-              <Input
+              <Textarea
                 autoFocus={focusText}
                 onFocus={(event) => {
                   if (!selectText.current) return
@@ -194,7 +324,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                 }}
                 placeholder="Type a caption"
                 aria-labelledby={labelId}
-                className={cn(PANEL_FIELD, 'h-8')}
+                className={cn(PANEL_FIELD, 'min-h-9 py-1.5')}
               />
             )}
           </InspectorRow>
@@ -213,13 +343,21 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               />
             )}
           </InspectorRow>
-          <InspectorRow label="Size">
+          {!layer.outline && layer.blur === undefined && !layer.shadow && (
+            <SwitchRow
+              label="Smooth scaling"
+              checked={layer.smooth ?? false}
+              onChange={(smooth) => setText({ smooth })}
+            />
+          )}
+          <InspectorRow label="Size" animated={keyed(layer, 'pointsize')}>
             {(labelId) => (
               <ValueSlider
-                min={8}
-                max={Math.max(64, Math.round(document.height / 3))}
+                min={1}
+                max={Math.min(MAX_POINT_SIZE, Math.round(document.height / 8))}
                 step={1}
                 floor={1}
+                ceiling={MAX_POINT_SIZE}
                 value={layer.pointSize}
                 labelledBy={labelId}
                 onChange={(pointSize) =>
@@ -234,7 +372,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       )}
 
       {(layer.kind === 'text' || layer.kind === 'solid') && (
-        <InspectorRow label="Color">
+        <InspectorRow label="Color" animated={keyed(layer, 'color')}>
           {(labelId) => (
             <ColorControl
               value={propertyColorToHex(layer.color)}
@@ -249,6 +387,13 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             />
           )}
         </InspectorRow>
+      )}
+
+      {layer.kind === 'text' && (
+        <>
+          <TextLayoutSettings layer={layer} document={document} set={setText} />
+          <FontEffectSettings layer={layer} set={setText} />
+        </>
       )}
 
       {layer.kind === 'particle' && (
@@ -266,7 +411,17 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                   update('preset', (current) => {
                     const preset = MAKER_PARTICLE_OPTIONS.find((option) => option.id === id)
                     return current.kind === 'particle' && preset
-                      ? { ...current, preset: preset.id, name: preset.name }
+                      ? {
+                          ...current,
+                          preset: preset.id,
+                          name:
+                            current.name ===
+                            MAKER_PARTICLE_OPTIONS.find((entry) => entry.id === current.preset)
+                              ?.name
+                              ? preset.name
+                              : current.name,
+                          perspective: undefined,
+                        }
                       : current
                   })
                 }
@@ -277,7 +432,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           {particleNote(layer.preset) && (
             <p className="text-muted-foreground px-1 text-xs">{particleNote(layer.preset)}</p>
           )}
-          {PARTICLE_VALUES.map(({ field, label }) => {
+          {MAKER_PARTICLE_VALUES.map(({ field, label }) => {
             const value = layer.overrides?.[field] ?? 1
             // linux-wallpaperengine plays particles no faster than their own rate
             const ceiling = field === 'alpha' || field === 'rate' ? 1 : undefined
@@ -291,6 +446,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               <InspectorRow
                 key={field}
                 label={label}
+                animated={keyed(layer, field)}
                 onReset={value === 1 ? undefined : () => set(undefined)}
               >
                 {(labelId) => (
@@ -309,7 +465,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          <InspectorRow label="Color">
+          <InspectorRow label="Color" animated={keyed(layer, 'colorn')}>
             {(labelId) => (
               <ColorControl
                 value={propertyColorToHex(layer.overrides?.color ?? '1 1 1')}
@@ -376,6 +532,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                 {(labelId) => (
                   <Switch
                     checked={member.parent === layer.id}
+                    disabled={locked || layerLocked(document, member) || !!member.follow}
                     onCheckedChange={(inGroup) =>
                       change((current) =>
                         setLayerGroup(current, member.id, inGroup ? layer.id : undefined),

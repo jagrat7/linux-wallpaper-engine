@@ -37,7 +37,7 @@ const steamRuns = (running: boolean, pid = 9_999_999) => {
 const launch = async () => {
   vi.resetModules()
   const { makeAppRuntime } = await import('../../../runtime')
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
   const runtime = makeAppRuntime()

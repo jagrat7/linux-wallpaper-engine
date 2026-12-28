@@ -19,8 +19,8 @@ The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibe
 
 ## How to get to it (user POV)
 
-- Sidebar `Playlists`, then `New Playlist`, a row's `Apply`, or a row's `⋮` menu.
-- The status bar shows `<playlist> › <item>` for the shown screen while it rotates, with previous, pause and next. Stop there ends the rotation and clears the screen.
+- Bottom bar `Playlists`, then `New Playlist`, a row's `Apply`, or a row's `⋮` menu.
+- A screen's spot in the status bar shows the wallpaper on it and the playlist it comes from, with previous, pause and next. Stop there ends the rotation and clears the screen.
 
 ## Driving it with lwe
 

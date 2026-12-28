@@ -12,18 +12,16 @@ import {
 import path from 'node:path'
 import { startRpcServer } from './rpc/server.ts'
 import { serveRpcToWindow } from './rpc/electron.ts'
-import { Effect, Option } from 'effect'
+import { Effect, Option, Scope } from 'effect'
 import { makeAppRuntime, serviceOf } from './runtime.ts'
 import { SettingsService } from './services/settings.ts'
 import { setAutostart } from './utils/autostart.ts'
 import { resolveAssetPath } from './utils/assets.ts'
 import { devServer } from './utils/config.ts'
 import { fromPromise, logFailures } from './utils/effect.ts'
-import { createAppTray, type AppTray } from './utils/tray.ts'
+import { makeAppTray, type AppTray } from './utils/tray.ts'
 import { InvalidationService } from './services/invalidation.ts'
-import { RemoteService } from './services/remotes/remote.ts'
 import { RotationService } from './services/rotation/rotation.ts'
-import { SupervisorService } from './services/supervisor/supervisor.ts'
 import { SystemThemeService } from './services/system-theme/system-theme.ts'
 import { DatabaseService } from './services/database/database.ts'
 import { PlaylistService } from './services/playlists/playlist.ts'
@@ -39,6 +37,12 @@ import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.t
 // Global ref to tray to avoid GC
 let appTray: AppTray | null = null
 let isQuitting = false
+// Set once quitting starts disposing the runtime, so a second quit waits for the same dispose
+let disposing = false
+// How long quitting waits for the services to clean up before it goes on anyway
+const DISPOSE_TIMEOUT_MS = 5000
+// How long a hidden window may take to save its last edit before it is shown
+const HELD_CLOSE_MS = 2000
 
 // `--page <name>` opens the app on that page, on a fresh start or in the running instance
 const launchPage = pageFromArgv(process.argv)
@@ -51,7 +55,6 @@ const isPrimaryInstance = app.requestSingleInstanceLock({ page: launchPage })
 // own events below all use these instances
 const runtime = makeAppRuntime()
 const settings = serviceOf(runtime, SettingsService)
-const supervisor = serviceOf(runtime, SupervisorService)
 const database = serviceOf(runtime, DatabaseService)
 
 if (!isPrimaryInstance) {
@@ -61,7 +64,9 @@ if (!isPrimaryInstance) {
   app.quit()
 }
 
-serviceOf(runtime, SystemThemeService).configureElectronPlatform(nativeTheme, systemPreferences)
+runtime.runSync(
+  serviceOf(runtime, SystemThemeService).configureElectronPlatform(nativeTheme, systemPreferences),
+)
 
 // Set by `bun dev` (scripts/app.mjs); production builds compile this to undefined
 const dev = import.meta.env.DEV ? runtime.runSync(devServer) : undefined
@@ -213,7 +218,12 @@ void app.whenReady().then(() => {
   if (opensWindow) {
     const mainWindow = createWindow(launchPage)
 
-    appTray = createAppTray({ mainWindow, appIcon, isQuitting: () => isQuitting, runtime })
+    // The tray lives in the runtime's own scope, so disposing the runtime destroys it first
+    appTray = runtime.runSync(
+      makeAppTray({ mainWindow, appIcon, isQuitting: () => isQuitting }).pipe(
+        Scope.provide(runtime.scope),
+      ),
+    )
 
     if (settings.getSetting('enableSystemTray')) appTray.ensure()
 
@@ -223,12 +233,28 @@ void app.whenReady().then(() => {
       runtime.runFork(revealWindow(mainWindow, pageFromLaunchData(data)))
     })
 
+    // The page holds the window open while its last edit is saved, then closes it (use-maker-editor.ts).
+    // A reload asks the page too, and is not held: this process stays to finish the save
+    let closing = false
+    mainWindow.webContents.on('will-prevent-unload', (e) => {
+      if (!closing) {
+        e.preventDefault()
+        return
+      }
+      closing = false
+      // Still open by then, the save failed or is slow; hidden in the tray, nobody would see why
+      setTimeout(() => {
+        if (!mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.show()
+      }, HELD_CLOSE_MS)
+    })
     mainWindow.on('close', (e) => {
       if (shouldMinimizeOnClose() && !isQuitting) {
         e.preventDefault()
         mainWindow.hide()
         appTray?.ensure()
+        return
       }
+      closing = true
     })
 
     serveRpcToWindow(mainWindow)
@@ -254,26 +280,32 @@ void app.whenReady().then(() => {
   screen.on('display-metrics-changed', notifyDisplayChange)
 })
 
-// Dispose tray before quitting
+// The page can still hold the window open here, so nothing is torn down yet
 app.on('before-quit', () => {
-  serviceOf(runtime, RemoteService).disposeRemotes()
   isQuitting = true
-  appTray?.dispose()
-  appTray = null
 })
 
 // Backends die with the app; the next launch restores them from saved state.
-// Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence
-app.on('will-quit', () => {
-  if (isPrimaryInstance) supervisor.shutdown()
-  void runtime.runPromise(database.close).finally(() => runtime.dispose())
+// Quitting disposes the runtime: each service's layer cleans up after itself, the
+// tray, the backends, the remotes, the watchers and the database, and the quit
+// waits for it. Electron routes SIGTERM, SIGINT and SIGHUP through this same quit sequence.
+// Electron ignores `app.quit()` once `will-quit` was prevented, so it exits with `app.exit()`;
+// every window has closed by now
+app.on('will-quit', (event) => {
+  event.preventDefault()
+  if (disposing) return
+  disposing = true
+  appTray = null
+  const timeout = new Promise<void>((resolve) => setTimeout(resolve, DISPOSE_TIMEOUT_MS))
+  void Promise.race([runtime.dispose(), timeout]).finally(() => app.exit())
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && !shouldMinimizeOnClose()) {
+  // A quit the page held up ends here, as the window closing by itself
+  if (process.platform !== 'darwin' && (isQuitting || !shouldMinimizeOnClose())) {
     app.quit()
   }
 })

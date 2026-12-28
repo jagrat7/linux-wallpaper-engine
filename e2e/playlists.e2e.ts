@@ -39,8 +39,7 @@ test('creates, applies and deletes a playlist', async ({ app, screen, electron, 
   expect(shown()).toBe(machine.folderOf(aurora))
 
   const footer = screen.getByRole('contentinfo')
-  await expect(footer.getByRole('button', NAME)).toBeVisible()
-  await expect(footer.getByRole('button', aurora.title)).toBeVisible()
+  await expect(footer.getByRole('button', `${NAME} › ${aurora.title}`)).toBeVisible()
   await expect
     .poll(() => machine.sql('SELECT playlist_id FROM screen_state'))
     .toEqual([{ playlist_id: expect.any(String) }])
@@ -48,7 +47,7 @@ test('creates, applies and deletes a playlist', async ({ app, screen, electron, 
   // Next shows the next wallpaper at once, with one backend, and pausing holds it
   await footer.getByRole('button', 'Next wallpaper').tap()
   await expect.poll(shown).toBe(machine.folderOf(neon))
-  await expect(footer.getByRole('button', neon.title)).toBeVisible()
+  await expect(footer.getByRole('button', `${NAME} › ${neon.title}`)).toBeVisible()
   expect(machine.backendsOn(machine.screenA)).toHaveLength(1)
   const rotation = () => machine.sql('SELECT phase, position FROM playlist_rotations')
   await expect.poll(rotation).toEqual([{ phase: 'waiting', position: 1 }])

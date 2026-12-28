@@ -1,12 +1,16 @@
 import { useRef } from 'react'
 import {
+  Box,
+  ChevronDown,
   Folder,
   Image as ImageIcon,
   Layers,
+  Lightbulb,
   Loader2,
   Music,
   Plus,
   Sparkles,
+  Spline,
   Square,
   Type,
 } from 'lucide-react'
@@ -20,15 +24,14 @@ import {
 import type { NewLayerKind } from '@/lib/maker'
 
 interface AddLayerMenuProps {
-  /** Adds a layer of a kind; a picture or sound one asks for its file first. */
+  /** Adds a layer of a kind; a picture, model or sound one asks for its file first. */
   onAdd: (kind: NewLayerKind) => void
-  /** Why particles cannot be added, when they cannot: they copy Wallpaper Engine's files. */
-  particlesUnavailable?: string
   addingImage: boolean
+  browse: () => void
 }
 
 /** Adds a layer; it spins while a picture or sound is being added. */
-export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLayerMenuProps) {
+export function AddLayerMenu({ onAdd, addingImage, browse }: AddLayerMenuProps) {
   // A caption is added once the menu has closed, so focus can go to its text and stay: added
   // straight away, it can unfold Effects and move the closing menu under the pointer, which takes
   // focus back. Other kinds put focus nowhere, so it goes back to Add
@@ -43,11 +46,25 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
       {addingImage && (
         <Loader2 className="text-muted-foreground size-3 animate-spin" aria-label="Adding layer" />
       )}
+      <Button
+        size="xs"
+        className="flex-1"
+        variant="outline"
+        disabled={addingImage}
+        onClick={browse}
+      >
+        <Plus /> Add asset
+      </Button>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button size="xs" variant="ghost" disabled={addingImage}>
-            <Plus />
-            Add
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            disabled={addingImage}
+            aria-label="Quick add"
+            title="Quick add"
+          >
+            <ChevronDown />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -62,6 +79,10 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
           <DropdownMenuItem onClick={() => add('image')}>
             <ImageIcon className="size-4" />
             Picture
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('model')}>
+            <Box className="size-4" />
+            Puppet or 3D model
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('solid')}>
             <Square className="size-4" />
@@ -79,24 +100,21 @@ export function AddLayerMenu({ onAdd, particlesUnavailable, addingImage }: AddLa
             <Layers className="size-4" />
             Composition
           </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('path')}>
+            <Spline className="size-4" />
+            Path
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => add('light')}>
+            <Lightbulb className="size-4" />
+            Light
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => add('sound')}>
             <Music className="size-4" />
             Sound
           </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={particlesUnavailable !== undefined}
-            onClick={() => add('particle')}
-            className="items-start"
-          >
-            <Sparkles className="mt-0.5 size-4" />
-            <span>
-              Particles
-              {particlesUnavailable && (
-                <span className="text-muted-foreground block max-w-48 text-xs">
-                  {particlesUnavailable}
-                </span>
-              )}
-            </span>
+          <DropdownMenuItem onClick={() => add('particle')}>
+            <Sparkles className="size-4" />
+            Particles
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

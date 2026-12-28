@@ -1,3 +1,4 @@
+import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
 import { PROPERTY_CONTROL_TYPES } from './wallpaper'
@@ -34,7 +35,14 @@ export type MakerEffectProperty = MakerEffectPropertyBase &
     /** Space-separated components. */
     | { control: 'vector'; default: string; size: number }
     /** Imported texture stem under materials/, or empty for the effect's own default. */
-    | { control: 'texture'; default: string; slot: number; combo?: string }
+    | {
+        control: 'texture'
+        default: string
+        slot: number
+        combo?: string
+        /** What the brush paints in the slot; absent when it only takes a picture. */
+        paint?: MakerPaint
+      }
   )
 
 /**
@@ -73,10 +81,22 @@ export interface MakerParticlePreset {
   name: string
   /** The particle definition, relative to the project folder. */
   particle: string
+  /** Bit 4 of the particle definition’s flags is set. */
+  perspective?: boolean
   /** Files the project needs, copied from the Wallpaper Engine assets directory. */
   files: Array<{ from: string; to: string }>
   support: MakerEffectSupport
 }
+
+/** The numbers a particle layer sets on its preset, by their key in `instanceoverride`. */
+export const MAKER_PARTICLE_VALUES = [
+  { field: 'count', label: 'Count' },
+  { field: 'rate', label: 'Playback rate' },
+  { field: 'size', label: 'Size' },
+  { field: 'speed', label: 'Speed' },
+  { field: 'lifetime', label: 'Lifetime' },
+  { field: 'alpha', label: 'Opacity' },
+] as const
 
 export const MAKER_PARTICLE_PRESETS = MAKER_CATALOG.particles
 
@@ -126,6 +146,27 @@ export const MAKER_FONTS = [
   { label: '8-bit Operator', value: 'fonts/8bitOperatorPlus8-Regular.ttf' },
   { label: 'Segment 7', value: 'fonts/Segment7Standard.otf' },
 ] as const
+
+/** The screen edges a caption can keep its distance to, by scene.json's names. */
+export const MAKER_ANCHORS = [
+  { label: 'Center', value: 'center' },
+  { label: 'Top', value: 'top' },
+  { label: 'Top right', value: 'topright' },
+  { label: 'Right', value: 'right' },
+  { label: 'Bottom right', value: 'bottomright' },
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Bottom left', value: 'bottomleft' },
+  { label: 'Left', value: 'left' },
+  { label: 'Top left', value: 'topleft' },
+] as const
+
+/** Wallpaper Engine's default space between a caption and the edge of its background. */
+export const MAKER_TEXT_PADDING = 32
+/**
+ * The widest outline, and the largest blur, shadow and shadow offset, as a share of the text's
+ * pixel size: how far the glyph images Wallpaper Engine draws them from reach.
+ */
+export const MAKER_FONT_EFFECT_REACH = { outline: 5.1 / 32, other: 6 / 32 }
 
 // ── Scene options (scene.json `general`), as the editor's Scene options panel offers them ──
 
@@ -397,7 +438,49 @@ export const MakerProjectId = Schema.String.check(
 export const MakerValue = Schema.Union([Schema.Finite, Schema.Boolean, Schema.String])
 export type MakerValue = typeof MakerValue.Type
 
+/** SceneScript modules keyed by scene field or effect constant. */
+const ScriptFields = {
+  scripts: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  /** Per module, the values picked for createScriptProperties(). */
+  scriptProperties: Schema.optional(
+    Schema.Record(Schema.String, Schema.Record(Schema.String, MakerValue)),
+  ),
+}
+
+/** What a script test reported so far. Every key and `module` is the renderer's name for the property. */
+export interface ScriptConsole {
+  errors: Record<string, string>
+  /** The latest `console.log` and `console.error` lines, oldest first. */
+  logs: { module: string; message: string; error: boolean }[]
+  /** What each script declares with `createScriptProperties`. */
+  properties: Record<string, ScriptControl[]>
+}
+
+/** One value a script declares, with its default. */
+export type ScriptControl = {
+  name: string
+  label: string
+  value: MakerValue
+} & (
+  | { kind: 'slider'; min: number; max: number; step: number }
+  | { kind: 'bool' | 'text' | 'color' }
+  | { kind: 'combo'; options: { label: string; value: string }[] }
+)
+
+/** Particle settings a script can drive; scene.json keeps them in the object's `instanceoverride`. */
+export const PARTICLE_SCRIPT_KEYS = [
+  'count',
+  'rate',
+  'size',
+  'speed',
+  'lifetime',
+  'alpha',
+  'colorn',
+]
+
 export const MakerEffectInstance = Schema.Struct({
+  tracks: Schema.optional(MakerTracks),
+  animations: Schema.optional(MakerAnimations),
   /** Unique within the project; also the effect's `id` in scene.json. */
   id: ObjectId,
   /** A `MakerEffectDefinition` id. */
@@ -405,6 +488,7 @@ export const MakerEffectInstance = Schema.Struct({
   visible: Schema.Boolean,
   /** Only the properties changed from the catalog defaults. */
   values: Schema.Record(Schema.String, MakerValue),
+  ...ScriptFields,
   /** Effect property key, or `visible`, to the user property that drives it. */
   bindings: Bindings,
 })
@@ -414,32 +498,182 @@ export type MakerEffectInstance = typeof MakerEffectInstance.Type
 // like any other layer's
 const Parent = Schema.optional(ObjectId)
 
+// A `.mdl` the maker copied into the project
+const ModelFile = Schema.String.check(Schema.isPattern(/^models\/[a-z0-9_-]+\.mdl$/))
+
+/** An animation a puppet plays, and how: one of scene.json's `animationlayers`. */
+export const MakerAnimation = Schema.Struct({
+  /** Unique within the project, like a layer's. */
+  id: ObjectId,
+  /** The id of one of the puppet's `clips`. */
+  clip: Schema.Int,
+  /** Playback speed, where 1 is as made. */
+  rate: Schema.Finite,
+  /** How much of it shows over the ones before it. */
+  blend: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  /** Adds its movement to the ones before it, instead of taking their place. */
+  additive: Schema.Boolean,
+  /** Eases in when it starts, over `blendTime` seconds. */
+  blendIn: Schema.optional(Schema.Boolean),
+  /** Eases out each time it ends. */
+  blendOut: Schema.optional(Schema.Boolean),
+  blendTime: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+  /**
+   * Holds this frame in the editor's live preview, to look at one pose. Wallpaper Engine scenes
+   * have no such setting, so the wallpaper itself plays on.
+   */
+  frame: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+export type MakerAnimation = typeof MakerAnimation.Type
+
+/** How long an animation fades unless it says, in seconds: Wallpaper Engine's default. */
+export const MAKER_BLEND_TIME = 0.5
+
+/** The animations a model file brings, and those that play. */
+const Rig = {
+  clips: Schema.Array(
+    Schema.Struct({
+      id: Schema.Int,
+      name: Schema.String,
+      /** The number of its last frame. */
+      frames: Schema.optional(Schema.Int),
+    }),
+  ),
+  /** The ones that play, applied in order. */
+  animations: Schema.mutable(Schema.Array(MakerAnimation)),
+}
+export const MakerRig = Schema.Struct(Rig)
+export type MakerRig = typeof MakerRig.Type
+
+/** The mesh and skeleton that bend a picture, and the animations it plays. */
+export const MakerPuppet = Schema.Struct({ model: ModelFile, ...Rig })
+export type MakerPuppet = typeof MakerPuppet.Type
+
+/** How a bone moves besides swinging: not at all, springing after what it hangs on, or hanging. */
+export const MAKER_BONE_PHYSICS = ['none', 'spring', 'hang'] as const
+
+/** A bone placed on a picture. Places are in the picture's own pixels, from its top left. */
+export const MakerBone = Schema.Struct({
+  /** Unique among the picture's bones. */
+  id: ObjectId,
+  name: Schema.String,
+  /** The bone it hangs on; without one, the picture itself. */
+  parent: Schema.optional(ObjectId),
+  /** Where it turns, and where it ends. */
+  joint: Pair,
+  tip: Pair,
+  /** How far around it the picture moves with it, in pixels, less and less towards the edge. */
+  reach: Schema.Finite.check(Schema.isGreaterThan(0)),
+  /** How far it swings to either side, in degrees. */
+  swing: Schema.Finite,
+  /** How many times it swings each time the motion repeats. */
+  times: Schema.Int.check(Schema.isGreaterThan(0)),
+  /** Where in a swing it starts, from 0 to 1, so bones can follow one another. */
+  delay: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  physics: Schema.Literals(MAKER_BONE_PHYSICS),
+})
+export type MakerBone = typeof MakerBone.Type
+
+/** Bones that bend a picture, which the app makes a puppet of. */
+export const MakerSkeleton = Schema.Struct({
+  /** The id of the motion they make, unique within the project like a layer's. */
+  id: ObjectId,
+  /** How long the motion takes before it repeats. */
+  seconds: Schema.Finite.check(Schema.isBetween({ minimum: 0.5, maximum: 60 })),
+  /** Each after the one it hangs on. */
+  bones: Schema.mutable(Schema.Array(MakerBone)),
+})
+export type MakerSkeleton = typeof MakerSkeleton.Type
+
 const MakerLayerBase = {
   /** Unique within the project; also the object's `id` in scene.json. */
   id: ObjectId,
   name: Schema.String,
   visible: Schema.Boolean,
+  /** Prevents picking and moving the layer in the editor, without hiding it in the wallpaper. */
+  locked: Schema.optional(Schema.Boolean),
   /** Centre of the layer in canvas pixels from the top left; scene.json counts Y up from the bottom. */
   origin: Pair,
+  ...ScriptFields,
   /** Layer field (`visible`, a text layer's `color` or `text`) to the user property that drives it. */
   bindings: Bindings,
 }
 
+/** Control points and handle offsets in local canvas pixels, with Y increasing down. */
+export const MAKER_HANDLE_MODES = ['Auto', 'Mirror', 'Independent', 'Corner'] as const
+export const MakerPathPoint = Schema.Struct({
+  id: ObjectId,
+  position: Pair,
+  mode: Schema.Literals(MAKER_HANDLE_MODES),
+  incoming: Schema.optional(Pair),
+  outgoing: Schema.optional(Pair),
+})
+export type MakerPathPoint = typeof MakerPathPoint.Type
+
+/** The path's progress is a fraction. Its optional timeline is pathprogress.0. */
+const Follow = Schema.optional(
+  Schema.Struct({
+    source: ObjectId,
+    progress: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+    align: Schema.Boolean,
+  }),
+)
+
+const LayerAngles = {
+  /** Per-axis scale, one on each axis when omitted. */
+  scale: Schema.optional(Pair),
+  /** Clockwise, in degrees. */
+  rotation: Schema.optional(Schema.Finite),
+  /** Degrees about the layer's X axis. Positive sends the top edge away. */
+  tiltX: Schema.optional(Schema.Finite),
+  /** Degrees about the layer's Y axis. Positive sends the right edge away. */
+  tiltY: Schema.optional(Schema.Finite),
+}
+
+const DrawnLayer = {
+  follow: Follow,
+  ...MakerLayerBase,
+  ...LayerAngles,
+  /** Draws the near side larger. Particles default to their preset's projection. */
+  perspective: Schema.optional(Schema.Boolean),
+}
+
+/** The kinds of light: a bulb, a lamp, sunlight and a neon tube. scene.json's `light`, without its `l`. */
+export const MAKER_LIGHT_SHAPES = ['point', 'spot', 'directional', 'tube'] as const
+
 export const MakerLayer = Schema.Union([
   Schema.Struct({
     ...MakerLayerBase,
+    ...LayerAngles,
+    kind: Schema.Literal('path'),
+    points: Schema.mutable(
+      Schema.Array(MakerPathPoint).check(Schema.isMinLength(2), Schema.isMaxLength(512)),
+    ),
+    closed: Schema.Boolean,
+    quality: Schema.Literals([0, 1, 2]),
+  }),
+  Schema.Struct({
+    ...DrawnLayer,
     kind: Schema.Literal('image'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     parent: Parent,
     /**
      * Texture stem under materials/, without the extension. A composition layer has none: it
      * draws the layers in it, so its effects apply to them together.
      */
     texture: Schema.optional(Stem),
+    /** The texture carries timed sprite frames and a single frame sets the layer size. */
+    animated: Schema.optional(Schema.Boolean),
+    /** Wallpaper Engine's flag material, applied to the supplied image. */
+    flag: Schema.optional(Schema.Struct({ speed: Schema.Finite, strength: Schema.Finite })),
+    puppet: Schema.optional(MakerPuppet),
+    /** Bones placed on it here; a picture that came as a puppet has its own. */
+    skeleton: Schema.optional(MakerSkeleton),
     /** The picture's size in pixels. */
     size: Pair,
     scale: Pair,
     parallaxDepth: Schema.optional(Pair),
-    rotation: Schema.optional(Schema.Finite),
     alpha: Opacity,
     brightness: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
     color: Schema.optional(Schema.String),
@@ -449,15 +683,61 @@ export const MakerLayer = Schema.Union([
     effects: Schema.mutable(Schema.Array(MakerEffectInstance)),
   }),
   Schema.Struct({
-    ...MakerLayerBase,
+    ...DrawnLayer,
     kind: Schema.Literal('solid'),
+    alpha: Opacity,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     parent: Parent,
     size: Pair,
     color: Schema.String,
     parallaxDepth: Schema.optional(Pair),
   }),
+  /** A 3D model. Its own animations play when it has bones. */
+  Schema.Struct({
+    ...MakerLayerBase,
+    kind: Schema.Literal('model'),
+    model: ModelFile,
+    /** The longest side of the box around it, in its own units. */
+    extent: Schema.Finite.check(Schema.isGreaterThan(0)),
+    /** The box around it in those units: its lowest X, Y and Z, then its highest. */
+    bounds: Schema.optional(
+      Schema.Array(Schema.Finite).check(Schema.isMinLength(6), Schema.isMaxLength(6)),
+    ),
+    rig: Schema.optional(MakerRig),
+    /** The same side on the canvas, in pixels. */
+    size: Schema.Finite.check(Schema.isGreaterThan(0)),
+    /** Degrees around X, Y and Z. */
+    rotation: Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
+  }),
+  /** A light, which 3D models are lit by. Pictures are not. */
+  Schema.Struct({
+    ...MakerLayerBase,
+    kind: Schema.Literal('light'),
+    shape: Schema.Literals(MAKER_LIGHT_SHAPES),
+    color: Schema.String,
+    intensity: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    /** How far it reaches, in canvas pixels. */
+    radius: Schema.Finite.check(Schema.isGreaterThan(0)),
+    /** How far in front of the canvas it is, in pixels; behind it when negative. */
+    depth: Schema.Finite,
+    /** Which way it points, in degrees: clockwise from the right, and into the canvas. */
+    direction: Schema.optional(Schema.Finite),
+    tilt: Schema.optional(Schema.Finite),
+    /** How wide a spot opens, in degrees: full strength inside the first, none past the second. */
+    cone: Schema.optional(Pair),
+    /** How long a tube is, in canvas pixels. */
+    length: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+  }),
   /** An empty layer the pictures and solids in it move with. */
-  Schema.Struct({ ...MakerLayerBase, kind: Schema.Literal('group') }),
+  Schema.Struct({
+    ...MakerLayerBase,
+    ...LayerAngles,
+    kind: Schema.Literal('group'),
+    follow: Follow,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
+  }),
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('sound'),
@@ -468,16 +748,56 @@ export const MakerLayer = Schema.Union([
     volume: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
   }),
   Schema.Struct({
-    ...MakerLayerBase,
+    ...DrawnLayer,
     kind: Schema.Literal('text'),
+    alpha: Opacity,
+    /** Render the outline of each glyph at the display scale. */
+    smooth: Schema.optional(Schema.Boolean),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     text: Schema.String,
     font: Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/)),
     pointSize: Schema.Finite.check(Schema.isGreaterThan(0)),
     color: Schema.String,
+    /** The side of the text at the layer's origin, and the side its rows line up on. */
+    horizontalAlign: Schema.optional(Schema.Literals(['left', 'center', 'right'])),
+    verticalAlign: Schema.optional(Schema.Literals(['top', 'center', 'bottom'])),
+    /** Keeps the caption's distance to this screen edge when the screen crops the canvas. */
+    anchor: Schema.optional(Schema.Literals(MAKER_ANCHORS.map(({ value }) => value))),
+    /** Wraps rows wider than this many canvas pixels. */
+    maxWidth: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+    /** Draws only this many rows. */
+    maxRows: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+    /** Widens the blanks of wrapped rows until they fill `maxWidth`. */
+    justify: Schema.optional(Schema.Boolean),
+    /** Canvas pixels added after every letter, and between rows. */
+    spacing: Schema.optional(Pair),
+    /** Appends Wallpaper Engine's ellipsis when the row limit cuts text. */
+    useEllipsis: Schema.optional(Schema.Boolean),
+    /** The color of an opaque box behind the text. */
+    background: Schema.optional(Schema.String),
+    /** Canvas pixels between the text and the edge of its background, and what its effects reach. */
+    padding: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+    // Font effects, in canvas pixels. Wallpaper Engine draws none of them wider than
+    // `MAKER_FONT_EFFECT_REACH` of the text's size
+    outline: Schema.optional(Schema.Struct({ color: Schema.String, thickness: Schema.Finite })),
+    blur: Schema.optional(Schema.Finite),
+    shadow: Schema.optional(
+      Schema.Struct({
+        color: Schema.String,
+        opacity: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+        size: Schema.Finite,
+        /** Right and down. */
+        offset: Pair,
+      }),
+    ),
+    effects: Schema.optional(Schema.mutable(Schema.Array(MakerEffectInstance))),
   }),
   Schema.Struct({
-    ...MakerLayerBase,
+    ...DrawnLayer,
     kind: Schema.Literal('particle'),
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
     preset: Stem,
     parallaxDepth: Schema.optional(Pair),
     overrides: Schema.optional(
@@ -496,6 +816,14 @@ export const MakerLayer = Schema.Union([
 export type MakerLayer = typeof MakerLayer.Type
 
 export type MakerLayerKind = MakerLayer['kind']
+
+/** A light layer's settings that not every shape has, where it has not changed them. */
+export const MAKER_LIGHT_DEFAULTS = {
+  direction: 0,
+  tilt: 90,
+  cone: [45, 60],
+  length: 400,
+} as const
 
 /** A user property the project exposes in project.json, in the shape the library already reads. */
 export const MakerUserProperty = Schema.Struct({
@@ -518,16 +846,25 @@ export type MakerUserProperty = typeof MakerUserProperty.Type
  * `MAKER_SCENE_SECTIONS` defaults, and the user properties that drive any of them.
  */
 export const MakerSceneSettings = Schema.Struct({
+  ...ScriptFields,
   values: Schema.Record(Schema.String, MakerValue),
   bindings: Bindings,
 })
 export type MakerSceneSettings = typeof MakerSceneSettings.Type
 
 export const MAKER_DOCUMENT_VERSION = 1
+/** The .tex reader rejects anything larger on either side. */
+export const MAKER_MAX_IMAGE_SIDE = 8192
+const CanvasSide = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAKER_MAX_IMAGE_SIDE }))
 
 export const MakerDocument = Schema.Struct({
+  timing: Schema.optional(MakerTiming),
   version: Schema.Literal(MAKER_DOCUMENT_VERSION),
   title: Schema.NonEmptyString,
+  /** The color shown in the library, separate from the scene background. */
+  schemeColor: Schema.optional(Schema.String),
+  /** A preview picked by the author. Without one the latest rendered frame is used. */
+  preview: Schema.optional(Schema.String.check(Schema.isPattern(/^preview-[a-f0-9]{32}\.jpg$/))),
   /** Canvas size in pixels: the scene's orthogonal projection. */
   width: Schema.Int.check(Schema.isGreaterThan(0)),
   height: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -556,8 +893,40 @@ export interface MakerProject {
 
 // ── Maker service input and results ────────────────────────────────────────
 
+/** The folder under materials/ painted masks are in, where Wallpaper Engine keeps its own. */
+export const MAKER_MASK_DIR = 'masks'
+/**
+ * What Wallpaper Engine's brush paints: where an effect shows, how near each part of the picture is,
+ * which way it flows, or its colours.
+ */
+export const MAKER_PAINTS = ['mask', 'depth', 'flow', 'color'] as const
+export type MakerPaint = (typeof MAKER_PAINTS)[number]
+/** What an effect's texture slot holds: a texture under materials/, or a painted mask. */
+const MakerTexture = Schema.String.check(
+  Schema.isPattern(new RegExp(`^(${MAKER_MASK_DIR}/)?[a-z0-9_-]+$`)),
+)
+/** The longest side of a painted mask; a larger picture's is painted at a lower resolution. */
+export const MAKER_MAX_MASK_SIDE = 2048
+
 /** A picked file, a picture or a sound: its name, and its bytes base64 encoded. */
-export const MakerImageInput = Schema.Struct({ name: Schema.String, data: Schema.NonEmptyString })
+export const MAKER_MAX_FRAMES = 4096
+/** The image payload keeps its original bytes. Animated imports include the composited frames. */
+export const MakerImageInput = Schema.Struct({
+  name: Schema.String,
+  data: Schema.NonEmptyString,
+  sheet: Schema.optional(
+    Schema.Struct({
+      png: Schema.NonEmptyString,
+      width: CanvasSide,
+      height: CanvasSide,
+      durations: Schema.Array(Schema.Finite.check(Schema.isGreaterThan(0))).check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(MAKER_MAX_FRAMES),
+      ),
+      pointFilter: Schema.Boolean,
+    }),
+  ),
+})
 export type MakerImageInput = typeof MakerImageInput.Type
 
 export const MakerAction = Schema.Union([
@@ -566,32 +935,71 @@ export const MakerAction = Schema.Union([
     kind: Schema.Literal('create'),
     title: Schema.Trim.check(Schema.isNonEmpty()),
     image: MakerImageInput,
+    template: Schema.optional(Schema.Literal('flag')),
   }),
-  /** Another picture as a new image layer, or as a texture file for an effect slot */
+  /** A blank 2D scene, with no imported files and no layers. */
+  Schema.Struct({
+    kind: Schema.Literal('create'),
+    title: Schema.Trim.check(Schema.isNonEmpty()),
+    width: CanvasSide,
+    height: CanvasSide,
+  }),
+  /** Save As copies the entire source project, so edits to either stay independent. */
+  Schema.Struct({
+    kind: Schema.Literal('create'),
+    title: Schema.Trim.check(Schema.isNonEmpty()),
+    from: MakerProjectId,
+    /** Export an independent, editable Wallpaper Engine project without the Create document. */
+    format: Schema.optional(Schema.Literal('native')),
+  }),
+  /** Another picture as a new image layer, a texture file for an effect slot, or what was painted in one */
   Schema.Struct({
     kind: Schema.Literal('addImage'),
     id: MakerProjectId,
     image: MakerImageInput,
-    target: Schema.optional(Schema.Literals(['layer', 'texture'])),
+    target: Schema.optional(Schema.Literals(['layer', 'texture', 'preview', ...MAKER_PAINTS])),
   }),
+  /** The picture an effect slot's texture was made from, to paint on */
+  Schema.Struct({ kind: Schema.Literal('readTexture'), id: MakerProjectId, texture: MakerTexture }),
   /** An audio file as a new sound layer, copied into the project */
   Schema.Struct({ kind: Schema.Literal('addSound'), id: MakerProjectId, sound: MakerImageInput }),
+  /**
+   * A puppet or 3D model as a new layer, from a `.mdl`, a `scene.pkg`, the editor's own
+   * `_puppet.json`, an OBJ or an FBX. It takes the file's absolute path, as the files a model uses
+   * are found from there.
+   */
+  Schema.Struct({
+    kind: Schema.Literal('addModel'),
+    id: MakerProjectId,
+    path: Schema.String,
+    /** Which model of a `scene.pkg` that has several, one of the `models` it answered with. */
+    model: Schema.optional(Schema.String),
+  }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
   /** Show an edited document in the project's running preview, without saving it */
-  Schema.Struct({ kind: Schema.Literal('preview'), id: MakerProjectId, document: MakerDocument }),
+  Schema.Struct({
+    kind: Schema.Literal('preview'),
+    frame: Schema.optional(MakerPlayhead),
+    id: MakerProjectId,
+    document: MakerDocument,
+  }),
   /** Remove a project folder the maker wrote */
   Schema.Struct({ kind: Schema.Literal('delete'), id: MakerProjectId }),
 ])
 export type MakerAction = typeof MakerAction.Type
 
-export interface MakerSnapshot {
-  /** The folder new projects are written to. */
+/** The folders of an installed Wallpaper Engine the maker works in. */
+export interface MakerInstall {
+  /** The Wallpaper Engine editor's own project folder, which projects are written to. */
   root: string
-  /** Whether `root` is the Wallpaper Engine editor's own project folder. */
-  sharedWithEditor: boolean
-  /** Wallpaper Engine's assets directory; effects, particles and previews need it. */
-  assetsDir: string | null
+  /** Its assets directory; effects, particles and previews need it. */
+  assetsDir: string
+}
+
+export interface MakerSnapshot {
+  /** Where Wallpaper Engine is installed. Null without it, when nothing can be made. */
+  install: MakerInstall | null
   /** Whether linux-wallpaperengine is installed, so previews can render. */
   canRender: boolean
   /**
@@ -601,15 +1009,39 @@ export interface MakerSnapshot {
   canStream: boolean
   /** Whether a playing preview can take edits (`--properties-file`), instead of starting again. */
   canEditLive: boolean
+  /**
+   * Whether it draws every kind of 3D model, plays their animations, and fades animations in and
+   * out (`--check-model`).
+   */
+  canAnimateModels: boolean
+  /** The renderer eases loop seams using native wraploop keys. */
+  canWrapLoop: boolean
+  /** Whether saved brightness, text color and particle position keys play on this renderer. */
+  canAnimateLayers: boolean
+  /** Whether the renderer calls `animationEvent` in a layer's scripts. */
+  canRunEvents: boolean
   projects: MakerProject[]
 }
 
 export type MakerResult =
   /**
-   * The project as it is on disk now (absent after a preview, a delete or texture import), or the
-   * imported texture stem. `live` when the running preview shows the document sent.
+   * The project as it is on disk now (absent after a preview, a delete or texture import), the
+   * imported texture stem, or a read texture's picture as a data URL. `live` when the running
+   * preview shows the document sent. `models` when a scene package has several to pick from, so
+   * nothing was added yet, and `note` what a model was added without.
    */
-  | { success: true; project?: MakerProject; texture?: string; live?: boolean }
+  | {
+      success: true
+      project?: MakerProject
+      texture?: string
+      preview?: string
+      /** The new folder the Wallpaper Engine editor can open. */
+      exported?: string
+      image?: string
+      live?: boolean
+      models?: string[]
+      note?: string
+    }
   | { success: false; error: string }
 
 export type MakerRender =
@@ -632,14 +1064,19 @@ export const MAKER_FRAME_HEADER_BYTES = 16
 /** Two big-endian uint16 canvas fractions and one byte for left, right and presence. */
 export const MAKER_POINTER_SAMPLE_BYTES = 5
 
-/** Where the page fetches a project's live preview; `version` starts a new stream after a save. */
-export const makerPreviewUrl = (id: string, version: number): string =>
-  `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}`
-export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg'] as const
+/**
+ * Where the page fetches a project's live preview; `version` starts a new stream after a save, and
+ * `steady` plays it without the scene's camera shake.
+ */
+export const makerPreviewUrl = (id: string, version: number, steady = false): string =>
+  `${MAKER_PREVIEW_SCHEME}://project/${encodeURIComponent(id)}?v=${Math.round(version)}${steady ? '&steady' : ''}`
+export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg', '.tga'] as const
+export const MAKER_LAYER_IMAGES = [...MAKER_IMAGE_TYPES, 'image/gif'] as const
+/** Files a puppet or 3D model can be added from. */
+export const MAKER_MODEL_EXTENSIONS = ['.mdl', '.pkg', '.json', '.obj', '.fbx'] as const
+
 /** Audio a sound layer takes, by file extension: what Wallpaper Engine imports. */
 export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav'] as const
-/** The .tex reader rejects anything larger on either side. */
-export const MAKER_MAX_IMAGE_SIDE = 8192
 
 /** Folder name for a project title: lowercase words joined by dashes, behind the maker's prefix. */
 export const makerProjectId = (title: string): string => {
@@ -662,17 +1099,43 @@ export const makerTextureStem = (fileName: string): string =>
 // docs/re/live-editor.md). An effect's passes take the ids right after its own.
 const FIRST_MAKER_ID = 17
 
+/** An editable Bézier curve, stored as an object in the scene. */
+export type MakerPath = Extract<MakerLayer, { kind: 'path' }>
+
+/** A layer its `rotation`, `tiltX` and `tiltY` turn and tilt, and keyframes can move. */
+export type MakerTurnableLayer = Exclude<MakerLayer, { kind: 'sound' | 'model' | 'light' | 'path' }>
+
+export const isMakerLayerTurnable = (layer: MakerLayer): layer is MakerTurnableLayer =>
+  layer.kind !== 'sound' &&
+  layer.kind !== 'model' &&
+  layer.kind !== 'light' &&
+  layer.kind !== 'path'
+
+/** Whether a layer can have effects: a picture or a caption. */
+export const takesMakerEffects = (
+  layer: MakerLayer,
+): layer is Extract<MakerLayer, { kind: 'image' | 'text' }> =>
+  layer.kind === 'image' || layer.kind === 'text'
+
+/** A layer's effects, first applied first. */
+export const makerLayerEffects = (layer: MakerLayer): MakerEffectInstance[] =>
+  (takesMakerEffects(layer) && layer.effects) || []
+
+/** The animations of a puppet or a 3D model with bones. */
+export const makerRig = (layer: MakerLayer): MakerRig | undefined =>
+  layer.kind === 'image' ? layer.puppet : layer.kind === 'model' ? layer.rig : undefined
+
 /** The next free id for a layer or effect: one above every id the document uses. */
 export const nextMakerId = (document: MakerDocument): number =>
   Math.max(
     FIRST_MAKER_ID - 1,
     ...document.layers.flatMap((layer) => [
       layer.id,
-      ...(layer.kind === 'image'
-        ? layer.effects.map(
-            (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
-          )
-        : []),
+      ...makerLayerEffects(layer).map(
+        (effect) => effect.id + (findMakerEffect(effect.effect)?.passes.length ?? 0),
+      ),
+      ...(makerRig(layer)?.animations ?? []).map(({ id }) => id),
+      ...(layer.kind === 'image' && layer.skeleton ? [layer.skeleton.id] : []),
     ]),
   ) + 1
 

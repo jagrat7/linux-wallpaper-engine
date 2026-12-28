@@ -20,7 +20,7 @@ import {
   providerProblem,
   providerSetup,
   providerState,
-} from '@wallpaperx/contracts/utils/provider-state'
+} from '@wallpaperx/provider-setup/provider-state'
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
   BACKEND_HELP,
@@ -2560,15 +2560,15 @@ describe('a backend downloaded from its release', () => {
   })
 
   it('accepts a current fork build on PATH and catches an outdated packaged fork build', async () => {
-    writeBackend(forkBuild('1.3.3'))
+    writeBackend(forkBuild('1.4.0'))
     const currentOnPath = await engineState(service())
     expect(currentOnPath).toMatchObject({
       installed: true,
       source: { kind: 'path' },
-      version: '1.3.3',
+      version: '1.4.0',
     })
     expect(currentOnPath.unusable).toBeUndefined()
-    expect(backendOrigin(currentOnPath)).toBe('1.3.3 · not from a package')
+    expect(backendOrigin(currentOnPath)).toBe('1.4.0 · not from a package')
 
     // A packaged fork build (e.g. AUR -git) older than requires.since is caught via --version
     writeBackend(forkBuild('1.1.9'))

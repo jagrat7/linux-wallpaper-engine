@@ -617,8 +617,9 @@ describe('which screens a command means', () => {
 })
 
 // ── Quitting ───────────────────────────────────────────────────────────────
-// `shutdown` interrupts the command that runs and the ones waiting for it. Each
-// fails as quitting, and none of them changes the screens or the saved rows.
+// Quitting, which disposes the runtime, interrupts the command that runs and the
+// ones waiting for it. Each fails as quitting, and none of them changes the
+// screens or the saved rows.
 
 describe('quitting', () => {
   it('cuts the running command short, never runs the waiting ones, and keeps the saved screens', async () => {
@@ -635,10 +636,11 @@ describe('quitting', () => {
     )
     await waitFor(env.liveBackends, (live) => live.length === 1)
 
-    // A restart that waits inside the queue until the test lets it go, and a stop behind it
+    // A restart that waits inside the queue until the test lets it go, and a stop behind it.
+    // Their callers run off the runtime, which interrupts its own fibers when it is disposed
     const inside = Promise.withResolvers<void>()
     const gate = Promise.withResolvers<void>()
-    const running = app.run(
+    const running = Effect.runPromise(
       supervisor.dispatch({
         kind: 'restart',
         instead: () =>
@@ -649,19 +651,18 @@ describe('quitting', () => {
           }),
       }),
     )
-    const waiting = app.run(supervisor.dispatch({ kind: 'stop' }))
+    const waiting = Effect.runPromise(supervisor.dispatch({ kind: 'stop' }))
     await inside.promise
-    supervisor.shutdown()
+    const quitting = app.quit()
     gate.resolve()
 
     await expect(running).rejects.toThrow('The app is quitting')
     await expect(waiting).rejects.toThrow('The app is quitting')
-    await expect(app.run(supervisor.dispatch({ kind: 'restart' }))).rejects.toThrow(
-      'The app is quitting',
-    )
+    await quitting
     // Quitting killed the backend, and the screen stays saved for the next launch
     await waitFor(env.liveBackends, (live) => live.length === 0)
-    expect(await savedRows(app)).toEqual([{ screen, wallpaper_id: keyOf(0), paused: 0 }])
-    await app.quit()
+    const relaunched = await bootApp(env)
+    expect(await savedRows(relaunched)).toEqual([{ screen, wallpaper_id: keyOf(0), paused: 0 }])
+    await relaunched.quit()
   })
 })

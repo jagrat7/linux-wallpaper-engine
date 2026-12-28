@@ -123,7 +123,7 @@ The app's create page is to expose every `general` option in scene.json, so each
 | `zoom` | FUN_14017bb40 scales the ortho projection by `zoom` about the canvas centre. The scene's FBO isn't resized. | Already drawn the same way: the ortho extent is divided by `zoom`. |
 | `gravitydirection`, `gravitystrength`, `windenabled`, `winddirection`, `windstrength` | Parsed and stored, with defaults gravity (0, −1, 0) × 1 and wind (0.707, 0.707, 0) × 1, off. Nothing reads them at runtime. The only references to their fields (`0x3e4`–`0x400`) and to the wind flag (`0x10000`) are the property table, its reflection getters and setters, and the defaults. Puppet bone physics (in FUN_140218550, also reachable through the script calls `applyBonePhysicsImpulse` and `resetBonePhysicsSimulation`) has its own per-bone gravity settings, and particles have their own `gravity` operator. Neither reads the scene values. | Not drawn, because Wallpaper Engine doesn't draw them either. We have no bone physics. |
 
-Two other differences from Wallpaper Engine remain. Shake there also passes through the parallax update, which smooths the eye position into `g_ParallaxPosition`. The pan's effect on parallax is a tiny fraction of the canvas width, and it isn't reproduced. Perspective image layers also ignore x/y rotation here, so a layer only shows the fov through its depth.
+One other difference from Wallpaper Engine remains. Shake there also passes through the parallax update, which smooths the eye position into `g_ParallaxPosition`. The pan's effect on parallax is a tiny fraction of the canvas width, and it isn't reproduced.
 
 Every number was checked with a real headless render of the maker's verify scene (1280×720, copied with only `general` changed). The tracked marker is the moon's centroid, at (900, 260) when nothing moves.
 
@@ -138,6 +138,38 @@ Every number was checked with a real headless render of the maker's verify scene
 | Gravity 50 and wind 1000 along +x, wind on | identical to shake off | no effect |
 
 Decompiles and the disassembly are in ignored `dev/re/out/decomp/wallpaper64/` and `dev/re/out/wallpaper64.asm`. `dev/re/out/ghidra-scripts/WeDisp.java` lists every function that addresses a given set of struct offsets. Test projects, frames and the stream checker are in `dev/re/out/scene-general/`.
+
+## Layer tilt
+
+Wallpaper Engine 2.8.52 (`wallpaper64.exe`) does tilt image layers in 2D scenes. Our renderer read only `angles.z` until [`3a60c48f`](https://github.com/jagrat7/wallpaperengine/commit/3a60c48f).
+
+| Question | Wallpaper Engine |
+|---|---|
+| How `angles` turn a layer | FUN_1401d9700 builds the rotation as `Rz · Ry · Rx` from radians, with Y up and +Z towards the viewer. A positive X brings the top edge closer, and a positive Y sends the right edge away. |
+| Parents | FUN_140181170 makes the layer's matrix from origin, rotation and scale, and multiplies it by the parent's whole matrix, so a parent's tilt carries over. |
+| Without `perspective` | The layer uses the scene's orthographic projection (FUN_14017fb40), so a tilt only narrows it. The depth range is −2000 to 2000. |
+| With `perspective` | FUN_1401e4b70 swaps in the matrices from FUN_1401e1c30 while flag `0x80` is set: a camera over the canvas's centre, at `height / 2 / tan(fov / 2)`, with `perspectiveoverridefov`. The near side is drawn larger. That the flag is `perspective` is inferred: the scripting typings describe that property as "perspective rendering instead of flat rendering". |
+
+The flag is read layer by layer, so the maker writes a composition layer's `perspective` on the layers in it too. Without that they are drawn flat and cut to the tilted outline.
+
+Headless 640×360 renders of 13 pictures (each axis, all three together, past 90°, perspective, FOV 40 with zoom 1.4, a side behind the camera, and Water Ripple) were compared pixel by pixel with the shape the editor picks. At most 47 edge pixels differed. In 11 Workshop scenes, the old and new renderer differed about as much as two runs of the old one did.
+
+### Layers other than pictures
+
+The installed Workshop scenes show which layers Wallpaper Engine's editor turns:
+
+| Layer | In these scenes | `angles` not zero | X or Y not zero | `perspective` |
+|---|---|---|---|---|
+| Caption | 330 | 40 | 5 | on the layer, true in 1 |
+| Solid | 120 | 7 | 1 | on the layer, never true |
+| Particle | 903 | 451 | 20 | flag 4 in the particle definition |
+| Plain group | 50 | 5 | 0 | none: a group draws nothing |
+
+- Captions take the same transform chain and camera as pictures (`CObject::resolveTransform` and `layerProjection`). That includes a parent's scale, which captions used to ignore: of 15 Workshop scenes compared, the captions of four got smaller, and their title and date stopped overlapping, as in the authors' previews.
+- An emitter's projection belongs to its definition file, which other emitters may share. Once a layer sets its own, the maker writes copies under `particles/wpx-<id>-deep` or `-flat`, children included, because each child system reads its own flag.
+- The pointer and world-space control points are turned back into a turned emitter's space, so an emitter that follows the pointer still does.
+
+Not covered: a particle system ignores its parent's transform altogether, lights take only the Z rotation of a tilted parent, and a script's cursor events use the untilted rectangle. The maker only puts pictures and solids in groups, so its projects don't meet the first two.
 
 ## Reproduce
 
@@ -174,4 +206,4 @@ Keep reusable fixes as small commits on the fork. The existing fork supplies sub
 
 WallpaperX owns playlists, so the fork's own playlist system is removed ([`66c3634`](https://github.com/jagrat7/wallpaperengine/commit/66c3634e)…[`5f26cd5`](https://github.com/jagrat7/wallpaperengine/commit/5f26cd59)). Gone: the lane system (`rotate-set`, `playlist-set`, `lanes-set`, `schedule-set`, `next`, `prev`, timed advance, rotation state) and the `lwe-ui/` control panel. The daemon keeps `show` and its other verbs, and restores only the current wallpaper. Old state files with lane fields still load; those fields are dropped on the next save. No rendering code changed.
 
-Upstream's `--playlist` and `--steamplaylist` stay ([`140649a`](https://github.com/jagrat7/wallpaperengine/commit/140649a5)): app releases before native playlists launch it with that flag. WallpaperX itself neither passes it nor checks `--help` for it any more ([ADR 0006](../adr/0006-playlist-rotation-on-effect-fibers.md)).
+Builds up to 1.4.0 still list upstream's `--playlist` and `--steamplaylist`; the next one drops them too. WallpaperX neither passes them nor checks `--help` for them ([ADR 0006](../adr/0006-playlist-rotation-on-effect-fibers.md)), so it runs either build. App releases before native playlists need the flag.

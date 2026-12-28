@@ -1,0 +1,13 @@
+{
+  "name": "@wallpaperx/maker-path",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Editable scene paths and arc-length sampling for the editor and the renderer.",
+  "type": "module",
+  "exports": {
+    ".": "./src/maker-path.ts"
+  },
+  "dependencies": {
+    "@wallpaperx/contracts": "workspace:*"
+  }
+}

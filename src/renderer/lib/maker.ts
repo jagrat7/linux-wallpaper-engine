@@ -1,15 +1,28 @@
+import { followedPath, followPose } from '@wallpaperx/maker-path'
+import { gifSheet, targa } from './maker-images'
+import { detachPath } from './maker-paths'
+import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
   MAKER_EFFECTS,
   MAKER_FONTS,
-  MAKER_IMAGE_TYPES,
+  MAKER_LAYER_IMAGES,
+  MAKER_MODEL_EXTENSIONS,
   MAKER_PARTICLE_PRESETS,
+  MAKER_SCENE_OPTIONS,
+  MAKER_TEXT_PADDING,
   MAKER_SOUND_EXTENSIONS,
   findMakerEffect,
   isMakerGroup,
+  isMakerLayerTurnable,
   makerBindingName,
   makerEffectValue,
+  makerLayerEffects,
+  makerRig,
   nextMakerId,
+  takesMakerEffects,
+  type MakerAnimation,
   type MakerBinding,
+  type MakerBone,
   type MakerDocument,
   type MakerEffectDefinition,
   type MakerEffectInstance,
@@ -43,9 +56,12 @@ export const readImage = (file: File): Promise<MakerImageInput> =>
     reader.readAsDataURL(file)
   })
 
-/** Whether a picked or dropped file is a picture the maker takes: a PNG or a JPEG. */
+/** Whether a picked or dropped file is a picture the maker takes: a PNG, JPEG, TGA or GIF. */
 export const isMakerImage = (file: File): boolean =>
-  MAKER_IMAGE_TYPES.some((type) => type === file.type)
+  MAKER_LAYER_IMAGES.some(
+    (type) =>
+      type === file.type || (type.startsWith('.') && file.name.toLowerCase().endsWith(type)),
+  ) || /\.(?:png|jpe?g|gif)$/i.test(file.name)
 
 /** A picture picked for a new project or layer: what the service takes, and how to show it. */
 export interface PickedImage {
@@ -57,10 +73,20 @@ export interface PickedImage {
 }
 
 /** Reads a picked or dropped file; rejects with a message to show when it is not a picture. */
-export async function pickImage(file: File): Promise<PickedImage> {
-  if (!isMakerImage(file)) throw new Error('Pick a PNG or JPEG image')
+export async function pickImage(file: File, pointFilter = true): Promise<PickedImage> {
+  if (!isMakerImage(file)) throw new Error('Pick a PNG, JPEG, TGA or GIF image')
+  const title = titleFromFile(file.name)
+  if (/\.tga$/i.test(file.name)) {
+    const src = await targa(file)
+    return { image: { name: file.name.slice(0, -4) + '.png', data: src.split(',')[1] }, src, title }
+  }
   const image = await readImage(file)
-  return { image, src: `data:${file.type};base64,${image.data}`, title: titleFromFile(file.name) }
+  const src = `data:${file.type};base64,${image.data}`
+  if (file.type === 'image/gif' || /\.gif$/i.test(file.name)) {
+    const sheet = await gifSheet(file, pointFilter)
+    return { image: { ...image, sheet }, src, title }
+  }
+  return { image, src, title }
 }
 
 /** Reads a picked file; rejects with a message to show when it is not a sound the maker takes. */
@@ -71,6 +97,17 @@ export async function pickSound(file: File): Promise<MakerImageInput> {
   }
   if (file.size === 0) throw new Error('That sound file is empty')
   return readImage(file)
+}
+
+/** Where a picked model is on disk; the service finds the files it uses from there. */
+export function pickModel(file: File): string {
+  const name = file.name.toLowerCase()
+  if (!MAKER_MODEL_EXTENSIONS.some((allowed) => name.endsWith(allowed))) {
+    throw new Error('Pick a .mdl, OBJ or FBX file, a puppet’s .json or a scene.pkg')
+  }
+  const path = window.electronRpc?.filePath(file)
+  if (!path) throw new Error('Models can only be added in the app window')
+  return path
 }
 
 /** A project title from a picked file's name: no extension, separators as spaces. */
@@ -93,9 +130,7 @@ const pruneProperties = (document: MakerDocument): MakerDocument => {
     ...Object.values(document.scene?.bindings ?? {}),
     ...document.layers.flatMap((layer) => [
       ...Object.values(layer.bindings ?? {}),
-      ...(layer.kind === 'image'
-        ? layer.effects.flatMap((effect) => Object.values(effect.bindings ?? {}))
-        : []),
+      ...makerLayerEffects(layer).flatMap((effect) => Object.values(effect.bindings ?? {})),
     ]),
   ]
   const bound = new Set(bindings.map(makerBindingName))
@@ -166,7 +201,10 @@ export const reorderLayers = (document: MakerDocument, ids: string[]): MakerDocu
   layers: keepGroupsTogether(inOrder(document.layers, ids.toReversed())),
 })
 
-/** Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`). */
+/**
+ * Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`).
+ * It keeps its place and turn on the canvas, whichever way the groups are turned.
+ */
 export const setLayerGroup = (
   document: MakerDocument,
   id: number,
@@ -175,22 +213,32 @@ export const setLayerGroup = (
   ...document,
   layers: keepGroupsTogether(
     document.layers.map((layer) =>
-      layer.id === id && (layer.kind === 'image' || layer.kind === 'solid')
-        ? { ...layer, parent }
+      layer.id === id &&
+      !layerLocked(document, layer) &&
+      !followedPath(document, layer) &&
+      (layer.kind === 'image' || layer.kind === 'solid')
+        ? regroup(layer, parent, document)
         : layer,
     ),
   ),
 })
 
 /** Removes a layer; a removed group's layers stay where they are. */
-export const removeLayer = (document: MakerDocument, id: number): MakerDocument =>
-  pruneProperties({
-    ...document,
-    layers: document.layers.flatMap((layer) => {
+export const removeLayer = (document: MakerDocument, id: number): MakerDocument => {
+  // What follows a removed path stays where it was on it
+  const free = document.layers
+    .filter((layer) => 'follow' in layer && layer.follow?.source === id)
+    .reduce((current, layer) => detachPath(current, layer.id), document)
+  return pruneProperties({
+    ...free,
+    layers: free.layers.flatMap((layer) => {
       if (layer.id === id) return []
-      return layerGroup(layer) === id ? [{ ...layer, parent: undefined }] : [layer]
+      return (layer.kind === 'image' || layer.kind === 'solid') && layer.parent === id
+        ? [regroup(layer, undefined, free)]
+        : [layer]
     }),
   })
+}
 
 /** The layer that takes a removed one's place: the one under it, or the one over it when it was lowest. */
 export function layerReplacing(document: MakerDocument, id: number): MakerLayer | undefined {
@@ -198,18 +246,91 @@ export function layerReplacing(document: MakerDocument, id: number): MakerLayer 
   return document.layers[index - 1] ?? document.layers[index + 1]
 }
 
-/** A new caption's size: about a twelfth of the canvas height, so it reads at preview scale. */
+/** Canvas pixels per point: Wallpaper Engine draws text at 300 DPI whatever the canvas size. */
+export const PIXELS_PER_POINT = 300 / 72
+
+/** A new caption's size: about a ninth of the canvas height, so it reads at preview scale. */
 export const defaultTextSize = (document: MakerDocument): number =>
-  Math.max(16, Math.round(document.height / 12))
+  Math.max(4, Math.round(document.height / 9 / PIXELS_PER_POINT))
+
+export function keyed(owner: Pick<MakerEffectInstance, 'tracks' | 'bindings'>, field: string) {
+  return (
+    !owner.bindings?.[field] &&
+    Object.entries(owner.tracks ?? {}).some(
+      ([name, keys]) => name.startsWith(field + '.') && keys.length > 0,
+    )
+  )
+}
+
+/** What a component of a value is at the start of its animation. */
+function startValue(
+  owner: Pick<MakerEffectInstance, 'tracks' | 'animations'>,
+  field: string,
+  base: number,
+) {
+  const animation = owner.animations?.[field.split('.')[0]]
+  const keys = curveKeys(owner.tracks?.[field] ?? [], animation?.timing)
+  if (field === 'visible.0')
+    return (keys.findLast((key) => key.frame <= 0) ?? keys[0])?.value ?? base
+  return animation?.relative ? base + sampleKeys(keys, 0, 0) : sampleKeys(keys, 0, base)
+}
+
+/** A layer at the start of its animation, still in its group's space. */
+export function firstPose(layer: MakerLayer, document?: MakerDocument): MakerLayer {
+  const path = document && followedPath(document, layer)
+  if (path) layer = followPose(path, layer, 0)
+  if (!('tracks' in layer) || !layer.tracks) return layer
+  const first = (field: string, base: number) => startValue(layer, field, base)
+  const origin: [number, number] = [
+    first('origin.0', layer.origin[0]),
+    first('origin.1', layer.origin[1]),
+  ]
+  const visible = layer.visible && (!keyed(layer, 'visible') || Boolean(first('visible.0', 1)))
+  const rotation = first('angles.2', layer.rotation ?? 0)
+  const scale: [number, number] = [
+    first('scale.0', layer.scale?.[0] ?? 1),
+    first('scale.1', layer.scale?.[1] ?? 1),
+  ]
+  return {
+    ...layer,
+    origin,
+    visible,
+    scale,
+    rotation,
+    ...(layer.kind === 'text' && { pointSize: first('pointsize.0', layer.pointSize) }),
+  }
+}
+
+/** Tracks use absolute canvas coordinates, including on members of a group. */
+export function translateLayer<Layer extends MakerLayer>(
+  layer: Layer,
+  dx: number,
+  dy: number,
+): Layer {
+  const origin: [number, number] = [layer.origin[0] + dx, layer.origin[1] + dy]
+  if (!('tracks' in layer) || !layer.tracks || layer.animations?.origin?.relative)
+    return { ...layer, origin }
+  const tracks = { ...layer.tracks }
+  ;[dx, dy].forEach((delta, axis) => {
+    const field = 'origin.' + axis
+    if (delta && tracks[field])
+      tracks[field] = tracks[field].map((key) => ({ ...key, value: key.value + delta }))
+  })
+  return { ...layer, origin, tracks }
+}
 
 // One axis of a move: whole pixels on the canvas, but the exact centre and an unchanged value kept
-const placeOnAxis = (value: number, current: number, size: number) =>
-  value === current || value === size / 2 ? value : Math.round(Math.min(size, Math.max(0, value)))
+const placeOnAxis = (value: number, current: number, size: number, free: boolean) => {
+  if (value === current || value === size / 2) return value
+  // Adding 0 turns the -0 a turned group can give into 0
+  return Math.round(free ? value : Math.min(size, Math.max(0, value))) + 0
+}
 
 /**
  * Moves a layer's centre to a point on the canvas, in whole pixels from the top left. The exact
  * centre and an axis left as it was are kept, even off the pixel grid on an odd-sized canvas. A
- * move that changes nothing returns the same document, so it is not an edit.
+ * move that changes nothing returns the same document, so it is not an edit. In a turned group a
+ * layer's own place can lie past the canvas while it shows on it, so there it is not a limit.
  */
 export function moveLayer(
   document: MakerDocument,
@@ -217,33 +338,40 @@ export function moveLayer(
   origin: readonly [number, number],
 ): MakerDocument {
   const layer = document.layers.find((candidate) => candidate.id === id)
-  if (!layer) return document
-  const x = placeOnAxis(origin[0], layer.origin[0], document.width)
-  const y = placeOnAxis(origin[1], layer.origin[1], document.height)
-  if (x === layer.origin[0] && y === layer.origin[1]) return document
-  // A group's layers move by as much as it does
-  const [dx, dy] = [x - layer.origin[0], y - layer.origin[1]]
+  if (!layer || layerLocked(document, layer) || followedPath(document, layer)) return document
+  const start = firstPose(layer, document).origin
+  // In a group that moves, scales or turns it, a layer's own place can lie past the canvas
+  const free = layerBox(layer, document).parentAxes !== undefined
+  const dx = placeOnAxis(origin[0], start[0], document.width, free) - start[0]
+  const dy = placeOnAxis(origin[1], start[1], document.height, free) - start[1]
+  if (!dx && !dy) return document
   return {
     ...document,
     layers: document.layers.map((current) => {
-      if (current.id === id) return { ...current, origin: [x, y] }
-      if (!isMakerGroup(layer) || layerGroup(current) !== id) return current
-      return { ...current, origin: [current.origin[0] + dx, current.origin[1] + dy] }
+      if (current.id !== id && (!isMakerGroup(layer) || layerGroup(current) !== id)) return current
+      return translateLayer(current, dx, dy)
     }),
   }
 }
 
-export const addTextLayer = (document: MakerDocument): MakerDocument => ({
+const clockScript = `export function update() {
+  const now = new Date()
+  return [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map(value => String(value).padStart(2, '0')).join(':')
+}`
+
+export const addTextLayer = (document: MakerDocument, preset?: string): MakerDocument => ({
   ...document,
   layers: [
     ...document.layers,
     {
       kind: 'text',
       id: nextMakerId(document),
-      name: 'Caption',
+      name: preset === 'clock' ? 'Clock' : 'Caption',
       visible: true,
       origin: [document.width / 2, document.height / 2],
-      text: 'Caption',
+      text: preset === 'clock' ? '00:00:00' : 'Caption',
+      ...(preset === 'clock' && { scripts: { text: clockScript } }),
       font: MAKER_FONTS[0].value,
       pointSize: defaultTextSize(document),
       color: '1 1 1',
@@ -263,6 +391,26 @@ export const addSolidLayer = (document: MakerDocument): MakerDocument => ({
       origin: [document.width / 2, document.height / 2],
       size: [256, 256],
       color: '1 1 1',
+    },
+  ],
+})
+
+/** A new light in front of the canvas, up and to the left, so it shows the shape of what it lights. */
+export const addLightLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'light',
+      id: nextMakerId(document),
+      name: 'Light',
+      visible: true,
+      origin: [Math.round(document.width / 3), Math.round(document.height / 4)],
+      shape: 'point',
+      color: '1 1 1',
+      intensity: 4,
+      radius: Math.max(document.width, document.height),
+      depth: Math.round(document.height / 2),
     },
   ],
 })
@@ -300,10 +448,10 @@ export const addGroupLayer = (document: MakerDocument): MakerDocument => ({
   ],
 })
 
-export const addParticleLayer = (document: MakerDocument): MakerDocument => {
+export const addParticleLayer = (document: MakerDocument, presetId = 'snow-2'): MakerDocument => {
   // Snow storm shows at once in the preview; many presets fade in slowly
   const preset =
-    MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === 'snow-2') ??
+    MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === presetId) ??
     MAKER_PARTICLE_PRESETS.find((candidate) => candidate.support === 'works') ??
     MAKER_PARTICLE_PRESETS[0]
   return {
@@ -328,7 +476,7 @@ const changeEffects = (
   change: (effects: MakerEffectInstance[]) => MakerEffectInstance[],
 ): MakerDocument =>
   changeLayer(document, layerId, (layer) =>
-    layer.kind === 'image' ? { ...layer, effects: change(layer.effects) } : layer,
+    takesMakerEffects(layer) ? { ...layer, effects: change(layer.effects ?? []) } : layer,
   )
 
 export const changeEffect = (
@@ -356,6 +504,149 @@ export const removeEffect = (document: MakerDocument, layerId: number, effectId:
 
 export const reorderEffects = (document: MakerDocument, layerId: number, ids: string[]) =>
   changeEffects(document, layerId, (effects) => inOrder(effects, ids))
+
+/** Changes which animations a puppet or 3D model plays, and how. */
+export const changeAnimations = (
+  document: MakerDocument,
+  layerId: number,
+  change: (animations: MakerAnimation[]) => MakerAnimation[],
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) => {
+    if (layer.kind === 'image' && layer.puppet) {
+      return {
+        ...layer,
+        puppet: { ...layer.puppet, animations: change(layer.puppet.animations) },
+      }
+    }
+    if (layer.kind === 'model' && layer.rig) {
+      return { ...layer, rig: { ...layer.rig, animations: change(layer.rig.animations) } }
+    }
+    return layer
+  })
+
+/** Plays another of a layer's animations: the first one not playing yet, else its first. */
+export const addAnimation = (document: MakerDocument, layerId: number): MakerDocument => {
+  const layer = document.layers.find(({ id }) => id === layerId)
+  const rig = layer && makerRig(layer)
+  const clip =
+    rig?.clips.find(({ id }) => !rig.animations.some((playing) => playing.clip === id)) ??
+    rig?.clips[0]
+  if (!clip) return document
+  return changeAnimations(document, layerId, (animations) => [
+    ...animations,
+    {
+      id: nextMakerId(document),
+      clip: clip.id,
+      rate: 1,
+      blend: 1,
+      // Over another, it adds to its movement, or it would hide it
+      additive: animations.length > 0,
+    },
+  ])
+}
+
+// ── Bones on a picture ─────────────────────────────────────────────────────
+
+/** Whether bones can be placed on a layer: a picture, and not one that came as a puppet. */
+export const canHaveBones = (layer: MakerLayer): layer is PictureLayer =>
+  layer.kind === 'image' && layer.texture !== undefined && !layer.puppet
+
+/** Where a point of a picture, in its own pixels, shows on the canvas. */
+export function pictureToCanvas(
+  document: MakerDocument,
+  layer: PictureLayer,
+  [x, y]: readonly [number, number],
+): [number, number] {
+  const box = layerBox(layer, document)
+  return boxPoint(box, document, [
+    (x / layer.size[0] - 0.5) * box.width,
+    (y / layer.size[1] - 0.5) * box.height,
+  ])
+}
+
+/** The point of a picture, in its own pixels and never outside it, at a point on the canvas. */
+export function canvasToPicture(
+  document: MakerDocument,
+  layer: PictureLayer,
+  [x, y]: readonly [number, number],
+): [number, number] {
+  const box = layerBox(layer, document)
+  const [along, down] = pointOnBox(box, document, x, y)
+  const within = (share: number, size: number) =>
+    Math.round(Math.min(1, Math.max(0, share + 0.5)) * size)
+  return [within(along / box.width, layer.size[0]), within(down / box.height, layer.size[1])]
+}
+
+/** Changes a picture's bones; one without any left is a plain picture again. */
+export const changeBones = (
+  document: MakerDocument,
+  layerId: number,
+  change: (bones: MakerBone[]) => MakerBone[],
+): MakerDocument =>
+  changeLayer(document, layerId, (layer) => {
+    if (!canHaveBones(layer)) return layer
+    const skeleton = layer.skeleton ?? { id: nextMakerId(document), seconds: 4, bones: [] }
+    const bones = change(skeleton.bones)
+    return { ...layer, skeleton: bones.length > 0 ? { ...skeleton, bones } : undefined }
+  })
+
+/** Places a bone from `joint` to `tip`, on the one that ends where it starts, if any. */
+export function addBone(
+  document: MakerDocument,
+  layerId: number,
+  joint: [number, number],
+  tip: [number, number],
+): MakerDocument {
+  return changeBones(document, layerId, (bones) => {
+    const length = Math.hypot(tip[0] - joint[0], tip[1] - joint[1])
+    const parent = bones.find(
+      (bone) => Math.hypot(bone.tip[0] - joint[0], bone.tip[1] - joint[1]) < length / 3,
+    )
+    const id = Math.max(0, ...bones.map((bone) => bone.id)) + 1
+    return [
+      ...bones,
+      {
+        id,
+        name: `Bone ${id}`,
+        ...(parent && { parent: parent.id }),
+        joint: parent ? parent.tip : joint,
+        tip,
+        reach: Math.max(8, Math.round(length * 0.45)),
+        swing: 10,
+        times: 1,
+        // Each follows the one it hangs on
+        delay: parent ? (parent.delay + 0.9) % 1 : 0,
+        physics: 'none',
+      },
+    ]
+  })
+}
+
+/** Removes a bone; those on it hang on what it hung on. */
+export const removeBone = (document: MakerDocument, layerId: number, id: number): MakerDocument =>
+  changeBones(document, layerId, (bones) => {
+    const removed = bones.find((bone) => bone.id === id)
+    return bones.flatMap((bone) => {
+      if (bone.id === id) return []
+      return bone.parent === id ? [{ ...bone, parent: removed?.parent }] : [bone]
+    })
+  })
+
+/** Moves a bone's end; the ends of others at the same point stay joined to it. */
+export const moveBone = (
+  document: MakerDocument,
+  layerId: number,
+  id: number,
+  end: 'joint' | 'tip',
+  to: [number, number],
+): MakerDocument =>
+  changeBones(document, layerId, (bones) => {
+    const from = bones.find((bone) => bone.id === id)?.[end]
+    if (!from) return bones
+    const follow = (point: readonly [number, number]): [number, number] =>
+      point[0] === from[0] && point[1] === from[1] ? to : [point[0], point[1]]
+    return bones.map((bone) => ({ ...bone, joint: follow(bone.joint), tip: follow(bone.tip) }))
+  })
 
 // The string a user property stores for a value: project.json keeps bools as 1 and 0
 const propertyValue = (value: MakerValue) =>
@@ -512,7 +803,7 @@ export function removeUserProperty(document: MakerDocument, name: string): Maker
     ...(document.scene && { scene: unbind(document.scene) }),
     layers: document.layers.map((layer) => {
       const unbound = unbind(layer)
-      return unbound.kind === 'image'
+      return takesMakerEffects(unbound) && unbound.effects
         ? { ...unbound, effects: unbound.effects.map(unbind) }
         : unbound
     }),
@@ -630,21 +921,27 @@ const UNCHANGED = 'No visible change until you adjust it'
 // What to expect from effects that show nothing in the preview at first
 const EFFECT_NOTES: Record<string, { text: string; untilChanged?: boolean; untilPicked?: string }> =
   {
-    blend: { text: 'Pick a blend texture to blend over the picture', untilPicked: 'texture_1' },
-    blendgradient: {
-      text: 'Pick a blend texture to reveal over the picture',
+    blend: {
+      text: 'Paint or pick a blend texture to blend over the picture',
       untilPicked: 'texture_1',
     },
-    fire: { text: 'Pick a flow map to place the fire', untilPicked: 'texture_1' },
+    blendgradient: {
+      text: 'Paint or pick a blend texture to reveal over the picture',
+      untilPicked: 'texture_1',
+    },
+    fire: { text: 'Paint or pick a flow map to place the fire', untilPicked: 'texture_1' },
     opacity: { text: UNCHANGED, untilChanged: true },
     perspective: { text: UNCHANGED, untilChanged: true },
     shake: {
-      text: 'Pick a shake direction map to move part of the picture',
+      text: 'Paint or pick a shake direction map to move part of the picture',
       untilPicked: 'texture_1',
     },
     skew: { text: UNCHANGED, untilChanged: true },
     transform: { text: UNCHANGED, untilChanged: true },
-    waterflow: { text: 'Pick a flow map to animate water movement', untilPicked: 'texture_1' },
+    waterflow: {
+      text: 'Paint or pick a flow map to animate water movement',
+      untilPicked: 'texture_1',
+    },
     colorkey: { text: UNCHANGED, untilChanged: true },
     motionblur: { text: 'Only shows on a picture that moves' },
   }
@@ -701,20 +998,12 @@ export const MAKER_EFFECT_GROUPS: Array<{ group: string; effects: MakerEffectDef
 /** A catalog group's name as a heading: `colorize` → `Colorize`. */
 export const groupLabel = (group: string): string => group.charAt(0).toUpperCase() + group.slice(1)
 
-// Sentences about painting a mask, which the editor has no tool for
-const MASK_SENTENCE =
-  /[^.]*\b(optional mask|draw a mask|masked areas|paint in the editor)\b[^.]*\.\s*/gi
-
-/**
- * An effect's description as plain text, without the catalog's HTML tags or its sentences about
- * painting a mask.
- */
+/** An effect's description as plain text, without the catalog's HTML tags. */
 export const makerEffectSummary = (effect: MakerEffectDefinition): string =>
   effect.description
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ')
-    .replace(MASK_SENTENCE, '')
     .trim()
 
 /**
@@ -753,40 +1042,46 @@ export function particleNote(preset: string): string | undefined {
 
 /** What the layer list calls a layer: its caption, its preset, or its picture's name. */
 export function layerLabel(layer: MakerLayer): string {
-  if (layer.kind === 'text') return layer.text.trim() || layer.name
+  if (layer.kind === 'text' && layer.name === 'Caption') return layer.text.trim() || layer.name
   if (layer.kind === 'particle') {
-    return MAKER_PARTICLE_PRESETS.find((preset) => preset.id === layer.preset)?.label ?? layer.name
+    const preset = MAKER_PARTICLE_PRESETS.find((entry) => entry.id === layer.preset)
+    if (preset?.name === layer.name) return preset.label
   }
   return layer.name
 }
 
 /**
  * A row under a layer in the layer list, whose settings the Effects pane shows: the layer's own
- * settings (a caption's text, a particle preset), or one of a picture's effects by its id.
+ * settings (a caption's text, a particle preset), or one of its effects by its id.
  * Where a layer sits is in its own pane, so it has no row.
  */
 export type LayerPart = 'settings' | number
 
 const SETTINGS_TITLES = {
   image: 'Look',
+  model: '3D model',
   solid: 'Fill',
   text: 'Caption',
   particle: 'Particles',
+  path: 'Path editing',
   sound: 'Sound',
+  light: 'Light',
   group: 'Group',
 } as const
 
 /**
- * A layer's rows, in the order the list shows them: a picture's effects, first applied first,
- * or a caption's or particle layer's own settings.
+ * A layer's rows, in the order the list shows them: its own settings, then its effects, first
+ * applied first.
  */
-export const layerParts = (layer: MakerLayer): LayerPart[] =>
-  layer.kind === 'image' ? ['settings', ...layer.effects.map((effect) => effect.id)] : ['settings']
+export const layerParts = (layer: MakerLayer): LayerPart[] => [
+  'settings',
+  ...makerLayerEffects(layer).map((effect) => effect.id),
+]
 
 /** What a row under a layer is called: its effect's name, or the group of settings it holds. */
 export function partTitle(layer: MakerLayer, part: LayerPart): string {
   if (typeof part === 'number') {
-    const effect = layer.kind === 'image' ? layer.effects.find(({ id }) => id === part) : undefined
+    const effect = makerLayerEffects(layer).find(({ id }) => id === part)
     return findMakerEffect(effect?.effect ?? '')?.name ?? effect?.effect ?? 'Effect'
   }
   return SETTINGS_TITLES[layer.kind]
@@ -794,14 +1089,18 @@ export function partTitle(layer: MakerLayer, part: LayerPart): string {
 
 /** The row picked after an effect is removed: the effect under it, else over it, else none. */
 export function partReplacing(layer: MakerLayer, effectId: number): LayerPart | null {
-  if (layer.kind !== 'image') return null
-  const index = layer.effects.findIndex(({ id }) => id === effectId)
-  return (layer.effects[index + 1] ?? layer.effects[index - 1])?.id ?? null
+  const effects = makerLayerEffects(layer)
+  const index = effects.findIndex(({ id }) => id === effectId)
+  if (index < 0) return null
+  return (effects[index + 1] ?? effects[index - 1])?.id ?? null
 }
 
 /** Shows a hidden effect, or hides a shown one. */
 export const toggleEffect = (document: MakerDocument, layerId: number, effectId: number) =>
   changeEffect(document, layerId, effectId, (effect) => ({ ...effect, visible: !effect.visible }))
+
+/** A picture, or a composition layer. */
+export type PictureLayer = Extract<MakerLayer, { kind: 'image' }>
 
 // ── Where layers sit on the canvas ─────────────────────────────────────────
 
@@ -811,61 +1110,247 @@ export interface CanvasBox {
   top: number
   width: number
   height: number
+  /** Degrees, as on the layer: about its X axis, then its Y axis, then clockwise. */
+  tiltX?: number
+  tiltY?: number
   rotation?: number
+  /** Drawn through the scene's camera, so a tilted box's near side is larger. */
+  perspective?: boolean
+  inheritedPerspective?: boolean
+  /** World-space axes and centre depth after applying the parent's transform. */
+  parentAxes?: Axes
+  /** How much the parent scales what is in it. */
+  parentScale?: readonly [number, number]
+  depth?: number
 }
 
-// The renderer draws a caption about this wide and tall per point of size and character
-const TEXT_WIDTH_PER_POINT = 0.6
-const TEXT_HEIGHT_PER_POINT = 1.3
+// A character of Roboto Mono, the default font, as shares of the font's size
+const CHARACTER_WIDTH = 0.6
+export const ROW_HEIGHT = 1.32
 // A particle layer or group has no size of its own; it is picked within this share of the canvas
 const PARTICLE_REACH = 0.04
 
-/**
- * The area a layer covers on the canvas: a picture's scaled size, a caption's estimated extent,
- * or a small square around a particle emitter or a group's centre.
- */
-export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
-  const [x, y] = layer.origin
+/** Whether a particle preset draws its near side larger by itself. */
+export const presetPerspective = (preset: string): boolean =>
+  MAKER_PARTICLE_PRESETS.find(({ id }) => id === preset)?.perspective ?? false
+
+// The corners of a box each edge joins, a corner being one bit per axis: high or low
+const BOX_EDGES = [0, 1, 2].flatMap((axis) =>
+  [0, 1, 2, 3, 4, 5, 6, 7].flatMap((corner) =>
+    corner & (1 << axis) ? [] : [[corner, corner | (1 << axis)] as const],
+  ),
+)
+
+/** The edges of the box around a 3D model on the canvas, turned the way the renderer turns it. */
+export function modelEdges(layer: MakerLayer & { kind: 'model' }) {
+  const half = layer.extent / 2
+  const bounds = layer.bounds ?? [-half, -half, -half, half, half, half]
+  const [pitch, yaw, roll] = layer.rotation.map((degrees) => (degrees * Math.PI) / 180)
+  const turn = (a: number, b: number, angle: number) => [
+    a * Math.cos(angle) - b * Math.sin(angle),
+    a * Math.sin(angle) + b * Math.cos(angle),
+  ]
+  // `CModel::updateMatrices` with the canvas's Y down: around X, then Y, then Z
+  const corners = Array.from({ length: 8 }, (_, corner): [number, number] => {
+    let [x, y, z] = [0, 1, 2].map(
+      (axis) => (bounds[corner & (1 << axis) ? axis + 3 : axis] * layer.size) / layer.extent,
+    )
+    ;[y, z] = turn(-y, z, -pitch)
+    ;[z, x] = turn(z, x, yaw)
+    ;[x, y] = turn(x, y, roll)
+    return [layer.origin[0] + x, layer.origin[1] + y]
+  })
+  return BOX_EDGES.map(([from, to]) => [corners[from], corners[to]] as const)
+}
+
+// The area a layer covers before it or its group turns
+function flatBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
+  if (layer.kind === 'text') return captionBox(layer)
+  if (layer.kind === 'model') {
+    const points = modelEdges(layer).flat()
+    const [xs, ys] = [0, 1].map((axis) => points.map((point) => point[axis]))
+    const [left, top] = [Math.min(...xs), Math.min(...ys)]
+    return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top }
+  }
+  const reach = Math.min(document.width, document.height) * PARTICLE_REACH * 2
   const [width, height] =
-    layer.kind === 'image'
-      ? [layer.size[0] * layer.scale[0], layer.size[1] * layer.scale[1]]
-      : layer.kind === 'solid'
-        ? layer.size
-        : layer.kind === 'sound'
-          ? [0, 0]
-          : layer.kind === 'text'
-            ? textExtent(layer.text, layer.pointSize)
-            : [
-                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-                Math.min(document.width, document.height) * PARTICLE_REACH * 2,
-              ]
+    layer.kind === 'image' || layer.kind === 'solid'
+      ? layer.size
+      : layer.kind === 'sound'
+        ? [0, 0]
+        : [reach, reach]
+  return { left: layer.origin[0] - width / 2, top: layer.origin[1] - height / 2, width, height }
+}
+
+/** How a group draws the layers in it at the start of its animation. */
+interface GroupFrame {
+  /** Where the group is, which its layers' own places are around. */
+  rest: readonly [number, number]
+  origin: Vector
+  scale: [number, number]
+  axes: Axes
+  perspective: boolean
+  /** It leaves the layers in it where they are, as they are. */
+  still: boolean
+}
+
+/** The group a layer is in, with the groups that one is in. */
+function groupFrame(document: MakerDocument, member: MakerLayer): GroupFrame | null {
+  const group = document.layers.find(({ id }) => id === layerGroup(member))
+  if (group?.kind !== 'group' && group?.kind !== 'image') return null
+  const pose = firstPose(group, document)
+  const own = axes(isMakerLayerTurnable(pose) ? pose : {})
+  const [x, y] = pose.origin
+  const scale = (isMakerLayerTurnable(pose) && pose.scale) || ([1, 1] as [number, number])
+  const turned = isMakerLayerTurnable(pose) && (pose.rotation || pose.tiltX || pose.tiltY)
+  const moved = x !== group.origin[0] || y !== group.origin[1]
+  const frame: GroupFrame = {
+    rest: group.origin,
+    origin: [x, y, 0],
+    scale,
+    axes: own,
+    perspective: group.kind === 'image' && group.perspective === true,
+    still: !turned && !moved && scale[0] === 1 && scale[1] === 1,
+  }
+  const outer = groupFrame(document, group)
+  if (!outer) return frame
   return {
-    left: x - width / 2,
-    top: y - height / 2,
-    width,
-    height,
-    ...(layer.kind === 'image' && layer.rotation && { rotation: layer.rotation }),
+    ...frame,
+    origin: inGroup(outer, frame.origin),
+    scale: [scale[0] * outer.scale[0], scale[1] * outer.scale[1]],
+    axes: withinAxes(outer.axes, own),
+    perspective: frame.perspective || outer.perspective,
+    still: frame.still && outer.still,
   }
 }
 
-const textExtent = (text: string, pointSize: number): [number, number] => {
+// Where a place in a group shows on the canvas
+function inGroup({ rest, origin, scale, axes }: GroupFrame, [x, y, z]: Vector): Vector {
+  const [dx, dy, dz] = rotate(axes, [(x - rest[0]) * scale[0], (y - rest[1]) * scale[1], z])
+  return [origin[0] + dx, origin[1] + dy, origin[2] + dz]
+}
+
+/**
+ * The area a layer covers on the canvas where the paused preview draws it, at the start of its
+ * animation and with its group's: a picture's scaled size, a caption's estimated extent, or a
+ * small square around a particle emitter or a group's centre.
+ */
+export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
+  const pose = firstPose(layer, document)
+  const box = flatBox(pose, document)
+  if (!isMakerLayerTurnable(pose)) return box
+  if (pose.scale) {
+    const [sx, sy] = pose.scale
+    box.left = pose.origin[0] + (box.left - pose.origin[0]) * sx
+    box.top = pose.origin[1] + (box.top - pose.origin[1]) * sy
+    box.width *= sx
+    box.height *= sy
+  }
+  if (pose.tiltX) box.tiltX = pose.tiltX
+  if (pose.tiltY) box.tiltY = pose.tiltY
+  if (pose.rotation) box.rotation = pose.rotation
+  const preset = pose.kind === 'particle' && presetPerspective(pose.preset)
+  if (pose.kind !== 'group' && (pose.perspective ?? preset)) box.perspective = true
+
+  // A caption turns about its origin, which its alignment puts off its middle
+  const [x, y] = pose.origin
+  const [offsetX, offsetY, offsetZ] = rotate(axes(box), [
+    box.left + box.width / 2 - x,
+    box.top + box.height / 2 - y,
+    0,
+  ])
+  let middle: Vector = [x + offsetX, y + offsetY, offsetZ]
+
+  const group = groupFrame(document, layer)
+  if (group?.perspective) {
+    box.inheritedPerspective = true
+    box.perspective = true
+  }
+  if (group && !group.still) {
+    middle = inGroup(group, middle)
+    box.parentAxes = group.axes
+    box.parentScale = group.scale
+    box.width *= group.scale[0]
+    box.height *= group.scale[1]
+  }
+  box.left = middle[0] - box.width / 2
+  box.top = middle[1] - box.height / 2
+  if (middle[2]) box.depth = middle[2]
+  return box
+}
+
+// Where the text is drawn around its origin, as the share of its size before the origin
+const SHARE_BEFORE = { left: 0, top: 0, center: 0.5, right: 1, bottom: 1 } as const
+
+function captionBox(layer: Extract<MakerLayer, { kind: 'text' }>): CanvasBox {
+  const fontSize = layer.pointSize * PIXELS_PER_POINT
+  const [letterSpacing, rowSpacing] = layer.spacing ?? [0, 0]
+  // Letters pushed closer than this only overlap
+  const letter = Math.max(1, fontSize * CHARACTER_WIDTH + letterSpacing)
+  const rows = captionRows(layer.text, (layer.maxWidth ?? Infinity) / letter).slice(
+    0,
+    layer.maxRows,
+  )
+  const longest = Math.max(1, ...rows.map((row) => row.length))
+  // Justified rows that wrapped fill the whole limit
+  const wrapped = rows.length > layer.text.split('\n').length
+  const width = layer.justify && layer.maxWidth && wrapped ? layer.maxWidth : longest * letter
+  const height = Math.max(fontSize, rows.length * (fontSize * ROW_HEIGHT + rowSpacing))
+  const padding = layer.background === undefined ? 0 : (layer.padding ?? MAKER_TEXT_PADDING)
+  return {
+    left: layer.origin[0] - width * SHARE_BEFORE[layer.horizontalAlign ?? 'center'] - padding,
+    top: layer.origin[1] - height * SHARE_BEFORE[layer.verticalAlign ?? 'center'] - padding,
+    width: width + padding * 2,
+    height: height + padding * 2,
+  }
+}
+
+// Wraps lines after the last word that fits, and splits a word longer than a whole row
+function captionRows(text: string, characters: number): string[] {
   const lines = text.split('\n')
-  const longest = Math.max(1, ...lines.map((line) => line.length))
-  return [
-    longest * pointSize * TEXT_WIDTH_PER_POINT,
-    lines.length * pointSize * TEXT_HEIGHT_PER_POINT,
-  ]
+  if (characters === Infinity) return lines
+  const most = Math.max(1, Math.floor(characters))
+  const row = new RegExp(`\\S.{0,${most - 1}}(?=\\s|$)|\\S{1,${most}}`, 'g')
+  return lines.flatMap((line) => line.match(row) ?? [''])
 }
 
 /** The scene's zoom: the renderer magnifies the canvas this much about its centre. */
 export const sceneZoom = (document: MakerDocument): number =>
   Number(document.scene?.values.zoom ?? 1) || 1
 
+const DEFAULT_PERSPECTIVE_FOV = MAKER_SCENE_OPTIONS.find(
+  ({ key }) => key === 'perspectiveoverridefov',
+)?.default
+
+/**
+ * How far the scene's camera is from the canvas, as a share of the preview's height. It looks at
+ * the canvas's centre, and only layers drawn in perspective show its distance.
+ */
+export const cameraDistance = (document: MakerDocument): number => {
+  const fov = Number(document.scene?.values.perspectiveoverridefov ?? DEFAULT_PERSPECTIVE_FOV)
+  return 0.5 / Math.tan(toRadians(fov) / 2)
+}
+
+/**
+ * A direction on the canvas along a box's own sides, for a box that is turned or tilted. In
+ * degrees, counterclockwise from right.
+ */
+export function directionOnBox(box: CanvasBox, degrees: number): number {
+  const angle = toRadians(degrees)
+  const [x, y] = alongGroup(boxAxes(box), Math.cos(angle), -Math.sin(angle))
+  return (Math.atan2(-y, x) * 180) / Math.PI
+}
+
+// How far the camera is from the canvas, in canvas pixels
+const cameraToCanvas = (document: MakerDocument) =>
+  (cameraDistance(document) * document.height) / sceneZoom(document)
+
 /** Where a box on the canvas shows in the zoomed preview, in canvas pixels. */
 export function zoomBox(box: CanvasBox, document: MakerDocument): CanvasBox {
   const zoom = sceneZoom(document)
   return {
     ...box,
+    ...(box.depth && { depth: box.depth * zoom }),
     left: document.width / 2 + (box.left - document.width / 2) * zoom,
     top: document.height / 2 + (box.top - document.height / 2) * zoom,
     width: box.width * zoom,
@@ -887,7 +1372,10 @@ export function coversCanvas(layer: MakerLayer, document: MakerDocument): boolea
   if (layer.kind !== 'image') return false
   const box = layerBox(layer, document)
   return (
+    !box.parentAxes &&
     !box.rotation &&
+    !box.tiltX &&
+    !box.tiltY &&
     box.left <= 0 &&
     box.top <= 0 &&
     box.left + box.width >= document.width &&
@@ -908,6 +1396,203 @@ export function isLayerShown(document: MakerDocument, layer: MakerLayer): boolea
   return !property || property.value === binding.condition
 }
 
+/** A transform lock also keeps members of a locked group out of canvas hit testing. */
+export function layerLocked(document: MakerDocument, layer: MakerLayer): boolean {
+  const parent = layerGroup(layer)
+  return Boolean(
+    layer.locked ||
+    (parent !== undefined && document.layers.find(({ id }) => id === parent)?.locked),
+  )
+}
+
+/** Whether the paused preview draws a layer, which its animation or its group's can start hidden. */
+export const isShownAtStart = (document: MakerDocument, layer: MakerLayer): boolean =>
+  isLayerShown(
+    { ...document, layers: document.layers.map((item) => firstPose(item)) },
+    firstPose(layer, document),
+  )
+
+type Vector = [number, number, number]
+const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+type Axes = [Vector, Vector, Vector]
+
+function rotate([a, b, c]: Axes, [x, y, z]: Vector): Vector {
+  return [
+    a[0] * x + b[0] * y + c[0] * z,
+    a[1] * x + b[1] * y + c[1] * z,
+    a[2] * x + b[2] * y + c[2] * z,
+  ]
+}
+
+function axes(box: Pick<CanvasBox, 'tiltX' | 'tiltY' | 'rotation'>): Axes {
+  const [tiltX, tiltY, turn] = [box.tiltX, box.tiltY, box.rotation].map((degrees) =>
+    toRadians(degrees ?? 0),
+  )
+  const [sinX, cosX] = [Math.sin(tiltX), Math.cos(tiltX)]
+  const [sinY, cosY] = [Math.sin(tiltY), Math.cos(tiltY)]
+  const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+  // The box's sides and the direction it faces, with Z towards the viewer
+  const across: Vector = [cos * cosY, sin * cosY, -sinY]
+  const down: Vector = [cos * sinX * sinY - sin * cosX, sin * sinX * sinY + cos * cosX, sinX * cosY]
+  const facing: Vector = [
+    cos * cosX * sinY + sin * sinX,
+    sin * cosX * sinY - cos * sinX,
+    cosX * cosY,
+  ]
+
+  return [across, down, facing]
+}
+
+/** Columns of the rotation used by both CSS and canvas picking. */
+export function boxAxes(box: CanvasBox): Axes {
+  const local = axes(box)
+  const parent = box.parentAxes
+  return parent ? withinAxes(parent, local) : local
+}
+
+const withinAxes = (outer: Axes, [across, down, facing]: Axes): Axes => [
+  rotate(outer, across),
+  rotate(outer, down),
+  rotate(outer, facing),
+]
+
+// How far along a turned group's sides goes that far across and down the canvas, seen flat. A
+// group seen edge-on has no such distance, so it counts as not turned
+function alongGroup([across, down]: Axes, dx: number, dy: number): [number, number] {
+  const area = across[0] * down[1] - down[0] * across[1]
+  if (Math.abs(area) < 1e-6) return [dx, dy]
+  return [(dx * down[1] - dy * down[0]) / area, (dy * across[0] - dx * across[1]) / area]
+}
+
+// A distance along a group's sides, in its layers' own pixels. A group shrunk to nothing on an
+// axis has nowhere to move them along it
+const unscaled = ([x, y]: readonly [number, number], scale: readonly [number, number] = [1, 1]) =>
+  [scale[0] ? x / scale[0] : 0, scale[1] ? y / scale[1] : 0] as const
+
+/** A layer's place after a step across the canvas, which its group may turn and scale. */
+export function stepLayer(layer: MakerLayer, document: MakerDocument, dx: number, dy: number) {
+  const { parentAxes, parentScale } = layerBox(layer, document)
+  const [x, y] = parentAxes ? unscaled(alongGroup(parentAxes, dx, dy), parentScale) : [dx, dy]
+  const { origin } = firstPose(layer, document)
+  return [origin[0] + x, origin[1] + y] as const
+}
+
+// The angles `axes` would build these from
+function anglesOf([across, down, facing]: Axes) {
+  const edgeOn = Math.abs(across[2]) > 1 - 1e-9
+  const degrees = [
+    edgeOn ? Math.atan2(-facing[1], down[1]) : Math.atan2(down[2], facing[2]),
+    Math.asin(Math.max(-1, Math.min(1, -across[2]))),
+    edgeOn ? 0 : Math.atan2(across[1], across[0]),
+  ]
+  const [tiltX, tiltY, rotation] = degrees.map(
+    (radians) => Math.round((radians * 180_000) / Math.PI) / 1000 || undefined,
+  )
+  return { tiltX, tiltY, rotation }
+}
+
+/** A layer moved to another group, or out of one, that still shows where and how it did. */
+function regroup(
+  layer: MakerLayer & { kind: 'image' | 'solid' },
+  parent: number | undefined,
+  document: MakerDocument,
+): MakerLayer {
+  const box = layerBox(layer, document)
+  const frame = groupFrame(document, { ...layer, parent })
+  const group = frame?.still ? null : frame
+  if (!group && !box.parentAxes) return { ...layer, parent }
+  const sides = group?.axes ?? axes({})
+  const [groupX, groupY] = group?.origin ?? [0, 0]
+  const [restX, restY] = group?.rest ?? [0, 0]
+  const [x, y] = unscaled(
+    alongGroup(sides, box.left + box.width / 2 - groupX, box.top + box.height / 2 - groupY),
+    group?.scale,
+  )
+  const { origin } = firstPose(layer, document)
+  const within = ([a, b, c]: Axes, side: Vector): Vector => [
+    dot(a, side),
+    dot(b, side),
+    dot(c, side),
+  ]
+  const [across, down, facing] = boxAxes(box)
+  return {
+    ...translateLayer(layer, Math.round(restX + x) - origin[0], Math.round(restY + y) - origin[1]),
+    parent,
+    ...anglesOf([within(sides, across), within(sides, down), within(sides, facing)]),
+  }
+}
+
+/**
+ * The spot on a turned box that shows at a canvas point, from the box's centre along its own
+ * sides. Not finite when the box is edge-on there or that spot is behind the camera.
+ */
+export function pointOnBox(
+  box: CanvasBox,
+  document: MakerDocument,
+  x: number,
+  y: number,
+): [number, number] {
+  const [across, down, facing] = boxAxes(box)
+  const fromCentre = [x - box.left - box.width / 2, y - box.top - box.height / 2] as const
+  const distance = cameraToCanvas(document)
+  const towardsViewer: Vector = box.perspective
+    ? [document.width / 2 - x, document.height / 2 - y, distance]
+    : [0, 0, 1]
+  const denominator = dot(facing, towardsViewer)
+  if (Math.abs(denominator) < 1e-9) return [Infinity, Infinity]
+  const along = -dot(facing, [...fromCentre, -(box.depth ?? 0)]) / denominator
+  if (box.perspective && along >= 1) return [Infinity, Infinity]
+  const hit: Vector = [
+    fromCentre[0] + towardsViewer[0] * along,
+    fromCentre[1] + towardsViewer[1] * along,
+    towardsViewer[2] * along - (box.depth ?? 0),
+  ]
+  return [dot(hit, across), dot(hit, down)]
+}
+
+/** Where a spot on a turned box, from its centre along its own sides, shows on the canvas. */
+function boxPoint(
+  box: CanvasBox,
+  document: MakerDocument,
+  [along, down]: [number, number],
+): [number, number] {
+  const [dx, dy, dz] = rotate(boxAxes(box), [along, down, 0])
+  const x = box.left + box.width / 2 + dx
+  const y = box.top + box.height / 2 + dy
+  if (!box.perspective) return [x, y]
+  const distance = cameraToCanvas(document)
+  const larger = distance / (distance - (box.depth ?? 0) - dz)
+  const [middleX, middleY] = [document.width / 2, document.height / 2]
+  return [middleX + (x - middleX) * larger, middleY + (y - middleY) * larger]
+}
+
+/**
+ * The grabbed spot travels parallel to the parent's plane. Intersect each pointer ray
+ * with that plane at the spot's depth, then move by the difference in parent pixels.
+ */
+export function layerDrag(layer: MakerLayer, document: MakerDocument, start: [number, number]) {
+  const box = layerBox(layer, document)
+  const hit = pointOnBox(box, document, ...start)
+  const [dx, dy, dz] = rotate(boxAxes(box), [...hit, 0])
+  const plane: CanvasBox = {
+    left: box.left + dx,
+    top: box.top + dy,
+    width: box.width,
+    height: box.height,
+    depth: (box.depth ?? 0) + dz,
+    parentAxes: box.parentAxes,
+    perspective: box.perspective,
+  }
+  const { origin } = firstPose(layer, document)
+  return (x: number, y: number): [number, number] | null => {
+    const [u, v] = pointOnBox(plane, document, x, y)
+    if (!Number.isFinite(u) || !Number.isFinite(v)) return null
+    const [moveX, moveY] = unscaled([u, v], box.parentScale)
+    return [origin[0] + moveX, origin[1] + moveY]
+  }
+}
+
 /**
  * The top layer the preview draws under a point on the canvas, in pixels from the top left. A
  * group is found only while picked, by its centre, ahead of the layers over it.
@@ -919,17 +1604,12 @@ export function layerAt(
   picked?: MakerLayer | null,
 ): MakerLayer | null {
   const under = (layer: MakerLayer) => {
-    if (!isLayerShown(document, layer) || layer.kind === 'sound') return false
+    if (layer.kind === 'path' && picked?.id !== layer.id) return false
+    if (layer.kind === 'sound' || layerLocked(document, layer) || !isShownAtStart(document, layer))
+      return false
     const box = layerBox(layer, document)
-    const dx = x - layer.origin[0]
-    const dy = y - layer.origin[1]
-    const angle = toRadians(box.rotation ?? 0)
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
-    return (
-      Math.abs(dx * cos + dy * sin) <= box.width / 2 &&
-      Math.abs(dy * cos - dx * sin) <= box.height / 2
-    )
+    const point = pointOnBox(box, document, x, y)
+    return Math.abs(point[0]) <= box.width / 2 && Math.abs(point[1]) <= box.height / 2
   }
   if (picked?.kind === 'group' && under(picked)) return picked
   return document.layers.findLast((layer) => layer.kind !== 'group' && under(layer)) ?? null

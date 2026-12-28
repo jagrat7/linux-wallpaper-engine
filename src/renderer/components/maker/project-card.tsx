@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Layers, Monitor, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
-import type { MakerProject } from '@wallpaperx/contracts/maker'
+import { Copy, Layers, Monitor, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
+import { makerLayerEffects, type MakerProject } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -17,6 +17,7 @@ interface ProjectCardProps {
   /** Whether the wallpaper is on a screen now. */
   onDesktop?: boolean
   onOpen: () => void
+  onCopy: () => void
   onDelete: () => void
   glassClassName?: string
 }
@@ -28,6 +29,7 @@ export function ProjectCard({
   project,
   onDesktop,
   onOpen,
+  onCopy,
   onDelete,
   glassClassName,
 }: ProjectCardProps) {
@@ -36,7 +38,7 @@ export function ProjectCard({
   // A preview that failed to load shows the plain tile; a newer one gets a new URL and tries again
   const [failed, setFailed] = useState<string | null>(null)
   const effects = document.layers.reduce(
-    (count, layer) => count + (layer.kind === 'image' ? layer.effects.length : 0),
+    (count, layer) => count + makerLayerEffects(layer).length,
     0,
   )
 
@@ -100,6 +102,10 @@ export function ProjectCard({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={onCopy}>
+            <Copy />
+            Save as…
+          </DropdownMenuItem>
           <DropdownMenuItem className="text-destructive hover:text-destructive" onClick={onDelete}>
             <Trash2 className="text-destructive size-4" />
             Delete

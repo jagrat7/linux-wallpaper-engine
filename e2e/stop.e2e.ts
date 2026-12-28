@@ -25,11 +25,13 @@ test('stopping one screen leaves every other process alone', async ({
 
   const footer = screen.getByRole('contentinfo')
   await expect(footer.getByRole('button', aurora.title)).toBeVisible()
-  await footer.getByRole('button', 'Stop wallpaper').tap()
+  await footer.getByRole('group', machine.screenA).getByRole('button', 'Stop wallpaper').tap()
 
   await expect.poll(() => isAlive(onA.pid)).toBe(false)
-  await expect(footer.getByRole('button', neon.title)).toBeVisible()
-  await expect(footer).toContainText(machine.screenB)
+  await expect(footer.getByRole('group', machine.screenA)).toContainText('No active wallpaper')
+  await expect(
+    footer.getByRole('group', machine.screenB).getByRole('button', neon.title),
+  ).toBeVisible()
   expect(isAlive(onB.pid)).toBe(true)
   expect(machine.backends().map(({ pid }) => pid)).toContain(onB.pid)
   for (const pid of decoys) expect(isAlive(pid)).toBe(true)

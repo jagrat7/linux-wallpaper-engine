@@ -11,7 +11,7 @@ import {
   KIND_CAPABILITIES,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 
 // Optimistic updates: apply immediately, roll back if the call fails, and
 // refetch on settle so the cache holds what was saved

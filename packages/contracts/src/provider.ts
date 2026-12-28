@@ -56,7 +56,7 @@ export interface BackendRequirements {
   helpArgs?: readonly string[]
   /** Long flags the help must list. A version without one is `unusable`. */
   flags: readonly string[]
-  /** Long flags the app passes only where the help lists them, reported in `accepts`. */
+  /** Optional flags and feature names in the help, reported in `accepts`. */
   optional?: readonly string[]
   /**
    * The first release that lists every flag, for the message, such as `0.12.0`.
@@ -118,11 +118,20 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       '--headless',
       '--frame-stream',
     ],
-    // The maker's off-screen previews, reported in `accepts` too, and edits shown in them live
-    optional: ['--headless', '--frame-stream', '--properties-file'],
+    // The maker's off-screen previews, reported in `accepts` too, edits shown in them live, and
+    // checking a model before adding it
+    optional: [
+      '--headless',
+      '--frame-stream',
+      '--properties-file',
+      '--check-model',
+      'wraploop',
+      'layer-keyframes',
+      'animation-events',
+    ],
     // The fork's release this version of the app was released with. The app's
     // release workflow refuses to ship while it is behind the fork's latest
-    since: '1.3.3',
+    since: '1.4.0',
   },
 }
 
@@ -318,7 +327,7 @@ export interface BackendState {
    * it (`unusable-backend`). Updating fixes it.
    */
   unusable?: string
-  /** The flags in `requires.optional` its help lists. Set when it is installed and its help was read. */
+  /** The entries in `requires.optional` its help lists. Set when it is installed and its help was read. */
   accepts?: string[]
   /** How the app would install it here; set when it is missing, broken or unusable and the app can. */
   route?: InstallRoute

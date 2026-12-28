@@ -758,6 +758,12 @@ describe('unusableReason', () => {
     expect(unusableReason(PACKAGED_ENGINE, ran(ENGINE_HELP))).toBeUndefined()
   })
 
+  it('takes an engine without playlists of its own, as the app plays them', () => {
+    const help = ENGINE_HELP.replaceAll(/--(steam)?playlist\b/g, '')
+    expect(help).not.toMatch(/--(steam)?playlist/)
+    expect(unusableReason(PACKAGED_ENGINE, ran(help))).toBeUndefined()
+  })
+
   it('names the missing flags and the release that has them', () => {
     expect(unusableReason(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP))).toBe(
       'This version of linux-wallpaperengine cannot be used: `linux-wallpaperengine` has no --disable-particles. linux-wallpaperengine 1.2.0 or later is needed.',
@@ -923,6 +929,9 @@ describe('acceptedFlags', () => {
       '--frame-stream',
       '--properties-file',
     ])
+    expect(
+      acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP + '\nScene features (layer-keyframes).')),
+    ).toContain('layer-keyframes')
     expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
   })
 })

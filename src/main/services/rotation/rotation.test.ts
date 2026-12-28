@@ -16,7 +16,6 @@ import { params, timeout } from '#test/helpers/arbitraries'
 import { processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
 import { pacedClock } from '#test/helpers/paced-clock'
 import { createTestEnv } from '#test/helpers/test-env'
-import { DatabaseService } from '../database/database'
 import { SettingsService } from '../settings'
 import { RotationService } from './rotation'
 
@@ -39,7 +38,7 @@ const keyOf = (wallpaper: number): WallpaperKey => `steam:${IDS[wallpaper]}`
 const launch = async (at: number) => {
   const clock = pacedClock(at)
   const app = await bootApp(env, { layer: clock.layer })
-  const { inProcessCaller } = await import('../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { PlaylistRpcs } = await import('../../../shared/rpc/playlist')
   const { SettingsRpcs } = await import('../../../shared/rpc/settings')
   const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
@@ -60,11 +59,6 @@ const launch = async (at: number) => {
       await app.run(rotation.dispatch({ kind: 'wake' }))
     },
     advance: (ms: number) => app.run(TestClock.adjust(ms)),
-    /** Ends the app as a SIGKILL would: its backends go on running, and nothing more is saved. */
-    async crash() {
-      await app.run(app.service(DatabaseService).close)
-      await app.runtime.dispose()
-    },
   }
 }
 type Launch = Awaited<ReturnType<typeof launch>>
@@ -94,6 +88,15 @@ const freshLaunch = async () => {
 const quit = async () => {
   await real.app.quit()
   await waitFor(env.liveBackends, (live) => live.length === 0)
+}
+
+/** Leaves what a SIGKILL of the app would: the saved rows, and its backends still running. Answers their pids. */
+const crash = async () => {
+  const lines = backends().map(({ args }) =>
+    [args.includes('--image') ? 'swaybg' : 'linux-wallpaperengine', ...args].join(' '),
+  )
+  await quit()
+  return lines.map((line) => env.spawn(line))
 }
 
 afterAll(() => env.dispose())
@@ -426,12 +429,10 @@ const commands: fc.Arbitrary<Command>[] = [
   ),
   // Weighed up by repeating: what a crash or a quit leaves is what this is for
   ...[0, 1].map(() =>
-    fc.tuple(fc.boolean(), fc.constantFrom(0, 0.5, 3.5)).map(([crash, intervals]) =>
-      command(`${crash ? 'crash' : 'quit'}(back after ${intervals})`, async (model) => {
-        if (crash) await real.crash()
-        else await quit()
-        const left = env.liveBackends().map(({ pid }) => pid)
-        expect(left).toHaveLength(crash ? left.length : 0)
+    fc.tuple(fc.boolean(), fc.constantFrom(0, 0.5, 3.5)).map(([crashes, intervals]) =>
+      command(`${crashes ? 'crash' : 'quit'}(back after ${intervals})`, async (model) => {
+        const left = crashes ? await crash() : []
+        if (!crashes) await quit()
         model.now += intervals * DELAY
         real = await launch(model.now)
         await real.restore()
@@ -605,7 +606,7 @@ describe('a playlist', () => {
   it('shows the saved item, with one backend, after a kill between saving a switch and showing it', async () => {
     await playing([0, 1, 2])
     await shows({ [A]: 0 })
-    await real.crash()
+    await crash()
     // The switch to the second item was saved, and its backend started, but the screen was not saved yet
     real = await launch(START)
     await real.app.sql(
@@ -711,7 +712,7 @@ describe('a playlist', () => {
 
     // A crash between the start and its save leaves a window only its new wallpaper names
     await settledRows(waiting)
-    await real.crash()
+    await crash()
     real = await launch(START + 10 * MINUTE)
     await real.app.sql(
       `UPDATE playlist_rotations SET position = 1, phase = 'applying', due_at = NULL`,

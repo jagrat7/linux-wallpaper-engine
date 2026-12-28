@@ -244,6 +244,8 @@ export interface KindCapabilities {
   properties: boolean
   /** Can be checked by the compatibility scan. */
   compatibility: boolean
+  /** Can open in window mode's one window. */
+  windowed: boolean
 }
 
 export const KIND_CAPABILITIES: Record<WallpaperKind, KindCapabilities> = {
@@ -251,9 +253,10 @@ export const KIND_CAPABILITIES: Record<WallpaperKind, KindCapabilities> = {
     overrides: ENGINE_OVERRIDE_FIELDS.map((field) => field.key),
     properties: true,
     compatibility: true,
+    windowed: true,
   },
-  image: { overrides: ['scaling'], properties: false, compatibility: false },
-  video: { overrides: [], properties: false, compatibility: false },
+  image: { overrides: ['scaling'], properties: false, compatibility: false, windowed: false },
+  video: { overrides: [], properties: false, compatibility: false, windowed: false },
 }
 
 const SCALING_VALUES = SCALING_OPTIONS.map((o) => o.value)

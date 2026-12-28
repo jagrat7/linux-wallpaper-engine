@@ -65,6 +65,8 @@ export interface AppSettings {
   lastWallpaperScreen: string | null
   showCompatibilityDot: boolean
   showStatusBar: boolean
+  /** Which bars hide until the pointer is at their edge of the window */
+  autoHideBars: AutoHideBars
   dynamicBackground: boolean
   wallpaperGridDensity: WallpaperGridDensity
   dismissedScanReminder: boolean
@@ -92,6 +94,14 @@ export interface AppSettings {
   sortOrder: SortOrder
   workshopSortBy: WorkshopSortBy
 }
+
+export const AUTO_HIDE_BARS_OPTIONS = [
+  { label: 'None', value: 'none' },
+  { label: 'Top', value: 'top' },
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Both', value: 'both' },
+] as const
+export type AutoHideBars = (typeof AUTO_HIDE_BARS_OPTIONS)[number]['value']
 
 export const DEFAULT_SETTINGS: AppSettings = {
   // Performance
@@ -127,6 +137,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastWallpaperScreen: null,
   showCompatibilityDot: true,
   showStatusBar: true,
+  autoHideBars: 'none',
   dynamicBackground: true,
   wallpaperGridDensity: DEFAULT_WALLPAPER_GRID_DENSITY,
   dismissedScanReminder: false,

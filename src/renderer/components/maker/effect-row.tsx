@@ -40,7 +40,10 @@ export function EffectRow({
         selected={selected}
         onSelect={onSelect}
         onKeyDown={(event) => {
-          if (event.key === 'Delete' || event.key === 'Backspace') onRemove()
+          if (event.key === 'Delete' || event.key === 'Backspace') {
+            event.preventDefault()
+            onRemove()
+          }
         }}
         handle={<SortableHandle aria-label={`Move ${name}`} />}
         actions={

@@ -18,7 +18,7 @@ import type {
   RemoteItem,
 } from '@wallpaperx/contracts/remote'
 import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
-import { encodeWorkshopCursor } from '../../../../shared/utils/workshop-cursor'
+import { encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
@@ -91,7 +91,7 @@ const launchRemotes = async () => {
   await quitPrevious()
   vi.resetModules()
   const { makeAppRuntime } = await import('../../../runtime')
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { RemoteHandlers } = await import('../../../rpc/routes/remote')
   const runtime = makeAppRuntime()
@@ -107,7 +107,7 @@ const launchApp = async () => {
   await quitPrevious()
   const app: TestApp = await bootApp(env)
   disposers.push(() => app.quit())
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { RemoteRpcs } = await import('../../../../shared/rpc/remote')
   const { ProviderRpcs } = await import('../../../../shared/rpc/provider')
   const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
@@ -128,7 +128,7 @@ const launchApp = async () => {
      * remembers, each checked to say when it was added, then without it.
      */
     library: async (id: IndexCatalogId, fresh = true): Promise<Omit<Wallpaper, 'dateAdded'>[]> => {
-      if (fresh) providers.refreshLibrary()
+      if (fresh) await app.run(providers.refreshLibrary())
       const library = await app.run(providers.readLibrary({ settled: true }))
       return library
         .filter((wallpaper) => wallpaper.provider === id)

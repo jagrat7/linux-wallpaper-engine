@@ -1,0 +1,13 @@
+{
+  "name": "@wallpaperx/wallpaper-key",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Builds and reads wallpaper keys, such as `steam:3785631484`.",
+  "type": "module",
+  "exports": {
+    ".": "./src/wallpaper-key.ts"
+  },
+  "dependencies": {
+    "@wallpaperx/contracts": "workspace:*"
+  }
+}
