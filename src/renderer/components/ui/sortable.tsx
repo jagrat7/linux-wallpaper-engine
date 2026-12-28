@@ -7,8 +7,10 @@ import {
   PointerSensor,
   TouchSensor,
   closestCenter,
+  pointerWithin,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import {
@@ -46,6 +48,12 @@ const modifiers = {
   vertical: [restrictToVerticalAxis, restrictToParentElement],
   horizontal: [restrictToHorizontalAxis, restrictToParentElement],
   grid: [restrictToParentElement],
+}
+
+/** The item under the pointer, or the nearest one when there is none, as from the keyboard. */
+const underPointer: CollisionDetection = (args) => {
+  const hits = pointerWithin(args)
+  return hits.length > 0 ? hits : closestCenter(args)
 }
 
 function Sortable({
@@ -86,7 +94,7 @@ function Sortable({
     <DndContext
       id={id}
       sensors={sensors}
-      collisionDetection={closestCenter}
+      collisionDetection={orientation === 'grid' ? underPointer : closestCenter}
       modifiers={modifiers[orientation]}
       onDragEnd={onDragEnd}
     >
