@@ -39,6 +39,8 @@ sha256sums=('9355fa0c5423f5c09c70f326acedb5fe936f87ddc60f74792d08760f3f582883'
 noextract=("$pkgname-$pkgver.zip")
 
 prepare() {
+  # A kept source tree still has the last version's files, which package() would copy too
+  rm -rf "${srcdir:?}/$_appdir"
   mkdir -p "$srcdir/$_appdir"
   bsdtar -xf "$srcdir/$pkgname-$pkgver.zip" -C "$srcdir/$_appdir"
 }
