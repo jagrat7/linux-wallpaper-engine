@@ -54,17 +54,19 @@ const isPrimaryInstance = app.commandLine.hasSwitch('user-data-dir')
   ? app.requestSingleInstanceLock({ page: launchPage })
   : Effect.runSync(claimDataFolder(app, { page: launchPage }))
 
+// Ends here, before a service opens the settings: they belong to the running instance, which may
+// be an older version, and opening them writes the defaults they lack
+if (!isPrimaryInstance) {
+  Effect.runSync(Effect.logInfo(`${APP_NAME} is already running, focusing that window instead`))
+  process.exit()
+}
+
 // Every main-process service, built once. The RPC server, the tray and the app's
 // own events below all use these instances
 const runtime = makeAppRuntime()
 const settings = serviceOf(runtime, SettingsService)
 const supervisor = serviceOf(runtime, SupervisorService)
 const database = serviceOf(runtime, DatabaseService)
-
-if (!isPrimaryInstance) {
-  runtime.runSync(Effect.logInfo(`${APP_NAME} is already running, focusing that window instead`))
-  app.quit()
-}
 
 runtime.runSync(
   serviceOf(runtime, SystemThemeService).configureElectronPlatform(nativeTheme, systemPreferences),
@@ -151,8 +153,6 @@ const createWindow = (page: AppPage = 'installed') => {
 const notifyDisplayChange = () => serviceOf(runtime, InvalidationService).emit('display.list')
 
 void app.whenReady().then(() => {
-  if (!isPrimaryInstance) return
-
   // The backends the app downloads run ahead of any copy on PATH, for every lookup and spawn
   process.env.PATH = withReleaseFolders(
     process.env.PATH,
