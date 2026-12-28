@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { DEFAULT_PLAYLIST_SETTINGS } from '@wallpaperx/contracts/playlist'
+import {
+  DEFAULT_PLAYLIST_SETTINGS,
+  PLAYLIST_TIME_UNIT_VALUES,
+} from '@wallpaperx/contracts/playlist'
 import fc from 'fast-check'
 import { params } from '#test/helpers/arbitraries'
 import {
   appendMissing,
   columnsForWidth,
+  delayToMinutes,
   editedPlaylistSettings,
+  minutesToDelay,
   pickEvenly,
   replaceEqualDeep,
 } from './utils'
@@ -50,6 +55,32 @@ describe('pickEvenly', () => {
       }),
       params(200),
     )
+  })
+})
+
+describe('minutesToDelay', () => {
+  it('shows an interval as a whole number that saves as the same interval', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 5000 }),
+        fc.constantFrom(...PLAYLIST_TIME_UNIT_VALUES),
+        (value, unit) => {
+          const saved = delayToMinutes(value, unit)
+          const shown = minutesToDelay(saved)
+          expect(shown.value).toSatisfy(Number.isInteger)
+          expect(delayToMinutes(shown.value, shown.unit)).toBeCloseTo(saved, 9)
+        },
+      ),
+      params(200),
+    )
+  })
+
+  it.each([
+    [90, { value: 90, unit: 'minutes' }],
+    [120, { value: 2, unit: 'hours' }],
+    [100 / 60, { value: 100, unit: 'seconds' }],
+  ])('shows %d minutes in the largest unit that fits', (minutes, shown) => {
+    expect(minutesToDelay(minutes)).toEqual(shown)
   })
 })
 

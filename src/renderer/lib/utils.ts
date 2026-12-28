@@ -79,13 +79,12 @@ export function delayToMinutes(value: number, unit: PlaylistTimeUnit): number {
   return Math.max(ms / MS_PER_MINUTE, 1 / 60)
 }
 
-/** Convert engine minutes into the best-fit UI value + unit */
+/** Convert engine minutes into the largest UI unit that shows them as a whole number */
 export function minutesToDelay(minutes: number): { value: number; unit: PlaylistTimeUnit } {
-  const totalMs = minutes * MS_PER_MINUTE
-  if (totalMs >= MS_PER_HOUR && totalMs % MS_PER_HOUR === 0)
-    return { value: totalMs / MS_PER_HOUR, unit: 'hours' }
-  if (totalMs >= MS_PER_MINUTE) return { value: totalMs / MS_PER_MINUTE, unit: 'minutes' }
-  return { value: Math.round(totalMs / MS_PER_SECOND), unit: 'seconds' }
+  const seconds = Math.max(1, Math.round(minutes * 60))
+  if (seconds % 3600 === 0) return { value: seconds / 3600, unit: 'hours' }
+  if (seconds % 60 === 0) return { value: seconds / 60, unit: 'minutes' }
+  return { value: seconds, unit: 'seconds' }
 }
 
 /** `items` as they are, repeats included, with each of `added` not among them yet after them. */
