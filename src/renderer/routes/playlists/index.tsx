@@ -50,8 +50,8 @@ function PlaylistsPage() {
   const displays = useAtomValue(rpcQuery('display.list'), dataOf)
   const playlistsResult = useAtomValue(rpcQuery('playlist.list'))
   const playlists = dataOf(playlistsResult) ?? NO_PLAYLISTS
-  const wallpaperData = useAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
-  const wallpapers = wallpaperData?.wallpapers ?? NO_WALLPAPERS
+  const wallpapersResult = useAtomValue(rpcQuery('wallpaper.getWallpapers'))
+  const wallpapers = dataOf(wallpapersResult)?.wallpapers ?? NO_WALLPAPERS
   const installed = useMemo(() => wallpapersByKey(wallpapers), [wallpapers])
   const deletePlaylist = useAtomSet(deleteAtom, { mode: 'promise' })
   const start = useAtomSet(startAtom, { mode: 'promise' })
@@ -107,7 +107,7 @@ function PlaylistsPage() {
     })
   }, [playlists, searchQuery])
 
-  if (isLoading(playlistsResult)) {
+  if (isLoading(playlistsResult) || isLoading(wallpapersResult)) {
     return (
       <div className="flex h-full items-center justify-center">
         <Loader2 className="text-muted-foreground size-8 animate-spin" />
