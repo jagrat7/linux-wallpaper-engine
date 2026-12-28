@@ -33,7 +33,9 @@ export default function SidebarDemo() {
       <Row label="collapsed">
         <SidebarProvider className="min-h-0 w-auto bg-transparent">
           <div className="bg-sidebar text-sidebar-foreground flex h-72 w-(--sidebar-width-icon) flex-col rounded-md border">
-            <SidebarHeader className="h-12 items-center justify-center border-b">LWE</SidebarHeader>
+            <SidebarHeader className="h-12 items-center justify-center border-b">
+              wallpaperX
+            </SidebarHeader>
             <SidebarContent>
               <SidebarGroup>
                 <SidebarGroupContent>

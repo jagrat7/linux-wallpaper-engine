@@ -26,11 +26,11 @@ options=('!strip' '!debug')
 # The electron-builder zip has no top-level dir, so prepare() extracts it into app/.
 # Change these when the app is renamed.
 _appdir=app
-_exe=linux-wallpaper-engine
-_wmclass="wallpaperX"
+_exe=wallpaperx
+_wmclass=wallpaperx
 
 source=(
-  "$pkgname-$pkgver.zip::$url/releases/download/v$pkgver/linux-wallpaper-engine-$pkgver-x64.zip"
+  "$pkgname-$pkgver.zip::$url/releases/download/v$pkgver/wallpaperx-$pkgver-x64.zip"
   "LICENSE-$pkgver::https://raw.githubusercontent.com/jagrat7/linux-wallpaper-engine/v$pkgver/LICENSE"
 )
 sha256sums=('9355fa0c5423f5c09c70f326acedb5fe936f87ddc60f74792d08760f3f582883'
@@ -39,6 +39,8 @@ sha256sums=('9355fa0c5423f5c09c70f326acedb5fe936f87ddc60f74792d08760f3f582883'
 noextract=("$pkgname-$pkgver.zip")
 
 prepare() {
+  # A kept source tree still has the last version's files, which package() would copy too
+  rm -rf "${srcdir:?}/$_appdir"
   mkdir -p "$srcdir/$_appdir"
   bsdtar -xf "$srcdir/$pkgname-$pkgver.zip" -C "$srcdir/$_appdir"
 }
@@ -51,6 +53,9 @@ package() {
   # Zip tools can store dirs as 0700, which cp -a would carry over.
   find "$pkgdir/opt/$_pkgname" -type d -exec chmod 755 {} +
   ln -s "/opt/$_pkgname/$_exe" "$pkgdir/usr/bin/$_pkgname"
+  # Autostart entries from before the app was renamed start this file. The app replaces them on
+  # its first start; temporary, see ADR 0018 in the app repo
+  ln -s "$_exe" "$pkgdir/opt/$_pkgname/linux-wallpaper-engine"
 
   install -Dm644 "$app/resources/assets/transparent-logo.png" \
     "$pkgdir/usr/share/icons/hicolor/512x512/apps/$_pkgname.png"

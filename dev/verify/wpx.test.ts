@@ -7,7 +7,7 @@ import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const repo = path.resolve(import.meta.dirname, '../..')
-const harness = process.env.LWE_TEST_HARNESS ?? path.join(repo, 'dev/verify/lwe')
+const harness = process.env.WPX_TEST_HARNESS ?? path.join(repo, 'dev/verify/wpx')
 // The real folder behind bun's link, which is where Electron runs from
 const electronPackage = realpathSync(path.join(repo, 'node_modules/electron'))
 const fixtures: { root: string; children: ChildProcess[] }[] = []
@@ -19,7 +19,7 @@ const waitForExit = (child: ChildProcess) =>
   })
 
 async function fixture(mode = 'normal', devLog = '') {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'lwe-cleanup-test-'))
+  const root = await mkdtemp(path.join(os.tmpdir(), 'wpx-cleanup-test-'))
   const children: ChildProcess[] = []
   fixtures.push({ root, children })
   for (const dir of ['config', 'chrome', 'logs', 'artifacts']) {
@@ -94,7 +94,7 @@ GIT_REV=test
   )
   const cleanup = async () => {
     const child = spawn('bash', [harness, 'cleanup'], {
-      env: { ...process.env, LWE_RUN: root, LWE_VERIFY_ROOT: root },
+      env: { ...process.env, WPX_RUN: root, WPX_VERIFY_ROOT: root },
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -190,12 +190,12 @@ describe('verification cleanup', () => {
 
 describe('verification launch', () => {
   it('refuses to open a desktop window on the screen when there is no virtual display', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'lwe-launch-test-'))
+    const root = await mkdtemp(path.join(os.tmpdir(), 'wpx-launch-test-'))
     fixtures.push({ root, children: [] })
     // Only what the harness needs to start: no xvfb-run, node or bun
     await symlink('/usr/bin/dirname', path.join(root, 'dirname'))
     const child = spawn('/usr/bin/bash', [harness, 'launch', 'desktop'], {
-      env: { ...process.env, PATH: root, LWE_VERIFY_ROOT: path.join(root, 'runs') },
+      env: { ...process.env, PATH: root, WPX_VERIFY_ROOT: path.join(root, 'runs') },
       stdio: ['ignore', 'ignore', 'pipe'],
     })
     let output = ''

@@ -47,7 +47,7 @@ export interface FakeReleases {
 
 /** Starts the fake GitHub and points the test process's `fetch` at it. */
 export const startFakeReleases = async (): Promise<FakeReleases> => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-releases-'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wpx-releases-'))
   // By path on the fake, `/<host><path>`: the body and its type
   const routes = new Map<string, { body: Buffer | string; type: string }>()
   const requests: string[] = []

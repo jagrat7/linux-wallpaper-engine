@@ -48,7 +48,7 @@ const pickerTest = machineTest({}, (env) => {
   writeFakeAwww(env.bin, withoutFlags(BACKEND_HELP.awwwImgNoCache, ['--outputs']))
   env.stub('pacman', ownedByPacman(env, { swaybg: '1.2.1', awww: '0.11.0' }))
   env.stub('ps', [{ args: '-e -ww -o pid=,ppid=,args=', stdout: '7000 1 hyprpaper\n' }])
-  return { WAYLAND_DISPLAY: 'wayland-lwe-test', GDK_BACKEND: 'x11' }
+  return { WAYLAND_DISPLAY: 'wayland-wpx-test', GDK_BACKEND: 'x11' }
 })
 
 pickerTest(
@@ -116,7 +116,7 @@ const updateTest = machineTest({}, (env) => {
   writeFakeSwaybg(env.bin, withoutFlags(BACKEND_HELP.swaybgArgNames, ['--image']))
   fs.rmSync(path.join(env.bin.binDir, 'awww'))
   env.stub('pacman', ownedByPacman(env, { swaybg: '1.0' }))
-  return { WAYLAND_DISPLAY: 'wayland-lwe-test', GDK_BACKEND: 'x11' }
+  return { WAYLAND_DISPLAY: 'wayland-wpx-test', GDK_BACKEND: 'x11' }
 })
 
 updateTest(

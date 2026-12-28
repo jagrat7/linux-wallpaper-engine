@@ -123,7 +123,7 @@ const property = fc.record(
   { requiredKeys: ['type', 'value'] },
 )
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lwe-properties-'))
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wpx-properties-'))
 afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }))
 
 describe('wallpaper properties', () => {

@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
-# Verification harness for wallpaperX. Agent docs: .agents/skills/verify-linux-wallpaper-engine/SKILL.md, feature map: docs/features/.
-#   lwe setup                     install playwright-core into dev/verify/.tools (once, nothing global)
-#   lwe launch [web|desktop [--visible]]   start an isolated dev instance + CDP endpoint, wait until ready.
+# Verification harness for wallpaperX. Agent docs: .agents/skills/verify-wallpaperx/SKILL.md, feature map: docs/features/.
+#   wpx setup                     install playwright-core into dev/verify/.tools (once, nothing global)
+#   wpx launch [web|desktop [--visible]]   start an isolated dev instance + CDP endpoint, wait until ready.
 #                                 desktop runs on a virtual display; --visible opens its window on the user's screen
-#   lwe doctor                    read-only health check of the current run
-#   lwe drive <cmd> [flags]       drive the UI over CDP (see drive.mjs)
-#   lwe store [settings|active-wallpapers|wallpaper-overrides]   print the run's isolated store JSON
-#   lwe db "<sql>"                query the run's isolated library.db with sqlite3
-#   lwe backends                  list linux-wallpaperengine processes (ours vs pre-existing)
-#   lwe steam-config [path|diff|restore]   the shared Steam config.json that holds playlists
-#   lwe cleanup                   kill what this run started, delete scratch, keep artifacts
+#   wpx doctor                    read-only health check of the current run
+#   wpx drive <cmd> [flags]       drive the UI over CDP (see drive.mjs)
+#   wpx store [settings|active-wallpapers|wallpaper-overrides]   print the run's isolated store JSON
+#   wpx db "<sql>"                query the run's isolated library.db with sqlite3
+#   wpx backends                  list linux-wallpaperengine processes (ours vs pre-existing)
+#   wpx steam-config [path|diff|restore]   the shared Steam config.json that holds playlists
+#   wpx cleanup                   kill what this run started, delete scratch, keep artifacts
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
-ROOT="${LWE_VERIFY_ROOT:-/tmp/lwe-verify}"
-export LWE_TOOLS_DIR="${LWE_TOOLS_DIR:-$SCRIPT_DIR/.tools}"
+ROOT="${WPX_VERIFY_ROOT:-/tmp/wpx-verify}"
+export WPX_TOOLS_DIR="${WPX_TOOLS_DIR:-$SCRIPT_DIR/.tools}"
 PLAYWRIGHT_VERSION=1.58.2
 DEFAULT_BACKEND_PORT=5180 # DEV_BACKEND_PORT in packages/contracts/src/development.ts
-# APP_DATA_NAME in packages/contracts/src/app.ts: the data folder kept the app's old name
-STORE_DIR_NAME='Linux Wallpaper Engine'
+# APP_DATA_NAME in packages/contracts/src/app.ts
+STORE_DIR_NAME='wallpaperx'
 
-die() { echo "lwe: $*" >&2; exit 1; }
+die() { echo "wpx: $*" >&2; exit 1; }
 
 run_dir() {
-  local dir="${LWE_RUN:-}"
+  local dir="${WPX_RUN:-}"
   [[ -z "$dir" && -L "$ROOT/current" ]] && dir="$(readlink -f "$ROOT/current")"
-  [[ -n "$dir" && -f "$dir/state.env" ]] || die "no active run (launch first, or set LWE_RUN=<run dir>)"
+  [[ -n "$dir" && -f "$dir/state.env" ]] || die "no active run (launch first, or set WPX_RUN=<run dir>)"
   echo "$dir"
 }
 
@@ -105,10 +105,10 @@ stop_parent() {
 
 find_browser() {
   local candidate
-  for candidate in "${LWE_BROWSER:-}" chromium google-chrome-stable google-chrome chromium-browser; do
+  for candidate in "${WPX_BROWSER:-}" chromium google-chrome-stable google-chrome chromium-browser; do
     [[ -n "$candidate" ]] && command -v "$candidate" >/dev/null && { command -v "$candidate"; return; }
   done
-  die "no Chromium found (set LWE_BROWSER=/path/to/chromium)"
+  die "no Chromium found (set WPX_BROWSER=/path/to/chromium)"
 }
 
 # Backend pids whose parent is a process in our dev group (spawned by our Electron main)
@@ -134,13 +134,13 @@ steam_config_path() {
 }
 
 cmd_setup() {
-  if [[ -f "$LWE_TOOLS_DIR/node_modules/playwright-core/package.json" ]]; then
-    echo "playwright-core present in $LWE_TOOLS_DIR"
+  if [[ -f "$WPX_TOOLS_DIR/node_modules/playwright-core/package.json" ]]; then
+    echo "playwright-core present in $WPX_TOOLS_DIR"
     return
   fi
-  mkdir -p "$LWE_TOOLS_DIR"
-  npm install --silent --no-audit --no-fund --prefix "$LWE_TOOLS_DIR" "playwright-core@$PLAYWRIGHT_VERSION"
-  echo "installed playwright-core@$PLAYWRIGHT_VERSION into $LWE_TOOLS_DIR"
+  mkdir -p "$WPX_TOOLS_DIR"
+  npm install --silent --no-audit --no-fund --prefix "$WPX_TOOLS_DIR" "playwright-core@$PLAYWRIGHT_VERSION"
+  echo "installed playwright-core@$PLAYWRIGHT_VERSION into $WPX_TOOLS_DIR"
 }
 
 cmd_launch() {
@@ -164,7 +164,7 @@ cmd_launch() {
       die "a run is already active at $(readlink -f "$ROOT/current") — run: $0 cleanup"
   fi
 
-  local run_id="${LWE_RUN_ID:-$(date +%Y%m%d-%H%M%S)-$target}"
+  local run_id="${WPX_RUN_ID:-$(date +%Y%m%d-%H%M%S)-$target}"
   local run="$ROOT/$run_id"
   mkdir -p "$run/config" "$run/artifacts" "$run/logs"
   ln -sfn "$run" "$ROOT/current"
@@ -232,7 +232,7 @@ STEAM_CONFIG='$steam_config'
 GIT_REV=$(git -C "$REPO_DIR" rev-parse --short HEAD)$(git -C "$REPO_DIR" diff --quiet || echo -dirty)
 EOF
   # Wait for the renderer to mount (the bottom bar's pages are always present)
-  LWE_RUN="$run" "$0" drive wait --role button --name Installed --timeout 30000 >/dev/null
+  WPX_RUN="$run" "$0" drive wait --role button --name Installed --timeout 30000 >/dev/null
   echo "ready: run=$run target=$target app=$url cdp=http://127.0.0.1:$cdp_port"
   echo "artifacts: $run/artifacts"
 }
@@ -253,10 +253,10 @@ cmd_doctor() {
   local electron_main; electron_main="$(electron_main_pid)"
   check "Electron main uses isolated XDG_CONFIG_HOME" '[[ -n "$electron_main" ]] && tr "\0" "\n" < /proc/$electron_main/environ | grep -qx "XDG_CONFIG_HOME=$RUN/config"'
   check "isolated store dir exists" '[[ -d "$STORE_DIR" ]]'
-  check "renderer mounted (Installed nav visible)" 'LWE_RUN="$RUN" "$0" drive wait --role button --name Installed --timeout 5000 >/dev/null 2>&1'
+  check "renderer mounted (Installed nav visible)" 'WPX_RUN="$RUN" "$0" drive wait --role button --name Installed --timeout 5000 >/dev/null 2>&1'
   check "no fatal errors in Electron / Chromium logs" '! fatal_run_errors'
   cmd_backends | sed 's/^/     /'
-  [[ $ok == 1 ]] && echo "healthy" || { echo "UNHEALTHY — fix or 'lwe cleanup' and relaunch"; return 1; }
+  [[ $ok == 1 ]] && echo "healthy" || { echo "UNHEALTHY — fix or 'wpx cleanup' and relaunch"; return 1; }
 }
 
 cmd_drive() {

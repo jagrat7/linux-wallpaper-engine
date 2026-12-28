@@ -41,7 +41,7 @@ export interface TestEnvOptions {
 }
 
 export interface TestEnv {
-  /** Unique to this environment; every fake process carries it as `LWE_TEST_RUN`. */
+  /** Unique to this environment; every fake process carries it as `WPX_TEST_RUN`. */
   runId: string
   /** A short form of `runId`, to make screen names no other run can use. */
   tag: string
@@ -127,10 +127,10 @@ const ENV_KEYS = [
 export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
   const runId = randomUUID()
   const tag = `T${runId.slice(0, 8)}`
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), `lwe-test-${tag}-`))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), `wpx-test-${tag}-`))
   const home = path.join(root, 'home')
   const configDir = path.join(home, '.config')
-  const userData = path.join(configDir, 'linux-wallpaper-engine')
+  const userData = path.join(configDir, 'wallpaperx')
   const bin: FakeBin = { runId, binDir: path.join(root, 'bin'), logDir: path.join(root, 'log') }
   for (const dir of [home, userData, bin.binDir, bin.logDir]) fs.mkdirSync(dir, { recursive: true })
 

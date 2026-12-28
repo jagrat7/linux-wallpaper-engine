@@ -14,7 +14,7 @@
 #   fedora    the .rpm on Fedora 42
 #   arch      the AUR PKGBUILD (distro/aur), built from the release .zip
 #   appimage  the .AppImage on Debian 12, the oldest glibc of the three
-# Needs docker, node, `dev/verify/lwe setup` (playwright-core), and `bun install`
+# Needs docker, node, `dev/verify/wpx setup` (playwright-core), and `bun install`
 # (the e2e runner in node_modules). The e2e results land in <output dir>/e2e.
 set -euo pipefail
 
@@ -40,7 +40,7 @@ mkdir -p "$out_dir"
 out_dir="$(realpath "$out_dir")"
 version="$(node -p "require('$repo/package.json').version")"
 port="${SMOKE_CDP_PORT:-9444}"
-name="lwe-smoke-$distro-$$"
+name="wpx-smoke-$distro-$$"
 # The host's Node runs the e2e runner: Debian 12's own is too old
 node_home="$(dirname "$(dirname "$(node -p process.execPath)")")"
 [[ -f "$repo/node_modules/e2e/dist/cli/bin.js" ]] || {
@@ -85,12 +85,12 @@ case "$distro" in
   debian)
     in_root 'apt-get update -qq
       DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /release/*.deb xvfb xauth procps libatomic1 libstdc++6 >/dev/null'
-    pkg_files='dpkg -L linux-wallpaper-engine'
+    pkg_files='dpkg -L wallpaperx'
     ;;
   fedora)
     in_root 'dnf install -y -q /release/*.rpm xorg-x11-server-Xvfb xorg-x11-xauth procps-ng shadow-utils \
       libatomic libstdc++ >/dev/null'
-    pkg_files='rpm -ql linux-wallpaper-engine'
+    pkg_files='rpm -ql wallpaperx'
     ;;
   arch)
     # Builds the AUR PKGBUILD from this run's zip instead of the published release.
@@ -181,7 +181,7 @@ in_user '
     # ones included, start from the binary path, and their exe link is not readable
     argv0=$(tr "\0" "\n" 2>/dev/null <"$dir/cmdline" | head -1) || continue
     exe=$(readlink "$dir/exe" 2>/dev/null) || exe=""
-    [[ "${argv0##*/}" == linux-wallpaper-engine || "${exe##*/}" == linux-wallpaper-engine ]] || continue
+    [[ "${argv0##*/}" == wallpaperx || "${exe##*/}" == wallpaperx ]] || continue
     pids+=("${dir#/proc/}")
     grep -qz -- "^--type=" "$dir/cmdline" 2>/dev/null || mains+=("${dir#/proc/}")
   done
@@ -225,7 +225,7 @@ in_root 'pkill -u tester || true'
 if [[ "$distro" == appimage ]]; then
   # Extracted, not run through AppRun or with APPIMAGE set, so the updater stays off
   in_user 'cd ~ && ~/Applications/app.AppImage --appimage-extract >/dev/null'
-  exe=/home/tester/squashfs-root/linux-wallpaper-engine
+  exe=/home/tester/squashfs-root/wallpaperx
 else
   exe="$(in_root "readlink -f \"\$(command -v $launch)\"")"
 fi
@@ -237,8 +237,8 @@ log "$distro: running the e2e suite against $exe"
 # The runner's output folder is fresh, so a rerun never reports old results
 rm -rf "$repo/.e2e/$distro"
 e2e_status=0
-in_user "cd /repo && CI=1 E2E_TELEMETRY_DISABLED=1 LWE_E2E_EXECUTABLE=$(printf '%q' "$exe") \
-  LWE_E2E_OUTPUT=.e2e/$distro \
+in_user "cd /repo && CI=1 E2E_TELEMETRY_DISABLED=1 WPX_E2E_EXECUTABLE=$(printf '%q' "$exe") \
+  WPX_E2E_OUTPUT=.e2e/$distro \
   xvfb-run -n $((port + 1)) -s '-screen 0 1280x800x24' \
   /opt/node/bin/node node_modules/e2e/dist/cli/bin.js run" || e2e_status=$?
 rm -rf "$out_dir/e2e"

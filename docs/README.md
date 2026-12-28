@@ -41,7 +41,7 @@ You need to own and install [Wallpaper Engine](https://store.steampowered.com/ap
 
 The app draws wallpapers with its own build of linux-wallpaperengine, from [our fork](https://github.com/jagrat7/wallpaperengine). Upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks what the wallpaper maker needs, such as off-screen previews (`--headless`, `--frame-stream`), camera shake and zoom fixes.
 
-You don't need to build it. When the app needs it, it offers **Install** (in Settings, or when you apply a wallpaper). Install downloads the fork's latest release, checks it against its published SHA-256, and unpacks it into the app's own folder, `~/.config/Linux Wallpaper Engine/backends/linux-wallpaperengine/`. It asks for no password and uses no package manager. The app then runs that build ahead of any `linux-wallpaperengine` on your PATH.
+You don't need to build it. When the app needs it, it offers **Install** (in Settings, or when you apply a wallpaper). Install downloads the fork's latest release, checks it against its published SHA-256, and unpacks it into the app's own folder, `~/.config/wallpaperx/backends/linux-wallpaperengine/`. It asks for no password and uses no package manager. The app then runs that build ahead of any `linux-wallpaperengine` on your PATH.
 
 Each app release names the fork release it was shipped with. After an app update, a renderer older than that release shows **Update**, which downloads the fork's latest release. A build of upstream or another fork shows **Update** too, since it lacks `--headless` and `--frame-stream`.
 
@@ -71,30 +71,32 @@ Grab the latest package from [GitHub Releases](https://github.com/jagrat7/linux-
 > **Coming from the Flatpak?** It isn't built anymore. Its settings stay in its sandbox, so before you first open the new install, copy them to where other installs look. This leaves an existing profile alone:
 >
 > ```bash
-> dest="${XDG_CONFIG_HOME:-$HOME/.config}/Linux Wallpaper Engine"
+> dest="${XDG_CONFIG_HOME:-$HOME/.config}/wallpaperx"
 > if [ -e "$dest" ]; then echo "Already exists, not overwriting: $dest"
 > else mkdir -p "$(dirname "$dest")" && cp -r ~/.var/app/com.github.jagrat7.LinuxWallpaperEngine/config/"Linux Wallpaper Engine" "$dest"
 > fi
 > ```
 
+> **Coming from Linux Wallpaper Engine 0.4?** That is this app under its old name. The new package replaces the old one, and the first start moves your settings and library to `~/.config/wallpaperx`. Quit the old version first if it is still running. The `linux-wallpaper-engine` command keeps working for now. A launcher you pinned to a dock may need pinning again.
+
 #### Debian / Ubuntu (.deb)
 
 ```bash
-sudo apt install ./linux-wallpaper-engine_<version>_amd64.deb
+sudo apt install ./wallpaperx_<version>_amd64.deb
 ```
 
 #### Fedora / RHEL (.rpm)
 
 ```bash
-sudo dnf install ./linux-wallpaper-engine-<version>-x86_64.rpm
+sudo dnf install ./wallpaperx-<version>-x86_64.rpm
 ```
 
 #### AppImage (any distro)
 
 ```bash
-curl -LO https://github.com/jagrat7/linux-wallpaper-engine/releases/latest/download/linux-wallpaper-engine-x86_64.AppImage
-chmod +x linux-wallpaper-engine-x86_64.AppImage
-./linux-wallpaper-engine-x86_64.AppImage
+curl -LO https://github.com/jagrat7/linux-wallpaper-engine/releases/latest/download/wallpaperx-x86_64.AppImage
+chmod +x wallpaperx-x86_64.AppImage
+./wallpaperx-x86_64.AppImage
 ```
 
 Ubuntu 22.04 and later don't ship the FUSE 2 library AppImages need: install it with `sudo apt install libfuse2t64` (`libfuse2` on 22.04).
@@ -103,9 +105,9 @@ Ubuntu 22.04 and later don't ship the FUSE 2 library AppImages need: install it 
 
 ```bash
 # Extract the archive (use your preferred tool: unzip, 7z, etc.)
-unzip linux-wallpaper-engine-<version>-x64.zip -d linux-wallpaper-engine
-cd linux-wallpaper-engine
-./linux-wallpaper-engine
+unzip wallpaperx-<version>-x64.zip -d wallpaperx
+cd wallpaperx
+./wallpaperx
 ```
 
 Recommended OS-specific installations:
@@ -132,7 +134,7 @@ On NixOS, add the flake as an input:
 # flake.nix
 {
   inputs = {
-    linux-wallpaper-engine.url = "github:jagrat7/linux-wallpaper-engine";
+    wallpaperx.url = "github:jagrat7/linux-wallpaper-engine";
     # ...
   }
   # your system outputs...
@@ -146,7 +148,7 @@ Then simply consume the package:
 { inputs, pkgs, ... }:
 {
   environment.systemPackages = [
-    inputs.linux-wallpaper-engine.packages.${pkgs.stdenv.hostPlatform.system}.default
+    inputs.wallpaperx.packages.${pkgs.stdenv.hostPlatform.system}.default
     # ...
   ];
 }
@@ -154,7 +156,7 @@ Then simply consume the package:
 { inputs, pkgs, ... }:
 {
   home.packages = [
-    inputs.linux-wallpaper-engine.packages.${pkgs.stdenv.hostPlatform.system}.default
+    inputs.wallpaperx.packages.${pkgs.stdenv.hostPlatform.system}.default
     # ...
   ];
 }

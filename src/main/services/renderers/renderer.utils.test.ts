@@ -21,7 +21,7 @@ const SCREEN = env.screen('DP-1')
 // The app's own awww daemon runs in a namespace named after its awww cache folder (ADR 0013),
 // so a daemon of another copy of the app, or of another test run, is someone else's
 const APP_AWWW_NAMESPACE = `wallpaperx-${createHash('sha256')
-  .update(path.join(process.env.XDG_CACHE_HOME ?? '', 'linux-wallpaper-engine'))
+  .update(path.join(process.env.XDG_CACHE_HOME ?? '', 'wallpaperx'))
   .digest('hex')
   .slice(0, 8)}`
 const loadUtils = () => import('./renderer.utils')

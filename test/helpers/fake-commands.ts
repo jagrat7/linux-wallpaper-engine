@@ -7,11 +7,11 @@ import { WALLPAPER_ENGINE_BACKEND, type Backend } from '@wallpaperx/contracts/pr
 // tools, the desktop portal and package managers. Each one is a bash script in a
 // test environment's own bin folder, put first on PATH, so the app runs its real
 // code against them. Every fake exports the environment's run marker
-// (`LWE_TEST_RUN=<uuid>`), so cleanup kills only what this run started, never
+// (`WPX_TEST_RUN=<uuid>`), so cleanup kills only what this run started, never
 // another test file's fakes and never a real backend on this machine.
 
 /** The environment variable every fake process of a run carries. */
-export const RUN_MARKER_VAR = 'LWE_TEST_RUN'
+export const RUN_MARKER_VAR = 'WPX_TEST_RUN'
 
 /** Where a run's fakes live and record what they were asked. */
 export interface FakeBin {
@@ -88,7 +88,7 @@ export const PACKAGED_ENGINE: Backend = {
 }
 
 /** Bash that prints `text` exactly, for a fake's help. */
-export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text}LWE_TEXT_END`
+export const printText = (text: string): string => `cat <<'WPX_TEXT_END'\n${text}WPX_TEXT_END`
 
 /**
  * The fake `linux-wallpaperengine`. It writes its argv, NUL separated and ended

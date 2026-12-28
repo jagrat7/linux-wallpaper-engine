@@ -9,7 +9,7 @@ Each test sits next to the code it covers, as `<module>.test.ts`. Plain unit tes
 | Run | What | When |
 | --- | --- | --- |
 | `bun run test` | Every `*.test.ts`, in a few seconds. Services run against the fake programs below. | Pull requests (`Checks`) and every release |
-| `bun run test:backend` | `wallpaper-engine.backend.test.ts` against the real `linux-wallpaperengine`, on a virtual X display with software OpenGL. Skipped without `LWE_REAL_BACKEND`. | Release only (`Backend tests`), or by hand on a branch |
+| `bun run test:backend` | `wallpaper-engine.backend.test.ts` against the real `linux-wallpaperengine`, on a virtual X display with software OpenGL. Skipped without `WPX_REAL_BACKEND`. | Release only (`Backend tests`), or by hand on a branch |
 | `bun run test:e2e` | The e2e suite in `e2e/*.e2e.ts`: the packaged app, driven through its window, on the same throwaway machine. Needs `bun run package` first. `bun run test` never runs it. | Pull requests that change the app or the suite (`E2E tests`), every release, and by hand |
 | `Distro tests` | Builds each package, then installs, launches and checks it on Debian, Fedora, Arch and the AppImage, and runs the e2e suite against the installed app. | Release only, or by hand on a branch |
 | `bun run test:bombadil` | The UI checks in `bombadil/ui.bombadil.ts`: [Bombadil](https://github.com/antithesishq/bombadil) clicks, types and navigates at random in the packaged app's window, on the same throwaway machine, for 90 s. Needs `bun run package` first. `bun run test` never runs it (`bombadil/**` is excluded in `vite.config.mts`). | Pull requests that change what the window shows (`UI checks`), every release, and by hand |
@@ -66,7 +66,7 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 - **GitHub, bjarneo's storage and wsrv.nl are never reached.** A test that browses or downloads from dharmx or bjarneo starts the fake in `test/helpers/index-catalogs.ts` first, and one that installs `linux-wallpaperengine` from its release starts `test/helpers/github-releases.ts`; each `fetch` stub refuses any host but the fake's.
 - **The packaged app never reaches the internet.** The e2e suite and the UI checks start it behind `blockNetwork()`, so the update check (`api.github.com`), the catalogs (wallhaven.cc, raw.githubusercontent.com) and Chromium's component updater are refused on the machine. Without it, every run called GitHub's API.
 - **Dangerous commands are guarded.** Every command in `GUARDED_COMMANDS` is a stub that fails with exit code 127 until a test answers it: `pkexec`, `sudo`, the package managers, `flatpak`, `nix`, the other wallpaper tools and `ps`. No test runs a package manager or asks for a password.
-- **Each run has its own marker.** Every fake process carries `LWE_TEST_RUN=<crypto.randomUUID()>` in its environment. Cleanup (`dispose`, `killRunProcesses`) reads `/proc/<pid>/environ` and kills only processes with this run's id. **Never `pkill` by a name or by a marker shared between runs**: two test runs, a dev instance and the user's real wallpaper can all be alive on the same machine.
+- **Each run has its own marker.** Every fake process carries `WPX_TEST_RUN=<crypto.randomUUID()>` in its environment. Cleanup (`dispose`, `killRunProcesses`) reads `/proc/<pid>/environ` and kills only processes with this run's id. **Never `pkill` by a name or by a marker shared between runs**: two test runs, a dev instance and the user's real wallpaper can all be alive on the same machine.
 - **Screen names are unique.** `env.screen('DP-1')` returns a name such as `T1a2b3c4d-DP-1`. The app kills backends with `pkill -f … --screen-root <screen>`, so a test that uses real screen names could stop a real wallpaper.
 - **Decoys prove nothing else gets killed.** The supervisor test also starts a backend on a lookalike screen (`DPx1`), one on `HDMI-A-10`, a windowed backend and an unrelated process that mentions `--screen-root`. It checks after every step that all of them are still alive.
 
@@ -104,6 +104,8 @@ Tests that run services share one setup, imported as `#test/helpers/<file>`:
 
 The unit tests of pure code have generated-input properties next to their examples: the Steam remote's filter combinations and resolutions, the supervisor's placements (a `restart` starts screens together only when they show the same thing with the same pause), the PATH lookup (`host.test.ts`), the button and problem `providerSetup` and `providerProblem` give for any backend state, Update for an unusable one included (`provider-state.test.ts`), the Renderer row's `rendererSetup` and `rendererProblem` for any renderer state (`renderer-setup.test.ts`), `wallpaperSource` for any provider and Workshop id, and the provider labels (`wallpaper-source.test.ts`), Browse's search and selection over generated steps across its sources (`src/renderer/components/workshop/browse-source.utils.test.ts`: a search or a pick shows only on the source it was made on), wallpaper keys, versions, `project.json` properties, `--page`, the RPC transport over a real `MessagePort`, the `SettingsUpdate` and `ScreenTarget` schemas, the local provider's helpers (`local.utils.test.ts`: image extensions in any case, `normalizeFolder` always absolute and stable, `folderToAdd`, and `readFolders` skipping a file the user cannot read), the Wallhaven API client (`remotes/wallhaven/wallhaven.utils.test.ts`: the search URL for any query, always SFW with a known sort and page; a page cut to 24; answers of the wrong shape refused; the rate-limit wait and the backoff), the Wallhaven provider's folder reader (`providers/wallhaven/wallhaven.utils.test.ts`: exactly the finished downloads among part files, lookalikes and folders, named by their details or by id when those are missing, corrupt or of the wrong shape), the index catalogs' helpers (`remotes/index-catalog/index-catalog.utils.test.ts`: download and preview URLs, items, search, filters and sizes, sorting, cursors and page numbers, the controls an index offers, a path listed twice kept once, and the path rule: exactly the paths of plain segments pass, for any path, so a download never leaves its folder or hides), their parsers against the recorded indexes (`dharmx/dharmx.utils.test.ts`, `bjarneo/bjarneo.utils.test.ts`), and the index catalog provider's folder reader (`providers/index-catalog/index-catalog.utils.test.ts`: for a generated tree, exactly the images outside hidden files and folders, and every folder it read, which the provider watches; named by their details or by file name; 12 parts deep and no deeper).
 
+`utils/old-name.test.ts` moves an install from the app's old name (ADR 0018) on real folders and a real database, with only the single-instance lock stood in for: a move, a move cut short, a new folder that already has data, an old version still running, a folder that cannot be renamed, and the saved paths in the settings and the database.
+
 `utils/tray-startup.test.ts` runs the tray's startup on a `TestClock`, with `gdbus` a stub answering whether the bar's StatusNotifierWatcher is there: the tray is made at once when it is, the watcher is looked for again after 1, 2, 4, 8, 16 and 30 s (and not a millisecond earlier) before the tray is made anyway, and it stops looking, making none, once the app quits.
 
 Examples alone cover the backend install's pure steps in `backends/backend.utils.test.ts`: reading `os-release`, the route for each machine, the argv of each install step, the phase and progress in a package manager's output, the message for each failure, and which `--help` runs mean a backend is broken. For the version check (JAG-269): flag matching in the real help texts, the missing flags and the message, `accepts`, a help run that says nothing (timed out, broken, or ended by a signal), pacman owners and Nix store names, the package names that count as another build, the user's Nix profile, and the route for a program already there or another build installed. The same file covers swaybg's routes on Arch, Debian, Ubuntu, Fedora and NixOS, the apt-get and dnf steps, phases and `E:` failures, rpm owners, and updating a dpkg or rpm package. For the release download (ADR 0017): the release route on any x86_64 distribution whatever is installed, none on NixOS or another architecture, the build and checksum picked from GitHub's answer (and the answers, tags, asset lists and releases older than `requires.since` refused), a download older than `requires.since` read as unusable and any other program left to its help, a build of upstream read as unusable for lacking `--headless` and `--frame-stream`, `sha256sum` lines, which files count as a downloaded build, and, as a property, that `withReleaseFolders` puts the download first on PATH once, keeps the rest in order and changes nothing a second time. `renderers/image/image.utils.test.ts` covers swaybg's argv and mode, and that the pattern clearing a leftover swaybg matches its screen and image only, for generated names. `providers/provider.utils.test.ts` covers the provider snapshots `wallpaper.getWallpapers` returns, with swaybg for the image providers, or awww while it draws, and every renderer's backend once. `renderers/awww/awww.utils.test.ts` covers awww's namespace (the SHA-256 of the cache folder: stable on one machine, different between two, never the fixed `wallpaperx`), its cache folder, the environment it gets for any variables, its `img`, `clear` and daemon arguments, and that the pattern clearing a leftover daemon matches the app's own namespace only.
@@ -115,14 +117,14 @@ Eleven tests of the paths a user can't do without, against the packaged app, thr
 ### Running it
 
 ```bash
-bun run package     # builds release/linux-unpacked/linux-wallpaper-engine
+bun run package     # builds release/linux-unpacked/wallpaperx
 xvfb-run -a bun run test:e2e    # the whole suite, about 20 s
 xvfb-run -a bun run test:e2e e2e/playlists.e2e.ts
 ```
 
 It needs an X display. Run it under `xvfb-run -a`, as CI does: without it, every test opens the app's window on your screen and takes focus. The app is started with `--ozone-platform=x11` either way. Nothing touches your config, screens or wallpapers: each test gets its own machine and user-data folder.
 
-`LWE_E2E_EXECUTABLE` points the suite at another build, such as an installed package. `LWE_E2E_OUTPUT` moves the results folder from `.e2e/`: `junit.xml`, and a `trace.md` for each failed test, with every step and the window's accessibility tree.
+`WPX_E2E_EXECUTABLE` points the suite at another build, such as an installed package. `WPX_E2E_OUTPUT` moves the results folder from `.e2e/`: `junit.xml`, and a `trace.md` for each failed test, with every step and the window's accessibility tree.
 
 ### The tests
 
@@ -177,7 +179,7 @@ Bombadil explores the packaged app's window on its own. It picks an action from 
 ### Running them
 
 ```bash
-bun run package                                          # builds release/linux-unpacked/linux-wallpaper-engine
+bun run package                                          # builds release/linux-unpacked/wallpaperx
 xvfb-run -a bun run test:bombadil                        # 90 s on a virtual display
 BOMBADIL_TIME_LIMIT=30s xvfb-run -a bun run test:bombadil
 ```
@@ -187,7 +189,7 @@ Run it under `xvfb-run` rather than on your own display: Bombadil clicks for min
 `bun run test:bombadil` runs `scripts/ci/bombadil.ts` with Bun. It:
 
 1. builds a machine with `createChildTestEnv`: `SAMPLE_WALLPAPERS`, two fake monitors, the fake `linux-wallpaperengine` and the hermetic PATH, plus a Steam `config.json` holding the playlist "Evening rotation", which the app imports on first launch;
-2. starts a `blockNetwork()` proxy (`test/helpers/network.ts`) and starts the app behind it with `--remote-debugging-port=<free port>`, `--user-data-dir=<machine>/user-data`, `--lang=en-US` and `--ozone-platform=x11`, with only `env.vars`, the proxy's variables, `BROWSER=true`, `DISPLAY` and `XAUTHORITY`. It adds `--no-sandbox` only when `LWE_BOMBADIL_NO_SANDBOX=1`, or when AppArmor blocks unprivileged user namespaces;
+2. starts a `blockNetwork()` proxy (`test/helpers/network.ts`) and starts the app behind it with `--remote-debugging-port=<free port>`, `--user-data-dir=<machine>/user-data`, `--lang=en-US` and `--ozone-platform=x11`, with only `env.vars`, the proxy's variables, `BROWSER=true`, `DISPLAY` and `XAUTHORITY`. It adds `--no-sandbox` only when `WPX_BOMBADIL_NO_SANDBOX=1`, or when AppArmor blocks unprivileged user namespaces;
 3. reads the `index.html` page target from `/json/list` and runs `bombadil browser test-external` against it, without `--create-target`, with `--exit-on-violation` and `--chrome-grant-permissions ''` (Bombadil's default grants `local-network`, which Electron 39 rejects), and when Bombadil ends, prints the hosts the proxy refused;
 4. on every exit, a failure or Ctrl-C included, kills the app and Bombadil by process group, then every process carrying the run's marker, and deletes the machine.
 
@@ -195,9 +197,9 @@ Run it under `xvfb-run` rather than on your own display: Bombadil clicks for min
 | --- | --- | --- |
 | `BOMBADIL_TIME_LIMIT` | `90s` | How long to explore: `s`, `m`, `h` or `d`. |
 | `BOMBADIL_OUTPUT` | `bombadil-output` | `trace.bin` (every state, with screenshots), `bombadil.log` (every action) and `app.log` (the app's stdout and stderr). Ignored by git. |
-| `LWE_BOMBADIL_EXECUTABLE` | `release/linux-unpacked/linux-wallpaper-engine` | Another build, such as an installed package. |
-| `LWE_BOMBADIL_PORT` | a free port | The app's remote debugging port. |
-| `LWE_BOMBADIL_NO_SANDBOX` | unset | `1` starts the app with `--no-sandbox`. |
+| `WPX_BOMBADIL_EXECUTABLE` | `release/linux-unpacked/wallpaperx` | Another build, such as an installed package. |
+| `WPX_BOMBADIL_PORT` | a free port | The app's remote debugging port. |
+| `WPX_BOMBADIL_NO_SANDBOX` | unset | `1` starts the app with `--no-sandbox`. |
 
 The exit code is Bombadil's: `0` when the time ran out with no violation, `2` when a property was violated, `1` when Bombadil or the app failed.
 

@@ -63,7 +63,7 @@ const SESSION_KEYS = [
 const savedSession = Object.fromEntries(SESSION_KEYS.map((key) => [key, process.env[key]]))
 delete process.env.XDG_SESSION_DESKTOP
 Object.assign(process.env, {
-  WAYLAND_DISPLAY: 'wayland-lwe-test',
+  WAYLAND_DISPLAY: 'wayland-wpx-test',
   AWWW_TRANSITION: 'wipe',
   AWWW_TRANSITION_STEP: 'not-a-number',
   AWWW_TRANSITION_FPS: '999',
@@ -72,7 +72,7 @@ Object.assign(process.env, {
 })
 
 // The app keeps awww's cache in its own folder, and names its daemon's namespace after it
-const CACHE_HOME = path.join(env.home, '.cache', 'linux-wallpaper-engine')
+const CACHE_HOME = path.join(env.home, '.cache', 'wallpaperx')
 const NAMESPACE = `wallpaperx-${createHash('sha256').update(CACHE_HOME).digest('hex').slice(0, 8)}`
 
 const SCREENS = [env.screen('DP.1'), env.screen('HDMI-A-1'), env.screen('eDP-1')]
@@ -804,7 +804,7 @@ describe('awww', () => {
   it("replaces its own daemon a crashed run left, and never stops another copy's", async () => {
     await reset()
     const otherCopyNamespace = `wallpaperx-${createHash('sha256')
-      .update('/home/other/.cache/linux-wallpaper-engine')
+      .update('/home/other/.cache/wallpaperx')
       .digest('hex')
       .slice(0, 8)}`
     const others = [
@@ -1035,7 +1035,7 @@ const setUpMachine = (machine: Parameters<typeof expectedRenderers>[0]) => {
   if (machine.awww === 'no-daemon') rewrite(AWWW_DAEMON, null)
 
   if (machine.session === 'x11') delete process.env.WAYLAND_DISPLAY
-  else process.env.WAYLAND_DISPLAY = 'wayland-lwe-test'
+  else process.env.WAYLAND_DISPLAY = 'wayland-wpx-test'
   process.env.XDG_CURRENT_DESKTOP = machine.session === 'gnome' ? 'GNOME' : 'test'
   env.stub('ps', [
     {
@@ -1154,7 +1154,7 @@ describe('which image renderer works on this machine', () => {
         )
       } finally {
         await s?.app.quit()
-        process.env.WAYLAND_DISPLAY = 'wayland-lwe-test'
+        process.env.WAYLAND_DISPLAY = 'wayland-wpx-test'
         process.env.XDG_CURRENT_DESKTOP = 'test'
         env.stub('ps', [])
         writeSwaybg()

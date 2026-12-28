@@ -1,29 +1,29 @@
 # wallpaperX verification map
 
-This directory is the maintained source for verifying what users can do in wallpaperX. Read the index before driving the app, then follow the matching feature file as the recipe. Harness commands come from `.agents/skills/verify-linux-wallpaper-engine/SKILL.md` (`$LWE` = `dev/verify/lwe`).
+This directory is the maintained source for verifying what users can do in wallpaperX. Read the index before driving the app, then follow the matching feature file as the recipe. Harness commands come from `.agents/skills/verify-wallpaperx/SKILL.md` (`$WPX` = `dev/verify/wpx`).
 
 ## Baseline preconditions
 
-- `$LWE launch web` succeeded (or `desktop` when the feature file says it needs a native window), and `$LWE doctor` prints `healthy`.
-- Each run starts with default settings in an isolated store: `XDG_CONFIG_HOME=/tmp/lwe-verify/<run>/config`.
-- The Installed library is the user's real Steam Wallpaper Engine library. Don't hardcode a title from one machine as a precondition. Pick one from `$LWE drive snapshot --css main`, such as the first `heading [level=3]`, and record which one you used.
-- Playlists come from the user's real Steam `wallpaper_engine/config.json`. Create only playlists named `lwe-verify-<run-id>`.
-- `$LWE backends` must show `existed before launch: 0` before any recipe applies or stops a wallpaper. Otherwise ask the user first: those actions kill backends on the same screen.
+- `$WPX launch web` succeeded (or `desktop` when the feature file says it needs a native window), and `$WPX doctor` prints `healthy`.
+- Each run starts with default settings in an isolated store: `XDG_CONFIG_HOME=/tmp/wpx-verify/<run>/config`.
+- The Installed library is the user's real Steam Wallpaper Engine library. Don't hardcode a title from one machine as a precondition. Pick one from `$WPX drive snapshot --css main`, such as the first `heading [level=3]`, and record which one you used.
+- Playlists come from the user's real Steam `wallpaper_engine/config.json`. Create only playlists named `wpx-verify-<run-id>`.
+- `$WPX backends` must show `existed before launch: 0` before any recipe applies or stops a wallpaper. Otherwise ask the user first: those actions kill backends on the same screen.
 - Never drive an instance this run did not launch.
 
 ## Driving conventions
 
-- Start every recipe from `$LWE drive goto <route>` unless it says otherwise.
+- Start every recipe from `$WPX drive goto <route>` unless it says otherwise.
 - Prefer ARIA roles and accessible names (`--role button --name "Apply"`), then `--row "<setting label>"` for settings rows, then the structural XPaths given in the feature files. Never use coordinates.
 - Use `--exact` for short names that are also substrings, such as `Settings`, `Name` and `Apply`.
-- Wait for the observable result (`$LWE drive wait ...`) instead of sleeping. A 1 s pause is acceptable only after a store write when you then read the JSON file.
-- Restore what you mutated: delete `lwe-verify-*` playlists, stop wallpapers you applied. Don't remove proof artifacts.
+- Wait for the observable result (`$WPX drive wait ...`) instead of sleeping. A 1 s pause is acceptable only after a store write when you then read the JSON file.
+- Restore what you mutated: delete `wpx-verify-*` playlists, stop wallpapers you applied. Don't remove proof artifacts.
 
 ## Proof and skip reporting
 
-- Save artifacts to `<run dir>/artifacts/<feature-id>/`, using the resolved path from `readlink -f /tmp/lwe-verify/current`.
+- Save artifacts to `<run dir>/artifacts/<feature-id>/`, using the resolved path from `readlink -f /tmp/wpx-verify/current`.
 - UI proof is an ARIA snapshot (`.aria.txt`) plus a screenshot, taken before and after the action.
-- Mutation proof also needs a second view: reload or navigate away and back, plus the backing file. That is `$LWE store <name>` for settings and active wallpapers, `$LWE db "<sql>"` for the library, overrides and compatibility in `library.db`, `$LWE steam-config diff` for playlists, and `pgrep -af linux-wallpaperengine` for processes.
+- Mutation proof also needs a second view: reload or navigate away and back, plus the backing file. That is `$WPX store <name>` for settings and active wallpapers, `$WPX db "<sql>"` for the library, overrides and compatibility in `library.db`, `$WPX steam-config diff` for playlists, and `pgrep -af linux-wallpaperengine` for processes.
 - Record the feature ID and entry point with every artifact.
 - Report an unreachable path, such as Workshop without Steam, with the command you tried and the precondition that wasn't met. Don't report a skipped entry point as verified through a different one.
 
@@ -33,7 +33,7 @@ Each feature file starts with an H1 title and one paragraph describing the behav
 
 1. `Sub-features`: short IDs, one line per behavior.
 2. `How to get to it (user POV)`: every entry point a user has.
-3. `Driving it with lwe`: starts with `Preconditions:`, then labeled bullets that pair each user action with an exact command and the observable result.
+3. `Driving it with wpx`: starts with `Preconditions:`, then labeled bullets that pair each user action with an exact command and the observable result.
 4. `Gotchas`: traps that can waste or invalidate a run.
 
 ## Features

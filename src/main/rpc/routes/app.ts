@@ -27,7 +27,7 @@ export const AppInfoHandlers = AppInfoRpcs.toLayer(
       }
       return yield* client
         .get(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-          headers: { 'User-Agent': 'linux-wallpaper-engine' },
+          headers: { 'User-Agent': 'wallpaperx' },
         })
         .pipe(
           // GitHub gets no trace headers, as before Effect sent them

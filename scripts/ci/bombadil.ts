@@ -12,16 +12,16 @@ import { SAMPLE_WALLPAPERS } from '../../test/helpers/steam-library.ts'
 //
 //   BOMBADIL_TIME_LIMIT      how long to explore (default 90s)
 //   BOMBADIL_OUTPUT          where trace.bin, bombadil.log and app.log go (default bombadil-output)
-//   LWE_BOMBADIL_EXECUTABLE  the app to test (default release/linux-unpacked/linux-wallpaper-engine)
-//   LWE_BOMBADIL_PORT        the app's remote debugging port (default a free one)
-//   LWE_BOMBADIL_NO_SANDBOX  1 starts the app with --no-sandbox
+//   WPX_BOMBADIL_EXECUTABLE  the app to test (default release/linux-unpacked/wallpaperx)
+//   WPX_BOMBADIL_PORT        the app's remote debugging port (default a free one)
+//   WPX_BOMBADIL_NO_SANDBOX  1 starts the app with --no-sandbox
 
 const root = path.resolve(import.meta.dirname, '../..')
 const timeLimit = process.env.BOMBADIL_TIME_LIMIT ?? '90s'
 const outDir = path.resolve(root, process.env.BOMBADIL_OUTPUT ?? 'bombadil-output')
 const executable = path.resolve(
   root,
-  process.env.LWE_BOMBADIL_EXECUTABLE ?? 'release/linux-unpacked/linux-wallpaper-engine',
+  process.env.WPX_BOMBADIL_EXECUTABLE ?? 'release/linux-unpacked/wallpaperx',
 )
 const spec = path.join(root, 'bombadil/ui.bombadil.ts')
 const bombadilBin = path.join(
@@ -155,8 +155,8 @@ for (const [signal, exitCode] of Object.entries(SIGNAL_EXIT_CODES)) {
 }
 
 const run = async (): Promise<number> => {
-  const port = Number(process.env.LWE_BOMBADIL_PORT ?? (await freePort()))
-  const noSandbox = process.env.LWE_BOMBADIL_NO_SANDBOX === '1' || userNamespacesRestricted()
+  const port = Number(process.env.WPX_BOMBADIL_PORT ?? (await freePort()))
+  const noSandbox = process.env.WPX_BOMBADIL_NO_SANDBOX === '1' || userNamespacesRestricted()
   network = await blockNetwork()
   const appLog = fs.openSync(path.join(outDir, 'app.log'), 'w')
   const app = spawn(

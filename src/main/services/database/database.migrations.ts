@@ -4,6 +4,7 @@ import * as path from 'node:path'
 import { Array as Arr, Clock, Effect, Option, Predicate, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import { steamWallpaperKey } from '@wallpaperx/wallpaper-key'
+import { repointDatabase } from '../../utils/old-name'
 import type { Imports, Migrations } from './database.types'
 
 // Rows per INSERT, well under SQLite's limit on bound values in one statement
@@ -48,15 +49,20 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
  * knows as `steamLibraries`. With none, the playlist import finds nothing. With
  * null, as when finding them failed, it is left out and stays owed. The
  * saved screens come from `active-wallpapers.json` in `oldFilesFolder`, after the
- * playlists, so a screen's playlist name can become its id.
+ * playlists, so a screen's playlist name can become its id. Last, paths into the
+ * data folder under the app's old name follow it to the new one.
  */
 export const appImports = (
   steamLibraries: readonly string[] | null,
   oldFilesFolder: string,
-): Imports => ({
-  ...(steamLibraries !== null && { steam_playlists: importPlaylists(steamLibraries) }),
-  saved_screens: importScreens(path.join(oldFilesFolder, 'active-wallpapers.json')),
-})
+): Imports => {
+  const renamedFolder = repointDatabase(oldFilesFolder)
+  return {
+    ...(steamLibraries !== null && { steam_playlists: importPlaylists(steamLibraries) }),
+    saved_screens: importScreens(path.join(oldFilesFolder, 'active-wallpapers.json')),
+    ...(renamedFolder && { renamed_data_folder: renamedFolder }),
+  }
+}
 
 const initialSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient

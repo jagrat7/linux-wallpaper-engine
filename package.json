@@ -1,5 +1,5 @@
 {
-  "name": "linux-wallpaper-engine",
+  "name": "wallpaperx",
   "version": "0.4.15",
   "description": "A linux implementation of Wallpaper Engine — browse, manage, and apply your wallpapers.",
   "keywords": [
@@ -42,8 +42,8 @@
     "build": "node scripts/app.mjs build",
     "package": "node scripts/app.mjs build && electron-builder --dir",
     "make": "node scripts/app.mjs build && electron-builder --linux --publish never",
-    "built": "DEBUG=* ELECTRON_ENABLE_LOGGING=1 ./release/linux-unpacked/linux-wallpaper-engine",
-    "built:v": "DEBUG=* ELECTRON_ENABLE_LOGGING=1 ./release/linux-unpacked/linux-wallpaper-engine --enable-logging --v=1",
+    "built": "DEBUG=* ELECTRON_ENABLE_LOGGING=1 ./release/linux-unpacked/wallpaperx",
+    "built:v": "DEBUG=* ELECTRON_ENABLE_LOGGING=1 ./release/linux-unpacked/wallpaperx --enable-logging --v=1",
     "lint": "vp lint",
     "lint:fix": "vp lint --fix",
     "fmt": "vp fmt",
@@ -144,5 +144,6 @@
   "engines": {
     "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
   },
+  "desktopName": "wallpaperx.desktop",
   "productName": "wallpaperX"
 }

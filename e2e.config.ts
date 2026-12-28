@@ -2,17 +2,16 @@ import type { E2EConfig } from 'e2e'
 import { electron } from '@e2e-dev/electron'
 
 // The packaged app's core paths, end to end (docs/testing.md). Run
-// `bun run package` first; the distro tests point LWE_E2E_EXECUTABLE at the
+// `bun run package` first; the distro tests point WPX_E2E_EXECUTABLE at the
 // installed binary instead. No step asks a model: every test uses locators and `expect`.
 /** The app under test, relative to the project root. */
-export const executablePath =
-  process.env.LWE_E2E_EXECUTABLE ?? 'release/linux-unpacked/linux-wallpaper-engine'
+export const executablePath = process.env.WPX_E2E_EXECUTABLE ?? 'release/linux-unpacked/wallpaperx'
 
 export default {
   tests: 'e2e/**/*.e2e.ts',
   // One app at a time: tests share the X display, and each one's window takes focus
   workers: 1,
-  output: process.env.LWE_E2E_OUTPUT ?? '.e2e',
+  output: process.env.WPX_E2E_OUTPUT ?? '.e2e',
   reporters: ['list', 'junit'],
   targets: [
     {

@@ -48,8 +48,8 @@ jobs:
 
       - name: Install linux-wallpaperengine and software OpenGL
         run: |
-          lwe=$(nix build --no-link --print-out-paths .#linux-wallpaperengine)
-          echo "LWE_REAL_BACKEND=$lwe/bin/linux-wallpaperengine" >>"$GITHUB_ENV"
+          wpx=$(nix build --no-link --print-out-paths .#linux-wallpaperengine)
+          echo "WPX_REAL_BACKEND=$wpx/bin/linux-wallpaperengine" >>"$GITHUB_ENV"
           nix build --no-link --impure github:nix-community/nixGL#nixGLIntel
 
       # nixGL points the Nix-built backend at Mesa's software renderer (llvmpipe)
@@ -60,7 +60,7 @@ jobs:
             xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX' bash -c '
               # The backend picks X11 or Wayland by the session type, as a desktop session sets it
               export XDG_SESSION_TYPE=x11
-              export LWE_REAL_SCREEN=$(xrandr | awk "/ connected/ { print \$1; exit }")
-              echo "Screen: $LWE_REAL_SCREEN"
+              export WPX_REAL_SCREEN=$(xrandr | awk "/ connected/ { print \$1; exit }")
+              echo "Screen: $WPX_REAL_SCREEN"
               glxinfo -B | grep -E "renderer|version" || true
               bun run test:backend'

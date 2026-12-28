@@ -314,7 +314,7 @@ describe('the image renderer the user picks', () => {
         wayland: process.env.WAYLAND_DISPLAY,
         desktop: process.env.XDG_CURRENT_DESKTOP,
       }
-      process.env.WAYLAND_DISPLAY = 'wayland-lwe-test'
+      process.env.WAYLAND_DISPLAY = 'wayland-wpx-test'
       process.env.XDG_CURRENT_DESKTOP = 'Hyprland'
       const app = await bootApp(env)
       const { inProcessCaller } = await import('#test/helpers/rpc')

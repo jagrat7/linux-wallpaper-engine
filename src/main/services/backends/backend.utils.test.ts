@@ -998,7 +998,7 @@ describe('programFacts', () => {
 const nixEnv = (env: NodeJS.ProcessEnv) => Effect.runPromise(isNixEnvProfile(env))
 
 describe('isNixEnvProfile', () => {
-  const root = fs.mkdtempSync(path.join(tmpdir(), 'lwe-nix-profile-'))
+  const root = fs.mkdtempSync(path.join(tmpdir(), 'wpx-nix-profile-'))
   afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
   let count = 0
   // A home whose profile holds `files`, at ~/.nix-profile or at the XDG one
@@ -1024,7 +1024,7 @@ describe('isNixEnvProfile', () => {
 
 // ── Releases ────────────────────────────────────────────────────────────────
 
-const USER_DATA = '/home/u/.config/linux-wallpaper-engine'
+const USER_DATA = '/home/u/.config/wallpaperx'
 const ENGINE_BIN = `${USER_DATA}/backends/linux-wallpaperengine/current`
 
 describe('the release route', () => {

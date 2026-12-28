@@ -8,8 +8,7 @@ import * as path from 'node:path'
 // read when asked, from the temporary XDG_CONFIG_HOME a test environment sets, so
 // the real settings store writes into the test's own folder and never the user's.
 
-const userData = () =>
-  path.join(process.env.XDG_CONFIG_HOME ?? os.tmpdir(), 'linux-wallpaper-engine')
+const userData = () => path.join(process.env.XDG_CONFIG_HOME ?? os.tmpdir(), 'wallpaperx')
 
 export const app = {
   getPath: (name: string) => (name === 'userData' ? userData() : os.tmpdir()),

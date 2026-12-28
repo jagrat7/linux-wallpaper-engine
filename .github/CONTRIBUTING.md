@@ -57,7 +57,7 @@ bun run make
 
 Builds the deb, rpm, zip and AppImage with [electron-builder](https://www.electron.build/) into `release/`. Packaging is configured in `electron-builder.yml`; `bun run package` builds only the unpacked app (`release/linux-unpacked/`). Building the .rpm needs `rpmbuild` installed.
 
-Releases are built and tested in CI, not on a laptop. The `Distro tests` workflow installs and launches each package on Debian, Fedora and Arch (the AUR PKGBUILD) and runs the AppImage; run one locally with `bash scripts/ci/distro-smoke.sh <debian|fedora|arch|appimage> release <output dir>` (needs Docker and `dev/verify/lwe setup`).
+Releases are built and tested in CI, not on a laptop. The `Distro tests` workflow installs and launches each package on Debian, Fedora and Arch (the AUR PKGBUILD) and runs the AppImage; run one locally with `bash scripts/ci/distro-smoke.sh <debian|fedora|arch|appimage> release <output dir>` (needs Docker and `dev/verify/wpx setup`).
 
 ### Releasing
 
@@ -104,7 +104,7 @@ In the devshell, `bun run make` packages the app; the .rpm also needs `rpmbuild`
 nom build
 
 # run the binary
-./result/bin/linux-wallpaper-engine
+./result/bin/wallpaperx
 ```
 
 > NOTE: For non-NixOS systems, there's currently a limitation when it comes to graphics drivers for Electron.

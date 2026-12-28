@@ -15,7 +15,7 @@ const projectOf = (result: MakerResult) => {
 }
 
 async function verify() {
-  const output = process.env.LWE_MAKER_VERIFY_DIR
+  const output = process.env.WPX_MAKER_VERIFY_DIR
   assert(output, 'Run through node dev/maker/verify.mjs')
   await app.whenReady()
   const runtime = makeAppRuntime()
