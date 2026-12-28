@@ -111,7 +111,8 @@ export function pickEvenly<T>(items: readonly T[], max: number): T[] {
 /**
  * The settings a playlist saves from the editor: what the editor shows from
  * `changes`, and the rest as the playlist had them, or the defaults for a new one.
- * An interval left as the editor showed it stays exact, since the editor rounds it.
+ * An interval left as the editor showed it stays exact, since the editor rounds it,
+ * unless it is one that can't be saved: Steam's file may hold 0.
  */
 export function editedPlaylistSettings(
   settings: PlaylistSettings | undefined,
@@ -121,7 +122,7 @@ export function editedPlaylistSettings(
   if (!settings) return edited
   const shown = minutesToDelay(settings.delay)
   const untouched = delayToMinutes(shown.value, shown.unit) === changes.delay
-  return untouched ? { ...edited, delay: settings.delay } : edited
+  return untouched && settings.delay > 0 ? { ...edited, delay: settings.delay } : edited
 }
 
 export function toWallpaper(item: RemoteItem, provider: ProviderId = 'steam'): Wallpaper {

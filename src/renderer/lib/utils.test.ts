@@ -112,6 +112,19 @@ describe('editedPlaylistSettings', () => {
     expect(save(delayToMinutes(70, 'seconds'))).toBe(70 / 60)
   })
 
+  it.each([0, -5])('saves an imported interval of %d as the one second it shows', (delay) => {
+    const imported = { ...DEFAULT_PLAYLIST_SETTINGS, delay }
+    const shown = minutesToDelay(delay)
+    const changes = { order: 'random' as const, overrides: {} }
+
+    expect(
+      editedPlaylistSettings(imported, {
+        ...changes,
+        delay: delayToMinutes(shown.value, shown.unit),
+      }).delay,
+    ).toBe(1 / 60)
+  })
+
   it('starts a new playlist from the defaults', () => {
     expect(
       editedPlaylistSettings(undefined, { delay: 2, order: 'sequential', overrides: {} }),
