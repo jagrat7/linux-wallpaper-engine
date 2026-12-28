@@ -25,7 +25,7 @@ test('adds a puppet with the picture beside it, and picks its animation', async 
   await screen.getByRole('button', 'Create').tap()
   await electron
     .locator('input[type="file"]')
-    .setInputFiles(path.resolve(import.meta.dirname, '../assets/favicon-512.png'))
+    .setInputFiles(path.resolve(import.meta.dirname, '../assets/transparent-logo.png'))
   await electron.locator('input[accept*=".mdl"]').setInputFiles(model)
 
   const animation = electron.locator('[aria-label="Animation 1"]')
