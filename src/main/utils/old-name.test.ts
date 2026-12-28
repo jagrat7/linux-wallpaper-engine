@@ -203,6 +203,24 @@ const inDatabase = (folder: string, ...statements: string[]) =>
   )
 
 describe('the database after the move', () => {
+  it('keeps the paths into an old folder that was not moved', async () => {
+    const machine = newMachine()
+    const [old, folder] = [OLD, NEW].map((name) => path.join(machine.appData, name))
+    fs.mkdirSync(old)
+    await inDatabase(
+      old,
+      `INSERT INTO wallpapers (id, provider, provider_item_id, kind, path, preview)
+       VALUES ('local:${old}/a.png', 'local', '${old}/a.png', 'image', '${old}/a.png', NULL)`,
+    )
+    // A database under the new name whose move is still owed, beside an old folder with data
+    fs.renameSync(old, folder)
+    machine.write(`${OLD}/a.png`, 'image')
+    machine.start()
+    expect(await inDatabase(folder, `SELECT id, path FROM wallpapers`)).toEqual([
+      { id: `local:${old}/a.png`, path: `${old}/a.png` },
+    ])
+  })
+
   it('has the new paths everywhere, in ids that other rows point at too', async () => {
     const machine = newMachine()
     const [from, to] = [OLD, NEW].map((name) => path.join(machine.appData, name))

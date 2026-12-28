@@ -11,7 +11,7 @@ The app was called Linux Wallpaper Engine up to 0.4. The display name became wal
 - **Take the old version's lock first.** It locks `~/.config/Linux Wallpaper Engine`. While it still runs, starting the new version shows the running one, as a second start always has. Two versions never fight over the screens.
 - **Rename the folder, don't copy it.** One rename to `~/.config/wallpaperx` either happens or doesn't. A `wallpaperx` folder with anything in it is kept, and the old one is left alone. If the rename fails, the app goes on using the old folder and tries again next time.
 - **Leave a link from the old name until the next start.** An AppImage that updates itself starts the new version before the old one has quit, and that one still writes to the old path.
-- **Rewrite saved paths.** The settings are checked on each start, before they are opened. The database does it in an import of its own (`renamed_data_folder`), which stays owed until it succeeds.
+- **Rewrite saved paths.** The settings are checked on each start, before they are opened. The database does it in an import of its own (`renamed_data_folder`), which stays owed until it succeeds. Neither changes anything while an old folder with its own data is still there.
 - **Autostart** gets the new file name, and the old caches are deleted: they hold nothing worth keeping.
 
 Packages: the `.deb` and `.rpm` declare that they replace `linux-wallpaper-engine`, so installing the new one removes the old one. There is no apt or dnf repository, so users get there from the app's update notice, as with any release. AppImages update from `latest-linux.yml`, which names the new file, and electron-updater writes it over the file the user has, whatever that is called.

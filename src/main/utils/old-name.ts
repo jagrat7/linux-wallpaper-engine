@@ -165,12 +165,14 @@ export const claimDataFolder = Effect.fnUntraced(function* (
 
 /**
  * Rewrites every path into the old data folder that the database in `folder` holds, whichever
- * table it is in: wallpaper files, previews, ids of local wallpapers. Undefined while the folder
- * still has its old name, so it stays owed.
+ * table it is in: wallpaper files, previews, ids of local wallpapers. Undefined, so it stays owed,
+ * while the old folder is still in place: it keeps its files, so their paths and ids stay true.
  */
 export const repointDatabase = (folder: string) => {
-  if (path.basename(folder) === OLD_DATA_NAME) return undefined
-  const [from, to] = [`${oldDataFolder(path.dirname(folder))}/`, `${folder}/`]
+  const appData = path.dirname(folder)
+  const old = oldDataFolder(appData)
+  if (lstat(old) && !isLeftoverLink(appData)) return undefined
+  const [from, to] = [`${old}/`, `${folder}/`]
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     // An id and the rows that point at it change in separate statements
