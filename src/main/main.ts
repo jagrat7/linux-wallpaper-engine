@@ -28,7 +28,7 @@ import type { DevTarget } from '@wallpaperx/contracts/development'
 import { MakerService } from './services/maker/maker.ts'
 import { makerPreviewResponse } from './utils/maker-project.ts'
 import { MAKER_PREVIEW_SCHEME } from '@wallpaperx/contracts/maker'
-import { APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
+import { APP_DATA_NAME, APP_NAME, APP_PAGE_ROUTES, type AppPage } from '@wallpaperx/contracts/app'
 import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
 import { withReleaseFolders } from './utils/host.ts'
 import { pageFromArgv, pageFromLaunchData, revealWindow } from './utils/launch.ts'
@@ -42,6 +42,12 @@ let disposing = false
 const DISPOSE_TIMEOUT_MS = 5000
 // How long a hidden window may take to save its last edit before it is shown
 const HELD_CLOSE_MS = 2000
+
+// Electron names the data folder after the app, which would leave everything saved before the
+// rename behind. Set before anything reads it: the instance lock and the settings live there too
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  app.setPath('userData', path.join(app.getPath('appData'), APP_DATA_NAME))
+}
 
 // `--page <name>` opens the app on that page, on a fresh start or in the running instance
 const launchPage = pageFromArgv(process.argv)
@@ -58,9 +64,7 @@ const supervisor = serviceOf(runtime, SupervisorService)
 const database = serviceOf(runtime, DatabaseService)
 
 if (!isPrimaryInstance) {
-  runtime.runSync(
-    Effect.logInfo('Linux Wallpaper Engine is already running, focusing that window instead'),
-  )
+  runtime.runSync(Effect.logInfo(`${APP_NAME} is already running, focusing that window instead`))
   app.quit()
 }
 
@@ -215,9 +219,7 @@ void app.whenReady().then(() => {
 
     // The tray lives in the runtime's own scope, so disposing the runtime destroys it first
     appTray = runtime.runSync(
-      makeAppTray({ mainWindow, appIcon, isQuitting: () => isQuitting }).pipe(
-        Scope.provide(runtime.scope),
-      ),
+      makeAppTray({ mainWindow, isQuitting: () => isQuitting }).pipe(Scope.provide(runtime.scope)),
     )
 
     if (settings.getSetting('enableSystemTray')) appTray.ensure()

@@ -6,12 +6,12 @@ import logo from '../../../assets/transparent-logo.png'
 import type { DemoModule, Project } from './types'
 
 export const project: Project = {
-  name: 'Linux Wallpaper Engine',
+  name: 'wallpaperX',
   brand: (
     // Hash router: home is #/, not /
     <a href="#/" className="flex items-center gap-2 text-[18px] font-bold tracking-tight">
       <img src={logo} alt="" className="size-7 object-contain" />
-      Linux Wallpaper Engine
+      wallpaperX
     </a>
   ),
   editor: (file) => `/__open-in-editor?file=${encodeURIComponent(file)}`,

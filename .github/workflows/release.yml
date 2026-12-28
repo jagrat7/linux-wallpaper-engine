@@ -223,7 +223,7 @@ jobs:
             npm pkg set version="$VERSION"
             git commit -qam "Release $TAG"
           fi
-          git tag -a "$TAG" -m "Linux Wallpaper Engine $TAG"
+          git tag -a "$TAG" -m "wallpaperX $TAG"
           git push origin "$TAG"
 
       - name: Create the release, or add what it is missing
