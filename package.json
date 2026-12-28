@@ -20,14 +20,14 @@
     "workshop",
     "x11"
   ],
-  "homepage": "https://github.com/jagrat7/linux-wallpaper-engine",
+  "homepage": "https://github.com/jagrat7/wallpaperX",
   "license": "MIT",
   "author": {
     "name": "jagrat7"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/jagrat7/linux-wallpaper-engine.git"
+    "url": "https://github.com/jagrat7/wallpaperX.git"
   },
   "workspaces": [
     "packages/*"
