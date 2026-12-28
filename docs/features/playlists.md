@@ -6,8 +6,8 @@ Playlists rotate through a set of wallpapers on a timer. Users create them in an
 
 - `playlist-list`: `/playlists` lists each playlist as a row: a tile with its name, count, interval and `Shuffle`, drawn from its pictures laid over each other (at most 16, spread over the playlist), then a carousel of those pictures. `Apply`, its display menu and the actions menu show on the tile while the row is hovered or has keyboard focus, or always on a touch screen.
 - `playlist-search`: `Search playlists...` in the bar at the top narrows the rows. Ctrl+F focuses it.
-- `playlist-create`: `New playlist` in that bar → the editor (`/playlists/editor`) → select wallpapers in the grid, and set the name, interval, `Shuffle` and `Overrides` in the panel beside it → `Save`.
-- `playlist-order`: the panel lists the playlist's wallpapers as numbered tiles, the first one large. Dragging one, or Space and the arrow keys, changes the play order. A click scrolls the grid to it, and its × removes it. A wallpaper that is in the playlist twice has two tiles.
+- `playlist-create`: `New playlist` in that bar → the editor (`/playlists/editor`) → select wallpapers in the grid, and set the name, interval, `Shuffle` and `Overrides` in the section beside it → `Save`.
+- `playlist-order`: the section lists the playlist's wallpapers as numbered tiles, the first one large. Dragging one, or Space and the arrow keys, changes the play order. A click scrolls the grid to it, and its × removes it. A wallpaper that is in the playlist twice has two tiles.
 - `playlist-edit`: the row's actions menu → `Edit` opens the editor with `?id=<playlist id>` and saves changes. A wallpaper that is no longer installed shows as a `Not installed` tile, which can be removed.
 - `playlist-delete`: the row's actions menu → `Delete` removes the playlist immediately, with no confirmation.
 - `playlist-apply`: a click anywhere on the row's tile, which is its `Apply` (or chevron → display), starts the rotation, which writes the playlist into Steam's `config.json` and spawns a backend like a single wallpaper does.
@@ -27,7 +27,7 @@ Preconditions:
 - Row XPath helper: `ROW="xpath=//h3[text()=\"$P\"]/ancestor::div[.//button[@aria-haspopup=\"menu\"]][1]//button[@aria-haspopup=\"menu\"]"`. Use `--nth 0` for the Apply chevron and `--nth 1` for the `⋮` actions menu.
 
 - **Open the editor.** Run `$LWE drive goto /playlists`, then `$LWE drive click --role button --name "New playlist"`. `$LWE drive url` ends with `#/playlists/editor`, and `heading "New Playlist"` is visible.
-- **Fill.** Run `$LWE drive fill --role textbox --name "Playlist Name" --value "$P"`. Select two wallpapers by clicking their card headings: `$LWE drive click --role heading --name "<title>" --exact`, twice with different titles. Each gets a tick in its top left corner; tiles here have no Apply button. The panel says `2 wallpapers`.
+- **Fill.** Run `$LWE drive fill --role textbox --name "Playlist Name" --value "$P"`. Select two wallpapers by clicking their card headings: `$LWE drive click --role heading --name "<title>" --exact`, twice with different titles. Each gets a tick in its top left corner; tiles here have no Apply button. The section beside them says `2 wallpapers`.
 - **Save.** Run `$LWE drive click --role button --name Save --exact`. The app returns to `/playlists`, and `$LWE drive wait --role heading --name "$P" --exact` succeeds. The tile says `2 · 1 min`.
 - **Side effect.** Run `$LWE db "SELECT name, delay FROM playlists WHERE name = '$P'"` and `$LWE db "SELECT i.position, i.wallpaper_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id WHERE p.name = '$P' ORDER BY i.position"`: one row with `delay` 1, two items. `$LWE steam-config diff` prints `unchanged since launch`: saving never writes Steam's config.
 - **Persist.** Run `$LWE drive reload`, then `$LWE drive wait --role heading --name "$P" --exact`.

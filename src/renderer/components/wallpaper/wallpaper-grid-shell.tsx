@@ -58,7 +58,10 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
           'sticky top-(--filter-bar-space) shrink-0',
           // On close the column is released straight away, so the exiting
           // panel fades out over the grid's right edge instead of holding it.
-          hasDetails ? 'overflow-hidden' : '*:absolute *:top-0 *:right-0',
+          // Clipped a little outside it, so what lines up with its edge keeps its focus ring
+          hasDetails
+            ? 'overflow-clip [overflow-clip-margin:0.75rem]'
+            : '*:absolute *:top-0 *:right-0',
         )}
         style={{
           width: hasDetails ? WALLPAPER_DETAILS_MIN_WIDTH : 0,

@@ -12,7 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useGlass } from '@/hooks/use-glass'
 import type { PlaylistEditorReturn } from '@/hooks/use-playlist-editor'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn, findOptionValue } from '@/lib/utils'
@@ -36,7 +35,9 @@ interface PlaylistPanelProps {
   setPickError: (message: string | null) => void
 }
 
-const outlined = 'border-border dark:border-border'
+/** Reads as text on the page until it is pointed at or being typed in. */
+const plainField =
+  'hover:border-input focus-visible:border-ring border-transparent bg-transparent shadow-none dark:bg-transparent'
 
 /** A playlist being edited: its name and settings, and its wallpapers in play order. */
 export function PlaylistPanel({
@@ -48,22 +49,18 @@ export function PlaylistPanel({
 }: PlaylistPanelProps) {
   const { form, selectedIds, serverError } = editor
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
-  const glass = useGlass()
 
   return (
     <section
       aria-label="Playlist"
-      className={cn(
-        'border-border bg-card flex max-h-[calc(100cqh-var(--filter-bar-space))] flex-col gap-2.5 rounded-xl border p-3',
-        glass,
-      )}
+      className="flex max-h-[calc(100cqh-var(--filter-bar-space))] flex-col"
     >
       <form.Field name="name">
         {(field) => {
           const hasValidationError = field.state.meta.isTouched && !field.state.meta.isValid
           return (
             <>
-              <div className="flex gap-1.5">
+              <div className="flex items-center gap-1">
                 <Input
                   name={field.name}
                   value={field.state.value}
@@ -75,7 +72,10 @@ export function PlaylistPanel({
                   aria-label="Playlist Name"
                   aria-invalid={hasValidationError || !!serverError}
                   placeholder="My Playlist"
-                  className={cn('h-8 flex-1 font-semibold', outlined)}
+                  className={cn(
+                    '-ml-2 h-10 flex-1 px-[7px] text-2xl font-bold tracking-tight text-ellipsis md:text-2xl',
+                    plainField,
+                  )}
                   autoComplete="off"
                 />
                 <Button size="sm" variant="ghost" onClick={editor.handleBack}>
@@ -92,7 +92,22 @@ export function PlaylistPanel({
         }}
       </form.Field>
 
-      <div className="flex gap-1.5">
+      <form.Field name="wallpapers">
+        {(field) => (
+          <p
+            className={cn(
+              'text-muted-foreground text-[13px]',
+              field.state.meta.errors.length > 0 && 'text-destructive',
+            )}
+          >
+            {selectedIds.length === 0
+              ? 'Select wallpapers to add to your playlist'
+              : `${selectedIds.length} wallpaper${selectedIds.length === 1 ? '' : 's'}`}
+          </p>
+        )}
+      </form.Field>
+
+      <div className="mt-2 -ml-2 flex items-center gap-0.5">
         <div className="flex">
           <form.Field name="delay">
             {(field) => (
@@ -102,7 +117,10 @@ export function PlaylistPanel({
                 onBlur={field.handleBlur}
                 onChange={(event) => field.handleChange(parseInt(event.target.value) || 1)}
                 aria-label="Rotation Interval"
-                className={cn('h-8 w-10 rounded-r-none border-r-0 pr-0 pl-2.5', outlined)}
+                className={cn(
+                  '[field-sizing:content] h-8 w-auto min-w-6 pr-1 pl-[7px] text-sm',
+                  plainField,
+                )}
               />
             )}
           </form.Field>
@@ -119,10 +137,7 @@ export function PlaylistPanel({
                 <SelectTrigger
                   size="sm"
                   aria-label="Interval unit"
-                  className={cn(
-                    'text-muted-foreground gap-1 rounded-l-none border-l-0 px-1.5',
-                    outlined,
-                  )}
+                  className="hover:bg-accent dark:hover:bg-accent/50 gap-1 border-transparent bg-transparent px-1.5 shadow-none dark:bg-transparent"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -144,13 +159,10 @@ export function PlaylistPanel({
             return (
               <Button
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 aria-pressed={shuffled}
                 onClick={() => field.handleChange(shuffled ? 'sequential' : 'random')}
-                className={cn(
-                  'text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground dark:aria-pressed:bg-accent',
-                  outlined,
-                )}
+                className="aria-pressed:bg-accent aria-pressed:text-accent-foreground dark:aria-pressed:bg-accent"
               >
                 <Shuffle />
                 Shuffle
@@ -192,13 +204,9 @@ export function PlaylistPanel({
                 <PopoverTrigger asChild>
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="ghost"
                     title={isCustom ? 'Overrides: custom' : 'Overrides: default'}
-                    className={cn(
-                      'min-w-0 flex-1 justify-between px-2.5',
-                      outlined,
-                      isCustom ? 'text-primary' : 'text-muted-foreground',
-                    )}
+                    className={cn(isCustom && 'text-primary')}
                   >
                     Overrides
                     <ChevronDown className="opacity-50" />
@@ -221,26 +229,12 @@ export function PlaylistPanel({
         </form.Field>
       </div>
 
-      <form.Field name="wallpapers">
-        {(field) => (
-          <p
-            className={cn(
-              'text-muted-foreground text-[13px]',
-              field.state.meta.errors.length > 0 && 'text-destructive',
-            )}
-          >
-            {selectedIds.length === 0
-              ? 'Select wallpapers to add to your playlist'
-              : `${selectedIds.length} wallpaper${selectedIds.length === 1 ? '' : 's'}`}
-          </p>
-        )}
-      </form.Field>
       <ErrorMessage
         message={pickError}
         setMessage={setPickError}
-        className="bg-destructive/10 mb-0 shrink-0"
+        className="bg-destructive/10 mt-2 mb-0 shrink-0"
       />
-      <div className="scrollbar-styled min-h-0 overflow-y-auto empty:hidden">
+      <div className="scrollbar-styled scroll-fade-y mt-3 min-h-0 overflow-y-auto empty:hidden">
         {selectedIds.length > 0 && (
           <PlaylistOrder
             items={selectedIds}

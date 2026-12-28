@@ -243,32 +243,32 @@
   border: 1px solid var(--border);
 }
 
-/* Fades a sideways scroller at an end that has more; one that fits has no timeline, so no fade */
-@property --fade-left {
+/* Fades a scroller at an end that has more; one that fits has no timeline, so no fade */
+@property --fade-start {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
 
-@property --fade-right {
+@property --fade-end {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
 
-@keyframes scroll-fade-x {
+@keyframes scroll-fade {
   0% {
-    --fade-left: 0px;
-    --fade-right: 2rem;
+    --fade-start: 0px;
+    --fade-end: 2rem;
   }
   10%,
   90% {
-    --fade-left: 2rem;
-    --fade-right: 2rem;
+    --fade-start: 2rem;
+    --fade-end: 2rem;
   }
   100% {
-    --fade-left: 2rem;
-    --fade-right: 0px;
+    --fade-start: 2rem;
+    --fade-end: 0px;
   }
 }
 
@@ -277,12 +277,25 @@
   mask-image: linear-gradient(
     to right,
     transparent,
-    black var(--fade-left),
-    black calc(100% - var(--fade-right)),
+    black var(--fade-start),
+    black calc(100% - var(--fade-end)),
     transparent
   );
-  animation: scroll-fade-x linear both;
+  animation: scroll-fade linear both;
   animation-timeline: scroll(self inline);
+}
+
+@utility scroll-fade-y {
+  scrollbar-width: none !important;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--fade-start),
+    black calc(100% - var(--fade-end)),
+    transparent
+  );
+  animation: scroll-fade linear both;
+  animation-timeline: scroll(self block);
 }
 
 /* Around a floating bar. One that `Auto-hide bars` picks slides past the window's edge until the
