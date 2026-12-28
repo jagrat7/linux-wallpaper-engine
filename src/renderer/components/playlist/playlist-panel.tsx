@@ -53,7 +53,7 @@ export function PlaylistPanel({
   return (
     <section
       aria-label="Playlist"
-      className="border-foreground/15 flex h-[calc(100cqh-var(--filter-bar-space))] flex-col border-l pt-1 pl-4"
+      className="border-foreground/15 flex h-[calc(100cqh-var(--filter-bar-space)+var(--bottom-bar-space))] flex-col border-l pt-1 pl-4"
     >
       <form.Field name="name">
         {(field) => {
@@ -236,7 +236,7 @@ export function PlaylistPanel({
         setMessage={setPickError}
         className="bg-destructive/10 mt-2 mb-0 shrink-0"
       />
-      <div className="scrollbar-styled scroll-fade-y mt-3 min-h-0 overflow-y-auto pb-12 empty:hidden">
+      <div className="scrollbar-styled scroll-fade-top mt-3 min-h-0 overflow-y-auto pb-(--bottom-bar-space) empty:hidden">
         {selectedIds.length > 0 && (
           <PlaylistOrder
             items={selectedIds}

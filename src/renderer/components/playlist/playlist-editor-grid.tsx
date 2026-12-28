@@ -132,7 +132,8 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
   const visibleIds = () => filteredWallpapers.map((w) => wallpaperKey(w.provider, w.id))
 
   return (
-    <div className="flex min-h-full flex-col">
+    // Reaches under the bottom bar, so the playlist can be as tall as the window
+    <div className="-mb-(--bottom-bar-space) flex min-h-[calc(100%+var(--bottom-bar-space))] flex-col">
       <h1 className="sr-only">{editor.isEditing ? 'Edit Playlist' : 'New Playlist'}</h1>
 
       {/* Search + filters + select-all */}
@@ -165,22 +166,24 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
         }
       >
         {(columns, width) => (
-          <VirtualizedWallpaperGrid
-            ref={gridRef}
-            wallpapers={filteredWallpapers}
-            isLoading={isLoading || (isReadingColors && filteredWallpapers.length === 0)}
-            compatibilityMap={compatibilityMap}
-            showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
-            columns={columns}
-            width={width}
-            isSelected={isSelected}
-            onCardClick={editor.handleToggleWallpaper}
-            emptyMessage="No wallpapers found"
-            emptySubMessage={
-              searchQuery ? 'Try a different search term' : 'Install wallpapers first'
-            }
-            renderCardOverlay={renderCardOverlay}
-          />
+          <div className="pb-(--bottom-bar-space)">
+            <VirtualizedWallpaperGrid
+              ref={gridRef}
+              wallpapers={filteredWallpapers}
+              isLoading={isLoading || (isReadingColors && filteredWallpapers.length === 0)}
+              compatibilityMap={compatibilityMap}
+              showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
+              columns={columns}
+              width={width}
+              isSelected={isSelected}
+              onCardClick={editor.handleToggleWallpaper}
+              emptyMessage="No wallpapers found"
+              emptySubMessage={
+                searchQuery ? 'Try a different search term' : 'Install wallpapers first'
+              }
+              renderCardOverlay={renderCardOverlay}
+            />
+          </div>
         )}
       </WallpaperGridShell>
     </div>

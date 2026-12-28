@@ -285,15 +285,9 @@
   animation-timeline: scroll(self inline);
 }
 
-@utility scroll-fade-y {
+@utility scroll-fade-top {
   scrollbar-width: none !important;
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    black var(--fade-start),
-    black calc(100% - var(--fade-end)),
-    transparent
-  );
+  mask-image: linear-gradient(to bottom, transparent, black var(--fade-start));
   animation: scroll-fade linear both;
   animation-timeline: scroll(self block);
 }
