@@ -7,12 +7,12 @@ const NAME = 'Evening rotation'
 
 test('creates, applies and deletes a playlist', async ({ app, screen, electron, machine }) => {
   await screen.getByRole('button', 'Playlists').tap()
-  await screen.getByRole('button', 'New Playlist').tap()
+  await screen.getByRole('button', 'New playlist').tap()
   await expect(screen.getByRole('heading', 'New Playlist')).toBeVisible()
   await screen.getByRole('textbox', 'Playlist Name').fill(NAME)
   await screen.getByRole('heading', aurora.title, { level: 3 }).tap()
   await screen.getByRole('heading', neon.title, { level: 3 }).tap()
-  await screen.getByRole('button', 'Save Playlist').tap()
+  await screen.getByRole('button', 'Save').tap()
 
   const row = screen.getByRole('heading', NAME)
   await expect(row).toBeVisible()

@@ -1,0 +1,251 @@
+import { useAtomValue } from '@effect/atom-react'
+import { ChevronDown, Shuffle } from 'lucide-react'
+import { ErrorMessage } from '@/components/error-message'
+import { Button } from '@/components/ui/button'
+import { FieldError } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import type { PlaylistEditorReturn } from '@/hooks/use-playlist-editor'
+import { dataOf, rpcQuery } from '@/lib/rpc'
+import { cn, findOptionValue } from '@/lib/utils'
+import { PLAYLIST_TIME_UNIT_OPTIONS } from '@wallpaperx/contracts/playlist'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import {
+  ENGINE_OVERRIDE_FIELDS,
+  type Wallpaper,
+  type WallpaperOverrides,
+} from '@wallpaperx/contracts/wallpaper'
+import { engineFieldDefault } from '../wallpaper/details-card/property-settings/global-prop-variants'
+import { GlobalProperties } from '../wallpaper/details-card/property-settings/global-properties'
+import { PlaylistOrder } from './playlist-order'
+
+interface PlaylistPanelProps {
+  editor: PlaylistEditorReturn
+  installed: ReadonlyMap<WallpaperKey, Wallpaper>
+  /** Shows a wallpaper of the playlist in the grid beside the panel. */
+  onPick: (id: WallpaperKey) => void
+  pickError: string | null
+  setPickError: (message: string | null) => void
+}
+
+/** Reads as text on the page until it is pointed at or being typed in. */
+const plainField =
+  'hover:border-input focus-visible:border-ring border-transparent bg-transparent shadow-none dark:bg-transparent'
+
+/** A playlist being edited: its name and settings, and its wallpapers in play order. */
+export function PlaylistPanel({
+  editor,
+  installed,
+  onPick,
+  pickError,
+  setPickError,
+}: PlaylistPanelProps) {
+  const { form, selectedIds, serverError } = editor
+  const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+
+  return (
+    <section
+      aria-label="Playlist"
+      className="border-foreground/15 flex h-[calc(100cqh-var(--filter-bar-space)+var(--bottom-bar-space))] flex-col border-l pt-1 pl-4"
+    >
+      <form.Field name="name">
+        {(field) => {
+          const hasValidationError = field.state.meta.isTouched && !field.state.meta.isValid
+          return (
+            <>
+              <div className="flex items-center gap-1">
+                <Input
+                  name={field.name}
+                  value={field.state.value}
+                  onBlur={field.handleBlur}
+                  onChange={(event) => {
+                    field.handleChange(event.target.value)
+                    editor.clearServerError()
+                  }}
+                  aria-label="Playlist Name"
+                  aria-invalid={hasValidationError || !!serverError}
+                  placeholder="My Playlist"
+                  className={cn(
+                    '-ml-2 h-10 flex-1 px-[7px] text-2xl font-bold tracking-tight text-ellipsis md:text-2xl',
+                    plainField,
+                  )}
+                  autoComplete="off"
+                />
+                <Button size="sm" variant="ghost" onClick={editor.handleBack}>
+                  Cancel
+                </Button>
+                <Button size="sm" onClick={() => form.handleSubmit()}>
+                  {editor.isSaving ? 'Saving...' : 'Save'}
+                </Button>
+              </div>
+              {hasValidationError && <FieldError errors={field.state.meta.errors} />}
+              {serverError && <FieldError>{serverError}</FieldError>}
+            </>
+          )
+        }}
+      </form.Field>
+
+      <form.Field name="wallpapers">
+        {(field) => (
+          <p
+            className={cn(
+              'text-muted-foreground text-[13px]',
+              field.state.meta.errors.length > 0 && 'text-destructive',
+            )}
+          >
+            {selectedIds.length === 0
+              ? 'Select wallpapers to add to your playlist'
+              : `${selectedIds.length} wallpaper${selectedIds.length === 1 ? '' : 's'}`}
+          </p>
+        )}
+      </form.Field>
+
+      <div className="mt-2 -ml-2 flex items-center gap-0.5">
+        <div className="flex">
+          <form.Field name="delay">
+            {(field) => (
+              <Input
+                name={field.name}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(event) =>
+                  field.handleChange(Math.max(1, parseInt(event.target.value) || 1))
+                }
+                aria-label="Rotation Interval"
+                className={cn(
+                  '[field-sizing:content] h-8 w-auto min-w-6 pr-1 pl-[7px] text-sm',
+                  plainField,
+                )}
+              />
+            )}
+          </form.Field>
+          <form.Field name="timeUnit">
+            {(field) => (
+              <Select
+                name={field.name}
+                value={field.state.value}
+                onValueChange={(value) => {
+                  const unit = findOptionValue(PLAYLIST_TIME_UNIT_OPTIONS, value)
+                  if (unit) field.handleChange(unit)
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Interval unit"
+                  className="hover:bg-accent dark:hover:bg-accent/50 gap-1 border-transparent bg-transparent px-1.5 shadow-none dark:bg-transparent"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PLAYLIST_TIME_UNIT_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </form.Field>
+        </div>
+
+        <form.Field name="order">
+          {(field) => {
+            const shuffled = field.state.value === 'random'
+            return (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={shuffled}
+                onClick={() => field.handleChange(shuffled ? 'sequential' : 'random')}
+                className="aria-pressed:bg-accent aria-pressed:text-accent-foreground dark:aria-pressed:bg-accent"
+              >
+                <Shuffle />
+                Shuffle
+              </Button>
+            )
+          }}
+        </form.Field>
+
+        <form.Field name="overrides">
+          {(field) => {
+            const overrides = field.state.value
+            const isCustom = ENGINE_OVERRIDE_FIELDS.some(
+              (option) =>
+                overrides?.[option.key] !== undefined &&
+                overrides[option.key] !== engineFieldDefault(option, settings),
+            )
+
+            const clearOverride = (key: keyof WallpaperOverrides) => {
+              const next = { ...overrides }
+              delete next[key]
+              field.handleChange(next)
+            }
+
+            const updateOverride = <K extends keyof WallpaperOverrides>(
+              key: K,
+              value: WallpaperOverrides[K],
+            ) => {
+              // Storing a value equal to the effective default is the same as unsetting it
+              const option = ENGINE_OVERRIDE_FIELDS.find((candidate) => candidate.key === key)
+              if (option && value === engineFieldDefault(option, settings)) {
+                clearOverride(key)
+                return
+              }
+              field.handleChange({ ...overrides, [key]: value })
+            }
+
+            return (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title={isCustom ? 'Overrides: custom' : 'Overrides: default'}
+                    className={cn(isCustom && 'text-primary')}
+                  >
+                    Overrides
+                    <ChevronDown className="opacity-50" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" sideOffset={4} className="w-80 p-1">
+                  <p className="text-muted-foreground px-2 py-1.5 text-xs">
+                    Override global settings for this playlist. Unset values use global defaults.
+                  </p>
+                  <GlobalProperties
+                    overrides={overrides}
+                    settings={settings}
+                    onUpdate={updateOverride}
+                    onClear={clearOverride}
+                  />
+                </PopoverContent>
+              </Popover>
+            )
+          }}
+        </form.Field>
+      </div>
+
+      <ErrorMessage
+        message={pickError}
+        setMessage={setPickError}
+        className="bg-destructive/10 mt-2 mb-0 shrink-0"
+      />
+      <div className="scrollbar-styled scroll-fade-top mt-3 min-h-0 overflow-y-auto pb-(--bottom-bar-space) empty:hidden">
+        {selectedIds.length > 0 && (
+          <PlaylistOrder
+            items={selectedIds}
+            onItemsChange={editor.setItems}
+            installed={installed}
+            onPick={onPick}
+          />
+        )}
+      </div>
+    </section>
+  )
+}
