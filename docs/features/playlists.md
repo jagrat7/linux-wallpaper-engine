@@ -4,7 +4,7 @@ Playlists rotate through a set of wallpapers on a timer. Users create them in an
 
 ## Sub-features
 
-- `playlist-list`: `/playlists` lists each playlist as a row: a tile with its name, count, interval and `Shuffle`, drawn from its pictures laid over each other (at most 16, spread over the playlist), then a carousel of those pictures. `Apply`, its display menu and the actions menu show on the tile while the row is hovered or has keyboard focus, or always on a touch screen.
+- `playlist-list`: `/playlists` lists each playlist as a row: a tile with its name, and icons with its count, interval and whether it shuffles, drawn from its pictures laid over each other (at most 16, spread over the playlist), then a carousel of those pictures. `Apply`, its display menu and the actions menu show on the tile while the row is hovered or has keyboard focus, or always on a touch screen.
 - `playlist-search`: `Search playlists...` in the bar at the top narrows the rows. Ctrl+F focuses it.
 - `playlist-create`: `New playlist` in that bar → the editor (`/playlists/editor`) → select wallpapers in the grid, and set the name, interval, `Shuffle` and `Overrides` in the section beside it → `Save`.
 - `playlist-order`: the section lists the playlist's wallpapers as numbered tiles, and the one under the pointer grows. Dragging one, or Space and the arrow keys, changes the play order. A click scrolls the grid to it, and its × removes it. A wallpaper that is in the playlist twice has two tiles.
@@ -28,7 +28,7 @@ Preconditions:
 
 - **Open the editor.** Run `$LWE drive goto /playlists`, then `$LWE drive click --role button --name "New playlist"`. `$LWE drive url` ends with `#/playlists/editor`, and `heading "New Playlist"` is visible.
 - **Fill.** Run `$LWE drive fill --role textbox --name "Playlist Name" --value "$P"`. Select two wallpapers by clicking their card headings: `$LWE drive click --role heading --name "<title>" --exact`, twice with different titles. Each gets a tick in its top left corner; tiles here have no Apply button. The section beside them says `2 wallpapers`.
-- **Save.** Run `$LWE drive click --role button --name Save --exact`. The app returns to `/playlists`, and `$LWE drive wait --role heading --name "$P" --exact` succeeds. The tile says `2 · 1 min`.
+- **Save.** Run `$LWE drive click --role button --name Save --exact`. The app returns to `/playlists`, and `$LWE drive wait --role heading --name "$P" --exact` succeeds. The tile shows `2` beside a picture icon and `1 min` beside a clock.
 - **Side effect.** Run `$LWE db "SELECT name, delay FROM playlists WHERE name = '$P'"` and `$LWE db "SELECT i.position, i.wallpaper_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id WHERE p.name = '$P' ORDER BY i.position"`: one row with `delay` 1, two items. `$LWE steam-config diff` prints `unchanged since launch`: saving never writes Steam's config.
 - **Persist.** Run `$LWE drive reload`, then `$LWE drive wait --role heading --name "$P" --exact`.
 - **Edit.** Run `$LWE drive click --css "$ROW" --nth 1`, then `$LWE drive click --role menuitem --name Edit`. The editor opens with the name prefilled. Change the interval, save, and confirm the row and the `playlists` row both show the new delay.

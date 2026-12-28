@@ -19,10 +19,11 @@ import {
 import { ApplyButton } from '@/components/wallpaper/apply-button'
 import { StillThumbnail } from '@/components/wallpaper/still-thumbnail'
 import { mediaUrl } from '@/lib/platform'
-import { cn, minutesToDelay } from '@/lib/utils'
-import { PLAYLIST_TIME_UNIT_OPTIONS, type Playlist } from '@wallpaperx/contracts/playlist'
+import { cn } from '@/lib/utils'
+import type { Playlist } from '@wallpaperx/contracts/playlist'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { PlaylistBlend } from './playlist-blend'
+import { PlaylistFacts } from './playlist-facts'
 
 interface PlaylistRowProps {
   playlist: Playlist
@@ -57,14 +58,6 @@ function useWheelScroll(carousel: CarouselApi) {
   }, [carousel])
 }
 
-function describe({ items, settings }: Playlist) {
-  const { value, unit } = minutesToDelay(settings.delay)
-  const label = PLAYLIST_TIME_UNIT_OPTIONS.find((option) => option.value === unit)?.label
-  return [items.length, `${value} ${label}`, settings.order === 'random' && 'Shuffle']
-    .filter(Boolean)
-    .join(' · ')
-}
-
 /** One playlist: a tile that applies it, made of all its pictures, and the pictures beside it. */
 export function PlaylistRow({
   playlist,
@@ -90,7 +83,7 @@ export function PlaylistRow({
           >
             {playlist.name}
           </h3>
-          <p className="text-[13px]">{describe(playlist)}</p>
+          <PlaylistFacts {...playlist} />
         </div>
 
         <div
