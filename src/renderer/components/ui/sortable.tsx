@@ -132,13 +132,7 @@ function SortableItem({
         data-slot="sortable-item"
         data-dragging={isDragging || undefined}
         className={cn('relative data-dragging:z-10 data-dragging:opacity-70', className)}
-        style={{
-          // Items of a grid can differ in size, and take the size of the place they move over
-          transform: CSS.Transform.toString(transform),
-          transformOrigin: '0 0',
-          transition,
-          ...style,
-        }}
+        style={{ transform: CSS.Translate.toString(transform), transition, ...style }}
         {...props}
       />
     </SortableItemContext>
