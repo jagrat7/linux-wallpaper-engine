@@ -190,12 +190,12 @@ describe('verification cleanup', () => {
 
 describe('verification launch', () => {
   it('refuses to open a desktop window on the screen when there is no virtual display', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'lwe-launch-test-'))
+    const root = await mkdtemp(path.join(os.tmpdir(), 'wpx-launch-test-'))
     fixtures.push({ root, children: [] })
     // Only what the harness needs to start: no xvfb-run, node or bun
     await symlink('/usr/bin/dirname', path.join(root, 'dirname'))
     const child = spawn('/usr/bin/bash', [harness, 'launch', 'desktop'], {
-      env: { ...process.env, PATH: root, LWE_VERIFY_ROOT: path.join(root, 'runs') },
+      env: { ...process.env, PATH: root, WPX_VERIFY_ROOT: path.join(root, 'runs') },
       stdio: ['ignore', 'ignore', 'pipe'],
     })
     let output = ''

@@ -117,7 +117,7 @@ Eleven tests of the paths a user can't do without, against the packaged app, thr
 ### Running it
 
 ```bash
-bun run package     # builds release/linux-unpacked/linux-wallpaper-engine
+bun run package     # builds release/linux-unpacked/wallpaperx
 xvfb-run -a bun run test:e2e    # the whole suite, about 20 s
 xvfb-run -a bun run test:e2e e2e/playlists.e2e.ts
 ```
