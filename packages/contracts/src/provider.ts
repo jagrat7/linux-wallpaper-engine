@@ -94,7 +94,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
     'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-linux-wallpaperengine',
   // Our fork, with off-screen previews, camera shake and the maker's fixes that
   // upstream Almamu/linux-wallpaperengine lacks. Its releases bundle their libraries
-  packages: { release: 'jagrat7/wallpaperengine' },
+  packages: { release: 'jagrat7/lovely' },
   // Every flag the renderer, the settings and the maker pass.
   // Only the fork's builds list --headless and --frame-stream, so any other build
   // reads as unusable and Update downloads the fork's

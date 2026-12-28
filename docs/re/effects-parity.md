@@ -58,7 +58,7 @@ Smaller notes:
 
 ## Fix status
 
-Renderer [`c3bc7977`](https://github.com/jagrat7/wallpaperengine/commit/c3bc7977) closes every gap in the table above except where noted, plus a few found while fixing:
+Renderer [`c3bc7977`](https://github.com/jagrat7/lovely/commit/c3bc7977) closes every gap in the table above except where noted, plus a few found while fixing:
 
 - The seven broken effects now render as Wallpaper Engine's code says they should. Fluid Simulation's `clearVelocity`/`clearDye` still can't be called, because scripts have no `getEffect`. Wallpaper Engine's own version clears the wrong FBOs (`0x1401ea510`).
 - Vertex displacement when an effect isn't last was left as is: Wallpaper Engine draws intermediate passes the same way (inferred from `0x1401e8030`).
