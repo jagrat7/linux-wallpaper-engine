@@ -52,7 +52,7 @@ export function PlaylistOrder({ items, onItemsChange, installed, onPick }: Playl
                 GROWS_FROM[index < COLUMNS ? 0 : 1]?.[index % COLUMNS],
               )}
             >
-              <SortableHandle asChild>
+              <SortableHandle asChild className="touch-manipulation">
                 <button
                   type="button"
                   title={name}

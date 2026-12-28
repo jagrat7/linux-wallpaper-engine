@@ -115,7 +115,9 @@ export function PlaylistPanel({
                 name={field.name}
                 value={field.state.value}
                 onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(parseInt(event.target.value) || 1)}
+                onChange={(event) =>
+                  field.handleChange(Math.max(1, parseInt(event.target.value) || 1))
+                }
                 aria-label="Rotation Interval"
                 className={cn(
                   '[field-sizing:content] h-8 w-auto min-w-6 pr-1 pl-[7px] text-sm',

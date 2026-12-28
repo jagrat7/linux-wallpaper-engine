@@ -3,7 +3,9 @@
 import {
   DndContext,
   KeyboardSensor,
+  MouseSensor,
   PointerSensor,
+  TouchSensor,
   closestCenter,
   useSensor,
   useSensors,
@@ -31,7 +33,8 @@ import { cn } from '@/lib/utils'
 
 // A list whose items drag into a new order. Built on dnd-kit, the way shadcn's own blocks do
 // drag. An item moves by its SortableHandle: with a pointer, or from the keyboard (space to
-// pick up, arrow keys to move, space to drop).
+// pick up, arrow keys to move, space to drop). In a grid a finger holds an item to drag it, so
+// a swipe over the items can still scroll them.
 
 const strategies = {
   vertical: verticalListSortingStrategy,
@@ -61,8 +64,11 @@ function Sortable({
 }) {
   // Fixed ids, so the server and the browser agree on dnd-kit's ARIA attributes.
   const id = React.useId()
+  const pointer = useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+  const mouse = useSensor(MouseSensor, { activationConstraint: { distance: 6 } })
+  const touch = useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } })
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    ...(orientation === 'grid' ? [mouse, touch] : [pointer]),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
       keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Tab'] },
