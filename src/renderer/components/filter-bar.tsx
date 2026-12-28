@@ -1,4 +1,12 @@
-import { useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react'
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FocusEvent,
+  type PointerEvent,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import { useAtom } from '@effect/atom-react'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -33,8 +41,8 @@ interface FilterBarProps {
   setSearchQuery: (query: string) => void
   fields: FilterField[]
   selected: Record<string, string[]>
-  onToggle: (field: FilterField, value: string) => void
-  onClear: () => void
+  onToggle?: (field: FilterField, value: string) => void
+  onClear?: () => void
   marks?: Record<string, FilterMarks>
   /** Whether the user can add colours of their own, which `onToggle` then gets as `#rrggbb`. */
   customColors?: boolean
@@ -43,6 +51,8 @@ interface FilterBarProps {
   sort: ReactNode
   /** The bar is the first thing on the page: hidden, it leaves no gap there. */
   leadsPage?: boolean
+  /** The search box. */
+  ref?: Ref<HTMLInputElement>
 }
 
 const focusRing = 'focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none'
@@ -110,16 +120,18 @@ export function FilterBar({
   setSearchQuery,
   fields,
   selected,
-  onToggle,
-  onClear,
+  onToggle = () => {},
+  onClear = () => {},
   marks,
   customColors = false,
   start,
   sort,
   leadsPage = false,
+  ref,
 }: FilterBarProps) {
   const barRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  useImperativeHandle(ref, () => inputRef.current!, [])
   const filtersRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined)

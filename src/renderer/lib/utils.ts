@@ -14,9 +14,10 @@ import {
   type PlaylistSettings,
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
-import type { ProviderId } from '@wallpaperx/contracts/provider'
+import type { ProviderId, WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { RemoteItem } from '@wallpaperx/contracts/remote'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -78,13 +79,12 @@ export function delayToMinutes(value: number, unit: PlaylistTimeUnit): number {
   return Math.max(ms / MS_PER_MINUTE, 1 / 60)
 }
 
-/** Convert engine minutes into the best-fit UI value + unit */
+/** Convert engine minutes into the largest UI unit that shows them as a whole number */
 export function minutesToDelay(minutes: number): { value: number; unit: PlaylistTimeUnit } {
-  const totalMs = minutes * MS_PER_MINUTE
-  if (totalMs >= MS_PER_HOUR && totalMs % MS_PER_HOUR === 0)
-    return { value: totalMs / MS_PER_HOUR, unit: 'hours' }
-  if (totalMs >= MS_PER_MINUTE) return { value: totalMs / MS_PER_MINUTE, unit: 'minutes' }
-  return { value: Math.round(totalMs / MS_PER_SECOND), unit: 'seconds' }
+  const seconds = Math.max(1, Math.round(minutes * 60))
+  if (seconds % 3600 === 0) return { value: seconds / 3600, unit: 'hours' }
+  if (seconds % 60 === 0) return { value: seconds / 60, unit: 'minutes' }
+  return { value: seconds, unit: 'seconds' }
 }
 
 /** `items` as they are, repeats included, with each of `added` not among them yet after them. */
@@ -93,15 +93,36 @@ export function appendMissing<T>(items: readonly T[], added: readonly T[]): T[] 
   return [...items, ...new Set(added.filter((item) => !present.has(item)))]
 }
 
+/** `wallpapers` by the key a playlist's items name them with. */
+export const wallpapersByKey = (wallpapers: readonly Wallpaper[]): Map<WallpaperKey, Wallpaper> =>
+  new Map(
+    wallpapers.map((wallpaper) => [wallpaperKey(wallpaper.provider, wallpaper.id), wallpaper]),
+  )
+
+/** At most `max` of `items`, in order and spread over all of them. */
+export function pickEvenly<T>(items: readonly T[], max: number): T[] {
+  return items.filter(
+    (_, index) =>
+      items.length <= max ||
+      Math.ceil((index * max) / items.length) < Math.ceil(((index + 1) * max) / items.length),
+  )
+}
+
 /**
  * The settings a playlist saves from the editor: what the editor shows from
  * `changes`, and the rest as the playlist had them, or the defaults for a new one.
+ * An interval left as the editor showed it stays exact, since the editor rounds it,
+ * unless it is one that can't be saved: Steam's file may hold 0.
  */
 export function editedPlaylistSettings(
   settings: PlaylistSettings | undefined,
   changes: Pick<PlaylistSettings, 'delay' | 'order' | 'overrides'>,
 ): PlaylistSettings {
-  return { ...DEFAULT_PLAYLIST_SETTINGS, ...settings, ...changes }
+  const edited = { ...DEFAULT_PLAYLIST_SETTINGS, ...settings, ...changes }
+  if (!settings) return edited
+  const shown = minutesToDelay(settings.delay)
+  const untouched = delayToMinutes(shown.value, shown.unit) === changes.delay
+  return untouched && settings.delay > 0 ? { ...edited, delay: settings.delay } : edited
 }
 
 export function toWallpaper(item: RemoteItem, provider: ProviderId = 'steam'): Wallpaper {

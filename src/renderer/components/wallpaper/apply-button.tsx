@@ -23,7 +23,16 @@ interface ApplyButtonProps {
   label?: string
   applyingLabel?: string
   size?: 'default' | 'sm' | 'lg' | 'icon' | 'icon-sm'
+  /** `tile` is plain text over a picture, and a click anywhere on the tile that holds it applies. */
+  variant?: 'button' | 'tile'
   className?: string
+}
+
+const tileButton = {
+  apply:
+    'h-7 min-w-0 justify-start px-0 text-[15px] font-semibold after:absolute after:inset-0 hover:bg-transparent hover:text-current focus-visible:ring-0 focus-visible:after:shadow-[inset_0_0_0_3px_var(--ring),inset_0_0_0_5px_var(--background)] has-[>svg]:px-0 dark:hover:bg-transparent',
+  display:
+    'relative size-7 rounded-md border-0 px-0 hover:bg-white/15 hover:text-white has-[>svg]:px-0 dark:hover:bg-white/15',
 }
 
 export function ApplyButton({
@@ -35,6 +44,7 @@ export function ApplyButton({
   label = 'Apply',
   applyingLabel = 'Applying...',
   size = 'default',
+  variant = 'button',
   className,
 }: ApplyButtonProps) {
   const displays = useAtomValue(rpcQuery('display.list'), dataOf)
@@ -49,6 +59,16 @@ export function ApplyButton({
       ? `Stop · ${activeScreens[0]}`
       : 'Stop'
 
+  const isTile = variant === 'tile'
+  const look = isTile ? 'ghost' : isActive ? 'outline' : 'default'
+  const text = isApplying
+    ? applyingLabel
+    : isActive
+      ? stopLabel
+      : targetScreen
+        ? `${label} · ${targetScreen}`
+        : label
+
   // Remember the user's pick so the main button targets it next time
   const handleApplyTo = (screen?: string) => {
     setLastApplied(screen ? { screen, itemId } : null)
@@ -60,11 +80,13 @@ export function ApplyButton({
       <div className="flex">
         <Button
           size={size}
-          variant={isActive ? 'outline' : 'default'}
+          variant={look}
           className={cn(
             'flex-1 gap-2 rounded-r-none',
             isActive && 'text-destructive hover:bg-destructive/10 hover:text-destructive',
+            isTile && tileButton.apply,
           )}
+          title={isTile ? text : undefined}
           onClick={() =>
             isActive && onStop ? onStop(activeScreens) : onApply(targetScreen ?? undefined)
           }
@@ -77,24 +99,19 @@ export function ApplyButton({
           ) : (
             <Monitor className="size-4" />
           )}
-          {isApplying
-            ? applyingLabel
-            : isActive
-              ? stopLabel
-              : targetScreen
-                ? `${label} · ${targetScreen}`
-                : label}
+          <span className="truncate">{text}</span>
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               size={size}
-              variant={isActive ? 'outline' : 'default'}
+              variant={look}
               className={cn(
                 'rounded-l-none border-l px-2',
                 isActive
                   ? 'text-destructive hover:bg-destructive/10 hover:text-destructive'
                   : 'border-primary-foreground/20',
+                isTile && tileButton.display,
               )}
               disabled={isApplying}
               aria-label="Choose a display"

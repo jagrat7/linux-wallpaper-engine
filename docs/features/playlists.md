@@ -6,21 +6,22 @@ The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibe
 
 ## Sub-features
 
-- `playlist-list`: `/playlists` lists each playlist as a row with its name, count, interval, `Apply` split button, an actions menu, and a carousel.
-- `playlist-search`: `Search playlists` narrows the rows.
-- `playlist-create`: `New Playlist` → the editor (`/playlists/editor`) → name, interval, order, select wallpapers → `Save Playlist`.
-- `playlist-edit`: the row's actions menu → `Edit` opens the editor with `?id=<playlist id>` and saves changes. A wallpaper that is no longer installed shows as a dashed `Not installed` chip, which can be removed.
+- `playlist-list`: `/playlists` lists each playlist as a row: a tile with its name, and icons with its count, interval and whether it shuffles, drawn from its pictures laid over each other (at most 16, spread over the playlist), then a carousel of those pictures. `Apply`, its display menu and the actions menu show on the tile while the row is hovered or has keyboard focus, or always on a touch screen.
+- `playlist-search`: `Search playlists...` in the bar at the top narrows the rows. Ctrl+F focuses it.
+- `playlist-create`: `New playlist` in that bar → the editor (`/playlists/editor`) → select wallpapers in the grid, and set the name, interval, `Shuffle` and `Overrides` in the section beside it → `Save`.
+- `playlist-order`: the section lists the playlist's wallpapers as numbered tiles, and the one under the pointer grows. Dragging one, or Space and the arrow keys, changes the play order. A click scrolls the grid to it, and its × removes it. A wallpaper that is in the playlist twice has two tiles.
+- `playlist-edit`: the row's actions menu → `Edit` opens the editor with `?id=<playlist id>` and saves changes. A wallpaper that is no longer installed shows as a `Not installed` tile, which can be removed.
 - `playlist-delete`: the row's actions menu → `Delete` removes the playlist immediately, with no confirmation.
-- `playlist-apply`: the row's `Apply` (or chevron → display) starts one rotation per screen, each showing the first item as a wallpaper of its own.
-- `playlist-rotate`: every interval the screen's backend is replaced with the next item. The row rings the item each screen shows (green playing, amber paused).
-- `playlist-controls`: `Previous wallpaper` and `Next wallpaper` in the row (all its screens) and in the status bar (the shown screen), and in the tray while a playlist rotates. Pause in the status bar or tray freezes the backend and the clock; resume continues with the time left.
+- `playlist-apply`: a click anywhere on the row's tile, which is its `Apply` (or chevron → display), starts one rotation per screen, each showing the first item as a wallpaper of its own.
+- `playlist-rotate`: every interval the screen's backend is replaced with the next item. The row outlines the item each screen shows (green playing, amber paused).
+- `playlist-controls`: `Next wallpaper` and `Previous wallpaper` in the row's `⋮` menu while it plays (all its screens) and in the status bar (the shown screen), and in the tray while a playlist rotates. Pause in the status bar or tray freezes the backend and the clock; resume continues with the time left.
 - `playlist-manual-apply`: applying a wallpaper on a rotating screen ends its rotation first.
 - `playlist-cancel`: `Cancel` in the editor discards the draft.
 
 ## How to get to it (user POV)
 
-- Bottom bar `Playlists`, then `New Playlist`, a row's `Apply`, or a row's `⋮` menu.
-- A screen's spot in the status bar shows the wallpaper on it and the playlist it comes from, with previous, pause and next. Stop there ends the rotation and clears the screen.
+- Bottom bar `Playlists`, then `New playlist`, a row's tile, or a row's `⋮` menu.
+- A screen's spot in the status bar shows the wallpaper on it and the playlist it comes from, with previous, pause and next. Stop there ends the rotation and clears the screen. The rows have no Stop.
 
 ## Driving it with lwe
 
@@ -30,9 +31,9 @@ Preconditions:
 - Use a run-scoped name: `P=lwe-verify-$(basename $(readlink -f /tmp/lwe-verify/current))`. Run `$LWE drive count --role heading --name "$P" --exact`, which must print `0`.
 - Row XPath helper: `ROW="xpath=//h3[text()=\"$P\"]/ancestor::div[.//button[@aria-haspopup=\"menu\"]][1]//button[@aria-haspopup=\"menu\"]"`. Use `--nth 0` for the Apply chevron and `--nth 1` for the `⋮` actions menu.
 
-- **Open the editor.** Run `$LWE drive goto /playlists`, then `$LWE drive click --role button --name "New Playlist"`. `$LWE drive url` ends with `#/playlists/editor`, and `heading "New Playlist"` is visible.
-- **Fill.** Run `$LWE drive fill --role textbox --name "Playlist Name" --value "$P"`. Select two wallpapers by clicking their card headings: `$LWE drive click --role heading --name "<title>" --exact`, twice with different titles. Each gets a tick in its top left corner; tiles here have no Apply button. The text `Selected 2 wallpapers` appears.
-- **Save.** Run `$LWE drive click --role button --name "Save Playlist"`. The app returns to `/playlists`, and `$LWE drive wait --role heading --name "$P" --exact` succeeds. The row shows `2` and `1m`.
+- **Open the editor.** Run `$LWE drive goto /playlists`, then `$LWE drive click --role button --name "New playlist"`. `$LWE drive url` ends with `#/playlists/editor`, and `heading "New Playlist"` is visible.
+- **Fill.** Run `$LWE drive fill --role textbox --name "Playlist Name" --value "$P"`. Select two wallpapers by clicking their card headings: `$LWE drive click --role heading --name "<title>" --exact`, twice with different titles. Each gets a tick in its top left corner; tiles here have no Apply button. The section beside them says `2 wallpapers`.
+- **Save.** Run `$LWE drive click --role button --name Save --exact`. The app returns to `/playlists`, and `$LWE drive wait --role heading --name "$P" --exact` succeeds. The tile shows `2` beside a picture icon and `1 min` beside a clock.
 - **Side effect.** Run `$LWE db "SELECT name, delay FROM playlists WHERE name = '$P'"` and `$LWE db "SELECT i.position, i.wallpaper_id FROM playlist_items i JOIN playlists p ON p.id = i.playlist_id WHERE p.name = '$P' ORDER BY i.position"`: one row with `delay` 1 (minutes, whatever unit the editor shows), two items. `$LWE steam-config diff` prints `unchanged since launch`: the app never writes Steam's config.
 - **Persist.** Run `$LWE drive reload`, then `$LWE drive wait --role heading --name "$P" --exact`.
 - **Edit.** Run `$LWE drive click --css "$ROW" --nth 1`, then `$LWE drive click --role menuitem --name Edit`. The editor opens with the name prefilled. Change the interval, save, and confirm the row and the `playlists` row both show the new delay.
@@ -50,7 +51,7 @@ This machine may have no `linux-wallpaperengine`, Steam library or second monito
 Then check:
 
 - **Upgrade.** The hand-started `--playlist` backend is gone, the screen shows the item it saved, and `playlist_rotations` has its row. The log shows a new `--bg` backend every interval, one at a time.
-- **Controls.** Footer `Pause wallpaper`: the backend is in state `T`, the row is `paused` with `remaining_ms`; no switch while paused. `Resume wallpaper`: the switch comes `remaining_ms` later. Row and footer `Next wallpaper` / `Previous wallpaper` switch at once and restart the interval.
+- **Controls.** Footer `Pause wallpaper`: the backend is in state `T`, the row is `paused` with `remaining_ms`; no switch while paused. `Resume wallpaper`: the switch comes `remaining_ms` later. `Next wallpaper` / `Previous wallpaper` in the row's `⋮` menu and the footer switch at once and restart the interval.
 - **Manual apply.** Installed → a wallpaper → `Apply` on a rotating screen: its row is gone, `screen_state.playlist_id` is null, and no switch follows.
 - **Kill during the wait.** SIGKILL Electron's main process (the one whose environ has the run's `XDG_CONFIG_HOME`; backends keep running), copy `$RUN/config` into a new run folder, remove the `current` symlink, and launch that run before the deadline: the left backend is replaced by one showing the same item, and the switch comes at the saved `due_at`.
 - **Kill during the apply.** Watch the backend log and SIGKILL Electron as soon as a new line appears: the row is `applying`. After relaunching the copy, the screen shows that item, with one backend.
@@ -63,5 +64,7 @@ Then check:
 - **Every switch restarts the backend.** With a real backend, expect a moment between the old process stopping and the new one drawing.
 - `lwe cleanup` kills the backends of its run, so copy `$RUN/config` before cleaning up when a second launch should find them left over.
 - Delete has no confirmation dialog.
-- Row icon buttons are unnamed. Use the XPath helper rather than `--nth` across the whole page, because every row has the same two menu buttons.
+- Every row has the same two menu buttons, `Choose a display` and `More actions`. Use the XPath helper rather than `--nth` across the whole page.
+- The tile's `Apply` covers its name, so hovering or clicking the `heading` through Playwright times out. Point at the row instead.
+- Starting a playlist with `Shuffle` on saves its items in a new order, so its pictures change places.
 - Editor selection uses the same virtualized grid as Installed. Search inside the editor before clicking an offscreen title.
