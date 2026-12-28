@@ -15,6 +15,8 @@ function RootLayout() {
   })
   // The editor has its own navigation and needs the full height of the window.
   const path = useRouterState({ select: (state) => state.location.pathname })
+  // The library's grid and the playlists reach the window's edges
+  const fullWidth = path === '/' || path.startsWith('/playlists')
   if (standalone) return <Outlet />
   return (
     <ThemeProvider>
@@ -25,7 +27,7 @@ function RootLayout() {
               <Outlet />
             </main>
           ) : (
-            <AppShell className={path === '/' ? 'px-0' : undefined}>
+            <AppShell className={fullWidth ? 'px-0' : undefined}>
               <Outlet />
             </AppShell>
           )}
