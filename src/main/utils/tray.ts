@@ -1,13 +1,4 @@
-import {
-  app,
-  BrowserWindow,
-  Menu,
-  nativeImage,
-  nativeTheme,
-  Notification,
-  Tray,
-  type NativeImage,
-} from 'electron'
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, Notification, Tray } from 'electron'
 import { Cause, Effect, FiberSet, Stream, type Fiber, type Scope } from 'effect'
 import type { AppServices } from '../runtime'
 import { InvalidationService } from '../services/invalidation'
@@ -29,12 +20,8 @@ export interface AppTray {
 
 interface AppTrayOptions {
   mainWindow: BrowserWindow
-  appIcon: NativeImage
   isQuitting: () => boolean
 }
-
-// Standard tray icon size (22x22 ensures pixmap data is sent via SNI on Wayland)
-const TRAY_ICON_SIZE = 22
 
 // Menu icons follow the system theme so they stay legible on the bar's menu background
 const trayMenuIcon = (name: string) =>
@@ -70,7 +57,6 @@ const trayAction = <R>(
  */
 export const makeAppTray = Effect.fnUntraced(function* ({
   mainWindow,
-  appIcon,
   isQuitting,
 }: AppTrayOptions): Effect.fn.Return<AppTray, never, AppServices | Scope.Scope> {
   const supervisor = yield* SupervisorService
@@ -89,7 +75,8 @@ export const makeAppTray = Effect.fnUntraced(function* ({
   const stopAllWallpapers = call('wallpaper.stopWalpaper', {})
   let tray: Tray | null = null
   let startup: Fiber.Fiber<void> | null = null
-  const trayIcon = appIcon.resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE })
+  // A brighter cut of the logo, whose dark panes vanish this small. 22x22 ensures pixmap data is sent via SNI on Wayland
+  const trayIcon = nativeImage.createFromPath(resolveAssetPath('tray/logo.png'))
 
   const toggleMainWindow = (): void => {
     if (!mainWindow.isVisible()) {

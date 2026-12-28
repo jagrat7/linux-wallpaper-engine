@@ -219,9 +219,7 @@ void app.whenReady().then(() => {
 
     // The tray lives in the runtime's own scope, so disposing the runtime destroys it first
     appTray = runtime.runSync(
-      makeAppTray({ mainWindow, appIcon, isQuitting: () => isQuitting }).pipe(
-        Scope.provide(runtime.scope),
-      ),
+      makeAppTray({ mainWindow, isQuitting: () => isQuitting }).pipe(Scope.provide(runtime.scope)),
     )
 
     if (settings.getSetting('enableSystemTray')) appTray.ensure()
