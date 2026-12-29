@@ -153,6 +153,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     },
   })
 
+  const isSaving = useStore(form.store, (state) => state.isSubmitting)
   const split = useStore(form.store, (state) => state.values.split)
   const dayItems = useStore(form.store, (state) => state.values.items)
   const nightItems = useStore(form.store, (state) => state.values.dayNight.items)
@@ -239,7 +240,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     selectedSet,
     serverError,
     clearServerError,
-    isSaving: form.state.isSubmitting,
+    isSaving,
     handleToggleWallpaper,
     setItems,
     addWallpapers,

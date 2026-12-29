@@ -62,7 +62,10 @@ export function DayNightTimes({ form }: Pick<PlaylistEditorReturn, 'form'>) {
                   <Input
                     type="time"
                     aria-label={label}
-                    className={cn('h-8 w-auto px-1.5 text-sm', plainField)}
+                    className={cn(
+                      'h-8 w-auto px-1 text-sm [&::-webkit-calendar-picker-indicator]:hidden',
+                      plainField,
+                    )}
                     value={minutesToClock(field.state.value[key])}
                     onChange={(event) => {
                       const next = clockToMinutes(event.target.value)
