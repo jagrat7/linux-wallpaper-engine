@@ -10,7 +10,10 @@ import {
   makerTextureStem,
   type MakerAction,
 } from '@wallpaperx/contracts/maker'
-import { videoTexHeader } from '../../utils/tex'
+import type { Bitmap } from '@wallpaperx/puppet/sheet'
+import { MAKER_TEXTURE_SETTINGS, makerJson } from '../../utils/maker-project'
+import { encodePng } from '../../utils/png'
+import { TEX_FLAGS, encodeTex, videoTexHeader } from '../../utils/tex'
 
 // What adding pictures and adding models to a project both need.
 
@@ -169,4 +172,17 @@ export async function addVideo(
   await fs.writeFile(tex, videoTexHeader(width, height, size))
   await pipeline(createReadStream(copy), createWriteStream(tex, { flags: 'a' }))
   return stem
+}
+
+/** Adds pixels to a project as a picture and its texture. Returns the texture's stem. */
+export async function writeBitmap(dir: string, name: string, bitmap: Bitmap): Promise<string> {
+  // `freeAsset` takes a file's name, and a layer's can have dots in it
+  const texture = await freeAsset(dir, `${name.slice(0, 60)}.png`)
+  const file = path.join(dir, 'materials', texture)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(`${file}.png`, encodePng(bitmap))
+  await fs.writeFile(`${file}.tex-json`, makerJson(MAKER_TEXTURE_SETTINGS))
+  // Last: Wallpaper Engine compiles a texture older than its picture again
+  await fs.writeFile(`${file}.tex`, encodeTex({ ...bitmap, flags: TEX_FLAGS.clampUvs }))
+  return texture
 }

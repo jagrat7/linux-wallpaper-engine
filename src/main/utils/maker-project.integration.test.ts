@@ -217,6 +217,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canUsePaths: help.includes('paths'),
       canUseSceneApi: help.includes('scene-script'),
       canShareAnimations: help.includes('global-animations'),
+      canRigPuppets: help.includes('puppet-rigs'),
       projects: [],
     }
   })
@@ -385,6 +386,7 @@ async function testScripts(id: string, document: MakerDocument) {
     canUsePaths: false,
     canUseSceneApi: false,
     canShareAnimations: false,
+    canRigPuppets: false,
     projects: [],
   })
   const response = await makerPreviewResponse(
@@ -1381,6 +1383,7 @@ describe('scene project generator', () => {
         canUsePaths: false,
         canUseSceneApi: false,
         canShareAnimations: false,
+        canRigPuppets: false,
         projects: [],
       }))
       return response.text()

@@ -1,6 +1,6 @@
-# Editable puppet sources: PUED0002
+# Editable puppet sources: PUED0002 and PUED0003
 
-Wallpaper Engine 2.8.52 accepts hand-written `models/*_puppet.json` files through `resourcecompiler64.exe -mdl`. This is the editable source, distinct from the compiled `MDLV` container. The source version is the string `"PUED0002"`. A wrong version returns exit code 24; missing data generally returns 2, and an unreadable texture returns 1.
+Wallpaper Engine 2.8.52 accepts hand-written `models/*_puppet.json` files through `resourcecompiler64.exe -mdl`. This is the editable source, distinct from the compiled `MDLV` container. The source version is the string `"PUED0002"`. Wallpaper Engine 2.9.74 wants `"PUED0003"` instead, and the app writes that. A wrong version returns exit code 24; missing data generally returns 2, and an unreadable texture returns 1.
 
 Evidence: REA 7.0.0 with Ghidra 12.2, `FUN_14000e2c0` (67,286 bytes); channel helpers `FUN_14000c5b0`, `FUN_14000c300` and `FUN_1400ad0a0`; real compiler execution through `dev/re/tools/rc.sh`. The compiler SHA-256 is `c97fb3790a602a11c73e554932ebeccc3041ed0d4fae484abc9f778421d11f64`. Reproducer: `python3 -I -B dev/re/tools/puppet_probe.py`.
 
@@ -117,7 +117,7 @@ The combined fixture independently builds the mesh flags, stepped transform/alph
 
 Two pose/path controls prevent treating every first record as an identity delta. A root authored at x=10 with source translation keys 5→15 compiles to x=15→25, so frame zero intentionally differs from the bind. A z-angle channel from +170° to −170°, supplied in radians, compiles to `[2.9670596123, 0.0044505000, -2.9670596123]`; it travels through zero along the long arc. These establish sampled values and paths, not the original runtime's layer-composition rule. The direct writer rebuilds both native outputs byte for byte.
 
-The version-6 reader/writer also reproduces the corpus's controller tracks; source generation of controller tracks remains unverified. Morph-weight source generation is verified below. The complete layout, reserved metadata and verification coverage are documented in [mdl.md](mdl.md#mdla-animations-versions-1-3-5-6).
+The version-6 reader/writer also reproduces the corpus's controller tracks; source generation of controller tracks remains unverified. Morph-weight source generation is verified below. The complete layout, reserved metadata and verification coverage are documented in [mdl.md](mdl.md#mdla-animations-versions-1-3-5-6-7).
 
 ## Morph shapes and expression weights
 
@@ -130,6 +130,20 @@ The version-6 reader/writer also reproduces the corpus's controller tracks; sour
 An animated shape can instead be retained by `puppet.expressions[]`, for example `{"id":301,"blendshapematrix":[{"x":1,"y":0,"blendshapes":{"201":1}}]}`. An animation's `expressionchannels[]` then targets expression ID 301 with `animation` scalar keys. The probe's held 0→1 weight produces `[0,0,1]`; the bone tracks remain at rest so morph playback can be tested separately from skeletal movement.
 
 Native probes cover position changes, pure alpha changes, negative vector components, multiple shapes, modifier settings, unused-shape omission and animation. Four morph files are independently constructed from known vertex data, quantized samples and weights. See [mdl.md](mdl.md#mdmp-morph-geometry-version-1) for the 84-byte vertex format and quantization rules. The current evaluated Linux fork still ignores morph weights; see [../renderer-fork.md](../renderer-fork.md).
+
+## What 2.9 compiles
+
+Worked out from 2.9.74's `resourcecompiler64.exe` and checked by compiling sources with it and with `packages/puppet`, whose samples agree to three decimals.
+
+- **Key curves.** Between two keys the value follows a cubic. A handle's `x` counts in halves of the gap and its `y` in the key's own units, so the control points are at `x × gap / 2` and `value + y`.
+- **Softness** (`smoothing`) runs a spring over a clip's samples of place, turn and scale: `next = ((target − previous) · K / fps² + 1.9 previous − 0.9 before − target) · S + target`. Clips that loop run it twice, starting the second time from where the first ended.
+- **`wraploop`** closes the loop at frame `length` with the first key's value, and its front handle mirrored as the back one.
+- **Opacity** multiplies down from parent to child. **Priorities** are a bone's rank times 100 plus the offsets of the bones above it.
+- **Ties** are `blendrules` on the bone that is tied, not in its `constraints`. `mode: "origin"` takes only the place.
+- **Joint limits** compile to `ikrminl` and `ikrmaxl` from the angle between the two bones: `π − max` to `π − min` where the chain bends left, and `min − π` to `max − π` where it bends right.
+- **Reference pose.** An island of the mesh is moved by the pose of the bones that sit on it, so weights shared with a neighbour's bone don't stretch it.
+- **Clipping masks** compile to a record per mask: `u64` id, the texture's name, `u32` flags (1 brightens, 10 shows the outside, 4 hides the painted parts), then the clipped parts and the parts painted. The compiler wrote none for the sources tried, so this is from the reader in `wallpaper64.exe` only.
+- **Appearances** need `shapes` with bounds and anchors that were not worked out. This app compiles them as morphs that fold the other drawings away, which any version of the format can hold, and leaves the source out when exporting such a puppet for Wallpaper Engine.
 
 ## Installed Linux renderer
 

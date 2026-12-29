@@ -48,6 +48,7 @@ import {
   sourceValue,
 } from '@/lib/maker-media'
 import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
+import { AttachSettings } from './attach-settings'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
 import { BendSettings } from './bend-settings'
@@ -56,6 +57,8 @@ import { MaterialSettings } from './material-settings'
 import { MotionEditor } from './motion-editor'
 import { PathSettings } from './path-settings'
 import { SpriteSettings } from './sprite-settings'
+import { PictureActions } from './picture-actions'
+import { PuppetButton } from './puppet/puppet-button'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
@@ -210,7 +213,12 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           <BendSettings layer={layer} document={document} change={change} />
         </>
       )}
+      {!locked && <AttachSettings document={document} layer={layer} change={change} />}
+      {!locked && <PictureActions layer={layer} />}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
+      {layer.kind === 'image' && layer.puppet?.source && (
+        <PuppetButton layerId={layer.id} label="Edit puppet" />
+      )}
       {rig && (
         <PuppetAnimations
           layerId={layer.id}

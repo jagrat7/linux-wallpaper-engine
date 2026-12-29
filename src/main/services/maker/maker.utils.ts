@@ -35,12 +35,15 @@ import {
 import { copyMedia, openWallpaper } from '../../utils/maker-open'
 import { readOriginal, type MakerOriginal } from '../../utils/maker-source'
 import { readParticlePreset } from '../../utils/maker-particles'
+import { readMdl } from '../../utils/mdl'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { addEffect, readEffectFiles, withEffect, writeEffectFiles } from './maker.effects'
 import { addFile, addVideo, channels, exists, freeAsset, freeName, toRgba } from './maker.files'
 import { starterScene } from './maker.starter'
 import { placeNew } from '@wallpaperx/maker-space'
 import { addModel } from './maker.models'
+import { addPhotoshop, describePhotoshop, openPhotoshop } from './maker.photoshop'
+import { dropFoldedSources, editPuppet, sweepPuppets } from './maker.puppets'
 
 interface Picture {
   image: Electron.NativeImage
@@ -176,17 +179,33 @@ async function sweepMasks(dir: string) {
   const { document } = await readProject(path.basename(dir), dir)
   // A web page's own files are its business
   if (document.media) return
-  const saved = (
+  let saved = (
     await Promise.all(
       [MAKER_DOCUMENT_FILE, MAKER_SOURCE_FILE].map((file) =>
         fs.readFile(path.join(dir, file), 'utf8').catch(() => ''),
       ),
     )
   ).join('')
+  // An opened wallpaper's puppets are named in files of its own, so they stay
+  if (!document.source) await sweepPuppets(dir, saved)
   // Put together from masks, so the document names those and not them
   const built = buildProject(document, undefined, 'linux', await readOriginal(dir, document))
   const surfaces = new Set(built.surfaces.map(({ to }) => path.basename(to)))
   const masks = path.join(dir, 'materials', MAKER_MASK_DIR)
+  // Puppets name the masks that clip their parts in their own files
+  const models = path.join(dir, 'models')
+  for (const file of await fs.readdir(models).catch(() => [])) {
+    if (file.endsWith('_puppet.json')) {
+      saved += (await fs.readFile(path.join(models, file), 'utf8')).replaceAll('\\/', '/')
+    } else if (file.endsWith('.mdl')) {
+      try {
+        saved += JSON.stringify(readMdl(await fs.readFile(path.join(models, file))).masks)
+      } catch {
+        // Which masks a model of an unknown version uses can't be told, so all stay
+        return
+      }
+    }
+  }
   for (const file of await fs.readdir(masks).catch(() => [])) {
     if (saved.includes(`"${MAKER_MASK_DIR}/${path.parse(file).name}"`)) continue
     if (surfaces.has(path.parse(file).name)) continue
@@ -278,7 +297,10 @@ async function withPicture(action: CreateAction): Promise<CreateInput> {
 }
 
 /** What the installed Lovely can do; see `MakerSnapshot`. */
-export type MakerRenderer = Pick<MakerSnapshot, 'canAnimateModels' | 'canUsePaths'>
+export type MakerRenderer = Pick<
+  MakerSnapshot,
+  'canAnimateModels' | 'canUsePaths' | 'canRigPuppets'
+>
 const savedFormat = ({ canUsePaths }: MakerRenderer) => (canUsePaths ? 'paths' : 'linux')
 
 /** Reserves a fresh folder. A failed import must never leave a half-built project in Create. */
@@ -319,7 +341,10 @@ async function createProject(
       })
       document = { ...original.document, title: action.title }
       opened = await readOriginal(source, document)
-      if (native) await fs.rm(path.join(dir, MAKER_SOURCE_FILE), { force: true })
+      if (native) {
+        await fs.rm(path.join(dir, MAKER_SOURCE_FILE), { force: true })
+        await dropFoldedSources(dir)
+      }
     } else if ('media' in action) {
       const media = await copyMedia(action.media, dir)
       document = { ...newDocument(action.title, 1920, 1080, null), media }
@@ -351,6 +376,11 @@ async function createProject(
         document.layers[0] = { ...layer, animated: true }
         document = { ...document, scene: { values: { clearcolor: '0 0 0' } } }
       }
+    } else if ('photoshop' in action) {
+      const psd = await openPhotoshop(action.photoshop)
+      const blank = newDocument(action.title, psd.width, psd.height, null)
+      const source = { path: action.photoshop, as: action.as }
+      document = (await addPhotoshop(dir, blank, source, psd)).document
     } else if ('width' in action) {
       document = newDocument(action.title, action.width, action.height, null)
       if (action.template === '3d') {
@@ -393,6 +423,10 @@ export const writeAction = async (
 ): Promise<MakerResult> => {
   if (action.kind === 'create') return createProject(action, root, assetsDir, renderer)
 
+  if (action.kind === 'readPhotoshop') {
+    return { success: true, photoshop: describePhotoshop(await openPhotoshop(action.path)) }
+  }
+
   const dir = path.join(root, action.id)
   await fs.access(path.join(dir, MAKER_DOCUMENT_FILE))
 
@@ -412,6 +446,9 @@ export const writeAction = async (
     return { success: true, file: await addFile(dir, action) }
   }
   await sweepMasks(dir)
+  if (action.kind === 'puppet') {
+    return { success: true, puppet: await editPuppet(dir, action, renderer.canRigPuppets) }
+  }
   const write = async (document: MakerDocument) =>
     writeProject(
       dir,
@@ -489,9 +526,20 @@ export const writeAction = async (
       video: true,
     }))
   } else if (action.kind === 'addModel') {
-    const added = await addModel(dir, action, assetsDir, renderer.canAnimateModels)
+    const added = await addModel(
+      dir,
+      action,
+      assetsDir,
+      renderer.canAnimateModels,
+      renderer.canRigPuppets,
+    )
     if ('models' in added) return { success: true, models: added.models }
     await addLayer(added.layer, action.ownSize)
+    return { success: true, project: await readProject(action.id, dir), note: added.note }
+  } else if (action.kind === 'addPhotoshop') {
+    const { document } = await readProject(action.id, dir)
+    const added = await addPhotoshop(dir, document, action, await openPhotoshop(action.path))
+    await writeProject(dir, buildProject(added.document), assetsDir)
     return { success: true, project: await readProject(action.id, dir), note: added.note }
   } else {
     await write(action.document)

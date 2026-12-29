@@ -109,15 +109,20 @@ export async function pickSound(file: File): Promise<MakerImageInput> {
   return readImage(file)
 }
 
+/** Where a picked file is on disk, for the service to read. */
+export function pathOf(file: File, noun: string): string {
+  const path = window.electronRpc?.filePath(file)
+  if (!path) throw new Error(`${noun} can only be added in the app window`)
+  return path
+}
+
 /** Where a picked model is on disk; the service finds the files it uses from there. */
 export function pickModel(file: File): string {
   const name = file.name.toLowerCase()
   if (!MAKER_MODEL_EXTENSIONS.some((allowed) => name.endsWith(allowed))) {
     throw new Error('Pick a .mdl, OBJ or FBX file, a puppet’s .json or a scene.pkg')
   }
-  const path = window.electronRpc?.filePath(file)
-  if (!path) throw new Error('Models can only be added in the app window')
-  return path
+  return pathOf(file, 'Models')
 }
 
 /** Where a picked video or web page is on disk; the service copies it from there. */
@@ -387,7 +392,11 @@ export function removeLayer(document: MakerDocument, id: number): MakerDocument 
     .reduce((current, layer) => regroup(current, layer.id, undefined), free)
   return pruneProperties({
     ...freed,
-    layers: freed.layers.filter((layer) => layer.id !== id),
+    layers: freed.layers
+      .filter((layer) => layer.id !== id)
+      .map((layer) =>
+        'attach' in layer && layer.attach?.layer === id ? { ...layer, attach: undefined } : layer,
+      ),
   })
 }
 
@@ -519,9 +528,13 @@ export function moveLayer(
   const within = layersWithin(document, id)
   return {
     ...document,
-    layers: document.layers.map((current) =>
-      current.id === id || within.has(current.id) ? translateLayer(current, dx, dy) : current,
-    ),
+    layers: document.layers.map((current) => {
+      const follows =
+        current.id === id ||
+        within.has(current.id) ||
+        ('attach' in current && current.attach?.layer === id)
+      return follows ? translateLayer(current, dx, dy) : current
+    }),
   }
 }
 

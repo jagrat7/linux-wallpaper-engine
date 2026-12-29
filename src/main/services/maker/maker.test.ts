@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { writePsdBuffer, type Layer } from 'ag-psd'
 import { Effect, Fiber, Stream } from 'effect'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import { findMakerEffect, type MakerDocument, type MakerResult } from '@wallpaperx/contracts/maker'
@@ -245,6 +246,7 @@ describe('MakerService', () => {
       canUsePaths: false,
       canUseSceneApi: false,
       canShareAnimations: false,
+      canRigPuppets: false,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })
@@ -581,15 +583,99 @@ describe('MakerService', () => {
           faces: [[0, 1, 2]],
           bones: [{ origin: '0 0 0', angles: '0 0 0', parent: -1 }],
         },
-        animations: [{ id: 5, name: 'Wave', mode: 'loop', fps: 30, length: 10 }],
+        animations: [{ id: 5, name: 'Wave', mode: 'loop', fps: 30, length: 10, curve: 'mine' }],
+        later: { kept: true },
       }
       const file = writeModelFile(source, 'Hero_puppet.json', Buffer.from(JSON.stringify(puppet)))
       expect(await add(file)).toMatchObject({ success: true })
       expect(json('maker.json').layers[1]).toMatchObject({
         name: 'Hero',
-        puppet: { model: 'models/hero.mdl', clips: [{ id: 5, name: 'Wave', frames: 10 }] },
+        puppet: {
+          model: 'models/hero_puppet.mdl',
+          source: true,
+          clips: [{ id: 5, name: 'Wave', frames: 10 }],
+        },
       })
       expect(json('materials/hero.json').passes[0].textures).toEqual(['hero'])
+      // Its source goes along, with fields this app doesn't know
+      expect(json('models/hero_puppet.json')).toMatchObject({
+        later: { kept: true },
+        puppet: { texture: '../materials/hero', material: 'hero' },
+        animations: [{ id: 5, name: 'Wave', curve: 'mine' }],
+      })
+    })
+
+    it('brings a puppet’s clipping masks, and leaves them out for a renderer that refuses them', async () => {
+      writeMaterial(source, 'Hero', [255, 0, 0], 64)
+      writeMaterial(source, 'masks/shade', [255, 0, 0], 64)
+      const puppet = {
+        version: 'PUED0003',
+        puppet: {
+          texture: '../materials/Hero',
+          material: 'Hero',
+          vertices: ['-32 32', '32 32', '0 -32'].map((place) => ({
+            position: `${place} 0`,
+            uvs: '0 0',
+            vertexisland: 1,
+          })),
+          faces: [[0, 1, 2]],
+          bones: [{ id: 1, origin: '0 0 0', angles: '0 0 0', parent: -1 }],
+          vertexislands: [{ id: 1, clippingmaskid: 4 }],
+          clippingmasks: [{ id: 4, texture: 'masks/shade' }],
+        },
+        animations: [],
+      }
+      const file = writeModelFile(source, 'Hero_puppet.json', Buffer.from(JSON.stringify(puppet)))
+      expect(await add(file)).toMatchObject({ success: true })
+      expect(readMdl(read('models/hero_puppet.mdl')).masks).toEqual([])
+      expect(json('models/hero_puppet.json').puppet.clippingmasks).toMatchObject([{ id: 4 }])
+      // Still there after the edits that clear away old masks
+      expect(await app.run(save('Later'))).toMatchObject({ success: true })
+      expect(read('materials/masks/shade.tex').length).toBeGreaterThan(0)
+    })
+
+    it('keeps a puppet edited here as Wallpaper Engine does, and gives it back', async () => {
+      writeMaterial(project, 'hero', [255, 0, 0], 64)
+      const puppet = (origin: string) =>
+        JSON.stringify({
+          version: 'PUED0003',
+          puppet: {
+            texture: '../materials/hero',
+            material: 'hero',
+            vertices: ['-32 32', '32 32', '0 -32'].map((place) => ({
+              position: `${place} 0`,
+              uvs: '0 0',
+              indices: '1 1 1 1',
+              weights: '1 0 0 0',
+            })),
+            faces: [[0, 1, 2]],
+            bones: [{ id: 1, name: 'Root', origin, angles: '0 0 0', parent: -1 }],
+            attachments: [
+              { name: 'Hand', parent: 1, transform: '1 0 0 0 0 1 0 0 0 0 1 0 10 4 0 1' },
+            ],
+          },
+          animations: [],
+        })
+      const edit = (change: { source?: string; model?: string }) =>
+        app.run(maker.mutate({ kind: 'puppet', id: ID, texture: 'hero', ...change }))
+      const saved = await edit({ source: puppet('2 0 0') })
+      if (!saved.success) throw new Error(saved.error)
+      if (!saved.puppet?.model) throw new Error('not saved')
+      const { model } = saved.puppet
+      expect(saved.puppet).toMatchObject({ clips: [], points: [{ name: 'Hand', place: [44, 28] }] })
+      expect(readMdl(read(model))).toMatchObject({ puppet: true })
+      // Another edit is another file, so undoing one only names the file before
+      const again = await edit({ source: puppet('4 0 0') })
+      expect(again).toMatchObject({
+        success: true,
+        puppet: { model: expect.not.stringContaining(model) },
+      })
+      expect(await edit({ model })).toMatchObject({
+        puppet: {
+          source: puppet('2 0 0'),
+          image: expect.stringMatching(/^data:image\/png;base64,/),
+        },
+      })
     })
 
     it('makes a 3D model of an OBJ file, and says which pictures it lacks', async () => {
@@ -756,6 +842,128 @@ describe('MakerService', () => {
         })
       }
       expect(files()).toEqual(before)
+    })
+  })
+
+  describe('with a Photoshop file', () => {
+    const painted = (name: string, [left, top, width, height]: readonly number[]) => ({
+      name,
+      left,
+      top,
+      imageData: {
+        width,
+        height,
+        data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, at) =>
+          at % 4 === 3 ? 255 : 200,
+        ),
+      },
+    })
+    const file = () => path.join(project, 'art.psd')
+    const write = (children: Layer[]) =>
+      fs.writeFileSync(file(), writePsdBuffer({ width: 320, height: 180, children }))
+    const add = async (as: 'layers' | 'puppet', replace?: number) => {
+      const result = await app.run(
+        maker.mutate({ kind: 'addPhotoshop', id: ID, path: file(), as, replace }),
+      )
+      if (!result.success || !result.project) throw new Error(result.success ? '' : result.error)
+      const { document } = result.project
+      return { document, layers: document.layers.slice(1), note: result.note }
+    }
+
+    it('adds its layers where they are in it, and brings changes over later', async () => {
+      const hero = (x: number) => ({ name: 'Hero', children: [painted('Face', [x, 40, 20, 20])] })
+      write([painted('Sky', [0, 0, 320, 180]), hero(100)])
+      const { layers } = await add('layers')
+      // Twice as large, to fill the canvas as the file does
+      expect(layers).toMatchObject([
+        { kind: 'image', name: 'Sky', origin: [320, 180], scale: [2, 2] },
+        { kind: 'group', name: 'Hero' },
+        { kind: 'image', name: 'Face', origin: [220, 100], size: [20, 20] },
+      ])
+      const [sky, group, face] = layers
+      expect(face).toHaveProperty('parent', group.id)
+
+      write([painted('Sky', [0, 0, 320, 180]), hero(110), painted('Moon', [0, 0, 9, 9])])
+      const next = await add('layers', sky.id)
+      expect(next.note).toBe('Changed: Face. New: Moon')
+      // Fading it in the file fades it here
+      write([
+        { ...painted('Sky', [0, 0, 320, 180]), opacity: 0.5 },
+        hero(110),
+        painted('Moon', [0, 0, 9, 9]),
+      ])
+      const faded = await add('layers', sky.id)
+      expect(faded.note).toBe('Changed: Sky')
+      expect(faded.layers[0]).toHaveProperty('alpha', expect.closeTo(0.5, 1))
+
+      expect(next.layers).toMatchObject([
+        sky,
+        group,
+        { id: face.id, origin: [240, 100] },
+        { name: 'Moon' },
+      ])
+    })
+
+    it('makes a puppet of its Rig group, whose motions outlive a change of the drawing', async () => {
+      const rig = (arm: number) => {
+        const skin = [painted('joint', [176, 70, 4, 4]), painted('Skin', [170, 66, arm, 12])]
+        const body = [painted('Shape', [140, 60, 40, 80]), { name: 'Arm', children: skin }]
+        return [{ name: 'Rig', children: [{ name: 'Body', children: body }] }]
+      }
+      write(rig(50))
+      const { document, layers } = await add('puppet')
+      const [puppet] = layers
+      if (puppet.kind !== 'image' || !puppet.puppet || !puppet.texture) {
+        throw new Error('expected a puppet')
+      }
+      const source = JSON.parse(
+        fs.readFileSync(path.join(project, puppet.puppet.model.replace('.mdl', '.json')), 'utf8'),
+      )
+      expect(source.puppet.bones).toMatchObject([{ name: 'Body' }, { name: 'Arm', parent: 0 }])
+
+      const turn = { c0: [], c1: [], c2: [{ frame: 0, value: 1 }] }
+      const wave = {
+        id: 3,
+        name: 'Wave',
+        mode: 'loop',
+        fps: 30,
+        length: 10,
+        bones: [{ id: 2, angles: turn }],
+      }
+      // Its arm is renamed, turned about another place, and painted
+      const [body, arm] = source.puppet.bones
+      const [x, y] = arm.origin.split(' ').map(Number)
+      const [first, ...others] = source.puppet.vertices
+      const moved = {
+        ...source.puppet,
+        bones: [body, { ...arm, name: 'Wing', origin: `${x + 5} ${y} 0` }],
+        vertices: [{ ...first, weights: '0.5 0.5 0 0' }, ...others],
+      }
+      const edited = await app.run(
+        maker.mutate({
+          kind: 'puppet',
+          id: ID,
+          texture: puppet.texture,
+          source: JSON.stringify({ ...source, puppet: moved, animations: [wave] }),
+        }),
+      )
+      if (!edited.success || !edited.puppet?.model) throw new Error('not saved')
+      const waving = { ...puppet, puppet: { ...puppet.puppet, model: edited.puppet.model } }
+      const changed = { ...document, layers: [document.layers[0], waving] }
+      await app.run(maker.mutate({ kind: 'save', id: ID, document: changed }))
+
+      write(rig(70))
+      const next = await add('puppet', puppet.id)
+      expect(next.note).toBe('Changed: Arm. Not kept: Painted weights and changes to the mesh')
+      const [updated] = next.layers
+      if (updated.kind !== 'image' || !updated.puppet) throw new Error('expected a puppet')
+      const now = JSON.parse(
+        fs.readFileSync(path.join(project, updated.puppet.model.replace('.mdl', '.json')), 'utf8'),
+      )
+      expect(now.puppet.bones[1].name).toBe('Wing')
+      const [home] = now.wallpaperx.homes['Body/Arm']
+      expect(Number(now.puppet.bones[1].origin.split(' ')[0])).toBe(home + 5)
+      expect(next.layers).toMatchObject([{ id: puppet.id, puppet: { clips: [{ name: 'Wave' }] } }])
     })
   })
 })

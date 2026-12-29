@@ -694,11 +694,48 @@ const Rig = {
   /** The ones that play, applied in order. */
   animations: Schema.mutable(Schema.Array(MakerAnimation)),
 }
+/** What a Photoshop file is added as: one picture, a picture for each layer, or a character. */
+export const MAKER_PHOTOSHOP_MODES = ['picture', 'layers', 'puppet'] as const
+export type MakerPhotoshopMode = (typeof MAKER_PHOTOSHOP_MODES)[number]
+
+/** Which part of which Photoshop file a picture is. */
+const MakerPhotoshopLink = Schema.Struct({
+  path: Schema.String,
+  as: Schema.Literals(MAKER_PHOTOSHOP_MODES),
+  /** The layer it is, with the groups it is in; none when it is the whole file. */
+  layer: Schema.optional(Schema.String),
+  /** Where its middle is in the file, to follow it when it moves there. */
+  place: Schema.optional(Pair),
+  /** How it looked there, to tell what changed there from what was changed here. */
+  look: Schema.optional(
+    Schema.Struct({ opacity: Schema.Finite, blend: Schema.String, visible: Schema.Boolean }),
+  ),
+})
+
 export const MakerRig = Schema.Struct(Rig)
 export type MakerRig = typeof MakerRig.Type
 
 /** The mesh and skeleton that bend a picture, and the animations it plays. */
-export const MakerPuppet = Schema.Struct({ model: ModelFile, ...Rig })
+export const MakerPuppet = Schema.Struct({
+  model: ModelFile,
+  /** Its `_puppet.json` is beside the model, so it can be edited here. */
+  source: Schema.optional(Schema.Boolean),
+  /** Its mesh, bones and motions were made here, for a picture that is still a plain one. */
+  drawn: Schema.optional(Schema.Boolean),
+  /** Named points on its bones that other layers can move with. */
+  points: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        /** Where it rests, in the picture's own pixels from its top left. */
+        place: Pair,
+        /** How far it is turned there, clockwise in degrees. */
+        angle: Schema.Finite,
+      }),
+    ),
+  ),
+  ...Rig,
+})
 export type MakerPuppet = typeof MakerPuppet.Type
 
 /** How a bone moves besides swinging: not at all, springing after what it hangs on, or hanging. */
@@ -819,6 +856,8 @@ const LayerAngles = {
 
 const DrawnLayer = {
   follow: Follow,
+  /** Moves with a point on a puppet's bone. Its origin is still its place on the canvas, at rest. */
+  attach: Schema.optional(Schema.Struct({ layer: ObjectId, point: Schema.String })),
   ...MakerLayerBase,
   ...LayerAngles,
   /** Draws the near side larger. Particles default to their preset's projection. */
@@ -872,6 +911,8 @@ export const MakerLayer = Schema.Union([
     /** How light and what is below act on the picture. */
     material: Schema.optional(MakerPictureMaterial),
     puppet: Schema.optional(MakerPuppet),
+    /** The Photoshop file it came from, to bring changes in it over. */
+    photoshop: Schema.optional(MakerPhotoshopLink),
     /** Bones placed on it here; a picture that came as a puppet has its own. */
     skeleton: Schema.optional(MakerSkeleton),
     /** The picture's size in pixels. */
@@ -1304,6 +1345,13 @@ export const MakerAction = Schema.Union([
     title: Schema.Trim.check(Schema.isNonEmpty()),
     picture: Schema.String,
   }),
+  /** A Photoshop file as a scene of its own size. */
+  Schema.Struct({
+    kind: Schema.Literal('create'),
+    title: Schema.Trim.check(Schema.isNonEmpty()),
+    photoshop: Schema.String,
+    as: Schema.Literals(MAKER_PHOTOSHOP_MODES),
+  }),
   /** A blank 2D scene, with no imported files and no layers, or the 3D template. */
   Schema.Struct({
     kind: Schema.Literal('create'),
@@ -1393,6 +1441,27 @@ export const MakerAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal('findEffects'),
     folder: Schema.optional(Schema.String),
+  }),
+  /** What is in a Photoshop file, to choose what to add it as. */
+  Schema.Struct({ kind: Schema.Literal('readPhotoshop'), path: Schema.String }),
+  /** A Photoshop file as new layers, or its changes for the layers that `replace` came with. */
+  Schema.Struct({
+    kind: Schema.Literal('addPhotoshop'),
+    id: MakerProjectId,
+    path: Schema.String,
+    as: Schema.Literals(MAKER_PHOTOSHOP_MODES),
+    replace: Schema.optional(ObjectId),
+  }),
+  /**
+   * A picture's puppet to edit: the `_puppet.json` of `model`, and the picture. With a `source`, a
+   * puppet's file made of that source instead.
+   */
+  Schema.Struct({
+    kind: Schema.Literal('puppet'),
+    id: MakerProjectId,
+    texture: Stem,
+    model: Schema.optional(ModelFile),
+    source: Schema.optional(Schema.String),
   }),
   /** Regenerate a project's files from an edited document */
   Schema.Struct({ kind: Schema.Literal('save'), id: MakerProjectId, document: MakerDocument }),
@@ -1531,7 +1600,34 @@ export interface MakerSnapshot {
   canUseSceneApi: boolean
   /** Whether it plays animations several layers share, and ones that follow the time of day. */
   canShareAnimations: boolean
+  /** Whether it draws clipping masks, shapes and swapped drawings of puppets, and attached layers. */
+  canRigPuppets: boolean
   projects: MakerProject[]
+}
+
+/** A puppet as read, with its picture as a data URL, or as saved, with the model and its animations. */
+export interface MakerPuppetFile {
+  source?: string
+  image?: string
+  model?: string
+  clips?: MakerRig['clips'][number][]
+  points?: MakerPuppet['points']
+}
+
+/** What a Photoshop file holds. */
+export interface MakerPhotoshop {
+  width: number
+  height: number
+  /** How many of its layers have something drawn on them. */
+  layers: number
+  /** The character in its `Rig` group. */
+  rig?: {
+    joints: number
+    /** What comes out different from the file. */
+    warnings: string[]
+    /** What has to be put right in the file first. */
+    blocking: string[]
+  }
 }
 
 export type MakerResult =
@@ -1562,6 +1658,8 @@ export type MakerResult =
       files?: MakerEffectFile[]
       /** The effects found to import. */
       found?: MakerFoundEffect[]
+      puppet?: MakerPuppetFile
+      photoshop?: MakerPhotoshop
     }
   | { success: false; error: string }
 
@@ -1576,12 +1674,17 @@ export const MAKER_SOURCE_FILE = 'maker-source.json'
 /** The protocol the live preview's frames are fetched from. */
 export const MAKER_PREVIEW_SCHEME = 'maker-preview'
 /**
- * Models in Wallpaper Engine's `assets/datasets`, from 2.9 on: how near each part of a picture is,
- * and what each part shows. The preview protocol serves them from the user's own install.
+ * Models in Wallpaper Engine's `assets/datasets`, from 2.9 on. The preview protocol serves them from
+ * the user's own install.
  */
 export const MAKER_MODELS = {
+  /** How near each part of a picture is, and what each part shows. */
   depth: 'depth_anything_v2_small.onnx',
   segmentation: 'efficientvit_seg_b1_ade20k.onnx',
+  /** What a click on a picture picks, in two halves, and what goes behind what was cut out. */
+  look: 'sam2.1_hiera_tiny.encoder.onnx',
+  pick: 'sam2.1_hiera_tiny.decoder.onnx',
+  fill: 'inpainting_lama_2025jan.onnx',
 } as const
 export type MakerModelName = keyof typeof MAKER_MODELS
 /** Frames a second the live preview plays at. */
@@ -1606,6 +1709,9 @@ export const MAKER_IMAGE_TYPES = ['image/png', 'image/jpeg', '.tga'] as const
 export const MAKER_LAYER_IMAGES = [...MAKER_IMAGE_TYPES, 'image/gif'] as const
 /** Files a puppet or 3D model can be added from. */
 export const MAKER_MODEL_EXTENSIONS = ['.mdl', '.pkg', '.json', '.obj', '.fbx'] as const
+
+/** Photoshop files, small and large. */
+export const MAKER_PHOTOSHOP_EXTENSIONS = ['.psd', '.psb'] as const
 
 /** Audio a sound layer takes, by file extension: what Wallpaper Engine imports. */
 export const MAKER_SOUND_EXTENSIONS = ['.mp3', '.ogg', '.wav', '.flac'] as const

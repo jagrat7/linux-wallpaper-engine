@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import {
   MAKER_LAYER_IMAGES,
+  MAKER_PHOTOSHOP_EXTENSIONS,
   MAKER_MODEL_EXTENSIONS,
   MAKER_SOUND_EXTENSIONS,
   MAKER_VIDEO_EXTENSION,
@@ -44,6 +45,7 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Input } from '@/components/ui/input'
 import { useMakerEditor } from '@/hooks/use-maker-editor'
 import { TextureContext, useMaskPainting } from '@/hooks/use-mask-painting'
+import { isPhotoshop, usePhotoshop } from '@/hooks/use-photoshop'
 import {
   addEffectLayer,
   addEffect,
@@ -71,7 +73,6 @@ import { call, rpcCalls, rpcMutation, useAtomCall } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { isElectronRenderer } from '@/lib/platform'
 import { AddLayerMenu } from './add-layer-menu'
-import { BoneContext } from './bone-context'
 import { useSpaceView } from '@/hooks/use-space-view'
 import { addCameraLayer } from '@/lib/maker-space'
 import { placeNew } from '@wallpaperx/maker-space'
@@ -108,6 +109,8 @@ import { EditorDock, useEditorLog, type Dock } from './editor-dock'
 import { AssetBrowser } from './asset-browser'
 import { RendererContext } from './renderer-context'
 import { PreviewTools, useEditorView } from './preview-tools'
+import { PhotoshopDialog } from './photoshop-dialog'
+import { PictureTools } from './picture-tools'
 import { ProjectDialog, type ProjectOperation } from './project-dialog'
 import { VideoDialog } from './video-dialog'
 
@@ -124,7 +127,7 @@ const isTyping = (target: EventTarget | null) =>
 
 /** Layers made from a picked file, and the files each takes. */
 const FILE_LAYERS = [
-  { kind: 'image', accept: MAKER_LAYER_IMAGES.join(',') },
+  { kind: 'image', accept: [...MAKER_LAYER_IMAGES, ...MAKER_PHOTOSHOP_EXTENSIONS].join(',') },
   { kind: 'sound', accept: MAKER_SOUND_EXTENSIONS.join(',') },
   { kind: 'model', accept: MAKER_MODEL_EXTENSIONS.join(',') },
   { kind: 'video', accept: MAKER_VIDEO_EXTENSION },
@@ -158,8 +161,10 @@ export function MakerEditor({
   // The row picked under the layer; unset, or gone after an undo, it is the layer's first
   const [pickedPart, setPickedPart] = useState<LayerPart | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [addingImage, setAddingImage] = useState(false)
+  const photoshop = usePhotoshop(setMessage)
   // The picture whose bones are being placed, and the picked one
   const [bones, setBones] = useState<{ layerId: number; bone: number | null } | null>(null)
   const addFileLayer = useAtomSet(addFileAtom, { mode: 'promise' })
@@ -460,8 +465,9 @@ export function MakerEditor({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const addFile = (file: File, kind: FileLayer) =>
-    addLayerFrom(kind === 'image' ? 'picture' : kind, async () =>
+  const addFile = async (file: File, kind: FileLayer) => {
+    if (isPhotoshop(file)) return photoshop.open(file)
+    return addLayerFrom(kind === 'image' ? 'picture' : kind, async () =>
       kind === 'image'
         ? { kind: 'addImage', id: project.id, image: (await pickImage(file)).image }
         : kind === 'sound'
@@ -470,6 +476,7 @@ export function MakerEditor({
             ? { kind: 'addVideo', id: project.id, ...(await pickVideo(file)) }
             : { kind: 'addModel', id: project.id, path: pickModel(file), ...modelImport.current },
     )
+  }
 
   // Has the service add a layer made from a file; `read` reads it, or throws an error to show
   const addLayerFrom = async (noun: string, read: () => Promise<MakerAction>) => {
@@ -492,8 +499,9 @@ export function MakerEditor({
         return
       }
       editor.replace(result.project.document)
-      pick(result.project.document.layers.at(-1)?.id ?? 0)
-      setMessage(result.note ?? null)
+      const replaced = added.kind === 'addPhotoshop' ? added.replace : undefined
+      pick(replaced ?? result.project.document.layers.at(-1)?.id ?? 0)
+      setNote(result.note ?? null)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : `The ${noun} could not be added`)
     } finally {
@@ -584,7 +592,25 @@ export function MakerEditor({
       <SpaceContext value={{ view: space, timeline: () => openDock('timeline') }}>
         <MediaContext value={{ importFile, canPlayMedia: snapshot.canPlayMedia }}>
           <TextureContext value={masks.context}>
-            <BoneContext value={{ editing: boned && bones, edit: setBones }}>
+            <PictureTools
+              bones={{ editing: boned && bones, edit: setBones }}
+              projectId={project.id}
+              document={document}
+              change={change}
+              select={pick}
+              importTexture={importTexture}
+              updatePhotoshop={(replace, { path, as }) =>
+                void addLayerFrom('Photoshop file', async () => ({
+                  kind: 'addPhotoshop',
+                  id: project.id,
+                  path,
+                  as,
+                  replace,
+                }))
+              }
+              onError={setMessage}
+              onNote={setNote}
+            >
               {/* Held still while a picture is added, since the document it comes back in replaces this one */}
               <div
                 ref={sidebar}
@@ -691,6 +717,7 @@ export function MakerEditor({
                   setMessage={setMessage}
                   className="bg-destructive/10 mx-3 mt-3 mb-0"
                 />
+                <ErrorMessage note message={note} setMessage={setNote} className="mx-3 mt-3 mb-0" />
 
                 <EditorWorkspace
                   key={String(split)}
@@ -1002,6 +1029,17 @@ export function MakerEditor({
                     }}
                   />
                 ))}
+                <PhotoshopDialog
+                  photoshop={photoshop}
+                  onPick={(path, as) =>
+                    void addLayerFrom('Photoshop file', async () => ({
+                      kind: 'addPhotoshop',
+                      id: project.id,
+                      path,
+                      as,
+                    }))
+                  }
+                />
                 <ModelImportDialog
                   canPaint={snapshot.canPlayMotion}
                   open={importing}
@@ -1062,7 +1100,7 @@ export function MakerEditor({
               <p role="status" className="sr-only">
                 {addingImage && 'Adding layer'}
               </p>
-            </BoneContext>
+            </PictureTools>
           </TextureContext>
         </MediaContext>
       </SpaceContext>

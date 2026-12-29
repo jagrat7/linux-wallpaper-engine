@@ -591,6 +591,38 @@ function flatLight(
   animate(object, layer, 'angles', 0, timing, frame, (v, axis) => toRadians(axis === 2 ? -v : v))
 }
 
+/**
+ * Where a layer is from the point of a puppet it moves with, as scene.json places it: along the
+ * point's own axes, with Y up. It takes on how the puppet is turned and sized, so `turn` and
+ * `scale` are what its own must make up for. Null when that puppet or point is gone.
+ */
+export function attachedPlace(
+  layer: MakerLayer,
+  layers: readonly MakerLayer[],
+): { origin: [number, number]; turn: number; scale: [number, number] } | null {
+  const attach = 'attach' in layer ? layer.attach : undefined
+  const puppet = layers.find(({ id }) => id === attach?.layer)
+  if (puppet?.kind !== 'image') return null
+  const point = puppet.puppet?.points?.find(({ name }) => name === attach?.point)
+  if (!point) return null
+  const turn = (degrees: number, [x, y]: readonly [number, number]): [number, number] => {
+    const [cos, sin] = [Math.cos, Math.sin].map((part) => part((degrees * Math.PI) / 180))
+    return [cos * x - sin * y, sin * x + cos * y]
+  }
+  const rotation = puppet.rotation ?? 0
+  const [px, py] = turn(rotation, [
+    (point.place[0] - puppet.size[0] / 2) * puppet.scale[0],
+    (point.place[1] - puppet.size[1] / 2) * puppet.scale[1],
+  ])
+  const away = turn(-rotation, [
+    layer.origin[0] - puppet.origin[0] - px,
+    layer.origin[1] - puppet.origin[1] - py,
+  ])
+  const scale: [number, number] = [puppet.scale[0] || 1, puppet.scale[1] || 1]
+  const [x, y] = turn(-point.angle, [away[0] / scale[0], away[1] / scale[1]])
+  return { origin: [x, -y], turn: rotation + point.angle, scale }
+}
+
 function layerObject(
   layer: MakerLayer,
   known: ReadonlySet<string>,
@@ -601,6 +633,7 @@ function layerObject(
   modelStem?: string,
   native = false,
   space = false,
+  attached: ReturnType<typeof attachedPlace> = null,
 ): Record<string, unknown> | null {
   const { height } = canvas
   // The editor leaves out fields at their defaults; a hidden or bound `visible` is not one. A
@@ -619,17 +652,26 @@ function layerObject(
     !space &&
     ((layer.kind !== 'particle' && 'perspective' in layer && layer.perspective) ||
       (group?.kind === 'image' && group.perspective))
-  const scale = isMakerLayerTurnable(layer) && layer.scale
+  // What a layer on a puppet's point takes on from it is taken off again
+  const taken = attached ?? { turn: 0, scale: [1, 1] }
+  const turnable = isMakerLayerTurnable(layer)
+  const own = (turnable && layer.scale) || [1, 1]
+  const scale = turnable && ([own[0] / taken.scale[0], own[1] / taken.scale[1]] as const)
+  const rotation = turnable ? (layer.rotation ?? 0) - taken.turn : 0
   const base = {
     disablepropagation: false,
     id: layer.id,
     name: layer.name,
     ...(layer.locked && { locktransforms: true }),
-    origin: vector(layer.origin[0] - x, y - layer.origin[1], 0),
+    origin: attached
+      ? vector(...attached.origin, 0)
+      : vector(layer.origin[0] - x, y - layer.origin[1], 0),
     ...(group && { parent }),
+    ...(attached &&
+      'attach' in layer && { parent: layer.attach?.layer, attachment: layer.attach?.point }),
     ...(scale && (scale[0] !== 1 || scale[1] !== 1) && { scale: vector(...scale, 1) }),
-    ...(isMakerLayerTurnable(layer) &&
-      (layer.tiltX || layer.tiltY || layer.rotation) && { angles: layerAngles(layer) }),
+    ...(turnable &&
+      (layer.tiltX || layer.tiltY || rotation) && { angles: layerAngles({ ...layer, rotation }) }),
     ...(perspective && { perspective }),
     ...(depth && (depth[0] !== 1 || depth[1] !== 1) && { parallaxDepth: vector(...depth) }),
     ...(visible !== true && { visible }),
@@ -646,19 +688,24 @@ function layerObject(
       value: MakerValue,
       convert?: (value: number, axis: number) => number,
     ) => animate(base, layer, key, value, timing, frame, convert)
-    const placed = isMakerLayerTurnable(layer)
-    if (placed || space)
+    if ((turnable || space) && !attached)
       apply(
         'origin',
         base.origin,
         space ? undefined : (v, axis) => (axis === 0 ? v - x : axis === 1 ? y - v : v),
       )
     if ((layer.kind === 'image' || layer.kind === 'solid') && layer.visible) apply('visible', true)
-    if (placed && layer.kind !== 'group' && layer.kind !== 'text')
+    if (turnable && layer.kind !== 'group' && layer.kind !== 'text')
       apply('parallaxDepth', vector(1, 1))
-    if (placed || space) {
-      apply('scale', vector(1, 1, 1))
-      apply('angles', vector(0, 0, 0), space ? toRadians : turnAngle)
+    if (turnable || space) {
+      apply('scale', vector(1, 1, 1), (value, axis) => value / (taken.scale[axis] ?? 1))
+      apply(
+        'angles',
+        vector(0, 0, 0),
+        space
+          ? toRadians
+          : (degrees, axis) => turnAngle(axis === 2 ? degrees - taken.turn : degrees, axis),
+      )
     }
     if (layer.kind === 'group' && frame === undefined) finishAnimations(layer, [base])
   }
@@ -1258,7 +1305,7 @@ function generateProject(
         files.push({ path: skeletonFile(stem), data: writeMdl(model) })
       }
       // A puppet keeps the material it came with, which adding it wrote
-      if ((shared && !alone) || layer.puppet) continue
+      if ((shared && !alone) || (layer.puppet && !layer.puppet.drawn)) continue
       files.push({ path: file, data: material })
     }
     if (layer.kind === 'sprite')
@@ -1360,6 +1407,7 @@ function generateProject(
           models.get(layer.id),
           native,
           document.space !== undefined,
+          document.space ? null : attachedPlace(layer, document.layers),
         )
         if (!object) return []
         // A path is drawn on the canvas, which a 3D scene has none of

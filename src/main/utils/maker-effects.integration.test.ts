@@ -464,6 +464,7 @@ void main() {
       canUsePaths: false,
       canUseSceneApi: false,
       canShareAnimations: false,
+      canRigPuppets: false,
       projects: [],
     })
     const body = JSON.stringify({ document: own({}), files: draft })

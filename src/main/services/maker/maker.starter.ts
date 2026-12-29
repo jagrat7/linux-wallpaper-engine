@@ -8,7 +8,8 @@ import {
 import { viewRotation } from '@wallpaperx/maker-space'
 import { readLook } from '../../utils/maker-material'
 import { makerJson, type MakerFile } from '../../utils/maker-project'
-import { writeMdl, type ModelMesh } from '../../utils/mdl-writer'
+import type { ModelMesh } from '@wallpaperx/puppet/model'
+import { writeMdl } from '../../utils/mdl-writer'
 
 // The 3D scene template. Wallpaper Engine builds its own in code (`USE_TEMPLATE_3D` in
 // wallpaperui.dll) and ships no files for it, so this one is ours: something to light and look at.

@@ -122,20 +122,24 @@ export class MakerService extends Context.Service<
           accepts,
           canAnimateModels: accepts.includes('--check-model'),
           canUsePaths: accepts.includes('paths'),
+          canRigPuppets: accepts.includes('puppet-rigs'),
         }
       })
 
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const [{ installed, accepts, canAnimateModels, canUsePaths }, encoders, projects] =
-          yield* Effect.all(
-            [
-              engine,
-              Effect.promise(ffmpegEncoders),
-              files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
-            ],
-            { concurrency: 'unbounded' },
-          )
+        const [
+          { installed, accepts, canAnimateModels, canUsePaths, canRigPuppets },
+          encoders,
+          projects,
+        ] = yield* Effect.all(
+          [
+            engine,
+            Effect.promise(ffmpegEncoders),
+            files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
+          ],
+          { concurrency: 'unbounded' },
+        )
         return {
           install: found,
           canRender: installed,
@@ -156,6 +160,7 @@ export class MakerService extends Context.Service<
           canUsePaths,
           canUseSceneApi: accepts.includes('scene-script'),
           canShareAnimations: accepts.includes('global-animations'),
+          canRigPuppets,
           projects,
         } satisfies MakerSnapshot
       })
