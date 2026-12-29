@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { WALLPAPER_ENGINE_BACKEND, type Backend } from '@wallpaperx/contracts/provider'
 
-// Fake host programs for tests: a `linux-wallpaperengine` that stays alive, display
+// Fake host programs for tests: a `lovely` that stays alive, display
 // tools, the desktop portal and package managers. Each one is a bash script in a
 // test environment's own bin folder, put first on PATH, so the app runs its real
 // code against them. Every fake exports the environment's run marker
@@ -19,6 +20,8 @@ export interface FakeBin {
   binDir: string
   logDir: string
 }
+
+const FAKE_DAEMON = fileURLToPath(new URL('./fake-engine-daemon.mjs', import.meta.url))
 
 // Ends each call in a `<name>.calls` log, after its NUL-terminated arguments
 const CALL_END = '\x1e'
@@ -44,7 +47,7 @@ const fixture = (name: string) =>
 
 /**
  * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
- * `linux-wallpaperengine --help` as our fork's 1.2.0 release prints it, listing
+ * `lovely --help` as our fork's 1.5.0 release prints it, listing
  * every flag the renderer and the maker pass, and `engineUpstream` as upstream's
  * `ApplicationContext.cpp` (read 2026-10-28) prints it, without `--headless` and
  * `--frame-stream`; `awww img --help` as clap prints it, from awww 0.12.1, and
@@ -54,7 +57,7 @@ const fixture = (name: string) =>
  * print it, and `swaybgArgNames` as 1.2.1 and 1.2.2 do, with argument names.
  */
 export const BACKEND_HELP = {
-  engine: fixture('linux-wallpaperengine-help.txt'),
+  engine: fixture('lovely-help.txt'),
   engineUpstream: fixture('linux-wallpaperengine-help-upstream.txt'),
   awwwImg: fixture('awww-img-help.txt'),
   awwwImgNoCache: fixture('awww-img-help-no-cache.txt'),
@@ -63,7 +66,7 @@ export const BACKEND_HELP = {
 } as const
 
 /**
- * The app's own linux-wallpaperengine, downloaded from our fork's release, with
+ * The app's own Lovely, downloaded from our fork's release, with
  * `requires.since` held at 1.2.0. The app's `since` moves to the fork's latest
  * release at each app release; tests of versions read this one, so they don't.
  */
@@ -73,7 +76,7 @@ export const FORK_ENGINE: Backend = {
 }
 
 /**
- * linux-wallpaperengine as package managers hold it: upstream's `-git` build in the
+ * Lovely as if package managers held it: a `-git` build in the
  * AUR and chaotic-aur, and nixpkgs. The app's own backend downloads our fork's
  * release instead (`packages.release`); this one keeps the package-manager routes,
  * which swaybg and awww also take, tested on a program that is built from source.
@@ -81,9 +84,9 @@ export const FORK_ENGINE: Backend = {
 export const PACKAGED_ENGINE: Backend = {
   ...FORK_ENGINE,
   packages: {
-    pacman: 'linux-wallpaperengine-git',
-    aur: 'linux-wallpaperengine-git',
-    nix: 'linux-wallpaperengine',
+    pacman: 'lovely-git',
+    aur: 'lovely-git',
+    nix: 'lovely',
   },
 }
 
@@ -91,49 +94,53 @@ export const PACKAGED_ENGINE: Backend = {
 export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text}LWE_TEXT_END`
 
 /**
- * The fake `linux-wallpaperengine`. It writes its argv, NUL separated and ended
+ * The fake `lovely`. It writes its argv, NUL separated and ended
  * by a record separator, to `backend.<pid>.args`, then `exec`s `sleep` under the command line
- * `linux-wallpaperengine <args>`, so the app finds it by the same patterns as the
- * real backend and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg` or
- * `--playlist` value holding `exit-early` dies at once, as a backend that cannot
+ * `lovely <args>`, so the app finds it by the same patterns as the
+ * real backend and real SIGSTOP, SIGCONT and SIGKILL reach it. A `--bg`
+ * value holding `exit-early` dies at once, as a backend that cannot
  * load its wallpaper does. A wallpaper folder holding `backend-stderr.txt` has
  * that written to stderr, and one holding `backend-exits` dies after writing it.
  * `--help` prints the real help (`BACKEND_HELP.engine`) and exits, as the real one
  * does, so the app's check of its version passes and never leaves a backend running.
+ * `--check-model` says every file is a model it can draw.
  *
- * With `real`, the path of a real linux-wallpaperengine, it records its argv the
+ * With `real`, the path of a real Lovely, it records its argv the
  * same way and then becomes that program, with the same pid and run marker, and
  * `--help` reaches the real one.
  */
 export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
   writeScript(
     bin,
-    'linux-wallpaperengine',
+    'lovely',
     [
       ...(real === undefined
         ? [
             `if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi`,
             `if [ "$*" = --version ]; then printf '%s\\n' ${quote(WALLPAPER_ENGINE_BACKEND.requires?.since ?? '')}; exit 0; fi`,
+            'if [ "$1" = --check-model ]; then echo model; exit 0; fi',
           ]
         : []),
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       ...(real === undefined
         ? [
+            // The daemon, which takes its wallpapers over the socket
+            `case " $* " in *" --daemon "*) exec -a lovely ${quote(process.execPath)} ${quote(FAKE_DAEMON)} ${quote(bin.logDir)} "$@";; esac`,
             'case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac',
             // A wallpaper folder can script the backend: what it writes to stderr, and whether it dies
             'for arg in "$@"; do',
             '  [ -f "$arg/backend-stderr.txt" ] && cat "$arg/backend-stderr.txt" >&2',
             '  [ -e "$arg/backend-exits" ] && exit 1',
             'done',
-            'exec -a "linux-wallpaperengine $*" sleep 600',
+            'exec -a "lovely $*" sleep 600',
           ]
-        : [`exec -a linux-wallpaperengine ${quote(real)} "$@"`]),
+        : [`exec -a lovely ${quote(real)} "$@"`]),
     ].join('\n'),
   )
 
 /**
  * A fake `swaybg`, in place of the guarded stub. Like the fake
- * `linux-wallpaperengine`, it records its argv to `backend.<pid>.args`, so
+ * `lovely`, it records its argv to `backend.<pid>.args`, so
  * `liveBackends` lists it with its command line `swaybg <args>`, and stays alive
  * under that name. An `--image` path holding `exit-early` dies at once, as swaybg
  * does with an image it cannot read. `--help` prints `help` on stdout and exits.
@@ -180,7 +187,8 @@ const AWWW_NAMESPACE_OF_ARGS = [
  * (`awww.env`, one line a call). `img --help` prints `help`. Every other command
  * needs the daemon of its `--namespace` alive, or fails as the real one does
  * ("Socket file not found"). `img` refuses `--no-cache` when `help` lacks it,
- * with awww 0.12.1's message, and fails on an image path holding `exit-early`.
+ * with awww 0.12.1's message, and fails on an image path holding `exit-early` and on a
+ * screen with an `awww.fail.<screen>` file.
  * What each daemon shows is kept in `awww-daemon.<pid>.shown`, one
  * `<screen>\t<image>` line a draw and `<screen>\t-` a clear: read it with `awwwShown`.
  */
@@ -221,6 +229,7 @@ export const writeFakeAwww = (bin: FakeBin, help: string = BACKEND_HELP.awwwImgN
       `    ${refuseNoCache}`,
       '    image="${args[-1]}"',
       '    case "$image" in *exit-early*) echo "failed to decode image" >&2; exit 1;; esac',
+      `    if [ -e ${log}/"awww.fail.$outputs" ]; then echo "no such output" >&2; exit 1; fi`,
       `    for screen in \${outputs//,/ }; do printf '%s\\t%s\\n' "$screen" "$image" >> "$shown"; done`,
       '    ;;',
       `  clear) for screen in \${outputs//,/ }; do printf '%s\\t-\\n' "$screen" >> "$shown"; done ;;`,
@@ -271,6 +280,9 @@ export interface FakeMonitor {
   y?: number
   refreshRate?: number
   primary?: boolean
+  /** Hyprland's scale and rotation (1 is a quarter turn); only `hyprctl` reports them. */
+  scale?: number
+  transform?: number
 }
 
 /**
@@ -298,6 +310,8 @@ export const writeFakeDisplays = (
       x: m.x ?? 0,
       y: m.y ?? 0,
       refreshRate: m.refreshRate ?? 60,
+      scale: m.scale ?? 1,
+      transform: m.transform ?? 0,
       focused: m.primary ?? false,
     })),
   )
@@ -411,6 +425,29 @@ export const callsOf = (bin: FakeBin, name: string): string[][] => {
   }
   return calls.slice(0, -1)
 }
+
+/** What a live fake daemon was started with, was told, and shows on each screen. */
+export interface FakeDaemon {
+  pid: number
+  argv: string[]
+  commands: { cmd: string; args?: Record<string, unknown> }[]
+  screens: Record<string, Record<string, unknown>>
+  global: Record<string, unknown>
+}
+
+/** Every fake `lovely --daemon` of this run still alive. */
+export const liveDaemons = (bin: FakeBin): FakeDaemon[] =>
+  liveBackends(bin).flatMap(({ pid, args }) => {
+    if (!args.includes('--daemon')) return []
+    try {
+      const state = JSON.parse(
+        fs.readFileSync(path.join(bin.logDir, `daemon.${pid}.json`), 'utf8'),
+      ) as Omit<FakeDaemon, 'pid'>
+      return [{ pid, ...state }]
+    } catch {
+      return []
+    }
+  })
 
 // ── Processes ──────────────────────────────────────────────────────────────
 

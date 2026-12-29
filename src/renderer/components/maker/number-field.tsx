@@ -87,7 +87,7 @@ export function NumberField({
           PANEL_FIELD,
           'h-7 [appearance:textfield] px-2 text-right text-xs tabular-nums [&::-webkit-inner-spin-button]:appearance-none',
           prefix && 'pl-5',
-          suffix && 'pr-4',
+          suffix && (suffix.length > 1 ? 'pr-5.5' : 'pr-4'),
         )}
       />
       {suffix && (

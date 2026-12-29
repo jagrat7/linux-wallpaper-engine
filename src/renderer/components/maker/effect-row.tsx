@@ -1,9 +1,12 @@
+import { use } from 'react'
 import { Eye, EyeOff, Trash2 } from 'lucide-react'
-import { findMakerEffect, type MakerEffectInstance } from '@wallpaperx/contracts/maker'
+import type { MakerEffectInstance } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import { SortableHandle, SortableItem } from '@/components/ui/sortable'
+import { effectName } from '@/lib/maker'
 import { cn } from '@/lib/utils'
 import { EffectIcon } from './effect-icons'
+import { OwnEffectsContext } from './own-effects'
 import { PartRow, REVEAL } from './part-row'
 
 interface EffectRowProps {
@@ -24,7 +27,7 @@ export function EffectRow({
   onToggle,
   onRemove,
 }: EffectRowProps) {
-  const name = findMakerEffect(instance.effect)?.name ?? instance.effect
+  const name = effectName(instance, use(OwnEffectsContext).effects)
 
   return (
     <SortableItem value={String(instance.id)}>
@@ -37,10 +40,14 @@ export function EffectRow({
         }
         label={name}
         dimmed={!instance.visible}
+        limits={instance.limits}
         selected={selected}
         onSelect={onSelect}
         onKeyDown={(event) => {
-          if (event.key === 'Delete' || event.key === 'Backspace') onRemove()
+          if (event.key === 'Delete' || event.key === 'Backspace') {
+            event.preventDefault()
+            onRemove()
+          }
         }}
         handle={<SortableHandle aria-label={`Move ${name}`} />}
         actions={

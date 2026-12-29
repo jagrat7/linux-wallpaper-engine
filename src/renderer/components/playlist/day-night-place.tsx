@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { useAtomValue } from '@effect/atom-react'
 import type { GeoPoint } from '@wallpaperx/contracts/playlist'
-import { FieldError, FieldLabel } from '@/components/ui/field'
+import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { parsePlace, sunTimes } from '@/lib/day-night'
 import { dataOf, rpcQuery } from '@/lib/rpc'
+import { cn } from '@/lib/utils'
+import { plainField } from './plain-field'
 
 /** Where the sun is followed: the timezone's city, or coordinates typed over it. */
 export function DayNightPlace({
@@ -26,11 +28,10 @@ export function DayNightPlace({
   const place: GeoPoint | null | undefined = value.trim() ? typed : home
   const times = place && sunTimes(place, now)
   return (
-    <div className="space-y-1.5">
-      <FieldLabel htmlFor="day-night-place">Place</FieldLabel>
+    <>
       <Input
-        id="day-night-place"
-        className="h-9 w-56"
+        aria-label="Place"
+        className={cn('h-8 w-44 px-1.5 text-sm', plainField)}
         placeholder={home ? `${home.city} (your timezone)` : 'Such as 52.52, 13.41'}
         title="Latitude and longitude, such as 52.52, 13.41"
         value={value}
@@ -39,9 +40,9 @@ export function DayNightPlace({
         autoComplete="off"
       />
       {error ? (
-        <FieldError errors={error} />
+        <FieldError className="w-full pl-2" errors={error} />
       ) : (
-        <p className="text-muted-foreground max-w-56 text-xs">
+        <p className="text-muted-foreground w-full pl-2 text-xs">
           {times
             ? times
             : place === null && !value.trim()
@@ -50,6 +51,6 @@ export function DayNightPlace({
               : 'Latitude and longitude'}
         </p>
       )}
-    </div>
+    </>
   )
 }

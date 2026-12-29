@@ -49,6 +49,7 @@ export interface SidePanesHandle {
 
 interface SidePanesProps {
   panes: SidePane[]
+  split?: boolean
   /** The resizable group the panes sit in, whose sizes carry over when panes move. */
   group: RefObject<GroupImperativeHandle | null>
   panesRef?: Ref<SidePanesHandle>
@@ -61,9 +62,10 @@ interface SidePanesProps {
  * section of its own above or below. Every section folds from its header, and the arrangement is
  * kept across projects and restarts.
  */
-export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
+export function SidePanes({ panes, group, panesRef, split = false }: SidePanesProps) {
+  const key = split ? 'maker-inspector-arrangement' : undefined
   const ids = panes.map((pane) => pane.id)
-  const [arrangement, setArrangement] = useState(() => savedArrangement(ids))
+  const [arrangement, setArrangement] = useState(() => savedArrangement(ids, key))
   const [dragging, setDragging] = useState<string | null>(null)
   const sections = useRef(new Map<string, SectionHandle>())
   // Sizes to give the sections once a move has rendered them
@@ -86,7 +88,7 @@ export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
 
   const save = (next: Arrangement) => {
     setArrangement(next)
-    saveArrangement(next)
+    saveArrangement(next, key)
   }
 
   const rearrange = (next: Arrangement) => {
@@ -151,7 +153,8 @@ export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
       onDragEnd={onDragEnd}
     >
       <PaneDropContext value={lands}>
-        {arrangement.sections.map((section) => {
+        {arrangement.sections.map((section, index) => {
+          const divider = !split || index < arrangement.sections.length - 1
           const shared = section.panes.flatMap((id) => byId.get(id) ?? [])
           const [pane] = shared
           if (!pane) return null
@@ -160,6 +163,7 @@ export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
               <TabbedPanes
                 key={sectionId(section)}
                 section={section}
+                divider={divider}
                 panes={shared}
                 sectionRef={sectionRef(section)}
                 onSelect={show}
@@ -181,7 +185,7 @@ export function SidePanes({ panes, group, panesRef }: SidePanesProps) {
               >
                 {pane.children}
               </SidebarSection>
-              <ResizableHandle aria-label="Resize sections" className={HANDLE} />
+              {divider && <ResizableHandle aria-label="Resize sections" className={HANDLE} />}
             </Fragment>
           )
         })}

@@ -1,10 +1,20 @@
 import { randomUUID } from 'node:crypto'
-import { Cache, Clock, Context, Effect, Exit, Layer } from 'effect'
+import { Cache, Clock, Context, Effect, Exit, Layer, Option } from 'effect'
 import { CACHE_TTL } from '@wallpaperx/contracts/app'
-import type { Playlist, PlaylistDraft, PlaylistRef } from '@wallpaperx/contracts/playlist'
+import { type Playlist, type PlaylistDraft, type PlaylistRef } from '@wallpaperx/contracts/playlist'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { MutationResult } from '@wallpaperx/contracts/wallpaper'
+import { followsTheme } from '@wallpaperx/playlist'
+import { fileExists } from '../../utils/host'
 import { DatabaseService } from '../database/database'
-import { findAssetsDir, readSteamLibraries, steamRoots } from './playlist.utils'
+import { SystemThemeService } from '../system-theme/system-theme'
+import {
+  findAssetsDir,
+  readSteamLibraries,
+  resolveItems,
+  steamRoots,
+  turnOf,
+} from './playlist.utils'
 import {
   PlaylistRejected,
   allPlaylists,
@@ -12,12 +22,17 @@ import {
   findPlaylist,
   savePlaylist,
   stampStarted,
+  themeWallpapers,
+  pathsOnDisk,
+  type SavedPlaylist,
 } from './playlist.sql'
 
 /**
  * The user's playlists, saved in the `playlists` and `playlist_items` tables by
- * id, their items by wallpaper id (docs/adr/0005-sqlite-through-effect-sql.md).
- * The rotation service plays them. When the database cannot be opened, reads
+ * id, their items as wallpapers or rules (docs/adr/0016-every-playlist-is-smart.md).
+ * Each read works out what the items stand for with the desktop's theme and the
+ * library as they are then, and by day or by night, which is what the rotation service plays. When the
+ * database cannot be opened, reads
  * find no playlists and writes fail; each failure is logged.
  */
 export class PlaylistService extends Context.Service<
@@ -49,7 +64,7 @@ export class PlaylistService extends Context.Service<
     ): Effect.Effect<MutationResult & { id?: string }, PlaylistRejected | Error>
 
     /**
-     * Replaces playlist `id`'s name, settings and items: rename, reorder, add and
+     * Replaces playlist `id`'s name, settings, trigger and items: rename, reorder, add and
      * remove alike. Fails as `createPlaylist` does, and with `PlaylistRejected`
      * when there is no playlist `id`.
      */
@@ -72,6 +87,7 @@ export class PlaylistService extends Context.Service<
     PlaylistService,
     Effect.gen(function* () {
       const database = yield* DatabaseService
+      const systemTheme = yield* SystemThemeService
 
       // The libraries under each set of roots, by the roots joined with NUL,
       // which no path holds. A lookup that fails is not remembered
@@ -84,30 +100,72 @@ export class PlaylistService extends Context.Service<
       )
       const resolveSteamLibraryPaths = (basePaths?: readonly string[]) =>
         Effect.flatMap(steamRoots(basePaths), (roots) => Cache.get(libraries, roots.join('\0')))
+      // Not in a remembered library, it may be in one Steam added since, so the lists are read again
       const resolveWallpaperEngineAssetsDir = (basePaths?: string[]) =>
-        resolveSteamLibraryPaths(basePaths).pipe(Effect.flatMap(findAssetsDir), Effect.orDie)
+        Effect.gen(function* () {
+          const key = (yield* steamRoots(basePaths)).join('\0')
+          return (
+            (yield* findAssetsDir(yield* Cache.get(libraries, key))) ??
+            (yield* findAssetsDir(yield* Cache.refresh(libraries, key)))
+          )
+        }).pipe(Effect.orDie)
+
+      /** Whether any of `ids` can be shown: its files are there. */
+      const anyOnDisk = (ids: readonly WallpaperKey[]) =>
+        Effect.gen(function* () {
+          const paths = yield* database.run(pathsOnDisk([...new Set(ids)]))
+          return Option.isSome(yield* Effect.findFirst(paths, fileExists))
+        })
+
+      /**
+       * `saved` with what their items stand for now, and whose turn it is. Asks for the theme only
+       * when one of them follows it.
+       */
+      const resolved = (saved: readonly SavedPlaylist[]) =>
+        Effect.gen(function* () {
+          const follows = saved.some(followsTheme)
+          const theme = follows
+            ? yield* systemTheme.getTheme()
+            : { scheme: 'dark' as const, name: null }
+          const found = follows ? yield* database.run(themeWallpapers) : []
+          return yield* Effect.forEach(saved, (playlist) =>
+            Effect.gen(function* () {
+              const { items, dayNight } = playlist
+              const day = resolveItems(items, theme, found)
+              if (!dayNight) {
+                return { ...playlist, wallpapers: day, half: 'day', resting: [] } satisfies Playlist
+              }
+              const lists = { day, night: resolveItems(dayNight.items, theme, found) }
+              const turn = yield* turnOf(dayNight, theme.scheme)
+              const other = turn === 'day' ? 'night' : 'day'
+              // With nothing of its own to show, a list leaves its turn to the other
+              const passes = !(yield* anyOnDisk(lists[turn])) && (yield* anyOnDisk(lists[other]))
+              const [half, rests] = passes ? ([other, turn] as const) : ([turn, other] as const)
+              return { ...playlist, wallpapers: lists[half], half, resting: lists[rests] }
+            }),
+          )
+        })
 
       const getPlaylist = (ref: PlaylistRef) =>
-        database
-          .run(findPlaylist(ref))
-          .pipe(
-            Effect.catch((error) =>
-              Effect.as(Effect.logError('Reading a playlist failed:', error), null),
-            ),
-          )
+        database.run(findPlaylist(ref)).pipe(
+          Effect.flatMap((saved) => resolved(saved ? [saved] : [])),
+          Effect.map(([playlist]) => playlist ?? null),
+          Effect.catch((error) =>
+            Effect.as(Effect.logError('Reading a playlist failed:', error), null),
+          ),
+        )
 
       return PlaylistService.of({
         resolveSteamLibraryPaths,
 
         resolveWallpaperEngineAssetsDir,
 
-        getPlaylists: database
-          .run(allPlaylists)
-          .pipe(
-            Effect.catch((error) =>
-              Effect.as(Effect.logError('Reading the playlists failed:', error), []),
-            ),
+        getPlaylists: database.run(allPlaylists).pipe(
+          Effect.flatMap(resolved),
+          Effect.catch((error) =>
+            Effect.as(Effect.logError('Reading the playlists failed:', error), []),
           ),
+        ),
 
         getPlaylist,
 

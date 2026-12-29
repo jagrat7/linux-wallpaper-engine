@@ -6,7 +6,6 @@ import { RENDERER_BACKENDS } from '@wallpaperx/contracts/provider'
 import type { AppRuntime, AppServices } from '../../src/main/runtime'
 import { DatabaseService } from '../../src/main/services/database/database'
 import { InvalidationService } from '../../src/main/services/invalidation'
-import { SupervisorService } from '../../src/main/services/supervisor/supervisor'
 import { withReleaseFolders } from '../../src/main/utils/host'
 import type { TestEnv } from './test-env'
 
@@ -37,7 +36,10 @@ export interface TestApp {
   ): Promise<readonly A[]>
   /** Saves `rows` as the library's wallpapers, as a scan would. */
   seedLibrary(rows: readonly LibraryRow[]): Promise<void>
-  /** Quits as the app does: the supervisor stops every backend and keeps the saved screens. */
+  /**
+   * Quits as the app does, by disposing the runtime: each service's layer cleans
+   * up, so the supervisor stops every backend and keeps the saved screens, and the database closes.
+   */
   quit(): Promise<void>
 }
 
@@ -106,11 +108,7 @@ export const bootApp = async (env: TestEnv, options: BootOptions = {}): Promise<
         )
       }
     },
-    async quit() {
-      service(SupervisorService).shutdown()
-      await runtime.runPromise(database.close)
-      await runtime.dispose()
-    },
+    quit: () => runtime.dispose(),
   }
 }
 

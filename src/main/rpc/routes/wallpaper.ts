@@ -1,40 +1,58 @@
 import { Effect, FiberHandle } from 'effect'
+import { app } from 'electron'
 import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
-import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { WALLPAPER_ENGINE_BACKEND, type WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
+  isOffered,
   parseWallpaperKey,
   pickRandomWallpaper,
   steamWallpaperKey,
   wallpaperKey,
-} from '@wallpaperx/contracts/utils/wallpaper-key'
+} from '@wallpaperx/wallpaper-key'
 import {
   KIND_CAPABILITIES,
   type ActiveWallpaperEntry,
   type WallpaperKind,
   type WallpaperOverrides,
+  type WallpaperProperty,
 } from '@wallpaperx/contracts/wallpaper'
 import { WallpaperRpcs } from '../../../shared/rpc/wallpaper'
+import { BackendService } from '../../services/backends/backend'
 import { CompatibilityService } from '../../services/compatibility'
+import { PlaylistService } from '../../services/playlists/playlist'
 import { ProviderService } from '../../services/providers/provider'
 import { RendererService } from '../../services/renderers/renderer'
 import { RotationService } from '../../services/rotation/rotation'
 import { SettingsService } from '../../services/settings'
 import { SupervisorService } from '../../services/supervisor/supervisor'
+import { SystemThemeService } from '../../services/system-theme/system-theme'
 import { showOutcome } from '../../utils/supervisor'
+import { shortcutIcon } from '../../utils/shortcut-icon'
 import { listProperties, readProjectSummary } from '../../utils/wallpaper-properties'
 
 // A refusal from the library, in its own words, as the result the UI shows
 const refused = ({ message }: { message: string }) =>
   Effect.succeed({ success: false, error: message })
 
+// The settings that pick something of the user's own
+const NEEDS_SCENE_MEDIA: WallpaperProperty['type'][] = [
+  'scenetexture',
+  'usershortcut',
+  'file',
+  'directory',
+]
+
 export const WallpaperHandlers = WallpaperRpcs.toLayer(
   Effect.gen(function* () {
+    const backends = yield* BackendService
     const compatibility = yield* CompatibilityService
+    const playlists = yield* PlaylistService
     const provider = yield* ProviderService
     const renderer = yield* RendererService
     const rotation = yield* RotationService
     const settings = yield* SettingsService
     const supervisor = yield* SupervisorService
+    const systemTheme = yield* SystemThemeService
 
     const success = { success: true }
 
@@ -78,13 +96,19 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         return outcome
       })
 
-    // The UI names a wallpaper by its folder. The library gives the folder its id,
-    // and a Steam folder no scan has saved its row, so the screen can be saved and a
-    // failed first start recorded. When the database cannot be reached, a Steam
-    // folder is still named by its path
-    const applyFolder = (backgroundId: string, screen?: string) =>
+    // The UI names a wallpaper by its folder, and by its id when it knows it, as two
+    // can share a folder. Without one, the library gives the folder its id, and a Steam
+    // folder no scan has saved its row, so the screen can be saved and a failed first
+    // start recorded. When the database cannot be reached, a Steam folder is still
+    // named by its path
+    const applyFolder = (backgroundId: string, screen?: string, chosen?: WallpaperKey) =>
       Effect.gen(function* () {
-        const wallpaper = yield* provider.claimWallpaper(backgroundId).pipe(
+        const wallpaper = yield* provider.findWallpapers(chosen ? [chosen] : []).pipe(
+          Effect.flatMap(([named]) =>
+            named?.folder === backgroundId
+              ? Effect.succeed(named)
+              : provider.claimWallpaper(backgroundId),
+          ),
           Effect.catch((error) =>
             Effect.map(Effect.logError(`Saving a row for ${backgroundId} failed:`, error), () => {
               const id = steamWallpaperKey(backgroundId)
@@ -99,18 +123,29 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
       })
 
     // An installed wallpaper, preferring one that is not already showing. Only what
-    // is on disk now: a wallpaper saved before its files went cannot play
+    // is on disk now: a wallpaper saved before its files went cannot play. In window
+    // mode, only one that can open in the window
     const applyRandom = (screen?: string) =>
       Effect.gen(function* () {
-        const wallpapers = yield* provider.readLibrary({ settled: true })
-        if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
+        const { name: theme } = yield* systemTheme.getTheme()
+        const installed = (yield* provider.readLibrary({ settled: true })).filter((wallpaper) =>
+          isOffered(wallpaper, theme),
+        )
+        if (installed.length === 0) return { success: false, error: 'No wallpapers installed' }
+        const { windowMode } = yield* settings.loadSettings
+        const wallpapers = windowMode
+          ? installed.filter(({ kind }) => KIND_CAPABILITIES[kind].windowed)
+          : installed
+        if (wallpapers.length === 0) {
+          return { success: false, error: 'No installed wallpaper can open in window mode' }
+        }
 
         const showing = new Set(
           [...supervisor.screens().values()].map(({ item }) => item.wallpaperId),
         )
         const pick = pickRandomWallpaper(wallpapers, showing)
         const result = yield* showWallpaper(wallpaperKey(pick.provider, pick.id), pick.kind, screen)
-        return { ...result, wallpaperTitle: pick.title }
+        return { ...result, wallpaperTitle: pick.title, wallpaperKind: pick.kind }
       })
 
     const stop = (screen?: string | string[]) =>
@@ -168,6 +203,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
           wallpaper?.title == null && folder !== '' ? yield* readProjectSummary(folder) : null
         result.push({
           screen,
+          wallpaperId: item.wallpaperId,
           wallpaper: { backgroundId: folder, screen, scaling: defaultScaling },
           ...(item.playlistId && { playlistId: item.playlistId }),
           title:
@@ -191,8 +227,6 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         ({ live, item }) => live && item.wallpaperId === wallpaperId,
       )
 
-    const restart = Effect.orDie(supervisor.dispatch({ kind: 'restart' }))
-
     const saveWallpaperOverrides = (wallpaperId: WallpaperKey, overrides: WallpaperOverrides) =>
       Effect.gen(function* () {
         yield* Effect.orDie(provider.saveOverrides(wallpaperId, overrides))
@@ -200,7 +234,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         yield* FiberHandle.run(
           pendingRestart,
           Effect.sleep(RESTART_DEBOUNCE_MS).pipe(
-            Effect.andThen(supervisor.dispatch({ kind: 'restart' })),
+            Effect.andThen(supervisor.dispatch({ kind: 'restart', wallpaperId })),
             Effect.catch((error) => Effect.logError('Restarting the screens failed:', error)),
             Effect.asVoid,
           ),
@@ -210,7 +244,9 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     const resetWallpaperOverrides = (wallpaperId: WallpaperKey) =>
       Effect.gen(function* () {
         yield* Effect.orDie(provider.saveOverrides(wallpaperId, {}))
-        if (isShowing(wallpaperId)) yield* restart
+        if (isShowing(wallpaperId)) {
+          yield* Effect.orDie(supervisor.dispatch({ kind: 'restart', wallpaperId }))
+        }
       })
 
     // ── Compatibility ──────────────────────────────────────────────────────────
@@ -238,16 +274,26 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
             ({ live, item }) => live && item.kind === 'wallpaper-engine',
           ),
         }),
-      'wallpaper.invalidateCache': () =>
-        Effect.sync(() => {
-          provider.refreshLibrary()
-          return success
-        }),
+      'wallpaper.invalidateCache': () => Effect.as(provider.refreshLibrary(), success),
       'wallpaper.remove': ({ id }) =>
         provider.mutate({ kind: 'remove', id }).pipe(Effect.catchTag('ProviderRejected', refused)),
       'wallpaper.getOverrides': ({ id }) => Effect.orDie(provider.readOverrides(id)),
-      'wallpaper.listProperties': ({ path }) => listProperties(path),
-      'wallpaper.setWallpaper': ({ backgroundId, screen }) => applyFolder(backgroundId, screen),
+      'wallpaper.listProperties': ({ path }) =>
+        Effect.gen(function* () {
+          const assetsDir =
+            settings.getSetting('assetsDir') ?? (yield* playlists.resolveWallpaperEngineAssetsDir())
+          const properties = yield* listProperties(path, { locale: app.getLocale(), assetsDir })
+          // An older renderer ignores what the user picks for these
+          const engine = (yield* backends.query([WALLPAPER_ENGINE_BACKEND])).get(
+            WALLPAPER_ENGINE_BACKEND.command,
+          )
+          return engine?.accepts?.includes('scene-media')
+            ? properties
+            : properties.filter(({ type }) => !NEEDS_SCENE_MEDIA.includes(type))
+        }),
+      'wallpaper.getShortcutIcon': ({ path }) => shortcutIcon(path),
+      'wallpaper.setWallpaper': ({ backgroundId, id, screen }) =>
+        applyFolder(backgroundId, screen, id),
       'wallpaper.stopWalpaper': ({ screen }) => stop(screen),
       'wallpaper.pause': ({ screen }) => setPaused(true, screen),
       'wallpaper.resume': ({ screen }) => setPaused(false, screen),

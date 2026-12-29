@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { WallpaperKey } from './provider'
+import { THEME_SCHEMES } from './theme'
 import { EngineOverrides } from './wallpaper'
 
 // Playlist settings
@@ -45,6 +46,33 @@ export const DEFAULT_PLAYLIST_SETTINGS: PlaylistSettings = {
   videosequence: false,
 }
 
+/** Some of the desktop's themes: those that every part that is set matches, so every theme when none is. */
+export const PlaylistWhen = Schema.Struct({
+  scheme: Schema.optionalKey(Schema.Literals(THEME_SCHEMES)),
+  /** One of these, by name (`SystemTheme.name`). */
+  themes: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
+})
+export type PlaylistWhen = typeof PlaylistWhen.Type
+
+/**
+ * One line of a playlist: a wallpaper, or a rule that stands for whichever
+ * wallpapers it finds now. See docs/adr/0016-every-playlist-is-smart.md.
+ */
+export const PlaylistItem = Schema.Union([
+  /** One wallpaper. While its files are gone it keeps its place, so the user can reinstall it. */
+  Schema.Struct({
+    kind: Schema.Literal('wallpaper'),
+    id: WallpaperKey,
+    when: Schema.optionalKey(PlaylistWhen),
+  }),
+  /** The wallpapers the desktop's current theme comes with, by file name, less those the playlist names itself. */
+  Schema.Struct({
+    kind: Schema.Literal('theme'),
+    when: Schema.optionalKey(PlaylistWhen),
+  }),
+])
+export type PlaylistItem = typeof PlaylistItem.Type
+
 // ── Day and night ──────────────────────────────────────────────────────────
 
 export const DAY_NIGHT_SOURCE_OPTIONS = [
@@ -76,8 +104,8 @@ export const DayNight = Schema.Struct({
   sunset: MinuteOfDay,
   /** Where the sun is followed; the city of the system's timezone when left out. */
   location: Schema.optional(GeoPoint),
-  /** The night's wallpapers in play order; the playlist's own `items` are the day's. */
-  items: Schema.mutable(Schema.Array(WallpaperKey)),
+  /** The night's items in play order; the playlist's own `items` are the day's. */
+  items: Schema.mutable(Schema.Array(PlaylistItem)),
 })
 export type DayNight = typeof DayNight.Type
 
@@ -98,14 +126,13 @@ export interface TimezonePlace extends GeoPoint {
 /** A playlist as the editor saves it; the database gives it its id. */
 export const PlaylistDraft = Schema.Struct({
   name: Schema.NonEmptyString,
-  /**
-   * The wallpapers in play order, by id. One whose files are gone keeps its
-   * place, so the user can reinstall it or remove it.
-   */
-  items: Schema.mutable(Schema.Array(WallpaperKey)),
+  /** In play order. */
+  items: Schema.mutable(Schema.Array(PlaylistItem)),
   settings: PlaylistSettings,
-  /** Splits it into a day and a night list, which play and keep their place on their own. */
-  dayNight: Schema.optional(DayNight),
+  /** Its trigger: the playlist starts by itself when the desktop switches to one of these themes. */
+  startWhen: Schema.optionalKey(PlaylistWhen),
+  /** Splits it into a day and a night list, which take turns and each keep their place. */
+  dayNight: Schema.optionalKey(DayNight),
 })
 export type PlaylistDraft = typeof PlaylistDraft.Type
 
@@ -113,6 +140,18 @@ export type PlaylistDraft = typeof PlaylistDraft.Type
 export interface Playlist extends PlaylistDraft {
   /** Stable across renames; names a playlist in RPC and the UI */
   id: string
+  /**
+   * What it plays now, in play order: what the items of the list whose turn it is stand for with
+   * the library and the desktop's theme as they are.
+   */
+  wallpapers: WallpaperKey[]
+  /**
+   * The list whose turn it is; always `day` for a playlist that is not split. While nothing of
+   * one list can be shown, it is the other's turn.
+   */
+  half: PlaylistHalf
+  /** What the items of the other list stand for; empty for a playlist that is not split. */
+  resting: WallpaperKey[]
   updatedAt?: number // epoch ms — set on create/update
   lastAppliedAt?: number // epoch ms — set when playlist is started
 }
@@ -129,7 +168,7 @@ export interface Rotation {
   /** The wallpaper it shows, or is about to while it switches. */
   wallpaperId: WallpaperKey
   paused: boolean
-  /** The list it plays; always `day` for a playlist that is not split. */
+  /** The list the wallpaper is from; always `day` for a playlist that is not split. */
   half: PlaylistHalf
 }
 

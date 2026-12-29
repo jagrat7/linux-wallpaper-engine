@@ -2,20 +2,36 @@ import { useRef, useState, type PointerEvent } from 'react'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
+  boxAxes,
+  cameraDistance,
   coversCanvas,
-  isLayerShown,
+  firstPose,
+  isShownAtStart,
   layerAt,
   layerBox,
+  layerDrag,
   layerLabel,
+  layerLocked,
+  pointOnBox,
   layerReplacing,
   moveLayer,
   removeLayer,
+  stepLayer,
+  translateLayer,
   unzoomPoint,
   zoomBox,
   type CanvasBox,
 } from '@/lib/maker'
+import {
+  canTransform,
+  layerRotation,
+  rotateLayer,
+  scaleLayer,
+  type CanvasTool,
+} from '@/lib/maker-layers'
 import { cn } from '@/lib/utils'
 import { DragGhost } from './drag-ghost'
+import { ModelBox } from './model-box'
 
 // How far the pointer travels before a press on a layer becomes a drag, in screen pixels
 const DRAG_THRESHOLD = 3
@@ -31,6 +47,8 @@ const ARROWS: Record<string, [number, number]> = {
 const SNAP = 0.015
 
 interface LayerOverlayProps {
+  tool: CanvasTool
+  showBox: boolean
   document: MakerDocument
   selected: MakerLayer | null
   onSelect: (id: number) => void
@@ -42,24 +60,38 @@ interface LayerOverlayProps {
 }
 
 interface Drag {
+  tool: CanvasTool
+  original: MakerLayer
+  box: CanvasBox
+  start: [number, number]
+  /** Where the press was on the canvas, in canvas pixels. */
+  point: [number, number]
   id: number
   startX: number
   startY: number
-  /** From the pressed point to the layer's centre, in canvas pixels. */
-  offset: [number, number]
+  target: ReturnType<typeof layerDrag>
+  /** A turned group's layers move along its axes, not the canvas's centre lines. */
+  snaps: boolean
   /** A press on a full-canvas picture that was not picked yet only picks it. */
   movable: boolean
 }
 
-// Where a canvas box shows over the preview, which the scene's zoom magnifies about its centre
-const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
+/** Where a canvas box shows over the preview, which the scene's zoom magnifies about its centre. */
+export const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
   const box = zoomBox(canvasBox, document)
+  const columns = boxAxes(box).flatMap((axis) => [...axis, 0])
+  const depth = ((box.depth ?? 0) / document.height) * 100
+  const turn = `translateZ(${depth}cqh) matrix3d(${columns.join(',')},0,0,0,1)`
+  // The scene's camera looks at the canvas's centre, not the box's
+  const x = ((box.left + box.width / 2) / document.width - 0.5) * 100
+  const y = ((box.top + box.height / 2) / document.height - 0.5) * 100
+  const camera = `translate(${-x}cqw, ${-y}cqh) perspective(${cameraDistance(document) * 100}cqh) translate(${x}cqw, ${y}cqh)`
   return {
     left: `${(box.left / document.width) * 100}%`,
     top: `${(box.top / document.height) * 100}%`,
     width: `${(box.width / document.width) * 100}%`,
     height: `${(box.height / document.height) * 100}%`,
-    rotate: box.rotation ? `${box.rotation}deg` : undefined,
+    transform: box.perspective ? `${camera} ${turn}` : turn,
   }
 }
 
@@ -71,6 +103,8 @@ const asPercent = (canvasBox: CanvasBox, document: MakerDocument) => {
  * the picked layer moves, a stand-in shows it in its new place until the preview draws it there.
  */
 export function LayerOverlay({
+  tool,
+  showBox,
   document,
   selected,
   onSelect,
@@ -87,21 +121,16 @@ export function LayerOverlay({
   // Where the preview last drew the picked layer. However it moved since (a drag, a nudge, typed
   // X/Y, an undo), that spot is veiled and a stand-in shows the layer's new place until it catches up
   const [drawn, setDrawn] = useState<{ id: number; x: number; y: number } | null>(null)
-  if (
-    !saving &&
-    !catchingUp &&
-    selected &&
-    (drawn?.id !== selected.id || drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1])
-  ) {
-    setDrawn({ id: selected.id, x: selected.origin[0], y: selected.origin[1] })
-  }
+  const [x, y] = selected ? firstPose(selected, document).origin : [0, 0]
+  const moved = drawn?.id !== selected?.id || drawn?.x !== x || drawn.y !== y
+  if (!saving && !catchingUp && selected && moved) setDrawn({ id: selected.id, x, y })
   const stale =
     catchingUp &&
     selected &&
     drawn?.id === selected.id &&
-    (drawn.x !== selected.origin[0] || drawn.y !== selected.origin[1]) &&
+    moved &&
     !coversCanvas(selected, document)
-      ? layerBox({ ...selected, origin: [drawn.x, drawn.y] }, document)
+      ? layerBox(translateLayer(selected, drawn.x - x, drawn.y - y), document)
       : null
 
   // A pointer position as canvas pixels from the top left, undoing the scene's zoom
@@ -122,33 +151,51 @@ export function LayerOverlay({
     setSnapped({ x: false, y: false })
   }
 
-  const traced = hovered && hovered.id !== selected?.id && !coversCanvas(hovered, document)
+  const traced =
+    showBox && hovered && hovered.id !== selected?.id && !coversCanvas(hovered, document)
   const selectedBox = selected && selected.kind !== 'sound' ? layerBox(selected, document) : null
-  const backdrop = selected !== null && coversCanvas(selected, document)
+  const backdrop =
+    selected !== null && coversCanvas(selected, document) && tool !== 'scale' && tool !== 'rotate'
+  const activeTool = tool === 'rotate' || tool === 'scale'
 
   return (
     <div
       className={cn(
         '[container-type:size] absolute inset-0 select-none',
         // The backdrop fills the canvas, so a move cursor over it would read as everywhere
-        hovered && !coversCanvas(hovered, document) && 'cursor-move',
+        tool === 'move' && hovered && !coversCanvas(hovered, document) && 'cursor-move',
+        tool === 'rotate' && 'cursor-crosshair',
+        tool === 'scale' && 'cursor-nwse-resize',
         dragging !== null && 'cursor-grabbing',
       )}
       onPointerDown={(event) => {
         if (event.button !== 0) return
         const point = canvasPoint(event)
-        const layer = layerAt(document, point[0], point[1], selected)
+        const grip = event.target instanceof HTMLElement ? event.target.dataset.grip : null
+        const operation = grip === 'scale' || grip === 'rotate' ? grip : tool
+        const layer =
+          selected && (grip || activeTool) && canTransform(document, selected, operation)
+            ? selected
+            : layerAt(document, point[0], point[1], selected)
         if (!layer) return
         onSelect(layer.id)
         // The picked layer takes the keyboard, so arrow keys nudge it straight away
         requestAnimationFrame(() => handle.current?.focus({ preventScroll: true }))
         event.currentTarget.setPointerCapture(event.pointerId)
+        if (operation === 'select' || !canTransform(document, layer, operation)) return
+        const box = layerBox(layer, document)
         drag.current = {
+          original: layer,
+          box,
+          tool: operation,
+          start: pointOnBox(box, document, ...point),
+          point,
           id: layer.id,
           startX: event.clientX,
           startY: event.clientY,
-          offset: [layer.origin[0] - point[0], layer.origin[1] - point[1]],
-          movable: movable(layer),
+          target: layerDrag(layer, document, point),
+          snaps: !box.parentAxes,
+          movable: operation !== 'move' || movable(layer),
         }
       }}
       onPointerMove={(event) => {
@@ -169,11 +216,47 @@ export function LayerOverlay({
         }
         setDragging(current.id)
         const [x, y] = canvasPoint(event)
-        const target: [number, number] = [x + current.offset[0], y + current.offset[1]]
+        if (current.tool === 'rotate' || current.tool === 'scale') {
+          const [dx, dy] = pointOnBox(current.box, document, x, y)
+          const [sx, sy] = current.start
+          if (![dx, dy, sx, sy].every(Number.isFinite)) return
+          if (current.tool === 'rotate') {
+            const delta = (Math.atan2(sx * dy - sy * dx, sx * dx + sy * dy) * 180) / Math.PI
+            const degrees = layerRotation(current.original) + delta
+            const step = event.shiftKey ? 15 : 0.1
+            change(
+              (next) => rotateLayer(next, current.original, Math.round(degrees / step) * step),
+              { group: `rotate:${current.id}` },
+            )
+          } else {
+            const factor = Math.hypot(dx, dy) / Math.max(1, Math.hypot(sx, sy))
+            const free = event.shiftKey && current.original.kind !== 'model'
+            const ax = free && Math.abs(sx) > 1 ? dx / sx : factor
+            const ay = free && Math.abs(sy) > 1 ? dy / sy : factor
+            change((next) => scaleLayer(next, current.original, ax, ay), {
+              group: `scale:${current.id}`,
+            })
+          }
+          return
+        }
+        // Shift keeps the drag level or upright on the canvas, however the layer's group is turned
+        const across =
+          Math.abs(event.clientX - current.startX) > Math.abs(event.clientY - current.startY)
+        const held = event.shiftKey ? (across ? 1 : 0) : null
+        const target = current.target(
+          held === 0 ? current.point[0] : x,
+          held === 1 ? current.point[1] : y,
+        )
+        if (!target) return
         // Near the canvas's centre lines the layer snaps to them, unless Alt is held
+        const snaps = current.snaps && !event.altKey
         const snap = {
-          x: !event.altKey && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
-          y: !event.altKey && Math.abs(target[1] - document.height / 2) < document.height * SNAP,
+          x:
+            snaps && held !== 0 && Math.abs(target[0] - document.width / 2) < document.width * SNAP,
+          y:
+            snaps &&
+            held !== 1 &&
+            Math.abs(target[1] - document.height / 2) < document.height * SNAP,
         }
         if (snap.x) target[0] = document.width / 2
         if (snap.y) target[1] = document.height / 2
@@ -207,12 +290,13 @@ export function LayerOverlay({
         <button
           ref={handle}
           type="button"
-          aria-label={`${layerLabel(selected)}: arrow keys move it${document.layers.length > 1 ? ', Delete removes it' : ''}`}
+          aria-label={
+            layerLocked(document, selected)
+              ? `${layerLabel(selected)} locked`
+              : `${layerLabel(selected)}: arrow keys move it, Delete removes it`
+          }
           onKeyDown={(event) => {
-            if (
-              (event.key === 'Delete' || event.key === 'Backspace') &&
-              document.layers.length > 1
-            ) {
+            if (event.key === 'Delete' || event.key === 'Backspace') {
               event.preventDefault()
               // As in the layer list, the layer under it takes its place, and keeps the keyboard
               const next = layerReplacing(document, selected.id)
@@ -228,25 +312,63 @@ export function LayerOverlay({
             const step = event.shiftKey ? NUDGE.large : NUDGE.small
             change(
               (next) =>
-                moveLayer(next, selected.id, [
-                  selected.origin[0] + arrow[0] * step,
-                  selected.origin[1] + arrow[1] * step,
-                ]),
+                moveLayer(
+                  next,
+                  selected.id,
+                  stepLayer(selected, document, arrow[0] * step, arrow[1] * step),
+                ),
               { group: `nudge:${selected.id}` },
             )
           }}
           className={cn(
             'pointer-events-none absolute outline-none',
+            !showBox && 'opacity-0',
             // The backdrop is the whole preview, so it is framed only while it has the keyboard
             backdrop
               ? 'border-primary/70 inset-0 focus-visible:border-2'
-              : 'border-primary focus-visible:ring-primary/40 rounded-[2px] border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)] focus-visible:ring-4',
-            !isLayerShown(document, selected) && 'border-dashed opacity-60',
+              : 'focus-visible:ring-primary/40 rounded-[2px] focus-visible:ring-4',
+            !backdrop &&
+              selected.kind !== 'model' &&
+              'border-primary border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.35)]',
+            !isShownAtStart(document, selected) && 'border-dashed opacity-60',
           )}
           style={backdrop ? undefined : asPercent(selectedBox, document)}
         >
+          {showBox &&
+            !backdrop &&
+            canTransform(document, selected, 'scale') &&
+            ['top-0 left-0', 'top-0 left-full', 'top-full left-0', 'top-full left-full'].map(
+              (corner) => (
+                <span
+                  key={corner}
+                  data-grip="scale"
+                  aria-hidden
+                  title="Scale · Shift for independent axes"
+                  className={cn(
+                    'bg-background border-primary pointer-events-auto absolute size-2.5 -translate-1/2 rounded-[2px] border shadow-sm',
+                    corner,
+                    corner === 'top-0 left-0' || corner === 'top-full left-full'
+                      ? 'cursor-nwse-resize'
+                      : 'cursor-nesw-resize',
+                  )}
+                />
+              ),
+            )}
+          {showBox && !backdrop && canTransform(document, selected, 'rotate') && (
+            <span className="bg-primary absolute bottom-full left-1/2 h-4 w-px">
+              <span
+                data-grip="rotate"
+                aria-hidden
+                title="Rotate · Shift snaps to 15°"
+                className="bg-background border-primary pointer-events-auto absolute top-0 left-1/2 size-3 -translate-1/2 cursor-crosshair rounded-full border-2 shadow-sm"
+              />
+            </span>
+          )}
+          {selected.kind === 'model' && <ModelBox layer={selected} box={selectedBox} />}
           {stale && <DragGhost layer={selected} document={document} />}
-          {(selected.kind === 'particle' || selected.kind === 'group') && (
+          {(selected.kind === 'particle' ||
+            selected.kind === 'group' ||
+            selected.kind === 'light') && (
             <span className="bg-primary absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full shadow" />
           )}
         </button>

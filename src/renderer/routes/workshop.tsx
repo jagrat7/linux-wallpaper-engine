@@ -9,7 +9,6 @@ import { WorkshopDiscoverView } from '@/components/workshop/workshop-discover-vi
 import { WorkshopDetailsPanel } from '@/components/workshop/workshop-details-panel'
 import { WallpaperActionDialogs } from '@/components/wallpaper/wallpaper-action-dialogs'
 import { WallpaperGridShell } from '@/components/wallpaper/wallpaper-grid-shell'
-import { ScrollToTopButton } from '@/components/scroll-to-top-button'
 import { RefreshButton } from '@/components/wallpaper/refresh-button'
 import {
   useBrowseControls,
@@ -22,7 +21,7 @@ import { call, refetch, runtime } from '@/lib/rpc'
 import { workshopModeAtom } from '@/contexts/atoms/workshop-atoms'
 import { z } from 'zod'
 import { REMOTE_IDS } from '@wallpaperx/contracts/remote'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { BrowseProviderDropdown } from '@/components/workshop/browse-provider-dropdown'
 import { selectionOn } from '@/components/workshop/browse-source.utils'
 
@@ -78,19 +77,19 @@ function WorkshopPage() {
   }
 
   return (
-    <div className="flex h-full flex-col p-6">
+    <div className="flex min-h-full flex-col p-6">
       <PageHeader
         title="Browse"
         titleAddon={<BrowseProviderDropdown remote={remote} />}
         action={<RefreshButton onClick={handleRefresh} isLoading={refreshing.waiting} />}
-      >
-        <WorkshopToolbar
-          remote={remote}
-          showBrowse={showBrowse}
-          onSelectDiscover={() => setMode('discover')}
-          onSelectBrowse={() => setMode('browse')}
-        />
-      </PageHeader>
+        className="mb-0"
+      />
+      <WorkshopToolbar
+        remote={remote}
+        showBrowse={showBrowse}
+        onSelectDiscover={() => setMode('discover')}
+        onSelectBrowse={() => setMode('browse')}
+      />
 
       <WallpaperGridShell
         detailsKey={selectedKey}
@@ -136,7 +135,6 @@ function WorkshopPage() {
         )}
       </WallpaperGridShell>
       <WallpaperActionDialogs actions={actions} />
-      <ScrollToTopButton />
     </div>
   )
 }

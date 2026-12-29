@@ -44,6 +44,14 @@ _Avoid_: Enabled provider
 The part of Settings that lists every provider, installed ones first, and whether each is set up here. Providers have no page of their own; the Browse page picks one from a dropdown.
 _Avoid_: Providers page, sources page, providers screen
 
+**Desktop theme**:
+The theme the user's desktop has, by name, such as Omarchy's `everforest`, with the wallpapers it comes with. Not the app's own look, which is a setting.
+_Avoid_: System theme (the app's setting that follows the desktop's colors)
+
+**Theme source**:
+Where a desktop keeps its themes: how to read the current one's name, and the folders each one's wallpapers are in. Omarchy's is built in; any other is one file the user writes.
+_Avoid_: Theme provider, theme config
+
 **Browse page**:
 The page where the user browses the online catalog of any provider, one at a time, picked from a dropdown in its header. It replaces the Workshop page.
 _Avoid_: Workshop page
@@ -59,7 +67,7 @@ The part that knows how to show wallpapers of one or more kinds using one backen
 _Avoid_: Player, engine
 
 **Backend**:
-The outside program that draws a wallpaper on a screen, such as `linux-wallpaperengine`, swaybg or awww.
+The outside program that draws a wallpaper on a screen, such as `lovely`, swaybg or awww.
 _Avoid_: Engine, daemon (as a general word)
 
 **Renderer choice**:
@@ -73,6 +81,14 @@ _Avoid_: Process, instance
 **Supervisor**:
 The part that tracks every session, remembers what each screen shows, and picks the renderer for each item. It never starts or stops a backend itself.
 _Avoid_: Process manager, orchestrator
+
+**Playlist item**:
+One line of a playlist: a wallpaper, or a rule such as "the desktop theme's wallpapers" that stands for whichever wallpapers it finds now. It can be for some desktop themes only.
+_Avoid_: Smart playlist (every playlist is one), entry, source
+
+**Trigger**:
+The desktop themes a playlist starts with by itself, when the user switches to one of them. The editor calls it Auto-start.
+_Avoid_: Hook, schedule, theme mapping
 
 **Rotation**:
 A playlist running on one screen: the item it shows, when it switches next, and whether it is paused. The app runs it, not the backend.

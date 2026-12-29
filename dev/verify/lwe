@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Verification harness for Linux Wallpaper Engine. Agent docs: .agents/skills/verify-linux-wallpaper-engine/SKILL.md, feature map: docs/features/.
 #   lwe setup                     install playwright-core into dev/verify/.tools (once, nothing global)
-#   lwe launch [web|desktop]      start an isolated dev instance + CDP endpoint, wait until ready
+#   lwe launch [web|desktop [--visible]]   start an isolated dev instance + CDP endpoint, wait until ready.
+#                                 desktop runs on a virtual display; --visible opens its window on the user's screen
 #   lwe doctor                    read-only health check of the current run
 #   lwe drive <cmd> [flags]       drive the UI over CDP (see drive.mjs)
 #   lwe store [settings|active-wallpapers|wallpaper-overrides]   print the run's isolated store JSON
 #   lwe db "<sql>"                query the run's isolated library.db with sqlite3
-#   lwe backends                  list linux-wallpaperengine processes (ours vs pre-existing)
+#   lwe backends                  list lovely processes (ours vs pre-existing)
 #   lwe steam-config [path|diff|restore]   the shared Steam config.json that holds playlists
 #   lwe cleanup                   kill what this run started, delete scratch, keep artifacts
 set -euo pipefail
@@ -60,7 +61,8 @@ electron_main_pid() {
   for pid in $(pgrep -g "$DEV_PGID" -f 'electron/dist/electron' || true); do
     [[ -r "/proc/$pid/cmdline" ]] || continue
     mapfile -d '' -t argv < "/proc/$pid/cmdline" || continue
-    [[ "${argv[0]:-}" == "$REPO_DIR/node_modules/electron/dist/electron" ]] || continue
+    # bun links node_modules/electron into node_modules/.bun, and Electron runs from the resolved path
+    [[ "$(readlink -m "${argv[0]:-}")" == "$(readlink -m "$REPO_DIR/node_modules/electron/dist/electron")" ]] || continue
     is_main=true
     for arg in "${argv[@]}"; do
       [[ "$arg" == --type=* ]] && is_main=false
@@ -116,7 +118,7 @@ our_backends() {
     [[ -z "$pid" ]] && continue
     [[ "$(ps -o pgid= -p "$ppid" 2>/dev/null | tr -d ' ')" == "$DEV_PGID" ]] && echo "$pid"
     grep -qx "$pid" "$RUN/backends.ours" 2>/dev/null && echo "$pid"
-  done < <(pgrep -f '^[^ ]*linux-wallpaperengine[^ ]*( |$)' | xargs -r ps -o pid=,ppid= -p) | sort -u
+  done < <(pgrep -f '^([^ ]*/)?lovely( |$)' | xargs -r ps -o pid=,ppid= -p) | sort -u
 }
 
 # Playlists live in Steam's wallpaper_engine/config.json, shared with the user's real app (NOT isolated)
@@ -141,8 +143,16 @@ cmd_setup() {
 }
 
 cmd_launch() {
-  local target="${1:-web}"
-  [[ "$target" == web || "$target" == desktop ]] || die "usage: $0 launch [web|desktop]   (to stop a run: $0 cleanup)"
+  local target="${1:-web}" visible="${2:-}"
+  [[ $# -le 2 && ( "$target" == web && -z "$visible" || "$target" == desktop && ( -z "$visible" || "$visible" == --visible ) ) ]] ||
+    die "usage: $0 launch [web|desktop [--visible]]   (to stop a run: $0 cleanup)"
+  # Without the Wayland variables, the app and the wallpapers it starts can only reach the virtual display
+  local off_screen=""
+  if [[ "$target" == desktop && -z "$visible" ]]; then
+    command -v xvfb-run >/dev/null ||
+      die "desktop needs xvfb-run to stay off the user's screen: install xorg-server-xvfb (Arch), xvfb (Debian, Ubuntu) or xorg-x11-server-Xvfb (Fedora). Pass --visible only if the user agreed to a window on their screen"
+    off_screen="env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE XDG_SESSION_TYPE=x11 xvfb-run -a -s '-screen 0 1400x900x24'"
+  fi
   cmd_setup >/dev/null
   command -v bun >/dev/null || die "bun not on PATH"
   [[ -d "$REPO_DIR/node_modules" ]] || die "run 'bun install --frozen-lockfile' in $REPO_DIR first"
@@ -165,14 +175,14 @@ cmd_launch() {
   [[ -n "$steam_config" ]] && cp "$steam_config" "$run/artifacts/steam-config.before.json"
 
   # Snapshot backend processes that existed before us; never touch these
-  pgrep -af '^[^ ]*linux-wallpaperengine[^ ]*( |$)' > "$run/backends.before" || true
+  pgrep -af '^([^ ]*/)?lovely( |$)' > "$run/backends.before" || true
 
   # setsid puts the dev runner + vite + electron in one process group we own.
   local electron_args=""
   [[ "$target" == desktop ]] && electron_args="-- --remote-debugging-port=$cdp_port"
   (
     cd "$REPO_DIR"
-    setsid bash -c "XDG_CONFIG_HOME='$run/config' DEV_TARGET=$target DEV_BACKEND_PORT=$backend_port exec node scripts/app.mjs dev $electron_args" \
+    setsid bash -c "XDG_CONFIG_HOME='$run/config' DEV_TARGET=$target DEV_BACKEND_PORT=$backend_port exec $off_screen node scripts/app.mjs dev $electron_args" \
       > "$run/logs/dev.log" 2>&1 < /dev/null &
     echo $! > "$run/dev.pgid"
   )
@@ -220,7 +230,7 @@ STORE_DIR='$run/config/$STORE_DIR_NAME'
 STEAM_CONFIG='$steam_config'
 GIT_REV=$(git -C "$REPO_DIR" rev-parse --short HEAD)$(git -C "$REPO_DIR" diff --quiet || echo -dirty)
 EOF
-  # Wait for the renderer to mount (sidebar nav is always present)
+  # Wait for the renderer to mount (the bottom bar's pages are always present)
   LWE_RUN="$run" "$0" drive wait --role button --name Installed --timeout 30000 >/dev/null
   echo "ready: run=$run target=$target app=$url cdp=http://127.0.0.1:$cdp_port"
   echo "artifacts: $run/artifacts"
@@ -363,5 +373,5 @@ case "$sub" in
   backends) cmd_backends ;;
   steam-config) cmd_steam_config "$@" ;;
   cleanup) cmd_cleanup ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

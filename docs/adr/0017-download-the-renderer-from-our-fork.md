@@ -1,10 +1,10 @@
 # 17. The app downloads linux-wallpaperengine from our fork's releases
 
-Status: accepted, 2026-12-07. Builds on ADRs 0009 and 0014.
+Status: accepted, 2026-12-07. Builds on ADRs 0009 and 0014. Its program is called `lovely` since ADR 0019.
 
 ## Context
 
-The app drove whatever `linux-wallpaperengine` was on PATH, and installed upstream's `linux-wallpaperengine-git` through an AUR helper or nixpkgs (ADR 0009). The wallpaper maker needs things upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks: off-screen previews (`--headless`, `--frame-stream`), camera shake and the zoom fixes. They are commits on our fork, [jagrat7/wallpaperengine](https://github.com/jagrat7/wallpaperengine).
+The app drove whatever `linux-wallpaperengine` was on PATH, and installed upstream's `linux-wallpaperengine-git` through an AUR helper or nixpkgs (ADR 0009). The wallpaper maker needs things upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks: off-screen previews (`--headless`, `--frame-stream`), camera shake and the zoom fixes. They are commits on our fork, [jagrat7/lovely](https://github.com/jagrat7/lovely).
 
 ADR 0009 gave up a binary download because no portable build existed, and said one would become another `InstallMethod` once it did. The fork's release workflow now publishes one for each `v<VERSION>` tag:
 
@@ -13,7 +13,7 @@ ADR 0009 gave up a binary download because no portable build existed, and said o
 
 ## Decision
 
-- `Backend.packages.release` names a GitHub repository. `WALLPAPER_ENGINE_BACKEND` has only `release: 'jagrat7/wallpaperengine'`, so its route is always `{ method: 'release', tool: 'github', elevated: false }`, on every x86_64 distribution but NixOS. A copy on PATH, from any package, does not change the route: the download goes ahead of it rather than replacing it, so neither a password nor another build is in the way.
+- `Backend.packages.release` names a GitHub repository. `WALLPAPER_ENGINE_BACKEND` has only `release: 'jagrat7/lovely'`, so its route is always `{ method: 'release', tool: 'github', elevated: false }`, on every x86_64 distribution but NixOS. A copy on PATH, from any package, does not change the route: the download goes ahead of it rather than replacing it, so neither a password nor another build is in the way.
 - Install asks GitHub for the latest release (`/repos/<repo>/releases/latest`), downloads the archive, checks it against its `.sha256` as it arrives, and unpacks it with `tar` into `<userData>/backends/linux-wallpaperengine/.unpack-<tag>`. It runs that build's `--help` there. A build that does not start, or lacks a required flag, is refused and leaves the build that was there. Otherwise the build becomes `<tag>/`, and the `current` link moves to it in one rename. The build the link left stays, as a wallpaper may still run from it; older ones go.
 - `main.ts` puts `<userData>/backends/linux-wallpaperengine/current` first on PATH (`withReleaseFolders`). Every lookup (`resolveHostCommand`, the backend service) and every spawn of the bare command then finds the downloaded build ahead of any other copy. Nothing else had to learn a new path, and the `--help` checks of ADR 0014 run on it as on any program.
 - The backend service tells a downloaded build by its path: `source` is `{ kind: 'release', package: <repo> }` and `version` is its tag without the `v`. Settings shows "1.2.0 · GitHub release".

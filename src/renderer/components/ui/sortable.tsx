@@ -3,10 +3,14 @@
 import {
   DndContext,
   KeyboardSensor,
+  MouseSensor,
   PointerSensor,
+  TouchSensor,
   closestCenter,
+  pointerWithin,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import {
@@ -31,7 +35,8 @@ import { cn } from '@/lib/utils'
 
 // A list whose items drag into a new order. Built on dnd-kit, the way shadcn's own blocks do
 // drag. An item moves by its SortableHandle: with a pointer, or from the keyboard (space to
-// pick up, arrow keys to move, space to drop).
+// pick up, arrow keys to move, space to drop). In a grid a finger holds an item to drag it, so
+// a swipe over the items can still scroll them.
 
 const strategies = {
   vertical: verticalListSortingStrategy,
@@ -43,6 +48,12 @@ const modifiers = {
   vertical: [restrictToVerticalAxis, restrictToParentElement],
   horizontal: [restrictToHorizontalAxis, restrictToParentElement],
   grid: [restrictToParentElement],
+}
+
+/** The item under the pointer, or the nearest one when there is none, as from the keyboard. */
+const underPointer: CollisionDetection = (args) => {
+  const hits = pointerWithin(args)
+  return hits.length > 0 ? hits : closestCenter(args)
 }
 
 function Sortable({
@@ -61,8 +72,11 @@ function Sortable({
 }) {
   // Fixed ids, so the server and the browser agree on dnd-kit's ARIA attributes.
   const id = React.useId()
+  const pointer = useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
+  const mouse = useSensor(MouseSensor, { activationConstraint: { distance: 6 } })
+  const touch = useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } })
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    ...(orientation === 'grid' ? [mouse, touch] : [pointer]),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
       keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Tab'] },
@@ -80,7 +94,7 @@ function Sortable({
     <DndContext
       id={id}
       sensors={sensors}
-      collisionDetection={closestCenter}
+      collisionDetection={orientation === 'grid' ? underPointer : closestCenter}
       modifiers={modifiers[orientation]}
       onDragEnd={onDragEnd}
     >

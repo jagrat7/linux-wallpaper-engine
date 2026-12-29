@@ -80,10 +80,10 @@ function keptSections(saved: unknown): PaneSection[] {
  * The arrangement kept from last time, without panes that are gone. A pane new since then joins
  * the first section of tabs, or gets its own section under the rest.
  */
-export function savedArrangement(ids: string[]): Arrangement {
+export function savedArrangement(ids: string[], key = STORAGE_KEY): Arrangement {
   let saved: unknown = null
   try {
-    saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
+    saved = JSON.parse(localStorage.getItem(key) ?? 'null')
   } catch {
     // Without storage, or with something unreadable in it, every pane gets its own section
   }
@@ -101,9 +101,9 @@ export function savedArrangement(ids: string[]): Arrangement {
   return { sections }
 }
 
-export function saveArrangement(arrangement: Arrangement) {
+export function saveArrangement(arrangement: Arrangement, key = STORAGE_KEY) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(arrangement))
+    localStorage.setItem(key, JSON.stringify(arrangement))
   } catch {
     // Without storage the arrangement lasts until the editor closes
   }

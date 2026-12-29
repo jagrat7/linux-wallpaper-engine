@@ -1,7 +1,7 @@
 import { useAtomSet } from '@effect/atom-react'
 import { CircleArrowUp, Download, ExternalLink, RotateCw } from 'lucide-react'
 import type { BackendAction } from '@wallpaperx/contracts/provider'
-import type { ProviderSetup } from '@wallpaperx/contracts/utils/provider-state'
+import type { ProviderSetup } from '@wallpaperx/provider-setup/provider-state'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { rpcMutation } from '@/lib/rpc'
@@ -17,17 +17,20 @@ export function ProviderSetupAction({
   setup,
   pending,
   onAction,
+  showProgress = true,
 }: {
   setup: Exclude<ProviderSetup, { kind: 'configure' }>
   pending: boolean
   onAction: (kind: BackendAction['kind']) => void
+  /** Off where the row shows a running install's progress itself. */
+  showProgress?: boolean
 }) {
   const openExternal = useAtomSet(openExternalAtom)
 
   if (setup.kind === 'installing') {
     return (
       <span className="flex items-center gap-3">
-        <ProviderInstallProgress install={setup.install} />
+        {showProgress && <ProviderInstallProgress install={setup.install} />}
         {setup.install.cancellable && (
           <Button variant="ghost" size="sm" disabled={pending} onClick={() => onAction('cancel')}>
             Cancel

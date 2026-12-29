@@ -1,4 +1,4 @@
-import { Folder, GitBranch, Image, type LucideIcon } from 'lucide-react'
+import { Folder, GitBranch, Image, Palette, type LucideIcon } from 'lucide-react'
 import type { ComponentType, SVGProps } from 'react'
 import type { ProviderId } from '@wallpaperx/contracts/provider'
 import { SteamIcon } from '@/components/icons/steam'
@@ -9,6 +9,7 @@ const PROVIDER_ICONS: Record<ProviderId, LucideIcon | ComponentType<SVGProps<SVG
   dharmx: GitBranch,
   bjarneo: GitBranch,
   local: Folder,
+  theme: Palette,
 }
 
 export function ProviderIcon({ id, className }: { id: ProviderId; className?: string }) {

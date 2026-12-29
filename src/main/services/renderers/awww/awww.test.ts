@@ -14,15 +14,17 @@ import {
   backendOrigin,
   providerProblem,
   providerSetup,
-} from '@wallpaperx/contracts/utils/provider-state'
-import { rendererProblem, rendererSetup } from '@wallpaperx/contracts/utils/renderer-setup'
+} from '@wallpaperx/provider-setup/provider-state'
+import { rendererProblem, rendererSetup } from '@wallpaperx/provider-setup/renderer-setup'
 import { WINDOW_SCREEN, type ScreenItem } from '@wallpaperx/contracts/wallpaper'
+import { AWWW_RELEASE_GRACE_MS } from './awww.utils'
 import { bootApp, onInvalidate, type TestApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import {
   BACKEND_HELP,
   awwwEnvironments,
   awwwShown,
+  liveDaemons,
   processAlive,
   waitFor,
   writeFakeAwww,
@@ -142,7 +144,7 @@ afterAll(() => {
 
 const boot = async () => {
   const app = await bootApp(env)
-  const { inProcessCaller } = await import('../../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { SettingsRpcs } = await import('../../../../shared/rpc/settings')
   const { WallpaperRpcs } = await import('../../../../shared/rpc/wallpaper')
   const { SettingsHandlers } = await import('../../../rpc/routes/settings')
@@ -179,17 +181,17 @@ const seed = async (app: TestApp) => {
 const live = (program: string) =>
   env.liveBackends().filter(({ commandLine }) => commandLine.startsWith(`${program} `))
 const daemons = () => live('awww-daemon')
-const engines = () => live('linux-wallpaperengine')
+const engines = () => live('lovely')
 const swaybgs = () => live('swaybg')
 
 /** Each screen a live backend of `program` draws, with what it shows. */
-const drawnBy = (program: 'swaybg' | 'linux-wallpaperengine') =>
+const drawnBy = (program: 'swaybg' | 'lovely') =>
   Object.fromEntries(
-    live(program).flatMap(({ args }) => {
-      if (program === 'swaybg') return [[args[1], args[3]]]
-      const bg = args[args.indexOf('--bg') + 1]
-      return args.flatMap((arg, index) => (args[index - 1] === '--screen-root' ? [[arg, bg]] : []))
-    }),
+    program === 'swaybg'
+      ? live(program).map(({ args }) => [args[1], args[3]])
+      : liveDaemons(env.bin).flatMap(({ screens }) =>
+          Object.entries(screens).map(([screen, { path: folder }]) => [screen, String(folder)]),
+        ),
   )
 
 /** What the app's awww daemon shows on each screen it has drawn: an image, or `-` once cleared. */
@@ -267,7 +269,7 @@ const checkAgainst = async (model: Model, real: Real) => {
       Object.entries(awwwScreens()).filter(([, image]) => image !== '-'),
     )
     return {
-      engines: sortedEntries(drawnBy('linux-wallpaperengine')),
+      engines: sortedEntries(drawnBy('lovely')),
       swaybgs: sortedEntries(drawnBy('swaybg')),
       awww: sortedEntries(drawn),
       daemons: daemons().map(({ args }) => args),
@@ -649,7 +651,8 @@ describe('awww', () => {
               ],
               pauseFailed: [],
             })
-            await waitFor(daemons, (left) => left.length === 0)
+            // The awww that runs already draws on
+            expect(awwwScreens()).toEqual({ [screen]: targetOf(3) })
             expect(await savedRows(s.app)).toContainEqual({
               screen,
               wallpaper_id: ITEMS[3].wallpaperId,
@@ -748,6 +751,22 @@ describe('awww', () => {
     expect(engines()).toEqual(engine)
     await waitFor(awwwScreens, (shown) => shown[screen] === '-' || shown[screen] === undefined)
     expect(awwwScreens()[other]).toBe(targetOf(4))
+    await reset()
+  })
+
+  it('puts the old images back when a new one fails', async () => {
+    await reset()
+    const [first, second] = SCREENS
+    await show([first], ITEMS[2])
+    await show([second], ITEMS[5])
+    expect((await show([first, second], EXIT_EARLY)).shown).toEqual([])
+    const lost = path.join(env.bin.logDir, `awww.fail.${second}`)
+    fs.writeFileSync(lost, '')
+    expect((await show([first, second], ITEMS[4])).shown).toEqual([])
+    fs.rmSync(lost)
+    // Past the grace a cleared screen gets
+    await new Promise((resolve) => setTimeout(resolve, AWWW_RELEASE_GRACE_MS + 200))
+    expect(awwwScreens()).toMatchObject({ [first]: targetOf(2), [second]: targetOf(5) })
     await reset()
   })
 
@@ -1130,6 +1149,7 @@ describe('which image renderer works on this machine', () => {
                 'dharmx',
                 'bjarneo',
                 'local',
+                'theme',
               ])
               const activeOption = image?.options.find(({ id }) => id === expected.active)
               const activeState = stateOf(expected.active)

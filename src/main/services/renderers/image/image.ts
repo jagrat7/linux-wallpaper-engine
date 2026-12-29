@@ -1,5 +1,5 @@
 import { IMAGE_BACKEND } from '@wallpaperx/contracts/provider'
-import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import { IMAGE_WINDOW_MODE_MESSAGE, WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import {
   ExitedEarly,
   StartFailed,
@@ -27,7 +27,6 @@ import {
   IMAGE_COMMAND,
   IMAGE_START_GRACE_MS,
   IMAGE_WEBP_MESSAGE,
-  IMAGE_WINDOW_MODE_MESSAGE,
   imageScreenPattern,
   isWebpFile,
   swaybgArgs,
@@ -37,7 +36,7 @@ import {
 /**
  * Shows still images with swaybg, one process per screen, so changing or
  * stopping one screen never restarts another, and a screen swaybg is not given
- * is never drawn on: `linux-wallpaperengine` keeps the screens it has. Each
+ * is never drawn on: `lovely` keeps the screens it has. Each
  * start finds the image in the library and reads the scaling from the settings
  * and the wallpaper's overrides as they are then. A still image has nothing to
  * pause, so pausing always succeeds and changes nothing. See

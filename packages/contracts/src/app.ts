@@ -19,6 +19,15 @@ export type InvalidationKey =
   | 'remote.status'
   | 'remote.controls'
 
+export const WALLPAPER_TRANSITION_OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'fade', label: 'Fade' },
+  { value: 'wipe', label: 'Wipe' },
+  { value: 'wave', label: 'Wave' },
+  { value: 'grow', label: 'Grow' },
+] as const
+export type WallpaperTransition = (typeof WALLPAPER_TRANSITION_OPTIONS)[number]['value']
+
 export interface AppSettings {
   // Performance settings (backend supported)
   fps: number
@@ -33,6 +42,8 @@ export interface AppSettings {
 
   // Display settings (backend supported)
   defaultScaling: ScalingOption
+  /** How a Wallpaper Engine wallpaper comes on over the last one. */
+  wallpaperTransition: WallpaperTransition
   disableMouse: boolean
   disableParallax: boolean
   disableParticles: boolean
@@ -65,6 +76,8 @@ export interface AppSettings {
   lastWallpaperScreen: string | null
   showCompatibilityDot: boolean
   showStatusBar: boolean
+  /** Which bars hide until the pointer is at their edge of the window */
+  autoHideBars: AutoHideBars
   dynamicBackground: boolean
   wallpaperGridDensity: WallpaperGridDensity
   dismissedScanReminder: boolean
@@ -93,6 +106,14 @@ export interface AppSettings {
   workshopSortBy: WorkshopSortBy
 }
 
+export const AUTO_HIDE_BARS_OPTIONS = [
+  { label: 'None', value: 'none' },
+  { label: 'Top', value: 'top' },
+  { label: 'Bottom', value: 'bottom' },
+  { label: 'Both', value: 'both' },
+] as const
+export type AutoHideBars = (typeof AUTO_HIDE_BARS_OPTIONS)[number]['value']
+
 export const DEFAULT_SETTINGS: AppSettings = {
   // Performance
   fps: 60,
@@ -107,6 +128,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
   // Display
   defaultScaling: 'fill',
+  wallpaperTransition: 'fade',
   disableMouse: false,
   disableParallax: false,
   disableParticles: false,
@@ -127,6 +149,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastWallpaperScreen: null,
   showCompatibilityDot: true,
   showStatusBar: true,
+  autoHideBars: 'none',
   dynamicBackground: true,
   wallpaperGridDensity: DEFAULT_WALLPAPER_GRID_DENSITY,
   dismissedScanReminder: false,

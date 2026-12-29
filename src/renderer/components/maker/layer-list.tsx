@@ -1,16 +1,9 @@
 import { useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import { Sortable } from '@/components/ui/sortable'
 import type { MakerChange } from '@/hooks/use-maker-editor'
-import {
-  layerGroup,
-  layerLabel,
-  layerReplacing,
-  removeLayer,
-  reorderLayers,
-  type LayerPart,
-} from '@/lib/maker'
+import { layerGroup, reorderLayers, type LayerPart } from '@/lib/maker'
+import { LayerMenu, type LayerActions } from './layer-menu'
 import { LayerRow } from './layer-row'
 
 interface LayerListProps {
@@ -22,6 +15,7 @@ interface LayerListProps {
   /** Picks a layer, on one of its rows or, without one, its first. */
   onSelect: (id: number, part?: LayerPart) => void
   change: MakerChange
+  actions: LayerActions
   onRemoveEffect: (layerId: number, effectId: number) => void
 }
 
@@ -35,6 +29,7 @@ export function LayerList({
   part,
   onSelect,
   change,
+  actions,
   onRemoveEffect,
 }: LayerListProps) {
   const layers = document.layers.toReversed()
@@ -60,35 +55,45 @@ export function LayerList({
 
   // The layer that takes its place is picked and focused
   const remove = (layer: MakerLayer) => {
-    const next = layerReplacing(document, layer.id)
-    flushSync(() =>
-      change((current) => removeLayer(current, layer.id), { removed: layerLabel(layer) }),
-    )
-    if (!next) return
-    onSelect(next.id)
-    list.current?.querySelector<HTMLElement>(`[data-part="${next.id}"]`)?.focus()
+    const next = layers[layers.indexOf(layer) + 1] ?? layers[layers.indexOf(layer) - 1]
+    actions.remove(layer)
+    if (next) list.current?.querySelector<HTMLElement>(`[data-part="${next.id}"]`)?.focus()
   }
 
   return (
     <div ref={list} className="flex min-h-0 flex-1 flex-col">
+      {!layers.length && (
+        <p className="text-muted-foreground px-4 py-6 text-center text-xs">
+          Add an asset or drop a picture on the canvas to start.
+        </p>
+      )}
       <Sortable
         value={layers.map((layer) => String(layer.id))}
         onValueChange={(ids) => change((current) => reorderLayers(current, ids))}
         className="scrollbar-styled min-h-0 gap-0.5 overflow-y-auto px-2 pb-2"
       >
         {layers.map((layer) => (
-          <LayerRow
+          <LayerMenu
             key={layer.id}
+            document={document}
             layer={layer}
-            part={layer.id === selected ? part : null}
-            open={open.has(layer.id)}
-            onOpenChange={(next) => setLayerOpen(layer.id, next)}
-            onSelect={(row) => onSelect(layer.id, row)}
+            actions={actions}
             change={change}
-            onRemove={document.layers.length > 1 ? () => remove(layer) : undefined}
-            onRemoveEffect={(effectId) => onRemoveEffect(layer.id, effectId)}
-            nested={layerGroup(layer) !== undefined}
-          />
+            onPick={() => onSelect(layer.id)}
+          >
+            <LayerRow
+              layer={layer}
+              part={layer.id === selected ? part : null}
+              open={open.has(layer.id)}
+              onOpenChange={(next) => setLayerOpen(layer.id, next)}
+              onSelect={(row) => onSelect(layer.id, row)}
+              change={change}
+              onRemove={() => remove(layer)}
+              onLock={() => actions.lock(layer)}
+              onRemoveEffect={(effectId) => onRemoveEffect(layer.id, effectId)}
+              nested={layerGroup(layer) !== undefined}
+            />
+          </LayerMenu>
         ))}
       </Sortable>
     </div>

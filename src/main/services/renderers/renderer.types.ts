@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import type { Scope } from 'effect'
+import type { Effect, Fiber, Scope } from 'effect'
 import type { BackendService } from '../backends/backend'
 import type { CompatibilityService } from '../compatibility'
 import type { PlaylistService } from '../playlists/playlist'
@@ -60,4 +60,6 @@ export interface RendererDeps {
   debugLog: DebugLog
   /** The renderer service's scope: a fiber forked into it, such as a timer, ends with the app. */
   scope: Scope.Scope
+  /** Runs work a backend's own event starts, such as replacing one that died, until the app ends. */
+  fork: (effect: Effect.Effect<void>) => Fiber.Fiber<void>
 }

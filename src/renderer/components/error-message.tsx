@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { AlertCircle, Check, Copy, X } from 'lucide-react'
+import { AlertCircle, Check, Copy, Info, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { IconButton } from '@/components/ui/icon-button'
 import { cn } from '~/lib/utils'
@@ -10,6 +10,8 @@ interface ErrorMessageProps {
   className?: string
   /** The message alone, small and cut after three lines, for over a picture. */
   compact?: boolean
+  /** Tells what was done, instead of what went wrong. */
+  note?: boolean
   /**
    * Auto-dismiss duration in milliseconds, paused while the pointer is over the message.
    * Set to 0 to disable auto-dismiss. Default is 8000ms (8 seconds)
@@ -22,6 +24,7 @@ export const ErrorMessage = ({
   setMessage,
   className = '',
   compact = false,
+  note = false,
   autoDismissTimeout = 8000,
 }: ErrorMessageProps) => {
   const [hovered, setHovered] = useState(false)
@@ -39,6 +42,8 @@ export const ErrorMessage = ({
   }, [message, hovered, setMessage, autoDismissTimeout])
 
   if (!message) return null
+  const Icon = note ? Info : AlertCircle
+  const action = note ? undefined : 'text-destructive hover:text-destructive/80'
 
   const copy = () => {
     void navigator.clipboard.writeText(message).then(() => {
@@ -58,10 +63,11 @@ export const ErrorMessage = ({
       className={cn(
         'group text-destructive relative mb-2 flex items-start gap-2 rounded-md py-2 pr-1 pl-3 text-sm',
         compact && 'text-foreground mb-1 gap-1.5 p-0 text-xs',
+        note && 'text-foreground bg-muted',
         className,
       )}
     >
-      <AlertCircle
+      <Icon
         className={cn(
           'mt-0.5 size-4 shrink-0',
           compact && 'text-destructive-foreground mt-px size-3.5',
@@ -83,16 +89,16 @@ export const ErrorMessage = ({
           icon={copied ? Check : Copy}
           size="sm"
           onClick={copy}
-          aria-label={copied ? 'Copied' : 'Copy error message'}
+          aria-label={copied ? 'Copied' : note ? 'Copy message' : 'Copy error message'}
           title={copied ? 'Copied' : 'Copy'}
-          className="text-destructive hover:text-destructive/80"
+          className={action}
         />
         <IconButton
           icon={X}
           size="sm"
           onClick={() => setMessage(null)}
-          aria-label="Close error message"
-          className="text-destructive hover:text-destructive/80"
+          aria-label={note ? 'Close message' : 'Close error message'}
+          className={action}
         />
       </div>
     </motion.div>

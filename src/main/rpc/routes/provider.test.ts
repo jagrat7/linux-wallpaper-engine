@@ -4,11 +4,12 @@ import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   IMAGE_BACKEND,
+  PROVIDER_IDS,
   RENDERER_BACKENDS,
   WALLPAPER_ENGINE_BACKEND,
   type ImageRendererId,
 } from '@wallpaperx/contracts/provider'
-import { providerSetup } from '@wallpaperx/contracts/utils/provider-state'
+import { providerSetup } from '@wallpaperx/provider-setup/provider-state'
 import { bootApp, onInvalidate } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { BACKEND_HELP, printText, waitFor, writeFakeAwww } from '#test/helpers/fake-commands'
@@ -20,7 +21,7 @@ import { RendererService } from '../../services/renderers/renderer'
 
 // provider.mutate and the catalog wallpaper.getWallpapers gives, on the real app, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs, so nothing
-// is installed and no password is asked. No linux-wallpaperengine is on PATH until the app
+// is installed and no password is asked. No Lovely is on PATH until the app
 // downloads one from the fake GitHub, or a fake installer writes one.
 
 const env = createTestEnv({ noBackend: true, wallpapers: SAMPLE_WALLPAPERS })
@@ -35,10 +36,10 @@ describe('provider.mutate and the catalog', () => {
       // The release the app ships with
       const version = WALLPAPER_ENGINE_BACKEND.requires?.since ?? ''
       const github = await startFakeReleases()
-      github.publish(repo, 'linux-wallpaperengine', { tag: `v${version}` })
+      github.publish(repo, 'lovely', { tag: `v${version}` })
       github.hold()
       const app = await bootApp(env)
-      const { inProcessCaller } = await import('../client')
+      const { inProcessCaller } = await import('#test/helpers/rpc')
       const { ProviderRpcs } = await import('../../../shared/rpc/provider')
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { ProviderHandlers } = await import('./provider')
@@ -117,6 +118,7 @@ describe('provider.mutate and the catalog', () => {
           'dharmx',
           'bjarneo',
           'local',
+          'theme',
         ])
         expect(providers.filter((entry) => entry.built === undefined)).toEqual([])
       } finally {
@@ -131,7 +133,7 @@ describe('provider.mutate and the catalog', () => {
     'hands a folder action to the provider: Steam, Wallhaven, dharmx and bjarneo refuse it, and an empty path never reaches one',
     async () => {
       const app = await bootApp(env)
-      const { inProcessCaller } = await import('../client')
+      const { inProcessCaller } = await import('#test/helpers/rpc')
       const { ProviderRpcs } = await import('../../../shared/rpc/provider')
       const { SettingsRpcs } = await import('../../../shared/rpc/settings')
       const { ProviderHandlers } = await import('./provider')
@@ -216,7 +218,7 @@ describe('the catalog while the first backend checks of a launch run', () => {
         const next = app.run(providers.readCatalog())
         fs.writeFileSync(checksEnd, '')
         const checked = await next
-        expect(checked.providers).toHaveLength(5)
+        expect(checked.providers).toHaveLength(PROVIDER_IDS.length)
         expect(checked.renderers).toEqual(await app.run(app.service(RendererService).detect()))
         await waitFor(
           () => announced.length,
@@ -235,10 +237,10 @@ describe('the catalog while the first backend checks of a launch run', () => {
 
 describe('the catalog for the image providers', () => {
   it(
-    'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam linux-wallpaperengine only',
+    'gives Wallhaven, dharmx, bjarneo and local swaybg as their backend, as installed as it is, and Steam Lovely only',
     async () => {
       const app = await bootApp(env)
-      const { inProcessCaller } = await import('../client')
+      const { inProcessCaller } = await import('#test/helpers/rpc')
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')
       const { WallpaperHandlers } = await import('./wallpaper')
       const wallpaper = inProcessCaller(WallpaperRpcs, WallpaperHandlers, app.runtime)
@@ -271,6 +273,7 @@ describe('the catalog for the image providers', () => {
               'dharmx',
               'bjarneo',
               'local',
+              'theme',
             ])
             expect(providers[0].backends.map(({ backend }) => backend)).toEqual([
               WALLPAPER_ENGINE_BACKEND,
@@ -317,7 +320,7 @@ describe('the image renderer the user picks', () => {
       process.env.WAYLAND_DISPLAY = 'wayland-lwe-test'
       process.env.XDG_CURRENT_DESKTOP = 'Hyprland'
       const app = await bootApp(env)
-      const { inProcessCaller } = await import('../client')
+      const { inProcessCaller } = await import('#test/helpers/rpc')
       const { ProviderRpcs } = await import('../../../shared/rpc/provider')
       const { SettingsRpcs } = await import('../../../shared/rpc/settings')
       const { WallpaperRpcs } = await import('../../../shared/rpc/wallpaper')

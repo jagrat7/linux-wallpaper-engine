@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { Effect, Predicate } from 'effect'
 import { WALLPAPER_ENGINE_APP_ID } from '@wallpaperx/contracts/app'
-import { STEAM_PROJECTS_FOLDER } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { STEAM_PROJECTS_FOLDER } from '@wallpaperx/wallpaper-key'
 import {
   AGE_RATING_VALUES,
   AGE_RATINGS,

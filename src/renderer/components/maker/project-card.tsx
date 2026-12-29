@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Layers, Monitor, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
-import type { MakerProject } from '@wallpaperx/contracts/maker'
+import { Copy, Layers, Monitor, MoreVertical, Sparkles, Trash2 } from 'lucide-react'
+import { makerLayerEffects, type MakerProject } from '@wallpaperx/contracts/maker'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -8,7 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { editedAgo } from '@/lib/maker'
+import { editedAgo, sourceLine } from '@/lib/maker'
 import { mediaUrl } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
@@ -17,6 +17,7 @@ interface ProjectCardProps {
   /** Whether the wallpaper is on a screen now. */
   onDesktop?: boolean
   onOpen: () => void
+  onCopy: () => void
   onDelete: () => void
   glassClassName?: string
 }
@@ -28,6 +29,7 @@ export function ProjectCard({
   project,
   onDesktop,
   onOpen,
+  onCopy,
   onDelete,
   glassClassName,
 }: ProjectCardProps) {
@@ -36,7 +38,7 @@ export function ProjectCard({
   // A preview that failed to load shows the plain tile; a newer one gets a new URL and tries again
   const [failed, setFailed] = useState<string | null>(null)
   const effects = document.layers.reduce(
-    (count, layer) => count + (layer.kind === 'image' ? layer.effects.length : 0),
+    (count, layer) => count + makerLayerEffects(layer).length,
     0,
   )
 
@@ -67,16 +69,23 @@ export function ProjectCard({
         </div>
         <div className="px-3 py-2.5 pr-11">
           <h3 className="truncate font-semibold">{document.title}</h3>
+          {document.source && (
+            <p className="text-muted-foreground truncate text-xs">{sourceLine(document.source)}</p>
+          )}
           <p className="text-muted-foreground mt-0.5 flex items-center gap-2.5 text-xs">
             <span>Edited {editedAgo(project.updatedAt)}</span>
-            <span
-              className="flex items-center gap-1"
-              title={plural(document.layers.length, 'layer')}
-            >
-              <Layers className="size-3" aria-hidden />
-              <span aria-hidden>{document.layers.length}</span>
-              <span className="sr-only">, {plural(document.layers.length, 'layer')}</span>
-            </span>
+            {document.media ? (
+              <span>{document.media.kind === 'video' ? 'Video' : 'Web page'}</span>
+            ) : (
+              <span
+                className="flex items-center gap-1"
+                title={plural(document.layers.length, 'layer')}
+              >
+                <Layers className="size-3" aria-hidden />
+                <span aria-hidden>{document.layers.length}</span>
+                <span className="sr-only">, {plural(document.layers.length, 'layer')}</span>
+              </span>
+            )}
             {effects > 0 && (
               <span className="flex items-center gap-1" title={plural(effects, 'effect')}>
                 <Sparkles className="size-3" aria-hidden />
@@ -100,6 +109,10 @@ export function ProjectCard({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={onCopy}>
+            <Copy />
+            Save as…
+          </DropdownMenuItem>
           <DropdownMenuItem className="text-destructive hover:text-destructive" onClick={onDelete}>
             <Trash2 className="text-destructive size-4" />
             Delete

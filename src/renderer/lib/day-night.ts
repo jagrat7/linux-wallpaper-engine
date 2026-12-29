@@ -1,5 +1,5 @@
 import type { GeoPoint } from '@wallpaperx/contracts/playlist'
-import { halfAt, nextChange } from '../../shared/utils/day-night'
+import { halfAt, nextChange } from '@wallpaperx/playlist/day-night'
 
 /** Minutes after midnight as a time field holds them, such as `07:00`. */
 export const minutesToClock = (minutes: number): string =>

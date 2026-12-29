@@ -77,7 +77,7 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
     })
 
     return {
-      'settings.systemTheme': () => systemTheme.getTheme,
+      'settings.systemTheme': () => systemTheme.getTheme({ fresh: true }),
       'settings.get': () => settings.loadSettings,
       'settings.update': (input) => updateSettings(input),
       'settings.reset': () => resetSettings,

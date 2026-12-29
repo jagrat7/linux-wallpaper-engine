@@ -1,7 +1,13 @@
 import * as fs from 'node:fs'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
-import type { PlaylistDraft, PlaylistSettings } from '@wallpaperx/contracts/playlist'
+import type {
+  DayNight,
+  PlaylistDraft,
+  PlaylistItem,
+  PlaylistSettings,
+  PlaylistWhen,
+} from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { bootApp, type TestApp } from '#test/helpers/app'
 import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
@@ -70,12 +76,51 @@ const settings: fc.Arbitrary<PlaylistSettings> = fc.record(
 )
 
 const NAMES = ['Evenings', 'Random Mix', 'Ünïcødé ✨', '日本語 🎌', `a"b'c`]
+const anyWhen: fc.Arbitrary<PlaylistWhen> = fc.record(
+  {
+    scheme: fc.constantFrom('dark', 'light'),
+    themes: fc
+      .tuple(anyTitle, fc.array(anyTitle, { maxLength: 2 }))
+      .map(([first, rest]): [string, ...string[]] => [first, ...rest]),
+  },
+  { requiredKeys: [] },
+)
+const itemOf = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistItem> =>
+  fc
+    .tuple(
+      fc.oneof(
+        { weight: 4, arbitrary: keys.map((id) => ({ kind: 'wallpaper' as const, id })) },
+        { weight: 1, arbitrary: fc.constant({ kind: 'theme' as const }) },
+      ),
+      fc.option(anyWhen, { nil: undefined }),
+    )
+    .map(([item, when]) => (when ? { ...item, when } : item))
+const minuteOfDay = fc.integer({ min: 0, max: 1439 })
+const anyDayNight = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<DayNight> =>
+  fc.record(
+    {
+      source: fc.constantFrom('times', 'sun', 'theme'),
+      sunrise: minuteOfDay,
+      sunset: minuteOfDay,
+      location: fc.record({
+        latitude: fc.integer({ min: -90, max: 90 }),
+        longitude: fc.integer({ min: -180, max: 180 }),
+      }),
+      items: fc.array(itemOf(keys), { maxLength: 4 }),
+    },
+    { requiredKeys: ['source', 'sunrise', 'sunset', 'items'] },
+  )
 const playlistDraft = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<PlaylistDraft> =>
-  fc.record({
-    name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
-    items: fc.array(keys, { maxLength: 6 }),
-    settings,
-  })
+  fc.record(
+    {
+      name: fc.oneof(fc.constantFrom(...NAMES), anyTitle),
+      items: fc.array(itemOf(keys), { maxLength: 6 }),
+      settings,
+      startWhen: anyWhen,
+      dayNight: anyDayNight(keys),
+    },
+    { requiredKeys: ['name', 'items', 'settings'] },
+  )
 const knownKey = fc.constantFrom(...LIBRARY.map(({ key }) => key))
 const anyKey = fc.oneof(
   { weight: 8, arbitrary: knownKey },
@@ -84,7 +129,7 @@ const anyKey = fc.oneof(
 
 /** The playlist routes on `of`, which answer a refusal as the editor shows it. */
 const playlistCaller = async (of: TestApp) => {
-  const { inProcessCaller } = await import('../../rpc/client')
+  const { inProcessCaller } = await import('#test/helpers/rpc')
   const { PlaylistRpcs } = await import('../../../shared/rpc/playlist')
   const { PlaylistHandlers } = await import('../../rpc/routes/playlist')
   return inProcessCaller(PlaylistRpcs, PlaylistHandlers, of.runtime)
@@ -103,14 +148,23 @@ const refusal = (model: Model, id: string | null, next: PlaylistDraft) => {
   if ([...model].some(([other, saved]) => other !== id && saved.name === next.name)) {
     return 'A playlist with this name already exists'
   }
-  const unknown = [...new Set(next.items)].find((item) => item === UNKNOWN)
-  return unknown === undefined ? null : `Wallpaper not in the library: ${unknown}`
+  const unknown = [...next.items, ...(next.dayNight?.items ?? [])].some(
+    (item) => item.kind === 'wallpaper' && item.id === UNKNOWN,
+  )
+  return unknown ? `Wallpaper not in the library: ${UNKNOWN}` : null
 }
 
 const checkPlaylists = async (model: Model, real: Real) => {
   const saved = await real.app.run(real.service.getPlaylists)
   expect(
-    saved.map(({ id, name, items, settings: s }) => ({ id, name, items, settings: s })),
+    saved.map(({ id, name, items, settings: s, startWhen, dayNight }) => ({
+      id,
+      name,
+      items,
+      settings: s,
+      ...(startWhen && { startWhen }),
+      ...(dayNight && { dayNight }),
+    })),
   ).toEqual(
     [...model]
       .map(([id, playlist]) => ({ id, ...playlist }))

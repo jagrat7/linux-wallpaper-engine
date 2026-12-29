@@ -1,11 +1,13 @@
-import { Eye, EyeOff, Trash2 } from 'lucide-react'
-import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
+import { use } from 'react'
+import { CodeXml, Eye, EyeOff, Trash2 } from 'lucide-react'
+import { makerLayerEffects, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
 import { IconButton } from '@/components/ui/icon-button'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { layerLabel, partTitle, toggleEffect, type LayerPart } from '@/lib/maker'
 import { EffectIcon } from './effect-icons'
 import { EffectPalette } from './effect-palette'
 import { LayerInspector } from './layer-inspector'
+import { OwnEffectsContext } from './own-effects'
 
 interface EffectsPaneProps {
   document: MakerDocument
@@ -14,9 +16,9 @@ interface EffectsPaneProps {
   /** The row picked under it, whose settings show. */
   part: LayerPart | null
   change: MakerChange
-  /** Shows every effect to add to the picked picture, in place of the settings. */
+  /** Shows every effect to add to the picked layer, in place of the settings. */
   browsing: boolean
-  /** Adds an effect by its catalog id to the picked picture. */
+  /** Adds an effect by its catalog id to the picked layer. */
   onAddEffect: (effect: string) => void
   onClosePalette: () => void
   onRemoveEffect: (effectId: number) => void
@@ -26,7 +28,7 @@ interface EffectsPaneProps {
 
 /**
  * The Effects pane of the editor's side panel: the settings of the row picked in the layer
- * list, under a line naming it, or every effect to add to the picked picture.
+ * list, under a line naming it, or every effect to add to the picked layer.
  */
 export function EffectsPane({
   document,
@@ -39,21 +41,21 @@ export function EffectsPane({
   onRemoveEffect,
   focusText,
 }: EffectsPaneProps) {
+  const { effects, edit } = use(OwnEffectsContext)
   if (browsing) return <EffectPalette onAdd={onAddEffect} onClose={onClosePalette} />
   if (!layer || part === null) {
     return (
       <p className="text-muted-foreground px-4 py-6 text-center text-xs">
         {layer
-          ? 'No effects yet. Add one to change how the picture looks'
+          ? 'No effects yet. Add one to change how the layer looks'
           : 'Pick a layer to change it'}
       </p>
     )
   }
 
   const effect =
-    layer.kind === 'image' && typeof part === 'number'
-      ? layer.effects.find(({ id }) => id === part)
-      : undefined
+    typeof part === 'number' ? makerLayerEffects(layer).find(({ id }) => id === part) : undefined
+  const own = effects.some(({ id }) => id === effect?.effect)
   return (
     <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pb-3">
       {/* The layer is the one picked in the list, so its name is only in the tooltip */}
@@ -64,10 +66,17 @@ export function EffectsPane({
           </span>
         )}
         <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs font-medium">
-          {partTitle(layer, part)}
+          {partTitle(layer, part, document.effects)}
         </span>
         {effect && (
           <>
+            <IconButton
+              icon={CodeXml}
+              size="sm"
+              aria-label={own ? 'Edit effect source' : 'Edit a copy of the effect’s source'}
+              title={own ? 'Edit source' : 'Edit a copy'}
+              onClick={() => edit(effect.effect, { layerId: layer.id, id: effect.id })}
+            />
             <IconButton
               icon={effect.visible ? Eye : EyeOff}
               size="sm"

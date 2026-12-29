@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import type { Option } from '@wallpaperx/contracts/remote'
 import type { SortOrder } from '@wallpaperx/contracts/sort'
+import { TileSizes } from '@/components/tile-sizes'
 
 interface SortMenuProps<V extends string> {
   options: readonly (Option & { value: V })[]
@@ -18,7 +19,7 @@ interface SortMenuProps<V extends string> {
   onOrderChange?: (order: SortOrder) => void
 }
 
-/** The sort at the end of a `FilterBar`. */
+/** The sort and the tile size, at the end of a `FilterBar`. */
 export function SortMenu<V extends string>({
   options,
   value,
@@ -54,6 +55,8 @@ export function SortMenu<V extends string>({
             </DropdownMenuItem>
           </>
         )}
+        <DropdownMenuSeparator />
+        <TileSizes />
       </DropdownMenuContent>
     </DropdownMenu>
   )

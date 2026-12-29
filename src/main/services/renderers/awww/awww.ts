@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises'
-import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
+import { IMAGE_WINDOW_MODE_MESSAGE, WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { AWWW_BACKEND } from '@wallpaperx/contracts/provider'
 import {
   ExitedEarly,
@@ -33,7 +33,6 @@ import {
   AWWW_READY_POLL_MS,
   AWWW_READY_TIMEOUT_MS,
   AWWW_RELEASE_GRACE_MS,
-  AWWW_WINDOW_MODE_MESSAGE,
   awwwCacheDir,
   awwwClearArgs,
   awwwDaemonArgs,
@@ -55,7 +54,7 @@ import {
  * until the client draws on it. The daemon runs in the app's own namespace,
  * with `--no-cache` and its own cache folder that is emptied before it starts,
  * so it never brings back an image by itself. A screen it stops drawing is
- * cleared to transparent, so a `linux-wallpaperengine` or swaybg on that screen
+ * cleared to transparent, so a `lovely` or swaybg on that screen
  * shows. It is started with the first screen and stopped a moment
  * after the last one goes, and on quit. Each screen is its own session.
  * See docs/adr/0013-pick-the-image-renderer.md.
@@ -85,7 +84,7 @@ export class AwwwRenderer implements IRenderer {
    * Draw `item` on each screen in `screens`, starting the daemon first if it is
    * not running. A daemon that cannot start, as on a desktop without a layer
    * shell, is `ExitedEarly`. A screen the client cannot draw on fails
-   * the start, and the screens drawn before it are released.
+   * the start, and every screen shows what it did before.
    */
   readonly start = Effect.fnUntraced(function* (
     this: AwwwRenderer,
@@ -95,7 +94,7 @@ export class AwwwRenderer implements IRenderer {
     if (this.closed) return yield* quitting()
     if (screens.length === 0) return yield* new StartFailed({ message: 'No screens given' })
     if (screens.includes(WINDOW_SCREEN)) {
-      return yield* new StartFailed({ message: AWWW_WINDOW_MODE_MESSAGE })
+      return yield* new StartFailed({ message: IMAGE_WINDOW_MODE_MESSAGE })
     }
     // Not on PATH, or an awww whose `img --help` lacks a flag the renderer passes
     const state = yield* checkBackend(this.deps, AWWW_BACKEND)
@@ -169,21 +168,30 @@ export class AwwwRenderer implements IRenderer {
     if (this.closed) return yield* quitting()
     if (!launched.ok) return yield* new ExitedEarly({ message: launched.message })
 
-    const drawn: string[] = []
+    const { daemon } = launched
+    const drawn = new Map<string, string[]>()
     for (const screen of screens) {
       const args = awwwImgArgs(screen, file, resize, noCache)
       const addLine = this.deps.debugLog.open(screen, `${AWWW_COMMAND} ${args.join(' ')}`)
       const run = yield* this.runClient(args, addLine)
       if (this.closed) return yield* quitting()
       if (!run.ok) {
-        yield* this.release([...drawn, screen])
+        // `awww` changes nothing on the screen it fails on
+        for (const changed of drawn.keys()) {
+          const before = daemon.screens.has(changed) && daemon.drawn.get(changed)
+          if (before) yield* this.runClient(before)
+        }
+        yield* this.release([...drawn.keys(), screen].filter((each) => !daemon.screens.has(each)))
         return yield* new StartFailed({ message: run.message ?? 'awww could not draw it' })
       }
-      drawn.push(screen)
+      drawn.set(screen, args)
     }
 
-    for (const screen of screens) launched.daemon.screens.set(screen, onExit)
-    return screens.map((screen) => this.session(launched.daemon, screen))
+    for (const [screen, args] of drawn) {
+      daemon.screens.set(screen, onExit)
+      daemon.drawn.set(screen, args)
+    }
+    return screens.map((screen) => this.session(daemon, screen, onExit))
   })
 
   // ── The daemon ───────────────────────────────────────────────────────────
@@ -238,7 +246,7 @@ export class AwwwRenderer implements IRenderer {
         if (daemon) this.lose(daemon, killed)
       },
     })
-    daemon = { proc, screens: new Map(), output: [] }
+    daemon = { proc, screens: new Map(), drawn: new Map(), output: [] }
     const { output } = daemon
     proc.stderr?.on('data', (chunk: Buffer) => {
       const lines = chunk
@@ -287,13 +295,18 @@ export class AwwwRenderer implements IRenderer {
 
   // ── Screens ──────────────────────────────────────────────────────────────
 
-  /** The session for one screen. Stopping it releases the screen; a still image has nothing to pause. */
-  private session(daemon: AwwwDaemon, screen: string): RenderSession {
+  /**
+   * The session for one screen. Stopping it releases the screen, unless a later
+   * start drew on it, which `onExit` tells apart; a still image has nothing to pause.
+   */
+  private session(daemon: AwwwDaemon, screen: string, onExit: OnExit): RenderSession {
     return {
       screens: [screen],
-      stop: Effect.suspend(() =>
-        daemon.screens.delete(screen) ? this.release([screen]) : Effect.void,
-      ),
+      stop: Effect.suspend(() => {
+        if (daemon.screens.get(screen) !== onExit) return Effect.void
+        daemon.screens.delete(screen)
+        return this.release([screen])
+      }),
       pause: Effect.succeed(true),
       resume: Effect.succeed(true),
     }

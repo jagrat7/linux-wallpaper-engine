@@ -10,7 +10,7 @@ import {
   type WallpaperKind,
   type WallpaperOverrides,
 } from '@wallpaperx/contracts/wallpaper'
-import { steamWallpaperKey, wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { steamWallpaperKey, wallpaperKey } from '@wallpaperx/wallpaper-key'
 
 // ── The tables every provider shares ───────────────────────────────────────
 // The library lives in `wallpapers`, and each wallpaper's overrides in

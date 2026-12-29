@@ -1,12 +1,14 @@
 import {
   useEffect,
+  useImperativeHandle,
+  type Ref,
   useEffectEvent,
   useRef,
   useState,
   type PointerEvent,
   type ReactNode,
 } from 'react'
-import { useAtomRefresh, useAtomValue } from '@effect/atom-react'
+import { useAtomRefresh, useAtomSet, useAtomValue } from '@effect/atom-react'
 import { Effect } from 'effect'
 import { AsyncResult } from 'effect/reactivity'
 import { AlertCircle, ImagePlus, Loader2, Maximize, RotateCcw } from 'lucide-react'
@@ -14,31 +16,43 @@ import { makerPreviewUrl, MAKER_PREVIEW_SIDE, type MakerProject } from '@wallpap
 import { useImageDrop } from '@/hooks/use-image-drop'
 import { usePreviewStream } from '@/hooks/use-preview-stream'
 import { isElectronRenderer, mediaUrl } from '@/lib/platform'
-import { call, dataOf, refetch, registry, rpcQuery, run } from '@/lib/rpc'
+import { call, dataOf, invalidateAtom, refetch, rpcAction, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
+import type { EditorView } from './preview-tools'
 
 // A render also rewrites the project's preview image, which the project list shows
-const refreshProjects = refetch(registry, ['maker.snapshot'])
+const PROJECTS = ['maker.snapshot'] as const
+
+// Renders the still the project list shows; it runs on leaving, and goes on after the preview is gone
+const renderThumbnailAtom = rpcAction((id: MakerProject['id'], get) =>
+  Effect.ignore(Effect.andThen(call('maker.render', { id }), refetch(get.registry, PROJECTS))),
+)
+
+export interface PreviewHandle {
+  capture: () => string | undefined
+}
 
 interface MakerPreviewProps {
+  controls: EditorView
+  previewRef: Ref<PreviewHandle>
   project: MakerProject
   /** Canvas size, from the document being edited. */
   width: number
   height: number
-  /** Whether linux-wallpaperengine is installed to draw frames. */
+  /** Whether Lovely is installed to draw frames. */
   canRender: boolean
   /** A new number starts the stream again, from the project as saved. */
   version: number
   /** An edit the running preview cannot show is on its way, so the frame shown is out of date. */
   pending: boolean
+  onReady: () => void
   /** A picture dropped on the preview, to add as a layer. */
   onDropImage: (file: File) => void
+  /** Keeps the pointer and camera shake from the wallpaper, so the picture stays where it is. */
+  steady?: boolean
   /** Drawn over the frame, at its size: the layer outlines. Told whether the frame is behind. */
   children?: (busy: boolean) => ReactNode
 }
-
-const FIT = { zoom: 1, x: 0, y: 0 }
-const MAX_ZOOM = 4
 
 function previewView(zoom: number, x: number, y: number) {
   const limit = (zoom - 1) / 2
@@ -50,19 +64,23 @@ function previewView(zoom: number, x: number, y: number) {
 }
 
 /**
- * The project as linux-wallpaperengine draws it. Where the renderer can stream frames off
+ * The project as Lovely draws it. Where the renderer can stream frames off
  * screen, the preview plays live, and starts again after an edit it cannot take while it plays;
  * otherwise it is one frame, rendered again after every save. The last good frame stays up while
  * the next renders, so the preview never blanks or flickers.
  */
 export function MakerPreview({
+  controls,
+  previewRef,
   project,
   width,
   height,
   canRender,
   version,
   pending,
+  onReady,
   onDropImage,
+  steady = false,
   children,
 }: MakerPreviewProps) {
   // The live preview, fetched through the app's own protocol, so only in the app window
@@ -82,11 +100,13 @@ export function MakerPreview({
   const still = useAtomValue(stillQuery)
   const renderStill = useAtomRefresh(stillQuery)
   const rendered = dataOf(still)
+  const refreshProjects = useAtomSet(invalidateAtom, { mode: 'promise' })
+  const renderThumbnail = useAtomSet(renderThumbnailAtom, { mode: 'promise' })
   useEffect(() => {
     if (AsyncResult.isSuccess(still) && !still.waiting && still.value.success) {
-      void run(refreshProjects)
+      void refreshProjects(PROJECTS)
     }
-  }, [still])
+  }, [still, refreshProjects])
 
   // The newest frame that rendered; a failed render keeps the one before on screen
   const [frame, setFrame] = useState<string | null>(null)
@@ -99,24 +119,46 @@ export function MakerPreview({
   // from a session that ended without leaving the editor
   const leave = useEffectEvent(() => {
     if (!canStream || !project.thumbnailStale) return
-    void run(
-      Effect.ignore(Effect.andThen(call('maker.render', { id: project.id }), refreshProjects)),
-    )
+    void renderThumbnail(project.id)
   })
   useEffect(() => () => leave(), [])
-  const [view, setView] = useState(FIT)
+  const { view, setView, ratio, fit, zoomBy } = controls
+  const crop = ratio || width / height
+  const frameWidth = Math.max(1, width / height / crop)
+  const frameHeight = Math.max(1, (crop * height) / width)
   const [pan, setPan] = useState<{ clientX: number; clientY: number; x: number; y: number } | null>(
     null,
   )
   const detail = view.zoom > 1 && Math.max(width, height) > MAKER_PREVIEW_SIDE ? 'high' : 'fit'
+  const { values, bindings } = project.document.scene ?? {}
+  const shakes = Boolean(values?.camerashake || bindings?.camerashake)
+  const [stats, setStats] = useState<{ width: number; height: number; fps: number }>()
   const live = usePreviewStream(
     canvas,
     canStream
-      ? `${makerPreviewUrl(project.id, version)}&attempt=${attempt}&detail=${detail}`
+      ? `${makerPreviewUrl(project.id, version, steady && shakes && snapshot?.canEditLive)}&attempt=${attempt}&detail=${detail}`
       : null,
+    undefined,
+    controls.stats && !controls.clean ? setStats : undefined,
   )
+  useImperativeHandle(previewRef, () => ({
+    capture: () =>
+      live.showing && !live.starting && !pending
+        ? canvas.current?.toDataURL('image/png')
+        : !canStream && !still.waiting
+          ? (frame ?? undefined)
+          : undefined,
+  }))
+  const restore = useEffectEvent(onReady)
+  useEffect(() => {
+    if (live.showing && !live.starting) restore()
+  }, [live.showing, live.starting])
   const forwardPointer = (event: PointerEvent<HTMLDivElement>) => {
     if (!canStream || !event.isPrimary) return
+    if (steady) {
+      live.setPointer(0.5, 0.5, 0)
+      return
+    }
     const rect = event.currentTarget.getBoundingClientRect()
     const x = (event.clientX - rect.left) / rect.width
     const y = (event.clientY - rect.top) / rect.height
@@ -146,21 +188,14 @@ export function MakerPreview({
     >
       <div
         onWheel={(event) => {
-          if (!canStream || event.deltaY === 0 || event.ctrlKey || pan) return
+          if (event.deltaY === 0 || event.ctrlKey || pan) return
           const rect = event.currentTarget.getBoundingClientRect()
           const x = (event.clientX - rect.left) / rect.width - 0.5
           const y = (event.clientY - rect.top) / rect.height - 0.5
-          setView((current) => {
-            const zoom = Math.max(
-              1,
-              Math.min(MAX_ZOOM, current.zoom * (event.deltaY < 0 ? 1.2 : 1 / 1.2)),
-            )
-            const scale = zoom / current.zoom
-            return previewView(zoom, x - (x - current.x) * scale, y - (y - current.y) * scale)
-          })
+          zoomBy(event.deltaY < 0 ? 1.2 : 1 / 1.2, x, y)
         }}
         onPointerDown={(event) => {
-          if (!canStream || view.zoom === 1 || event.button !== 1) return
+          if (view.zoom === 1 || event.button !== 1) return
           event.preventDefault()
           event.currentTarget.setPointerCapture(event.pointerId)
           setPan({ clientX: event.clientX, clientY: event.clientY, x: view.x, y: view.y })
@@ -185,8 +220,8 @@ export function MakerPreview({
           pan && 'cursor-grabbing',
         )}
         style={{
-          aspectRatio: `${width} / ${height}`,
-          width: `min(100cqw, calc(100cqh * ${width / height}))`,
+          aspectRatio: String(crop),
+          width: `min(100cqw, calc(100cqh * ${crop}))`,
         }}
       >
         <div
@@ -195,8 +230,14 @@ export function MakerPreview({
           onPointerUp={forwardPointer}
           onPointerLeave={forwardPointer}
           onPointerCancel={() => live.setPointer(0.5, 0.5, 0)}
-          className={cn('absolute inset-0', pan && 'pointer-events-none')}
-          style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.zoom})` }}
+          className={cn('absolute', pan && 'pointer-events-none')}
+          style={{
+            width: `${frameWidth * 100}%`,
+            height: `${frameHeight * 100}%`,
+            left: `${(0.5 - frameWidth / 2 + view.x) * 100}%`,
+            top: `${(0.5 - frameHeight / 2 + view.y) * 100}%`,
+            transform: `scale(${view.zoom})`,
+          }}
         >
           {shown && (
             <img
@@ -221,16 +262,46 @@ export function MakerPreview({
             />
           )}
 
+          {!controls.clean && controls.grid && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0"
+              style={{
+                backgroundImage: ['right', 'bottom']
+                  .map(
+                    (direction) =>
+                      `linear-gradient(to ${direction}, transparent calc(50% - 1px), #fff8 calc(50% - 1px) 50%, #0004 50% calc(50% + 1px), transparent calc(50% + 1px))`,
+                  )
+                  .join(','),
+                backgroundSize: `10% ${(10 * width) / height}%`,
+                backgroundPosition: 'center',
+              }}
+            />
+          )}
           {children?.(busy)}
         </div>
 
-        {view.zoom > 1 && (
+        {controls.stats && !controls.clean && (
+          <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-2 py-1 font-mono text-[11px] text-white">
+            {width} × {height} · {project.document.layers.length} layers ·{' '}
+            {Math.round(view.zoom * 100)}%
+            {canStream && live.showing && !live.starting && stats ? (
+              <div>
+                {stats.width} × {stats.height} preview · {stats.fps} fps
+              </div>
+            ) : (
+              <div>{canStream ? 'Live preview' : 'Still preview'}</div>
+            )}
+          </div>
+        )}
+
+        {view.zoom > 1 && !controls.clean && (
           <button
             type="button"
             aria-label="Reset preview to fit"
             title="Reset preview to fit · Middle-drag to pan"
             className="bg-background/90 hover:bg-background absolute top-2 left-2 flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs shadow-sm"
-            onClick={() => setView(FIT)}
+            onClick={fit}
           >
             <Maximize className="size-3.5" aria-hidden />
             Fit
@@ -256,7 +327,7 @@ export function MakerPreview({
           )}
           {!canRender && (
             <span className="bg-background/90 text-muted-foreground rounded-md px-2.5 py-1.5 text-xs shadow-sm">
-              Install linux-wallpaperengine for a live preview
+              Install Lovely for a live preview
             </span>
           )}
           {!busy && error && (

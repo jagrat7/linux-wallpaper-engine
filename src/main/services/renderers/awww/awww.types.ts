@@ -5,6 +5,8 @@ export interface AwwwDaemon {
   proc: ChildProcess
   /** Each screen it draws, with the `onExit` of the start that drew it. */
   screens: Map<string, (screens: readonly string[]) => void>
+  /** The `awww` arguments that drew what each of them shows, to draw it again. */
+  drawn: Map<string, string[]>
   /** Its last lines on stderr, for a failed start. */
   output: string[]
 }

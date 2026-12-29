@@ -1,5 +1,5 @@
 import { always, eventually, next } from '@antithesishq/bombadil'
-import { isAction } from '@antithesishq/bombadil/actions'
+import { actions, isAction } from '@antithesishq/bombadil/actions'
 import { extract, type ActionTemplate } from '@antithesishq/bombadil/browser'
 import { defaultActions } from '@antithesishq/bombadil/browser/defaults'
 
@@ -13,11 +13,11 @@ export {
 } from '@antithesishq/bombadil/browser/defaults'
 
 const STABLE_PAGES = ['Installed', 'Browse', 'Create', 'Playlists', 'Displays', 'Settings']
-const SIDEBAR_PAGES = 6
+const BAR_PAGES = 6
 
 // Browse's sources, in the order its menu lists them, and the providers in Settings
 const SOURCES = ['Steam Wallpaper Engine', 'Wallhaven', 'dharmx', 'bjarneo']
-const PROVIDERS = 5
+const PROVIDERS = 6
 
 const ROUTES = [
   '/',
@@ -37,8 +37,8 @@ const LEAVES_THE_MACHINE =
 
 const ui = extract((state) => {
   const doc = state.document
-  const buttons = [...doc.querySelectorAll('[data-sidebar="menu-button"]')]
-  const labels = buttons.map((button) => button.textContent?.trim() ?? '')
+  const buttons = [...doc.querySelectorAll('nav[aria-label="Pages"] button')]
+  const labels = buttons.map((button) => button.getAttribute('aria-label') ?? '')
   const routerErrorScreen = [...doc.querySelectorAll('strong, p')].some((element) => {
     const text = element.textContent?.trim() ?? ''
     return text.startsWith('Something went wrong') || text === 'Not Found'
@@ -46,8 +46,8 @@ const ui = extract((state) => {
   const reactUnmounted =
     doc.readyState === 'complete' && (doc.getElementById('root')?.childElementCount ?? 1) === 0
   const active = buttons
-    .filter((button) => button.getAttribute('data-active') === 'true')
-    .map((button) => button.textContent?.trim() ?? '')
+    .filter((button) => button.getAttribute('aria-current') === 'page')
+    .map((button) => button.getAttribute('aria-label') ?? '')
   // Browse's source, from its menu button, and its search box, which render together
   const sourceButton = doc.querySelector('main button[aria-label^="Provider: "]')
   const search = doc.querySelector<HTMLInputElement>('main input[placeholder^="Search "]')
@@ -62,6 +62,10 @@ const ui = extract((state) => {
     menuButtons: buttons.length,
     stablePages: STABLE_PAGES.every((page) => labels.includes(page)),
     hasMain: doc.querySelector('main') !== null,
+    leavesEditor: [...doc.querySelectorAll('main button')].some(
+      (button) =>
+        (button.getAttribute('aria-label') ?? button.textContent?.trim()) === 'All projects',
+    ),
     h1s: doc.querySelectorAll('main h1').length,
     crashed: routerErrorScreen || reactUnmounted,
     source: sourceButton?.getAttribute('aria-label')?.slice('Provider: '.length) ?? null,
@@ -74,10 +78,14 @@ const ui = extract((state) => {
   }
 })
 
+// The project editor fills the window, with a way back to the projects instead of the bottom bar
 const shellOk = () =>
-  ui.current.menuButtons === SIDEBAR_PAGES && ui.current.stablePages && ui.current.hasMain
+  ui.current.hasMain &&
+  (ui.current.route === '/create/editor'
+    ? ui.current.leavesEditor
+    : ui.current.menuButtons === BAR_PAGES && ui.current.stablePages)
 
-/** After any action, the sidebar with its six pages and the page area are back within 10 s. */
+/** After any action, the page area and a way to the other pages are back within 10 s. */
 export const shellRendersAfterEveryAction = always(eventually(shellOk).within(10, 'seconds'))
 
 /** The window only ever shows one of the app's own pages. */
@@ -92,8 +100,8 @@ const PAGE_OF_ROUTE: Record<string, string> = {
   '/settings': 'Settings',
 }
 
-/** The sidebar highlights one page at most, and on a stable page it is that page. */
-export const sidebarHighlightsCurrentPage = always(() => {
+/** The bottom bar highlights one page at most, and on a stable page it is that page. */
+export const barHighlightsCurrentPage = always(() => {
   const { mounted, route, active } = ui.current
   const page = PAGE_OF_ROUTE[route]
   return !mounted || (active.length <= 1 && (page === undefined || active[0] === page))
@@ -112,7 +120,7 @@ export const browseListsItsSources = always(
 
 /**
  * A search typed on one source is never shown on another: right after Browse
- * shows a different source, by its menu, the sidebar or Back, the box is empty.
+ * shows a different source, by its menu, the bottom bar or Back, the box is empty.
  */
 export const newSourceStartsWithNoSearch = always(() => {
   const before = ui.current.source
@@ -141,3 +149,9 @@ const label = (action: ActionTemplate): string => {
  * clickable: the runner refuses every request off the machine, so they can't be reached.
  */
 export const explore = defaultActions.filter((action) => !LEAVES_THE_MACHINE.test(label(action)))
+
+/**
+ * The defaults wait only once in a row, so a page still blank after a reload would leave
+ * nothing to do and end the run. `shellRendersAfterEveryAction` bounds how long it may stay so.
+ */
+export const waitWhileBlank = actions<ActionTemplate>(() => (ui.current.mounted ? [] : ['Wait']))

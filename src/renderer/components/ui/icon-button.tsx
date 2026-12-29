@@ -17,6 +17,7 @@ export function IconButton({
   pressed,
   size = 'md',
   className,
+  children,
   ...props
 }: IconButtonProps) {
   return (
@@ -32,6 +33,7 @@ export function IconButton({
       {...props}
     >
       <Icon />
+      {children}
     </button>
   )
 }

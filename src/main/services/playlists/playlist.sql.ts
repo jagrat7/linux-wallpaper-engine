@@ -1,12 +1,14 @@
 import { Array as Arr, Data, Effect, Option, Schema } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
-import { WallpaperKey } from '@wallpaperx/contracts/provider'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
   DayNight,
   DEFAULT_PLAYLIST_SETTINGS,
   PLAYLIST_MODE_VALUES,
   PLAYLIST_ORDER_VALUES,
   PLAYLIST_TIME_UNIT_VALUES,
+  PlaylistItem,
+  PlaylistWhen,
   type Playlist,
   type PlaylistDraft,
   type PlaylistRef,
@@ -15,11 +17,12 @@ import {
 import { EngineOverrides } from '@wallpaperx/contracts/wallpaper'
 
 // ── The playlist service's tables ──────────────────────────────────────────
-// Each playlist lives in `playlists`, and its items in order by wallpaper id in
-// `playlist_items` (docs/adr/0005-sqlite-through-effect-sql.md). Rows become
-// `Playlist` here and never leave this file. `wallpapers` belongs to the
-// wallpaper service: this file only reads it, to check an item names a
-// wallpaper and to find the folders to play.
+// Each playlist lives in `playlists`, and its items in order in `playlist_items`:
+// a wallpaper by id, or a rule by its kind
+// (docs/adr/0005-sqlite-through-effect-sql.md, docs/adr/0016-every-playlist-is-smart.md).
+// Rows become `SavedPlaylist` here and never leave this file. `wallpapers` belongs
+// to the providers: this file only reads it, to check an item names a wallpaper and
+// to find the ones the desktop's themes come with.
 
 // Rows per statement, well under SQLite's limit on bound values in one statement
 const BATCH = 500
@@ -37,12 +40,34 @@ const PlaylistRow = Schema.Struct({
   update_on_pause: Schema.Number,
   video_sequence: Schema.Number,
   overrides: Schema.NullOr(Schema.String),
-  day_night: Schema.NullOr(Schema.String),
   updated_at: Schema.Number,
   last_applied_at: Schema.NullOr(Schema.Number),
+  start_when: Schema.NullOr(Schema.String),
+  day_night: Schema.NullOr(Schema.String),
 })
 const decodeRow = Schema.decodeUnknownOption(PlaylistRow)
-const isWallpaperKey = Schema.is(WallpaperKey)
+
+/** A playlist as its rows hold it: what its items stand for now is worked out when it is read. */
+export type SavedPlaylist = Omit<Playlist, 'wallpapers' | 'half' | 'resting'>
+
+const ItemRow = Schema.Struct({
+  kind: Schema.String,
+  wallpaper_id: Schema.NullOr(Schema.String),
+  plays_when: Schema.NullOr(Schema.fromJsonString(Schema.Unknown)),
+})
+const decodeItem = Schema.decodeUnknownOption(PlaylistItem)
+
+/** `raw` as an item, or undefined when this version does not know its kind or cannot read it. */
+const toItem = (raw: unknown): PlaylistItem | undefined =>
+  Option.getOrUndefined(
+    Option.flatMap(Schema.decodeUnknownOption(ItemRow)(raw), ({ kind, wallpaper_id, plays_when }) =>
+      decodeItem({
+        kind,
+        ...(wallpaper_id !== null && { id: wallpaper_id }),
+        ...(plays_when !== null && { when: plays_when }),
+      }),
+    ),
+  )
 
 // `value` when it is one of `known`, else `fallback`. Kinds are checked here, not in SQL
 const oneOf = <T extends string>(known: readonly T[], value: string, fallback: T): T =>
@@ -54,15 +79,22 @@ function overridesOf(json: string | null): PlaylistSettings['overrides'] {
   return json === null ? undefined : Option.getOrUndefined(decodeOverrides(json))
 }
 
+// The trigger, or none when it does not decode, so a playlist never starts with a theme nobody chose
+const decodeWhen = Schema.decodeUnknownOption(Schema.fromJsonString(PlaylistWhen))
+function startWhenOf(json: string | null): Playlist['startWhen'] {
+  return json === null ? undefined : Option.getOrUndefined(decodeWhen(json))
+}
+
 // How a playlist is split into day and night, or not at all when it does not decode. Its night
 // items are rows of `playlist_items`, so a wallpaper stays known while a playlist names it
 const { items: _items, ...dayNightFields } = DayNight.fields
 const decodeDayNight = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct(dayNightFields)),
 )
-const dayNightOf = (json: string | null, items: WallpaperKey[]): DayNight | undefined => {
+// A split that does not decode plays both lists as one, so no item is lost from the playlist
+const listsOf = (json: string | null, items: PlaylistItem[], night: PlaylistItem[]) => {
   const split = json === null ? undefined : Option.getOrUndefined(decodeDayNight(json))
-  return split && { ...split, items }
+  return split ? { items, dayNight: { ...split, items: night } } : { items: [...items, ...night] }
 }
 const dayNightColumn = (dayNight: DayNight | undefined): string | null => {
   if (!dayNight) return null
@@ -82,12 +114,6 @@ function toSettingsColumns(settings: PlaylistSettings) {
   }
 }
 
-// A split that does not decode plays both lists as one, so no wallpaper is lost from the playlist
-const listsOf = (json: string | null, items: WallpaperKey[], night: WallpaperKey[]) => {
-  const dayNight = dayNightOf(json, night)
-  return dayNight ? { items, dayNight } : { items: [...items, ...night] }
-}
-
 /** Playlists from `rows`, each with its items in order. Logs and leaves out a row that does not decode. */
 const toPlaylists = (rows: ReadonlyArray<unknown>) =>
   Effect.gen(function* () {
@@ -103,28 +129,32 @@ const toPlaylists = (rows: ReadonlyArray<unknown>) =>
     }
     if (decoded.length === 0) return []
 
-    const items = new Map<string, WallpaperKey[]>()
-    const night = new Map<string, WallpaperKey[]>()
+    const items = new Map<string, PlaylistItem[]>()
+    const nights = new Map<string, PlaylistItem[]>()
     for (const batch of Arr.chunksOf(
       decoded.map((row) => row.id),
       BATCH,
     )) {
-      const itemRows = yield* sql<{ playlist_id: string; wallpaper_id: string; night: number }>`
-        SELECT playlist_id, wallpaper_id, night FROM playlist_items
+      const itemRows = yield* sql<{ playlist_id: string; night: number }>`
+        SELECT playlist_id, kind, wallpaper_id, plays_when, night FROM playlist_items
         WHERE playlist_id IN ${sql.in(batch)} ORDER BY playlist_id, position`
-      for (const { playlist_id, wallpaper_id, night: atNight } of itemRows) {
-        if (!isWallpaperKey(wallpaper_id)) continue
-        const lists = atNight === 1 ? night : items
-        const list = lists.get(playlist_id) ?? []
-        list.push(wallpaper_id)
-        lists.set(playlist_id, list)
+      for (const row of itemRows) {
+        const item = toItem(row)
+        if (!item) {
+          yield* Effect.logWarning('Leaving out a playlist item that does not decode:', row)
+          continue
+        }
+        const lists = row.night === 1 ? nights : items
+        const list = lists.get(row.playlist_id) ?? []
+        list.push(item)
+        lists.set(row.playlist_id, list)
       }
     }
 
-    return decoded.map((row): Playlist => ({
+    return decoded.map((row): SavedPlaylist => ({
       id: row.id,
       name: row.name,
-      ...listsOf(row.day_night, items.get(row.id) ?? [], night.get(row.id) ?? []),
+      ...listsOf(row.day_night, items.get(row.id) ?? [], nights.get(row.id) ?? []),
       settings: {
         delay: row.delay,
         timeunit: oneOf(
@@ -138,6 +168,7 @@ const toPlaylists = (rows: ReadonlyArray<unknown>) =>
         videosequence: row.video_sequence === 1,
         ...(overridesOf(row.overrides) && { overrides: overridesOf(row.overrides) }),
       },
+      ...(startWhenOf(row.start_when) && { startWhen: startWhenOf(row.start_when) }),
       updatedAt: row.updated_at,
       ...(row.last_applied_at !== null && { lastAppliedAt: row.last_applied_at }),
     }))
@@ -159,7 +190,7 @@ export const findPlaylist = (ref: PlaylistRef) =>
 
 /**
  * Saves `draft` as playlist `id`, adding it when `creating`, else replacing its
- * name, settings and items. Refuses a name another playlist has, an item that
+ * name, settings, trigger and items. Refuses a name another playlist has, an item that
  * names no wallpaper the library knows, and an update to a playlist that is gone.
  */
 export const savePlaylist = (id: string, draft: PlaylistDraft, at: number, creating: boolean) =>
@@ -177,7 +208,13 @@ export const savePlaylist = (id: string, draft: PlaylistDraft, at: number, creat
           message: 'A playlist with this name already exists',
         })
       }
-      const wanted = [...new Set([...draft.items, ...(draft.dayNight?.items ?? [])])]
+      const wanted = [
+        ...new Set(
+          [...draft.items, ...(draft.dayNight?.items ?? [])].flatMap((item) =>
+            item.kind === 'wallpaper' ? item.id : [],
+          ),
+        ),
+      ]
       const known = new Set<string>()
       for (const batch of Arr.chunksOf(wanted, BATCH)) {
         const rows = yield* sql<{
@@ -193,6 +230,7 @@ export const savePlaylist = (id: string, draft: PlaylistDraft, at: number, creat
       const columns = {
         name: draft.name,
         ...toSettingsColumns(draft.settings),
+        start_when: draft.startWhen ? JSON.stringify(draft.startWhen) : null,
         day_night: dayNightColumn(draft.dayNight),
         updated_at: at,
       }
@@ -211,15 +249,39 @@ const writeItems = (id: string, { items, dayNight }: PlaylistDraft) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     yield* sql`DELETE FROM playlist_items WHERE playlist_id = ${id}`
-    const rows = [...items, ...(dayNight?.items ?? [])].map((wallpaperId, position) => ({
+    const rows = [...items, ...(dayNight?.items ?? [])].map((item, position) => ({
       playlist_id: id,
       position,
-      wallpaper_id: wallpaperId,
+      kind: item.kind,
+      wallpaper_id: item.kind === 'wallpaper' ? item.id : null,
+      plays_when: item.when ? JSON.stringify(item.when) : null,
       night: position < items.length ? 0 : 1,
     }))
     for (const batch of Arr.chunksOf(rows, BATCH)) {
       yield* sql`INSERT INTO playlist_items ${sql.insert(batch)}`
     }
+  })
+
+/** Every wallpaper the desktop's themes come with that is on disk, by id, which starts with its theme's name. */
+export const themeWallpapers = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  const rows = yield* sql<{ id: WallpaperKey }>`
+    SELECT id FROM wallpapers WHERE provider = 'theme' AND on_disk = 1 ORDER BY id`
+  return rows.map((row) => row.id)
+})
+
+/** Where the wallpapers among `ids` that the last scan found are on disk. */
+export const pathsOnDisk = (ids: readonly WallpaperKey[]) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const paths: string[] = []
+    for (const batch of Arr.chunksOf(ids, BATCH)) {
+      const rows = yield* sql<{ path: string }>`
+        SELECT path FROM wallpapers
+        WHERE id IN ${sql.in(batch)} AND on_disk = 1 AND path IS NOT NULL`
+      paths.push(...rows.map((row) => row.path))
+    }
+    return paths
   })
 
 /** Deletes playlist `id` and its items. Resolves to whether there was one. */

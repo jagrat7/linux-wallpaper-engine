@@ -1,13 +1,14 @@
 import type { PlaylistHalf } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
-import type { Placement } from '@wallpaperx/contracts/supervisor'
+import type { Placement, ScreenState } from '@wallpaperx/contracts/supervisor'
 import type { WallpaperKind } from '@wallpaperx/contracts/wallpaper'
 
 export type RotationCommand =
   /**
    * Start a playlist on screens, one rotation per screen, replacing whatever
    * they show or rotate, in one `show`. Every connected screen when `screens` is
-   * left out; the one window in window mode. Plays, even on a paused screen.
+   * left out; the one window in window mode. Plays, even on a paused screen. A
+   * screen it cannot start on goes back to what it showed and played.
    */
   | { kind: 'start'; screens?: string[]; playlistId: string }
   /**
@@ -18,9 +19,10 @@ export type RotationCommand =
    */
   | { kind: 'next' | 'previous' | 'pause' | 'resume' | 'stop'; screens?: string[] }
   /**
-   * Playlist `playlistId` was saved or deleted. Each of its rotations rebuilds
-   * its play order and keeps the item it shows, or switches now when that item
-   * was removed. Ends them when the playlist is gone or empty.
+   * Playlist `playlistId` was saved or deleted, or its rules stand for other
+   * wallpapers now. Each of its rotations takes the new play order and keeps the
+   * item it shows, or switches now when that item is gone from it. Ends them when
+   * the playlist is gone or empty. While its rules find nothing, each keeps its item.
    */
   | { kind: 'reload'; playlistId: string }
   /**
@@ -40,6 +42,8 @@ export type RotationFailure =
   | 'no-playlist'
   /** The playlist has no items. */
   | 'empty-playlist'
+  /** The playlist's items stand for no wallpaper with the desktop's theme as it is. */
+  | 'nothing-now'
   /** No item of the playlist is installed, so the rotation ended. */
   | 'nothing-playable'
   /** The backend is missing, or a version the app cannot drive. The rotation is kept for a later launch. */
@@ -105,6 +109,11 @@ export type Step =
   | { kind: 'apply'; state: RotationState; by: Direction }
   /** A show failed: wait a little, then show the saved item. */
   | { kind: 'retry'; state: RotationState; by: Direction }
+  /**
+   * Nothing could be shown: show the wallpaper that was there before, when it is gone, then go on
+   * with `after`, or end.
+   */
+  | { kind: 'put-back'; wallpaper: ScreenState; after?: Step }
 
 /** The item a rotation shows next. */
 export interface Resolved {
@@ -114,6 +123,13 @@ export interface Resolved {
   delay: number
   /** The playlist's overrides it starts with, as text, to tell when they changed. */
   overrides: string
+}
+
+/** Why a rotation has no item to show, and what its screen does next, when that is something. */
+export interface Unresolved {
+  reason: 'no-playlist' | 'nothing-playable'
+  message?: string
+  next?: Step
 }
 
 /** How a show went for one screen. */

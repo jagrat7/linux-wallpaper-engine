@@ -4,9 +4,10 @@ import { Effect } from 'effect'
 import { call, dataOf, errorOf, isLoading, refetch, rpcQuery, runtime } from '@/lib/rpc'
 import { useMemo } from 'react'
 import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/contracts/wallpaper'
-import type { WallpaperColor } from '@wallpaperx/contracts/color'
+import type { MainColor, WallpaperColor } from '@wallpaperx/contracts/color'
+import { matchesColor } from '@/lib/main-color'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import { isOffered, wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { wallpaperColorKey } from '@/hooks/use-wallpaper-colors'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 
@@ -21,8 +22,8 @@ export interface FilterSortOptions {
   sortBy: SortBy
   sortOrder: SortOrder
   compatibilityMap?: Record<string, CompatibilityStatus>
-  /** Each wallpaper's main colour, by `wallpaperColorKey`. */
-  colors?: Record<string, WallpaperColor>
+  /** Each wallpaper's main colours, by `wallpaperColorKey`. */
+  colors?: Record<string, readonly MainColor[]>
 }
 
 /**
@@ -96,8 +97,8 @@ export function filterAndSortWallpapers(
         if (!compatSet.has(status)) return false
       }
       if (filterColor.length > 0) {
-        const color = colors?.[wallpaperColorKey(w)]
-        if (!color || !filterColor.includes(color)) return false
+        const main = colors?.[wallpaperColorKey(w)]
+        if (!main || !filterColor.some((wanted) => matchesColor(main, wanted))) return false
       }
       return true
     })
@@ -142,6 +143,8 @@ export function countTags(
   return counts
 }
 
+const NO_THEMES: string[] = []
+
 // Rescans every provider, then reads the library again
 const hardRefreshAtom = runtime.fn((_: void, get) =>
   Effect.andThen(
@@ -160,6 +163,8 @@ export function useWallpapers() {
   const hardRefresh = useAtomSet(hardRefreshAtom, { mode: 'promise' })
   const compatibilityMap = useAtomValue(rpcQuery('wallpaper.getCompatibilityMap'), dataOf)
   const appSettings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const systemTheme = useAtomValue(rpcQuery('settings.systemTheme'), dataOf)
+  const theme = systemTheme?.name ?? null
   const rawWallpapers = dataOf(result)?.wallpapers
 
   const wallpapers: Wallpaper[] = useMemo(() => {
@@ -185,12 +190,20 @@ export function useWallpapers() {
       lastAppliedAt: w.lastAppliedAt,
     }))
   }, [rawWallpapers])
+  const offered = useMemo(
+    () => wallpapers.filter((wallpaper) => isOffered(wallpaper, theme)),
+    [wallpapers, theme],
+  )
 
   return {
-    /** Raw data from the backend (before transformation), useful for extracting tags/resolutions */
-    rawWallpapers,
-    /** Transformed wallpapers with platform-compatible media URLs */
+    /** Transformed wallpapers with platform-compatible media URLs, every desktop theme's among them */
     wallpapers,
+    /** The ones to browse and pick from: of the desktop themes' wallpapers, only the current theme's */
+    offered,
+    /** The desktop's theme by name, when it has one */
+    theme,
+    /** Every theme the desktop has, by name */
+    themes: systemTheme?.themes ?? NO_THEMES,
     isLoading: isLoading(result),
     isFetching: result.waiting,
     error: errorOf(result),

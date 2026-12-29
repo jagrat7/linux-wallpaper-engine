@@ -1,12 +1,12 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { Effect } from 'effect'
+import { Effect, Exit, Scope } from 'effect'
 import * as SqlClient from 'effect/sql/SqlClient'
 import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import { appImports, appMigrations } from './database.migrations'
-import type { Database } from './database.types'
-import { openDatabase } from './database.utils'
+import type { DatabaseOptions } from './database.types'
+import { openDatabase as openIn } from './database.utils'
 import { anyTitle, params, timeout } from '#test/helpers/arbitraries'
 import { STEAM_CONFIG, WORKSHOP_CONTENT, PRESETS } from '#test/helpers/steam-library'
 import { createTestEnv } from '#test/helpers/test-env'
@@ -22,6 +22,23 @@ afterAll(() => env.dispose())
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
 // Stands for a time the import itself set, read off the real clock (see `stampedBetween`)
 const NOW = 'set by the import'
+
+/** The database at `options`, opened in a scope of its own that `close` closes. */
+const openDatabase = async (options: DatabaseOptions) => {
+  const scope = await Effect.runPromise(Scope.make())
+  const context = await Effect.runPromise(
+    openIn(options).pipe(
+      Scope.provide(scope),
+      Effect.onError(() => Scope.close(scope, Exit.void)),
+    ),
+  )
+  return {
+    run: <A, E>(program: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      Effect.runPromise(Effect.provideContext(program, context)),
+    close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
+  }
+}
+type Database = Awaited<ReturnType<typeof openDatabase>>
 
 let folderCount = 0
 /** A fresh folder holding the app's userData and a Steam library. */
@@ -577,6 +594,7 @@ const expectedTables = (files: LegacyFiles) => {
         play_order: settings.order,
         update_on_pause: settings.updateonpause ? 1 : 0,
         video_sequence: settings.videosequence ? 1 : 0,
+        start_when: null,
         day_night: null,
         overrides:
           playlist.settings?.overrides === undefined
@@ -637,7 +655,9 @@ const expectedTables = (files: LegacyFiles) => {
         items.map((key, position) => ({
           playlist: row.name,
           position,
+          kind: 'wallpaper',
           wallpaper_id: key,
+          plays_when: null,
           night: 0,
         })),
       )
@@ -760,6 +780,47 @@ describe('the database file', () => {
     const again = await openDatabase({ filename: machine.filename, migrations: all })
     await again.close()
     expect(fs.readdirSync(machine.dir).filter((file) => file.endsWith('.bak'))).toEqual(backups)
+  })
+
+  it('keeps every playlist item, in order, when playlists learn rules', async () => {
+    const machine = newMachine()
+    const all = appMigrations(machine.dir)
+    const before = Object.fromEntries(Object.entries(all).filter(([name]) => name < '0006'))
+    const old = await openDatabase({ filename: machine.filename, migrations: before })
+    for (const id of ['1', '2']) {
+      await query(
+        old,
+        `INSERT INTO wallpapers (id, provider, provider_item_id, kind)
+         VALUES ('steam:${id}', 'steam', '${id}', 'wallpaper-engine')`,
+      )
+    }
+    await query(
+      old,
+      `INSERT INTO playlists (id, name, delay, time_unit, mode, play_order, updated_at)
+       VALUES ('mix', 'Mix', 1, 'minutes', 'timer', 'sequential', 0)`,
+    )
+    await query(
+      old,
+      `INSERT INTO playlist_items (playlist_id, position, wallpaper_id)
+       VALUES ('mix', 0, 'steam:2'), ('mix', 1, 'steam:1'), ('mix', 2, 'steam:2')`,
+    )
+    await old.close()
+
+    const upgraded = await openDatabase({ filename: machine.filename, migrations: all })
+    expect(await query(upgraded, 'SELECT * FROM playlist_items ORDER BY position')).toEqual(
+      ['steam:2', 'steam:1', 'steam:2'].map((wallpaper_id, position) => ({
+        playlist_id: 'mix',
+        position,
+        kind: 'wallpaper',
+        wallpaper_id,
+        plays_when: null,
+        night: 0,
+      })),
+    )
+    // Deleting the playlist still takes its items along
+    await query(upgraded, `DELETE FROM playlists WHERE id = 'mix'`)
+    expect(await query(upgraded, 'SELECT * FROM playlist_items')).toEqual([])
+    await upgraded.close()
   })
 
   it('refuses a file that is not SQLite with a message the user can act on', async () => {

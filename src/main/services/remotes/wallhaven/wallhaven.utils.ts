@@ -21,10 +21,7 @@ import {
   type WallhavenSort,
 } from '@wallpaperx/contracts/wallhaven'
 import type { RemoteUnavailable } from '../../../../shared/rpc/schema'
-import {
-  decodeWorkshopCursor,
-  encodeWorkshopCursor,
-} from '../../../../shared/utils/workshop-cursor'
+import { decodeWorkshopCursor, encodeWorkshopCursor } from '@wallpaperx/workshop-cursor'
 import { DownloadFailed } from '../../../utils/downloads'
 import type { WallhavenAnswer } from './wallhaven.types'
 

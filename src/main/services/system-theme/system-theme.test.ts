@@ -52,6 +52,12 @@ const writeThemeFiles = (files: Partial<Record<string, string>>) => {
   }
 }
 
+/** How Omarchy tells light from dark by a background: light over half of all it could add up to. */
+const omarchySchemeOf = (hex: string) =>
+  [1, 3, 5].reduce((sum, i) => sum + Number.parseInt(hex.slice(i, i + 2), 16), 0) > 382
+    ? 'light'
+    : 'dark'
+
 /** Dark when the color's relative luminance is under one half. */
 const schemeOf = (hex: string) => {
   const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(hex.slice(i + 1, i + 3), 16) / 255)
@@ -162,16 +168,53 @@ it(
         fc.boolean(),
         async ({ colors, toml }, old) => {
           writeThemeFiles({ [old ? 'omarchyColorsOld' : 'omarchyColors']: toml })
-          const theme = await app.run(service.getTheme)
+          const theme = await app.run(service.getTheme({ fresh: true }))
           const expected = omarchyPalette(colors)
           expect(lower(pick(theme.palette, Object.keys(expected ?? { background: '' })))).toEqual(
             lower(definedOnly(expected)),
           )
-          expect(theme.scheme).toBe(expected ? schemeOf(expected.background) : 'dark')
+          expect(theme.scheme).toBe(colors.background ? omarchySchemeOf(colors.background) : 'dark')
         },
       ),
       params(30),
     )
+  },
+  timeout(20_000),
+)
+
+it(
+  'reads light or dark as Omarchy does, while the portal still gives the last theme’s',
+  async () => {
+    const lightMode = path.join(path.dirname(FILES.get('omarchyColors')!), 'light.mode')
+    await fc.assert(
+      fc.asyncProperty(
+        fc.record({
+          mode: fc.option(fc.constantFrom('light', 'dark')),
+          themeType: fc.option(fc.constantFrom('light', 'dark')),
+          lightMode: fc.boolean(),
+          background: hex6,
+        }),
+        fc.constantFrom('light' as const, 'dark' as const),
+        async (theme, scheme) => {
+          env.setPortal({ scheme })
+          writeThemeFiles({
+            omarchyColors: [
+              ...(theme.mode ? [`mode = "${theme.mode}"`] : []),
+              ...(theme.themeType ? [`theme_type = "${theme.themeType}"`] : []),
+              `background = "#${theme.background}"`,
+              'foreground = "#808080"',
+            ].join('\n'),
+          })
+          if (theme.lightMode) fs.writeFileSync(lightMode, '')
+          const byFiles = theme.lightMode ? 'light' : omarchySchemeOf(`#${theme.background}`)
+          expect((await app.run(service.getTheme({ fresh: true }))).scheme).toBe(
+            theme.mode ?? theme.themeType ?? byFiles,
+          )
+        },
+      ),
+      params(30),
+    )
+    env.setPortal()
   },
   timeout(20_000),
 )
@@ -225,7 +268,7 @@ it(
     await fc.assert(
       fc.asyncProperty(hyprConfig, async ({ colors, files }) => {
         writeThemeFiles(files)
-        const theme = await app.run(service.getTheme)
+        const theme = await app.run(service.getTheme({ fresh: true }))
         const named = Object.values(colors).some((value) => value !== undefined)
 
         expect(
@@ -253,7 +296,7 @@ it(
 const SOURCES = ['omarchyColors', 'omarchyLua', 'hyprlandLua', 'hyprlandConf'] as const
 
 it(
-  'takes the palette from the first theme source that has one, and the scheme from the portal first',
+  'takes the palette from the first theme source that has one, and the scheme from Omarchy’s colors, then the portal',
   async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -298,10 +341,12 @@ it(
           )
           const background = winner < 0 ? undefined : `#${backgrounds[winner]}`
 
-          const theme = await app.run(service.getTheme)
+          const theme = await app.run(service.getTheme({ fresh: true }))
           expect(theme.palette?.background).toBe(background)
           expect(theme.scheme).toBe(
-            portal?.scheme ?? (background === undefined ? 'dark' : schemeOf(background)),
+            sources[0] === 'colored'
+              ? omarchySchemeOf(`#${backgrounds[0]}`)
+              : (portal?.scheme ?? (background === undefined ? 'dark' : schemeOf(background))),
           )
           if (portal?.accent) {
             const accent = `color(srgb ${portal.accent.join(' ')})`
@@ -319,6 +364,26 @@ it(
 )
 
 const colors = (background: string) => `background = "${background}"\nforeground = "#eeeeee"`
+
+const schemeIn = async (of: TestApp) =>
+  (await of.run(of.service(SystemThemeService).getTheme({ fresh: true }))).scheme
+
+// Regression: #272 review, leftover Omarchy files overrode the portal on a plain Hyprland
+it('goes by the portal outside an Omarchy session, whatever Omarchy’s files left behind say', async () => {
+  writeThemeFiles({ omarchyColors: `mode = "dark"\n${colors('#101010')}` })
+  env.setPortal({ scheme: 'light' })
+  expect(await schemeIn(app)).toBe('dark')
+
+  delete process.env.OMARCHY_PATH
+  const plain = await bootApp(env)
+  try {
+    expect(await schemeIn(plain)).toBe('light')
+  } finally {
+    await plain.quit()
+    process.env.OMARCHY_PATH = env.vars.OMARCHY_PATH
+    env.setPortal()
+  }
+})
 
 const testPlatform = (initial: ThemeScheme) => {
   let scheme = initial
@@ -342,8 +407,8 @@ it('announces a scheme the platform switches to, and watches only the platform i
   env.setPortal()
   const first = testPlatform('dark')
   const second = testPlatform('dark')
-  service.configurePlatform(first.platform)
-  expect((await app.run(service.getTheme)).scheme).toBe('dark')
+  await app.run(service.configurePlatform(first.platform))
+  expect((await app.run(service.getTheme({ fresh: true }))).scheme).toBe('dark')
 
   const announced: string[] = []
   const stop = onInvalidate(app.runtime, (key) => announced.push(key))
@@ -351,16 +416,16 @@ it('announces a scheme the platform switches to, and watches only the platform i
   try {
     first.switchTo('light')
     await waitFor(announcements, (count) => count === 1)
-    expect((await app.run(service.getTheme)).scheme).toBe('light')
+    expect((await app.run(service.getTheme({ fresh: true }))).scheme).toBe('light')
 
-    service.configurePlatform(second.platform)
+    await app.run(service.configurePlatform(second.platform))
     await waitFor(
       () => [first.listening(), second.listening()],
       ([old, current]) => old === 0 && current === 1,
     )
     second.switchTo('dark')
     await waitFor(announcements, (count) => count === 2)
-    expect((await app.run(service.getTheme)).scheme).toBe('dark')
+    expect((await app.run(service.getTheme({ fresh: true }))).scheme).toBe('dark')
   } finally {
     stop()
   }
@@ -375,7 +440,9 @@ it(
     const stop = onInvalidate(clocked.runtime, (key) => announced.push(key))
     try {
       const theme = clocked.service(SystemThemeService)
-      expect((await clocked.run(theme.getTheme)).palette?.background).toBe('#101010')
+      expect((await clocked.run(theme.getTheme({ fresh: true }))).palette?.background).toBe(
+        '#101010',
+      )
 
       fs.writeFileSync(FILES.get('omarchyColors')!, colors('#f0f0f0'))
       await new Promise((resolve) => setTimeout(resolve, 200))
@@ -389,7 +456,9 @@ it(
         (keys) => keys.length > 0,
       )
       expect(announced).toEqual(['settings.systemTheme'])
-      expect((await clocked.run(theme.getTheme)).palette?.background).toBe('#f0f0f0')
+      expect((await clocked.run(theme.getTheme({ fresh: true }))).palette?.background).toBe(
+        '#f0f0f0',
+      )
     } finally {
       stop()
       await clocked.quit()

@@ -31,10 +31,12 @@ export interface TestEnvOptions {
   monitors?: readonly FakeMonitor[]
   /** XDG_CURRENT_DESKTOP, which picks the system theme provider. */
   desktop?: string
-  /** Leave out the fake backend, as on a machine without linux-wallpaperengine (PATH holds no real one either). */
+  /** A Wayland session, where one Lovely daemon draws every screen. An X11 one otherwise. */
+  wayland?: boolean
+  /** Leave out the fake backend, as on a machine without Lovely (PATH holds no real one either). */
   noBackend?: boolean
   /**
-   * The path of a real linux-wallpaperengine to run in place of the fake one, which
+   * The path of a real Lovely to run in place of the fake one, which
    * still records each argv. For the release's backend tests (docs/testing.md).
    */
   realBackend?: string
@@ -71,7 +73,7 @@ export interface TestEnv {
 }
 
 // System tools the app and the fakes may run. PATH holds only the run's bin
-// folder, with these linked into it, so a real linux-wallpaperengine, package
+// folder, with these linked into it, so a real Lovely, package
 // manager or `sudo` elsewhere on the machine can never be found
 const HOST_TOOLS = [
   'bash',
@@ -115,6 +117,9 @@ const ENV_KEYS = [
   'XDG_STATE_HOME',
   'XDG_CACHE_HOME',
   'XDG_CURRENT_DESKTOP',
+  'OMARCHY_PATH',
+  'XDG_RUNTIME_DIR',
+  'WAYLAND_DISPLAY',
   'DBUS_SESSION_BUS_ADDRESS',
   RUN_MARKER_VAR,
 ] as const
@@ -156,12 +161,18 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
     XDG_STATE_HOME: path.join(home, '.local/state'),
     XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_CURRENT_DESKTOP: options.desktop ?? 'test',
+    // Never the themes of an Omarchy this machine runs on
+    OMARCHY_PATH: path.join(home, '.local/share/omarchy'),
+    XDG_RUNTIME_DIR: root,
+    ...(options.wayland && { WAYLAND_DISPLAY: 'wayland-lwe-test' }),
     // No real session bus: the portal is the fake one or none
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(root, 'no-bus')}`,
     [RUN_MARKER_VAR]: runId,
   }
   const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]))
   Object.assign(process.env, vars)
+  // The machine running the tests may be a Wayland one; this one is only when asked
+  if (!options.wayland) delete process.env.WAYLAND_DISPLAY
 
   let disposed = false
   return {

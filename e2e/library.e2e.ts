@@ -18,10 +18,13 @@ test('lists, searches and opens the installed wallpapers', async ({ screen, elec
   }
 
   const search = screen.getByRole('textbox', 'Search wallpapers...')
-  // The click opens the filters and typing closes them, which must leave the search focused
+  // A typed # opens the tags and plain text closes them, which must leave the search focused
   await search.tap()
   const filters = screen.getByRole('dialog', 'Filters')
+  await expect(filters).toHaveCount(0)
+  await electron.keyboard.type('#')
   await expect(filters).toBeVisible()
+  await electron.keyboard.press('Backspace')
   await electron.keyboard.type('h')
   await expect(filters).toHaveCount(0)
   await expect(search).toBeFocused()
@@ -78,7 +81,7 @@ previewTest(
 
     await card.hover()
     await expect(preview(aurora.title)).toHaveAttribute('src', original)
-    await screen.getByRole('heading', 'Installed').hover()
+    await screen.getByRole('textbox', 'Search wallpapers...').hover()
     await expect(preview(aurora.title)).toHaveAttribute('src', still)
 
     await card.press('Enter')

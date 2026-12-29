@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import type { WallpaperKind } from './wallpaper'
 
 /** Where the wallpapers in the library come from. See docs/adr/0001-one-provider-interface.md. */
-export const PROVIDER_IDS = ['steam', 'wallhaven', 'dharmx', 'bjarneo', 'local'] as const
+export const PROVIDER_IDS = ['steam', 'wallhaven', 'dharmx', 'bjarneo', 'local', 'theme'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
 export interface ProviderStatus {
@@ -56,7 +56,7 @@ export interface BackendRequirements {
   helpArgs?: readonly string[]
   /** Long flags the help must list. A version without one is `unusable`. */
   flags: readonly string[]
-  /** Long flags the app passes only where the help lists them, reported in `accepts`. */
+  /** Optional flags and feature names in the help, reported in `accepts`. */
   optional?: readonly string[]
   /**
    * The first release that lists every flag, for the message, such as `0.12.0`.
@@ -66,10 +66,15 @@ export interface BackendRequirements {
   since: string
 }
 
-/** An outside program that draws wallpapers on a screen, such as `linux-wallpaperengine`. */
+/** An outside program that draws wallpapers on a screen, such as `lovely`. */
 export interface Backend {
   /** The command looked up on PATH. */
   command: string
+  /**
+   * What `command` was called before it was renamed. The app only stops what an earlier
+   * version of it left running under this name, and removes that version's download.
+   */
+  formerCommand?: string
   label: string
   /** How to install it by hand, when the app has no install route on this machine. */
   docsUrl: string
@@ -88,14 +93,16 @@ export interface Backend {
 }
 
 export const WALLPAPER_ENGINE_BACKEND: Backend = {
-  command: 'linux-wallpaperengine',
-  label: 'linux-wallpaperengine',
+  command: 'lovely',
+  // Up to 1.5.0
+  formerCommand: 'linux-wallpaperengine',
+  label: 'Lovely',
   docsUrl:
-    'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-linux-wallpaperengine',
+    'https://github.com/jagrat7/linux-wallpaper-engine/blob/main/docs/README.md#2-install-lovely',
   // Our fork, with off-screen previews, camera shake and the maker's fixes that
   // upstream Almamu/linux-wallpaperengine lacks. Its releases bundle their libraries
-  packages: { release: 'jagrat7/wallpaperengine' },
-  // Every flag the renderer, the settings and the maker pass.
+  packages: { release: 'jagrat7/lovely' },
+  // Every flag the renderer, the settings and the maker pass, but the daemon's: `since` covers those.
   // Only the fork's builds list --headless and --frame-stream, so any other build
   // reads as unusable and Update downloads the fork's
   requires: {
@@ -118,11 +125,32 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       '--headless',
       '--frame-stream',
     ],
-    // The maker's off-screen previews, reported in `accepts` too, and edits shown in them live
-    optional: ['--headless', '--frame-stream', '--properties-file'],
+    // The maker's off-screen previews, reported in `accepts` too, edits shown in them live, and
+    // checking a model before adding it
+    optional: [
+      '--headless',
+      '--frame-stream',
+      '--properties-file',
+      '--check-model',
+      'wraploop',
+      'layer-keyframes',
+      'shader-errors',
+      'material-blending',
+      'animation-events',
+      'local-web',
+      'particle-elements',
+      // Pictures and shortcuts of the user's own, and every way a sound layer plays
+      'scene-media',
+      'camera-layers',
+      'state-machines',
+      'paths',
+      'scene-script',
+      'global-animations',
+      'puppet-rigs',
+    ],
     // The fork's release this version of the app was released with. The app's
     // release workflow refuses to ship while it is behind the fork's latest
-    since: '1.3.3',
+    since: '1.5.1',
   },
 }
 
@@ -179,7 +207,7 @@ export const AWWW_BACKEND: Backend = {
 }
 
 /** Every renderer, by the backend it runs. */
-export const RENDERER_IDS = ['linux-wallpaperengine', 'swaybg', 'awww'] as const
+export const RENDERER_IDS = ['lovely', 'swaybg', 'awww'] as const
 export type RendererId = (typeof RENDERER_IDS)[number]
 
 /** The renderers the user can pick from for still images, best first. */
@@ -188,7 +216,7 @@ export type ImageRendererId = (typeof IMAGE_RENDERER_IDS)[number]
 
 /** The backend each renderer runs. */
 export const RENDERER_BACKENDS: Record<RendererId, Backend> = {
-  'linux-wallpaperengine': WALLPAPER_ENGINE_BACKEND,
+  lovely: WALLPAPER_ENGINE_BACKEND,
   swaybg: IMAGE_BACKEND,
   awww: AWWW_BACKEND,
 }
@@ -198,7 +226,7 @@ export const RENDERER_BACKENDS: Record<RendererId, Backend> = {
  * first one that works on this machine draws the kind.
  */
 export const KIND_RENDERERS: Record<WallpaperKind, readonly RendererId[]> = {
-  'wallpaper-engine': ['linux-wallpaperengine'],
+  'wallpaper-engine': ['lovely'],
   image: IMAGE_RENDERER_IDS,
   video: [],
 }
@@ -318,7 +346,7 @@ export interface BackendState {
    * it (`unusable-backend`). Updating fixes it.
    */
   unusable?: string
-  /** The flags in `requires.optional` its help lists. Set when it is installed and its help was read. */
+  /** The entries in `requires.optional` its help lists. Set when it is installed and its help was read. */
   accepts?: string[]
   /** How the app would install it here; set when it is missing, broken or unusable and the app can. */
   route?: InstallRoute
@@ -385,6 +413,13 @@ const DESCRIPTORS: { [Id in ProviderId]: ProviderDescriptor & { id: Id } } = {
     id: 'local',
     label: 'Local folders',
     description: 'Images in folders you choose on this computer, read where they are.',
+    hasRemote: false,
+    kinds: ['image'],
+  },
+  theme: {
+    id: 'theme',
+    label: 'Desktop themes',
+    description: "The wallpapers your desktop's themes come with, such as Omarchy's.",
     hasRemote: false,
     kinds: ['image'],
   },

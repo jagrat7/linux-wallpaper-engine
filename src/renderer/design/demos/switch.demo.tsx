@@ -8,16 +8,16 @@ export default function SwitchDemo() {
   return (
     <Rows>
       <Row label="default">
-        <Switch aria-label="Mute audio" />
-        <Switch defaultChecked aria-label="Show status bar" />
+        <Switch aria-label="Mute" />
+        <Switch defaultChecked aria-label="Displays in bottom bar" />
       </Row>
       <Row label="sm">
-        <Switch size="sm" aria-label="Mute audio" />
-        <Switch size="sm" defaultChecked aria-label="Show status bar" />
+        <Switch size="sm" aria-label="Mute" />
+        <Switch size="sm" defaultChecked aria-label="Displays in bottom bar" />
       </Row>
       <Row label="disabled">
-        <Switch disabled aria-label="Minimize on close" />
-        <Switch disabled defaultChecked aria-label="Minimize on close" />
+        <Switch disabled aria-label="Close to tray" />
+        <Switch disabled defaultChecked aria-label="Close to tray" />
       </Row>
     </Rows>
   )

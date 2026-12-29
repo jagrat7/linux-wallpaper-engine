@@ -3,7 +3,7 @@
 
 [![GitHub Downloads](https://img.shields.io/github/downloads/jagrat7/linux-wallpaper-engine/total?style=for-the-badge&logo=linux&logoColor=white&label=Downloads)](https://github.com/jagrat7/linux-wallpaper-engine/releases) [![GitHub Release](https://img.shields.io/github/v/release/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/releases/latest) [![GitHub Stars](https://img.shields.io/github/stars/jagrat7/linux-wallpaper-engine?style=for-the-badge&logo=starship&logoColor=white)](https://github.com/jagrat7/linux-wallpaper-engine/stargazers)
 
-This app aims to be a fully functional linux implementation of [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/), which offers the best dynamic wallpapers. It uses [our fork](https://github.com/jagrat7/wallpaperengine) of [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) to apply the wallpapers and [steamworks.js](https://github.com/ceifa/steamworks.js) to interact with the Steam Workshop.
+This app aims to be a fully functional linux implementation of [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/), which offers the best dynamic wallpapers. It uses [our fork](https://github.com/jagrat7/lovely) of [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) to apply the wallpapers and [steamworks.js](https://github.com/ceifa/steamworks.js) to interact with the Steam Workshop.
 
 ![Overview](preview.gif)
 
@@ -23,7 +23,7 @@ This app aims to be a fully functional linux implementation of [Wallpaper Engine
 
 You need to own and install [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) on Steam. Open Wallpaper Engine via Steam so the wallpapers are downloaded to your system.
 > [!NOTE]
-> If you use Arch btw, you can install the app with the command below and skip step 3. It installs a prebuilt build of this app, which downloads linux-wallpaperengine itself (step 2).
+> If you use Arch btw, you can install the app with the command below and skip step 3. It installs a prebuilt build of this app, which downloads Lovely itself (step 2).
 >
 > ```bash
 > yay -S wallpaperx-bin
@@ -31,29 +31,29 @@ You need to own and install [Wallpaper Engine](https://store.steampowered.com/ap
 >
 > Coming from `linux-wallpaper-engine-ux`? Run the same command and answer `y` when it asks to remove the old package.
 
-### 2. Install linux-wallpaperengine
+### 2. Install Lovely
 
-The app draws wallpapers with its own build of linux-wallpaperengine, from [our fork](https://github.com/jagrat7/wallpaperengine). Upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks what the wallpaper maker needs, such as off-screen previews (`--headless`, `--frame-stream`), camera shake and zoom fixes.
+The app draws wallpapers with its own build of Lovely, from [our fork](https://github.com/jagrat7/lovely). Upstream [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine) lacks what the wallpaper maker needs, such as off-screen previews (`--headless`, `--frame-stream`), camera shake and zoom fixes.
 
-You don't need to build it. When the app needs it, it offers **Install** (in Settings, or when you apply a wallpaper). Install downloads the fork's latest release, checks it against its published SHA-256, and unpacks it into the app's own folder, `~/.config/Linux Wallpaper Engine/backends/linux-wallpaperengine/`. It asks for no password and uses no package manager. The app then runs that build ahead of any `linux-wallpaperengine` on your PATH.
+You don't need to build it. When the app needs it, it offers **Install** (in Settings, or when you apply a wallpaper). Install downloads the fork's latest release, checks it against its published SHA-256, and unpacks it into the app's own folder, `~/.config/Linux Wallpaper Engine/backends/lovely/`. It asks for no password and uses no package manager. The app then runs that build ahead of any `lovely` on your PATH.
 
 Each app release names the fork release it was shipped with. After an app update, a renderer older than that release shows **Update**, which downloads the fork's latest release. A build of upstream or another fork shows **Update** too, since it lacks `--headless` and `--frame-stream`.
 
 The release is built for x86_64 with its libraries bundled, and needs glibc 2.39 or newer: Arch, Fedora 40 or newer, Ubuntu 24.04 or newer, Debian 13. Wayland works with compositors that support wlr-layer-shell-unstable, while X11 requires XRandr and `--screen-root <screen_name>` (as shown in `xrandr`) and currently does not work if a compositor or desktop environment (e.g. GNOME, KDE, Nautilus) is drawing the background. On NixOS, the flake's package (step 3) brings it.
 
-To install it by hand instead, download `linux-wallpaperengine-<version>-linux-x86_64.tar.gz` from the [fork's releases](https://github.com/jagrat7/wallpaperengine/releases/latest), unpack it and put it on your PATH:
+To install it by hand instead, download `lovely-<version>-linux-x86_64.tar.gz` from the [fork's releases](https://github.com/jagrat7/lovely/releases/latest), unpack it and put it on your PATH:
 
 ```bash
-mkdir -p ~/.local/lib/linux-wallpaperengine ~/.local/bin
-tar -xzf linux-wallpaperengine-*-linux-x86_64.tar.gz -C ~/.local/lib/linux-wallpaperengine --strip-components=1
-ln -s ~/.local/lib/linux-wallpaperengine/linux-wallpaperengine ~/.local/bin/linux-wallpaperengine
-linux-wallpaperengine --help
+mkdir -p ~/.local/lib/lovely ~/.local/bin
+tar -xzf lovely-*-linux-x86_64.tar.gz -C ~/.local/lib/lovely --strip-components=1
+ln -s ~/.local/lib/lovely/lovely ~/.local/bin/lovely
+lovely --help
 ```
 
 Test if it is working on your system by applying a wallpaper with the cli. For example (you will need to find your own path to the wallpaper file and the screen name):
 
 ```bash
-linux-wallpaperengine --screen-root DP-2 --bg /home/$USER/.local/share/Steam/steamapps/workshop/content/431960/<wallpaper_id>
+lovely --screen-root DP-2 --bg /home/$USER/.local/share/Steam/steamapps/workshop/content/431960/<wallpaper_id>
 ```
 
 
@@ -172,9 +172,23 @@ Then simply consume the package:
 
 <br />
 
-- **Playlists** — You can create and apply playlists to group wallpapers together and apply them to your monitors.
+- **Playlists** — You can create and apply playlists to group wallpapers together and apply them to your monitors. Mix Wallpaper Engine wallpapers and images, and step to the next or previous one from the status bar or the tray.
 
 ![Playlist Support](playlists.png)
+
+- **Playlists that follow your desktop theme** — Press **Add desktop theme** in the playlist editor to play the wallpapers of whichever theme your desktop has, along with your own. When you switch theme, the playlist switches with it. You can also keep a wallpaper for dark themes, light themes or one theme only.
+  - **Omarchy** works as it is.
+  - **Any other setup:** tell the app where your themes are in `~/.config/wallpaperx/theme.json`. `name` is a file whose first line is the current theme's name, and `{name}` stands for a theme's name in the folders its wallpapers are in:
+
+    ```json
+    {
+      "name": { "file": "~/.config/my-themes/current" },
+      "wallpapers": ["~/.config/my-themes/{name}/wallpapers"]
+    }
+    ```
+
+    A script can also write the theme out in full each time it switches: `{ "name": "dawn", "wallpapers": ["~/walls/dawn"] }`. **Settings → Providers → Desktop themes** says if something is wrong with the file.
+  - Without named themes, dark and light still work: they come from your desktop's color scheme.
 
 <br />
 
@@ -187,7 +201,7 @@ Then simply consume the package:
 ![Debug Mode](debug-mode.png)
 <br />
 
-- **Multi-Monitor Support** — Detect all connected displays, apply different wallpapers per screen, and view your monitor layout at a glance
+- **Multi-Monitor Support** — See your monitors laid out as they are, and choose, pause or stop the wallpaper or playlist on each one, or on all of them
 ![Multi-Monitor Support](displays.png)
 
 <br />

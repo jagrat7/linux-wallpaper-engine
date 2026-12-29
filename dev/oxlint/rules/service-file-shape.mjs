@@ -77,7 +77,7 @@ export default {
       helper:
         "Move '{{id}}' to {{name}}.utils.ts, or into the service's layer. A service's public file holds only imports and one service.",
       constant:
-        "Move '{{id}}' to {{name}}.utils.ts when only this service folder reads it, or to packages/contracts/src/ when another layer or service does. A service's public file holds only imports and one service.",
+        "Move '{{id}}' to {{name}}.utils.ts when only this service folder reads it. When another layer or service does, a constant goes to packages/contracts/src/ and a function to the package for its topic in packages/. A service's public file holds only imports and one service.",
       state:
         "Move '{{id}}' into the service's layer, so each runtime gets its own. A service's public file holds no module-level mutable state.",
       extraService:

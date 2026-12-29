@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import type { TimezonePlace } from '@wallpaperx/contracts/playlist'
+import { Effect } from 'effect'
+import type { DayNight, GeoPoint, TimezonePlace } from '@wallpaperx/contracts/playlist'
 
 // Where the machine is, near enough for a sunset, from the timezone it is set to. Every Linux
 // system ships the list of timezones with the place of each one's city, so nothing is looked up online.
@@ -56,3 +57,10 @@ export async function timezonePlace(): Promise<TimezonePlace | null> {
   const [table, links] = await Promise.all([readZoneFile('zone.tab'), readZoneFile('tzdata.zi')])
   return placeOf(timeZone, table, links)
 }
+
+/** Where the sun is followed for a playlist; null when nothing needs it, or no place is known. */
+export const sunPlace = ({
+  source,
+  location,
+}: Pick<DayNight, 'source' | 'location'>): Effect.Effect<GeoPoint | null> =>
+  source === 'sun' && !location ? Effect.promise(timezonePlace) : Effect.succeed(location ?? null)

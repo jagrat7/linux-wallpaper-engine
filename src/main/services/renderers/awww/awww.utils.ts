@@ -52,9 +52,6 @@ export const awwwEnv = (env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
   XDG_CACHE_HOME: awwwCacheHome(env),
 })
 
-/** What a start answers in window mode: awww draws on screens only. */
-export const AWWW_WINDOW_MODE_MESSAGE = 'Still images cannot be shown in window mode'
-
 /** How long the daemon may take to answer on its socket after it starts. */
 export const AWWW_READY_TIMEOUT_MS = 3000
 

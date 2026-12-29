@@ -8,13 +8,15 @@ import {
   DEFAULT_DAY_NIGHT,
   DEFAULT_PLAYLIST_SETTINGS,
   DayNight,
+  PlaylistItem,
+  PlaylistWhen,
   type Playlist,
   type PlaylistDraft,
   type PlaylistHalf,
   type PlaylistTimeUnit,
 } from '@wallpaperx/contracts/playlist'
-import { WallpaperKey } from '@wallpaperx/contracts/provider'
-import { wallpaperKey } from '@wallpaperx/contracts/utils/wallpaper-key'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import {
   EngineOverrides,
   type Wallpaper,
@@ -51,11 +53,19 @@ const playlistFormSchema = Schema.Struct({
 const fullSchema = Schema.toStandardSchemaV1(
   Schema.Struct({
     ...playlistFormSchema.fields,
-    wallpapers: Schema.mutable(Schema.Array(WallpaperKey)).check(
+    items: Schema.mutable(Schema.Array(PlaylistItem)).check(
       Schema.isMinLength(1, { message: 'Select at least 1 wallpaper' }),
     ),
+    startWhen: Schema.UndefinedOr(PlaylistWhen),
   }),
 )
+
+/** What an item is: a wallpaper by its id, or the desktop theme's wallpapers. */
+export type PlaylistItemRef = WallpaperKey | 'theme'
+export const itemRef = (item: PlaylistItem): PlaylistItemRef =>
+  item.kind === 'wallpaper' ? item.id : item.kind
+const itemOf = (ref: PlaylistItemRef): PlaylistItem =>
+  ref === 'theme' ? { kind: 'theme' } : { kind: 'wallpaper', id: ref }
 
 /** Build form defaults from a playlist, or fall back to factory defaults. */
 function buildDefaults(playlist?: Playlist | null) {
@@ -67,7 +77,8 @@ function buildDefaults(playlist?: Playlist | null) {
       timeUnit: parsed.unit,
       order: playlist.settings.order,
       overrides: (playlist.settings.overrides ?? {}) as WallpaperOverrides,
-      wallpapers: playlist.items,
+      items: playlist.items,
+      startWhen: playlist.startWhen,
       split: playlist.dayNight !== undefined,
       dayNight: playlist.dayNight ?? DEFAULT_DAY_NIGHT,
       place: playlist.dayNight?.location ? formatPlace(playlist.dayNight.location) : '',
@@ -79,7 +90,8 @@ function buildDefaults(playlist?: Playlist | null) {
     timeUnit: 'minutes' as PlaylistTimeUnit,
     order: DEFAULT_PLAYLIST_SETTINGS.order,
     overrides: {} as WallpaperOverrides,
-    wallpapers: [] as WallpaperKey[],
+    items: [] as PlaylistItem[],
+    startWhen: undefined as PlaylistWhen | undefined,
     split: false,
     dayNight: DEFAULT_DAY_NIGHT,
     place: '',
@@ -94,7 +106,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
 
   const isEditing = !!editPlaylist
   const [serverError, setServerError] = useState<string | null>(null)
-  // The list that wallpapers picked in the grid go in
+  // The list shown, which wallpapers picked in the grid go in
   const [half, setHalf] = useState<PlaylistHalf>('day')
   // Set by a save with an empty list, which then says so until it has a wallpaper
   const [refused, setRefused] = useState(false)
@@ -103,7 +115,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
     defaultValues: buildDefaults(editPlaylist),
     validators: { onSubmit: fullSchema },
     onSubmitInvalid: ({ value }) => {
-      if (!value.split || value.wallpapers.length > 0) return
+      if (!value.split || value.items.length > 0) return
       setHalf('day')
       setRefused(true)
     },
@@ -117,13 +129,14 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
       const location = parsePlace(value.place)
       const playlist: PlaylistDraft = {
         name: value.name.trim(),
-        items: value.wallpapers,
-        ...(value.split && { dayNight: { ...dayNight, ...(location && { location }) } }),
+        items: value.items,
         settings: editedPlaylistSettings(editPlaylist?.settings, {
           delay: delayToMinutes(value.delay, value.timeUnit),
           order: value.order,
           overrides: value.overrides,
         }),
+        ...(value.startWhen && { startWhen: value.startWhen }),
+        ...(value.split && { dayNight: { ...dayNight, ...(location && { location }) } }),
       }
 
       const result =
@@ -141,54 +154,68 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   })
 
   const split = useStore(form.store, (state) => state.values.split)
-  const dayIds = useStore(form.store, (state) => state.values.wallpapers)
-  const nightIds = useStore(form.store, (state) => state.values.dayNight.items)
+  const dayItems = useStore(form.store, (state) => state.values.items)
+  const nightItems = useStore(form.store, (state) => state.values.dayNight.items)
   const filling = split ? half : 'day'
-  // The items of the list being filled by wallpaper id, in play order; one not installed keeps its place
-  const selectedIds = filling === 'night' ? nightIds : dayIds
+  // The items of the list shown, in play order; a wallpaper not installed keeps its place
+  const items = filling === 'night' ? nightItems : dayItems
+  const lists = useMemo(
+    () => (split ? [dayItems, nightItems] : [dayItems]),
+    [split, dayItems, nightItems],
+  )
 
   const changeItems = useCallback(
-    (change: (items: WallpaperKey[]) => WallpaperKey[]) => {
-      if (filling === 'day') form.setFieldValue('wallpapers', change)
+    (change: (items: PlaylistItem[]) => PlaylistItem[]) => {
+      if (filling === 'day') form.setFieldValue('items', change)
       else form.setFieldValue('dayNight', (prev) => ({ ...prev, items: change(prev.items) }))
     },
     [form, filling],
   )
 
   // O(1) lookup for selection checks
-  const selectedSet = useMemo(() => new Set<string>(selectedIds), [selectedIds])
+  const selectedSet = useMemo(() => new Set<string>(items.map(itemRef)), [items])
+
+  const setItems = useCallback((next: PlaylistItem[]) => changeItems(() => next), [changeItems])
+
+  const addWallpapers = useCallback(
+    (ids: WallpaperKey[]) =>
+      changeItems((prev) => {
+        const refs = appendMissing<PlaylistItemRef>(prev.map(itemRef), ids)
+        return refs.map((ref, index) => prev[index] ?? itemOf(ref))
+      }),
+    [changeItems],
+  )
+
+  const removeWallpapers = useCallback(
+    (ids: WallpaperKey[]) => {
+      const gone = new Set<string>(ids)
+      changeItems((prev) => prev.filter((item) => !gone.has(itemRef(item))))
+    },
+    [changeItems],
+  )
 
   const handleToggleWallpaper = useCallback(
     (wallpaper: Wallpaper) => {
       const id = wallpaperKey(wallpaper.provider, wallpaper.id)
-      changeItems((prev) =>
-        prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-      )
+      if (selectedSet.has(id)) removeWallpapers([id])
+      else addWallpapers([id])
     },
-    [changeItems],
+    [selectedSet, addWallpapers, removeWallpapers],
   )
 
-  const handleRemoveWallpaper = useCallback(
-    (id: WallpaperKey) => {
-      changeItems((prev) => prev.filter((item) => item !== id))
-    },
-    [changeItems],
-  )
+  // First, so a switch to a theme shows one of its own wallpapers before the user's
+  const addTheme = () => changeItems((prev) => [{ kind: 'theme' } satisfies PlaylistItem, ...prev])
 
-  const handleSelectAll = useCallback(
-    (ids: WallpaperKey[]) => {
-      changeItems((prev) => appendMissing(prev, ids))
-    },
-    [changeItems],
-  )
+  const hasTheme = lists.flat().some(({ kind }) => kind === 'theme')
 
-  const handleDeselectAll = useCallback(
-    (ids: WallpaperKey[]) => {
-      const idSet = new Set(ids)
-      changeItems((prev) => prev.filter((item) => !idSet.has(item)))
-    },
-    [changeItems],
-  )
+  /**
+   * Which desktop themes start the playlist by themselves; none when `when` is
+   * undefined. Turning it on adds the theme's wallpapers, which the user can remove.
+   */
+  const setStartWhen = (when: PlaylistWhen | undefined) => {
+    if (when && !form.getFieldValue('startWhen') && !hasTheme) addTheme()
+    form.setFieldValue('startWhen', when)
+  }
 
   const handleBack = useCallback(() => {
     void navigate({ to: '/playlists' })
@@ -201,21 +228,24 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
   return {
     form,
     isEditing,
-    selectedIds,
-    selectedSet,
+    items,
+    /** The day's items, and the night's when it is split. */
+    lists,
     split,
     half: filling,
     setHalf,
-    counts: { day: dayIds.length, night: nightIds.length },
     listError:
-      refused && selectedIds.length === 0 ? `Pick at least 1 wallpaper for the ${filling}` : null,
+      refused && items.length === 0 ? `Pick at least 1 wallpaper for the ${filling}` : null,
+    selectedSet,
     serverError,
     clearServerError,
     isSaving: form.state.isSubmitting,
     handleToggleWallpaper,
-    handleRemoveWallpaper,
-    handleSelectAll,
-    handleDeselectAll,
+    setItems,
+    addWallpapers,
+    removeWallpapers,
+    addTheme,
+    setStartWhen,
     handleBack,
   }
 }
