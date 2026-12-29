@@ -37,6 +37,8 @@ import { readParticlePreset } from '../../utils/maker-particles'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { addEffect, readEffectFiles, withEffect, writeEffectFiles } from './maker.effects'
 import { addFile, addVideo, channels, exists, freeAsset, freeName, toRgba } from './maker.files'
+import { starterScene } from './maker.starter'
+import { placeNew } from '@wallpaperx/maker-space'
 import { addModel } from './maker.models'
 
 interface Picture {
@@ -345,6 +347,14 @@ async function createProject(
       }
     } else if ('width' in action) {
       document = newDocument(action.title, action.width, action.height, null)
+      if (action.template === '3d') {
+        const starter = starterScene(action.title, action.width, action.height)
+        document = starter.document
+        for (const file of starter.files) {
+          await fs.mkdir(path.dirname(path.join(dir, file.path)), { recursive: true })
+          await fs.writeFile(path.join(dir, file.path), file.data)
+        }
+      }
     } else {
       throw new Error('The picture could not be read')
     }
@@ -404,9 +414,12 @@ export const writeAction = async (
       assetsDir,
     )
   // The document on disk with one more layer on top
-  const addLayer = async (layer: (document: MakerDocument) => MakerLayer) => {
+  const addLayer = async (layer: (document: MakerDocument) => MakerLayer, ownSize = false) => {
     const { document } = await readProject(action.id, dir)
-    await write({ ...document, layers: [...document.layers, layer(document)] })
+    await write({
+      ...document,
+      layers: [...document.layers, placeNew(document, layer(document), ownSize)],
+    })
   }
   if (action.kind === 'addImage') {
     const picture = decodePicture(action.image)
@@ -473,7 +486,7 @@ export const writeAction = async (
   } else if (action.kind === 'addModel') {
     const added = await addModel(dir, action, assetsDir, canAnimateModels)
     if ('models' in added) return { success: true, models: added.models }
-    await addLayer(added.layer)
+    await addLayer(added.layer, action.ownSize)
     return { success: true, project: await readProject(action.id, dir), note: added.note }
   } else {
     await write(action.document)

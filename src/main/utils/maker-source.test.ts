@@ -293,7 +293,7 @@ describe('an opened wallpaper', () => {
     expect(write(document).scene).toEqual(scene)
 
     // Half a second in, where the live preview shows the pose
-    const live = bindDocument(document, { seconds: 1 }, original)
+    const live = bindDocument(document, { seconds: 1 }, { original })
     expect(JSON.parse(live.values).default).toMatchObject({
       WPX_1_origin: '200.00000 80.00000 5.00000',
     })
@@ -387,7 +387,7 @@ describe('an opened wallpaper', () => {
     expect(document.layers.map(({ parent }) => parent)).toEqual([undefined, undefined, undefined])
     expect(write(document).scene).toEqual(scene)
     expect(write(document).project).toEqual({ title: 'Bare', file: 'scene.json' })
-    expect(() => bindDocument(document, 0, original)).not.toThrow()
+    expect(() => bindDocument(document, 0, { original })).not.toThrow()
   })
 
   it('keeps what sits beside a value that goes back to its default', async () => {
@@ -555,7 +555,7 @@ describe('an opened wallpaper', () => {
     expect(write(document).scene).toEqual(scene)
     const renamed = edit(document, 1, (layer) => ({ ...layer, name: 'B' }))
     expect(write(renamed).scene.objects).toEqual([null, { id: 1, name: 'B', extra: 1 }])
-    expect(() => bindDocument(document, 0, original)).not.toThrow()
+    expect(() => bindDocument(document, 0, { original })).not.toThrow()
   })
 
   it('refuses to save without the original, instead of losing it', async () => {

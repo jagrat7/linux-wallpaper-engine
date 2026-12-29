@@ -73,7 +73,11 @@ The format is a bit mask. Attributes are stored in the order of this table, whic
 | 0x1000 / 0x2000 / 0x4000 | 8 / 12 / 16 | texture coordinate 3 |
 | 0x20000 / 0x40000 / 0x80000 | 8 / 12 / 16 | unknown |
 | 0x100000 / 0x200000 / 0x400000 | 8 / 12 / 16 | unknown |
-| 0x8000 | 16 | unknown |
+| 0x8000 | 16 | colour, 4 floats (`a_Color`) |
+| 0x4000000 | 8 | puppet shadow data (`a_PuppetShadowData`) |
+| 0x8000000 | 4 | colour, 4 bytes (`a_Color4u`), last in the vertex |
+
+The names, sizes and bits are a table in `wallpaper64.exe` 2.9.74 at `0x1405d4e90` to `0x1405d4fe0`.
 
 Formats in the corpus:
 

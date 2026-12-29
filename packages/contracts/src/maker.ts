@@ -1,4 +1,8 @@
 import { MakerTiming, MakerTracks, MakerAnimations, MakerPlayhead } from './maker-animation'
+import { MakerLightFields } from './maker-light'
+import { MakerMaterial, MakerSpriteFields } from './maker-material'
+import { MakerMotion, MakerMotionSource } from './maker-motion'
+import { MakerCameraFields, MakerCameraPose, MakerPlace, MakerView } from './maker-space'
 import { Schema } from 'effect'
 import { MAKER_CATALOG } from './maker-catalog.gen'
 import { MakerParticleLinks, MakerParticleSystem } from './maker-particles'
@@ -144,6 +148,8 @@ const HDR_BLOOM = [...BLOOM, { key: 'hdr', value: 1 }]
 
 export interface MakerSceneSection {
   title: string
+  /** Only in one kind of scene; both have it when left out. */
+  only?: '2d' | '3d'
   /** The option that turns the section on; the rest show only while it is on. */
   toggle?: MakerEffectProperty
   options: MakerEffectProperty[]
@@ -363,11 +369,143 @@ export const MAKER_SCENE_SECTIONS: MakerSceneSection[] = [
   },
 ]
 
+const fogOption = (
+  fog: 'fogdistance' | 'fogheight',
+  key: string,
+  label: string,
+  value: number,
+  range: { min: number; max: number },
+) =>
+  sceneOption({
+    key: fog + key,
+    label,
+    control: 'slider',
+    default: value,
+    ...range,
+    step: 0.01,
+    when: onlyWhen(fog),
+  })
+
+// The settings of a 3D scene (IScene in lib.sceneScript.d.ts), with the ranges its editor offers
+for (const [fog, title] of [
+  ['fogdistance', 'Distance fog'],
+  ['fogheight', 'Height fog'],
+] as const) {
+  const reach = fog === 'fogdistance' ? { min: 0, max: 100 } : { min: -50, max: 50 }
+  const share = { min: 0, max: 1 }
+  MAKER_SCENE_SECTIONS.push({
+    title,
+    only: '3d',
+    toggle: sceneOption({ key: fog, label: title, control: 'bool', default: false }),
+    options: [
+      sceneOption({
+        key: `${fog}color`,
+        label: 'Color',
+        control: 'color',
+        default: '0.7 0.7 0.7',
+        when: onlyWhen(fog),
+      }),
+      fogOption(fog, 'start', 'Start', fog === 'fogdistance' ? 2 : 1, reach),
+      fogOption(fog, 'end', 'End', fog === 'fogdistance' ? 20 : -1, reach),
+      fogOption(fog, 'startdensity', 'Density at the start', 0, share),
+      fogOption(fog, 'enddensity', 'Density at the end', 1, share),
+    ],
+  })
+}
+MAKER_SCENE_SECTIONS.push({
+  title: 'View',
+  only: '3d',
+  options: [
+    sceneOption({
+      key: 'fov',
+      label: 'Field of view',
+      control: 'slider',
+      default: 50,
+      min: 5,
+      max: 150,
+      step: 1,
+    }),
+    sceneOption({ key: 'nearz', label: 'Nearest drawn', control: 'number', default: 0.1 }),
+    sceneOption({ key: 'farz', label: 'Farthest drawn', control: 'number', default: 10000 }),
+    sceneOption({
+      key: 'transparentsorting',
+      label: 'Sort see-through layers',
+      control: 'bool',
+      default: false,
+    }),
+  ],
+})
+
 /** Every scene option, toggles included. */
 export const MAKER_SCENE_OPTIONS = MAKER_SCENE_SECTIONS.flatMap((section) => [
   ...(section.toggle ? [section.toggle] : []),
   ...section.options,
 ])
+
+// The options of a 3D model's material, from the annotations in assets/shaders/generic4.vert and .frag
+const materialCombo = (key: string, label: string, on: boolean, when?: MakerCondition[]) =>
+  ({
+    key,
+    label,
+    control: 'bool',
+    default: on,
+    target: 'combo',
+    passes: [0],
+    when,
+  }) as MakerEffectProperty
+const materialValue = (
+  key: string,
+  label: string,
+  value: number,
+  max: number,
+  when?: MakerCondition[],
+) =>
+  ({
+    ...sceneOption({
+      key,
+      label,
+      control: 'slider',
+      default: value,
+      min: 0,
+      max,
+      step: 0.01,
+      when,
+    }),
+  }) as MakerEffectProperty
+export const MAKER_MATERIAL_OPTIONS: MakerEffectProperty[] = [
+  sceneOption({ key: 'color', label: 'Tint', control: 'color', default: '1 1 1' }),
+  materialValue('alpha', 'Opacity', 1, 1),
+  materialValue('brightness', 'Brightness', 1, 10),
+  materialCombo('LIGHTING', 'Lighting', true),
+  materialValue('roughness', 'Roughness', 0.7, 1, onlyWhen('LIGHTING')),
+  materialValue('metallic', 'Metallic', 0, 1, onlyWhen('LIGHTING')),
+  materialCombo('RECEIVESHADOWS', 'Takes shadows', true, onlyWhen('LIGHTING')),
+  materialCombo('DOUBLESIDEDLIGHTING', 'Lit from both sides', false, onlyWhen('LIGHTING')),
+  materialCombo('RIMLIGHTING', 'Rim lighting', false, onlyWhen('LIGHTING')),
+  materialValue('rimamount', 'Rim amount', 2, 5, onlyWhen('RIMLIGHTING')),
+  materialValue('rimexponent', 'Rim sharpness', 4, 10, onlyWhen('RIMLIGHTING')),
+  materialCombo('SHADINGGRADIENT', 'Toon shading', false, onlyWhen('LIGHTING')),
+  materialCombo('FOG', 'Fog', true),
+  materialCombo('SOFTBLENDING', 'Fades into what is near', false),
+  materialValue(
+    'ui_editor_properties_soft_blend_distance',
+    'Fades within',
+    1,
+    4,
+    onlyWhen('SOFTBLENDING'),
+  ),
+  materialCombo('TINTMASKALPHA', 'Tint only where see-through', false),
+  materialCombo('UVSCROLLING', 'Moving picture', false),
+  sceneOption({
+    key: 'uvscrollspeed',
+    label: 'Moves by',
+    control: 'vector',
+    default: '0 0',
+    size: 2,
+    when: onlyWhen('UVSCROLLING'),
+  }),
+  materialCombo('VERTEXCOLOR', 'Vertex colors', false),
+]
 
 // ── The maker's own project document (maker.json in the project folder) ────
 
@@ -497,6 +635,8 @@ export const MakerAnimation = Schema.Struct({
   id: ObjectId,
   /** The id of one of the puppet's `clips`. */
   clip: Schema.Int,
+  /** What a 3D model plays instead of the clip: a blend of several, or a state machine. */
+  source: Schema.optional(MakerMotionSource),
   /** Playback speed, where 1 is as made. */
   rate: Schema.Finite,
   /** How much of it shows over the ones before it. */
@@ -527,8 +667,11 @@ const Rig = {
       name: Schema.String,
       /** The number of its last frame. */
       frames: Schema.optional(Schema.Int),
+      fps: Schema.optional(Schema.Finite),
     }),
   ),
+  /** The names of its bones, in the order the file has them. */
+  bones: Schema.optional(Schema.Array(Schema.String)),
   /** The ones that play, applied in order. */
   animations: Schema.mutable(Schema.Array(MakerAnimation)),
 }
@@ -593,6 +736,8 @@ const MakerLayerBase = {
   locked: Schema.optional(Schema.Boolean),
   /** Centre of the layer in canvas pixels from the top left; scene.json counts Y up from the bottom. */
   origin: Pair,
+  /** Where it is in a 3D scene, which has no canvas: it goes by this rather than `origin`. */
+  place: Schema.optional(MakerPlace),
   ...ScriptFields,
   /** Layer field (`visible`, a text layer's `color` or `text`) to the user property that drives it. */
   bindings: Bindings,
@@ -641,7 +786,6 @@ const DrawnLayer = {
 export const MAKER_LIGHT_SHAPES = ['point', 'spot', 'directional', 'tube'] as const
 
 const FontFile = Schema.String.check(Schema.isPattern(/^fonts\/[\w .-]+$/))
-const SoundFile = Schema.String.check(Schema.isPattern(/^sounds\/[\w.-]+$/))
 
 export const MakerLayer = Schema.Union([
   Schema.Struct({
@@ -717,16 +861,30 @@ export const MakerLayer = Schema.Union([
       Schema.Array(Schema.Finite).check(Schema.isMinLength(6), Schema.isMaxLength(6)),
     ),
     rig: Schema.optional(MakerRig),
+    /** How its animations mix and follow each other. */
+    motion: Schema.optional(MakerMotion),
+    /** Whether its root bone's way moves the whole model. It does when left out. */
+    rootMotion: Schema.optional(Schema.Boolean),
     /** The same side on the canvas, in pixels. */
     size: Schema.Finite.check(Schema.isGreaterThan(0)),
     /** Degrees around X, Y and Z. */
     rotation: Schema.mutable(Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite])),
+    /** How far in front of the canvas it is, in pixels. */
+    depth: Schema.optional(Schema.Finite),
+    /** The material files it uses, and what was changed of each. */
+    materials: Schema.optional(Schema.Record(Schema.String, MakerMaterial)),
+    /** Whether it shades what is behind it from the lights that cast shadows. It does when left out. */
+    castShadow: Schema.optional(Schema.Boolean),
+    parent: Parent,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
   }),
   /** A light, for 3D models and the pictures whose material turns lighting on. */
   Schema.Struct({
     ...MakerLayerBase,
     kind: Schema.Literal('light'),
     shape: Schema.Literals(MAKER_LIGHT_SHAPES),
+    ...MakerLightFields,
     color: Schema.String,
     intensity: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
     /** How far it reaches, in canvas pixels. */
@@ -740,6 +898,27 @@ export const MakerLayer = Schema.Union([
     cone: Schema.optional(Pair),
     /** How long a tube is, in canvas pixels. */
     length: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+    parent: Parent,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
+  }),
+  /** A picture in a 3D scene that turns towards the viewer. */
+  Schema.Struct({
+    ...MakerLayerBase,
+    ...MakerSpriteFields,
+    kind: Schema.Literal('sprite'),
+    parent: Parent,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
+  }),
+  /** What the scene is seen through: the topmost visible one, along its paths when it has any. */
+  Schema.Struct({
+    ...MakerLayerBase,
+    ...MakerCameraFields,
+    kind: Schema.Literal('camera'),
+    parent: Parent,
+    tracks: Schema.optional(MakerTracks),
+    animations: Schema.optional(MakerAnimations),
   }),
   /** An empty layer the pictures and solids in it move with. */
   Schema.Struct({
@@ -747,6 +926,8 @@ export const MakerLayer = Schema.Union([
     ...LayerAngles,
     kind: Schema.Literal('group'),
     follow: Follow,
+    /** Groups go in groups in a 3D scene only. */
+    parent: Parent,
     tracks: Schema.optional(MakerTracks),
     animations: Schema.optional(MakerAnimations),
   }),
@@ -776,6 +957,8 @@ export const MakerLayer = Schema.Union([
     ...DrawnLayer,
     kind: Schema.Literal('text'),
     alpha: Opacity,
+    /** In a 3D scene only. */
+    parent: Parent,
     /** Render the outline of each glyph at the display scale. */
     smooth: Schema.optional(Schema.Boolean),
     tracks: Schema.optional(MakerTracks),
@@ -988,6 +1171,8 @@ export const MakerDocument = Schema.Struct({
   /** Canvas size in pixels: the scene's orthogonal projection. */
   width: Schema.Int.check(Schema.isGreaterThan(0)),
   height: Schema.Int.check(Schema.isGreaterThan(0)),
+  /** A 3D scene's view. A 2D scene, laid out on the canvas, has none. */
+  space: Schema.optional(MakerView),
   /** Bottom layer first, the order scene.json draws them in. */
   layers: Schema.mutable(Schema.Array(MakerLayer)),
   properties: Schema.mutable(Schema.Array(MakerUserProperty)),
@@ -1069,12 +1254,13 @@ export const MakerAction = Schema.Union([
     title: Schema.Trim.check(Schema.isNonEmpty()),
     picture: Schema.String,
   }),
-  /** A blank 2D scene, with no imported files and no layers. */
+  /** A blank 2D scene, with no imported files and no layers, or the 3D template. */
   Schema.Struct({
     kind: Schema.Literal('create'),
     title: Schema.Trim.check(Schema.isNonEmpty()),
     width: CanvasSide,
     height: CanvasSide,
+    template: Schema.optional(Schema.Literal('3d')),
   }),
   /** Save As copies the entire source project, so edits to either stay independent. */
   Schema.Struct({
@@ -1125,6 +1311,10 @@ export const MakerAction = Schema.Union([
     path: Schema.String,
     /** Which model of a `scene.pkg` that has several, one of the `models` it answered with. */
     model: Schema.optional(Schema.String),
+    /** Leaves out the colors painted on its points, which take the place of ambient light. */
+    plain: Schema.optional(Schema.Boolean),
+    /** Keeps the size it has in its file, rather than one that fits the view. */
+    ownSize: Schema.optional(Schema.Boolean),
   }),
   /** Another video in place of a video project's own, by its absolute path */
   Schema.Struct({ kind: Schema.Literal('replaceMedia'), id: MakerProjectId, media: Schema.String }),
@@ -1175,6 +1365,8 @@ export const MakerAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal('preview'),
     frame: Schema.optional(MakerPlayhead),
+    /** Where to look from, kept until told otherwise; null goes back to the scene's own view. */
+    view: Schema.optional(Schema.NullOr(MakerCameraPose)),
     id: MakerProjectId,
     document: MakerDocument,
   }),
@@ -1276,6 +1468,10 @@ export interface MakerSnapshot {
   canPlayWeb: boolean
   /** Whether it shows pictures and shortcuts of the user's own, and plays sounds in every way. */
   canPlayMedia: boolean
+  /** Whether it places every layer in a 3D scene, groups models and lights, and plays camera layers. */
+  canDrawSpace: boolean
+  /** Whether it plays state machines, blend animations and root motion on 3D models. */
+  canPlayMotion: boolean
   projects: MakerProject[]
 }
 
@@ -1385,7 +1581,7 @@ export type MakerPath = Extract<MakerLayer, { kind: 'path' }>
 /** A layer its `rotation`, `tiltX` and `tiltY` turn and tilt, and keyframes can move. */
 export type MakerTurnableLayer = Exclude<
   MakerLayer,
-  { kind: 'sound' | 'model' | 'light' | 'path' | 'kept' }
+  { kind: 'sound' | 'model' | 'light' | 'path' | 'kept' | 'camera' | 'sprite' }
 >
 
 export const isMakerLayerTurnable = (layer: MakerLayer): layer is MakerTurnableLayer =>
@@ -1393,7 +1589,9 @@ export const isMakerLayerTurnable = (layer: MakerLayer): layer is MakerTurnableL
   layer.kind !== 'model' &&
   layer.kind !== 'light' &&
   layer.kind !== 'path' &&
-  layer.kind !== 'kept'
+  layer.kind !== 'kept' &&
+  layer.kind !== 'camera' &&
+  layer.kind !== 'sprite'
 
 /** Whether a layer can have effects: a picture or a caption. */
 export const takesMakerEffects = (
@@ -1422,6 +1620,7 @@ export const nextMakerId = (document: MakerDocument): number =>
       ),
       ...(makerRig(layer)?.animations ?? []).map(({ id }) => id),
       ...(layer.kind === 'image' && layer.skeleton ? [layer.skeleton.id] : []),
+      ...(layer.kind === 'camera' ? layer.paths.map(({ id }) => id) : []),
     ]),
   ) + 1
 

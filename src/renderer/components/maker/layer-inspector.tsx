@@ -15,6 +15,7 @@ import { ColorControl } from '@/components/settings/controls/color-control'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { useCanDrawSpace } from '@/hooks/use-can-draw-space'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   MAKER_PARTICLE_OPTIONS,
@@ -23,13 +24,17 @@ import {
   hasMaterial,
   changeLayer,
   keyed,
-  layerCovers,
   layerLabel,
   layerLocked,
   layerBox,
   particleNote,
   presetPerspective,
   setCaption,
+  canGroup,
+  groupsFor,
+  needsSpace,
+  changeModelMaterial,
+  layerGroup,
   setLayerGroup,
   showLayerWhen,
   toggleCaptionInput,
@@ -46,12 +51,16 @@ import { cn, hexToPropertyColor, propertyColorToHex } from '@/lib/utils'
 import { BoneSettings } from './bone-settings'
 import { EffectSettings } from './effect-settings'
 import { FollowSettings } from './follow-settings'
+import { MaterialSettings } from './material-settings'
+import { MotionEditor } from './motion-editor'
 import { PathSettings } from './path-settings'
+import { SpriteSettings } from './sprite-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
 import { Limits } from './limits'
 import { ImportButton } from './import-button'
+import { CameraSettings } from './camera-settings'
 import { InspectorRow } from './inspector-row'
 import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
@@ -143,6 +152,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
   // A new caption's text is selected the first time it takes focus, so typing replaces it
   const selectText = useRef(focusText)
   const rig = makerRig(layer)
+  const canDrawSpace = useCanDrawSpace()
 
   if (typeof part === 'number') {
     const instance = makerLayerEffects(layer).find(({ id }) => id === part)
@@ -197,13 +207,36 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         <FollowSettings layer={layer} document={document} change={change} />
       )}
       {canHaveBones(layer) && <BoneSettings layer={layer} change={change} />}
-      {rig && <PuppetAnimations layerId={layer.id} rig={rig} change={change} />}
+      {rig && (
+        <PuppetAnimations
+          layerId={layer.id}
+          rig={rig}
+          motion={layer.kind === 'model' ? layer.motion : undefined}
+          change={change}
+        />
+      )}
+      {layer.kind === 'model' && <MotionEditor layer={layer} change={change} />}
+      {layer.kind === 'model' && layer.motion?.root && (
+        <SwitchRow
+          label="Moves by its root bone"
+          checked={layer.rootMotion ?? true}
+          onChange={(on) =>
+            update('rootMotion', (current) =>
+              current.kind === 'model'
+                ? { ...current, rootMotion: on ? undefined : false }
+                : current,
+            )
+          }
+        />
+      )}
 
       {isMakerLayerTurnable(layer) && (
         <>
           {IMAGE_VALUES.filter(({ field }) => {
             if (field === 'alpha') return ['image', 'text', 'solid'].includes(layer.kind)
             if (field === 'brightness') return layer.kind === 'image'
+            // In a 3D scene it turns on three axes under Position
+            if (document.space) return false
             if (field === 'rotation' && layer.follow?.align) return false
             return !locked
           }).map(({ field, label, initial, ...range }) => {
@@ -227,7 +260,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
               </InspectorRow>
             )
           })}
-          {layer.kind !== 'group' &&
+          {!document.space &&
+            layer.kind !== 'group' &&
             // A system made here has its own switch for it
             !(layer.kind === 'particle' && layer.system) &&
             ((layer.kind === 'particle' && !layer.file) ||
@@ -301,7 +335,8 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       {layer.kind === 'light' && (
         <LightSettings
           layer={layer}
-          longest={Math.max(document.width, document.height)}
+          longest={document.space ? 30 : Math.max(document.width, document.height)}
+          space={document.space !== undefined}
           locked={locked}
           update={(field, edit) =>
             update(field, (current) =>
@@ -311,12 +346,51 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
         />
       )}
 
+      {layer.kind === 'sprite' && (
+        <SpriteSettings
+          layer={layer}
+          update={(field, edit) =>
+            update(field, (current) =>
+              current.kind === 'sprite' ? { ...current, ...edit } : current,
+            )
+          }
+        />
+      )}
+
+      {layer.kind === 'model' && (
+        <MaterialSettings
+          layer={layer}
+          space={document.space !== undefined}
+          update={(group, file, edit) =>
+            change((current) => changeModelMaterial(current, file, edit), { group })
+          }
+        />
+      )}
+
+      {layer.kind === 'camera' && (
+        <CameraSettings document={document} layer={layer} change={change} />
+      )}
+
       {layer.kind === 'model' && (
         <p className="text-muted-foreground px-1 pb-1 text-xs">
           Lit by light layers, and by Ambient under Scene
         </p>
       )}
+      {canDrawSpace && document.space && layer.kind === 'model' && (
+        <SwitchRow
+          label="Casts a shadow"
+          checked={layer.castShadow ?? true}
+          onChange={(on) =>
+            update('castShadow', (current) =>
+              current.kind === 'model'
+                ? { ...current, castShadow: on ? undefined : false }
+                : current,
+            )
+          }
+        />
+      )}
       {layer.kind === 'model' &&
+        !document.space &&
         !locked &&
         (['X', 'Y', 'Z'] as const).map((axis, index) => {
           const set = (degrees: number) =>
@@ -563,14 +637,18 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
       {isMakerGroup(layer) &&
         document.layers.toReversed().map(
           (member) =>
-            (member.kind === 'image' || member.kind === 'solid') &&
-            !isMakerGroup(member) &&
-            !layerCovers(member) && (
+            canGroup(document, member) &&
+            (canDrawSpace || !needsSpace(member)) &&
+            groupsFor(document, member).some(({ id }) => id === layer.id) && (
               <InspectorRow key={member.id} label={layerLabel(member)}>
                 {(labelId) => (
                   <Switch
-                    checked={member.parent === layer.id}
-                    disabled={locked || layerLocked(document, member) || !!member.follow}
+                    checked={layerGroup(member) === layer.id}
+                    disabled={
+                      locked ||
+                      layerLocked(document, member) ||
+                      ('follow' in member && !!member.follow)
+                    }
                     onCheckedChange={(inGroup) =>
                       change((current) =>
                         setLayerGroup(current, member.id, inGroup ? layer.id : undefined),

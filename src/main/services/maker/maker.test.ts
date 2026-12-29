@@ -240,9 +240,31 @@ describe('MakerService', () => {
       canAnimateLayers: true,
       canDrawParticles: false,
       canRunEvents: true,
+      canDrawSpace: false,
+      canPlayMotion: false,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })
+  })
+
+  it('offers what a newer renderer lists in its help', async () => {
+    const engine = path.join(env.bin.binDir, 'lovely')
+    const old = fs.readFileSync(engine, 'utf8')
+    const features =
+      'wraploop, layer-keyframes, animation-events, camera-layers, state-machines, sprites'
+    const help = `if [ "$*" = --help ]; then echo '  Scene animation features: ${features}'; fi`
+    fs.writeFileSync(engine, old.replace('\n', `\n${help}\n`))
+    try {
+      expect(await app.run(maker.snapshot)).toMatchObject({
+        canWrapLoop: true,
+        canAnimateLayers: true,
+        canRunEvents: true,
+        canDrawSpace: true,
+        canPlayMotion: true,
+      })
+    } finally {
+      fs.writeFileSync(engine, old)
+    }
   })
 
   it('saves in the order asked for, and finishes a save whose caller goes away', async () => {
@@ -689,6 +711,10 @@ describe('MakerService', () => {
         upgrade('echo model; exit 0')
         expect(await add(flat)).toMatchObject({ success: true })
         expect(await add(moving)).toMatchObject({ success: true })
+        // Its colors are four bytes at the end of each point
+        const painted = path.join(source, 'Painted.obj')
+        fs.writeFileSync(painted, 'v 0 0 0 1 0 0\nv 4 0 0 0 1 0\nv 4 2 0 0 0 1\nf 1 2 3\n')
+        expect(await add(painted)).toMatchObject({ success: true })
       } finally {
         fs.writeFileSync(engine, old)
       }
@@ -698,6 +724,8 @@ describe('MakerService', () => {
         model: 'models/moving.mdl',
         animationlayers: [{ animation: 7, name: 'Right' }],
       })
+      expect(json('maker.json').layers[3]).toMatchObject({ bounds: [0, 0, 0, 4, 2, 0] })
+      expect(json('materials/models/painted/1.json').passes[0].combos).toEqual({ VERTEXCOLOR: 1 })
     })
 
     it('refuses a model that would not draw, changing nothing', async () => {

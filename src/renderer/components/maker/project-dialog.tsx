@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useAtomSet } from '@effect/atom-react'
+import { useAtomSet, useAtomValue } from '@effect/atom-react'
 import { ArrowLeftRight, Camera, Folder, ImagePlus, RotateCcw } from 'lucide-react'
 import {
   MAKER_LAYER_IMAGES,
@@ -26,7 +26,7 @@ import { useCreateProject } from '@/hooks/use-create-project'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { pickImage, pickMedia, translateLayer } from '@/lib/maker'
 import { isElectronRenderer, mediaUrl } from '@/lib/platform'
-import { call, rpcCalls, rpcMutation, useAtomCall } from '@/lib/rpc'
+import { call, dataOf, rpcCalls, rpcMutation, rpcQuery, useAtomCall } from '@/lib/rpc'
 import { ColorRow } from './color-row'
 
 const openFolderAtom = rpcMutation('window.openExternal')
@@ -94,7 +94,8 @@ export function ProjectDialog({
   const [title, setTitle] = useState(
     operation.kind === 'copy' ? `${scene?.title} copy` : (scene?.title ?? ''),
   )
-  const [template, setTemplate] = useState<'2d' | 'flag' | 'gif' | 'video' | 'web'>('2d')
+  const [template, setTemplate] = useState<'2d' | '3d' | 'flag' | 'gif' | 'video' | 'web'>('2d')
+  const blank = template === '2d' || template === '3d'
   const [templateFile, setTemplateFile] = useState<File>()
   const [width, setWidth] = useState(String(scene?.width ?? 1920))
   const [height, setHeight] = useState(String(scene?.height ?? 1080))
@@ -107,6 +108,7 @@ export function ProjectDialog({
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const { start } = useCreateProject()
+  const canDrawSpace = useAtomValue(rpcQuery('maker.snapshot'), dataOf)?.canDrawSpace ?? false
   const upload = useAtomCall(importCalls)
   const thumbnail =
     preview === undefined && project?.thumbnail
@@ -121,8 +123,13 @@ export function ProjectDialog({
       const name = title.trim()
       const size = { width: Number(width), height: Number(height) }
       if (operation.kind === 'new') {
-        if (template === '2d') {
-          await start({ kind: 'create', title: name, ...size })
+        if (blank) {
+          await start({
+            kind: 'create',
+            title: name,
+            ...size,
+            ...(template === '3d' && { template: '3d' }),
+          })
         } else if (template === 'video' || template === 'web') {
           if (!templateFile) throw new Error('Choose a file')
           await start({ kind: 'create', title: name, media: pickMedia(templateFile, template) })
@@ -176,8 +183,11 @@ export function ProjectDialog({
             schemeColor: color,
             // Move the whole composition together, including the absolute keys on its layers.
             layers:
-              dx || dy
-                ? current.layers.map((layer) => translateLayer(layer, dx, dy))
+              // A camera is placed from the middle, and what is in a 3D scene from nothing on the canvas
+              (dx || dy) && !current.space
+                ? current.layers.map((layer) =>
+                    layer.kind === 'camera' ? layer : translateLayer(layer, dx, dy),
+                  )
                 : current.layers,
           }
         })
@@ -214,7 +224,7 @@ export function ProjectDialog({
               : operation.kind === 'export'
                 ? 'Write an independent copy to Wallpaper Engine’s My Projects folder with editable paths and animations.'
                 : operation.kind === 'new'
-                  ? 'Start with an empty canvas, or from a file.'
+                  ? 'Start flat or in 3D, or from a file.'
                   : operation.kind === 'copy'
                     ? 'The new project will include a copy of all your assets.'
                     : scene?.media
@@ -279,12 +289,13 @@ export function ProjectDialog({
                   }}
                 >
                   <option value="2d">2D scene</option>
+                  {canDrawSpace && <option value="3d">3D scene</option>}
                   <option value="flag">Flag</option>
                   <option value="gif">Animated GIF</option>
                   <option value="video">Video</option>
                   <option value="web">Web page</option>
                 </select>
-                {template !== '2d' && (
+                {!blank && (
                   <div className="flex items-center gap-2">
                     <Input
                       type="file"
@@ -300,7 +311,7 @@ export function ProjectDialog({
               </fieldset>
             )}
             {((operation.kind === 'settings' && !scene?.media && !scene?.source?.fixedSize) ||
-              (operation.kind === 'new' && template === '2d')) && (
+              (operation.kind === 'new' && blank)) && (
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">Resolution</legend>
                 <div className="flex items-center gap-2">
@@ -442,9 +453,7 @@ export function ProjectDialog({
               <LoadingButton
                 type="submit"
                 variant="default"
-                isDisabled={
-                  !title.trim() || (operation.kind === 'new' && template !== '2d' && !templateFile)
-                }
+                isDisabled={!title.trim() || (operation.kind === 'new' && !blank && !templateFile)}
                 isLoading={busy}
                 loadingText="Saving…"
               >

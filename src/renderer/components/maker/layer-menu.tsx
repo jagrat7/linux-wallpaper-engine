@@ -17,7 +17,6 @@ import {
   Unlock,
 } from 'lucide-react'
 import {
-  isMakerGroup,
   isMakerLayerTurnable,
   makerLayerEffects,
   nextMakerId,
@@ -27,6 +26,7 @@ import {
   type MakerLayer,
 } from '@wallpaperx/contracts/maker'
 import { canFollow, setFollower } from '@/lib/maker-paths'
+import { useCanDrawSpace } from '@/hooks/use-can-draw-space'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   changeLayer,
@@ -37,6 +37,9 @@ import {
   layerLocked,
   layerReplacing,
   removeLayer,
+  canGroup,
+  groupsFor,
+  needsSpace,
   setLayerGroup,
 } from '@/lib/maker'
 import {
@@ -101,10 +104,10 @@ export function LayerMenu({
   children: ReactNode
 }) {
   const siblings = layerSiblings(document, layer)
-  const groups = document.layers.filter(isMakerGroup)
+  const groups = groupsFor(document, layer)
   const paths = document.layers.filter((item) => item.kind === 'path')
-  const canGroup =
-    layer.kind === 'solid' || (layer.kind === 'image' && !isMakerGroup(layer) && !layer.covers)
+  const canDrawSpace = useCanDrawSpace()
+  const groupable = canGroup(document, layer) && (canDrawSpace || !needsSpace(layer))
   const locked = layerLocked(document, layer)
   const turn = canTransform(document, layer, 'rotate')
   const rotate = (delta: number) =>
@@ -220,7 +223,10 @@ export function LayerMenu({
                 )}
                 {isMakerLayerTurnable(layer) && paths.length > 0 && (
                   <Menu.Sub>
-                    <Menu.SubTrigger className={ITEM} disabled={locked || !canFollow(layer)}>
+                    <Menu.SubTrigger
+                      className={ITEM}
+                      disabled={locked || !!document.space || !canFollow(layer)}
+                    >
                       Path following <ChevronRight className="ml-auto" />
                     </Menu.SubTrigger>
                     <Menu.Portal>
@@ -247,7 +253,7 @@ export function LayerMenu({
                     </Menu.Portal>
                   </Menu.Sub>
                 )}
-                {canGroup && groups.length > 0 && (
+                {groupable && groups.length > 0 && (
                   <>
                     <Menu.Separator className={RULE} />
                     <Menu.Label className="text-muted-foreground px-2 py-1 text-xs">
@@ -259,7 +265,7 @@ export function LayerMenu({
                         className={ITEM}
                         disabled={
                           locked ||
-                          !!layer.follow ||
+                          ('follow' in layer && !!layer.follow) ||
                           !!parent?.locked ||
                           !canContain(document, parent?.id, layer.id)
                         }

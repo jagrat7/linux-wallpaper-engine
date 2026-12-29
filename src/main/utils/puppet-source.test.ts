@@ -80,7 +80,8 @@ describe('compilePuppet', () => {
       puppet: true,
       bounds: [-32, -32, 0, 32, 32, 0],
       drawable: true,
-      clips: [{ id: 101, name: 'Move', frames: 2 }],
+      clips: [{ id: 101, name: 'Move', frames: 2, fps: model.clips?.[0].fps }],
+      bones: model.bones?.map(({ name }) => name),
     })
     expect(() => compilePuppet('{"version": 1}')).toThrow(/not a puppet saved by/)
     const endless = source({}).replace('"length":2', '"length":1000000000')

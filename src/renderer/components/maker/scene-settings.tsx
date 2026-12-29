@@ -1,10 +1,10 @@
 import {
   MAKER_SCENE_OPTIONS,
-  MAKER_SCENE_SECTIONS,
   isMakerPropertyActive,
   makerEffectValue,
   type MakerDocument,
 } from '@wallpaperx/contracts/maker'
+import { makerSceneSections } from '@wallpaperx/maker-space'
 import { Switch } from '@/components/ui/switch'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { isBindable, setSceneValue, toggleSceneBinding } from '@/lib/maker'
@@ -28,7 +28,7 @@ export function SceneSettings({
 
   return (
     <div className="space-y-4">
-      {MAKER_SCENE_SECTIONS.map(({ title, toggle, options }) => {
+      {makerSceneSections(document.space !== undefined).map(({ title, toggle, options }) => {
         const shown = options.filter((option) => isMakerPropertyActive(settings, ALL, option))
         return (
           <InspectorSection

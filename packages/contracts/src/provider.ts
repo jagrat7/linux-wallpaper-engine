@@ -141,6 +141,8 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       'particle-elements',
       // Pictures and shortcuts of the user's own, and every way a sound layer plays
       'scene-media',
+      'camera-layers',
+      'state-machines',
     ],
     // The fork's release this version of the app was released with. The app's
     // release workflow refuses to ship while it is behind the fork's latest

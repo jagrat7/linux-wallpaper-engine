@@ -11,6 +11,7 @@ import {
   Scan,
   Sparkles,
   Square,
+  Sun,
   Type,
   Video,
 } from 'lucide-react'
@@ -26,6 +27,8 @@ export const LAYER_ICONS = {
   particle: Sparkles,
   sound: Music,
   light: Lightbulb,
+  camera: Video,
+  sprite: Sun,
   group: Folder,
   path: Spline,
   composition: Layers,

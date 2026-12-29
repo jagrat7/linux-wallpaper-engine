@@ -12,14 +12,15 @@ import {
   firstPose,
   keyed,
   canLeaveCanvas,
-  layerBox,
   layerCovers,
   layerKind,
   layerLocked,
   moveLayer,
 } from '@/lib/maker'
 import { InspectorRow } from './inspector-row'
+import { CameraPosition } from './camera-position'
 import { NumberField } from './number-field'
+import { PlaceSettings } from './place-settings'
 import { ValueSlider } from './value-slider'
 
 interface PositionPaneProps {
@@ -58,6 +59,15 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
       </div>
     )
 
+  if (document.space && layer.kind !== 'path')
+    return (
+      <div className="scrollbar-styled min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-3">
+        <PlaceSettings layer={layer} change={change} />
+      </div>
+    )
+  // A camera of a 2D scene is moved while looking through it
+  if (layer.kind === 'camera') return <CameraPosition layer={layer} change={change} />
+
   const free = canLeaveCanvas(document, layer)
   const { origin } = firstPose(layer, document)
   const centred = origin[0] === document.width / 2 && origin[1] === document.height / 2
@@ -69,6 +79,7 @@ export function PositionPane({ document, layer, change }: PositionPaneProps) {
     layer.kind !== 'model' &&
     layer.kind !== 'light' &&
     layer.kind !== 'kept' &&
+    layer.kind !== 'sprite' &&
     document.scene?.values.cameraparallax === true
       ? (layer.parallaxDepth ?? [1, 1])
       : null

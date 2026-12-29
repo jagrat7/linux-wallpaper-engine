@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useAtomValue } from '@effect/atom-react'
 import { MAKER_BLEND_TIME, type MakerAnimation, type MakerRig } from '@wallpaperx/contracts/maker'
+import type { MakerMotion } from '@wallpaperx/contracts/maker-motion'
 import { SelectControl } from '@/components/settings/controls/select-control'
 import { Button } from '@/components/ui/button'
 import { IconButton } from '@/components/ui/icon-button'
@@ -11,23 +12,36 @@ import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { InspectorRow } from './inspector-row'
 import { FrameHold } from './frame-hold'
+import { MotionStart } from './motion-start'
 import { PANEL_FIELD } from './number-field'
 import { ValueSlider } from './value-slider'
 
 interface PuppetAnimationsProps {
   layerId: number
   rig: MakerRig
+  /** What a 3D model can play besides its animations: blends and state machines. */
+  motion?: MakerMotion
   change: MakerChange
 }
 
 /** The animations a layer plays, in the order they are applied, and how each one plays. */
-export function PuppetAnimations({ layerId, rig, change }: PuppetAnimationsProps) {
+export function PuppetAnimations({ layerId, rig, motion, change }: PuppetAnimationsProps) {
   // The fades and held frames came with the same version of the renderer
   const canFade = useAtomValue(rpcQuery('maker.snapshot'), dataOf)?.canAnimateModels ?? false
   if (rig.clips.length === 0) {
     return <p className="text-muted-foreground px-1 py-1 text-xs">This puppet has no animations</p>
   }
-  const options = rig.clips.map(({ id, name }) => ({ label: name, value: String(id) }))
+  const options = [
+    ...rig.clips.map(({ id, name }) => ({ label: name, value: String(id) })),
+    ...(motion?.blends ?? []).map(({ id, name }) => ({
+      label: `${name} (blend)`,
+      value: `blend:${id}`,
+    })),
+    ...(motion?.machines ?? []).map(({ id, name }) => ({
+      label: `${name} (state machine)`,
+      value: `machine:${id}`,
+    })),
+  ]
   const update = (id: number, edit: Partial<MakerAnimation>) =>
     change(
       (document) =>
@@ -42,7 +56,7 @@ export function PuppetAnimations({ layerId, rig, change }: PuppetAnimationsProps
 
   return (
     <div className="border-border/60 mb-2 border-b pb-2">
-      {rig.animations.map(({ id, clip, rate, blend, additive, frame, ...fade }, index) => (
+      {rig.animations.map(({ id, clip, source, rate, blend, additive, frame, ...fade }, index) => (
         <div key={id} role="group" aria-label={`Animation ${index + 1}`} className="mb-2">
           <InspectorRow
             label="Animation"
@@ -66,13 +80,34 @@ export function PuppetAnimations({ layerId, rig, change }: PuppetAnimationsProps
             {(labelId) => (
               <SelectControl
                 options={options}
-                value={String(clip)}
+                value={source ? `${source.kind}:${source.id}` : String(clip)}
                 labelledBy={labelId}
-                onChange={(value) => update(id, { clip: Number(value), frame: undefined })}
+                onChange={(value) => {
+                  const [kind, part] = value.split(':')
+                  update(
+                    id,
+                    part === undefined
+                      ? { clip: Number(kind), source: undefined, frame: undefined }
+                      : {
+                          source: {
+                            kind: kind === 'blend' ? 'blend' : 'machine',
+                            id: Number(part),
+                          },
+                          frame: undefined,
+                        },
+                  )
+                }}
                 triggerClassName={cn(PANEL_FIELD, 'h-7 w-full max-w-none text-xs')}
               />
             )}
           </InspectorRow>
+          {source && motion && (
+            <MotionStart
+              motion={motion}
+              source={source}
+              onChange={(next) => update(id, { source: next })}
+            />
+          )}
           <InspectorRow
             label="Speed"
             onReset={rate === 1 ? undefined : () => update(id, { rate: 1 })}
@@ -116,7 +151,7 @@ export function PuppetAnimations({ layerId, rig, change }: PuppetAnimationsProps
               />
             )}
           </InspectorRow>
-          {canFade && (
+          {canFade && !source && (
             <>
               {(['blendIn', 'blendOut'] as const).map((end) => (
                 <InspectorRow key={end} label={end === 'blendIn' ? 'Fade in' : 'Fade out'}>

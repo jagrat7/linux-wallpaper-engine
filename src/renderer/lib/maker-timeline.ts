@@ -1,4 +1,5 @@
 import {
+  MAKER_LIGHT_DEFAULTS,
   MAKER_PARTICLE_VALUES,
   findMakerEffect,
   isMakerPropertyActive,
@@ -9,7 +10,6 @@ import {
   type MakerDocument,
   type MakerValue,
   type MakerEffectInstance,
-  type MakerTurnableLayer,
 } from '@wallpaperx/contracts/maker'
 import {
   DEFAULT_TIMING,
@@ -18,10 +18,21 @@ import {
   type MakerKey,
   type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
+import {
+  MAKER_CAMERA_CHANNELS,
+  MAKER_DEFAULT_PLACE,
+  type MakerCameraPath,
+} from '@wallpaperx/contracts/maker-space'
 import { movableParticlePoints } from '@wallpaperx/maker-particles'
 import { changeEffect, changeLayer, layerCovers } from './maker'
+import { cameraRest, changeCameraPath } from './maker-space'
 
 type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
+
+// A 2D layer's place on the canvas, which a 3D scene has none of
+const onItself = ({ effect, property }: Channel) =>
+  effect !== undefined ||
+  !['origin', 'angles', 'scale', 'parallaxDepth', 'pathprogress'].includes(property)
 
 interface Channel {
   owner: Owner
@@ -30,6 +41,8 @@ interface Channel {
   label: string
   id: string
   effect?: number
+  /** The camera path it is a channel of. */
+  path?: number
   field: string
   base: number
   keys: readonly MakerKey[]
@@ -39,16 +52,38 @@ interface Channel {
   bound: boolean
 }
 
+/** A camera path's keys the way a layer has them: every channel follows the clock of the first. */
+function pathOwner({ id, tracks, timing, events }: MakerCameraPath) {
+  const [first, ...rest] = MAKER_CAMERA_CHANNELS
+  const animations: Record<string, MakerAnimation> = { [first]: { timing, events } }
+  for (const channel of rest) animations[channel] = { timing, parent: first }
+  return { pathId: id, tracks, animations }
+}
+
+interface Shown {
+  /** In a 3D scene a layer goes by its place there. */
+  space?: boolean
+  /** The path of a camera layer to key, rather than the layer. */
+  path?: number
+  /** The project's own effects. */
+  own?: MakerDocument['effects']
+  /** Whether the renderer moves a particle system's control points. */
+  canDrawParticles?: boolean
+}
+
 export function channels(
   layer: MakerLayer | null,
   canAnimateLayers = false,
-  own?: MakerDocument['effects'],
-  canDrawParticles = false,
-) {
+  { space = false, path, own, canDrawParticles = false }: Shown = {},
+): Channel[] {
   const result: Channel[] = []
-  if (!layer || !isMakerLayerTurnable(layer)) return result
+  if (!layer || layer.kind === 'sound' || layer.kind === 'path' || layer.kind === 'kept')
+    return result
   function add(
-    owner: MakerTurnableLayer | MakerEffectInstance,
+    owner:
+      | (Owner & Pick<MakerLayer, 'bindings'>)
+      | MakerEffectInstance
+      | ReturnType<typeof pathOwner>,
     property: string,
     label: string,
     value: MakerValue | readonly number[],
@@ -76,12 +111,76 @@ export function channels(
         base,
         keys: owner.tracks?.[field] ?? [],
         effect,
-        bound: Boolean(owner.bindings?.[property]),
+        path: 'pathId' in owner ? owner.pathId : undefined,
+        bound: 'bindings' in owner && Boolean(owner.bindings?.[property]),
         ...range,
       })
     })
   }
   const unit = { min: 0, max: 1, step: 0.01 }
+  const fov = { min: 1, max: 179, step: 0.1 }
+  const shot = layer.kind === 'camera' && layer.paths.find(({ id }) => id === path)
+  if (shot) {
+    const owner = pathOwner(shot)
+    const rest = cameraRest(layer, space)
+    add(owner, 'eye', 'Eye', rest.eye, { step: 0.01 })
+    if (space) {
+      add(owner, 'center', 'Center', rest.center, { step: 0.01 })
+      add(owner, 'up', 'Up', rest.up, { step: 0.01 })
+      add(owner, 'fov', 'Field of view', rest.fov, fov)
+    } else add(owner, 'zoom', 'Zoom', rest.zoom, { min: 0.01, step: 0.01 })
+    return result
+  }
+  if (space) {
+    const { origin, rotation, scale } = layer.place ?? MAKER_DEFAULT_PLACE
+    add(layer, 'origin', 'Position', origin, { step: 0.01 })
+    add(layer, 'angles', 'Rotation (°)', rotation, { step: 1 })
+    if (layer.kind !== 'light' && layer.kind !== 'camera')
+      add(layer, 'scale', 'Scale', scale, { min: 0.001, step: 0.01 })
+  }
+  if (!isMakerLayerTurnable(layer)) {
+    if (layer.kind === 'camera') {
+      if (space) add(layer, 'fov', 'Field of view', layer.fov, fov)
+      else {
+        add(layer, 'origin', 'Position', layer.origin, { step: 1 })
+        add(layer, 'zoom', 'Zoom', layer.zoom, { min: 0.01, step: 0.01 })
+      }
+      return result
+    }
+    if (!space && layer.kind !== 'sprite') {
+      add(layer, 'origin', 'Position', [...layer.origin, layer.depth ?? 0], { step: 1 })
+      if (layer.kind === 'model') {
+        add(layer, 'angles', 'Rotation (°)', layer.rotation, { step: 1 })
+        add(layer, 'scale', 'Size', layer.size, { min: 1, step: 1 })
+      } else if (layer.shape !== 'point') {
+        const { direction, tilt } = { ...MAKER_LIGHT_DEFAULTS, ...layer }
+        if (layer.shape !== 'tube') add(layer, 'angles', 'Tilt (°)', tilt, { step: 1 }, 1)
+        add(layer, 'angles', 'Direction (°)', direction, { step: 1 }, 2)
+      }
+    }
+    if (layer.kind === 'sprite') {
+      add(layer, 'size', 'Width', layer.size, { min: 0.001, step: 0.05 })
+      add(layer, 'color', 'Tint', layer.color, unit)
+      add(layer, 'alpha', 'Opacity', layer.alpha, unit)
+      return result
+    }
+    if (layer.kind === 'light') {
+      add(layer, 'color', 'Color', layer.color, unit)
+      add(layer, 'intensity', 'Strength', layer.intensity, { min: 0, step: 0.1 })
+      if (layer.shape !== 'directional')
+        add(layer, 'radius', 'Reach', layer.radius, { min: 0.01, step: space ? 0.1 : 1 })
+      if (layer.shape === 'spot') {
+        const cone = layer.cone ?? MAKER_LIGHT_DEFAULTS.cone
+        add(layer, 'innercone', 'Inner cone (°)', cone[0], { min: 0, max: 89, step: 1 })
+        add(layer, 'outercone', 'Outer cone (°)', cone[1], { min: 1, max: 89, step: 1 })
+      }
+    }
+    return result
+  }
+  if (space) {
+    const shown = channels(layer, canAnimateLayers, { own, canDrawParticles })
+    return [...result, ...shown.filter(onItself)]
+  }
   // A layer that covers everything has no place to animate
   const placed = !layerCovers(layer)
   if (!placed) {
@@ -161,9 +260,17 @@ function changeOwner(
   channel: Channel,
   update: (owner: Owner) => Owner,
 ) {
+  if (channel.path !== undefined)
+    return changeCameraPath(document, layerId, channel.path, (path) => {
+      const { tracks = {}, animations = {} } = update(pathOwner(path))
+      const events = Object.values(animations).find((animation) => animation.events)?.events
+      return { ...path, tracks, timing: animations[channel.property].timing, events }
+    })
   return channel.effect === undefined
     ? changeLayer(document, layerId, (layer) =>
-        isMakerLayerTurnable(layer) ? { ...layer, ...update(layer) } : layer,
+        layer.kind === 'sound' || layer.kind === 'path' || layer.kind === 'kept'
+          ? layer
+          : { ...layer, ...update(layer) },
       )
     : changeEffect(document, layerId, channel.effect, (effect) => ({
         ...effect,
@@ -192,7 +299,10 @@ export function animationFor(
 
 /** Only animated siblings can lead a group, and a parent cannot itself be a child. */
 export function linkTargets(options: Channel[], channel: Channel) {
-  if (Object.values(channel.owner.animations ?? {}).some((a) => a.parent === channel.property))
+  if (
+    channel.path !== undefined ||
+    Object.values(channel.owner.animations ?? {}).some((a) => a.parent === channel.property)
+  )
     return []
   const targets = new Map<string, Channel>()
   for (const other of options) {
@@ -245,9 +355,13 @@ export function configureAnimation(
   const { property } = channel
   // The renderer only limits what is offered, so every axis takes part here
   const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null
-  const axes = channels(layer, true, document.effects, true).filter(
-    (axis) => axis.effect === channel.effect,
-  )
+  const shown = {
+    space: document.space !== undefined,
+    path: channel.path,
+    own: document.effects,
+    canDrawParticles: true,
+  }
+  const axes = channels(layer, true, shown).filter((axis) => axis.effect === channel.effect)
   const parent = settings.parent
   const linking = parent && parent !== channel.owner.animations?.[property]?.parent
   if (linking) {

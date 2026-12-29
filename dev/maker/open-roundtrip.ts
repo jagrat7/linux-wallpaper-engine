@@ -102,7 +102,7 @@ for (const item of await fs.readdir(root)) {
       }
       counts.edits++
     }
-    bindDocument(document, 0, original)
+    bindDocument(document, 0, { original })
 
     // Every value set back to its default leaves what Create does not know where it was
     const reset: MakerDocument = {

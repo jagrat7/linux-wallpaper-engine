@@ -40,6 +40,9 @@ import {
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
 import { CUSTOM_PARTICLES, PARTICLE_PERSPECTIVE } from '@wallpaperx/contracts/maker-particles'
+import { MAKER_SUN, type MakerMaterial } from '@wallpaperx/contracts/maker-material'
+import { layerGroup, regroupInSpace } from './maker-space'
+export { layerGroup }
 
 // Edits to a maker document. Each returns a new document and leaves the one it was given
 // alone, so the editor can hand the result to React and to the save in one go.
@@ -228,8 +231,68 @@ export const layerKind = (layer: MakerLayer): NewLayerKind =>
         ? 'video'
         : 'image'
 
-/** The group a layer is in, if it is in one. In an opened wallpaper it can be any other layer. */
-export const layerGroup = (layer: MakerLayer): number | undefined => layer.parent
+/** Changes a material for every model that has it, as they read one file. */
+export const changeModelMaterial = (
+  document: MakerDocument,
+  file: string,
+  edit: Partial<MakerMaterial>,
+): MakerDocument => ({
+  ...document,
+  layers: document.layers.map((layer) => {
+    const material = layer.kind === 'model' && layer.materials?.[file]
+    if (!material) return layer
+    return { ...layer, materials: { ...layer.materials, [file]: { ...material, ...edit } } }
+  }),
+})
+
+export const addSpriteLayer = (document: MakerDocument): MakerDocument => ({
+  ...document,
+  layers: [
+    ...document.layers,
+    {
+      kind: 'sprite',
+      id: nextMakerId(document),
+      name: 'Sprite',
+      visible: true,
+      origin: [document.width / 2, document.height / 2],
+      texture: MAKER_SUN,
+      size: 1,
+      color: '1 1 1',
+      alpha: 1,
+      facing: 'screen',
+      axis: [0, 1, 0],
+      turn: 0,
+      glow: true,
+    },
+  ],
+})
+
+type GroupableLayer = Exclude<MakerLayer, { kind: 'sound' | 'path' | 'particle' | 'kept' }>
+
+/**
+ * Whether a layer can go in groups. On a canvas pictures, solids, models and lights can; in a 3D
+ * scene so can all but a sound, and particles, which the renderer draws apart from their group.
+ */
+export const canGroup = (document: MakerDocument, layer: MakerLayer): layer is GroupableLayer =>
+  !layerCovers(layer) &&
+  (document.space
+    ? !['sound', 'path', 'particle', 'kept'].includes(layer.kind)
+    : ['image', 'solid', 'model', 'light'].includes(layer.kind) && !isMakerGroup(layer))
+
+/** Layers of a canvas that only a renderer drawing 3D scenes keeps in groups and moves by keys. */
+export const needsSpace = ({ kind }: MakerLayer) => kind === 'model' || kind === 'light'
+
+/** Whether a layer is in a group, or in one that is in it. */
+const isWithin = (document: MakerDocument, layer: MakerLayer, group: number): boolean => {
+  const parent = document.layers.find(({ id }) => id === layerGroup(layer))
+  return parent !== undefined && (parent.id === group || isWithin(document, parent, group))
+}
+
+/** The groups a layer can go in: any but itself and those in it. */
+export const groupsFor = (document: MakerDocument, layer: MakerLayer) =>
+  document.layers.filter(
+    (group) => isMakerGroup(group) && group.id !== layer.id && !isWithin(document, group, layer.id),
+  )
 
 /** The ids of the layers that move with one: those in it, and those in them. */
 export function layersWithin(document: MakerDocument, id: number): Set<number> {
@@ -251,10 +314,13 @@ const keepGroupsTogether = (document: MakerDocument, layers: MakerLayer[]): Make
   if (document.source) return layers
   const grouped = (layer: MakerLayer) =>
     layers.some((group) => isMakerGroup(group) && group.id === layerGroup(layer))
+  const withMembers = (layer: MakerLayer): MakerLayer[] =>
+    isMakerGroup(layer)
+      ? [...layers.filter((member) => layerGroup(member) === layer.id).flatMap(withMembers), layer]
+      : [layer]
   return layers.flatMap((layer) => {
     if (grouped(layer)) return []
-    if (!isMakerGroup(layer)) return [layer]
-    return [...layers.filter((member) => layerGroup(member) === layer.id), layer]
+    return withMembers(layer)
   })
 }
 
@@ -272,7 +338,7 @@ export const canContain = (document: MakerDocument, parent: number | undefined, 
   parent !== id && (parent === undefined || !layersWithin(document, id).has(parent))
 
 /**
- * Puts a picture or solid in a group, right under it in the list, or takes it out (`undefined`).
+ * Puts a layer in a group, right under it in the list, or takes it out (`undefined`).
  * It keeps its place and turn on the canvas, whichever way the groups are turned.
  */
 export function setLayerGroup(
@@ -282,7 +348,8 @@ export function setLayerGroup(
 ): MakerDocument {
   const layer = document.layers.find((item) => item.id === id)
   if (
-    (layer?.kind !== 'image' && layer?.kind !== 'solid') ||
+    !layer ||
+    !canGroup(document, layer) ||
     !canContain(document, parent, id) ||
     layerLocked(document, layer) ||
     followedPath(document, layer)
@@ -352,6 +419,13 @@ export function firstPose(layer: MakerLayer, document?: MakerDocument): MakerLay
     first('origin.0', layer.origin[0]),
     first('origin.1', layer.origin[1]),
   ]
+  if (!isMakerLayerTurnable(layer)) {
+    if (layer.kind === 'light') return { ...layer, origin }
+    if (layer.kind !== 'model') return layer
+    const rotation = layer.rotation.map((base, axis) => first(`angles.${axis}`, base))
+    const [pitch, yaw, roll] = rotation
+    return { ...layer, origin, rotation: [pitch, yaw, roll], size: first('scale.0', layer.size) }
+  }
   const visible = layer.visible && (!keyed(layer, 'visible') || Boolean(first('visible.0', 1)))
   const rotation = first('angles.2', layer.rotation ?? 0)
   const scale: [number, number] = [
@@ -1286,6 +1360,8 @@ const SETTINGS_TITLES = {
   path: 'Path editing',
   sound: 'Sound',
   light: 'Light',
+  camera: 'Camera',
+  sprite: 'Sprite',
   group: 'Group',
   kept: 'Layer',
 } as const
@@ -1463,6 +1539,21 @@ function inGroup({ rest, origin, scale, axes }: GroupFrame, [x, y, z]: Vector): 
 export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox {
   const pose = firstPose(layer, document)
   const box = flatBox(pose, document)
+  if (pose.kind === 'model' || pose.kind === 'light') {
+    const group = groupFrame(document, layer)
+    if (!group || group.still) return box
+    const [x, y] = inGroup(group, [...pose.origin, 0])
+    const [sx, sy] = pose.kind === 'model' ? group.scale : [1, 1]
+    return {
+      ...box,
+      left: x + (box.left - pose.origin[0]) * sx,
+      top: y + (box.top - pose.origin[1]) * sy,
+      width: box.width * sx,
+      height: box.height * sy,
+      parentAxes: group.axes,
+      parentScale: group.scale,
+    }
+  }
   if (!isMakerLayerTurnable(pose)) return box
   if (pose.scale) {
     const [sx, sy] = pose.scale
@@ -1734,6 +1825,12 @@ function anglesOf([across, down, facing]: Axes) {
 function regroup(document: MakerDocument, id: number, parent: number | undefined): MakerDocument {
   const layer = document.layers.find((item) => item.id === id)
   if (!layer) return document
+  if (document.space) {
+    const group = document.layers.find((item) => item.id === parent)
+    return changeLayer(document, id, (item) =>
+      canGroup(document, item) ? regroupInSpace(document, item, group) : { ...item, parent },
+    )
+  }
   const old = groupFrame(document, layer)
   const next = groupFrame(document, { ...layer, parent })
   const [from, to] = [old?.still ? null : old, next?.still ? null : next]
