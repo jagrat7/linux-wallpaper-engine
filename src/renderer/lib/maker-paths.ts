@@ -7,7 +7,7 @@ import {
   type MakerPathPoint,
   type MakerTurnableLayer,
 } from '@wallpaperx/contracts/maker'
-import type { MakerTiming } from '@wallpaperx/contracts/maker-animation'
+import { sampleKeys, type MakerKey, type MakerTiming } from '@wallpaperx/contracts/maker-animation'
 import { followedPath, followPose, followProgress, pathHandles } from '@wallpaperx/maker-path'
 import { layerGroup, translateLayer } from './maker'
 
@@ -133,10 +133,19 @@ export function stopFollower(layer: MakerTurnableLayer) {
   return { ...layer, tracks, animations: detached, follow }
 }
 
+/** Ends keys at `length`, with a key there that holds the value they had. */
+function endKeys(keys: readonly MakerKey[], length: number): readonly MakerKey[] {
+  const past = keys.find((key) => key.frame > length)
+  if (!past) return keys
+  const kept = keys.filter((key) => key.frame <= length)
+  if (kept.at(-1)?.frame === length) return kept
+  return [...kept, { ...past, frame: length, value: sampleKeys(keys, length, past.value) }]
+}
+
 /**
  * A traversal uses the existing property clock, so it plays and scrubs with the timeline.
  * Replacing one keeps the clock's links and the events that still fit, and as in the timeline
- * everything on that clock takes the new timing.
+ * everything on that clock takes the new timing. Keys past a shorter clock's end are cut off.
  */
 export function animateFollower(
   layer: MakerLayer,
@@ -154,13 +163,19 @@ export function animateFollower(
     pathprogress: { ...layer.animations?.pathprogress, relative: undefined, timing },
   }
   const root = animations.pathprogress.parent ?? 'pathprogress'
+  const onClock = (property: string) =>
+    property === root || layer.animations?.[property]?.parent === root
+  const tracks = Object.entries(layer.tracks ?? {}).map(([field, track]) => [
+    field,
+    onClock(field.split('.')[0]) ? endKeys(track, timing.length) : track,
+  ])
   return {
     ...layer,
-    tracks: { ...layer.tracks, 'pathprogress.0': keys },
+    tracks: { ...Object.fromEntries(tracks), 'pathprogress.0': keys },
     animations: Object.fromEntries(
       Object.entries(animations).map(([key, settings]) => [
         key,
-        key === root || settings.parent === root
+        onClock(key)
           ? {
               ...settings,
               timing,

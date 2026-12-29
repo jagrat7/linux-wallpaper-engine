@@ -88,6 +88,41 @@ describe('a layer that follows a path', () => {
     })
   })
 
+  it.each(['pathprogress', 'alpha'])(
+    'cuts linked keys off where a shorter animation ends, with %s leading',
+    (root) => {
+      const parent = (property: string) => (property === root ? {} : { parent: root })
+      const fade = [
+        { frame: 0, value: 0, linear: true },
+        { frame: 80, value: 1, linear: true },
+        { frame: 100, value: 0, linear: true },
+      ]
+      const after = animateFollower(
+        {
+          ...solid,
+          follow,
+          tracks: { 'alpha.0': fade, 'color.0': fade },
+          animations: {
+            pathprogress: { timing, ...parent('pathprogress') },
+            alpha: { timing, ...parent('alpha') },
+            color: { timing },
+          },
+        },
+        { ...timing, length: 60 },
+        false,
+        true,
+      )
+      expect('tracks' in after && after.tracks).toEqual({
+        'pathprogress.0': [
+          { frame: 0, value: 0, linear: true },
+          { frame: 60, value: 1, linear: true },
+        ],
+        'alpha.0': [fade[0], { frame: 60, value: 0.75, linear: true }],
+        'color.0': fade,
+      })
+    },
+  )
+
   it('links the baked position to the clocks its progress was linked to', () => {
     const keys = [
       { frame: 0, value: 0 },
