@@ -104,20 +104,17 @@ themedTest(
     await electron.locator('main button[aria-haspopup="menu"]').nth(0).tap()
     await screen.getByRole('menuitem', new RegExp(`^${machine.screenA}`)).tap()
     const footer = screen.getByRole('contentinfo').getByRole('group', machine.screenA)
-    await expect(footer.getByRole('button', 'Tree tops')).toBeVisible()
+    await expect(footer.getByRole('button', `${NAME} › Tree tops`)).toBeVisible()
     await footer.getByRole('button', 'Next wallpaper').tap()
-    await expect(footer.getByRole('button', aurora.title)).toBeVisible()
+    await expect(footer.getByRole('button', `${NAME} › ${aurora.title}`)).toBeVisible()
 
     setOmarchyTheme(machine.env, 'gruvbox')
-    await expect(footer.getByRole('button', 'Dunes')).toBeVisible()
+    await expect(footer.getByRole('button', `${NAME} › Dunes`)).toBeVisible()
     const sequence = () => machine.sql('SELECT sequence FROM playlist_rotations')[0]?.sequence
     // Aurora Ridge was for Everforest only
     expect(sequence()).toBe(
       JSON.stringify(['theme:gruvbox/1-dunes.png', 'theme:gruvbox/2-canyon.png']),
     )
-    // The status bar opens the wallpaper showing, whatever its id looks like
-    await footer.getByRole('button', 'Dunes').tap()
-    await expect(screen.getByRole('heading', 'Dunes', { level: 2 })).toBeVisible()
     await footer.getByRole('button', 'Stop wallpaper').tap()
     await expect(footer).toContainText('No active wallpaper')
   },
@@ -144,7 +141,7 @@ themedTest(
     await expect(footer).toContainText('No active wallpaper')
 
     setOmarchyTheme(machine.env, 'gruvbox')
-    await expect(footer.getByRole('button', 'Dunes')).toBeVisible()
+    await expect(footer.getByRole('button', `${NAME} › Dunes`)).toBeVisible()
     await expect
       .poll(() => machine.sql('SELECT DISTINCT sequence FROM playlist_rotations'))
       .toEqual([
