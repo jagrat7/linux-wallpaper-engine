@@ -92,6 +92,16 @@ export const GeoPoint = Schema.Struct({
 })
 export type GeoPoint = typeof GeoPoint.Type
 
+/** A city to follow the sun over. */
+export const Place = Schema.Struct({
+  ...GeoPoint.fields,
+  /** Such as `Springfield`. */
+  city: Schema.String,
+  /** What tells it from others of its name, such as `Illinois, United States`. */
+  area: Schema.optionalKey(Schema.String),
+})
+export type Place = typeof Place.Type
+
 const MinuteOfDay = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1439 }))
 
 /** What makes a playlist play its own items by day and `items` here by night. */
@@ -103,24 +113,18 @@ export const DayNight = Schema.Struct({
   /** When the night starts. */
   sunset: MinuteOfDay,
   /** Where the sun is followed; the city of the system's timezone when left out. */
-  location: Schema.optional(GeoPoint),
+  location: Schema.optionalKey(Place),
   /** The night's items in play order; the playlist's own `items` are the day's. */
   items: Schema.mutable(Schema.Array(PlaylistItem)),
 })
 export type DayNight = typeof DayNight.Type
 
-/** Wallpaper Engine's own defaults: 7:00 and 20:00. */
+/** The sun, as it needs no setup, with Wallpaper Engine's own times where no place is known. */
 export const DEFAULT_DAY_NIGHT: DayNight = {
-  source: 'times',
+  source: 'sun',
   sunrise: 420,
   sunset: 1200,
   items: [],
-}
-
-/** The city of the system's timezone, where the sun is followed when the user typed no place. */
-export interface TimezonePlace extends GeoPoint {
-  /** Such as `New York`. */
-  city: string
 }
 
 /** A playlist as the editor saves it; the database gives it its id. */

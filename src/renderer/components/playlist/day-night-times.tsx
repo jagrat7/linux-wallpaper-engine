@@ -9,7 +9,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { PlaylistEditorReturn } from '@/hooks/use-playlist-editor'
-import { clockToMinutes, minutesToClock, parsePlace } from '@/lib/day-night'
+import { clockToMinutes, minutesToClock } from '@/lib/day-night'
 import { cn, findOptionValue } from '@/lib/utils'
 import { DayNightPlace } from './day-night-place'
 import { plainField } from './plain-field'
@@ -24,7 +24,7 @@ export function DayNightTimes({ form }: Pick<PlaylistEditorReturn, 'form'>) {
   return (
     <form.Field name="dayNight">
       {(field) => {
-        const { source, sunrise, sunset } = field.state.value
+        const { source, sunrise, sunset, location } = field.state.value
         const change = (next: Partial<DayNight>) =>
           field.handleChange({ ...field.state.value, ...next })
         return (
@@ -33,11 +33,7 @@ export function DayNightTimes({ form }: Pick<PlaylistEditorReturn, 'form'>) {
               value={source}
               onValueChange={(value) => {
                 const next = findOptionValue(DAY_NIGHT_SOURCE_OPTIONS, value)
-                if (!next) return
-                // A place that cannot be read would stop the save with its field out of sight
-                if (next !== 'sun' && !parsePlace(form.getFieldValue('place')))
-                  form.setFieldValue('place', '')
-                change({ source: next })
+                if (next) change({ source: next })
               }}
             >
               <SelectTrigger
@@ -75,20 +71,14 @@ export function DayNightTimes({ form }: Pick<PlaylistEditorReturn, 'form'>) {
                 </label>
               ))}
             {source === 'sun' && (
-              <form.Field name="place">
-                {(place) => (
-                  <DayNightPlace
-                    value={place.state.value}
-                    fallback={`${minutesToClock(sunrise)} and ${minutesToClock(sunset)}.`}
-                    onChange={place.handleChange}
-                    error={
-                      place.state.meta.isTouched && !place.state.meta.isValid
-                        ? place.state.meta.errors
-                        : undefined
-                    }
-                  />
-                )}
-              </form.Field>
+              <DayNightPlace
+                picked={location}
+                fallback={`${minutesToClock(sunrise)} and ${minutesToClock(sunset)}`}
+                onPick={(place) => {
+                  const { location: _before, ...rest } = field.state.value
+                  field.handleChange(place ? { ...rest, location: place } : rest)
+                }}
+              />
             )}
             {source === 'theme' && (
               <p className="text-muted-foreground text-xs">

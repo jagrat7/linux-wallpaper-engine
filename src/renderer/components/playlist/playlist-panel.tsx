@@ -13,7 +13,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { PlaylistEditorReturn } from '@/hooks/use-playlist-editor'
-import { parsePlace } from '@/lib/day-night'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn, findOptionValue } from '@/lib/utils'
 import { PLAYLIST_TIME_UNIT_OPTIONS, type PlaylistItem } from '@wallpaperx/contracts/playlist'
@@ -271,12 +270,7 @@ export function PlaylistPanel({
               variant="ghost"
               title="Two lists that take turns"
               aria-pressed={field.state.value}
-              onClick={() => {
-                // A place that cannot be read would stop the save with its field out of sight
-                if (split && !parsePlace(form.getFieldValue('place')))
-                  form.setFieldValue('place', '')
-                field.handleChange(!field.state.value)
-              }}
+              onClick={() => field.handleChange(!field.state.value)}
               className="aria-pressed:bg-accent aria-pressed:text-accent-foreground dark:aria-pressed:bg-accent"
             >
               <SunMoon />

@@ -10,7 +10,8 @@ import { PlaylistService } from '../../services/playlists/playlist'
 import { ProviderService } from '../../services/providers/provider'
 import { RotationService } from '../../services/rotation/rotation'
 import { SupervisorService } from '../../services/supervisor/supervisor'
-import { timezonePlace } from '../../utils/timezone'
+import { resolveAssetPath } from '../../utils/assets'
+import { searchPlaces } from '../../utils/places'
 
 type RotationAnswer = Effect.Success<ReturnType<RotationService['Service']['dispatch']>>
 type RotationFailure = RotationAnswer['failed'][number]
@@ -153,7 +154,8 @@ export const PlaylistHandlers = PlaylistRpcs.toLayer(
       'playlist.step': ({ direction, screens }) =>
         Effect.map(rotation.dispatch({ kind: direction, screens }), rotationOutcome),
       'playlist.active': () => activePlaylists,
-      'playlist.timezonePlace': () => Effect.promise(timezonePlace),
+      'playlist.places': ({ search }) =>
+        Effect.promise(() => searchPlaces(search, resolveAssetPath('cities.tsv'))),
     }
   }),
 )

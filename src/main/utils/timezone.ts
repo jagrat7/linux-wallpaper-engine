@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { Effect } from 'effect'
-import type { DayNight, GeoPoint, TimezonePlace } from '@wallpaperx/contracts/playlist'
+import type { DayNight, GeoPoint, Place } from '@wallpaperx/contracts/playlist'
 
 // Where the machine is, near enough for a sunset, from the timezone it is set to. Every Linux
 // system ships the list of timezones with the place of each one's city, so nothing is looked up online.
@@ -30,7 +30,7 @@ const degrees = (text: string): number => {
 }
 
 /** The city of `timezone` in `table` (`zone.tab`), under any of the names `links` (`tzdata.zi`) gives it. */
-export const placeOf = (timezone: string, table: string, links: string): TimezonePlace | null => {
+export const placeOf = (timezone: string, table: string, links: string): Place | null => {
   const names = new Set([timezone])
   // `L <name> <old name>`: an old name reaches the current one, and from there its other names
   const pairs = [...links.matchAll(/^L (\S+) (\S+)/gm)].map(([, target, alias]) => [target, alias])
@@ -52,7 +52,7 @@ export const placeOf = (timezone: string, table: string, links: string): Timezon
 }
 
 /** The city of the system's timezone; null for one without a city, such as UTC. */
-export async function timezonePlace(): Promise<TimezonePlace | null> {
+export async function timezonePlace(): Promise<Place | null> {
   const { timeZone } = new Intl.DateTimeFormat().resolvedOptions()
   const [table, links] = await Promise.all([readZoneFile('zone.tab'), readZoneFile('tzdata.zi')])
   return placeOf(timeZone, table, links)

@@ -160,7 +160,7 @@ Wallpaper Engine 2.9 splits a playlist into two independent lists, switched at s
 - **A list goes on after the item it showed last**, so one that plays a few hours a day still gets to its end. An edit or a theme switch made meanwhile is taken up when its turn comes.
 - **A paused screen stays on its item** past sunset, and changes lists when it is resumed.
 - **A list with nothing on disk gives its turn to the other one.** One whose wallpapers are there but cannot start waits for the other's turn, with that one's last wallpaper on the screen.
-- **Day and night are worked out on this machine** (`packages/playlist/src/day-night.ts`): the sun's height over a place, which has no special case for the midnight sun. The place is the city of the system's timezone, from tzdata's `zone.tab`, or typed in.
+- **Day and night are worked out on this machine** (`packages/playlist/src/day-night.ts`): the sun's height over a place, which has no special case for the midnight sun. The place is the city of the system's timezone, from tzdata's `zone.tab`, or one the user picks from `assets/cities.tsv`, a list from GeoNames the app ships. Asking the desktop for the location was left out: GeoClue looks it up online.
 - **Not built:** Wallpaper Engine's other timings inside a list (at login, never), since rotation only has the timer.
 
 ## Why

@@ -1278,7 +1278,7 @@ describe('a day and night playlist', () => {
     return date.getHours() * 60 + date.getMinutes()
   }
   // Night from 25 to 55 minutes after the start
-  const TIMES = { sunset: minuteAt(25), sunrise: minuteAt(55) }
+  const TIMES = { source: 'times', sunset: minuteAt(25), sunrise: minuteAt(55) } as const
 
   const split = (
     day: readonly number[],
@@ -1301,7 +1301,10 @@ describe('a day and night playlist', () => {
   const half = async () => (await real.playlist('playlist.active', undefined))[0]?.half
 
   it('saves both lists, and refuses a night wallpaper the library does not know', async () => {
-    const saved = split([0, 1], [1, 2], { source: 'sun', location: { latitude: 1, longitude: 2 } })
+    const saved = split([0, 1], [1, 2], {
+      source: 'sun',
+      location: { latitude: 1, longitude: 2, city: 'Here' },
+    })
     const { id } = await play(saved)
     expect(await real.playlist('playlist.get', { id })).toMatchObject(saved)
     const unknown = { ...saved, name: 'Other' }
@@ -1343,7 +1346,7 @@ describe('a day and night playlist', () => {
   })
 
   it('follows the sun over the place it is given', async () => {
-    const location = { latitude: 0, longitude: 0 }
+    const location = { latitude: 0, longitude: 0, city: 'Null Island' }
     const sun = { ...DEFAULT_DAY_NIGHT, source: 'sun', location } as const
     const sunset = nextChange(sun, location, START) ?? 0
     await play({ ...split([0], [3], sun) })

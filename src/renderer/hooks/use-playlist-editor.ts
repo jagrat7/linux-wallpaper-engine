@@ -25,7 +25,6 @@ import {
 import { appendMissing, delayToMinutes, editedPlaylistSettings, minutesToDelay } from '@/lib/utils'
 import { useAtomSet } from '@effect/atom-react'
 import { invalidateAtom, rpcMutation } from '@/lib/rpc'
-import { formatPlace, parsePlace } from '@/lib/day-night'
 
 const createAtom = rpcMutation('playlist.create')
 const updateAtom = rpcMutation('playlist.update')
@@ -42,12 +41,6 @@ const playlistFormSchema = Schema.Struct({
   /** Whether it has a night list; one filled before it is turned off comes back while editing. */
   split: Schema.Boolean,
   dayNight: DayNight,
-  /** The place typed for the sun; empty for the timezone's. */
-  place: Schema.String.check(
-    Schema.makeFilter(
-      (text) => !text.trim() || parsePlace(text) !== null || 'Such as 52.52, 13.41',
-    ),
-  ),
 })
 
 const fullSchema = Schema.toStandardSchemaV1(
@@ -81,7 +74,6 @@ function buildDefaults(playlist?: Playlist | null) {
       startWhen: playlist.startWhen,
       split: playlist.dayNight !== undefined,
       dayNight: playlist.dayNight ?? DEFAULT_DAY_NIGHT,
-      place: playlist.dayNight?.location ? formatPlace(playlist.dayNight.location) : '',
     }
   }
   return {
@@ -94,7 +86,6 @@ function buildDefaults(playlist?: Playlist | null) {
     startWhen: undefined as PlaylistWhen | undefined,
     split: false,
     dayNight: DEFAULT_DAY_NIGHT,
-    place: '',
   }
 }
 
@@ -125,8 +116,6 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
         setRefused(true)
         return
       }
-      const { location: _saved, ...dayNight } = value.dayNight
-      const location = parsePlace(value.place)
       const playlist: PlaylistDraft = {
         name: value.name.trim(),
         items: value.items,
@@ -136,7 +125,7 @@ export function usePlaylistEditor(editPlaylist?: Playlist | null) {
           overrides: value.overrides,
         }),
         ...(value.startWhen && { startWhen: value.startWhen }),
-        ...(value.split && { dayNight: { ...dayNight, ...(location && { location }) } }),
+        ...(value.split && { dayNight: value.dayNight }),
       }
 
       const result =

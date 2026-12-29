@@ -11,17 +11,6 @@ export const clockToMinutes = (clock: string): number | null => {
   return hours && minutes ? Number(hours) * 60 + Number(minutes) : null
 }
 
-/** A typed place, such as `52.52, 13.41`; null when it is not one. */
-export const parsePlace = (text: string): GeoPoint | null => {
-  const [, first, second] = /^\s*(-?\d+(?:\.\d+)?)[\s,;]+(-?\d+(?:\.\d+)?)\s*$/.exec(text) ?? []
-  if (!first || !second) return null
-  const [latitude, longitude] = [Number(first), Number(second)]
-  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null
-}
-
-export const formatPlace = ({ latitude, longitude }: GeoPoint): string =>
-  `${latitude}, ${longitude}`
-
 const clock = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 

@@ -105,6 +105,7 @@ const anyDayNight = (keys: fc.Arbitrary<WallpaperKey>): fc.Arbitrary<DayNight> =
       location: fc.record({
         latitude: fc.integer({ min: -90, max: 90 }),
         longitude: fc.integer({ min: -180, max: 180 }),
+        city: fc.string(),
       }),
       items: fc.array(itemOf(keys), { maxLength: 4 }),
     },

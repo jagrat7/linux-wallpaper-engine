@@ -1,54 +1,59 @@
 import { useState } from 'react'
 import { useAtomValue } from '@effect/atom-react'
-import type { GeoPoint } from '@wallpaperx/contracts/playlist'
-import { FieldError } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { parsePlace, sunTimes } from '@/lib/day-night'
+import { ChevronDown, MapPin } from 'lucide-react'
+import type { Place } from '@wallpaperx/contracts/playlist'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { sunTimes } from '@/lib/day-night'
 import { dataOf, rpcQuery } from '@/lib/rpc'
-import { cn } from '@/lib/utils'
-import { plainField } from './plain-field'
+import { CitySearch } from './city-search'
 
-/** Where the sun is followed: the timezone's city, or coordinates typed over it. */
+/** Where the sun is followed: the timezone's city, or one picked over it. */
 export function DayNightPlace({
-  value,
+  picked,
   fallback,
-  onChange,
-  error,
+  onPick,
 }: {
-  value: string
-  /** When it changes while no place is known, in words. */
+  picked: Place | undefined
+  /** When the lists change while no place is known, in words. */
   fallback: string
-  onChange: (value: string) => void
-  error?: React.ComponentProps<typeof FieldError>['errors']
+  /** Undefined goes back to the timezone's city. */
+  onPick: (place: Place | undefined) => void
 }) {
   const [now] = useState(() => Date.now())
-  const result = useAtomValue(rpcQuery('playlist.timezonePlace'))
-  const home = dataOf(result)
-  const typed = parsePlace(value)
-  const place: GeoPoint | null | undefined = value.trim() ? typed : home
-  const times = place && sunTimes(place, now)
+  const [open, setOpen] = useState(false)
+  const homes = dataOf(useAtomValue(rpcQuery('playlist.places', { search: '' })))
+  const home = homes?.[0]
+  const place = picked ?? home
+  const pick = (next: Place) => {
+    onPick(next === home ? undefined : next)
+    setOpen(false)
+  }
   return (
     <>
-      <Input
-        aria-label="Place"
-        className={cn('h-8 w-44 px-1.5 text-sm', plainField)}
-        placeholder={home ? `${home.city} (your timezone)` : 'Such as 52.52, 13.41'}
-        title="Latitude and longitude, such as 52.52, 13.41"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-invalid={!!error}
-        autoComplete="off"
-      />
-      {error ? (
-        <FieldError className="w-full pl-2" errors={error} />
-      ) : (
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            size="sm"
+            variant="ghost"
+            title={place && [place.city, place.area].filter(Boolean).join(', ')}
+            className="max-w-full min-w-0 shrink"
+          >
+            <MapPin />
+            <span className="truncate">{place?.city ?? 'Choose your city'}</span>
+            <ChevronDown className="opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-72 p-1">
+          <CitySearch home={home} onPick={pick} />
+        </PopoverContent>
+      </Popover>
+      {homes && (
         <p className="text-muted-foreground w-full pl-2 text-xs">
-          {times
-            ? times
-            : place === null && !value.trim()
-              ? 'Your timezone names no city. Type a latitude and longitude, or it changes at ' +
-                fallback
-              : 'Latitude and longitude'}
+          {place ? sunTimes(place, now) : `Until you choose, the lists change at ${fallback}`}
+          {!picked && home && (
+            <span className="block">Guessed from your timezone. Not near you? Pick your city.</span>
+          )}
         </p>
       )}
     </>
