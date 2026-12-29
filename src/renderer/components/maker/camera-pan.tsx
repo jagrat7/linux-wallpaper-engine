@@ -29,7 +29,7 @@ export function CameraPan({ document, space }: { document: MakerDocument; space:
     const start = drag.current
     if (!start) return null
     const { width } = event.currentTarget.getBoundingClientRect()
-    const unit = document.width / width / start.pose.zoom
+    const unit = document.width / width
     const x = Math.round(start.pose.eye[0] - (event.clientX - start.x) * unit)
     const y = Math.round(start.pose.eye[1] + (event.clientY - start.y) * unit)
     return { ...start.pose, eye: [x, y, 0], center: [x, y, -1] }
