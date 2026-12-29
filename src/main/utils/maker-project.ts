@@ -1103,7 +1103,7 @@ export function previewSize(width: number, height: number, longestSide = MAKER_P
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const HYPRLAND_PREVIEW_RULE = {
-  on: 'hl.window_rule({ name = "lwe-maker-preview", enabled = true, match = { title = "^wallpaperengine$", class = "^$" }, workspace = "special:lwe-maker-preview silent", no_focus = true, no_initial_focus = true, render_unfocused = true, no_anim = true })',
+  on: 'hl.window_rule({ name = "lwe-maker-preview", enabled = true, match = { title = "^lovely$", class = "^(lovely)?$" }, workspace = "special:lwe-maker-preview silent", no_focus = true, no_initial_focus = true, render_unfocused = true, no_anim = true })',
   off: 'hl.window_rule({ name = "lwe-maker-preview", enabled = false })',
 }
 let previewsRendering = 0
