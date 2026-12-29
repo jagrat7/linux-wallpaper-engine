@@ -8,9 +8,9 @@ arch=('x86_64')
 url="https://github.com/jagrat7/linux-wallpaper-engine"
 license=('MIT')
 # Libraries the bundled Electron links against directly; the rest come in through these.
-# Lovely, which draws the wallpapers, ships inside with its own libraries; libpulse is the
-# one of the system's it needs beyond these.
-depends=('alsa-lib' 'gtk3' 'mesa' 'nss' 'libpulse')
+# Lovely, which draws the wallpapers, ships inside with its own libraries; libpulse and
+# harfbuzz are the ones of the system's it needs beyond these.
+depends=('alsa-lib' 'gtk3' 'mesa' 'nss' 'libpulse' 'harfbuzz')
 # Without these the app falls back to /sys/class/drm (no refresh rates) or shows no resolution.
 optdepends=(
   'xorg-xrandr: detect monitors on X11'

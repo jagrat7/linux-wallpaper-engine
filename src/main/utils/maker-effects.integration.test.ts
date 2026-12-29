@@ -19,7 +19,7 @@ import {
   type Pixels,
 } from '../../../dev/maker/png'
 import { readEffect } from './effect-source'
-import { hostCommandExists, hostExecFileAsync } from './host'
+import { hostCommandExists } from './host'
 import {
   bindDocument,
   buildProject,
@@ -40,11 +40,6 @@ const canRender =
   process.env.LWE_RENDER_TESTS === '1' &&
   existsSync(assetsDir) &&
   (await hostCommandExists('lovely'))
-const help = canRender ? (await hostExecFileAsync('lovely', ['--help'])).stdout : ''
-// Lovely 1.5.1 has neither, nor a name of its own for sunlight, normal and emissive maps on
-// pictures, which came with the blend modes
-const drawsMaterials = help.includes('material-blending')
-const reportsShaders = help.includes('shader-errors')
 
 const WIDTH = 320
 const HEIGHT = 180
@@ -246,44 +241,41 @@ describe.skipIf(!canRender)('materials in Lovely', () => {
     expect(colorAt(await draw('unlit', plain, gray), 0.2)).toEqual([128, 128, 128])
   })
 
-  it.skipIf(!drawsMaterials)(
-    'lights a picture in the same place when it has an effect, is moved, scaled or turned',
-    async () => {
-      const still = { id: 60, effect: 'tint', visible: true, values: { alpha: 0 } }
-      const near = async (name: string, more: Partial<Picture>) => {
-        const document = newDocument(name, WIDTH, HEIGHT, null)
-        document.layers.push(
-          picture(17, { values: { LIGHTING: true } }, { size: [WIDTH * 2, HEIGHT * 2], ...more }),
-          light(WIDTH * 0.2),
-        )
-        const pixels = await draw(name, document, gray)
-        return [0.2, 0.5, 0.95].map((x) => colorAt(pixels, x)[0])
-      }
-      const plain = await near('lit-plain', {})
-      expect(plain[0]).toBeGreaterThan(plain[1] + 30)
-      const variants = {
-        effect: { effects: [still] },
-        moved: { effects: [still], origin: [WIDTH * 0.6, HEIGHT * 0.4] as [number, number] },
-        scaled: { effects: [still], size: [WIDTH, HEIGHT], scale: [2, 2] } as Partial<Picture>,
-        turned: { rotation: 180 },
-        turnedWithEffect: { rotation: 180, effects: [still] },
-      }
-      for (const [name, more] of Object.entries(variants)) {
-        const lit = await near(`lit-${name}`, more)
-        const off = Math.max(...lit.map((value, at) => Math.abs(value - plain[at])))
-        expect(off, `${name}: ${lit.join()} against ${plain.join()}`).toBeLessThanOrEqual(3)
-      }
-    },
-  )
+  it('lights a picture in the same place when it has an effect, is moved, scaled or turned', async () => {
+    const still = { id: 60, effect: 'tint', visible: true, values: { alpha: 0 } }
+    const near = async (name: string, more: Partial<Picture>) => {
+      const document = newDocument(name, WIDTH, HEIGHT, null)
+      document.layers.push(
+        picture(17, { values: { LIGHTING: true } }, { size: [WIDTH * 2, HEIGHT * 2], ...more }),
+        light(WIDTH * 0.2),
+      )
+      const pixels = await draw(name, document, gray)
+      return [0.2, 0.5, 0.95].map((x) => colorAt(pixels, x)[0])
+    }
+    const plain = await near('lit-plain', {})
+    expect(plain[0]).toBeGreaterThan(plain[1] + 30)
+    const variants = {
+      effect: { effects: [still] },
+      moved: { effects: [still], origin: [WIDTH * 0.6, HEIGHT * 0.4] as [number, number] },
+      scaled: { effects: [still], size: [WIDTH, HEIGHT], scale: [2, 2] } as Partial<Picture>,
+      turned: { rotation: 180 },
+      turnedWithEffect: { rotation: 180, effects: [still] },
+    }
+    for (const [name, more] of Object.entries(variants)) {
+      const lit = await near(`lit-${name}`, more)
+      const off = Math.max(...lit.map((value, at) => Math.abs(value - plain[at])))
+      expect(off, `${name}: ${lit.join()} against ${plain.join()}`).toBeLessThanOrEqual(3)
+    }
+  })
 
-  it.skipIf(!drawsMaterials)('takes sunlight, all over', async () => {
+  it('takes sunlight, all over', async () => {
     const sun = { ...light(0), shape: 'directional', intensity: 1 } as MakerLayer
     const pixels = await draw('lit-sun', lit({}, sun), gray)
     expect(colorAt(pixels, 0.1)[0]).toBeGreaterThan(60)
     expect(colorAt(pixels, 0.1)).toEqual(colorAt(pixels, 0.9))
   })
 
-  it.skipIf(!drawsMaterials)('mirrors what is below through a normal map', async () => {
+  it('mirrors what is below through a normal map', async () => {
     const document = newDocument('mirror', WIDTH, HEIGHT, null)
     const values = { REFLECTION: true, texture_1: 'surface', roughness: 0 }
     document.layers.push(
@@ -303,28 +295,25 @@ describe.skipIf(!canRender)('materials in Lovely', () => {
     expect(green).toBeGreaterThan(red + 5)
   })
 
-  it.skipIf(!drawsMaterials)(
-    'shades by a normal map, and glows where the emissive map is white',
-    async () => {
-      const leaning = lit({ texture_1: 'surface' }, light(WIDTH / 2))
-      const pixels = await draw('lit-normal', leaning, { ...gray, ...normal(220, 128) })
-      // The surface leans right, so what is left of the light faces it
-      expect(colorAt(pixels, 0.35)[0]).toBeGreaterThan(colorAt(pixels, 0.65)[0] + 20)
-      const up = await draw('lit-up', leaning, { ...gray, ...normal(128, 220) })
-      expect(colorAt(up, 0.5, 0.8)[0]).toBeGreaterThan(colorAt(up, 0.5, 0.2)[0] + 20)
+  it('shades by a normal map, and glows where the emissive map is white', async () => {
+    const leaning = lit({ texture_1: 'surface' }, light(WIDTH / 2))
+    const pixels = await draw('lit-normal', leaning, { ...gray, ...normal(220, 128) })
+    // The surface leans right, so what is left of the light faces it
+    expect(colorAt(pixels, 0.35)[0]).toBeGreaterThan(colorAt(pixels, 0.65)[0] + 20)
+    const up = await draw('lit-up', leaning, { ...gray, ...normal(128, 220) })
+    expect(colorAt(up, 0.5, 0.8)[0]).toBeGreaterThan(colorAt(up, 0.5, 0.2)[0] + 20)
 
-      const half = Uint8Array.from({ length: 8 * 8 }, (_, at) => (at % 8 < 4 ? 255 : 0))
-      const glow = lit({ emissive_map: 'glow', emissivecolor: '0 1 0' })
-      const glowing = await draw('lit-glow', glow, {
-        ...gray,
-        'materials/glow.tex': encodeTex({ width: 8, height: 8, gray: half }),
-      })
-      const [red, green] = colorAt(glowing, 0.2)
-      expect(green).toBeGreaterThan(red + 60)
-      const [offRed, offGreen] = colorAt(glowing, 0.8)
-      expect(Math.abs(offGreen - offRed)).toBeLessThanOrEqual(2)
-    },
-  )
+    const half = Uint8Array.from({ length: 8 * 8 }, (_, at) => (at % 8 < 4 ? 255 : 0))
+    const glow = lit({ emissive_map: 'glow', emissivecolor: '0 1 0' })
+    const glowing = await draw('lit-glow', glow, {
+      ...gray,
+      'materials/glow.tex': encodeTex({ width: 8, height: 8, gray: half }),
+    })
+    const [red, green] = colorAt(glowing, 0.2)
+    expect(green).toBeGreaterThan(red + 60)
+    const [offRed, offGreen] = colorAt(glowing, 0.8)
+    expect(Math.abs(offGreen - offRed)).toBeLessThanOrEqual(2)
+  })
 
   const over = [0.8, 0.4, 0.2]
   const under = [0.5, 0.25, 0.75]
@@ -369,46 +358,43 @@ describe.skipIf(!canRender)('materials in Lovely', () => {
     }
   })
 
-  it.skipIf(!drawsMaterials)(
-    'blends a material over what is below it in each of the native modes',
-    async () => {
-      const modes = Object.entries(MODES)
-      const document = newDocument('modes', WIDTH, HEIGHT, null)
-      document.layers.push({
-        kind: 'solid',
-        id: 17,
-        name: 'Below',
-        visible: true,
-        origin: [WIDTH / 2, HEIGHT / 2],
-        size: [WIDTH, HEIGHT],
-        color: under.join(' '),
-      })
-      const column = WIDTH / modes.length
-      modes.forEach(([mode], index) => {
-        const blending = mode as NonNullable<MakerPictureMaterial['blending']>
-        const place = {
-          origin: [(index + 0.5) * column, HEIGHT / 2],
-          size: [column, HEIGHT],
-        } as const
-        document.layers.push(
-          picture(
-            18 + index,
-            { values: {}, blending },
-            { ...place, origin: [...place.origin], size: [...place.size] },
-          ),
-        )
-      })
-      const pixels = await draw('modes', document, plainTexture(204, 102, 51, 255))
-      modes.forEach(([mode, blend], index) => {
-        const drawn = colorAt(pixels, (index + 0.5) / modes.length)
-        const wanted = over.map((s, channel) =>
-          Math.round(255 * Math.min(1, Math.max(0, blend(s, under[channel])))),
-        )
-        const off = Math.max(...drawn.map((value, channel) => Math.abs(value - wanted[channel])))
-        expect(off, `${mode}: drew ${drawn.join()}, not ${wanted.join()}`).toBeLessThanOrEqual(4)
-      })
-    },
-  )
+  it('blends a material over what is below it in each of the native modes', async () => {
+    const modes = Object.entries(MODES)
+    const document = newDocument('modes', WIDTH, HEIGHT, null)
+    document.layers.push({
+      kind: 'solid',
+      id: 17,
+      name: 'Below',
+      visible: true,
+      origin: [WIDTH / 2, HEIGHT / 2],
+      size: [WIDTH, HEIGHT],
+      color: under.join(' '),
+    })
+    const column = WIDTH / modes.length
+    modes.forEach(([mode], index) => {
+      const blending = mode as NonNullable<MakerPictureMaterial['blending']>
+      const place = {
+        origin: [(index + 0.5) * column, HEIGHT / 2],
+        size: [column, HEIGHT],
+      } as const
+      document.layers.push(
+        picture(
+          18 + index,
+          { values: {}, blending },
+          { ...place, origin: [...place.origin], size: [...place.size] },
+        ),
+      )
+    })
+    const pixels = await draw('modes', document, plainTexture(204, 102, 51, 255))
+    modes.forEach(([mode, blend], index) => {
+      const drawn = colorAt(pixels, (index + 0.5) / modes.length)
+      const wanted = over.map((s, channel) =>
+        Math.round(255 * Math.min(1, Math.max(0, blend(s, under[channel])))),
+      )
+      const off = Math.max(...drawn.map((value, channel) => Math.abs(value - wanted[channel])))
+      expect(off, `${mode}: drew ${drawn.join()}, not ${wanted.join()}`).toBeLessThanOrEqual(4)
+    })
+  })
 })
 
 describe.skipIf(!canRender)('a project’s own effect in Lovely', () => {
@@ -452,42 +438,39 @@ void main() {
     expect(colorAt(red, 0.5)).toEqual([255, 0, 0])
   })
 
-  it.skipIf(!reportsShaders)(
-    'tests edited files from a copy, and says where a shader does not compile',
-    async () => {
-      const id = 'wpx-own'
-      await draw(id, own({}), written)
-      const path = 'shaders/effects/mine.frag'
-      const draft: MakerEffectFile[] = [{ path, text: frag('  gl_FragColor = vec4(missing);') }]
-      const url = `maker-preview://project/${id}?v=1&test=own`
-      const snapshot = async () => ({
-        install: { root: scratch, assetsDir },
-        canReportShaders: true,
-        canBlendMaterials: true,
-        canDrawParticles: false,
-        videoFormats: null,
-        canPlayWeb: false,
-        canPlayMedia: false,
-        canDrawSpace: false,
-        canPlayMotion: false,
-        canUsePaths: false,
-        canUseSceneApi: false,
-        canShareAnimations: false,
-        canRigPuppets: false,
-        projects: [],
-      })
-      const body = JSON.stringify({ document: own({}), files: draft })
-      const request = new Request(`${url}&session=1&draft`, { method: 'POST', body })
-      const reader = (await makerPreviewResponse(request, snapshot)).body!.getReader()
-      await reader.read()
-      const console = await makerPreviewResponse(new Request(`${url}&console`), snapshot)
-      const { shaders }: ScriptConsole = await console.json()
-      await reader.cancel()
-      expect(shaders[0]).toMatchObject({ file: path, line: 5 })
-      expect(shaders[0].message).toContain('missing')
-      expect(await fs.readFile(`${scratch}/${id}/${path}`, 'utf8')).toBe(files[path])
-    },
-  )
+  it('tests edited files from a copy, and says where a shader does not compile', async () => {
+    const id = 'wpx-own'
+    await draw(id, own({}), written)
+    const path = 'shaders/effects/mine.frag'
+    const draft: MakerEffectFile[] = [{ path, text: frag('  gl_FragColor = vec4(missing);') }]
+    const url = `maker-preview://project/${id}?v=1&test=own`
+    const snapshot = async () => ({
+      install: { root: scratch, assetsDir },
+      canReportShaders: true,
+      canBlendMaterials: true,
+      canDrawParticles: false,
+      videoFormats: null,
+      canPlayWeb: false,
+      canPlayMedia: false,
+      canDrawSpace: false,
+      canPlayMotion: false,
+      canUsePaths: false,
+      canUseSceneApi: false,
+      canShareAnimations: false,
+      canRigPuppets: false,
+      projects: [],
+    })
+    const body = JSON.stringify({ document: own({}), files: draft })
+    const request = new Request(`${url}&session=1&draft`, { method: 'POST', body })
+    const reader = (await makerPreviewResponse(request, snapshot)).body!.getReader()
+    await reader.read()
+    const console = await makerPreviewResponse(new Request(`${url}&console`), snapshot)
+    const { shaders }: ScriptConsole = await console.json()
+    await reader.cancel()
+    expect(shaders[0]).toMatchObject({ file: path, line: 5 })
+    expect(shaders[0].message).toContain('missing')
+    expect(await fs.readFile(`${scratch}/${id}/${path}`, 'utf8')).toBe(files[path])
+  })
 })
 
 describe.skipIf(!canRender)('effects in Lovely', () => {

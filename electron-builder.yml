@@ -64,7 +64,7 @@ appImage:
 
 # electron-builder's default dependencies plus what Electron also loads at startup:
 # ALSA (without it the app exits with "libasound.so.2: cannot open shared object file"),
-# the GBM/DRM libraries for GPU rendering, and PulseAudio's and OpenGL's for the engine.
+# the GBM/DRM libraries for GPU rendering, and PulseAudio's, HarfBuzz's and OpenGL's for the engine.
 deb:
   artifactName: ${name}_${version}_${arch}.${ext}
   depends:
@@ -82,6 +82,7 @@ deb:
     - libgbm1
     - libdrm2
     - libpulse0
+    - libharfbuzz0b
     - libgl1
     - libegl1
     - libxcb-shape0
@@ -104,6 +105,7 @@ rpm:
     - (mesa-libgbm or libgbm1)
     - libdrm
     - (pulseaudio-libs or libpulse0)
+    - (harfbuzz or libharfbuzz0)
     - (libglvnd-glx or Mesa-libGL1)
     - (libglvnd-egl or Mesa-libEGL1)
     - (libgcrypt or libgcrypt20)

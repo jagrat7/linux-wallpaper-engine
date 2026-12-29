@@ -215,6 +215,19 @@ describe('MakerService', () => {
     expect(fs.existsSync(path.join(path.dirname(project), 'wpx-invalid'))).toBe(false)
   })
 
+  /** Runs `check` on an engine that lists only these features. */
+  const withFeatures = async (features: string, check: () => Promise<void>) => {
+    const engine = path.join(env.bin.binDir, 'lovely')
+    const full = fs.readFileSync(engine, 'utf8')
+    const help = `if [ "$*" = --help ]; then echo '  Scene animation features: ${features}'; exit 0; fi`
+    fs.writeFileSync(engine, full.replace('\n', `\n${help}\n`))
+    try {
+      await check()
+    } finally {
+      fs.writeFileSync(engine, full)
+    }
+  }
+
   it('lists a project while it is being saved, so its editor stays open', async () => {
     // A long title keeps the file half written for longer
     const title = 'Dusk '.repeat(200_000)
@@ -234,27 +247,23 @@ describe('MakerService', () => {
     fs.writeFileSync(path.join(broken, 'maker.json'), '{"version":1}')
 
     expect(await app.run(maker.snapshot)).toMatchObject({
-      canDrawParticles: false,
-      canDrawSpace: false,
-      canPlayMotion: false,
-      canUsePaths: false,
-      canUseSceneApi: false,
-      canShareAnimations: false,
-      canRigPuppets: false,
+      canDrawParticles: true,
+      canDrawSpace: true,
+      canPlayMotion: true,
+      canUsePaths: true,
+      canUseSceneApi: true,
+      canShareAnimations: true,
+      canRigPuppets: true,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })
     fs.rmSync(broken, { recursive: true })
   })
 
-  it('offers what a newer renderer lists in its help, over several lines', async () => {
-    const engine = path.join(env.bin.binDir, 'lovely')
-    const old = fs.readFileSync(engine, 'utf8')
+  it('offers only what the engine lists in its help, over several lines', async () => {
     // Wrapped as the real help is
     const features =
       'wraploop, layer-keyframes, animation-events, local-web,\n    camera-layers, state-machines, puppet-rigs,\n    scene-script'
-    const help = `if [ "$*" = --help ]; then echo '  Scene animation features: ${features}'; fi`
-    fs.writeFileSync(engine, old.replace('\n', `\n${help}\n`))
-    try {
+    await withFeatures(features, async () => {
       expect(await app.run(maker.snapshot)).toMatchObject({
         canPlayWeb: true,
         canDrawSpace: true,
@@ -263,9 +272,7 @@ describe('MakerService', () => {
         canUseSceneApi: true,
         canUsePaths: false,
       })
-    } finally {
-      fs.writeFileSync(engine, old)
-    }
+    })
   })
 
   it('saves in the order asked for, and finishes a save whose caller goes away', async () => {
@@ -595,34 +602,42 @@ describe('MakerService', () => {
       })
     })
 
-    it('brings a puppet’s clipping masks, and leaves them out for a renderer that refuses them', async () => {
-      writeMaterial(source, 'Hero', [255, 0, 0], 64)
-      writeMaterial(source, 'masks/shade', [255, 0, 0], 64)
-      const puppet = {
-        version: 'PUED0003',
-        puppet: {
-          texture: '../materials/Hero',
-          material: 'Hero',
-          vertices: ['-32 32', '32 32', '0 -32'].map((place) => ({
-            position: `${place} 0`,
-            uvs: '0 0',
-            vertexisland: 1,
-          })),
-          faces: [[0, 1, 2]],
-          bones: [{ id: 1, origin: '0 0 0', angles: '0 0 0', parent: -1 }],
-          vertexislands: [{ id: 1, clippingmaskid: 4 }],
-          clippingmasks: [{ id: 4, texture: 'masks/shade' }],
-        },
-        animations: [],
-      }
-      const file = writeModelFile(source, 'Hero_puppet.json', Buffer.from(JSON.stringify(puppet)))
-      expect(await add(file)).toMatchObject({ success: true })
-      expect(readMdl(read('models/hero_puppet.mdl')).masks).toEqual([])
-      expect(json('models/hero_puppet.json').puppet.clippingmasks).toMatchObject([{ id: 4 }])
-      // Still there after the edits that clear away old masks
-      expect(await app.run(save('Later'))).toMatchObject({ success: true })
-      expect(read('materials/masks/shade.tex').length).toBeGreaterThan(0)
-    })
+    it.each([
+      { engine: 'draws', features: 'wraploop, puppet-rigs', masks: ['masks/shade'] },
+      { engine: 'refuses', features: 'wraploop', masks: [] },
+    ])(
+      'brings a puppet’s clipping masks to an engine that $engine them',
+      async ({ features, masks }) => {
+        writeMaterial(source, 'Hero', [255, 0, 0], 64)
+        writeMaterial(source, 'masks/shade', [255, 0, 0], 64)
+        const puppet = {
+          version: 'PUED0003',
+          puppet: {
+            texture: '../materials/Hero',
+            material: 'Hero',
+            vertices: ['-32 32', '32 32', '0 -32'].map((place) => ({
+              position: `${place} 0`,
+              uvs: '0 0',
+              vertexisland: 1,
+            })),
+            faces: [[0, 1, 2]],
+            bones: [{ id: 1, origin: '0 0 0', angles: '0 0 0', parent: -1 }],
+            vertexislands: [{ id: 1, clippingmaskid: 4 }],
+            clippingmasks: [{ id: 4, texture: 'masks/shade' }],
+          },
+          animations: [],
+        }
+        const file = writeModelFile(source, 'Hero_puppet.json', Buffer.from(JSON.stringify(puppet)))
+        await withFeatures(features, async () => {
+          expect(await add(file)).toMatchObject({ success: true })
+        })
+        expect(readMdl(read('models/hero_puppet.mdl')).masks).toEqual(masks)
+        expect(json('models/hero_puppet.json').puppet.clippingmasks).toMatchObject([{ id: 4 }])
+        // Still there after the edits that clear away old masks
+        expect(await app.run(save('Later'))).toMatchObject({ success: true })
+        expect(read('materials/masks/shade.tex').length).toBeGreaterThan(0)
+      },
+    )
 
     it('keeps a puppet edited here as Wallpaper Engine does, and gives it back', async () => {
       writeMaterial(project, 'hero', [255, 0, 0], 64)
