@@ -21,7 +21,9 @@ Usage: lovely [options] [wallpaper]
                                         have none.
   --scaling <stretch|fit|fill|default>  How the wallpaper is fitted to its screen or window; given
                                         before any screen, it becomes the starting value for every
-                                        screen named after it. Default default.
+                                        screen named after it. fit shows all of it, with bars
+                                        (it sets --edge blank); fill, the default, covers the
+                                        screen.
   --edge, --clamp <extend|blank|tile>   How the wallpaper's texture edges are treated; placed and
                                         inherited the same way as --scaling. Default extend. Takes
                                         extend | blank | tile; the old values clamp | border |
