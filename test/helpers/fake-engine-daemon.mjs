@@ -11,6 +11,7 @@ const [logDir, ...argv] = process.argv.slice(2)
 const socketPath = argv[argv.indexOf('--socket') + 1]
 const state = { argv, commands: [], screens: {}, global: {} }
 const file = path.join(logDir, `daemon.${process.pid}.json`)
+const looked = new WeakSet()
 const save = () => {
   fs.writeFileSync(`${file}.tmp`, JSON.stringify(state))
   fs.renameSync(`${file}.tmp`, file)
@@ -62,6 +63,21 @@ createServer((socket) => {
     state.commands.push(command)
     if (command.cmd === 'show') {
       socket.write(`${JSON.stringify({ id: command.id, ok: true, status: 'accepted' })}\n`)
+    }
+    if (command.cmd === 'status') {
+      // A screen has its picture a moment after its first show: at the second look
+      const screens = Object.fromEntries(
+        Object.entries(state.screens).map(([screen, shown]) => {
+          const covered = looked.has(shown)
+          looked.add(shown)
+          return [screen, { connected: true, covered }]
+        }),
+      )
+      save()
+      socket.write(
+        `${JSON.stringify({ id: command.id, ok: true, status: 'done', result: { screens } })}\n`,
+      )
+      return
     }
     const error = run(command)
     save()

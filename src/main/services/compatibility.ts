@@ -1,5 +1,3 @@
-import type { EventEmitter } from 'node:events'
-import type { Readable } from 'node:stream'
 import { Array as Arr, Clock, Context, Effect, Fiber, FiberSet, Layer } from 'effect'
 import { hostCommandExists } from '../utils/host'
 import type { ProbeResult } from '@wallpaperx/contracts/renderer'
@@ -21,16 +19,7 @@ import {
   recordScan,
 } from './compatibility.sql'
 import { parseStderrToStatus } from './compatibility.utils'
-
-/**
- * What the check reads of a backend: its stderr and how it ended. A process, or
- * the part of a shared one's output that belongs to a wallpaper.
- */
-export interface BackendOutput {
-  stderr: Readable | null
-  on: EventEmitter['on']
-  off: EventEmitter['off']
-}
+import type { BackendOutput } from './compatibility.types'
 
 /**
  * How each wallpaper runs on this machine: what a probe or a running backend

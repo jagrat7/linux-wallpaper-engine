@@ -25,6 +25,7 @@ import type {
 import {
   BACKEND,
   DAEMON_COMMAND_TIMEOUT_MS,
+  DAEMON_COVERED_TIMEOUT_MS,
   DAEMON_CRASH_WINDOW_MS,
   DAEMON_READY_POLL_MS,
   DAEMON_READY_TIMEOUT_MS,
@@ -103,6 +104,9 @@ export class EngineDaemon {
           }
         }
         if (reload.length > 0) yield* this.load(reload, wallpaperId, args)
+        // Another renderer may draw there, and is stopped once this answers
+        const fresh = reload.filter((screen) => !this.screens.has(screen))
+        if (fresh.length > 0) yield* this.untilCovered(fresh)
         const paused = screens.filter((screen) => this.screens.get(screen)?.paused)
         if (paused.length > 0) yield* this.command('resume', { screens: paused })
         for (const screen of screens) {
@@ -152,6 +156,24 @@ export class EngineDaemon {
     output.emit('exit', 1, null)
     if (this.closed) return yield* quitting()
     return yield* new StartFailed({ message: reply.error })
+  })
+
+  /** Wait until `screens` have a picture on them. One that is not connected never gets any. */
+  private readonly untilCovered = Effect.fnUntraced(function* (
+    this: EngineDaemon,
+    screens: readonly string[],
+  ) {
+    const deadline = (yield* Clock.currentTimeMillis) + DAEMON_COVERED_TIMEOUT_MS
+    while ((yield* Clock.currentTimeMillis) < deadline) {
+      const reply = yield* this.command('status', {})
+      if (!reply.ok) return
+      const bare = screens.some((screen) => {
+        const state = reply.result?.screens?.[screen]
+        return state?.connected === true && state.covered === false
+      })
+      if (!bare) return
+      yield* Effect.sleep(DAEMON_READY_POLL_MS)
+    }
   })
 
   /** The session of one screen, until a later `show` takes the screen over. */
@@ -267,7 +289,9 @@ export class EngineDaemon {
       Deferred.doneUnsafe(
         waiting,
         Exit.succeed<DaemonReply>(
-          line.ok ? { ok: true } : { ok: false, error: line.error ?? 'It could not be shown' },
+          line.ok
+            ? { ok: true, result: line.result }
+            : { ok: false, error: line.error ?? 'It could not be shown' },
         ),
       )
     })

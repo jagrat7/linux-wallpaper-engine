@@ -38,7 +38,13 @@ export interface DaemonScreen {
 }
 
 /** The daemon's answer to one command. */
-export type DaemonReply = { ok: true } | { ok: false; error: string }
+export type DaemonReply = { ok: true; result?: DaemonStatus } | { ok: false; error: string }
+
+/** The part of the daemon's `status` the app reads. */
+export interface DaemonStatus {
+  /** `covered` once the screen has a picture on it. */
+  screens?: Record<string, { connected?: boolean; covered?: boolean }>
+}
 
 /** One line the daemon sends. A slow command answers `accepted` before its real answer. */
 export interface DaemonLine {
@@ -46,6 +52,7 @@ export interface DaemonLine {
   ok?: boolean
   status?: string
   error?: string
+  result?: DaemonStatus
 }
 
 /** The running daemon and the one connection to it. */

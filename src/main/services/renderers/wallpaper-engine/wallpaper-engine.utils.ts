@@ -190,6 +190,9 @@ export const DAEMON_READY_TIMEOUT_MS = 5000
 /** How often its socket is tried while it starts. */
 export const DAEMON_READY_POLL_MS = 25
 
+/** How long a screen may take to get its first picture. The daemon gives a wallpaper five seconds. */
+export const DAEMON_COVERED_TIMEOUT_MS = 6000
+
 /** How long one command may take. A large scene loads before `show` answers. */
 export const DAEMON_COMMAND_TIMEOUT_MS = 30_000
 

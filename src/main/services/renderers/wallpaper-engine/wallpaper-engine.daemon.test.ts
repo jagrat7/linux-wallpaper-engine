@@ -127,6 +127,15 @@ it(
   timeout(60_000),
 )
 
+it('answers for a screen it did not draw yet only once a picture covers it', async () => {
+  const [one] = SCREENS
+  await show([one], GOOD[0])
+  expect(commandsSince(0)).toEqual(['show', 'status', 'status'])
+  const before = daemon().commands.length
+  await show([one], GOOD[1])
+  expect(commandsSince(before)).toEqual(['show'])
+})
+
 describe('settings', () => {
   it('changes volume and the like while the wallpaper plays on, and loads it again only for the rest', async () => {
     const [one, two] = SCREENS
