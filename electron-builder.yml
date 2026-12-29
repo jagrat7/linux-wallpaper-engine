@@ -107,6 +107,8 @@ rpm:
     - (pulseaudio-libs or libpulse0)
     - (libglvnd-glx or Mesa-libGL1)
     - (libglvnd-egl or Mesa-libEGL1)
+    - (libgcrypt or libgcrypt20)
+    - (libgpg-error or libgpg-error0)
 
 # Where the AppImage looks for updates (src/main/services/updater.ts). electron-builder
 # writes app-update.yml into the app and latest-linux.yml next to the packages; the
