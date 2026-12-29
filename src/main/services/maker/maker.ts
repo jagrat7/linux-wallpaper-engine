@@ -1,21 +1,27 @@
-import { nativeImage } from 'electron'
+import { app, nativeImage } from 'electron'
 import * as fs from 'node:fs/promises'
-import { Context, Effect, Fiber, FiberSet, Layer, Schema, Semaphore } from 'effect'
+import * as path from 'node:path'
+import { Context, Effect, Fiber, FiberSet, Layer, Queue, Schema, Semaphore, Stream } from 'effect'
 import {
   MakerAction,
   MakerProjectId,
   type MakerRender,
   type MakerResult,
   type MakerSnapshot,
+  type MakerVideoInput,
+  type MakerVideoProgress,
 } from '@wallpaperx/contracts/maker'
 import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
+import { VideoFailed } from '../../../shared/rpc/maker'
 import { fromPromise } from '../../utils/effect'
 import {
   installProjectsDir,
   captureProject,
+  readProject,
   readProjects,
   showInPreview,
 } from '../../utils/maker-project'
+import { ffmpegEncoders, renderVideo as encodeVideo, videoFormats } from '../../utils/maker-video'
 import { BackendService } from '../backends/backend'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
@@ -57,6 +63,13 @@ export class MakerService extends Context.Service<
      * replaces the project's preview image unless the author picked a custom cover.
      */
     render(id: string): Effect.Effect<MakerRender>
+
+    /**
+     * Writes a saved project to a video file with the user's ffmpeg, drawn off screen at an exact
+     * frame rate and without sound, while the stream runs. It answers how far it is, and last where
+     * the file is. Ending the stream early cancels it and leaves nothing behind. One at a time.
+     */
+    renderVideo(input: MakerVideoInput): Stream.Stream<MakerVideoProgress, VideoFailed>
   }
 >()('wallpaperx/MakerService') {
   static readonly layer = Layer.effect(
@@ -112,9 +125,10 @@ export class MakerService extends Context.Service<
 
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const [{ installed, accepts, canAnimateModels }, projects] = yield* Effect.all(
+        const [{ installed, accepts, canAnimateModels }, encoders, projects] = yield* Effect.all(
           [
             engine,
+            Effect.promise(ffmpegEncoders),
             files.withPermit(Effect.promise(async () => (found ? readProjects(found.root) : []))),
           ],
           { concurrency: 'unbounded' },
@@ -128,6 +142,7 @@ export class MakerService extends Context.Service<
           canWrapLoop: accepts.includes('wraploop'),
           canAnimateLayers: accepts.includes('layer-keyframes'),
           canRunEvents: accepts.includes('animation-events'),
+          videoFormats: encoders && videoFormats(encoders),
           projects,
         } satisfies MakerSnapshot
       })
@@ -219,7 +234,52 @@ export class MakerService extends Context.Service<
           ),
         )
 
-      return MakerService.of({ snapshot, mutate, render })
+      // One permit, as each video takes the whole graphics card and every core
+      const videoTurn = yield* Semaphore.make(1)
+      const renderVideo = ({ id, folder, ...video }: MakerVideoInput) =>
+        Stream.callback<MakerVideoProgress, VideoFailed>((progress) =>
+          Effect.gen(function* () {
+            const { root, assetsDir } = yield* folders
+            const { accepts } = yield* engine
+            if (!accepts.includes('--headless') || !accepts.includes('--frame-stream')) {
+              return yield* Effect.fail(
+                new Error('Update linux-wallpaperengine in Settings to render videos.'),
+              )
+            }
+            const encoders = yield* Effect.promise(ffmpegEncoders)
+            if (!encoders) return yield* Effect.fail(new Error('FFmpeg is not installed.'))
+            const dir = path.join(root, id)
+            const { document } = yield* files.withPermit(fromPromise(() => readProject(id, dir)))
+            const abort = new AbortController()
+            const writing = encodeVideo({
+              projectDir: dir,
+              assetsDir,
+              title: document.title,
+              folder: folder || app.getPath('videos'),
+              encoders,
+              video,
+              signal: abort.signal,
+              onProgress: (state) => Queue.offerUnsafe(progress, state),
+            })
+            yield* fromPromise(() => writing).pipe(
+              // Cancelled once both programs stopped and the unfinished file is gone
+              Effect.onInterrupt(() =>
+                Effect.promise(() => {
+                  abort.abort()
+                  return writing.catch(() => undefined)
+                }),
+              ),
+            )
+            Queue.endUnsafe(progress)
+          }).pipe(
+            (writing) => videoTurn.withPermit(writing),
+            Effect.mapError(
+              (error) => new VideoFailed({ message: message(error, 'The video was not written') }),
+            ),
+          ),
+        )
+
+      return MakerService.of({ snapshot, mutate, render, renderVideo })
     }),
   )
 }

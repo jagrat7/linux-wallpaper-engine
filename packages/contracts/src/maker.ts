@@ -989,6 +989,56 @@ export const MakerAction = Schema.Union([
 ])
 export type MakerAction = typeof MakerAction.Type
 
+/**
+ * What a project can be rendered to. Wallpaper Engine's own list, less its two other AVI pixel
+ * formats, with the sheet of PNG frames last. `bitrate` marks the ones that take one.
+ */
+export const MAKER_VIDEO_FORMATS = [
+  { id: 'mp4_h264', label: 'MP4 (H.264)', extension: 'mp4', bitrate: true },
+  { id: 'mp4_h265', label: 'MP4 (H.265)', extension: 'mp4', bitrate: true },
+  { id: 'webm_vp9', label: 'WebM (VP9)', extension: 'webm', bitrate: true },
+  { id: 'webm_vp8', label: 'WebM (VP8)', extension: 'webm', bitrate: true },
+  { id: 'gif', label: 'GIF', extension: 'gif', bitrate: false },
+  { id: 'avi', label: 'AVI (lossless, large)', extension: 'avi', bitrate: false },
+  { id: 'png', label: 'PNG sequence', extension: null, bitrate: false },
+] as const
+export type MakerVideoFormat = (typeof MAKER_VIDEO_FORMATS)[number]['id']
+
+/** The longest video that can be rendered, in seconds. */
+export const MAKER_MAX_VIDEO_SECONDS = 600
+export const MAKER_MAX_VIDEO_FPS = 120
+const VideoSide = Schema.Int.check(Schema.isBetween({ minimum: 16, maximum: 8192 }))
+
+/** A project to render to a video file, and how. */
+export const MakerVideoInput = Schema.Struct({
+  id: MakerProjectId,
+  format: Schema.Literals(MAKER_VIDEO_FORMATS.map(({ id }) => id)),
+  /** Rounded up to an even size, as most video formats need one. */
+  width: VideoSide,
+  height: VideoSide,
+  fps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAKER_MAX_VIDEO_FPS })),
+  /** Length in seconds. */
+  duration: Schema.Finite.check(
+    Schema.isGreaterThan(0),
+    Schema.isLessThanOrEqualTo(MAKER_MAX_VIDEO_SECONDS),
+  ),
+  /** Seconds the end fades into the start, so the video loops without a jump; 0 for none. */
+  blend: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 60 })),
+  /** Bits a second, for the formats that take a bitrate. */
+  bitrate: Schema.Int.check(Schema.isBetween({ minimum: 100_000, maximum: 500_000_000 })),
+  /** The folder to write to; the user's videos folder when left out. */
+  folder: Schema.optional(Schema.String),
+})
+export type MakerVideoInput = typeof MakerVideoInput.Type
+
+/** How far a video is, and once it is written, where. */
+export interface MakerVideoProgress {
+  frame: number
+  frames: number
+  /** The finished file, or the folder of a PNG sequence. */
+  path?: string
+}
+
 /** The folders of an installed Wallpaper Engine the maker works in. */
 export interface MakerInstall {
   /** The Wallpaper Engine editor's own project folder, which projects are written to. */
@@ -1020,6 +1070,8 @@ export interface MakerSnapshot {
   canAnimateLayers: boolean
   /** Whether the renderer calls `animationEvent` in a layer's scripts. */
   canRunEvents: boolean
+  /** The formats the installed ffmpeg can write a video in. Null without ffmpeg. */
+  videoFormats: MakerVideoFormat[] | null
   projects: MakerProject[]
 }
 

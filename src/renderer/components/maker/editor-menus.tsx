@@ -2,6 +2,7 @@ import { useAtomSet } from '@effect/atom-react'
 import { useNavigate } from '@tanstack/react-router'
 import {
   BookOpen,
+  Clapperboard,
   CopyPlus,
   FileOutput,
   Files,
@@ -48,6 +49,7 @@ export function EditorMenus({
   actions,
   selected,
   open,
+  renderVideo,
   remove,
   save,
   browse,
@@ -65,6 +67,7 @@ export function EditorMenus({
   actions: LayerActions
   selected: MakerLayer | null
   open: (kind: ProjectOperation['kind']) => void
+  renderVideo: () => void
   remove: () => void
   save: () => void
   browse: () => void
@@ -126,6 +129,10 @@ export function EditorMenus({
           <DropdownMenuItem onSelect={() => open('export')}>
             <FileOutput />
             Export for Wallpaper Engine…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={renderVideo}>
+            <Clapperboard />
+            Render video…
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => open('settings')}>
             <Settings2 />
