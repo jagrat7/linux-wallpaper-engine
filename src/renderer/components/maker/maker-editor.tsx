@@ -75,6 +75,7 @@ import { EffectsPane } from './effects-pane'
 import { LayerList } from './layer-list'
 import { useLayerActions } from './layer-menu'
 import { LayerOverlay } from './layer-overlay'
+import { ParticlePresetContext } from './particle-context'
 import { PathOverlay } from './path-overlay'
 import { PathContext } from './path-context'
 import { Timeline } from './timeline'
@@ -122,6 +123,10 @@ const importTextureCalls = rpcCalls((action: Extract<MakerAction, { kind: 'addIm
   call('maker.mutate', action),
 )
 
+const readParticlesCalls = rpcCalls((action: Extract<MakerAction, { kind: 'readParticles' }>) =>
+  call('maker.mutate', action),
+)
+
 /** Edits one project, keeping its live preview, tools and undo history together. */
 export function MakerEditor({
   project,
@@ -145,6 +150,7 @@ export function MakerEditor({
   // A picked scene package with several models, and which they are
   const [modelChoice, setModelChoice] = useState<{ path: string; models: string[] } | null>(null)
   const importTextureFile = useAtomCall(importTextureCalls)
+  const readParticles = useAtomCall(readParticlesCalls)
   // The picture whose effect palette replaces its settings in the side panel, while it is open
   const [browsing, setBrowsing] = useState<number | null>(null)
   const [pathEdit, setPathEdit] = useState<number>()
@@ -279,6 +285,16 @@ export function MakerEditor({
       setMessage(error instanceof Error ? error.message : 'The picture could not be added')
       return null
     }
+  }
+
+  const readParticlePreset = async (preset: string) => {
+    setMessage(null)
+    const result = await readParticles({ kind: 'readParticles', id: project.id, preset }).catch(
+      () => null,
+    )
+    if (result?.success && result.system) return result.system
+    setMessage(result && !result.success ? result.error : 'The particle preset could not be opened')
+    return null
   }
 
   const masks = useMaskPainting({
@@ -621,33 +637,35 @@ export function MakerEditor({
                   </span>
                 ),
                 children: (
-                  <EffectsPane
-                    document={document}
-                    layer={selected}
-                    part={part}
-                    change={change}
-                    browsing={palette !== null}
-                    onAddEffect={(name) => {
-                      if (!palette) return
-                      // Focus follows the new effect to its row, as the palette closes
-                      let effectId: number | undefined
-                      flushSync(() =>
-                        change((current) => {
-                          const next = addEffect(current, palette.id, name)
-                          const added = next.layers.find((layer) => layer.id === palette.id)
-                          effectId = added && makerLayerEffects(added).at(-1)?.id
-                          select(palette.id, effectId)
-                          return next
-                        }),
-                      )
-                      if (effectId !== undefined) focusRow(`${palette.id}:${effectId}`)
-                    }}
-                    onClosePalette={closePalette}
-                    onRemoveEffect={(effectId) =>
-                      selected && removeEffectFrom(selected.id, effectId)
-                    }
-                    focusText={newText === selected?.id}
-                  />
+                  <ParticlePresetContext value={readParticlePreset}>
+                    <EffectsPane
+                      document={document}
+                      layer={selected}
+                      part={part}
+                      change={change}
+                      browsing={palette !== null}
+                      onAddEffect={(name) => {
+                        if (!palette) return
+                        // Focus follows the new effect to its row, as the palette closes
+                        let effectId: number | undefined
+                        flushSync(() =>
+                          change((current) => {
+                            const next = addEffect(current, palette.id, name)
+                            const added = next.layers.find((layer) => layer.id === palette.id)
+                            effectId = added && makerLayerEffects(added).at(-1)?.id
+                            select(palette.id, effectId)
+                            return next
+                          }),
+                        )
+                        if (effectId !== undefined) focusRow(`${palette.id}:${effectId}`)
+                      }}
+                      onClosePalette={closePalette}
+                      onRemoveEffect={(effectId) =>
+                        selected && removeEffectFrom(selected.id, effectId)
+                      }
+                      focusText={newText === selected?.id}
+                    />
+                  </ParticlePresetContext>
                 ),
               }}
               position={{
@@ -692,6 +710,7 @@ export function MakerEditor({
                     seek={editor.seek}
                     canWrapLoop={snapshot.canWrapLoop}
                     canAnimateLayers={snapshot.canAnimateLayers}
+                    canDrawParticles={snapshot.canDrawParticles}
                     canRunEvents={snapshot.canRunEvents}
                     live={isElectronRenderer() && snapshot.canEditLive && snapshot.canStream}
                   />

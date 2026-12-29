@@ -238,6 +238,7 @@ describe('MakerService', () => {
       canEditLive: true,
       canWrapLoop: true,
       canAnimateLayers: true,
+      canDrawParticles: false,
       canRunEvents: true,
       projects: [{ id: ID, path: project, document: { title: 'Dusk' } }],
     })

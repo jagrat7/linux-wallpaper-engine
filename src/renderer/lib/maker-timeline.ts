@@ -18,6 +18,7 @@ import {
   type MakerKey,
   type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
+import { movableParticlePoints } from '@wallpaperx/maker-particles'
 import { changeEffect, changeLayer } from './maker'
 
 type Owner = Pick<MakerEffectInstance, 'tracks' | 'animations'>
@@ -38,7 +39,11 @@ interface Channel {
   bound: boolean
 }
 
-export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
+export function channels(
+  layer: MakerLayer | null,
+  canAnimateLayers = false,
+  canDrawParticles = false,
+) {
   const result: Channel[] = []
   if (!layer || !isMakerLayerTurnable(layer)) return result
   function add(
@@ -101,6 +106,8 @@ export function channels(layer: MakerLayer | null, canAnimateLayers = false) {
       add(layer, field, label, layer.overrides?.[field] ?? 1, range)
     }
     add(layer, 'colorn', 'Color', layer.overrides?.color ?? '1 1 1', unit, 0, true)
+    for (const { id, key, offset } of canDrawParticles ? movableParticlePoints(layer.system) : [])
+      add(layer, key, `Control point ${id}`, offset, { step: 1 })
     return result
   }
   if (layer.kind === 'image') {
@@ -233,7 +240,7 @@ export function configureAnimation(
   const { property } = channel
   // The renderer only limits what is offered, so every axis takes part here
   const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null
-  const axes = channels(layer, true).filter((axis) => axis.effect === channel.effect)
+  const axes = channels(layer, true, true).filter((axis) => axis.effect === channel.effect)
   const parent = settings.parent
   const linking = parent && parent !== channel.owner.animations?.[property]?.parent
   if (linking) {

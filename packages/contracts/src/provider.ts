@@ -129,6 +129,7 @@ export const WALLPAPER_ENGINE_BACKEND: Backend = {
       'layer-keyframes',
       'animation-events',
       'local-web',
+      'particle-elements',
     ],
     // The fork's release this version of the app was released with. The app's
     // release workflow refuses to ship while it is behind the fork's latest

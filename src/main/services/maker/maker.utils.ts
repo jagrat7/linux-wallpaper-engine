@@ -8,6 +8,7 @@ import {
   MAKER_MASK_DIR,
   MAKER_MEDIA_EXTENSIONS,
   MAKER_MAX_IMAGE_SIDE,
+  MAKER_PARTICLE_PRESETS,
   MAKER_SOUND_EXTENSIONS,
   makerProjectId,
   makerTextureStem,
@@ -32,6 +33,7 @@ import {
 } from '../../utils/maker-project'
 import { copyMedia, openWallpaper } from '../../utils/maker-open'
 import { readOriginal, type MakerOriginal } from '../../utils/maker-source'
+import { readParticlePreset } from '../../utils/maker-particles'
 import { TEX_FLAGS, encodeTex } from '../../utils/tex'
 import { exists, freeAsset, freeName, toRgba } from './maker.files'
 import { addModel } from './maker.models'
@@ -350,6 +352,11 @@ export const writeAction = async (
   }
   if (action.kind === 'readTexture') {
     return { success: true, image: await readTexture(dir, action.texture) }
+  }
+  if (action.kind === 'readParticles') {
+    const preset = MAKER_PARTICLE_PRESETS.find(({ id }) => id === action.preset)
+    if (!preset) return { success: false, error: 'That particle preset no longer exists' }
+    return { success: true, system: await readParticlePreset(assetsDir, preset) }
   }
   await sweepMasks(dir)
   const write = async (document: MakerDocument) =>

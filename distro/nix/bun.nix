@@ -1714,6 +1714,7 @@
     hash = "sha512-eA/Lg7eQTLwTiNhGBav9Lik6qiTSv8IPAETIziGgjNjEiTviCcFHNFlUyDOIFTY7uIWraGgMl8THY3zPnikoRg==";
   };
   "@wallpaperx/contracts" = copyPathToStore ../../packages/contracts;
+  "@wallpaperx/maker-particles" = copyPathToStore ../../packages/maker-particles;
   "@wallpaperx/maker-path" = copyPathToStore ../../packages/maker-path;
   "@wallpaperx/provider-setup" = copyPathToStore ../../packages/provider-setup;
   "@wallpaperx/wallpaper-key" = copyPathToStore ../../packages/wallpaper-key;

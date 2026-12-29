@@ -1,5 +1,6 @@
 import { followedPath, followPose } from '@wallpaperx/maker-path'
 import { gifSheet, targa } from './maker-images'
+import { newParticleSystem } from './maker-particles'
 import { detachPath } from './maker-paths'
 import { curveKeys, sampleKeys } from '@wallpaperx/contracts/maker-animation'
 import {
@@ -37,6 +38,7 @@ import {
   type MakerUserProperty,
   type MakerValue,
 } from '@wallpaperx/contracts/maker'
+import { CUSTOM_PARTICLES, PARTICLE_PERSPECTIVE } from '@wallpaperx/contracts/maker-particles'
 
 // Edits to a maker document. Each returns a new document and leaves the one it was given
 // alone, so the editor can hand the result to React and to the save in one go.
@@ -493,6 +495,23 @@ export const addGroupLayer = (document: MakerDocument): MakerDocument => ({
 })
 
 export const addParticleLayer = (document: MakerDocument, presetId = 'snow-2'): MakerDocument => {
+  if (presetId === CUSTOM_PARTICLES) {
+    return {
+      ...document,
+      layers: [
+        ...document.layers,
+        {
+          kind: 'particle',
+          id: nextMakerId(document),
+          name: 'Particle system',
+          visible: true,
+          origin: [document.width / 2, document.height / 2],
+          preset: CUSTOM_PARTICLES,
+          system: newParticleSystem(),
+        },
+      ],
+    }
+  }
   // Snow storm shows at once in the preview; many presets fade in slowly
   const preset =
     MAKER_PARTICLE_PRESETS.find((candidate) => candidate.id === presetId) ??
@@ -1349,8 +1368,13 @@ export function layerBox(layer: MakerLayer, document: MakerDocument): CanvasBox 
   if (pose.tiltX) box.tiltX = pose.tiltX
   if (pose.tiltY) box.tiltY = pose.tiltY
   if (pose.rotation) box.rotation = pose.rotation
-  const preset = pose.kind === 'particle' && presetPerspective(pose.preset)
-  if (pose.kind !== 'group' && (pose.perspective ?? preset)) box.perspective = true
+  const deep =
+    pose.kind === 'particle' && pose.system
+      ? // A system made here has its own switch, whatever its layer had set for the preset
+        (Number(pose.system.values.flags ?? 0) & PARTICLE_PERSPECTIVE) !== 0
+      : pose.kind !== 'group' &&
+        (pose.perspective ?? (pose.kind === 'particle' && presetPerspective(pose.preset)))
+  if (deep) box.perspective = true
 
   // A caption turns about its origin, which its alignment puts off its middle
   const [x, y] = pose.origin
