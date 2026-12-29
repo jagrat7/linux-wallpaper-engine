@@ -18,6 +18,8 @@ import { usePlaylistEditor } from '@/hooks/use-playlist-editor'
 import { wallpapersByKey } from '@/lib/utils'
 import { useMemo, useCallback, useState, useRef } from 'react'
 
+const PANEL_RESIZE = { label: 'Resize playlist', storageKey: 'playlist-panel-width' }
+
 interface PlaylistEditorGridProps {
   editPlaylist?: Playlist | null
 }
@@ -161,6 +163,7 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
       />
 
       <WallpaperGridShell
+        resize={PANEL_RESIZE}
         details={
           <PlaylistPanel
             editor={editor}

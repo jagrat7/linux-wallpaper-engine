@@ -1,9 +1,11 @@
+import { useCallback, useState } from 'react'
 import { Moon, Palette, Sun, SunMoon, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/icon-button'
 import { Sortable, SortableHandle, SortableItem } from '@/components/ui/sortable'
 import { StillThumbnail } from '@/components/wallpaper/still-thumbnail'
 import { itemRef } from '@/hooks/use-playlist-editor'
-import { cn } from '@/lib/utils'
+import { cn, wallpaperGridStyle } from '@/lib/utils'
+import { WALLPAPER_GRID_GAP } from '@wallpaperx/contracts/grid'
 import type { PlaylistItem, PlaylistWhen } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
@@ -30,12 +32,16 @@ interface PlaylistOrderProps {
   onPick: (id: WallpaperKey) => void
 }
 
-const COLUMNS = 3
-/** Where the tiles of the first row, and of the others, grow from, so none grows out of the list. */
-const GROWS_FROM = [
-  ['origin-top-left', 'origin-top', 'origin-top-right'],
-  ['origin-left', 'origin-center', 'origin-right'],
-]
+const TILE_WIDTH = 96
+const columnsIn = (width: number) =>
+  Math.max(2, Math.floor((width + WALLPAPER_GRID_GAP) / (TILE_WIDTH + WALLPAPER_GRID_GAP)))
+
+/** Where a tile grows from, so none grows out of the list. */
+const growsFrom = (index: number, columns: number) => {
+  const column = index % columns
+  const side = column === 0 ? 'left' : column === columns - 1 ? 'right' : 'center'
+  return `${side} ${index < columns ? 'top' : 'center'}`
+}
 
 const WHEN_ICONS = { dark: Moon, light: Sun } as const
 const whenIcon = (when?: PlaylistWhen) => (when?.scheme ? WHEN_ICONS[when.scheme] : SunMoon)
@@ -56,6 +62,15 @@ export function PlaylistOrder({
   theme,
   onPick,
 }: PlaylistOrderProps) {
+  const [columns, setColumns] = useState(3)
+  const measure = useCallback((list: HTMLDivElement) => {
+    const update = () => setColumns(columnsIn(list.clientWidth))
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [])
+
   const timesSeen = new Map<string, number>()
   const tiles = items.map((item) => {
     const ref = itemRef(item)
@@ -97,7 +112,8 @@ export function PlaylistOrder({
       orientation="grid"
       value={tiles.map((tile) => tile.key)}
       onValueChange={reorder}
-      className="grid grid-cols-3 gap-1"
+      ref={measure}
+      style={wallpaperGridStyle(columns)}
     >
       {tiles.map(({ key, item }, index) => {
         const { title, thumbnail, missing } = describe(item)
@@ -109,10 +125,8 @@ export function PlaylistOrder({
             className="group/tile aspect-square hover:z-10 has-aria-expanded:z-10"
           >
             <div
-              className={cn(
-                'bg-muted relative size-full overflow-hidden transition-[scale] duration-150 ease-out group-hover/tile:scale-145 group-hover/tile:delay-75 group-has-aria-expanded/tile:scale-145 group-data-dragging/tile:scale-100 motion-reduce:transition-none',
-                GROWS_FROM[index < COLUMNS ? 0 : 1]?.[index % COLUMNS],
-              )}
+              style={{ transformOrigin: growsFrom(index, columns) }}
+              className="bg-muted relative size-full overflow-hidden transition-[scale] duration-150 ease-out group-hover/tile:scale-145 group-hover/tile:delay-75 group-has-aria-expanded/tile:scale-145 group-data-dragging/tile:scale-100 motion-reduce:transition-none"
             >
               <SortableHandle asChild className="touch-manipulation">
                 <button
