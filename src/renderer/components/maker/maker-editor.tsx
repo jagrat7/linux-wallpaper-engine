@@ -79,9 +79,11 @@ import { PathOverlay } from './path-overlay'
 import { PathContext } from './path-context'
 import { Timeline } from './timeline'
 import { MakerPreview, type PreviewHandle } from './maker-preview'
+import { OpenWallpaperDialog } from './open-wallpaper-dialog'
 import { MaskPainter } from './mask-painter'
 import { ModelChoiceDialog } from './model-choice-dialog'
 import { SaveStatus } from './save-status'
+import { SourceNotice } from './source-notice'
 import { SceneSettings } from './scene-settings'
 import { SceneScriptEditor } from './scene-script-editor'
 import { PositionPane } from './position-pane'
@@ -156,6 +158,7 @@ export function MakerEditor({
   }
   const [dialog, setDialog] = useState<ProjectOperation['kind'] | null>(null)
   const [renderingVideo, setRenderingVideo] = useState(false)
+  const [opening, setOpening] = useState(false)
   const [assets, setAssets] = useState(false)
   const browse = () => setAssets(true)
   const preview = useRef<PreviewHandle>(null)
@@ -300,7 +303,16 @@ export function MakerEditor({
   // Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step through the edits, outside text fields. While a mask
   // is painted, [ and ] resize the brush, I picks up a grey level and Escape puts the brush down
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (addingImage || event.defaultPrevented || dialog || assets || deleting || modelChoice) return
+    if (
+      addingImage ||
+      event.defaultPrevented ||
+      dialog ||
+      opening ||
+      assets ||
+      deleting ||
+      modelChoice
+    )
+      return
     if (
       event.target instanceof Element &&
       event.target.closest(
@@ -505,6 +517,7 @@ export function MakerEditor({
                 selected={selected}
                 open={setDialog}
                 renderVideo={() => setRenderingVideo(true)}
+                openWallpaper={() => setOpening(true)}
                 remove={() => setDeleting(true)}
                 save={() => void save()}
                 browse={browse}
@@ -528,6 +541,7 @@ export function MakerEditor({
                 title="Rename"
                 className="hover:border-input focus-visible:border-ring [field-sizing:content] h-9 w-auto max-w-md min-w-14 shrink border-transparent bg-transparent px-2 text-sm font-semibold shadow-none md:text-sm dark:bg-transparent"
               />
+              <SourceNotice document={document} pick={pick} />
               <SaveStatus saving={editor.saving} error={editor.error} onRetry={editor.retry} />
 
               <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -780,6 +794,7 @@ export function MakerEditor({
                 onClose={() => setAssets(false)}
               />
             )}
+            {opening && <OpenWallpaperDialog onClose={() => setOpening(false)} flush={flush} />}
             {dialog && (
               <ProjectDialog
                 operation={

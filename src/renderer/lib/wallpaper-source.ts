@@ -1,3 +1,4 @@
+import { MAKER_PROJECT_PREFIX } from '@wallpaperx/contracts/maker'
 import { providerDescriptor } from '@wallpaperx/contracts/provider'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
 import { isSteamProject } from '@wallpaperx/wallpaper-key'
@@ -37,3 +38,10 @@ export const wallpaperSource = (
       }
     : { label, detail: { kind: 'preset' } }
 }
+
+/** Whether Create can open a copy of a wallpaper: one of Wallpaper Engine's that isn't an app, not made here. */
+export const canOpenWallpaper = ({ provider, type, path }: Wallpaper): boolean =>
+  provider === 'steam' &&
+  type !== 'application' &&
+  type !== 'image' &&
+  !path.split('/').at(-1)?.startsWith(MAKER_PROJECT_PREFIX)

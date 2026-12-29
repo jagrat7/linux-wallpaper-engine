@@ -5,6 +5,7 @@ import {
   AlertCircle,
   BookOpen,
   ExternalLink,
+  FolderOpen,
   ImagePlus,
   Loader2,
   Package,
@@ -17,6 +18,7 @@ import { EmptyState } from '@/components/empty-state'
 import { ErrorMessage } from '@/components/error-message'
 import { DeleteProjectDialog } from '@/components/maker/delete-project-dialog'
 import { NewProjectTile } from '@/components/maker/new-project-tile'
+import { OpenWallpaperDialog } from '@/components/maker/open-wallpaper-dialog'
 import { ProjectCard } from '@/components/maker/project-card'
 import { ProjectDialog } from '@/components/maker/project-dialog'
 import { PageHeader } from '@/components/page-header'
@@ -47,6 +49,7 @@ function CreatePage() {
   const snapshot = dataOf(result)
   const active = useAtomValue(rpcQuery('wallpaper.getActiveWallpaper'), dataOf) ?? []
   const [dialog, setDialog] = useState<'new' | MakerProject | null>(null)
+  const [opening, setOpening] = useState(false)
   const [query, setQuery] = useState('')
   const [deleting, setDeleting] = useState<MakerProject | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -126,10 +129,16 @@ function CreatePage() {
     document.title.toLowerCase().includes(query.trim().toLowerCase()),
   )
   const onDesktop = new Set(active.map((entry) => entry.wallpaper.backgroundId))
+  const existing = (
+    <Button size="sm" variant="outline" onClick={() => setOpening(true)}>
+      <FolderOpen />
+      Open a wallpaper
+    </Button>
+  )
   const template = (
     <Button size="sm" variant="outline" onClick={() => setDialog('new')}>
       <PanelsTopLeft />
-      New 2D scene
+      New from template
     </Button>
   )
 
@@ -157,6 +166,7 @@ function CreatePage() {
               <BookOpen />
               Designer documentation
             </Button>
+            {projects.length > 0 && existing}
             {projects.length > 0 && template}
           </div>
         }
@@ -190,6 +200,7 @@ function CreatePage() {
                 Choose a picture
               </Button>
               {template}
+              {existing}
             </div>
           }
         />
@@ -232,6 +243,7 @@ function CreatePage() {
           onClose={() => setDialog(null)}
         />
       )}
+      {opening && <OpenWallpaperDialog onClose={() => setOpening(false)} />}
       <DeleteProjectDialog project={deleting} onClose={() => setDeleting(null)} />
     </div>
   )

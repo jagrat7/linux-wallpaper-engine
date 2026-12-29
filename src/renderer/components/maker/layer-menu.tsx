@@ -30,6 +30,7 @@ import { canFollow, setFollower } from '@/lib/maker-paths'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import {
   changeLayer,
+  canContain,
   layerGroup,
   layerLabel,
   layerLocked,
@@ -254,7 +255,12 @@ export function LayerMenu({
                       <Menu.Item
                         key={parent?.id ?? 'root'}
                         className={ITEM}
-                        disabled={locked || !!layer.follow || !!parent?.locked}
+                        disabled={
+                          locked ||
+                          !!layer.follow ||
+                          !!parent?.locked ||
+                          !canContain(document, parent?.id, layer.id)
+                        }
                         onSelect={() =>
                           change((current) => setLayerGroup(current, layer.id, parent?.id))
                         }

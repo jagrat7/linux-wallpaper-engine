@@ -6,6 +6,7 @@ import {
   Layers,
   Lightbulb,
   Music,
+  Package,
   Sparkles,
   Square,
   Type,
@@ -24,4 +25,5 @@ export const LAYER_ICONS = {
   group: Folder,
   path: Spline,
   composition: Layers,
+  kept: Package,
 } as const satisfies Record<NewLayerKind, unknown>

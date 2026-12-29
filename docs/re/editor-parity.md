@@ -32,6 +32,7 @@ The full list from the December 2026 parity review: open items first, then partl
 | 22 | Flag template and native export | [x] New projects include a Flag template. File → Export for Wallpaper Engine writes an independent native project with no maker.json. |
 | 23 | Steam 3D and Workshop templates | [ ] Open. Create imports OBJ, FBX, scene.pkg, puppets and compiled models, though it does not clone Steam's 3D starter wizard or Workshop publishing flow. |
 | 24 | Render a project to a video file (File → Render Video) | [x] MP4, WebM, GIF, AVI or a PNG sequence at an exact frame rate; see [Rendering to video](#rendering-to-video) |
+| 25 | Open projects not made in Create | [x] A copy of an editor project or an installed Workshop scene opens as editable layers; see [Opened wallpapers](#opened-wallpapers) |
 | — | Scene gravity and wind | Left out on purpose; see [Decision: scene gravity and wind](#decision-scene-gravity-and-wind) |
 
 Fixes made along the way: layer Y positions now match the renderer (#240), and the app warns when the renderer on your PATH is too old (#246).
@@ -64,6 +65,36 @@ How ours works (`src/main/utils/maker-video.ts`):
 - Blend renders that much longer: the video starts `blend` seconds in, and its end fades into the frames before its start. How Wallpaper Engine blends was not checked.
 
 Limits: `g_Daytime`, the clock scripts read, and the clock a video texture plays by still follow real time.
+
+## Opened wallpapers
+
+Create opens a scene made elsewhere as a new project: a folder with a `scene.json`, or a Workshop item whose files are in a `scene.pkg`. The original is only read. `src/main/utils/maker-open.ts` copies its files, and `src/main/utils/maker-import.ts` reads the scene into a document with one layer for every object.
+
+**Nothing Create doesn't know is lost.** `maker-source.json` keeps the wallpaper's own `scene.json` and `project.json`, and the document they were read as. A save generates the files twice, for that document and for the one being edited. What differs between the two is what the user changed, and only that is written over the original (`src/main/utils/maker-source.ts`). So:
+
+- A document nobody edited gives back the same `scene.json`, field by field. `bun dev/maker/open-roundtrip.ts` checks this for every installed Workshop scene.
+- Create can learn a new field without a migration. Older projects simply go on keeping it.
+- A layer or effect names the original it stands for (`source`), so a duplicate takes the unknown data along.
+- A project whose `maker-source.json` is gone refuses to save.
+
+Layers of a kind Create has no settings for become `kept` layers, which can be hidden, moved, renamed, reordered or removed. Effects outside the catalog keep their own `effect.json` and can be hidden, reordered or removed. Each layer, effect and scene lists what can't be edited (`limits`), as sentences.
+
+| In 158 installed scenes | Count |
+|---|---|
+| Layers, of which `kept` | 2,320, 20 (18 shapes, 2 cameras) |
+| Effects, of which not in the catalog | 2,026, 559 |
+
+Not editable yet: links from a user property to anything but visibility, opacity, a caption's text and color, effect values and scene options; keyframes with sloped handles; pictures an effect takes from a setting; settings that pick a file, folder, picture or shortcut; which path a layer follows; and which of a puppet's animations are on.
+
+The copy's `project.json` drops `workshopid`, `workshopurl`, `visibility`, `approved` and `monetization`, as the copy is not that item. Its Workshop id, title and author stay in `maker.json`.
+
+## Video and web projects
+
+**New from template** makes a project from a video or an HTML file, as Wallpaper Engine's editor does. A video is copied alone and a page with its folder. `project.json` gets the type `video` or `web` and there is no `scene.json`; in `maker.json` the document has `media` and no layers. A page's settings are edited by key, name, type and starting value (`src/renderer/components/maker/web-properties.tsx`), and the page reads them through `wallpaperPropertyListener.applyUserProperties`. Installed video and web wallpapers open as copies too.
+
+linux-wallpaperengine up to 1.4.0 crashes at a web page without a Workshop id, in Create and on the desktop, as its browser helper only knew the pages of the Workshop library. The fork's `parity/open-projects` registers the page being shown as well and lists `local-web` in its help. Without that, Create leaves out the preview and Apply for a page and says why.
+
+Not there yet: settings that pick a file or folder, group headings and conditions, and an editor for the page's own files.
 
 ## Keyframe animation and a timeline
 

@@ -50,6 +50,7 @@ export function EditorMenus({
   selected,
   open,
   renderVideo,
+  openWallpaper,
   remove,
   save,
   browse,
@@ -68,6 +69,8 @@ export function EditorMenus({
   selected: MakerLayer | null
   open: (kind: ProjectOperation['kind']) => void
   renderVideo: () => void
+  /** Copies a wallpaper made elsewhere into a project. */
+  openWallpaper: () => void
   remove: () => void
   save: () => void
   browse: () => void
@@ -101,6 +104,9 @@ export function EditorMenus({
           <DropdownMenuItem onSelect={all}>
             <FolderOpen />
             Open project<DropdownMenuShortcut>Ctrl+O</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem inset onSelect={openWallpaper}>
+            Open an installed wallpaper…
           </DropdownMenuItem>
           {recent.length > 0 && (
             <DropdownMenuSub>

@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { AlertCircle, ArrowLeft, Loader2, RotateCcw, SearchX } from 'lucide-react'
 import { EmptyState } from '@/components/empty-state'
 import { MakerEditor } from '@/components/maker/maker-editor'
+import { MediaEditor } from '@/components/maker/media-editor'
 import { Button } from '@/components/ui/button'
 import { dataOf, errorOf, isLoading, rpcQuery } from '@/lib/rpc'
 
@@ -73,5 +74,8 @@ function MakerEditorPage() {
   }
 
   // One editor per project: its state starts from the document on disk
+  if (project.document.media) {
+    return <MediaEditor key={project.id} project={project} snapshot={snapshot} />
+  }
   return <MakerEditor key={project.id} project={project} snapshot={snapshot} />
 }

@@ -39,6 +39,7 @@ import { PathSettings } from './path-settings'
 import { PuppetAnimations } from './puppet-animations'
 import { ExposeToggle } from './expose-toggle'
 import { FontEffectSettings } from './font-effect-settings'
+import { Limits } from './limits'
 import { InspectorRow } from './inspector-row'
 import { LightSettings } from './light-settings'
 import { PANEL_FIELD } from './number-field'
@@ -134,6 +135,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
     isMakerLayerTurnable(layer) ? layer : {}
   return (
     <div>
+      <Limits limits={layer.limits} />
       <InspectorRow label="Name">
         {() => (
           <NameField
@@ -179,7 +181,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
             )
           })}
           {layer.kind !== 'group' &&
-            (layer.kind === 'particle' ||
+            ((layer.kind === 'particle' && !layer.file) ||
               box.tiltX ||
               box.tiltY ||
               box.parentAxes ||
@@ -401,10 +403,13 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           <InspectorRow label="Preset">
             {(labelId) => (
               <SelectControl
-                options={MAKER_PARTICLE_OPTIONS.map((preset) => ({
-                  label: preset.label,
-                  value: preset.id,
-                }))}
+                options={[
+                  // One that came with an opened wallpaper, until another is picked
+                  ...(layer.preset === 'custom'
+                    ? [{ label: 'The wallpaper’s own', value: 'custom' }]
+                    : []),
+                  ...MAKER_PARTICLE_OPTIONS.map(({ id, label }) => ({ label, value: id })),
+                ]}
                 value={layer.preset}
                 labelledBy={labelId}
                 onChange={(id) =>
@@ -414,6 +419,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
                       ? {
                           ...current,
                           preset: preset.id,
+                          file: undefined,
                           name:
                             current.name ===
                             MAKER_PARTICLE_OPTIONS.find((entry) => entry.id === current.preset)

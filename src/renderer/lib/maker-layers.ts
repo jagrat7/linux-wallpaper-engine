@@ -16,6 +16,7 @@ import {
   keyed,
   layerBox,
   layerGroup,
+  layersWithin,
   layerLabel,
   layerLocked,
   moveLayer,
@@ -77,12 +78,26 @@ export function duplicateLayer(document: MakerDocument, id: number) {
     return layer
   }
   const duplicate = { ...copy(source), name: layerLabel(source) + ' copy' }
-  const members = isMakerGroup(source)
-    ? document.layers
-        .filter((layer) => layerGroup(layer) === id)
-        .map((member) => ({ ...copy(member), parent: duplicate.id }))
-    : []
-  return { ...document, layers: document.layers.toSpliced(index + 1, 0, ...members, duplicate) }
+  if (!isMakerGroup(source)) {
+    return { ...document, layers: document.layers.toSpliced(index + 1, 0, duplicate) }
+  }
+  const within = layersWithin(document, id)
+  const members = document.layers.filter((layer) => within.has(layer.id))
+  const copies = members.map(copy)
+  // Each goes in the copy of what the original is in
+  const ids = new Map([
+    [id, duplicate.id],
+    ...members.map((member, at) => [member.id, copies[at].id] as const),
+  ])
+  return {
+    ...document,
+    layers: document.layers.toSpliced(
+      index + 1,
+      0,
+      ...copies.map((member) => ({ ...member, parent: ids.get(member.parent ?? 0) })),
+      duplicate,
+    ),
+  }
 }
 
 /** Append independent instances. A deleted user property must not leave a phantom binding. */
@@ -138,6 +153,7 @@ export function canTransform(document: MakerDocument, layer: MakerLayer, tool: C
   )
     return false
   if (tool === 'select' || tool === 'move' || layer.kind === 'model') return true
+  if (layer.kind === 'kept') return false
   if (layer.kind === 'path') return true
   if (layer.kind === 'light') return tool === 'rotate' && layer.shape !== 'point'
   return !keyed(layer, tool === 'scale' ? 'scale' : 'angles')

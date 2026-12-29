@@ -201,6 +201,7 @@ const requestPreview = (id: string, ready: Promise<unknown> = Promise.resolve(),
       canAnimateLayers: help.includes('layer-keyframes'),
       canRunEvents: help.includes('animation-events'),
       videoFormats: null,
+      canPlayWeb: help.includes('local-web'),
       projects: [],
     }
   })
@@ -359,6 +360,7 @@ async function testScripts(id: string, document: MakerDocument) {
     canAnimateLayers: false,
     canRunEvents: false,
     videoFormats: null,
+    canPlayWeb: false,
     projects: [],
   })
   const response = await makerPreviewResponse(
@@ -1196,6 +1198,7 @@ describe('scene project generator', () => {
         canAnimateLayers: false,
         canRunEvents: false,
         videoFormats: null,
+        canPlayWeb: false,
         projects: [],
       }))
       return response.text()
@@ -2018,7 +2021,9 @@ describe('scene project generator', () => {
       expect.objectContaining({ animation: 7, blendin: true, blendout: false, blendtime: 0.5 }),
     ])
     expect(scene(playing({ frame: 1 }))).toEqual(scene(playing({})))
-    const [free, held] = [playing({}), playing({ frame: 1 })].map(bindDocument)
+    const [free, held] = [playing({}), playing({ frame: 1 })].map((document) =>
+      bindDocument(document),
+    )
     expect(held.shape).toBe(free.shape)
     expect(JSON.parse(free.values).default.WPX_31_lweframe).toBe('-1')
     expect(JSON.parse(held.values).default.WPX_31_lweframe).toBe('1')
