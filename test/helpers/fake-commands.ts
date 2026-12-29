@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { WALLPAPER_ENGINE_BACKEND, type Backend } from '@wallpaperx/contracts/provider'
 
 // Fake host programs for tests: a `linux-wallpaperengine` that stays alive, display
@@ -19,6 +20,8 @@ export interface FakeBin {
   binDir: string
   logDir: string
 }
+
+const FAKE_DAEMON = fileURLToPath(new URL('./fake-engine-daemon.mjs', import.meta.url))
 
 // Ends each call in a `<name>.calls` log, after its NUL-terminated arguments
 const CALL_END = '\x1e'
@@ -44,7 +47,7 @@ const fixture = (name: string) =>
 
 /**
  * What a backend prints for the help the app reads (`Backend.requires.helpArgs`):
- * `linux-wallpaperengine --help` as our fork's 1.2.0 release prints it, listing
+ * `linux-wallpaperengine --help` as our fork's 1.5.0 release prints it, listing
  * every flag the renderer and the maker pass, and `engineUpstream` as upstream's
  * `ApplicationContext.cpp` (read 2026-10-28) prints it, without `--headless` and
  * `--frame-stream`; `awww img --help` as clap prints it, from awww 0.12.1, and
@@ -100,6 +103,7 @@ export const printText = (text: string): string => `cat <<'LWE_TEXT_END'\n${text
  * that written to stderr, and one holding `backend-exits` dies after writing it.
  * `--help` prints the real help (`BACKEND_HELP.engine`) and exits, as the real one
  * does, so the app's check of its version passes and never leaves a backend running.
+ * `--check-model` says every file is a model it can draw.
  *
  * With `real`, the path of a real linux-wallpaperengine, it records its argv the
  * same way and then becomes that program, with the same pid and run marker, and
@@ -114,11 +118,14 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
         ? [
             `if [ "$*" = --help ]; then ${printText(BACKEND_HELP.engine)}\nexit 0; fi`,
             `if [ "$*" = --version ]; then printf '%s\\n' ${quote(WALLPAPER_ENGINE_BACKEND.requires?.since ?? '')}; exit 0; fi`,
+            'if [ "$1" = --check-model ]; then echo model; exit 0; fi',
           ]
         : []),
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       ...(real === undefined
         ? [
+            // The daemon, which takes its wallpapers over the socket
+            `case " $* " in *" --daemon "*) exec -a linux-wallpaperengine ${quote(process.execPath)} ${quote(FAKE_DAEMON)} ${quote(bin.logDir)} "$@";; esac`,
             'case " $* " in *exit-early*) echo "cannot load scene" >&2; exit 1;; esac',
             // A wallpaper folder can script the backend: what it writes to stderr, and whether it dies
             'for arg in "$@"; do',
@@ -180,7 +187,8 @@ const AWWW_NAMESPACE_OF_ARGS = [
  * (`awww.env`, one line a call). `img --help` prints `help`. Every other command
  * needs the daemon of its `--namespace` alive, or fails as the real one does
  * ("Socket file not found"). `img` refuses `--no-cache` when `help` lacks it,
- * with awww 0.12.1's message, and fails on an image path holding `exit-early`.
+ * with awww 0.12.1's message, and fails on an image path holding `exit-early` and on a
+ * screen with an `awww.fail.<screen>` file.
  * What each daemon shows is kept in `awww-daemon.<pid>.shown`, one
  * `<screen>\t<image>` line a draw and `<screen>\t-` a clear: read it with `awwwShown`.
  */
@@ -221,6 +229,7 @@ export const writeFakeAwww = (bin: FakeBin, help: string = BACKEND_HELP.awwwImgN
       `    ${refuseNoCache}`,
       '    image="${args[-1]}"',
       '    case "$image" in *exit-early*) echo "failed to decode image" >&2; exit 1;; esac',
+      `    if [ -e ${log}/"awww.fail.$outputs" ]; then echo "no such output" >&2; exit 1; fi`,
       `    for screen in \${outputs//,/ }; do printf '%s\\t%s\\n' "$screen" "$image" >> "$shown"; done`,
       '    ;;',
       `  clear) for screen in \${outputs//,/ }; do printf '%s\\t-\\n' "$screen" >> "$shown"; done ;;`,
@@ -416,6 +425,29 @@ export const callsOf = (bin: FakeBin, name: string): string[][] => {
   }
   return calls.slice(0, -1)
 }
+
+/** What a live fake daemon was started with, was told, and shows on each screen. */
+export interface FakeDaemon {
+  pid: number
+  argv: string[]
+  commands: { cmd: string; args?: Record<string, unknown> }[]
+  screens: Record<string, Record<string, unknown>>
+  global: Record<string, unknown>
+}
+
+/** Every fake `linux-wallpaperengine --daemon` of this run still alive. */
+export const liveDaemons = (bin: FakeBin): FakeDaemon[] =>
+  liveBackends(bin).flatMap(({ pid, args }) => {
+    if (!args.includes('--daemon')) return []
+    try {
+      const state = JSON.parse(
+        fs.readFileSync(path.join(bin.logDir, `daemon.${pid}.json`), 'utf8'),
+      ) as Omit<FakeDaemon, 'pid'>
+      return [{ pid, ...state }]
+    } catch {
+      return []
+    }
+  })
 
 // ── Processes ──────────────────────────────────────────────────────────────
 

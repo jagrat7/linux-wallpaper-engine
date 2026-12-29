@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from 'effect'
+import { Context, Effect, FiberSet, Layer } from 'effect'
 import type { KindRenderers, RendererId } from '@wallpaperx/contracts/provider'
 import type { IRenderer, ProbeResult } from '@wallpaperx/contracts/renderer'
 import type { DebugInfo } from '@wallpaperx/contracts/wallpaper'
@@ -66,6 +66,7 @@ export class RendererService extends Context.Service<
         settings,
         debugLog: makeDebugLog(settings),
         scope: yield* Effect.scope,
+        fork: yield* FiberSet.makeRuntime(),
       }
       const wallpaperEngine = new WallpaperEngineRenderer(deps)
       const renderers = {

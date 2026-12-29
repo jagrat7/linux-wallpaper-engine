@@ -31,6 +31,8 @@ export interface TestEnvOptions {
   monitors?: readonly FakeMonitor[]
   /** XDG_CURRENT_DESKTOP, which picks the system theme provider. */
   desktop?: string
+  /** A Wayland session, where one linux-wallpaperengine daemon draws every screen. An X11 one otherwise. */
+  wayland?: boolean
   /** Leave out the fake backend, as on a machine without linux-wallpaperengine (PATH holds no real one either). */
   noBackend?: boolean
   /**
@@ -115,6 +117,8 @@ const ENV_KEYS = [
   'XDG_STATE_HOME',
   'XDG_CACHE_HOME',
   'XDG_CURRENT_DESKTOP',
+  'XDG_RUNTIME_DIR',
+  'WAYLAND_DISPLAY',
   'DBUS_SESSION_BUS_ADDRESS',
   RUN_MARKER_VAR,
 ] as const
@@ -156,12 +160,16 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
     XDG_STATE_HOME: path.join(home, '.local/state'),
     XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_CURRENT_DESKTOP: options.desktop ?? 'test',
+    XDG_RUNTIME_DIR: root,
+    ...(options.wayland && { WAYLAND_DISPLAY: 'wayland-lwe-test' }),
     // No real session bus: the portal is the fake one or none
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(root, 'no-bus')}`,
     [RUN_MARKER_VAR]: runId,
   }
   const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]))
   Object.assign(process.env, vars)
+  // The machine running the tests may be a Wayland one; this one is only when asked
+  if (!options.wayland) delete process.env.WAYLAND_DISPLAY
 
   let disposed = false
   return {

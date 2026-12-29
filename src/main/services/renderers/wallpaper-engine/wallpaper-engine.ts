@@ -17,6 +17,7 @@ import {
   checkBackend,
   exitedEarly,
   killMatching,
+  layerShellProblem,
   overridesOf,
   pipeOutput,
   quitting,
@@ -25,21 +26,25 @@ import {
   wallpaperPathOf,
 } from '../renderer.utils'
 import type { Launch, OnExit, RendererDeps } from '../renderer.types'
+import { EngineDaemon } from './wallpaper-engine.daemon'
 import {
   BACKEND,
   PROBE_DRAIN_MS,
   PROBE_TIMEOUT_MS,
+  daemonSettings,
   engineArgs,
   probeArgs,
   screenPatterns,
+  showArgs,
   startOptions,
   wallpaperArgs,
 } from './wallpaper-engine.utils'
 
 /**
- * Shows Wallpaper Engine projects with `linux-wallpaperengine`, one process per
- * start: one for every screen showing the same wallpaper, or one window in
- * window mode (screen `'default'`). A screen item names its wallpaper by id, so
+ * Shows Wallpaper Engine projects with `linux-wallpaperengine`. On Wayland one
+ * daemon draws every screen (`EngineDaemon`). In window mode (screen
+ * `'default'`), on a desktop without a layer shell, and once the daemon could
+ * not start, each start gets a process of its own instead. A screen item names its wallpaper by id, so
  * each start finds the folder in the library and builds the command line from
  * the settings and the wallpaper's overrides as they are then. Owns the
  * backend's output and the compatibility check on a running backend. See
@@ -50,12 +55,18 @@ export class WallpaperEngineRenderer implements IRenderer {
 
   private processes = new BackendProcesses(BACKEND)
   private closed = false
+  private readonly daemon: EngineDaemon
+  // Set once the daemon could not start: each start gets its own process from then on
+  private daemonFailed = false
 
   /** `deps` holds the services it reads, from the renderer service's layer. */
-  constructor(private readonly deps: RendererDeps) {}
+  constructor(private readonly deps: RendererDeps) {
+    this.daemon = new EngineDaemon(deps)
+  }
 
   /**
-   * Start one backend for every screen in `screens`. A linux-wallpaperengine
+   * Show `item` on every screen in `screens`, on the daemon or with one backend
+   * of their own. A linux-wallpaperengine
    * that is missing, or too old to take every flag the app passes, is refused
    * first (`MissingBackend`, `UnusableBackend`). A wallpaper that dies
    * within a moment is `ExitedEarly`.
@@ -70,6 +81,9 @@ export class WallpaperEngineRenderer implements IRenderer {
     if (this.closed) return yield* quitting()
     if (screens.length === 0) return yield* new StartFailed({ message: 'No screens given' })
     yield* checkBackend(this.deps, WALLPAPER_ENGINE_BACKEND)
+
+    const drawn = yield* this.showOnDaemon(screens, item, onExit)
+    if (drawn) return drawn
 
     const launch = yield* this.launch(screens, item, onExit)
     // Shutdown killed it while it started
@@ -88,6 +102,7 @@ export class WallpaperEngineRenderer implements IRenderer {
     this: WallpaperEngineRenderer,
     { screens, item }: Parameters<IRenderer['clear']>[0],
   ) {
+    if (this.usesDaemon(screens)) yield* this.daemon.clear
     // A window-mode backend is found by the folder it was started with, or by the
     // playlist's name when a release before native playlists started it
     const windowed = screens.includes(WINDOW_SCREEN)
@@ -106,6 +121,7 @@ export class WallpaperEngineRenderer implements IRenderer {
   /** Kill every backend and compatibility probe this renderer started, and refuse new ones. */
   shutdown(): void {
     this.closed = true
+    this.daemon.shutdown()
     this.processes.killAll()
   }
 
@@ -162,6 +178,69 @@ export class WallpaperEngineRenderer implements IRenderer {
 
   // ── Private ────────────────────────────────────────────────────────────
 
+  private usesDaemon(screens: readonly string[]): boolean {
+    return (
+      !this.daemonFailed &&
+      !screens.includes(WINDOW_SCREEN) &&
+      layerShellProblem(process.env) === undefined
+    )
+  }
+
+  /** Show `item` on the daemon. Undefined when `screens` need a backend of their own. */
+  private readonly showOnDaemon = Effect.fnUntraced(function* (
+    this: WallpaperEngineRenderer,
+    screens: string[],
+    item: ScreenItem,
+    onExit: OnExit,
+  ) {
+    if (!this.usesDaemon(screens)) return undefined
+    const folder = yield* this.folderOf(item)
+    const { options, overrides, assetsDir, settings } = yield* this.setupOf(screens, item, folder)
+    return yield* this.daemon
+      .show({
+        screens,
+        wallpaperId: item.wallpaperId,
+        args: showArgs(options, overrides),
+        settings: daemonSettings(options, assetsDir, settings.wallpaperTransition),
+        onExit,
+      })
+      .pipe(
+        Effect.catchTag('DaemonUnavailable', ({ message }) => {
+          this.daemonFailed = true
+          return Effect.logWarning(
+            `[renderer] ${message}; each wallpaper gets a process of its own`,
+          ).pipe(Effect.as(undefined))
+        }),
+      )
+  })
+
+  /** The folder of `item`'s wallpaper; one the library does not have fails the start. */
+  private readonly folderOf = Effect.fnUntraced(function* (
+    this: WallpaperEngineRenderer,
+    item: ScreenItem,
+  ) {
+    const folder = yield* wallpaperPathOf(this.deps, item.wallpaperId)
+    if (folder !== null) return folder
+    return yield* new StartFailed({ message: 'This wallpaper is not in the library' })
+  })
+
+  /** How `item` plays now: the settings, its overrides and the assets folder. */
+  private readonly setupOf = Effect.fnUntraced(function* (
+    this: WallpaperEngineRenderer,
+    screens: readonly string[],
+    item: ScreenItem,
+    folder: string,
+  ) {
+    const settings = yield* settingsFor(this.deps, item)
+    return {
+      settings,
+      options: startOptions(settings, folder, screens),
+      overrides: yield* overridesOf(this.deps, item.wallpaperId),
+      assetsDir:
+        settings.assetsDir ?? (yield* this.deps.playlist.resolveWallpaperEngineAssetsDir()),
+    }
+  })
+
   /**
    * Spawn the backend showing `item` on `screens`, as a resource of the start,
    * so it dies with a start that fails. A wallpaper that dies within a moment is
@@ -174,10 +253,7 @@ export class WallpaperEngineRenderer implements IRenderer {
       item: ScreenItem,
       onExit: OnExit,
     ): Effect.fn.Return<Launch, StartError, Scope.Scope> {
-      const folder = yield* wallpaperPathOf(this.deps, item.wallpaperId)
-      if (folder === null) {
-        return yield* new StartFailed({ message: 'This wallpaper is not in the library' })
-      }
+      const folder = yield* this.folderOf(item)
       const launch = yield* this.launchWallpaper(screens, item, folder, onExit)
       if (!(yield* exitedEarly(launch.proc))) return launch
       if (this.closed) return yield* quitting()
@@ -200,11 +276,7 @@ export class WallpaperEngineRenderer implements IRenderer {
     folder: string,
     onExit: OnExit,
   ): Effect.fn.Return<Launch, StartFailed, Scope.Scope> {
-    const settings = yield* settingsFor(this.deps, item)
-    const options = startOptions(settings, folder, screens)
-    const overrides = yield* overridesOf(this.deps, item.wallpaperId)
-    const assetsDir =
-      settings.assetsDir ?? (yield* this.deps.playlist.resolveWallpaperEngineAssetsDir())
+    const { options, overrides, assetsDir } = yield* this.setupOf(screens, item, folder)
     const args = wallpaperArgs(screens, options, engineArgs(options, overrides, assetsDir))
     return yield* this.spawn(screens, args, item.wallpaperId, onExit)
   })

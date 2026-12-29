@@ -18,12 +18,12 @@ export const connectedScreens = (display: DisplayService['Service']): Effect.Eff
 /** How a `show` of one placement went: the screens it now shows on, or why it failed. */
 export const showOutcome = (result: ShowResult): MutationResult => {
   if (result.shown.length > 0) return { success: true, screens: result.shown }
-  // The placement starts last, after the rest of any session it stopped
-  const last = result.failed.at(-1)
+  // The placement starts first, before the rest of any session it takes a screen from
+  const first = result.failed[0]
   return {
     success: false,
-    ...(last?.message && { error: last.message }),
-    ...(last?.reason === 'missing-backend' && { missingBackend: true }),
+    ...(first?.message && { error: first.message }),
+    ...(first?.reason === 'missing-backend' && { missingBackend: true }),
   }
 }
 

@@ -16,6 +16,8 @@ export interface IRenderer {
   /**
    * Start showing `item` on `screens`. An expected failure is a `StartError`.
    * Starts all the screens or none, and each screen ends up in exactly one session.
+   * The screens can still have a session, of this renderer or another: it is
+   * drawn over, and the supervisor stops it afterwards.
    * Checks that its programs are installed before anything else. A backend it
    * spawned dies with it when it fails or is interrupted.
    * `onExit` is called if a backend dies by itself, with the screens it drew.

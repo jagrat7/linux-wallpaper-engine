@@ -715,6 +715,15 @@ const fixture = (name: string) =>
 const ENGINE_HELP = fixture('linux-wallpaperengine-help.txt')
 const UPSTREAM_ENGINE_HELP = fixture('linux-wallpaperengine-help-upstream.txt')
 const AWWW_IMG_HELP = fixture('awww-img-help.txt')
+const ENGINE_ACCEPTS = [
+  '--headless',
+  '--frame-stream',
+  '--properties-file',
+  '--check-model',
+  'wraploop',
+  'layer-keyframes',
+  'animation-events',
+]
 
 // The same, from a build before --disable-particles
 const OLD_ENGINE_HELP = ENGINE_HELP.split('\n')
@@ -756,12 +765,6 @@ describe('missingFlags', () => {
 describe('unusableReason', () => {
   it('passes a version whose help lists every flag the renderer passes', () => {
     expect(unusableReason(PACKAGED_ENGINE, ran(ENGINE_HELP))).toBeUndefined()
-  })
-
-  it('takes an engine without playlists of its own, as the app plays them', () => {
-    const help = ENGINE_HELP.replaceAll(/--(steam)?playlist\b/g, '')
-    expect(help).not.toMatch(/--(steam)?playlist/)
-    expect(unusableReason(PACKAGED_ENGINE, ran(help))).toBeUndefined()
   })
 
   it('names the missing flags and the release that has them', () => {
@@ -884,7 +887,7 @@ describe('outdatedReason', () => {
     expect(programFacts(FORK_ENGINE, ran(ENGINE_HELP), fromFork('1.0.0'))).toEqual({
       ...fromFork('1.0.0'),
       unusable: expect.stringContaining('1.0.0 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream', '--properties-file'],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(
       programFacts(FORK_ENGINE, ran(ENGINE_HELP), { source: { kind: 'path' } }, '1.1.9'),
@@ -892,7 +895,7 @@ describe('outdatedReason', () => {
       source: { kind: 'path' },
       version: '1.1.9',
       unusable: expect.stringContaining('1.1.9 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream', '--properties-file'],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(
       programFacts(
@@ -908,7 +911,7 @@ describe('outdatedReason', () => {
       source: { kind: 'aur', package: 'linux-wallpaperengine-fork-git' },
       version: '1.1.9',
       unusable: expect.stringContaining('1.1.9 is installed, 1.2.0 or later is needed'),
-      accepts: ['--headless', '--frame-stream', '--properties-file'],
+      accepts: ENGINE_ACCEPTS,
     })
   })
 })
@@ -924,14 +927,7 @@ describe('acceptedFlags', () => {
     ).toEqual(['--no-cache'])
     expect(acceptedFlags(AWWW_BACKEND, ran('', { timedOut: true }))).toBeUndefined()
     expect(acceptedFlags(PACKAGED_ENGINE, ran(UPSTREAM_ENGINE_HELP))).toEqual([])
-    expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual([
-      '--headless',
-      '--frame-stream',
-      '--properties-file',
-    ])
-    expect(
-      acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP + '\nScene features (layer-keyframes).')),
-    ).toContain('layer-keyframes')
+    expect(acceptedFlags(PACKAGED_ENGINE, ran(ENGINE_HELP))).toEqual(ENGINE_ACCEPTS)
     expect(acceptedFlags(IMAGE_BACKEND, ran('  --output\n  --image\n  --mode\n'))).toBeUndefined()
   })
 })
@@ -991,7 +987,7 @@ describe('programFacts', () => {
     expect(programFacts(PACKAGED_ENGINE, ran(OLD_ENGINE_HELP), origin)).toEqual({
       ...origin,
       unusable: expect.stringContaining('has no --disable-particles'),
-      accepts: ['--headless', '--frame-stream', '--properties-file'],
+      accepts: ENGINE_ACCEPTS,
     })
     expect(
       programFacts(PACKAGED_ENGINE, ran('', { code: null, signal: 'SIGSEGV' }), {

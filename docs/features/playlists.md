@@ -2,7 +2,7 @@
 
 Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On the first launch after the upgrade, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`.
 
-The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibers.md): one rotation per screen, saved in `playlist_rotations`, starts one `linux-wallpaperengine --bg <folder>` per item and replaces it at every switch. Nothing passes `--playlist`, and nothing writes Steam's `config.json`.
+The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibers.md): one rotation per screen, saved in `playlist_rotations`, and at every switch tells the one `linux-wallpaperengine --daemon` what to show on that screen (docs/adr/0018-one-engine-for-every-screen.md; a process per item on X11 and in window mode). Nothing passes `--playlist`, and nothing writes Steam's `config.json`.
 
 ## Sub-features
 

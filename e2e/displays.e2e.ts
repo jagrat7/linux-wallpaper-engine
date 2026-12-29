@@ -4,6 +4,7 @@ import { expect } from 'e2e'
 import type { AppSettings } from '@wallpaperx/contracts/app'
 import { SAMPLE_WALLPAPERS, flagValue, machineTest, test } from './fixture.ts'
 
+import { liveDaemons } from '../test/helpers/fake-commands.ts'
 const [aurora, neon] = SAMPLE_WALLPAPERS
 
 test('picks, pauses and stops wallpapers per display and on all of them', async ({
@@ -140,7 +141,9 @@ imageTest(
     await main.getByRole('button', 'Choose wallpaper').tap()
     await expect(card('sea')).toBeVisible()
     await card(aurora.title).tap()
-    await expect.poll(() => machine.backendsOn(machine.screenA)).toHaveLength(1)
+    // On Wayland one engine draws every screen
+    const drawn = () => liveDaemons(machine.env.bin).flatMap(({ screens }) => Object.keys(screens))
+    await expect.poll(drawn).toEqual([machine.screenA])
 
     // Only the image is not showing yet, so Random picks it
     await electron
