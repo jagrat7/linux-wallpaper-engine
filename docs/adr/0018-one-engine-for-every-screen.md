@@ -1,6 +1,6 @@
 # 18. One engine draws every screen
 
-Status: accepted, 2026-12-28. Amends ADR 0002 (what a session is for Wallpaper Engine) and ADR 0003 (when a replaced session stops, and what a failed start leaves). Needs Lovely 1.5.0.
+Status: accepted, 2026-12-28. Amends ADR 0002 (what a session is for Wallpaper Engine) and ADR 0003 (when a replaced session stops, and what a failed start leaves). Needs Lovely 1.5.0. Its program is called `lovely` since ADR 0019.
 
 ## Context
 

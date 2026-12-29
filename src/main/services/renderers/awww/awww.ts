@@ -55,7 +55,7 @@ import {
  * until the client draws on it. The daemon runs in the app's own namespace,
  * with `--no-cache` and its own cache folder that is emptied before it starts,
  * so it never brings back an image by itself. A screen it stops drawing is
- * cleared to transparent, so a `linux-wallpaperengine` or swaybg on that screen
+ * cleared to transparent, so a `lovely` or swaybg on that screen
  * shows. It is started with the first screen and stopped a moment
  * after the last one goes, and on quit. Each screen is its own session.
  * See docs/adr/0013-pick-the-image-renderer.md.

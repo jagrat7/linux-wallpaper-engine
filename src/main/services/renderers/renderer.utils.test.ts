@@ -35,7 +35,7 @@ beforeAll(async () => {
 })
 afterAll(() => env.dispose())
 
-/** Why a start of linux-wallpaperengine in `state` is refused, if it is. */
+/** Why a start of Lovely in `state` is refused, if it is. */
 const refusal = (state: Parameters<typeof tools.backendRefusal>[1]) => {
   const refused = tools.backendRefusal(WALLPAPER_ENGINE_BACKEND, state)
   return refused && { reason: refused.reason, message: refused.message }
@@ -43,7 +43,7 @@ const refusal = (state: Parameters<typeof tools.backendRefusal>[1]) => {
 
 describe('backendRefusal', () => {
   it('refuses a missing backend and a version the app cannot drive, and lets a broken one run', () => {
-    const unusable = `This version of linux-wallpaperengine cannot be used: \`linux-wallpaperengine\` has no --disable-particles. linux-wallpaperengine ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/lovely is needed.`
+    const unusable = `This version of Lovely cannot be used: \`lovely\` has no --disable-particles. Lovely ${WALLPAPER_ENGINE_BACKEND.requires?.since} or later from jagrat7/lovely is needed.`
     expect(refusal(undefined)).toEqual({
       reason: 'missing-backend',
       message: BACKEND_NOT_INSTALLED_ERROR_MESSAGE,

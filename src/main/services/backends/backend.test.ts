@@ -43,7 +43,7 @@ import { HEALTH_TIMEOUT_MS } from './backend.utils'
 // Installing a provider's backend (JAG-239) through the backend service, on a machine
 // whose PATH holds only fakes: pacman, paru, yay, nix and pkexec are guarded stubs that
 // fail until a test answers them, so nothing is ever installed and no password is asked.
-// The distribution is a generated os-release file. No linux-wallpaperengine is on PATH
+// The distribution is a generated os-release file. No Lovely is on PATH
 // until a fake installer writes one. pacman also answers who owns the program on PATH
 // (`-Qo`), as the app asks it to tell which package to update.
 
@@ -51,9 +51,9 @@ const env = createTestEnv({ noBackend: true, wallpapers: SAMPLE_WALLPAPERS })
 afterAll(() => env.dispose())
 
 const BIN = env.bin.binDir
-const BACKEND = path.join(BIN, 'linux-wallpaperengine')
+const BACKEND = path.join(BIN, 'lovely')
 const OS_RELEASE = path.join(env.root, 'os-release')
-const PACKAGE = 'linux-wallpaperengine-git'
+const PACKAGE = 'lovely-git'
 const TOOLS = ['pacman', 'paru', 'yay', 'nix', 'pkexec'] as const
 type Tool = (typeof TOOLS)[number]
 
@@ -75,10 +75,10 @@ const ENGINE_ACCEPTS = [
 const HEALTHY = `${printText(BACKEND_HELP.engine)}\nexit 0`
 const LOADER_ERRORS = [
   'error while loading shared libraries: libavcodec.so.61: cannot open shared object file: No such file or directory',
-  'symbol lookup error: /usr/bin/linux-wallpaperengine: undefined symbol: _ZN5boost6system',
-  "/usr/lib/libc.so.6: version `GLIBC_2.42' not found (required by linux-wallpaperengine)",
+  'symbol lookup error: /usr/bin/lovely: undefined symbol: _ZN5boost6system',
+  "/usr/lib/libc.so.6: version `GLIBC_2.42' not found (required by lovely)",
 ]
-const BROKEN = `echo "linux-wallpaperengine: ${LOADER_ERRORS[0]}" >&2; exit 127`
+const BROKEN = `echo "lovely: ${LOADER_ERRORS[0]}" >&2; exit 127`
 
 /** Bash that installs a backend running `body` at `file`, as a package manager would. */
 const installs = (body: string, file = BACKEND) =>
@@ -108,7 +108,7 @@ const setOs = (text: string) => fs.writeFileSync(OS_RELEASE, text)
 // one built from the AUR, which `-Qm` lists
 const ownedBy = (owner: 'pacman' | 'aur', version = 'r1520.a76a18a') => [
   {
-    args: `-Qo ${fs.realpathSync(BIN)}/linux-wallpaperengine`,
+    args: `-Qo ${fs.realpathSync(BIN)}/lovely`,
     stdout: `${BACKEND} is owned by ${PACKAGE} ${version}-1\n`,
   },
   {
@@ -133,10 +133,8 @@ const service = (announce: () => void = () => {}): Backends =>
     ),
   )
 const stateOf = async (backends: Backends): Promise<BackendState> => {
-  const state = (await Effect.runPromise(backends.query([PACKAGED_ENGINE]))).get(
-    'linux-wallpaperengine',
-  )
-  if (!state) throw new Error('no state for linux-wallpaperengine')
+  const state = (await Effect.runPromise(backends.query([PACKAGED_ENGINE]))).get('lovely')
+  if (!state) throw new Error('no state for Lovely')
   return state
 }
 // Waits until the install has ended, and answers where the backend stands then
@@ -268,12 +266,12 @@ describe('the install route', () => {
     setOs('PRETTY_NAME="Fedora Linux 42"\nID=fedora\n')
     setTools({ pkexec: [] })
     expect((await stateOf(service())).unsupported).toBe(
-      'linux-wallpaperengine has no package for Fedora Linux 42. Build it from source, or install Nix and try again.',
+      'Lovely has no package for Fedora Linux 42. Build it from source, or install Nix and try again.',
     )
     setOs(OMARCHY)
     setTools({ pacman: [{ exitCode: 1 }], pkexec: [] })
     expect((await stateOf(service())).unsupported).toBe(
-      'No AUR helper found. Install paru or yay, or install linux-wallpaperengine-git from the AUR yourself.',
+      'No AUR helper found. Install paru or yay, or install lovely-git from the AUR yourself.',
     )
   })
 })
@@ -283,7 +281,7 @@ describe('the install route', () => {
 const PKEXEC_OUTCOMES = {
   granted: {
     answer: {
-      stdout: 'resolving dependencies...\n(1/1) installing linux-wallpaperengine-git\n',
+      stdout: 'resolving dependencies...\n(1/1) installing lovely-git\n',
       script: installs(HEALTHY),
     },
     error: undefined,
@@ -350,7 +348,7 @@ describe('installing from a pacman repository', () => {
               if (installed) {
                 expect(result).toEqual({
                   success: false,
-                  error: 'linux-wallpaperengine is already installed.',
+                  error: 'Lovely is already installed.',
                 })
                 continue
               }
@@ -398,8 +396,8 @@ const buildOutput = fc
   })
   .map(({ percents, installCount, noise }) => [
     ':: Resolving dependencies...',
-    "Cloning into 'linux-wallpaperengine'...",
-    '==> Making package: linux-wallpaperengine-git r600-1',
+    "Cloning into 'lovely'...",
+    '==> Making package: lovely-git r600-1',
     ...percents
       .toSorted((a, b) => a - b)
       .map((p) => `[${String(p).padStart(3)}%] Building CXX object`),
@@ -460,7 +458,7 @@ describe('announcing progress', () => {
     const gate = path.join(env.root, 'announce-gate')
     fs.rmSync(gate, { force: true })
     const lines = [
-      '==> Making package: linux-wallpaperengine-git',
+      '==> Making package: lovely-git',
       '[ 10%] Building CXX object',
       '[ 20%] Building CXX object',
       '[ 30%] Building CXX object',
@@ -519,9 +517,7 @@ describe('cancel', () => {
   it('stops the running install and its processes, and refuses a second one meanwhile', async () => {
     setTools({
       pacman: [{ exitCode: 1 }],
-      yay: [
-        { stdout: '==> Making package: linux-wallpaperengine-git\n', script: 'exec sleep 600' },
-      ],
+      yay: [{ stdout: '==> Making package: lovely-git\n', script: 'exec sleep 600' }],
       pkexec: [],
     })
     const backends = service()
@@ -545,7 +541,7 @@ describe('cancel', () => {
       await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE })),
     ).toEqual({
       success: false,
-      error: 'linux-wallpaperengine is being installed already.',
+      error: 'Lovely is being installed already.',
     })
 
     expect(
@@ -561,7 +557,7 @@ describe('cancel', () => {
       await Effect.runPromise(backends.mutate({ kind: 'cancel', backend: PACKAGED_ENGINE })),
     ).toEqual({
       success: false,
-      error: 'linux-wallpaperengine is not being installed.',
+      error: 'Lovely is not being installed.',
     })
   })
 
@@ -571,13 +567,13 @@ describe('cancel', () => {
       pacman: [{ exitCode: 1 }],
       yay: [
         {
-          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          stdout: '==> Making package: lovely-git\n',
           script: `pkexec pacman -U --noconfirm /tmp/${PACKAGE}.pkg.tar.zst`,
         },
       ],
       pkexec: [
         {
-          stdout: '(1/1) installing linux-wallpaperengine-git\n',
+          stdout: '(1/1) installing lovely-git\n',
           script: `sleep 1\n${installs(HEALTHY)}`,
         },
       ],
@@ -614,7 +610,7 @@ describe('cancel', () => {
       pacman: [{ exitCode: 1 }],
       yay: [
         {
-          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          stdout: '==> Making package: lovely-git\n',
           script: `${survivor}\nexec sleep 600`,
         },
       ],
@@ -660,7 +656,7 @@ describe('cancel', () => {
     ).toEqual({
       success: false,
       error:
-        'linux-wallpaperengine is installed, and the app is checking that it starts. It cannot be cancelled now.',
+        'Lovely is installed, and the app is checking that it starts. It cannot be cancelled now.',
     })
 
     expect(await settled(backends)).toEqual({
@@ -677,7 +673,7 @@ describe('cancel', () => {
       await Effect.runPromise(service().mutate({ kind: 'install', backend: PACKAGED_ENGINE })),
     ).toEqual({
       success: false,
-      error: 'linux-wallpaperengine is already installed.',
+      error: 'Lovely is already installed.',
     })
     writeBackend(null)
     setTools({})
@@ -709,7 +705,7 @@ describe('closing the service', () => {
       pacman: [{ exitCode: 1 }],
       yay: [
         {
-          stdout: '==> Making package: linux-wallpaperengine-git\n',
+          stdout: '==> Making package: lovely-git\n',
           script: '( exec sleep 600 ) &\nexec sleep 600',
         },
       ],
@@ -749,7 +745,7 @@ const helpRun = fc.oneof(
       broken: false,
     })),
   fc.constantFrom(...LOADER_ERRORS).map((error) => ({
-    body: `echo ${quote(`linux-wallpaperengine: ${error}`)} >&2; exit 127`,
+    body: `echo ${quote(`lovely: ${error}`)} >&2; exit 127`,
     broken: true,
   })),
   fc.constant({ body: 'exit 127', broken: true }),
@@ -834,7 +830,7 @@ describe('a broken backend', () => {
   it('replaces the backend behind a launcher, and checks the new one, not what it knew', async () => {
     // An AUR build puts a launcher on PATH that runs the program in /opt; a rebuild
     // replaces only the program, so the launcher's size and time stay the same
-    const program = path.join(env.root, 'opt/linux-wallpaperengine/linux-wallpaperengine')
+    const program = path.join(env.root, 'opt/lovely/lovely')
     fs.mkdirSync(path.dirname(program), { recursive: true })
     fs.writeFileSync(program, `#!/usr/bin/env bash\n${BROKEN}\n`, { mode: 0o755 })
     writeBackend(`exec ${quote(program)} "$@"`)
@@ -864,11 +860,11 @@ describe('a Nix install', () => {
   const store = path.join(env.root, 'nix-store')
   const profileDir = path.join(env.home, '.nix-profile')
   const profileBin = path.join(profileDir, 'bin')
-  const link = path.join(profileBin, 'linux-wallpaperengine')
+  const link = path.join(profileBin, 'lovely')
   const program = path.join(
     store,
-    '0123456789abcdfghijklmnpqrsvwxyz-linux-wallpaperengine-0-unstable-2026-10-28',
-    'bin/linux-wallpaperengine',
+    '0123456789abcdfghijklmnpqrsvwxyz-lovely-0-unstable-2026-10-28',
+    'bin/lovely',
   )
   const flags = ['--extra-experimental-features', 'nix-command flakes', 'profile']
   const profile = flags.join(' ')
@@ -898,8 +894,8 @@ describe('a Nix install', () => {
     inProfile(BROKEN)
     setTools({
       nix: [
-        { args: `${profile} remove linux-wallpaperengine`, script: removes },
-        { args: `${profile} upgrade linux-wallpaperengine`, script: installs(HEALTHY, program) },
+        { args: `${profile} remove lovely`, script: removes },
+        { args: `${profile} upgrade lovely`, script: installs(HEALTHY, program) },
       ],
       pkexec: [],
     })
@@ -909,11 +905,11 @@ describe('a Nix install', () => {
 
     expect(await settled(backends)).toEqual({
       installed: true,
-      source: { kind: 'nix', package: 'linux-wallpaperengine' },
+      source: { kind: 'nix', package: 'lovely' },
       version: '0-unstable-2026-10-28',
       accepts: ENGINE_ACCEPTS,
     })
-    expect(env.calls('nix')).toEqual([[...flags, 'upgrade', 'linux-wallpaperengine']])
+    expect(env.calls('nix')).toEqual([[...flags, 'upgrade', 'lovely']])
     expect(env.calls('pkexec')).toEqual([])
   })
 
@@ -926,9 +922,9 @@ describe('a Nix install', () => {
     }
     setTools({
       nix: [
-        { args: `${profile} remove linux-wallpaperengine`, script: removes },
-        { args: `${profile} install nixpkgs#linux-wallpaperengine`, ...downloads },
-        { args: `${profile} upgrade linux-wallpaperengine`, ...downloads },
+        { args: `${profile} remove lovely`, script: removes },
+        { args: `${profile} install nixpkgs#lovely`, ...downloads },
+        { args: `${profile} upgrade lovely`, ...downloads },
       ],
       pkexec: [],
     })
@@ -960,13 +956,13 @@ describe('a Nix install', () => {
     setOs('NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04 LTS"\nID=ubuntu\nID_LIKE=debian\n')
     const writes = installs(HEALTHY, link)
     setTools({
-      nix: [{ args: `${profile} install nixpkgs#linux-wallpaperengine`, script: writes }],
+      nix: [{ args: `${profile} install nixpkgs#lovely`, script: writes }],
       pkexec: [],
     })
     env.stub('nix-env', [
       {
-        args: '-f <nixpkgs> -iA linux-wallpaperengine',
-        stdout: 'installing linux-wallpaperengine\n',
+        args: '-f <nixpkgs> -iA lovely',
+        stdout: 'installing lovely\n',
         script: writes,
       },
     ])
@@ -975,14 +971,14 @@ describe('a Nix install', () => {
     expect((await stateOf(backends)).route).toEqual({
       method: 'nix',
       tool: 'nix-env',
-      package: 'linux-wallpaperengine',
+      package: 'lovely',
       elevated: false,
     })
 
     await Effect.runPromise(backends.mutate({ kind: 'install', backend: PACKAGED_ENGINE }))
 
     expect(await settled(backends)).toMatchObject({ installed: true })
-    expect(env.calls('nix-env')).toEqual([['-f', '<nixpkgs>', '-iA', 'linux-wallpaperengine']])
+    expect(env.calls('nix-env')).toEqual([['-f', '<nixpkgs>', '-iA', 'lovely']])
     expect(env.calls('nix')).toEqual([])
   })
 })
@@ -1138,7 +1134,7 @@ const generatedHelp = (backend: Backend) => {
       listed: fc.shuffledSubarray([...flags]),
       lookalikes: fc.subarray([...flags]),
       // The backend's optional flags the help also lists, such as awww's --no-cache. A
-      // flag that is also required, as linux-wallpaperengine's --headless, is in `listed`
+      // flag that is also required, as Lovely's --headless, is in `listed`
       optional: fc.subarray(
         (backend.requires?.optional ?? []).filter((flag) => !flags.includes(flag)),
       ),
@@ -1746,7 +1742,7 @@ describe('installing over a version the app cannot use', () => {
   beforeEach(prepareMachine)
 
   const engine = PACKAGED_ENGINE
-  const pkg = 'linux-wallpaperengine-git'
+  const pkg = 'lovely-git'
   const file = path.join(REAL_BIN, engine.command)
   const fromAur = [
     { args: `-Qo ${file}`, stdout: `${file} is owned by ${pkg} r1400.abcdef0-1\n` },
@@ -1813,7 +1809,7 @@ describe('installing over a version the app cannot use', () => {
 
     expect((await settledFor(backends, engine)).install).toMatchObject({
       state: 'failed',
-      error: `linux-wallpaperengine was installed, but the app cannot use it. ${unusableMessage(engine, ['--disable-particles'])}`,
+      error: `Lovely was installed, but the app cannot use it. ${unusableMessage(engine, ['--disable-particles'])}`,
     })
   })
 
@@ -2283,7 +2279,7 @@ describe('a backend downloaded from its release', () => {
   const engine = FORK_ENGINE
   const repo = engine.packages.release ?? ''
   const folder = releaseFolder(env.userData, engine)
-  const current = path.join(folder, 'current', 'linux-wallpaperengine')
+  const current = path.join(folder, 'current', 'lovely')
   // A build older than the app: its help lacks --disable-particles
   const OLD = `${printText(BACKEND_HELP.engine.replaceAll('--disable-particles', '--disable-particlex'))}\nexit 0`
   let github: FakeReleases
@@ -2294,7 +2290,7 @@ describe('a backend downloaded from its release', () => {
     backend: Backend = engine,
   ): Promise<BackendState> => {
     const state = (await Effect.runPromise(backends.query([backend]))).get(engine.command)
-    if (!state) throw new Error('no state for linux-wallpaperengine')
+    if (!state) throw new Error('no state for Lovely')
     return state
   }
   const installEnded = (backends: Backends, backend: Backend = engine) =>
@@ -2351,6 +2347,9 @@ describe('a backend downloaded from its release', () => {
   it('installs the latest release into the app folder, ahead of the copy on PATH, and keeps the one before on update', async () => {
     // An old build on PATH, which no package manager owns
     writeBackend(OLD)
+    // And one the app downloaded before the engine was renamed
+    const renamed = path.join(path.dirname(folder), 'linux-wallpaperengine')
+    fs.mkdirSync(path.join(renamed, 'v1.1.0'), { recursive: true })
     github.publish(repo, engine.command, { tag: 'v1.2.0' })
     const backends = service()
     const before = await engineState(backends)
@@ -2375,6 +2374,7 @@ describe('a backend downloaded from its release', () => {
     // Found first, so every spawn of the bare command runs it; the copy on PATH is left alone
     expect(await resolveHostCommand(engine.command)).toBe(current)
     expect(fs.readFileSync(BACKEND, 'utf8')).toContain('--disable-particlex')
+    expect(fs.existsSync(renamed)).toBe(false)
     expect(downloaded()).toEqual(['current', 'v1.2.0'])
     expect(fs.readlinkSync(path.join(folder, 'current'))).toBe('v1.2.0')
     for (const tool of ['yay', 'pkexec']) expect(env.calls(tool)).toEqual([])
@@ -2415,7 +2415,7 @@ describe('a backend downloaded from its release', () => {
       installed: true,
       version: '1.2.0',
       unusable:
-        'This version of linux-wallpaperengine is too old for this version of the app: 1.2.0 is installed, 1.3.0 or later is needed.',
+        'This version of Lovely is too old for this version of the app: 1.2.0 is installed, 1.3.0 or later is needed.',
     })
     expect(providerSetup(steamWith(stale))).toMatchObject({ kind: 'reinstall', update: true })
     expect(await Effect.runPromise(updater.mutate({ kind: 'install', backend: shipped }))).toEqual({
@@ -2445,7 +2445,7 @@ describe('a backend downloaded from its release', () => {
     expect(await Effect.runPromise(service().mutate({ kind: 'install', backend: engine }))).toEqual(
       {
         success: false,
-        error: 'linux-wallpaperengine is already installed.',
+        error: 'Lovely is already installed.',
       },
     )
 
@@ -2477,7 +2477,7 @@ describe('a backend downloaded from its release', () => {
       ],
       [
         () => github.publish(repo, engine.command, { tag: 'v1.3.0', checksum: 'missing' }),
-        'has no checksum for linux-wallpaperengine-1.3.0-linux-x86_64.tar.gz',
+        'has no checksum for lovely-1.3.0-linux-x86_64.tar.gz',
       ],
       [
         () => github.publish(repo, engine.command, { tag: 'v1.3.0', checksum: 'wrong' }),
@@ -2489,7 +2489,7 @@ describe('a backend downloaded from its release', () => {
       ],
       [
         () => github.publish(repo, engine.command, { tag: 'v1.3.0' }, { body: OLD }),
-        'cannot be used. This version of linux-wallpaperengine cannot be used',
+        'cannot be used. This version of Lovely cannot be used',
       ],
       [
         () => github.publish(repo, 'something-else', { tag: 'v1.3.0' }),
@@ -2549,7 +2549,7 @@ describe('a backend downloaded from its release', () => {
       source: { kind: 'path' },
       version: '1.1.9',
       unusable:
-        'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+        'This version of Lovely is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
       route: { method: 'release', tool: 'github', package: repo, elevated: false },
     })
     expect(backendOrigin(before)).toBe('1.1.9 · not from a package')
@@ -2587,7 +2587,7 @@ describe('a backend downloaded from its release', () => {
       source: { kind: 'aur', package: PACKAGE },
       version: '1.1.9',
       unusable:
-        'This version of linux-wallpaperengine is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
+        'This version of Lovely is too old for this version of the app: 1.1.9 is installed, 1.2.0 or later is needed.',
     })
     expect(backendOrigin(packagedFork)).toBe(`1.1.9 · AUR ${PACKAGE}`)
   })

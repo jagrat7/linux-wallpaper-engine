@@ -22,7 +22,7 @@ test('a relaunch restores the surviving screen and forgets the dead one', async 
 
   // A backend on A that the app does not know of, as a crashed run leaves behind
   const leftover = machine.env.spawn(
-    `linux-wallpaperengine --screen-root ${machine.screenA} --bg ${machine.folderOf(aurora)}`,
+    `lovely --screen-root ${machine.screenA} --bg ${machine.folderOf(aurora)}`,
   )
 
   await app.restart()

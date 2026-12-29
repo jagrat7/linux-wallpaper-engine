@@ -28,7 +28,7 @@ export default function DialogDemo() {
               <DialogDescription>Output from the last launch of the backend.</DialogDescription>
             </DialogHeader>
             <pre className="bg-muted text-muted-foreground rounded-md p-3 font-mono text-xs">
-              linux-wallpaperengine --screen-root DP-1 --fps 30
+              lovely --screen-root DP-1 --fps 30
             </pre>
             <DialogFooter>
               <DialogClose asChild>

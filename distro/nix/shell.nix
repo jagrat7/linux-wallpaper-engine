@@ -7,7 +7,7 @@
   bun2nix,
   nix-output-monitor,
 
-  linux-wallpaperengine,
+  lovely,
   xrandr,
   wlr-randr,
   gnome-randr,
@@ -22,7 +22,7 @@
 }:
 let
   appRuntime = [
-    linux-wallpaperengine
+    lovely
     xrandr
     wlr-randr
     gnome-randr

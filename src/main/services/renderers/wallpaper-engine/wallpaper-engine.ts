@@ -41,7 +41,7 @@ import {
 } from './wallpaper-engine.utils'
 
 /**
- * Shows Wallpaper Engine projects with `linux-wallpaperengine`. On Wayland one
+ * Shows Wallpaper Engine projects with `lovely`. On Wayland one
  * daemon draws every screen (`EngineDaemon`). In window mode (screen
  * `'default'`), on a desktop without a layer shell, and once the daemon could
  * not start, each start gets a process of its own instead. A screen item names its wallpaper by id, so
@@ -66,7 +66,7 @@ export class WallpaperEngineRenderer implements IRenderer {
 
   /**
    * Show `item` on every screen in `screens`, on the daemon or with one backend
-   * of their own. A linux-wallpaperengine
+   * of their own. A Lovely
    * that is missing, or too old to take every flag the app passes, is refused
    * first (`MissingBackend`, `UnusableBackend`). A wallpaper that dies
    * within a moment is `ExitedEarly`.

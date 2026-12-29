@@ -434,7 +434,7 @@ export function LayerInspector({ document, layer, part, change, focusText }: Lay
           )}
           {MAKER_PARTICLE_VALUES.map(({ field, label }) => {
             const value = layer.overrides?.[field] ?? 1
-            // linux-wallpaperengine plays particles no faster than their own rate
+            // Lovely plays particles no faster than their own rate
             const ceiling = field === 'alpha' || field === 'rate' ? 1 : undefined
             const set = (next: number | undefined) =>
               update(field, (current) =>

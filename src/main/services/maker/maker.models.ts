@@ -249,7 +249,7 @@ async function writeModel(
   const { materials, puppet, bounds, drawable, clips } = readMdl(mdl)
   const extent = Math.max(...[0, 1, 2].map((axis) => bounds[axis + 3] - bounds[axis]))
   if (!drawable) {
-    if (!canAnimateModels) throw new Error('Drawing this model takes a newer linux-wallpaperengine')
+    if (!canAnimateModels) throw new Error('Drawing this model takes a newer Lovely')
     await checkModel(mdl, puppet)
   }
 
@@ -383,7 +383,7 @@ async function write(dir: string, files: ReadonlyMap<string, Buffer>) {
   }
 }
 
-/** Asks linux-wallpaperengine whether it draws a model; throws an error to show when not. */
+/** Asks Lovely whether it draws a model; throws an error to show when not. */
 async function checkModel(mdl: Buffer, puppet: boolean) {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'wallpaperx-model-'))
   const file = path.join(folder, 'model.mdl')
@@ -394,10 +394,10 @@ async function checkModel(mdl: Buffer, puppet: boolean) {
       file,
     ]).catch((error: Error & { stdout?: string }) => {
       const reason = error.stdout?.trim() || error.message
-      throw new Error(`linux-wallpaperengine can’t draw this model: ${reason}`, { cause: error })
+      throw new Error(`Lovely can’t draw this model: ${reason}`, { cause: error })
     })
     if (!puppet && stdout.trim() === 'puppet') {
-      throw new Error('linux-wallpaperengine can’t draw this model as a 3D model')
+      throw new Error('Lovely can’t draw this model as a 3D model')
     }
   } finally {
     await fs.rm(folder, { recursive: true, force: true })

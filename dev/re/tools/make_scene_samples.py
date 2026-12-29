@@ -1,4 +1,4 @@
-"""Build four small loose-file scene projects for linux-wallpaperengine."""
+"""Build four small loose-file scene projects for Lovely."""
 
 import argparse
 import json

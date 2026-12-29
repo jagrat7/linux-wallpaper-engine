@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs a release package in a clean distro container, checks its desktop
 # integration, launches it as a normal user under Xvfb, and drives it with
-# smoke-app.mjs. No GPU and no linux-wallpaperengine: this proves the package
+# smoke-app.mjs. No GPU and no lovely: this proves the package
 # installs and the app starts, not that wallpapers render.
 #   1. install the package; the desktop entry's Exec= and Icon= resolve
 #   2. a plain launch, with Chromium's sandbox on, loads the UI
@@ -95,7 +95,7 @@ case "$distro" in
   arch)
     # Builds the AUR PKGBUILD from this run's zip instead of the published release.
     # pacman installs the package's declared dependencies itself, so a missing one
-    # fails here. The app downloads linux-wallpaperengine itself, so it is not one.
+    # fails here. The app downloads lovely itself, so it is not one.
     # pkgver can't hold a hyphen, so a pre-release like 0.5.0-beta.1 becomes 0.5.0_beta.1.
     pkgver="${version//-/_}"
     in_root "pacman -Syu --noconfirm --needed -q xorg-server-xvfb xorg-xauth procps-ng gcc-libs >/dev/null

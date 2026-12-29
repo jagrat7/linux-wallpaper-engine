@@ -1,4 +1,4 @@
-// The fake `linux-wallpaperengine --daemon`: speaks the real one's socket protocol
+// The fake `lovely --daemon`: speaks the real one's socket protocol
 // (docs/control-socket.md in jagrat7/lovely) and keeps what each screen shows in
 // `daemon.<pid>.json` in the log folder, with every command it got. A wallpaper folder holding
 // `backend-exits` cannot load, and one holding `backend-crashes` kills the daemon.

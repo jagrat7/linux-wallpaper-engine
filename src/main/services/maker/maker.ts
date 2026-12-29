@@ -33,7 +33,7 @@ import {
  * `projects/myprojects`, so without an install there are none, holding the editable
  * `maker.json` and the files the editor itself would write for it: project.json, scene.json,
  * models, materials and compiled `.tex` textures (docs/re/). The library finds them like any
- * other local scene. Previews are drawn by linux-wallpaperengine off screen (`--headless`) where
+ * other local scene. Previews are drawn by Lovely off screen (`--headless`) where
  * it can, as single frames one at a time and as a live stream (`makerPreviewResponse` in
  * utils/maker-project); an older renderer draws single frames in a window of its own.
  */
@@ -51,7 +51,7 @@ export class MakerService extends Context.Service<
     mutate(action: MakerAction): Effect.Effect<MakerResult>
 
     /**
-     * One frame of a project as linux-wallpaperengine plays it. Drawn off screen where the
+     * One frame of a project as Lovely plays it. Drawn off screen where the
      * renderer takes `--headless`, else in a window of its own, never on a screen's background.
      * Callers that ask for the same project while its render waits share it. The frame also
      * replaces the project's preview image unless the author picked a custom cover.
@@ -99,7 +99,7 @@ export class MakerService extends Context.Service<
         () => new Error(NO_INSTALL_MESSAGE),
       )
 
-      // linux-wallpaperengine as installed: whether it is there, and the optional flags its help lists
+      // Lovely as installed: whether it is there, and the optional flags its help lists
       const engine = Effect.map(backends.query([WALLPAPER_ENGINE_BACKEND]), (states) => {
         const state = states.get(WALLPAPER_ENGINE_BACKEND.command)
         const accepts = state?.accepts ?? []

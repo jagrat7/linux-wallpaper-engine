@@ -39,7 +39,7 @@ interface MakerPreviewProps {
   /** Canvas size, from the document being edited. */
   width: number
   height: number
-  /** Whether linux-wallpaperengine is installed to draw frames. */
+  /** Whether Lovely is installed to draw frames. */
   canRender: boolean
   /** A new number starts the stream again, from the project as saved. */
   version: number
@@ -64,7 +64,7 @@ function previewView(zoom: number, x: number, y: number) {
 }
 
 /**
- * The project as linux-wallpaperengine draws it. Where the renderer can stream frames off
+ * The project as Lovely draws it. Where the renderer can stream frames off
  * screen, the preview plays live, and starts again after an edit it cannot take while it plays;
  * otherwise it is one frame, rendered again after every save. The last good frame stays up while
  * the next renders, so the preview never blanks or flickers.
@@ -327,7 +327,7 @@ export function MakerPreview({
           )}
           {!canRender && (
             <span className="bg-background/90 text-muted-foreground rounded-md px-2.5 py-1.5 text-xs shadow-sm">
-              Install linux-wallpaperengine for a live preview
+              Install Lovely for a live preview
             </span>
           )}
           {!busy && error && (

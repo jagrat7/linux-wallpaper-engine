@@ -58,7 +58,7 @@ import {
 } from './backend.utils'
 
 /**
- * The outside programs that draw wallpapers, such as `linux-wallpaperengine`:
+ * The outside programs that draw wallpapers, such as `lovely`:
  * whether each is on this machine and starts, and installing one through the
  * system package manager (JAG-239), or by downloading its GitHub release into
  * the app's own folder, which `main.ts` puts ahead of the rest of PATH
@@ -470,6 +470,9 @@ export class BackendService extends Context.Service<
               : found.unusable && `${build.name} cannot be used. ${found.unusable}`
           if (refused) return yield* new InstallFailed({ message: refused })
           yield* onDisk(() => activateRelease(folder, build.tag, staging))
+          if (backend.formerCommand) {
+            yield* removeFiles(nodePath.join(nodePath.dirname(folder), backend.formerCommand))
+          }
           return `${build.name} was installed`
         }).pipe(
           Effect.catchTag('DownloadFailed', ({ message }) =>
@@ -564,9 +567,10 @@ export class BackendService extends Context.Service<
         }
         // Run again, whatever is kept: the program behind a launcher can change while the launcher does not
         const found = yield* inspect(backend, path, true)
-        if (found?.broken) return `${command} was installed, but it does not start: ${found.broken}`
+        if (found?.broken)
+          return `${backend.label} was installed, but it does not start: ${found.broken}`
         if (found?.unusable) {
-          return `${command} was installed, but the app cannot use it. ${found.unusable}`
+          return `${backend.label} was installed, but the app cannot use it. ${found.unusable}`
         }
         return undefined
       })

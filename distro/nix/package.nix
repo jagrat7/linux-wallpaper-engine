@@ -10,7 +10,7 @@
   copyDesktopItems,
   makeDesktopItem,
 
-  linux-wallpaperengine,
+  lovely,
   swaybg,
   xrandr,
   wlr-randr,
@@ -27,7 +27,7 @@
 }:
 let
   appRuntime = [
-    linux-wallpaperengine
+    lovely
     swaybg
     xrandr
     wlr-randr

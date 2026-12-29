@@ -13,7 +13,7 @@ export interface StreamFrame {
 const MAGIC = [0x4c, 0x57, 0x45, 0x46] // LWEF
 
 /**
- * Splits the bytes of linux-wallpaperengine's `--frame-stream` into frames, however the chunks
+ * Splits the bytes of Lovely's `--frame-stream` into frames, however the chunks
  * fall: each frame is a 16-byte header (`LWEF`, then width, height and frame number as
  * little-endian uint32) and the RGBA pixels. Returns a function that takes the next chunk and
  * calls `onFrame` for every frame it completes; it throws on bytes that are not a frame stream.

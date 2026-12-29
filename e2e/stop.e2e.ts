@@ -16,10 +16,8 @@ test('stopping one screen leaves every other process alone', async ({
   // screen with `pkill -f`, so a loose pattern would reach them
   const { env } = machine
   const decoys = [
-    env.spawn(
-      `linux-wallpaperengine --screen-root ${machine.screenA}0 --bg ${machine.folderOf(aurora)}`,
-    ),
-    env.spawn(`linux-wallpaperengine --window 0x0x640x480 --bg ${machine.folderOf(aurora)}`),
+    env.spawn(`lovely --screen-root ${machine.screenA}0 --bg ${machine.folderOf(aurora)}`),
+    env.spawn(`lovely --window 0x0x640x480 --bg ${machine.folderOf(aurora)}`),
     env.spawn(`notes-app --screen-root ${machine.screenA} --bg ${machine.folderOf(aurora)}`),
   ]
 

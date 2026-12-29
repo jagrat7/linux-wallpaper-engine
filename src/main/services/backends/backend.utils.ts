@@ -282,7 +282,7 @@ const conflictWith = (
  *   the Nix cache.
  * A new install is refused when an installed package already holds another
  * build of the backend (`conflictWith`), such as `awww-git` or `swww` for awww.
- * A backend with a GitHub release (`packages.release`), as `linux-wallpaperengine`
+ * A backend with a GitHub release (`packages.release`), as `lovely`
  * has, is downloaded from it instead, on any machine where that build runs
  * (`releaseRoute`). The download runs ahead of any copy on PATH, so it also
  * stands in for one that is broken or too old.
