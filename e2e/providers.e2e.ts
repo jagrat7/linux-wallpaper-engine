@@ -4,7 +4,14 @@ import { test } from './fixture.ts'
 // Settings → Providers: a row for every provider, and Browse's sources. The
 // network is refused, so Wallhaven, dharmx and bjarneo can't be reached.
 
-const PROVIDERS = ['Steam Wallpaper Engine', 'Wallhaven', 'dharmx', 'bjarneo', 'Local folders']
+const PROVIDERS = [
+  'Steam Wallpaper Engine',
+  'Wallhaven',
+  'dharmx',
+  'bjarneo',
+  'Local folders',
+  'Desktop themes',
+]
 const SOURCES = PROVIDERS.slice(0, 4)
 
 test('lists every provider with Configure, and nothing to install', async ({
@@ -13,8 +20,8 @@ test('lists every provider with Configure, and nothing to install', async ({
 }) => {
   await screen.getByRole('button', 'Settings', { exact: true }).tap()
   const rows = electron.locator('#providers div.justify-between')
-  await expect(rows).toHaveCount(5)
-  // Ready ones first, then Local folders, which has no folders yet
+  await expect(rows).toHaveCount(PROVIDERS.length)
+  // Ready ones first, then Local folders, which has no folders yet, and the desktop's themes, which has none
   const texts = await rows.allTextContents()
   expect(texts.map((text) => PROVIDERS.find((label) => text.startsWith(label)))).toEqual(PROVIDERS)
   await expect(rows.filter({ hasText: 'Local folders' })).toContainText('No folders added yet')

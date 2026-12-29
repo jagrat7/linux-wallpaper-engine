@@ -3,6 +3,7 @@ import { app } from 'electron'
 import type { ScanReportEntry } from '@wallpaperx/contracts/compatibility'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import {
+  isOffered,
   parseWallpaperKey,
   pickRandomWallpaper,
   steamWallpaperKey,
@@ -23,6 +24,7 @@ import { RendererService } from '../../services/renderer/renderer'
 import { RotationService } from '../../services/rotation/rotation'
 import { SettingsService } from '../../services/settings'
 import { SupervisorService } from '../../services/supervisor/supervisor'
+import { SystemThemeService } from '../../services/system-theme/system-theme'
 import { engineFeatures } from '../../utils/engine'
 import { showOutcome } from '../../utils/supervisor'
 import { shortcutIcon } from '../../utils/shortcut-icon'
@@ -49,6 +51,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     const rotation = yield* RotationService
     const settings = yield* SettingsService
     const supervisor = yield* SupervisorService
+    const systemTheme = yield* SystemThemeService
 
     const success = { success: true }
 
@@ -92,13 +95,19 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
         return outcome
       })
 
-    // The UI names a wallpaper by its folder. The library gives the folder its id,
-    // and a Steam folder no scan has saved its row, so the screen can be saved and a
-    // failed first start recorded. When the database cannot be reached, a Steam
-    // folder is still named by its path
-    const applyFolder = (backgroundId: string, screen?: string) =>
+    // The UI names a wallpaper by its folder, and by its id when it knows it, as two
+    // can share a folder. Without one, the library gives the folder its id, and a Steam
+    // folder no scan has saved its row, so the screen can be saved and a failed first
+    // start recorded. When the database cannot be reached, a Steam folder is still
+    // named by its path
+    const applyFolder = (backgroundId: string, screen?: string, chosen?: WallpaperKey) =>
       Effect.gen(function* () {
-        const wallpaper = yield* provider.claimWallpaper(backgroundId).pipe(
+        const wallpaper = yield* provider.findWallpapers(chosen ? [chosen] : []).pipe(
+          Effect.flatMap(([named]) =>
+            named?.folder === backgroundId
+              ? Effect.succeed(named)
+              : provider.claimWallpaper(backgroundId),
+          ),
           Effect.catch((error) =>
             Effect.map(Effect.logError(`Saving a row for ${backgroundId} failed:`, error), () => {
               const id = steamWallpaperKey(backgroundId)
@@ -116,7 +125,10 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
     // is on disk now: a wallpaper saved before its files went cannot play
     const applyRandom = (screen?: string) =>
       Effect.gen(function* () {
-        const wallpapers = yield* provider.readLibrary({ settled: true })
+        const { name: theme } = yield* systemTheme.getTheme()
+        const wallpapers = (yield* provider.readLibrary({ settled: true })).filter((wallpaper) =>
+          isOffered(wallpaper, theme),
+        )
         if (wallpapers.length === 0) return { success: false, error: 'No wallpapers installed' }
 
         const showing = new Set(
@@ -182,6 +194,7 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
           wallpaper?.title == null && folder !== '' ? yield* readProjectSummary(folder) : null
         result.push({
           screen,
+          wallpaperId: item.wallpaperId,
           wallpaper: { backgroundId: folder, screen, scaling: defaultScaling },
           ...(item.playlistId && { playlistId: item.playlistId }),
           title:
@@ -262,7 +275,8 @@ export const WallpaperHandlers = WallpaperRpcs.toLayer(
             : properties.filter(({ type }) => !NEEDS_SCENE_MEDIA.includes(type))
         }),
       'wallpaper.getShortcutIcon': ({ path }) => shortcutIcon(path),
-      'wallpaper.setWallpaper': ({ backgroundId, screen }) => applyFolder(backgroundId, screen),
+      'wallpaper.setWallpaper': ({ backgroundId, id, screen }) =>
+        applyFolder(backgroundId, screen, id),
       'wallpaper.stopWalpaper': ({ screen }) => stop(screen),
       'wallpaper.pause': ({ screen }) => setPaused(true, screen),
       'wallpaper.resume': ({ screen }) => setPaused(false, screen),

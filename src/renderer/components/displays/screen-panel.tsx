@@ -5,6 +5,8 @@ import { Effect, Fiber } from 'effect'
 import { Atom } from 'effect/reactivity'
 import { Check, ImageIcon, ListVideo, Pause, Play, Shuffle, Square } from 'lucide-react'
 import { WALLPAPER_APPLY_FAILED_MESSAGE, type ApplyResult } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -32,7 +34,7 @@ import { screenTitle, type ScreenView } from './display-map'
 import { WallpaperPicker } from './wallpaper-picker'
 
 type ScreenAction =
-  | { kind: 'show'; backgroundId: string }
+  | { kind: 'show'; backgroundId: string; id: WallpaperKey }
   | { kind: 'random' }
   | { kind: 'playlist'; playlistId: string }
   | { kind: 'pause' | 'resume' | 'stop'; screens: string[] }
@@ -41,7 +43,11 @@ type ScreenAction =
 const runAction = (action: ScreenAction, screen?: string) => {
   switch (action.kind) {
     case 'show':
-      return call('wallpaper.setWallpaper', { backgroundId: action.backgroundId, screen })
+      return call('wallpaper.setWallpaper', {
+        backgroundId: action.backgroundId,
+        id: action.id,
+        screen,
+      })
     case 'random':
       return call('wallpaper.random', { screen })
     case 'playlist':
@@ -88,7 +94,7 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
   const reset = useCallback(() => act(Atom.Reset), [act])
 
   const wallpaperOn = ({ active }: ScreenView) =>
-    wallpapers.find(({ path }) => path === active?.wallpaper.backgroundId)
+    wallpapers.find(({ provider, id }) => wallpaperKey(provider, id) === active?.wallpaperId)
   const active = screens.filter((view) => view.active)
   const paused = active.length > 0 && active.every((view) => view.active?.paused)
 
@@ -153,17 +159,17 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
               align="end"
               className="scrollbar-styled max-h-72 w-56 overflow-y-auto"
             >
-              {playlists.map(({ id, name, items }) => (
+              {playlists.map(({ id, name, wallpapers: playing }) => (
                 <DropdownMenuItem
                   key={id}
-                  disabled={items.length === 0}
+                  disabled={playing.length === 0}
                   onClick={() => act({ kind: 'playlist', playlistId: id })}
                 >
                   <span className="truncate">{name}</span>
                   {screens.every(({ playlist }) => playlist?.id === id) ? (
                     <Check className="ml-auto" />
                   ) : (
-                    <span className="text-muted-foreground ml-auto text-xs">{items.length}</span>
+                    <span className="text-muted-foreground ml-auto text-xs">{playing.length}</span>
                   )}
                 </DropdownMenuItem>
               ))}
@@ -231,10 +237,10 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
             </DialogDescription>
           </DialogHeader>
           <WallpaperPicker
-            currentPath={wallpaper?.path}
-            onPick={({ path }) => {
+            current={single?.active?.playlistId ? undefined : single?.active?.wallpaperId}
+            onPick={({ path, provider, id }) => {
               setPicking(false)
-              act({ kind: 'show', backgroundId: path })
+              act({ kind: 'show', backgroundId: path, id: wallpaperKey(provider, id) })
             }}
           />
         </DialogContent>

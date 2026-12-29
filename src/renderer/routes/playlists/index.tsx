@@ -152,7 +152,7 @@ function PlaylistsPage() {
               <PlaylistRow
                 key={playlist.id}
                 playlist={playlist}
-                wallpapers={playlist.items.flatMap((item) => installed.get(item) ?? [])}
+                wallpapers={playlist.wallpapers.flatMap((id) => installed.get(id) ?? [])}
                 isApplying={applyingPlaylist === playlist.id}
                 playing={playing}
                 onApply={(screen) => handleApply(playlist.id, screen)}

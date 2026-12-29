@@ -121,7 +121,7 @@ export function useWallpaperActions(remote?: RemoteId) {
     return {
       path,
       activeScreens: activeWallpapers
-        .filter((active) => path !== null && active.wallpaper.backgroundId === path)
+        .filter((active) => path !== null && active.wallpaperId === key)
         .map(({ screen }) => screen),
       isApplying: applying.has(key),
       downloadPercent:
@@ -146,7 +146,7 @@ export function useWallpaperActions(remote?: RemoteId) {
     setApplying(including(key))
     clearError(wallpaper)
     try {
-      const result = await setWallpaper({ backgroundId: path, screen })
+      const result = await setWallpaper({ backgroundId: path, id: key, screen })
       if (result.success) {
         if (!settings?.debugMode) return
         // The log is kept under the first screen it started on, which in window mode is no monitor

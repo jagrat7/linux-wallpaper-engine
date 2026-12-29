@@ -42,8 +42,8 @@ export function WallpaperGrid() {
   const { setSelectedUrl } = useWallpaperBackground()
 
   const {
-    rawWallpapers,
     wallpapers: transformedWallpapers,
+    offered,
     isLoading,
     isFetching,
     error,
@@ -52,10 +52,7 @@ export function WallpaperGrid() {
     appSettings,
   } = useWallpapers()
 
-  const { colors, isReadingColors } = useWallpaperColors(
-    transformedWallpapers,
-    filterColor.length > 0,
-  )
+  const { colors, isReadingColors } = useWallpaperColors(offered, filterColor.length > 0)
 
   // Filter and sort wallpapers
   const filterOptions = useMemo(
@@ -88,10 +85,10 @@ export function WallpaperGrid() {
   )
   const visibleWallpapers = useMemo(
     () =>
-      transformedWallpapers.filter(
+      offered.filter(
         (wallpaper) => !unsubscribedWorkshopIds.has(wallpaper.workshopId ?? wallpaper.id),
       ),
-    [transformedWallpapers, unsubscribedWorkshopIds],
+    [offered, unsubscribedWorkshopIds],
   )
   const wallpapers: Wallpaper[] = useMemo(
     () => filterAndSortWallpapers(visibleWallpapers, filterOptions),
@@ -107,13 +104,14 @@ export function WallpaperGrid() {
     setSelectedUrl(selectedWallpaper?.thumbnail ?? null)
   }, [selectedWallpaper, setSelectedUrl])
 
-  // Open details card when navigated here with ?wallpaper=<path> (e.g. from the status bar)
-  const { wallpaper: requestedPath } = useSearch({ from: '/' })
+  // Open details card when navigated here with ?wallpaper=<key> (e.g. from the status bar)
+  const { wallpaper: requestedKey } = useSearch({ from: '/' })
   const navigate = useNavigate()
 
   const requestedWallpaper = useMemo(
-    () => transformedWallpapers.find((w) => w.path === requestedPath) ?? null,
-    [requestedPath, transformedWallpapers],
+    () =>
+      transformedWallpapers.find((w) => wallpaperKey(w.provider, w.id) === requestedKey) ?? null,
+    [requestedKey, transformedWallpapers],
   )
 
   useEffect(() => {
@@ -124,11 +122,11 @@ export function WallpaperGrid() {
     void navigate({ to: '/', search: {}, replace: true })
   }, [requestedWallpaper, setSelectedWallpaper, navigate])
 
-  // Extract and set available tags from raw data (before filtering)
+  // Extract and set available tags and resolutions (before filtering)
   useEffect(() => {
-    if (!rawWallpapers) return
+    if (isLoading) return
 
-    const { tags, resolutions } = rawWallpapers.reduce(
+    const { tags, resolutions } = offered.reduce(
       (acc, item) => {
         if (item.tags) acc.tags.push(...item.tags)
 
@@ -157,7 +155,7 @@ export function WallpaperGrid() {
     })
     setAvailableTags(uniqueTags)
     setAvailableResolutions(uniqueResolutions)
-  }, [rawWallpapers, setAvailableTags, setAvailableResolutions])
+  }, [offered, isLoading, setAvailableTags, setAvailableResolutions])
 
   const handleRefresh = () => {
     void refetch()

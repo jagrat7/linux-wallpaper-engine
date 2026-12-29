@@ -1,6 +1,6 @@
 # Providers
 
-Settings has a Providers section listing every provider the app knows: Steam Wallpaper Engine, Wallhaven, dharmx, bjarneo and Local folders. Installed providers come first.
+Settings has a Providers section listing every provider the app knows: Steam Wallpaper Engine, Wallhaven, dharmx, bjarneo, Local folders and Desktop themes. Installed providers come first.
 
 Each provider is one row like any other setting. The left side shows the icon and name, with why it cannot be used under it, cut off after two lines (hover for the full text). The right side has the wallpaper count, when there are any, and **Configure** (an arrow, named `Configure <provider>`; a click anywhere on the row presses it). It opens a dialog with the wallpaper count and why the provider is unavailable; Local folders adds its folder list. `#/settings?configure=<provider>` opens it directly. A provider not in this version (none today) says **Coming soon** instead.
 
@@ -13,6 +13,7 @@ The Browse page picks one provider at a time from a dropdown under its title. Ch
 - `providers.settings`: Settings → Providers lists every provider, installed ones first.
 - `providers.unavailable`: with no Steam library, Steam's row and Configure say why.
 - `providers.local-folders`: Local folders' Configure lists the folders, adds one through the system folder picker, and removes one, leaving its files alone. See `local-folders.md`.
+- `providers.desktop-themes`: Desktop themes counts the wallpapers of every theme it found. Without a theme source it says where to write one, and a broken one says what is wrong. Installed lists only the current theme's. See `playlists.md` ("Following the desktop's theme").
 - `providers.coming`: a provider not built yet is greyed out, with a Coming soon badge. Every provider is built today.
 - `providers.browse-dropdown`: the dropdown under the Browse title picks the provider; providers with no remote yet are listed but disabled.
 - `providers.source-row`: the details panel's Source row opens the Workshop item in Steam, or marks a preset.

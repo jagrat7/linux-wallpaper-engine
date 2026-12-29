@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /** Where the wallpapers in the library come from. See docs/adr/0001-one-provider-interface.md. */
-export const PROVIDER_IDS = ['steam', 'wallhaven', 'dharmx', 'bjarneo', 'local'] as const
+export const PROVIDER_IDS = ['steam', 'wallhaven', 'dharmx', 'bjarneo', 'local', 'theme'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
 export interface ProviderStatus {
@@ -81,6 +81,12 @@ const DESCRIPTORS: { [Id in ProviderId]: ProviderDescriptor & { id: Id } } = {
     id: 'local',
     label: 'Local folders',
     description: 'Images in folders you choose on this computer, read where they are.',
+    hasRemote: false,
+  },
+  theme: {
+    id: 'theme',
+    label: 'Desktop themes',
+    description: "The wallpapers your desktop's themes come with, such as Omarchy's.",
     hasRemote: false,
   },
 }

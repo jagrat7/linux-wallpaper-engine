@@ -1,6 +1,6 @@
 # Playlists
 
-Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items` by wallpaper id). On the first launch after the upgrade, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`.
+Playlists rotate through a set of wallpapers on a timer. Users create them in an editor (name, interval, order, overrides, selected wallpapers), apply them to one display or all of them, edit them, and delete them. Playlists are stored in the app's `library.db` (`playlists`, and `playlist_items`, each a wallpaper by id or a rule). An item can be the desktop theme's wallpapers, and any item can play with some themes only, so a playlist follows the desktop's theme (docs/adr/0016-every-playlist-is-smart.md). On the first launch after the upgrade, the import `steam_playlists` copies the playlists in Steam Wallpaper Engine's `config.json` into it, without changing that file, and records itself in `completed_imports`.
 
 The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibers.md): one rotation per screen, saved in `playlist_rotations`, and at every switch tells the one `lovely --daemon` what to show on that screen (docs/adr/0018-one-engine-for-every-screen.md; a process per item on X11 and in window mode). Nothing passes `--playlist`, and nothing writes Steam's `config.json`.
 
@@ -10,12 +10,17 @@ The app runs the rotation itself (docs/adr/0006-playlist-rotation-on-effect-fibe
 - `playlist-search`: `Search playlists...` in the bar at the top narrows the rows. Ctrl+F focuses it.
 - `playlist-create`: `New playlist` in that bar → the editor (`/playlists/editor`) → select wallpapers in the grid, and set the name, interval, `Shuffle` and `Overrides` in the section beside it → `Save`.
 - `playlist-order`: the section lists the playlist's wallpapers as numbered tiles, and the one under the pointer grows. Dragging one, or Space and the arrow keys, changes the play order. A click scrolls the grid to it, and its × removes it. A wallpaper that is in the playlist twice has two tiles.
+- `playlist-resize`: dragging the section's left edge (`separator` `Resize playlist`), or the arrow keys on it, makes the section wider or narrower, with as many tiles in a row as fit. The width is kept for next time, and a double click resets it.
 - `playlist-edit`: the row's actions menu → `Edit` opens the editor with `?id=<playlist id>` and saves changes. A wallpaper that is no longer installed shows as a `Not installed` tile, which can be removed.
 - `playlist-delete`: the row's actions menu → `Delete` removes the playlist immediately, with no confirmation.
 - `playlist-apply`: a click anywhere on the row's tile, which is its `Apply` (or chevron → display), starts one rotation per screen, each showing the first item as a wallpaper of its own.
 - `playlist-rotate`: every interval the screen's backend is replaced with the next item. The row outlines the item each screen shows (green playing, amber paused).
 - `playlist-controls`: `Next wallpaper` and `Previous wallpaper` in the row's `⋮` menu while it plays (all its screens) and in the status bar (the shown screen), and in the tray while a playlist rotates. Pause in the status bar or tray freezes the backend and the clock; resume continues with the time left.
 - `playlist-manual-apply`: applying a wallpaper on a rotating screen ends its rotation first.
+- `playlist-theme`: the dashed `Add desktop theme` tile at the end of the order adds a `Desktop theme` tile, first, with the current theme's name and how many wallpapers it has. The row then has a palette icon (`Follows your theme`), and its carousel shows what plays now.
+- `playlist-when`: the button at the bottom right of a tile picks when it plays: `Every theme`, `Dark themes`, `Light themes` or themes by name. The menu stays open while names are ticked. The button stays on a tile with a choice, as a moon, a sun or both.
+- `playlist-autostart`: `Auto-start` in the section picks the desktop themes that start the playlist by itself: `Off`, `Every theme`, `Dark themes`, `Light themes` or some by name. Turning it on adds the `Desktop theme` tile. The row then shows a lightning icon with the themes. Switching the desktop to such a theme starts it on every screen; one already playing is left on its screens.
+- `playlist-follow`: switching the desktop's theme while a playlist plays changes its wallpapers within a second. The one showing stays if it still belongs; otherwise the new theme's first one shows at once.
 - `playlist-cancel`: `Cancel` in the editor discards the draft.
 
 ## How to get to it (user POV)
@@ -56,6 +61,19 @@ Then check:
 - **Kill during the wait.** SIGKILL Electron's main process (the one whose environ has the run's `XDG_CONFIG_HOME`; backends keep running), copy `$RUN/config` into a new run folder, remove the `current` symlink, and launch that run before the deadline: the left backend is replaced by one showing the same item, and the switch comes at the saved `due_at`.
 - **Kill during the apply.** Watch the backend log and SIGKILL Electron as soon as a new line appears: the row is `applying`. After relaunching the copy, the screen shows that item, with one backend.
 - **Quit and relaunch.** SIGTERM Electron: no backend remains and the row does not change. Relaunch a copy after `due_at`: exactly one switch, then a full interval.
+
+### Following the desktop's theme
+
+On the same throwaway machine, with the fake `lovely`, and `XDG_CURRENT_DESKTOP=Hyprland OMARCHY_PATH=/usr/share/omarchy` in the launch's environment on a machine with Omarchy (its themes are only read), or themes of your own in `$HOME/.config/omarchy/themes/<theme>/backgrounds/`.
+
+- **Set a theme** as `omarchy theme set` does, without running it: `mkdir -p $HOME/.local/state/omarchy/current && echo everforest > $HOME/.local/state/omarchy/current/theme.name`. To see the app's colors follow too, copy the theme's `colors.toml` into `current/theme/` first. **Never run the real `omarchy theme set`**: it changes the user's desktop.
+- **Create.** In the editor pick a wallpaper, then `$LWE drive click --role button --name "Add desktop theme"`. The tile reads `everforest · <count>`. `$LWE drive click --css '[aria-label="When <title> plays"]'` opens a tile's menu, and `--role menuitemcheckbox --name everforest` keeps it for that theme.
+- **Side effect.** `$LWE db "SELECT position, kind, wallpaper_id, plays_when FROM playlist_items"` has a `theme` row with no wallpaper, and the pick's `{"themes":["everforest"]}`.
+- **Switch while it plays.** Apply it, step to one of the theme's wallpapers, then write `gruvbox` into `theme.name`. Within a second the backend log shows a Gruvbox image, `sequence` in `playlist_rotations` holds Gruvbox's wallpapers and not the Everforest pick, and the row's carousel and the footer follow.
+- **Auto-start.** In the editor `$LWE drive click --role button --name Auto-start`, then `--role menuitemradio --name "Every theme"`, and save. `start_when` in `playlists` is `{}` and nothing plays. Switch the theme: within a second the backend log shows the new theme's first wallpaper and the footer the playlist. Stop it, or apply another wallpaper: that stays until the next switch. `$LWE db "SELECT * FROM seen_theme"` holds the theme last seen to.
+- **Light or dark on Omarchy** comes from `current/theme/colors.toml`, not the portal: copy a light theme's there before writing `theme.name`, and a `Light themes` playlist starts although the portal says dark.
+- **Switch while closed.** SIGTERM Electron, change `theme.name`, and relaunch on a copy of the config: the new theme's first wallpaper shows.
+- **Another system.** Write `$RUN/config/wallpaperx/theme.json` while the app runs, such as `{ "name": { "file": "~/walls/current" }, "wallpapers": ["~/walls/{name}"] }`. The playlist takes those up. A broken file says why in Settings → Providers → Desktop themes, and removing it brings Omarchy's back.
 - **Proof.** Capture `$LWE drive snapshot --css main --path $A/<step>.aria.txt` and `$LWE drive screenshot --path $A/<step>.png` after create, edit and delete, plus the diffs above.
 
 ## Gotchas

@@ -36,6 +36,8 @@ export const appMigrations = (oldFilesFolder: string): Migrations => ({
     path.join(oldFilesFolder, 'wallpaper-overrides.json'),
   ),
   '0005_playlist_rotations': playlistRotations,
+  '0006_playlist_rules': playlistRules,
+  '0007_playlist_triggers': playlistTriggers,
 })
 
 /**
@@ -166,6 +168,51 @@ const playlistRotations = Effect.gen(function* () {
       ) STRICT
     `
   yield* sql`CREATE INDEX playlist_rotations_playlist ON playlist_rotations (playlist_id)`
+})
+
+/**
+ * A playlist's item is a wallpaper or a rule
+ * (docs/adr/0016-every-playlist-is-smart.md). `kind` says which, `wallpaper_id` is
+ * set for a wallpaper only, and `plays_when` is JSON saying which desktop themes the
+ * item plays with, or null for every one. SQLite cannot make a column nullable, so
+ * the table is made again; no other table refers to it.
+ */
+const playlistRules = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`
+      CREATE TABLE playlist_items_with_rules (
+        playlist_id TEXT NOT NULL REFERENCES playlists (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'wallpaper',
+        wallpaper_id TEXT REFERENCES wallpapers (id),
+        plays_when TEXT,
+        PRIMARY KEY (playlist_id, position),
+        CHECK ((kind = 'wallpaper') = (wallpaper_id IS NOT NULL))
+      ) STRICT
+    `
+  yield* sql`
+      INSERT INTO playlist_items_with_rules (playlist_id, position, wallpaper_id)
+      SELECT playlist_id, position, wallpaper_id FROM playlist_items`
+  yield* sql`DROP TABLE playlist_items`
+  yield* sql`ALTER TABLE playlist_items_with_rules RENAME TO playlist_items`
+  yield* sql`CREATE INDEX playlist_items_wallpaper ON playlist_items (wallpaper_id)`
+})
+
+/**
+ * The desktop themes a playlist starts with by itself, as JSON or null, and the
+ * theme the desktop had when the app last looked, so a switch made while the app
+ * was closed is seen at the next launch.
+ */
+const playlistTriggers = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql`ALTER TABLE playlists ADD COLUMN start_when TEXT`
+  yield* sql`
+      CREATE TABLE seen_theme (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        name TEXT,
+        scheme TEXT NOT NULL
+      ) STRICT
+    `
 })
 
 /**

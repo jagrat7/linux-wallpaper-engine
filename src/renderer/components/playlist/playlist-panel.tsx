@@ -24,11 +24,13 @@ import {
 } from '@wallpaperx/contracts/wallpaper'
 import { engineFieldDefault } from '../wallpaper/details-card/property-settings/global-prop-variants'
 import { GlobalProperties } from '../wallpaper/details-card/property-settings/global-properties'
-import { PlaylistOrder } from './playlist-order'
+import { PlaylistOrder, type DesktopTheme } from './playlist-order'
+import { WhenMenu, whenLabel } from './when-menu'
 
 interface PlaylistPanelProps {
   editor: PlaylistEditorReturn
   installed: ReadonlyMap<WallpaperKey, Wallpaper>
+  theme: DesktopTheme
   /** Shows a wallpaper of the playlist in the grid beside the panel. */
   onPick: (id: WallpaperKey) => void
   pickError: string | null
@@ -43,12 +45,16 @@ const plainField =
 export function PlaylistPanel({
   editor,
   installed,
+  theme,
   onPick,
   pickError,
   setPickError,
 }: PlaylistPanelProps) {
-  const { form, selectedIds, serverError } = editor
+  const { form, items, selectedSet, serverError } = editor
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
+
+  // The desktop theme's item stands for all of its wallpapers
+  const count = selectedSet.has('theme') ? items.length - 1 + theme.wallpapers.length : items.length
 
   return (
     <section
@@ -92,7 +98,7 @@ export function PlaylistPanel({
         }}
       </form.Field>
 
-      <form.Field name="wallpapers">
+      <form.Field name="items">
         {(field) => (
           <p
             className={cn(
@@ -100,14 +106,14 @@ export function PlaylistPanel({
               field.state.meta.errors.length > 0 && 'text-destructive',
             )}
           >
-            {selectedIds.length === 0
+            {items.length === 0
               ? 'Select wallpapers to add to your playlist'
-              : `${selectedIds.length} wallpaper${selectedIds.length === 1 ? '' : 's'}`}
+              : `${count} wallpaper${count === 1 ? '' : 's'}`}
           </p>
         )}
       </form.Field>
 
-      <div className="mt-2 -ml-2 flex items-center gap-0.5">
+      <div className="mt-2 -ml-2 flex flex-wrap items-center gap-0.5">
         <div className="flex">
           <form.Field name="delay">
             {(field) => (
@@ -229,6 +235,31 @@ export function PlaylistPanel({
             )
           }}
         </form.Field>
+
+        <form.Field name="startWhen">
+          {(field) => {
+            const when = field.state.value
+            return (
+              <WhenMenu
+                heading="Start when I switch to"
+                off="Off"
+                themes={theme.all}
+                when={when}
+                onChange={editor.setStartWhen}
+              >
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title={`Auto-start: ${when ? whenLabel(when) : 'Off'}`}
+                  className={cn('max-w-full min-w-0 shrink', when && 'text-primary')}
+                >
+                  <span className="truncate">Auto-start{when && `: ${whenLabel(when)}`}</span>
+                  <ChevronDown className="opacity-50" />
+                </Button>
+              </WhenMenu>
+            )
+          }}
+        </form.Field>
       </div>
 
       <ErrorMessage
@@ -236,15 +267,15 @@ export function PlaylistPanel({
         setMessage={setPickError}
         className="bg-destructive/10 mt-2 mb-0 shrink-0"
       />
-      <div className="scrollbar-styled scroll-fade-top mt-3 min-h-0 overflow-y-auto pb-(--bottom-bar-space) empty:hidden">
-        {selectedIds.length > 0 && (
-          <PlaylistOrder
-            items={selectedIds}
-            onItemsChange={editor.setItems}
-            installed={installed}
-            onPick={onPick}
-          />
-        )}
+      <div className="scrollbar-styled scroll-fade-top mt-3 min-h-0 overflow-y-auto pb-(--bottom-bar-space)">
+        <PlaylistOrder
+          items={items}
+          onItemsChange={editor.setItems}
+          onAddTheme={editor.addTheme}
+          installed={installed}
+          theme={theme}
+          onPick={onPick}
+        />
       </div>
     </section>
   )

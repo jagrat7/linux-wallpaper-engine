@@ -25,12 +25,13 @@ it('gives every provider with the library, ready or with why it is not, on the f
       'dharmx',
       'bjarneo',
       'local',
+      'theme',
     ])
     expect(providers[0].built).toEqual({
       status: { state: 'ready' },
       wallpaperCount: SAMPLE_WALLPAPERS.length,
     })
-    expect(providers.at(-1)?.built?.status).toMatchObject({
+    expect(providers.find(({ id }) => id === 'local')?.built?.status).toMatchObject({
       state: 'unavailable',
       message: expect.stringContaining('No folders'),
     })

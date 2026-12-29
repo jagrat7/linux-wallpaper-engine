@@ -6,16 +6,14 @@ import {
   IndexCatalogDownloadMeta,
   type IndexCatalogId,
 } from '@wallpaperx/contracts/index-catalog'
-import { IMAGE_FILE_EXTENSIONS, type Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import { isImageFile } from '../../../utils/host'
 import { parseImageHeader } from '../provider.utils'
 
 const decodeMeta = Schema.decodeUnknownOption(Schema.fromJsonString(IndexCatalogDownloadMeta))
 
 // How many folders deep an image may sit in a catalog's download folder
 const MAX_DEPTH = 12
-
-const isImageFile = (name: string): boolean =>
-  IMAGE_FILE_EXTENSIONS.some((extension) => extension === path.extname(name).toLowerCase())
 
 /**
  * Every image an index catalog's remote downloaded into `folder`, as library

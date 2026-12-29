@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import type { Wallpaper } from '@wallpaperx/contracts/wallpaper'
+import type { WallpaperKey } from '@wallpaperx/contracts/provider'
+import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { Input } from '@/components/ui/input'
 import { VirtualizedWallpaperGrid } from '@/components/wallpaper/virtualized-wallpaper-grid'
 import { filterAndSortWallpapers, useWallpapers } from '@/hooks/use-wallpapers'
 
 interface WallpaperPickerProps {
-  /** The folder of the wallpaper showing now. */
-  currentPath?: string
+  /** The wallpaper showing now. */
+  current?: WallpaperKey
   onPick: (wallpaper: Wallpaper) => void
 }
 
@@ -15,13 +17,13 @@ interface WallpaperPickerProps {
  * The library with a search, for a dialog of a set height. The search and sort
  * are its own: the filter bar's are saved, and shared with the library page.
  */
-export function WallpaperPicker({ currentPath, onPick }: WallpaperPickerProps) {
+export function WallpaperPicker({ current, onPick }: WallpaperPickerProps) {
   const [searchQuery, setSearchQuery] = useState('')
-  const { wallpapers, isLoading, compatibilityMap, appSettings } = useWallpapers()
+  const { offered, isLoading, compatibilityMap, appSettings } = useWallpapers()
 
   const shown = useMemo(
     () =>
-      filterAndSortWallpapers(wallpapers, {
+      filterAndSortWallpapers(offered, {
         searchQuery,
         filterType: [],
         filterAgeRating: [],
@@ -32,7 +34,7 @@ export function WallpaperPicker({ currentPath, onPick }: WallpaperPickerProps) {
         sortBy: 'recent',
         sortOrder: 'desc',
       }),
-    [wallpapers, searchQuery],
+    [offered, searchQuery],
   )
 
   return (
@@ -54,7 +56,7 @@ export function WallpaperPicker({ currentPath, onPick }: WallpaperPickerProps) {
           compatibilityMap={compatibilityMap}
           showCompatibilityDot={appSettings?.showCompatibilityDot ?? true}
           density={appSettings?.wallpaperGridDensity}
-          isSelected={(wallpaper) => wallpaper.path === currentPath}
+          isSelected={(wallpaper) => wallpaperKey(wallpaper.provider, wallpaper.id) === current}
           onCardClick={onPick}
           emptyMessage="No wallpapers found"
           emptySubMessage={searchQuery ? 'Try a different search term' : 'Install wallpapers first'}

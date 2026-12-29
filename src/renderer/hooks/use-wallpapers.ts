@@ -7,7 +7,7 @@ import type { AgeRating, Wallpaper, WallpaperFilterType } from '@wallpaperx/cont
 import type { MainColor, WallpaperColor } from '@wallpaperx/contracts/color'
 import { matchesColor } from '@/lib/main-color'
 import type { CompatibilityStatus } from '@wallpaperx/contracts/compatibility'
-import { wallpaperKey } from '@wallpaperx/wallpaper-key'
+import { isOffered, wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { wallpaperColorKey } from '@/hooks/use-wallpaper-colors'
 import type { SortBy, SortOrder } from '@wallpaperx/contracts/sort'
 
@@ -143,6 +143,8 @@ export function countTags(
   return counts
 }
 
+const NO_THEMES: string[] = []
+
 // Rescans every provider, then reads the library again
 const hardRefreshAtom = runtime.fn((_: void, get) =>
   Effect.andThen(
@@ -161,6 +163,8 @@ export function useWallpapers() {
   const hardRefresh = useAtomSet(hardRefreshAtom, { mode: 'promise' })
   const compatibilityMap = useAtomValue(rpcQuery('wallpaper.getCompatibilityMap'), dataOf)
   const appSettings = useAtomValue(rpcQuery('settings.get'), dataOf)
+  const systemTheme = useAtomValue(rpcQuery('settings.systemTheme'), dataOf)
+  const theme = systemTheme?.name ?? null
   const rawWallpapers = dataOf(result)?.wallpapers
 
   const wallpapers: Wallpaper[] = useMemo(() => {
@@ -186,12 +190,20 @@ export function useWallpapers() {
       lastAppliedAt: w.lastAppliedAt,
     }))
   }, [rawWallpapers])
+  const offered = useMemo(
+    () => wallpapers.filter((wallpaper) => isOffered(wallpaper, theme)),
+    [wallpapers, theme],
+  )
 
   return {
-    /** Raw data from the backend (before transformation), useful for extracting tags/resolutions */
-    rawWallpapers,
-    /** Transformed wallpapers with platform-compatible media URLs */
+    /** Transformed wallpapers with platform-compatible media URLs, every desktop theme's among them */
     wallpapers,
+    /** The ones to browse and pick from: of the desktop themes' wallpapers, only the current theme's */
+    offered,
+    /** The desktop's theme by name, when it has one */
+    theme,
+    /** Every theme the desktop has, by name */
+    themes: systemTheme?.themes ?? NO_THEMES,
     isLoading: isLoading(result),
     isFetching: result.waiting,
     error: errorOf(result),

@@ -18,6 +18,8 @@ import { usePlaylistEditor } from '@/hooks/use-playlist-editor'
 import { wallpapersByKey } from '@/lib/utils'
 import { useMemo, useCallback, useState, useRef } from 'react'
 
+const PANEL_RESIZE = { label: 'Resize playlist', storageKey: 'playlist-panel-width' }
+
 interface PlaylistEditorGridProps {
   editPlaylist?: Playlist | null
 }
@@ -38,15 +40,15 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
   const gridRef = useRef<VirtualizedWallpaperGridHandle>(null)
   const {
     wallpapers: transformedWallpapers,
+    offered,
+    theme,
+    themes,
     isLoading,
     compatibilityMap,
     appSettings,
   } = useWallpapers()
 
-  const { colors, isReadingColors } = useWallpaperColors(
-    transformedWallpapers,
-    filterColor.length > 0,
-  )
+  const { colors, isReadingColors } = useWallpaperColors(offered, filterColor.length > 0)
 
   const editor = usePlaylistEditor(editPlaylist)
 
@@ -80,13 +82,10 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
     ],
   )
   const filteredWallpapers = useMemo(
-    () => filterAndSortWallpapers(transformedWallpapers, filterOptions),
-    [transformedWallpapers, filterOptions],
+    () => filterAndSortWallpapers(offered, filterOptions),
+    [offered, filterOptions],
   )
-  const tagCounts = useMemo(
-    () => countTags(transformedWallpapers, filterOptions),
-    [transformedWallpapers, filterOptions],
-  )
+  const tagCounts = useMemo(() => countTags(offered, filterOptions), [offered, filterOptions])
 
   const isSelected = useCallback(
     (wallpaper: Wallpaper) =>
@@ -95,6 +94,15 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
   )
 
   const installed = useMemo(() => wallpapersByKey(transformedWallpapers), [transformedWallpapers])
+
+  const desktopTheme = useMemo(
+    () => ({
+      name: theme,
+      wallpapers: offered.filter(({ provider }) => provider === 'theme'),
+      all: themes,
+    }),
+    [theme, offered, themes],
+  )
 
   const scrollToWallpaper = (id: WallpaperKey) => {
     const wallpaper = installed.get(id)
@@ -146,8 +154,8 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
             pressed={allFilteredSelected}
             onClick={() =>
               allFilteredSelected
-                ? editor.handleDeselectAll(visibleIds())
-                : editor.handleSelectAll(visibleIds())
+                ? editor.removeWallpapers(visibleIds())
+                : editor.addWallpapers(visibleIds())
             }
             title={allFilteredSelected ? 'Deselect All' : 'Select All'}
           />
@@ -155,10 +163,12 @@ export function PlaylistEditorGrid({ editPlaylist }: PlaylistEditorGridProps) {
       />
 
       <WallpaperGridShell
+        resize={PANEL_RESIZE}
         details={
           <PlaylistPanel
             editor={editor}
             installed={installed}
+            theme={desktopTheme}
             onPick={scrollToWallpaper}
             pickError={navigateError}
             setPickError={setNavigateError}

@@ -7,13 +7,16 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vite-plus
 import {
   DEFAULT_PLAYLIST_SETTINGS,
   type PlaylistDraft,
+  type PlaylistItem,
   type PlaylistSettings,
+  type PlaylistWhen,
 } from '@wallpaperx/contracts/playlist'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { bootApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
 import { processAlive, waitFor } from '#test/helpers/fake-commands'
+import { addOmarchyTheme, setOmarchyTheme, writeImage } from '#test/helpers/omarchy'
 import { pacedClock } from '#test/helpers/paced-clock'
 import { createTestEnv } from '#test/helpers/test-env'
 import { SettingsService } from '../settings'
@@ -124,6 +127,9 @@ const backends = () =>
     })
     .toSorted((a, b) => (a.screens[0] < b.screens[0] ? -1 : 1))
 
+/** Whether each live backend is paused, first screen first. */
+const pausedOnes = () => backends().map(({ paused }) => paused)
+
 const shownOnScreens = () =>
   backends()
     .flatMap(({ screens, shows: shown }) =>
@@ -171,12 +177,12 @@ const settledRows = async (ready: (found: readonly Row[]) => boolean) => {
 const waiting = (found: readonly Row[]) => found.every(({ phase }) => phase === 'waiting')
 
 const draft = (
-  items: readonly WallpaperKey[],
+  items: readonly (WallpaperKey | PlaylistItem)[],
   settings: Partial<PlaylistSettings> = {},
   name = 'Mix',
 ): PlaylistDraft => ({
   name,
-  items: [...items],
+  items: items.map((item) => (typeof item === 'string' ? { kind: 'wallpaper', id: item } : item)),
   settings: { ...DEFAULT_PLAYLIST_SETTINGS, delay: 10, ...settings },
 })
 
@@ -202,6 +208,16 @@ const addImage = async (name: string) => {
 const itemShown = async () => {
   const [{ sequence, position }] = await settledRows(waiting)
   return keysIn(sequence)[position]
+}
+
+/** A playlist of two images the program that draws them dies on. */
+const createFailing = async () => {
+  const images = [await addImage('exit-early-1'), await addImage('exit-early-2')]
+  return create(
+    images.map((image): WallpaperKey => `local:${image}`),
+    {},
+    'Images',
+  )
 }
 
 /** A playlist of `wallpapers` playing on `screens`, on its first item. */
@@ -398,14 +414,17 @@ const commands: fc.Arbitrary<Command>[] = [
       for (const [screen, { playing: state, paused, wallpaper }] of model.screens) {
         if (state?.playlist !== playlist.id) continue
         const kept = items.indexOf(wallpaper)
+        const fresh = items.findIndex((item) => !state.items.includes(item))
+        const replaced = fresh === -1 ? Math.min(state.position, items.length - 1) : fresh
         put(
           model,
           screen,
           {
             ...state,
             items,
-            // The item showing stays; the one that took a removed item's place shows at once
-            position: kept === -1 ? Math.min(state.position, items.length - 1) : kept,
+            // The item showing stays. When it was removed, the first new one shows at once,
+            // or else the one that took its place
+            position: kept === -1 ? replaced : kept,
             due: kept !== -1 ? state.due : paused ? DELAY : model.now + DELAY,
           },
           paused,
@@ -520,6 +539,87 @@ describe('a playlist', () => {
     } finally {
       fs.renameSync(`${binary}.away`, binary)
     }
+  })
+
+  it('goes on with what each screen played when it cannot start there, paused or not', async () => {
+    const image = await addImage('exit-early')
+    const id = await create([`local:${image}`], {}, 'Images')
+    await playing([0, 1], { screens: SCREENS })
+    await real.wallpaper('wallpaper.pause', { screen: B })
+    await real.advance(4 * MINUTE)
+
+    // The engine dies on the image at once, and then is gone
+    expect(await real.playlist('playlist.start', { playlistId: id })).toMatchObject({
+      success: false,
+    })
+    await shows({ [A]: 0, [B]: 0 })
+    await eventually(pausedOnes, [false, true])
+    const binary = path.join(env.bin.binDir, 'lovely')
+    fs.renameSync(binary, `${binary}.away`)
+    await real.advance(MINUTE)
+    expect(await real.playlist('playlist.start', { playlistId: id })).toMatchObject({
+      success: false,
+    })
+    await shows({ [A]: 0, [B]: 0 })
+    await eventually(pausedOnes, [false, true])
+    fs.renameSync(`${binary}.away`, binary)
+    await real.advance(5 * MINUTE)
+    await shows({ [A]: 1, [B]: 0 })
+    expect(await settledRows(([a]) => a.phase === 'waiting')).toMatchObject([
+      { screen: A, position: 1 },
+      { screen: B, position: 0, phase: 'paused' },
+    ])
+  })
+
+  // Regressions: #272 review, only a start whose first try was its last gave the
+  // screen back, and a change of the volume between two tries lost what it had
+  it.each([
+    ['', {}],
+    [', over a change of the settings', { volume: 30 }],
+  ])('goes on with what each screen had once every item has failed%s', async (_, change) => {
+    const id = await createFailing()
+    await playing([0, 1])
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: B })
+    await shows({ [A]: 0, [B]: 3 })
+    await real.playlist('playlist.start', { playlistId: id })
+    await settledRows((found) => found.every(({ failures }) => failures === 1))
+    await real.settings('settings.update', change)
+    await real.advance(2_000)
+    await shows({ [A]: 0, [B]: 3 })
+    expect(await settledRows(waiting)).toMatchObject([{ screen: A, position: 0 }])
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: 1, [B]: 3 })
+  })
+
+  // Regression: #272 review, the wallpaper was put back only after the start had answered
+  it('has saved the wallpaper it put back by the time a start answers', async () => {
+    const image: WallpaperKey = `local:${await addImage('exit-early')}`
+    const id = await create([image], {}, 'Image')
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: A })
+    expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toMatchObject({
+      success: false,
+    })
+    await quit()
+    real = await launch(START)
+    await real.restore()
+    await shows({ [A]: 3 })
+  })
+
+  it.each([
+    ['', false],
+    [', also when paused', true],
+  ])('takes what a failing playlist replaced along into the window%s', async (_, paused) => {
+    const id = await createFailing()
+    await playing([0, 1])
+    await real.playlist('playlist.start', { playlistId: id, screen: A })
+    await settledRows(([row]) => row.failures === 1)
+    if (paused) await real.wallpaper('wallpaper.pause', { screen: A })
+    await real.settings('settings.update', { windowMode: true })
+    await real.advance(2_000)
+    await shows({ [WINDOW_SCREEN]: 0 })
+    expect(await settledRows(waiting)).toMatchObject([{ screen: WINDOW_SCREEN, position: 0 }])
+    await real.advance(10 * MINUTE)
+    await shows({ [WINDOW_SCREEN]: 1 })
   })
 
   // Regression: #178 review, a rotation that gave up kept its row through a manual apply
@@ -752,6 +852,359 @@ describe('a playlist', () => {
     expect(await settledRows(waiting)).toMatchObject([{ position: 1 }])
     await real.advance(10 * MINUTE)
     await shows({ [A]: 2 })
+  })
+})
+
+// ── Following the desktop's theme ──────────────────────────────────────────
+// Omarchy's themes in the test HOME, switched as `omarchy theme set` does, while
+// a playlist plays.
+
+const startOn = async (screen: string, ...given: Parameters<typeof draft>) => {
+  const playlistId = await create(...given)
+  return real.playlist('playlist.start', { playlistId, screen })
+}
+
+/** Waits until the first playlist stands for `count` wallpapers. */
+const plays = (count: number) =>
+  waitFor(
+    () => real.playlist('playlist.list', undefined),
+    ([playlist]) => playlist.wallpapers.length === count,
+  )
+
+/** A playlist that starts by itself with the themes `startWhen` names. */
+const triggered = async (startWhen: PlaylistWhen, ...given: Parameters<typeof draft>) => {
+  const { id } = await real.playlist('playlist.create', { ...draft(...given), startWhen })
+  return String(id)
+}
+/** Switches the theme, and waits until the triggers have seen it. */
+const switchTheme = async (name: string) => {
+  await waitFor(
+    () => real.app.sql('SELECT name FROM seen_theme'),
+    (rowsNow) => rowsNow.length === 1,
+  )
+  setOmarchyTheme(env, name)
+  await waitFor(
+    () => real.app.sql<{ name: string }>('SELECT name FROM seen_theme'),
+    ([seen]) => seen.name === name,
+  )
+}
+
+/** Has the app look again without a switch: the one playlist playing takes up a new wallpaper of `theme`. */
+const lookAgain = async (theme: string, file: string) => {
+  addOmarchyTheme(env, theme, [file])
+  await settledRows((found) => found.length === 1 && found[0].sequence.includes(file))
+}
+
+describe('a playlist that follows the desktop’s theme', () => {
+  const EVERFOREST = ['1-tree-tops.png', '2-lake.png']
+  const GRUVBOX = ['1-dunes.png', '2-canyon.png', '3-mesa.png']
+  const paths = new Map<string, string>()
+  const at = (theme: string, index: number) => paths.get(`${theme}/${index}`) ?? 'missing'
+  const THEME: PlaylistItem = { kind: 'theme' }
+
+  beforeEach(async () => {
+    fs.rmSync(path.join(env.home, '.config/omarchy'), { recursive: true, force: true })
+    for (const [theme, files] of Object.entries({ everforest: EVERFOREST, gruvbox: GRUVBOX })) {
+      for (const [index, file] of addOmarchyTheme(env, theme, files).entries()) {
+        paths.set(`${theme}/${index}`, file)
+      }
+    }
+    setOmarchyTheme(env, 'everforest')
+    env.setPortal({ scheme: 'dark' })
+    await freshLaunch()
+  })
+  afterEach(async () => {
+    await real.app.quit()
+    await killBackends()
+  })
+
+  it('plays the user’s picks and the theme’s wallpapers, and shows the new theme’s at once on a switch', async () => {
+    expect(await startOn(A, [keyOf(0), THEME])).toMatchObject({ success: true })
+    await shows({ [A]: 0 })
+    await settledRows(waiting)
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: at('everforest', 0) })
+
+    setOmarchyTheme(env, 'gruvbox')
+    await shows({ [A]: at('gruvbox', 0) })
+    const keys = ['steam:600000401', ...GRUVBOX.map((file) => `theme:gruvbox/${file}`)]
+    const [row] = await settledRows(waiting)
+    expect(keysIn(row.sequence)).toEqual(keys)
+    // The switch starts a full interval
+    expect(row).toMatchObject({ position: 1, due_at: START + 20 * MINUTE })
+    const [{ wallpapers }] = await real.playlist('playlist.list', undefined)
+    expect(wallpapers).toEqual(keys)
+  })
+
+  it('leaves a pick showing through a switch, with its time, and plays the new theme after it', async () => {
+    await startOn(A, [keyOf(0), THEME])
+    await real.advance(4 * MINUTE)
+    const [{ pid }] = backends()
+    setOmarchyTheme(env, 'gruvbox')
+    const [row] = await settledRows(([found]) => found.sequence.includes('gruvbox'))
+    expect(row).toMatchObject({ position: 0, phase: 'waiting', due_at: START + 10 * MINUTE })
+    expect(backends()[0].pid).toBe(pid)
+    await real.advance(6 * MINUTE)
+    await shows({ [A]: at('gruvbox', 0) })
+  })
+
+  it('plays an item only with the themes it is for, by name and by scheme', async () => {
+    const items: PlaylistItem[] = [
+      { kind: 'wallpaper', id: keyOf(0), when: { themes: ['everforest'] } },
+      { kind: 'wallpaper', id: keyOf(1), when: { themes: ['gruvbox', 'nord'] } },
+      { kind: 'wallpaper', id: keyOf(2), when: { scheme: 'light' } },
+      { kind: 'wallpaper', id: keyOf(3) },
+    ]
+    await startOn(A, items)
+    await shows({ [A]: 0 })
+    setOmarchyTheme(env, 'gruvbox')
+    await shows({ [A]: 1 })
+    const [dark] = await settledRows(waiting)
+    expect(keysIn(dark.sequence)).toEqual([keyOf(1), keyOf(3)])
+
+    // A light scheme alone, as a desktop without named themes has it, is followed too
+    env.setPortal({ scheme: 'light' })
+    setOmarchyTheme(env, 'latte')
+    await shows({ [A]: 2 })
+    const [light] = await settledRows(waiting)
+    expect(keysIn(light.sequence)).toEqual([keyOf(2), keyOf(3)])
+  })
+
+  it('keeps what it shows while nothing in it plays with the theme, and goes on when something does', async () => {
+    const items: PlaylistItem[] = [
+      { kind: 'wallpaper', id: keyOf(0), when: { themes: ['everforest'] } },
+      { kind: 'wallpaper', id: keyOf(1), when: { themes: ['everforest'] } },
+    ]
+    await startOn(A, items)
+    await shows({ [A]: 0 })
+    await settledRows(waiting)
+    setOmarchyTheme(env, 'gruvbox')
+    await plays(0)
+    await real.advance(10 * MINUTE)
+    const later = START + 20 * MINUTE
+    expect(await settledRows(([row]) => row.due_at === later)).toMatchObject([{ position: 0 }])
+    await shows({ [A]: 0 })
+    expect(await real.playlist('playlist.step', { direction: 'next' })).toEqual({
+      success: false,
+      error: 'Nothing in this playlist plays with your desktop’s current theme',
+    })
+    // Nor does one start
+    expect(await startOn(B, items, {}, 'Other')).toMatchObject({ success: false })
+
+    setOmarchyTheme(env, 'everforest')
+    await plays(2)
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: 1 })
+  })
+
+  it('takes up at launch a theme that changed while the app was closed', async () => {
+    await startOn(A, [THEME, keyOf(0)])
+    await shows({ [A]: at('everforest', 0) })
+    await settledRows(waiting)
+    await quit()
+    setOmarchyTheme(env, 'gruvbox')
+    real = await launch(START + MINUTE)
+    await real.restore()
+    await shows({ [A]: at('gruvbox', 0) })
+    expect(await settledRows(waiting)).toMatchObject([{ position: 0, due_at: START + 11 * MINUTE }])
+  })
+
+  it('takes up a theme no scan has seen, after a launch where nothing else reads the library', async () => {
+    const source = path.join(env.configDir, 'wallpaperx', 'theme.json')
+    const switchTo = (name: string) => {
+      fs.mkdirSync(path.dirname(source), { recursive: true })
+      fs.writeFileSync(source, JSON.stringify({ name, wallpapers: [`~/walls/${name}`] }))
+      return writeImage(path.join(env.home, 'walls', name, '1.png'))
+    }
+    try {
+      const dawn = switchTo('dawn')
+      await waitFor(
+        () => real.wallpaper('wallpaper.getWallpapers', undefined),
+        ({ wallpapers }) => wallpapers.some(({ path: file }) => file === dawn),
+      )
+      const id = await create([THEME, { kind: 'wallpaper', id: 'theme:dawn/1.png' }])
+      await real.playlist('playlist.start', { playlistId: id, screen: A })
+      await shows({ [A]: dawn })
+      await settledRows(waiting)
+      await quit()
+
+      const dusk = switchTo('dusk')
+      real = await launch(START + MINUTE)
+      await real.restore()
+      // The pick of Dawn's plays on beside Dusk's own
+      const [row] = await settledRows(([found]) => found.sequence.includes('dusk'))
+      expect(keysIn(row.sequence)).toEqual(['theme:dusk/1.png', 'theme:dawn/1.png'])
+      await shows({ [A]: dawn })
+      await settledRows(waiting)
+      await real.playlist('playlist.step', { direction: 'next' })
+      await shows({ [A]: dusk })
+    } finally {
+      fs.rmSync(path.dirname(source), { recursive: true, force: true })
+    }
+  })
+
+  // Regression: #272 review, an image two themes share was applied as the other theme's
+  it('applies the wallpaper the user chose when two themes share its image', async () => {
+    const [shared] = addOmarchyTheme(env, 'everforest', ['shared.png'])
+    await waitFor(
+      () => real.wallpaper('wallpaper.getWallpapers', undefined),
+      ({ wallpapers }) => wallpapers.some(({ path: file }) => file === shared),
+    )
+    await real.app.sql(
+      `INSERT INTO wallpapers (id, provider, provider_item_id, kind, title, path, on_disk)
+       VALUES ('theme:dusk/shared.png', 'theme', 'dusk/shared.png', 'image', 'Shared', ?, 1)`,
+      [shared],
+    )
+    const choices = [
+      { id: 'theme:everforest/shared.png', scaling: 'fit' },
+      { id: 'theme:dusk/shared.png', scaling: 'stretch' },
+    ] as const
+    for (const { id, scaling } of choices) {
+      await real.wallpaper('wallpaper.saveOverrides', { id, overrides: { scaling } })
+    }
+    for (const { id, scaling } of choices) {
+      await real.wallpaper('wallpaper.setWallpaper', { backgroundId: shared, id, screen: A })
+      await waitFor(backends, ([backend]) => backend?.args.includes(scaling) ?? false)
+      expect(await real.wallpaper('wallpaper.getActiveWallpaper', undefined)).toEqual([
+        expect.objectContaining({ wallpaperId: id }),
+      ])
+    }
+  })
+
+  it('never plays a theme’s wallpaper twice when the user picked it too', async () => {
+    const lake: WallpaperKey = `theme:everforest/${EVERFOREST[1]}`
+    await startOn(A, [THEME])
+    await real.playlist('playlist.stop', {})
+    await startOn(A, [THEME, keyOf(0), lake], {}, 'Picked')
+    const [row] = await settledRows(waiting)
+    expect(keysIn(row.sequence)).toEqual([`theme:everforest/${EVERFOREST[0]}`, keyOf(0), lake])
+  })
+
+  // ── Started by a switch ──────────────────────────────────────────────────
+
+  it('starts on every screen when a theme is applied, with the user’s picks and the theme’s, and not before', async () => {
+    const id = await triggered({}, [THEME, keyOf(0)])
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: A })
+    await shows({ [A]: 3 })
+
+    await switchTheme('gruvbox')
+    await shows({ [A]: at('gruvbox', 0), [B]: at('gruvbox', 0) })
+    const [row] = await settledRows(waiting)
+    expect(keysIn(row.sequence)).toEqual([
+      ...GRUVBOX.map((file) => `theme:gruvbox/${file}`),
+      keyOf(0),
+    ])
+    expect(await real.playlist('playlist.active', undefined)).toMatchObject([{ id }, { id }])
+    const [{ lastAppliedAt }] = await real.playlist('playlist.list', undefined)
+    expect(lastAppliedAt).toBeGreaterThanOrEqual(START)
+
+    // The user's own choice stands until the next switch
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: A })
+    await real.playlist('playlist.stop', { screen: B })
+    await shows({ [A]: 3 })
+    await switchTheme('everforest')
+    await shows({ [A]: at('everforest', 0), [B]: at('everforest', 0) })
+  })
+
+  it('starts the playlist that names the theme most closely, then the one edited last', async () => {
+    await triggered({}, [keyOf(0)], {}, 'Any')
+    await triggered({ scheme: 'dark' }, [keyOf(1)], {}, 'Dark')
+    await triggered({ themes: ['gruvbox'] }, [keyOf(2)], {}, 'Gruvbox')
+    // Match as closely, but stand for nothing on this theme, or for a wallpaper that is gone
+    fs.rmSync(folderOf(4), { recursive: true })
+    await triggered({ themes: ['gruvbox'] }, [keyOf(4)], {}, 'Gone')
+    await triggered(
+      { themes: ['gruvbox'] },
+      [{ kind: 'wallpaper', id: keyOf(4), when: { themes: ['nord'] } }],
+      {},
+      'Empty',
+    )
+    await switchTheme('gruvbox')
+    await shows({ [A]: 2, [B]: 2 })
+    await switchTheme('everforest')
+    await shows({ [A]: 1, [B]: 1 })
+    env.setPortal({ scheme: 'light' })
+    await switchTheme('latte')
+    await shows({ [A]: 0, [B]: 0 })
+
+    await real.advance(MINUTE)
+    await triggered({ themes: ['gruvbox'] }, [keyOf(3)], {}, 'Newer')
+    await switchTheme('gruvbox')
+    await shows({ [A]: 3, [B]: 3 })
+  })
+
+  it('does not start when the library changes, nor for the first theme the app ever sees', async () => {
+    await triggered({}, [keyOf(0)], {}, 'Triggered')
+    await switchTheme('gruvbox')
+    await shows({ [A]: 0, [B]: 0 })
+    await real.playlist('playlist.stop', {})
+    await startOn(A, [THEME], {}, 'Mine')
+    await lookAgain('gruvbox', '4-butte.png')
+    await shows({ [A]: at('gruvbox', 0) })
+    await real.app.sql('DELETE FROM seen_theme')
+    await lookAgain('gruvbox', '5-gulch.png')
+    expect(await real.app.sql('SELECT name FROM seen_theme')).toEqual([{ name: 'gruvbox' }])
+    await shows({ [A]: at('gruvbox', 0) })
+  })
+
+  // Regression: #272 review, a trigger with nothing installed ended the playlist that played
+  it('leaves each screen its playlist or wallpaper when the playlist a theme starts cannot play', async () => {
+    await playing([0, 1])
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: B })
+    fs.rmSync(folderOf(4), { recursive: true })
+    await triggered({}, [keyOf(4)], {}, 'Gone')
+    await switchTheme('gruvbox')
+    await shows({ [A]: 0, [B]: 3 })
+
+    // Nor when the engine is gone
+    const binary = path.join(env.bin.binDir, 'lovely')
+    fs.renameSync(binary, `${binary}.away`)
+    await triggered({}, [keyOf(2)], {}, 'Third')
+    await switchTheme('everforest')
+    await shows({ [A]: 0, [B]: 3 })
+    fs.renameSync(`${binary}.away`, binary)
+    await settledRows(waiting)
+    await real.advance(10 * MINUTE)
+    await shows({ [A]: 1, [B]: 3 })
+  })
+
+  it('starts in the window in window mode, with the theme’s images', async () => {
+    await real.settings('settings.update', { windowMode: true })
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3) })
+    await triggered({}, [THEME], {}, 'Images')
+    await switchTheme('gruvbox')
+    await shows({ [WINDOW_SCREEN]: at('gruvbox', 0) })
+  })
+
+  it('leaves a playlist that plays already on the screens it plays on, and paused', async () => {
+    const playlistId = await triggered({}, [keyOf(0), THEME])
+    await real.playlist('playlist.start', { playlistId, screen: A })
+    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: B })
+    await real.wallpaper('wallpaper.pause', { screen: A })
+    await switchTheme('gruvbox')
+    await settledRows(([row]) => row.sequence.includes('gruvbox'))
+    await shows({ [A]: 0, [B]: 3 })
+    expect(await rows()).toMatchObject([{ screen: A, phase: 'paused' }])
+  })
+
+  it('starts once at launch for a theme applied while the app was closed, and never for the same one', async () => {
+    await switchTheme('everforest')
+    await triggered({ themes: ['gruvbox'] }, [THEME])
+    await quit()
+    setOmarchyTheme(env, 'gruvbox')
+    real = await launch(START + MINUTE)
+    await real.restore()
+    await shows({ [A]: at('gruvbox', 0), [B]: at('gruvbox', 0) })
+    await settledRows(waiting)
+    await real.playlist('playlist.stop', {})
+    await shows({})
+    await quit()
+
+    real = await launch(START + 2 * MINUTE)
+    await real.restore()
+    // A switch it has no trigger for shows the launch has been seen to
+    await switchTheme('nord')
+    await shows({})
   })
 })
 

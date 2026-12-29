@@ -114,6 +114,7 @@ const ENV_KEYS = [
   'XDG_STATE_HOME',
   'XDG_CACHE_HOME',
   'XDG_CURRENT_DESKTOP',
+  'OMARCHY_PATH',
   'XDG_RUNTIME_DIR',
   'WAYLAND_DISPLAY',
   'DBUS_SESSION_BUS_ADDRESS',
@@ -158,6 +159,8 @@ export const createTestEnv = (options: TestEnvOptions = {}): TestEnv => {
     XDG_STATE_HOME: path.join(home, '.local/state'),
     XDG_CACHE_HOME: path.join(home, '.cache'),
     XDG_CURRENT_DESKTOP: options.desktop ?? 'test',
+    // Never the themes of an Omarchy this machine runs on
+    OMARCHY_PATH: path.join(home, '.local/share/omarchy'),
     XDG_RUNTIME_DIR: root,
     ...(options.wayland && { WAYLAND_DISPLAY: 'wayland-lwe-test' }),
     // No real session bus: the portal is the fake one or none

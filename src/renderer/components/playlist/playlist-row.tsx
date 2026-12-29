@@ -28,7 +28,7 @@ import { PlaylistFacts } from './playlist-facts'
 
 interface PlaylistRowProps {
   playlist: Playlist
-  /** The playlist's installed wallpapers, in play order. */
+  /** The playlist's installed wallpapers that play with the desktop's theme, in play order. */
   wallpapers: Wallpaper[]
   isApplying: boolean
   /** Where this playlist rotates, and what each screen shows. */
@@ -187,7 +187,15 @@ export function PlaylistRow({
           />
         </Carousel>
       ) : (
-        <EmptyState className="flex-1 py-0" icon={ImageOff} title="No wallpapers found" />
+        <EmptyState
+          className="flex-1 py-0"
+          icon={ImageOff}
+          title={
+            playlist.items.length > 0 && playlist.wallpapers.length === 0
+              ? 'Nothing plays with your current theme'
+              : 'No wallpapers found'
+          }
+        />
       )}
     </div>
   )

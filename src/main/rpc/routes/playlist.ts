@@ -31,6 +31,7 @@ const FAILURES: Record<RotationFailure['reason'], string> = {
   'not-rotating': 'No playlist is playing there',
   'no-playlist': 'Playlist not found',
   'empty-playlist': 'Playlist has no wallpapers',
+  'nothing-now': 'Nothing in this playlist plays with your desktop’s current theme',
   'nothing-playable': 'None of the playlist’s wallpapers are installed',
   'engine-unavailable': 'Lovely, which draws the wallpapers, does not run here',
   failed: 'The playlist could not be started',

@@ -57,11 +57,10 @@ export function ScreenStatus({ screen, wallpaper, playlist }: ScreenStatusProps)
 
   const { paused, title } = wallpaper
   // A pause/resume failure only describes the wallpaper and state it happened in
-  const pauseKey = `${wallpaper.wallpaper.backgroundId}|${paused}`
+  const pauseKey = `${wallpaper.wallpaperId}|${paused}`
   const pauseError = pauseFailure?.key === pauseKey ? pauseFailure.message : null
 
-  const openDetails = () =>
-    navigate({ to: '/', search: { wallpaper: wallpaper.wallpaper.backgroundId } })
+  const openDetails = () => navigate({ to: '/', search: { wallpaper: wallpaper.wallpaperId } })
 
   // Active-state queries refresh from the service's paused/resumed invalidation events
   const togglePause = async () => {

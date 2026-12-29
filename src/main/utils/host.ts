@@ -5,6 +5,7 @@ import * as path from 'node:path'
 import { spawn, exec, execFile, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { promisify } from 'node:util'
 import { Effect } from 'effect'
+import { IMAGE_FILE_EXTENSIONS } from '@wallpaperx/contracts/wallpaper'
 
 const execPromise = promisify(exec)
 const execFilePromise = promisify(execFile)
@@ -39,6 +40,10 @@ export const hostExecFileAsync = (
   file: string,
   args: string[],
 ): Promise<{ stdout: string; stderr: string }> => execFilePromise(file, args)
+
+/** Whether `file` has an extension in `IMAGE_FILE_EXTENSIONS`, ignoring case. */
+export const isImageFile = (file: string): boolean =>
+  IMAGE_FILE_EXTENSIONS.some((extension) => extension === path.extname(file).toLowerCase())
 
 /** Whether something is at `target` on disk. */
 export const fileExists = (target: string): Effect.Effect<boolean> =>

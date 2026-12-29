@@ -4,29 +4,41 @@ import { cn, columnsForWidth } from '@/lib/utils'
 import { useAtomValue } from '@effect/atom-react'
 import { dataOf, rpcQuery } from '@/lib/rpc'
 import { DEFAULT_WALLPAPER_GRID_DENSITY } from '@wallpaperx/contracts/grid'
+import { PanelResizer, useSavedWidth } from './panel-resizer'
 
 const WALLPAPER_DETAILS_MIN_WIDTH = 320 // matches the original Installed w-80 panel
 const WALLPAPER_DETAILS_GAP = 16
+// How far a resizable panel can go: its own controls still fit, and so does a card beside it
+const PANEL_MIN_WIDTH = 256
+const GRID_MIN_WIDTH = 256
 
 interface WallpaperGridShellProps {
   /** `fullColumns` is the count without the details panel, so what is shown need not change when it opens. */
   children: (columns: number, gridWidth: number, fullColumns: number) => ReactNode
   details: ReactNode | null
   detailsKey?: Key
+  /** Lets the panel's edge be dragged, and keeps its width under `storageKey`. */
+  resize?: { label: string; storageKey: string }
 }
 
 /**
  * Shared responsive shell for wallpaper grids and their details panel.
  *
- * The panel keeps the shared details width. The grid calculates its columns
+ * The panel keeps the shared details width, unless `resize` lets it be dragged. The grid calculates its columns
  * from the space left beside it, so Installed and Workshop use the same card
  * minimums. The grid reflows in a single frame when the panel opens or closes;
  * only the panel itself animates.
  */
-export function WallpaperGridShell({ children, details, detailsKey }: WallpaperGridShellProps) {
+export function WallpaperGridShell({
+  children,
+  details,
+  detailsKey,
+  resize,
+}: WallpaperGridShellProps) {
   const shellRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const hasDetails = details !== null
+  const saved = useSavedWidth(resize?.storageKey)
   const settings = useAtomValue(rpcQuery('settings.get'), dataOf)
 
   useLayoutEffect(() => {
@@ -42,9 +54,12 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
   }, [])
 
   const density = settings?.wallpaperGridDensity ?? DEFAULT_WALLPAPER_GRID_DENSITY
-  const gridWidth = hasDetails
-    ? Math.max(0, width - WALLPAPER_DETAILS_MIN_WIDTH - WALLPAPER_DETAILS_GAP)
-    : width
+  const panelMax = Math.max(PANEL_MIN_WIDTH, width - WALLPAPER_DETAILS_GAP - GRID_MIN_WIDTH)
+  const panelWidth =
+    resize && saved.width !== null
+      ? Math.min(panelMax, Math.max(PANEL_MIN_WIDTH, saved.width))
+      : WALLPAPER_DETAILS_MIN_WIDTH
+  const gridWidth = hasDetails ? Math.max(0, width - panelWidth - WALLPAPER_DETAILS_GAP) : width
   const gridColumns = columnsForWidth(gridWidth, density)
 
   return (
@@ -58,20 +73,28 @@ export function WallpaperGridShell({ children, details, detailsKey }: WallpaperG
           'sticky top-(--filter-bar-space) shrink-0',
           // On close the column is released straight away, so the exiting
           // panel fades out over the grid's right edge instead of holding it.
-          hasDetails ? 'overflow-hidden' : '*:absolute *:top-0 *:right-0',
+          // The edge to drag sits half outside the panel.
+          hasDetails ? !resize && 'overflow-hidden' : '*:absolute *:top-0 *:right-0',
         )}
         style={{
-          width: hasDetails ? WALLPAPER_DETAILS_MIN_WIDTH : 0,
+          width: hasDetails ? panelWidth : 0,
           marginLeft: hasDetails ? WALLPAPER_DETAILS_GAP : 0,
           pointerEvents: hasDetails ? 'auto' : 'none',
         }}
       >
+        {resize && hasDetails && (
+          <PanelResizer
+            label={resize.label}
+            width={panelWidth}
+            min={PANEL_MIN_WIDTH}
+            max={panelMax}
+            onResize={saved.setWidth}
+            onSave={saved.save}
+          />
+        )}
         <AnimatePresence initial={false} mode="wait">
           {details && (
-            <div
-              key={detailsKey ?? 'wallpaper-details'}
-              style={{ width: WALLPAPER_DETAILS_MIN_WIDTH }}
-            >
+            <div key={detailsKey ?? 'wallpaper-details'} style={{ width: panelWidth }}>
               {details}
             </div>
           )}

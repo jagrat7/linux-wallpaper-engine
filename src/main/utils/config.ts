@@ -14,6 +14,18 @@ export const currentDesktop: Effect.Effect<string> = Effect.orDie(
   ),
 )
 
+/** The folder programs keep their config in: XDG_CONFIG_HOME, or `~/.config`. */
+export const configHome: Effect.Effect<string> = Effect.orDie(
+  Config.String('XDG_CONFIG_HOME').pipe(
+    Config.orElse(() => Config.String('HOME').pipe(Config.map((home) => `${home}/.config`))),
+  ),
+)
+
+/** Where Omarchy is installed, as it tells the programs of its session (OMARCHY_PATH). */
+export const omarchyPath: Effect.Effect<Option.Option<string>> = Effect.orDie(
+  Config.option(Config.String('OMARCHY_PATH')),
+)
+
 /** The folders PATH lists, as one string; empty when it is not set. */
 export const searchPath: Effect.Effect<string> = Effect.orDie(
   Config.String('PATH').pipe(Config.withDefault('')),
