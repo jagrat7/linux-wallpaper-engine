@@ -8,6 +8,7 @@ import {
   type MakerCameraPose,
   type MakerPlace,
 } from '@wallpaperx/contracts/maker-space'
+import { placePoint } from '@wallpaperx/maker-space'
 import { params } from '#test/helpers/arbitraries'
 import { addGroupLayer, addLightLayer, addSolidLayer, removeLayer, setLayerGroup } from './maker'
 import { duplicateLayer } from './maker-layers'
@@ -49,6 +50,27 @@ const near = (actual: readonly number[], expected: readonly number[], digits = 3
 
 describe('places', () => {
   const number = (limit: number) => fc.double({ min: -limit, max: limit, noNaN: true })
+  it('put a point where their matrix does', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(number(9), number(180), number(3), number(50)), {
+          minLength: 3,
+          maxLength: 3,
+        }),
+        (axes) => {
+          const [origin, rotation, scale, point] = [0, 1, 2, 3].map((part) => {
+            const [x, y, z] = axes.map((axis) => axis[part])
+            return [x, y, z] as [number, number, number]
+          })
+          const place = { origin, rotation, scale }
+          const expected = new Vector3(...point).applyMatrix4(placeMatrix(place))
+          near(placePoint(place, point), expected.toArray())
+        },
+      ),
+      params(200),
+    )
+  })
+
   it('come back from the matrix they make, short of a quarter turn about Y', () => {
     fc.assert(
       fc.property(

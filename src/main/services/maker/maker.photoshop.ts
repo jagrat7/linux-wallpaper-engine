@@ -10,7 +10,9 @@ import {
   type MakerPhotoshop,
   type MakerPhotoshopMode,
 } from '@wallpaperx/contracts/maker'
+import { MAKER_DEFAULT_PLACE } from '@wallpaperx/contracts/maker-space'
 import { PuppetSource } from '@wallpaperx/contracts/puppet'
+import { partPlace, placeNew } from '@wallpaperx/maker-space'
 import { parsePuppet } from '@wallpaperx/puppet/compile'
 import { carryOver, makeSheet, trim, type CharacterSheet } from '@wallpaperx/puppet/sheet'
 import { Schema } from 'effect'
@@ -64,7 +66,12 @@ function wholePicture({ flat, layers }: PsdFile) {
   return whole
 }
 
-const middle = ({ x, y, width, height }: PsdLayer): [number, number] => [
+const middle = ({
+  x,
+  y,
+  width,
+  height,
+}: Pick<PsdLayer, 'x' | 'y' | 'width' | 'height'>): [number, number] => [
   x + width / 2,
   y + height / 2,
 ]
@@ -108,6 +115,10 @@ export async function addPhotoshop(
     document.width / 2 + (x - psd.width / 2) * scale,
     document.height / 2 + (y - psd.height / 2) * scale,
   ]
+  // In a 3D scene the file is one picture where the view looks, with its layers in it
+  const sheet3d = placeNew(document, imageLayer(document, 1, '', psd.width, psd.height)).place
+  const fromMiddle = ([x, y]: readonly [number, number]) =>
+    [x - psd.width / 2, y - psd.height / 2] as const
   const swap = (next: ImageLayer) => ({
     ...document,
     layers: document.layers.map((layer) => (layer.id === old?.id ? next : layer)),
@@ -125,7 +136,8 @@ export async function addPhotoshop(
     const layer = {
       ...imageLayer(document, nextMakerId(document), texture, ...size),
       name,
-      origin: place([whole.x + whole.width / 2, whole.y + whole.height / 2]),
+      origin: place(middle(whole)),
+      ...(sheet3d && { place: partPlace(sheet3d, fromMiddle(middle(whole))) }),
       scale: [scale, scale] as [number, number],
       photoshop,
     }
@@ -170,6 +182,7 @@ export async function addPhotoshop(
         ...imageLayer(document, id, texture, 1, 1),
         name,
         scale: [scale, scale],
+        place: sheet3d,
       }),
       texture,
       size: [sheet.sheet.width, sheet.sheet.height],
@@ -244,6 +257,7 @@ export async function addPhotoshop(
             own.origin[0] + x * Math.cos(turn) - y * Math.sin(turn),
             own.origin[1] + x * Math.sin(turn) + y * Math.cos(turn),
           ],
+          ...(own.place && { place: partPlace(own.place, [dx, dy]) }),
         }
         next = {
           ...next,
@@ -262,6 +276,7 @@ export async function addPhotoshop(
           name: part.group,
           visible: true,
           origin: [document.width / 2, document.height / 2],
+          ...(sheet3d && { place: { ...MAKER_DEFAULT_PLACE, origin: sheet3d.origin } }),
         }
         next = { ...next, layers: [...next.layers, group] }
       }
@@ -271,6 +286,12 @@ export async function addPhotoshop(
         name: part.name,
         visible: part.visible,
         origin: place(middle(part)),
+        ...(sheet3d && {
+          place: partPlace(
+            parent === undefined ? sheet3d : { ...sheet3d, origin: [0, 0, 0] },
+            fromMiddle(middle(part)),
+          ),
+        }),
         scale: [scale, scale],
         ...(parent !== undefined && { parent }),
         ...(part.opacity < 1 && { alpha: part.opacity }),

@@ -68,7 +68,11 @@ export const cameraPaths = (layer: CameraLayer) => ({ paths: layer.paths.map(nat
  * around, or through a camera at one frame of a path.
  */
 export function lookFrom(
-  scene: { camera: Record<string, unknown>; general: Record<string, unknown>; objects: object[] },
+  scene: {
+    camera: Record<string, unknown>
+    general: Record<string, unknown>
+    objects: Record<string, unknown>[]
+  },
   pose: MakerCameraPose,
   flat: boolean,
 ) {
@@ -83,8 +87,9 @@ export function lookFrom(
     scene.general.fov = pose.fov
   } else if (hadCamera) {
     // A 2D scene is only panned, turned and zoomed by a camera layer. An older renderer has none
+    const ids = scene.objects.map(({ id }) => Number(id) || 0)
     scene.objects.push({
-      id: 1,
+      id: ids.includes(1) ? Math.max(...ids) + 1 : 1,
       name: 'Editor',
       camera: 'default',
       origin: vector(...pose.eye),

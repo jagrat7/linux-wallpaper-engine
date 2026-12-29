@@ -87,28 +87,33 @@ export const reorderSettings = (document: MakerDocument, names: string[]): Maker
   ),
 })
 
-const renameBindings = <T extends { bindings?: Record<string, MakerBinding> }>(
-  owner: T,
-  from: string,
-  to: string,
-): T =>
-  owner.bindings
-    ? {
-        ...owner,
-        bindings: Object.fromEntries(
-          Object.entries(owner.bindings).map(([field, binding]) => [
-            field,
-            typeof binding === 'string'
-              ? binding === from
-                ? to
-                : binding
-              : binding.name === from
-                ? { ...binding, name: to }
-                : binding,
-          ]),
-        ),
-      }
-    : owner
+interface Bound {
+  bindings?: Record<string, MakerBinding>
+  scriptBindings?: Record<string, Record<string, string>>
+}
+
+const mapValues = <T, U>(record: Record<string, T>, map: (value: T) => U): Record<string, U> =>
+  Object.fromEntries(Object.entries(record).map(([key, value]) => [key, map(value)]))
+
+function renameBindings<T extends Bound>(owner: T, from: string, to: string): T {
+  const { bindings, scriptBindings } = owner
+  const named = (name: string) => (name === from ? to : name)
+  return {
+    ...owner,
+    ...(bindings && {
+      bindings: mapValues(bindings, (binding) =>
+        typeof binding === 'string'
+          ? named(binding)
+          : binding.name === from
+            ? { ...binding, name: to }
+            : binding,
+      ),
+    }),
+    ...(scriptBindings && {
+      scriptBindings: mapValues(scriptBindings, (options) => mapValues(options, named)),
+    }),
+  }
+}
 
 /** Gives an entry another key, in whatever follows it and in the conditions that ask for it. */
 export function renameSetting(
@@ -118,7 +123,13 @@ export function renameSetting(
 ): MakerDocument {
   const key = settingKey(wanted)
   if (key === from) return document
-  const to = freeName(document, key)
+  const property = document.properties.find(({ name }) => name === from)
+  // One an opened wallpaper came with is found by the name it had there, and can go back to it
+  const cameWith = document.source?.properties.includes(from) ? from : undefined
+  const source = property?.source ?? cameWith
+  // The wallpaper's own materials name the picture they show, and those files stay as they are
+  if (source !== undefined && property?.type === 'scenetexture') return document
+  const to = key === source ? key : freeName(document, key)
   // A name is letters, digits and `_`, so it goes in a pattern as it is
   const asked = new RegExp(`(?<![\\w.])${from}(?=\\.value\\b)`, 'g')
   return {
@@ -133,7 +144,7 @@ export function renameSetting(
     properties: document.properties.map((property) => ({
       ...property,
       ...(property.condition && { condition: property.condition.replace(asked, to) }),
-      ...(property.name === from && { name: to }),
+      ...(property.name === from && { name: to, source: to === source ? undefined : source }),
     })),
   }
 }

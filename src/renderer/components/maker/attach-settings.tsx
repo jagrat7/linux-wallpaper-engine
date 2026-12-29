@@ -30,7 +30,8 @@ export function AttachSettings({ document, layer, change }: AttachSettingsProps)
         }))
       : [],
   )
-  if (points.length === 0 || layerGroup(layer) !== undefined) return null
+  // A 3D scene has no canvas to move on
+  if (document.space || points.length === 0 || layerGroup(layer) !== undefined) return null
   if (!canRig && !attach) return null
   if (!['image', 'solid', 'text', 'particle'].includes(layer.kind)) return null
 

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { MakerDocument, MakerLayer } from '@wallpaperx/contracts/maker'
 import { DEFAULT_TIMING, type MakerKey } from '@wallpaperx/contracts/maker-animation'
+import { MAKER_DEFAULT_VIEW } from '@wallpaperx/contracts/maker-space'
 import { buildProject } from '../../main/utils/maker-project'
 import { allowedShift, changePicked, movePicked, removePicked } from './maker-keys'
 import { changeShared, lastSharedKey, shareAnimation, syncShared } from './maker-shared-animations'
-import { channels } from './maker-timeline'
+import { addLightLayer, addSpriteLayer } from './maker'
+import { addCameraLayer } from './maker-space'
+import { channels, editKeys } from './maker-timeline'
 
 const keys = (...frames: number[]): MakerKey[] => frames.map((frame) => ({ frame, value: frame }))
 const solid = (id: number, tracks: Record<string, MakerKey[]>) =>
@@ -94,6 +97,21 @@ describe('an animation that layers share', () => {
     // A copy of the timing goes along, for renderers that only know clocks of a property's own
     const member = { options: timing, scope: 'global', globalanimation: 1 }
     expect(saved.members).toMatchObject([member, member])
+  })
+
+  it('can drive every kind of layer that has keys', () => {
+    for (const add of [addLightLayer, addSpriteLayer, addCameraLayer]) {
+      const plain = add({ ...scene(), space: MAKER_DEFAULT_VIEW })
+      const [{ id }] = plain.layers
+      const row0 = (document: MakerDocument) =>
+        channels(document.layers[0], true, { space: true })[0]
+      const keyed = editKeys(plain, id, row0(plain), 10, { frame: 10, value: 2 })
+      const shared = shareAnimation(keyed, id, row0(keyed), 'new')
+      expect(shared.sharedAnimations).toHaveLength(1)
+      const timing = { ...DEFAULT_TIMING, length: 90 }
+      const animations = { [row0(keyed).property]: { timing, shared: 1 } }
+      expect(changeShared(shared, 1, { timing }).layers[0]).toMatchObject({ animations })
+    }
   })
 
   it('follows a member whose animation is replaced', () => {

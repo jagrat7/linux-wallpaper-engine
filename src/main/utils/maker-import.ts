@@ -7,12 +7,13 @@ import {
   MAKER_PARTICLE_PRESETS,
   MAKER_PARTICLE_VALUES,
   MAKER_SCENE_OPTIONS,
+  MakerBinding,
   MakerLayer,
   MakerDocument,
   MakerUserProperty,
   findMakerEffect,
+  makerBindingName,
   makerLayerEffects,
-  type MakerBinding,
   type MakerEffectInstance,
   type MakerEffectProperty,
   type MakerMedia,
@@ -27,11 +28,15 @@ import {
   type MakerTiming,
 } from '@wallpaperx/contracts/maker-animation'
 import { Schema } from 'effect'
-import { isJson, isWrapper, type Json } from './maker-source'
+import { isJson, isWrapper, settingWords, type Json } from './maker-source'
 import { vector } from './maker-scripts'
 import { readMdl } from './mdl'
 import { readTexSize } from './tex'
-import { PROPERTY_CONTROL_TYPES, PROPERTY_LAYOUT_TYPES } from '@wallpaperx/contracts/wallpaper'
+import {
+  PROPERTY_CONTROL_TYPES,
+  PROPERTY_LAYOUT_TYPES,
+  WALLPAPER_LANGUAGES,
+} from '@wallpaperx/contracts/wallpaper'
 import { parseProjectProperties } from './wallpaper-properties'
 
 // Reads a scene made elsewhere into a document. Whatever a field here can't hold stays in the
@@ -350,9 +355,21 @@ async function readEffect(reader: Reader, object: Json): Promise<MakerEffectInst
       readDrivers(reader, effect, limits, property.key, raw, takes, property.label)
     }
     effect.values = values
-    if (
-      passes.some((pass) => Array.isArray(pass.usertextures) && pass.usertextures.some(Boolean))
-    ) {
+    let sources = passes.flatMap(({ usertextures }) =>
+      Array.isArray(usertextures) ? usertextures.filter(Boolean) : [],
+    ).length
+    for (const property of definition.properties) {
+      if (property.control !== 'texture') continue
+      const { key, slot, passes: at } = property
+      const from = passes[at[0]]?.usertextures
+      const binding: unknown = Array.isArray(from) ? from[slot] : undefined
+      if (!Schema.is(MakerBinding)(binding)) continue
+      const name = makerBindingName(binding)
+      if (!reader.properties.has(name) && !name.startsWith('$media')) continue
+      effect.bindings = { ...effect.bindings, [key]: binding }
+      sources -= at.length
+    }
+    if (sources > 0) {
       limits.push('One of its pictures follows a setting, which can’t be changed here.')
     }
   }
@@ -638,13 +655,22 @@ async function readLayer(
   } else if (kind === 'sound') {
     drive(['visible'], [])
     const sounds = Array.isArray(object.sound) ? object.sound.map((item) => text(item)) : []
-    if (sounds.length > 1)
-      limits.push(`It plays ${sounds.length} files, which can’t be changed here.`)
+    const [sound = '', ...more] = sounds
+    const mode = text(object.playbackmode)
     made = finish({
       ...base,
       kind: 'sound',
-      sound: sounds[0] ?? '',
-      loop: text(object.playbackmode) !== 'single',
+      sound,
+      ...(more.length > 0 && { more }),
+      loop: mode !== 'single',
+      ...(mode === 'random' && { pause: [number(object.mintime, 0), number(object.maxtime, 0)] }),
+      ...(flag(object.startsilent, false) && { startSilent: true }),
+      ...(flag(object.spatialization, false) && {
+        spatial: {
+          attenuation: Math.max(0, number(object.attenuation, 1)),
+          near: Math.max(0.01, number(object.mindistance, 1)),
+        },
+      }),
       volume: share(number(object.volume, 1)),
     })
   } else if (kind === 'light') {
@@ -770,10 +796,28 @@ export async function readOpened({
 
   const manifest = isJson(project.general) ? project.general : {}
   const known = isJson(manifest.properties) ? manifest.properties : {}
+  // What a setting's words are in other languages, by the token it has in place of them
+  const localization = isJson(manifest.localization) ? manifest.localization : {}
+  const translated = (token: unknown) => {
+    const translations = Object.fromEntries(
+      WALLPAPER_LANGUAGES.flatMap(({ value: language }) => {
+        const words = localization[language]
+        const own = isJson(words) && typeof token === 'string' ? words[token] : undefined
+        return language !== 'en-us' && typeof own === 'string' && own ? [[language, own]] : []
+      }),
+    )
+    return Object.keys(translations).length > 0 ? { translations } : {}
+  }
   const properties = parseProjectProperties(project).flatMap(
-    ({ min, max, step, options, ...property }) => {
+    ({ min, max, step, options: choices, ...property }) => {
+      const entry = isJson(known[property.name]) ? known[property.name] : {}
+      const options = choices?.map((choice) => ({
+        ...choice,
+        ...translated(settingWords(entry, choice.value)),
+      }))
       const made = {
         ...property,
+        ...translated(settingWords(entry)),
         ...(min !== undefined && { min }),
         ...(max !== undefined && { max }),
         ...(step !== undefined && { step }),
@@ -812,7 +856,7 @@ export async function readOpened({
     limits.push('This is a 3D scene. Its layers are placed as if on a flat canvas here.')
   }
 
-  const used = usedIds(objects)
+  const used = usedIds([objects, scene.globalanimations])
   let lastId = Math.max(0, ...used)
   const taken = new Set<number>()
   // A layer's own id is what scripts and other layers know it by, so an effect never takes one

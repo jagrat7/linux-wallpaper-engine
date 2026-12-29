@@ -1,8 +1,8 @@
 import {
-  isMakerLayerTurnable,
   makerLayerEffects,
   takesMakerEffects,
   type MakerDocument,
+  type MakerLayer,
 } from '@wallpaperx/contracts/maker'
 import type { MakerSharedAnimation, MakerTiming } from '@wallpaperx/contracts/maker-animation'
 import { endKeys } from './maker-paths'
@@ -38,11 +38,12 @@ const membersOf = (owner: Owner, id: number) =>
     shared === id ? [key] : [],
   )
 
+/** A sound has no keys, and those of a layer Create doesn't know can't be changed. */
+const isKeyed = (layer: MakerLayer): layer is Exclude<MakerLayer, { kind: 'sound' | 'kept' }> =>
+  layer.kind !== 'sound' && layer.kind !== 'kept'
+
 const ownersOf = ({ layers }: MakerDocument): Owner[] =>
-  layers.flatMap((layer) => [
-    ...(layer.kind === 'path' || isMakerLayerTurnable(layer) ? [layer] : []),
-    ...makerLayerEffects(layer),
-  ])
+  layers.flatMap((layer) => [...(isKeyed(layer) ? [layer] : []), ...makerLayerEffects(layer)])
 
 /** Drops the shared animations nothing plays on any more. */
 function prune(document: MakerDocument): MakerDocument {
@@ -89,7 +90,7 @@ export function changeShared(
       item.id === id ? { ...item, ...change } : item,
     ),
     layers: document.layers.map((layer) => {
-      const own = layer.kind === 'path' || isMakerLayerTurnable(layer) ? apply(layer) : layer
+      const own = isKeyed(layer) ? apply(layer) : layer
       return takesMakerEffects(own) && own.effects
         ? { ...own, effects: own.effects.map(apply) }
         : own
@@ -100,7 +101,7 @@ export function changeShared(
 /** Gives every member of a shared animation the timing that an edit of one layer left on it. */
 export function syncShared(document: MakerDocument, layerId: number): MakerDocument {
   const layer = document.layers.find(({ id }) => id === layerId)
-  if (!layer || !isMakerLayerTurnable(layer)) return document
+  if (!layer || !isKeyed(layer)) return document
   return Object.values(layer.animations ?? {}).reduce((current, { shared, timing }) => {
     const known = current.sharedAnimations?.find(({ id }) => id === shared)?.timing
     return shared === undefined || known === undefined || known === timing
@@ -124,7 +125,8 @@ export function shareAnimation(
   const added =
     shared === 'new'
       ? {
-          id: Math.max(0, ...existing.map(({ id }) => id)) + 1,
+          // An opened wallpaper can have some of its own, which its other layers play on
+          id: Math.max(document.source?.lastId ?? 0, ...existing.map(({ id }) => id)) + 1,
           name: `Shared ${existing.length + 1}`,
           timing: settings.timing,
         }

@@ -177,8 +177,8 @@ async function sweepMasks(dir: string) {
   if (swept.has(dir)) return
   swept.add(dir)
   const { document } = await readProject(path.basename(dir), dir)
-  // A web page's own files are its business
-  if (document.media) return
+  // A web page's own files are its business, and an opened wallpaper names its masks in files of its own
+  if (document.media || document.source) return
   let saved = (
     await Promise.all(
       [MAKER_DOCUMENT_FILE, MAKER_SOURCE_FILE].map((file) =>
@@ -186,10 +186,9 @@ async function sweepMasks(dir: string) {
       ),
     )
   ).join('')
-  // An opened wallpaper's puppets are named in files of its own, so they stay
-  if (!document.source) await sweepPuppets(dir, saved)
+  await sweepPuppets(dir, saved)
   // Put together from masks, so the document names those and not them
-  const built = buildProject(document, undefined, 'linux', await readOriginal(dir, document))
+  const built = buildProject(document)
   const surfaces = new Set(built.surfaces.map(({ to }) => path.basename(to)))
   const masks = path.join(dir, 'materials', MAKER_MASK_DIR)
   // Puppets name the masks that clip their parts in their own files
@@ -539,7 +538,7 @@ export const writeAction = async (
   } else if (action.kind === 'addPhotoshop') {
     const { document } = await readProject(action.id, dir)
     const added = await addPhotoshop(dir, document, action, await openPhotoshop(action.path))
-    await writeProject(dir, buildProject(added.document), assetsDir)
+    await write(added.document)
     return { success: true, project: await readProject(action.id, dir), note: added.note }
   } else {
     await write(action.document)

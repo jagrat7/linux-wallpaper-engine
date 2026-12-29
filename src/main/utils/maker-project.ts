@@ -64,8 +64,13 @@ import {
 import { type MakerParticleLinks } from '@wallpaperx/contracts/maker-particles'
 import { movableParticlePoints } from '@wallpaperx/maker-particles'
 import { PROPERTY_LAYOUT_TYPES, WALLPAPER_LANGUAGES } from '@wallpaperx/contracts/wallpaper'
-import { MAKER_CAMERA_FOV, type MakerCameraPose } from '@wallpaperx/contracts/maker-space'
-import { makerSceneSections } from '@wallpaperx/maker-space'
+import {
+  MAKER_CAMERA_FOV,
+  MAKER_DEFAULT_PLACE,
+  type MakerCameraPose,
+  type MakerVector,
+} from '@wallpaperx/contracts/maker-space'
+import { makerSceneSections, placePoint } from '@wallpaperx/maker-space'
 import {
   followedPath,
   followPose,
@@ -945,7 +950,11 @@ function layerObject(
     animate(instanceoverride, layer, field, 1, timing, frame)
   animate(instanceoverride, layer, 'colorn', WHITE, timing, frame)
   for (const { key, offset, worldspace } of movableParticlePoints(layer.system)) {
-    const from = worldspace ? [layer.origin[0], height - layer.origin[1], 0] : [0, 0, 0]
+    const from = !worldspace
+      ? [0, 0, 0]
+      : space
+        ? worldPoint(layer, groups)
+        : [layer.origin[0], height - layer.origin[1], 0]
     const place = (value: number, axis: number) => value + from[axis]
     const resting = vector(...offset.split(/\s+/).map((part, axis) => place(Number(part), axis)))
     animate(instanceoverride, layer, key, resting, timing, frame, place)
@@ -969,6 +978,18 @@ function layerObject(
     solid: true,
     ...(Object.keys(instanceoverride).length > 0 && { instanceoverride }),
   }
+}
+
+/** Where a layer of a 3D scene is, through every group it is in. */
+function worldPoint(layer: MakerLayer, groups: ReadonlyMap<number, MakerLayer>): MakerVector {
+  const place = layer.place ?? MAKER_DEFAULT_PLACE
+  let point = place.origin
+  let at = groups.get(('parent' in layer && layer.parent) || 0)
+  while (at) {
+    point = placePoint(at.place ?? MAKER_DEFAULT_PLACE, point)
+    at = groups.get(('parent' in at && at.parent) || 0)
+  }
+  return point
 }
 
 /** How a layer bends along a path. A renderer that can't bend draws it flat, where it was on the canvas. */
@@ -1972,8 +1993,15 @@ export function bindDocument(
       ? [layer.system, document.layers.find(({ id }) => id === layer.links?.path)]
       : [],
   )
-  // What follows a path moves by its live position, so only what bends along one needs its points
-  const bent = new Set(document.layers.map((layer) => ('bend' in layer ? layer.bend?.source : 0)))
+  // What follows a path here moves by its live position, so its points only matter to what bends
+  // along it, and to what an opened wallpaper has follow it by itself
+  const bent = new Set<unknown>([
+    ...document.layers.map((layer) => ('bend' in layer ? layer.bend?.source : 0)),
+    ...scene.objects.flatMap(({ pathsource, pathdeformsource }: SceneObject) => [
+      pathsource,
+      pathdeformsource,
+    ]),
+  ])
   const objects = scene.objects.map(({ path, pathquality, lwemotion, ...object }: SceneObject) => ({
     ...object,
     ...(bent.has(Number(object.id)) && { path, pathquality }),

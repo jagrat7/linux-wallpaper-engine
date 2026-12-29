@@ -7,7 +7,7 @@ import { PictureContext } from './picture-context'
 /** Cuts a picture up, and brings over what changed in the Photoshop file it came from. */
 export function PictureActions({ layer }: { layer: MakerLayer }) {
   const { cutOut, opening, update } = useContext(PictureContext)
-  if (layer.kind !== 'image' || !layer.texture || layer.animated) return null
+  if (layer.kind !== 'image' || !layer.texture || layer.animated || layer.video) return null
   const { photoshop, puppet, skeleton } = layer
   return (
     <div className="flex flex-wrap gap-1">

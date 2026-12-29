@@ -1,9 +1,11 @@
 import {
   MAKER_MAX_IMAGE_SIDE,
+  MAKER_PICTURE_MATERIAL,
   nextMakerId,
   type MakerDocument,
   type MakerPuppetFile,
 } from '@wallpaperx/contracts/maker'
+import { partPlace } from '@wallpaperx/maker-space'
 import { makeSheet, type Bitmap } from '@wallpaperx/puppet/sheet'
 import type { PuppetSource } from '@wallpaperx/contracts/puppet'
 import { pictureToCanvas, type PictureLayer } from '@/lib/maker'
@@ -38,6 +40,15 @@ async function toFile(bitmap: Bitmap, name: string): Promise<File> {
     type: 'image/png',
   })
 }
+
+// Made for the whole picture, so stretched over a piece of it they would be wrong
+const MAPS = new Set(
+  MAKER_PICTURE_MATERIAL.flatMap(({ key, control }) => (control === 'texture' ? [key] : [])),
+)
+const withoutMaps = (material: NonNullable<PictureLayer['material']>) => ({
+  ...material,
+  values: Object.fromEntries(Object.entries(material.values).filter(([key]) => !MAPS.has(key))),
+})
 
 interface CutInput {
   layer: PictureLayer
@@ -145,6 +156,10 @@ export async function cutUp({
             ...piece,
             id: nextMakerId(document) + index,
             origin: pictureToCanvas(document, layer, place),
+            ...(layer.place && {
+              place: partPlace(layer.place, [place[0] - width / 2, place[1] - height / 2]),
+            }),
+            ...(layer.material && { material: withoutMaps(layer.material) }),
             effects: [],
             animations: undefined,
           },

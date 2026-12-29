@@ -100,6 +100,15 @@ describe('the settings of a project', () => {
     expect(names(renameSetting(renamed, 'showclock', 'title'))).toEqual(['title_2', 'title'])
   })
 
+  it('renames a key in the script options that follow it', () => {
+    const follows = { text: { on: 'checkbox', other: 'title' } }
+    const layers = [{ ...caption, scripts: { text: 'x' }, scriptBindings: follows }]
+    const renamed = renameSetting({ ...add(empty, 'bool'), layers }, 'checkbox', 'clock')
+    expect(renamed.layers[0]).toHaveProperty('scriptBindings', {
+      text: { on: 'clock', other: 'title' },
+    })
+  })
+
   it('edits a dropdown’s choices, which conditions can ask for', () => {
     const [combo] = add(empty, 'combo').properties
     const three = addChoice(combo)

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { writePsdBuffer } from 'ag-psd'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vite-plus/test'
 import type { MakerAction, MakerDocument, MakerProject } from '@wallpaperx/contracts/maker'
 import { bootApp, type TestApp } from '#test/helpers/app'
@@ -147,6 +148,34 @@ describe('opening a wallpaper', () => {
       // A mask only an effect Create does not know uses is not a leftover
       expect(fs.existsSync(path.join(dir, 'materials/masks/kept_mask.tex'))).toBe(true)
       expect(contents(workshop)).toEqual(before)
+    } finally {
+      await mutate({ kind: 'delete', id })
+    }
+  })
+
+  it('keeps masks only the wallpaper’s own files name, and takes Photoshop files', async () => {
+    const theirs = path.join(env.home, 'theirs')
+    for (const folder of ['materials/masks', 'models'])
+      fs.mkdirSync(path.join(theirs, folder), { recursive: true })
+    writeMaterial(theirs, 'back', [255, 0, 0])
+    fs.writeFileSync(path.join(theirs, 'models/back.json'), '{"material":"materials/back.json"}')
+    fs.writeFileSync(path.join(theirs, 'materials/masks/surface.tex'), 'mask')
+    fs.writeFileSync(path.join(theirs, 'scene.json'), JSON.stringify(SCENE))
+    fs.writeFileSync(path.join(theirs, 'project.json'), JSON.stringify(PROJECT))
+    const psd = path.join(theirs, 'art.psd')
+    const data = Uint8ClampedArray.from({ length: 16 }, () => 255)
+    const children = [{ name: 'Sky', left: 0, top: 0, imageData: { width: 2, height: 2, data } }]
+    fs.writeFileSync(psd, writePsdBuffer({ width: 2, height: 2, children }))
+    const { id, document, path: dir } = await open(theirs)
+    try {
+      expect(await mutate({ kind: 'save', id, document })).toMatchObject({ success: true })
+      expect(fs.existsSync(path.join(dir, 'materials/masks/surface.tex'))).toBe(true)
+      expect(await mutate({ kind: 'addPhotoshop', id, path: psd, as: 'picture' })).toMatchObject({
+        success: true,
+      })
+      const saved = json(dir, 'scene.json').objects
+      expect(saved).toHaveLength(4)
+      expect(saved.slice(0, 3)).toEqual(SCENE.objects)
     } finally {
       await mutate({ kind: 'delete', id })
     }

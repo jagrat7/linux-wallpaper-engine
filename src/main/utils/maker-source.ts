@@ -10,7 +10,9 @@ import {
   type MakerLayer,
   type MakerUserProperty,
 } from '@wallpaperx/contracts/maker'
+import { settingTexts } from '@wallpaperx/maker-settings'
 import { LIVE_LAYER, vector } from './maker-scripts'
+import { serializePropertyValue } from './wallpaper-properties'
 
 // Keeps what Create does not know of a wallpaper made elsewhere. A save builds the project's files
 // twice: for the document as it was opened and as it is now. What differs between the two is what
@@ -98,6 +100,8 @@ export function merge(original: unknown, base: unknown, next: unknown, key = '')
   if (isDeepStrictEqual(base, next)) return original
   // What the wallpaper left out reads as `base`, so there is nothing of its own to keep
   if (original === undefined) return next
+  // Which files a sound picks from changes as a whole
+  if (key === 'sound') return next
   if ([original, base, next].some(isWrapper)) {
     const wrap = (value: unknown) => (isWrapper(value) ? value : { value: value ?? DEFAULTS[key] })
     const merged = mergeFields(wrap(original), wrap(base), wrap(next), (field) =>
@@ -123,6 +127,8 @@ export function merge(original: unknown, base: unknown, next: unknown, key = '')
     const left = merge(original, base, [])
     return Array.isArray(left) && left.some((item) => item !== null) ? left : undefined
   }
+  const slots = key === 'usertextures'
+  if (slots && base === undefined) return merge(original, [], next, key)
   if (Array.isArray(next) && Array.isArray(original) && Array.isArray(base)) {
     const framed = [original, base, next].every((keys) =>
       keys.every((key) => isJson(key) && 'frame' in key),
@@ -136,7 +142,7 @@ export function merge(original: unknown, base: unknown, next: unknown, key = '')
       })
     }
     // Texture slots and shader passes count from the first; other lists change as a whole
-    const placed = [...original, ...base, ...next].some((item) => !isJson(item))
+    const placed = slots || [...original, ...base, ...next].some((item) => !isJson(item))
     if (!placed && base.length !== next.length) return next
     const length = Math.max(original.length, base.length, next.length)
     const merged = Array.from({ length }, (_, index) =>
@@ -174,6 +180,32 @@ function unlink(value: unknown, gone: ReadonlySet<string>): unknown {
   const rest = Object.fromEntries(entries.filter(([key]) => key !== 'user'))
   return Object.keys(rest).length === 1 && 'value' in rest ? rest.value : rest
 }
+
+/** A value whose links to user properties go by the names those have now. */
+function relink(value: unknown, names: ReadonlyMap<string, string>, slots = false): unknown {
+  const named = (link: unknown): unknown =>
+    typeof link === 'string'
+      ? (names.get(link) ?? link)
+      : isJson(link) && typeof link.name === 'string'
+        ? { ...link, name: names.get(link.name) ?? link.name }
+        : link
+  if (Array.isArray(value)) return value.map((item) => (slots ? named(item) : relink(item, names)))
+  if (!isJson(value)) return value
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      key === 'user' ? named(item) : relink(item, names, key === 'usertextures'),
+    ]),
+  )
+}
+
+/** The names the settings an opened wallpaper came with have now, by those they had there. */
+const renamed = (document: MakerDocument) =>
+  new Map(
+    document.properties.flatMap(({ name, source }) =>
+      source === undefined ? [] : [[source, name] as const],
+    ),
+  )
 
 const shown = (visible: unknown) => (isWrapper(visible) ? visible.value : visible) !== false
 
@@ -226,9 +258,12 @@ const list = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(is
 
 /** The scene with the changes made to the document since it was opened, and nothing else. */
 export function mergeScene(original: Json, base: MakerManifests, next: MakerManifests): Json {
-  const { objects: _base, ...baseRest } = base.scene
-  const { objects: _next, ...nextRest } = next.scene
+  const { objects: _base, globalanimations: _clocks, ...baseRest } = base.scene
+  const { objects: _next, globalanimations, ...nextRest } = next.scene
   const merged = mergeFields(original, baseRest, nextRest)
+  // Those the wallpaper came with aren't in the document, and its layers still play on them
+  const clocks = [...list(original.globalanimations), ...list(globalanimations)]
+  if (clocks.length > 0) merged.globalanimations = clocks
   const { width, height } = next.document
   if (
     isJson(merged.general) &&
@@ -325,8 +360,103 @@ export function mergeScene(original: Json, base: MakerManifests, next: MakerMani
   const gone = new Set(
     base.document.properties.flatMap(({ name }) => (left.has(name) ? [] : [name])),
   )
-  const unlinked = gone.size > 0 ? unlink(merged, gone) : merged
+  const names = renamed(next.document)
+  const linked = names.size > 0 ? relink(merged, names) : merged
+  const unlinked = gone.size > 0 ? unlink(linked, gone) : linked
   return isJson(unlinked) ? unlinked : merged
+}
+
+/** What an entry of `general.properties`, or one of its choices, says or has a token for. */
+export function settingWords(entry: unknown, option?: string): unknown {
+  if (!isJson(entry)) return undefined
+  if (option === undefined) return entry.text
+  return list(entry.options).find(({ value }) => serializePropertyValue(value) === option)?.label
+}
+
+/**
+ * The settings with the words and translations that changed. Those the wallpaper came with keep its
+ * own tokens, which a save would otherwise name after the setting.
+ */
+function settleWords(general: Json, original: Json, base: MakerManifests, next: MakerManifests) {
+  const ours = isJson(next.project.general) ? next.project.general : {}
+  const own = isJson(original.general) ? original.general : {}
+  const entries = (from: Json) => (isJson(from.properties) ? from.properties : {})
+  const properties = { ...entries(general) }
+  const localization = { ...(isJson(own.localization) && own.localization) }
+  const before = settingTexts(base.document.properties)
+  const sources = new Map(next.document.properties.map(({ name, source }) => [name, source]))
+  for (const { name, option, token, ...words } of settingTexts(next.document.properties)) {
+    const from = sources.get(name) ?? name
+    const was = before.find((text) => text.name === from && text.option === option)
+    const had = settingWords(entries(own)[from], option)
+    const kept =
+      had !== undefined &&
+      was?.text === words.text &&
+      was.phrase === words.phrase &&
+      isDeepStrictEqual(was.translations ?? {}, words.translations ?? {})
+    let said = kept ? had : settingWords(entries(ours)[name], option)
+    if (!kept && said === token) {
+      const taken = (key: string) =>
+        key !== had && Object.values(localization).some((texts) => isJson(texts) && key in texts)
+      while (typeof said === 'string' && taken(said)) said = `${said}_2`
+      for (const [language, texts] of Object.entries(
+        isJson(ours.localization) ? ours.localization : {},
+      )) {
+        if (!isJson(texts) || texts[token] === undefined) continue
+        const others = localization[language]
+        localization[language] = { ...(isJson(others) && others), [String(said)]: texts[token] }
+      }
+    }
+    const entry = properties[name]
+    if (!isJson(entry) || said === undefined) continue
+    properties[name] =
+      option === undefined
+        ? { ...entry, text: said }
+        : {
+            ...entry,
+            options: list(entry.options).map((choice) =>
+              serializePropertyValue(choice.value) === option ? { ...choice, label: said } : choice,
+            ),
+          }
+  }
+  return {
+    ...general,
+    properties,
+    ...(Object.keys(localization).length > 0 && { localization }),
+  }
+}
+
+/** The settings numbered in the order they are in here, once that isn't the one they came in. */
+function settleOrder({ properties }: Json, base: MakerManifests, next: MakerManifests): Json {
+  const entries = isJson(properties) ? properties : {}
+  const names = renamed(next.document)
+  const wanted = next.document.properties.map(({ name }) => name)
+  const came = base.document.properties
+    .map(({ name }) => names.get(name) ?? name)
+    .filter((name) => wanted.includes(name))
+  if (isDeepStrictEqual(came, wanted)) return entries
+  // Those Create doesn't know stay after the one they were after
+  const following = new Map<string, string[]>()
+  const place = (name: string) => {
+    const entry = entries[name]
+    return isJson(entry) ? Number(entry.order ?? entry.index ?? 0) : 0
+  }
+  let last = ''
+  for (const name of Object.keys(entries).toSorted((a, b) => place(a) - place(b))) {
+    if (came.includes(name)) last = name
+    else if (!wanted.includes(name) && name !== 'schemecolor')
+      following.set(last, [...(following.get(last) ?? []), name])
+  }
+  const order = ['', ...wanted].flatMap((name) => [
+    ...(name ? [name] : []),
+    ...(following.get(name) ?? []),
+  ])
+  return Object.fromEntries(
+    Object.entries(entries).map(([name, entry]) => {
+      const index = order.indexOf(name)
+      return [name, isJson(entry) && index >= 0 ? { ...entry, index, order: 100 + index } : entry]
+    }),
+  )
 }
 
 // What says the wallpaper is a Workshop item, which a copy of it is not
@@ -336,11 +466,7 @@ const PUBLISHED = ['workshopid', 'workshopurl', 'approved', 'monetization', 'vis
 export function mergeProject(original: Json, base: MakerManifests, next: MakerManifests): Json {
   const known = new Set(base.document.properties.map(({ name }) => name))
   // A renamed property keeps what it came with under its new name
-  const names = new Map(
-    next.document.properties.flatMap(({ name, source }) =>
-      source === undefined ? [] : [[source, name] as const],
-    ),
-  )
+  const names = renamed(next.document)
   const placed = new Set([...known, ...names.values()])
   // Where a property is listed is its own, not its place among those Create knows
   const unplaced = (project: Json): Json => {
@@ -351,7 +477,8 @@ export function mergeProject(original: Json, base: MakerManifests, next: MakerMa
       const { index: _index, order: _order, ...rest } = entry
       return [name, rest] as const
     })
-    return { ...project, general: { ...general, properties: Object.fromEntries(properties) } }
+    const { localization: _localization, ...others } = general
+    return { ...project, general: { ...others, properties: Object.fromEntries(properties) } }
   }
   const rename = (project: Json): Json => {
     const { general } = project
@@ -370,6 +497,8 @@ export function mergeProject(original: Json, base: MakerManifests, next: MakerMa
   if (isJson(merged.general) && isJson(merged.general.properties)) {
     for (const { name } of next.document.properties) known.delete(name)
     for (const removed of known) delete merged.general.properties[removed]
+    const general = settleWords(merged.general, original, base, next)
+    return { ...merged, general: { ...general, properties: settleOrder(general, base, next) } }
   }
   return merged
 }

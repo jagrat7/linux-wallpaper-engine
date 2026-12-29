@@ -22,6 +22,22 @@ export function viewRotation({ eye, center }: MakerView): MakerVector {
   return [toDegrees(Math.atan2(y, Math.hypot(x, z))), toDegrees(Math.atan2(-x, -z)), 0]
 }
 
+/** Where a point of something is once that has a place: scaled, then turned about X, Y and Z. */
+export function placePoint({ origin, rotation, scale }: MakerPlace, point: MakerVector) {
+  const [a, b, c] = rotation.map((angle) => (angle * Math.PI) / 180)
+  let [x, y, z] = point.map((value, axis) => value * scale[axis])
+  ;[y, z] = [y * Math.cos(a) - z * Math.sin(a), y * Math.sin(a) + z * Math.cos(a)]
+  ;[x, z] = [x * Math.cos(b) + z * Math.sin(b), z * Math.cos(b) - x * Math.sin(b)]
+  ;[x, y] = [x * Math.cos(c) - y * Math.sin(c), x * Math.sin(c) + y * Math.cos(c)]
+  return [x + origin[0], y + origin[1], z + origin[2]] satisfies MakerVector
+}
+
+/** The place of a part of a picture, `x` and `y` pixels right of and below the picture's middle. */
+export const partPlace = (place: MakerPlace, [x, y]: readonly [number, number]): MakerPlace => ({
+  ...place,
+  origin: placePoint(place, [x, -y, 0]),
+})
+
 /** How long the longest side of something new is, in scene units: about a third of the view's height. */
 const NEW_SIZE = 1.5
 const uniform = (scale: number): MakerVector => [scale, scale, scale]

@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { nextMakerId, type MakerDocument, type MakerLayer } from '@wallpaperx/contracts/maker'
+import { settingTexts } from '@wallpaperx/maker-settings'
+import { withSoundFiles } from '../../renderer/lib/maker-media'
+import { shareAnimation } from '../../renderer/lib/maker-shared-animations'
+import { channels, editKeys } from '../../renderer/lib/maker-timeline'
+import {
+  addSetting,
+  renameSetting,
+  reorderSettings,
+  translateSetting,
+} from '../../renderer/lib/maker-user-settings'
 import { parseLoose, readOpened } from './maker-import'
 import { bindDocument, buildProject } from './maker-project'
 import { isJson, merge, type Json, type MakerOriginal } from './maker-source'
+import { parseProjectProperties } from './wallpaper-properties'
 
 // A scene with what Create knows, and next to each of it something it does not
 const SCENE: Json = {
@@ -547,6 +558,159 @@ describe('an opened wallpaper', () => {
     }
     const { glow, ...rest } = (PROJECT.general as { properties: Json }).properties
     expect(write(renamed).project.general.properties).toEqual({ ...rest, shine: glow })
+  })
+
+  it('takes every link to a setting along when it is renamed', async () => {
+    const link = { user: 'glow', value: 1 }
+    const pass = { id: 53, usertextures: [null, 'glow', { name: 'glow', type: 'user' }] }
+    const kept = { id: 50, name: 'Quad', shape: 'quad', alpha: link, effects: [{ passes: [pass] }] }
+    const scene = { ...SCENE, objects: [...objects(SCENE), { ...kept, id: 70 }] }
+    const { document, write } = await open(scene)
+    const saved = write(renameSetting(document, 'glow', 'shine'))
+    expect(objects(saved.scene).at(-1)).toEqual({
+      ...kept,
+      id: 70,
+      alpha: { user: 'shine', value: 1 },
+      effects: [
+        { passes: [{ id: 53, usertextures: [null, 'shine', { name: 'shine', type: 'user' }] }] },
+      ],
+    })
+    expect(saved.scene.general.bloom.user).toBe('shine')
+    const { glow, ...rest } = (PROJECT.general as { properties: Json }).properties
+    expect(saved.project.general.properties).toEqual({ ...rest, shine: glow })
+    // Back to its own name, and nothing was changed
+    const back = renameSetting(renameSetting(document, 'glow', 'shine'), 'shine', 'glow')
+    expect(back).toEqual(document)
+    // The files that show this one name it, and aren't written to
+    expect(renameSetting(document, 'art', 'poster')).toBe(document)
+  })
+
+  it('numbers settings anew once they are moved or added to, and only then', async () => {
+    const own = (PROJECT.general as { properties: Json }).properties
+    const strange = { type: 'future', text: 'Later', order: 1.5 }
+    const { document, write } = await open(SCENE, {
+      ...PROJECT,
+      general: { properties: { ...own, strange } },
+    })
+    const order = (edited: MakerDocument) => {
+      const saved: Record<string, { order: number }> = write(edited).project.general.properties
+      return Object.keys(saved).toSorted((a, b) => saved[a].order - saved[b].order)
+    }
+    const names = ['heading', 'strange', 'mode', 'art', 'glow', 'tint']
+    expect(write(document).project.general.properties).toEqual({ ...own, strange })
+    expect(order(document)).toEqual(names)
+    expect(order(reorderSettings(document, ['tint', 'heading', 'mode', 'art', 'glow']))).toEqual([
+      'tint',
+      ...names.slice(0, -1),
+    ])
+    expect(order(addSetting(document, 'bool', 'mode').document)).toEqual(
+      names.toSpliced(3, 0, 'checkbox'),
+    )
+  })
+
+  it('keeps the translations settings came with, and adds to them', async () => {
+    const localization = {
+      'de-de': { ui_look: 'Aussehen', ui_a: 'Ah', user_heading: 'Fremd' },
+      'en-us': { ui_look: 'Look', ui_a: 'A', user_heading: 'Foreign' },
+    }
+    const own = (PROJECT.general as { properties: Record<string, Json> }).properties
+    const options = [
+      { label: 'ui_a', value: '1' },
+      { label: 'B', value: '2' },
+    ]
+    const properties = {
+      ...own,
+      heading: { ...own.heading, text: 'ui_look' },
+      mode: { ...own.mode, options },
+    }
+    const general = { localization, properties }
+    const { document, write } = await open(SCENE, { ...PROJECT, general })
+    expect(document.properties[0].translations).toEqual({ 'de-de': 'Aussehen' })
+    expect(document.properties[1].options?.[0].translations).toEqual({ 'de-de': 'Ah' })
+    expect(write(document).project.general).toEqual(general)
+    expect(write(renameSetting(document, 'mode', 'kind')).project.general).toMatchObject({
+      localization,
+      properties: { kind: { options } },
+    })
+
+    const [text] = settingTexts(document.properties)
+    const french = write(translateSetting(document, text, 'fr-fr', 'Allure')).project
+    const read = (language: 'de-de' | 'en-us' | 'fr-fr') =>
+      parseProjectProperties(french, { language }).slice(0, 2)
+    expect(read('fr-fr')[0].text).toBe('Allure')
+    expect(read('de-de')).toMatchObject([
+      { text: 'Aussehen' },
+      { options: [{ label: 'Ah' }, { label: 'B' }] },
+    ])
+    expect(read('en-us')[0].text).toBe('Look')
+    expect(french.general.localization['de-de']).toMatchObject(localization['de-de'])
+  })
+
+  it('keeps its own shared clocks beside new ones', async () => {
+    const day = { id: 90, options: { name: 'Day', fps: 30, length: 100, mode: 'loop' } }
+    const { document, write } = await open({ ...SCENE, globalanimations: [day] })
+    expect(write(document).scene.globalanimations).toEqual([day])
+    const opacity = (from: MakerDocument) => {
+      const row = channels(from.layers[2], true).find(({ property }) => property === 'alpha')
+      if (!row) throw new Error('No opacity')
+      return row
+    }
+    const keyed = editKeys(document, 60, opacity(document), 10, { frame: 10, value: 0.2 })
+    const { scene } = write(shareAnimation(keyed, 60, opacity(keyed), 'new'))
+    const [first, added, ...more] = scene.globalanimations
+    expect([first, more]).toEqual([day, []])
+    expect(added.id).toBeGreaterThan(90)
+    expect(scene.objects[2].alpha.animation.globalanimation).toBe(added.id)
+  })
+
+  it('changes the files of a sound, and one of the pictures an effect takes from settings', async () => {
+    const effect = {
+      id: 71,
+      file: 'effects/blend/effect.json',
+      passes: [{ id: 72, textures: [null, 'x'], usertextures: [null, 'art', { odd: 1 }] }],
+    }
+    const sound = { sound: ['a.mp3', 'b.mp3', 'c.mp3'], playbackmode: 'random', mintime: 1 }
+    const { document, write } = await open({
+      ...SCENE,
+      objects: [
+        { id: 70, name: 'Song', volume: 1, maxtime: 5, startsilent: true, ...sound },
+        { id: 73, name: 'Art', image: 'models/a.json', size: '9 9', effects: [effect] },
+      ],
+    })
+    const [song, art] = document.layers
+    expect(song).toMatchObject({ sound: 'a.mp3', more: ['b.mp3', 'c.mp3'], pause: [1, 5] })
+    expect(song).toHaveProperty('startSilent', true)
+    if (song.kind !== 'sound' || art.kind !== 'image') throw new Error('Not read')
+    const fewer = write(edit(document, 70, () => withSoundFiles(song, ['a.mp3', 'new.mp3'])))
+    expect(objects(fewer.scene)[0].sound).toEqual(['a.mp3', 'new.mp3'])
+
+    expect(art.effects[0].bindings).toEqual({ texture_1: 'art' })
+    const cover = { name: '$mediaThumbnail', type: 'system' }
+    const saved = write(
+      edit(document, 73, () => ({
+        ...art,
+        effects: [{ ...art.effects[0], bindings: { texture_1: cover } }],
+      })),
+    )
+    expect(objects(saved.scene)[1].effects).toMatchObject([
+      { passes: [{ usertextures: [null, cover, { odd: 1 }] }] },
+    ])
+  })
+
+  it('starts the preview again when a path its own layers follow changes shape', async () => {
+    const points = [0, 100].map((x, id) => ({ id: id + 1, mode: 0, position: `${x} 0 0` }))
+    const path = { id: 1, name: 'Way', pathquality: 1, path: { closed: false, points } }
+    for (const follows of [
+      { pathfollow: true, pathsource: 1 },
+      { pathdeform: true, pathdeformsource: 1 },
+    ]) {
+      const follower = { id: 2, image: 'models/a.json', size: '9 9', ...follows }
+      const { document, original } = await open({ ...SCENE, objects: [path, follower] })
+      const shape = (edited: MakerDocument) =>
+        bindDocument(edited, 0, { format: 'paths', original }).shape
+      const closed = edit(document, 1, (layer) => ({ ...layer, closed: true }))
+      expect(shape(closed)).not.toBe(shape(document))
+    }
   })
 
   it('keeps entries that aren’t layers in their place', async () => {

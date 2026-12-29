@@ -154,6 +154,9 @@ const assets: Asset[] = [
   }),
 ]
 
+// What is drawn on or over a canvas, which a 3D scene has none of
+const FLAT: readonly NewLayerKind[] = ['path', 'screen', 'canvas']
+
 /** Search the same asset catalog in a gallery or compact list. */
 export function AssetBrowser({
   cameras,
@@ -174,8 +177,7 @@ export function AssetBrowser({
   const [list, setList] = useState(false)
   const matches = assets
     .filter(({ kind }) => cameras || kind !== 'camera')
-    // A path is drawn on the canvas
-    .filter(({ kind }) => !project.document.space || kind !== 'path')
+    .filter(({ kind }) => !project.document.space || !FLAT.includes(kind))
     .filter((item) =>
       query
         .trim()

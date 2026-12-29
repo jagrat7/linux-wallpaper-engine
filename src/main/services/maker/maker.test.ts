@@ -870,6 +870,29 @@ describe('MakerService', () => {
       return { document, layers: document.layers.slice(1), note: result.note }
     }
 
+    it('adds its layers as parts of one picture in a 3D scene', async () => {
+      const made = await app.run(
+        maker.mutate({ kind: 'create', title: 'Deep', width: 640, height: 360, template: '3d' }),
+      )
+      if (!made.success || !made.project) throw new Error('Failed to create')
+      const { id, document } = made.project
+      const hero = { name: 'Hero', children: [painted('Face', [240, 0, 80, 90])] }
+      write([painted('Sky', [0, 0, 320, 180]), hero])
+      const result = await app.run(
+        maker.mutate({ kind: 'addPhotoshop', id, path: file(), as: 'layers' }),
+      )
+      if (!result.success || !result.project) throw new Error('Failed to add')
+      const [sky, group, face] = result.project.document.layers.slice(document.layers.length)
+      // As wide as anything new, with the face in its upper right corner
+      const scale = Array(3).fill(expect.closeTo(1.5 / 320))
+      expect(sky.place).toMatchObject({ origin: [0, 0, 0], scale })
+      expect(group.place).toMatchObject({ origin: [0, 0, 0], scale: [1, 1, 1] })
+      expect(face.place).toMatchObject({
+        origin: [expect.closeTo((120 * 1.5) / 320), expect.closeTo((45 * 1.5) / 320), 0],
+        scale,
+      })
+    })
+
     it('adds its layers where they are in it, and brings changes over later', async () => {
       const hero = (x: number) => ({ name: 'Hero', children: [painted('Face', [x, 40, 20, 20])] })
       write([painted('Sky', [0, 0, 320, 180]), hero(100)])
