@@ -19,6 +19,7 @@ import { CompatibilityService } from '../compatibility'
 import { PlaylistService } from '../playlists/playlist'
 import { ProviderService } from '../providers/provider'
 import { SettingsService } from '../settings'
+import { hostExecFileAsync } from '../../utils/host'
 import { EngineDaemon } from './engine-daemon'
 import {
   PROBE_DRAIN_MS,
@@ -83,7 +84,7 @@ export class RendererService extends Context.Service<
      * The compatibility scan's way in: runs the Wallpaper Engine wallpaper in
      * `wallpaperPath` in a 1×1 window for up to five seconds and hands back what
      * it wrote to stderr. `undefined` when the app quits during the probe or the
-     * engine could not be started, so neither marks a wallpaper broken.
+     * engine does not run here, so neither marks a wallpaper broken.
      */
     probe(wallpaperPath: string): Effect.Effect<ProbeResult | undefined>
 
@@ -115,6 +116,30 @@ export class RendererService extends Context.Service<
           daemon.shutdown()
           processes.killAll()
         }),
+      )
+
+      /**
+       * Fails with what the engine says when it does not run here at all, such as with a
+       * library missing, so that is never held against a wallpaper. Asked until it runs once.
+       */
+      let runs = false
+      const engineRuns = Effect.suspend(() =>
+        runs
+          ? Effect.void
+          : Effect.tryPromise({
+              try: () => hostExecFileAsync(ENGINE.command, ['--version']),
+              catch: (error) => {
+                const { stderr, message } = error as Error & { stderr?: string }
+                const said = stderr?.trim().split('\n').at(-1) || message
+                return new EngineUnavailable({
+                  message: `${ENGINE.label} could not start: ${said}`,
+                })
+              },
+            }).pipe(
+              Effect.map(() => {
+                runs = true
+              }),
+            ),
       )
 
       const usesDaemon = (screens: readonly string[]) =>
@@ -160,14 +185,12 @@ export class RendererService extends Context.Service<
           })
         }
 
+        yield* engineRuns
         const args = wallpaperArgs(screens, options, engineArgs(options, overrides, assetsDir))
         const launch = yield* spawn(screens, args, item, lost)
         const died = yield* exitedEarly(launch.proc)
         // The quit killed it while it started
         if (closed) return yield* quitting()
-        if (died && launch.proc.pid === undefined) {
-          return yield* new EngineUnavailable({ message: `${ENGINE.label} could not start` })
-        }
         if (died) return yield* new ExitedEarly({})
         launch.handOut()
         return [session(launch.proc, screens)]
@@ -191,8 +214,7 @@ export class RendererService extends Context.Service<
                   if (handedOut && !killed && !closed) onExit(screens)
                 },
               })
-              // One that never started says nothing about the wallpaper
-              if (proc.pid !== undefined && KIND_CAPABILITIES[item.kind].compatibility) {
+              if (KIND_CAPABILITIES[item.kind].compatibility) {
                 deps.compatibility.monitorProcess(proc, item.wallpaperId)
               }
               pipeOutput(proc, addLine)
@@ -245,7 +267,7 @@ export class RendererService extends Context.Service<
       const probe = Effect.fnUntraced(function* (
         wallpaperPath: string,
       ): Effect.fn.Return<ProbeResult | undefined, never, Scope.Scope> {
-        if (closed) return undefined
+        if (Exit.isFailure(yield* Effect.exit(engineRuns)) || closed) return undefined
         let stderr = ''
         // How the backend ended, and when its output is all read. Both are wired
         // up as it spawns, so neither event can be missed
@@ -263,10 +285,7 @@ export class RendererService extends Context.Service<
           proc.once('close', () => Deferred.doneUnsafe(drained, Exit.void))
           return proc
         })
-        const { pid } = yield* Effect.acquireRelease(spawned, (proc) =>
-          Effect.sync(() => processes.kill(proc)),
-        )
-        if (pid === undefined) return undefined
+        yield* Effect.acquireRelease(spawned, (proc) => Effect.sync(() => processes.kill(proc)))
 
         const outcome = yield* Deferred.await(ended).pipe(Effect.timeoutOption(PROBE_TIMEOUT_MS))
         // Still running after five seconds: what it wrote is the verdict

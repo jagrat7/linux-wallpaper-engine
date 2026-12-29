@@ -245,38 +245,51 @@ it('clears the swaybg an earlier version left showing an image, and no other', a
   expect(others.map(processAlive)).toEqual([true, true, true])
 })
 
-it('keeps the saved screen when the engine cannot be started, and marks no wallpaper broken', async () => {
-  const supervisor = app.service(SupervisorService)
-  const show = supervisor.dispatch({
-    kind: 'show',
-    placements: [{ screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } }],
-  })
-  await app.run(show)
-  const engine = path.join(env.bin.binDir, 'lovely')
-  fs.renameSync(engine, `${engine}.away`)
-  try {
-    for (const { pid } of env.liveBackends()) process.kill(pid, 'SIGKILL')
-    await waitFor(env.liveBackends, (live) => live.length === 0)
-    await app.quit()
-    app = await bootApp(env)
-    await app.sql(
-      `INSERT OR REPLACE INTO screen_state (screen, wallpaper_id, options, paused, updated_at)
-       VALUES (?, ?, '{}', 0, 0)`,
-      [SCREEN, KEY],
-    )
-    const restored = await app.run(app.service(SupervisorService).dispatch({ kind: 'restart' }))
-    expect(restored).toMatchObject({
-      shown: [],
-      failed: [{ reason: 'engine-unavailable', message: 'Lovely could not start' }],
+it.each([
+  ['is missing', undefined, 'spawn lovely ENOENT'],
+  ['lacks a library', 'libbz2.so.1.0: not found', 'libbz2.so.1.0: not found'],
+])(
+  'keeps the saved screen when the engine %s, and marks no wallpaper broken',
+  async (_, says, reason) => {
+    const supervisor = app.service(SupervisorService)
+    const show = supervisor.dispatch({
+      kind: 'show',
+      placements: [{ screens: [SCREEN], item: { kind: 'wallpaper-engine', wallpaperId: KEY } }],
     })
-    expect(await app.sql('SELECT screen, wallpaper_id FROM screen_state')).toEqual([
-      { screen: SCREEN, wallpaper_id: KEY },
-    ])
-    expect(await app.run(app.service(RendererService).probe(FOLDER))).toBeUndefined()
-    expect((await app.run(app.service(CompatibilityService).getCompatibilityMap))[KEY]).not.toBe(
-      'broken',
-    )
-  } finally {
-    fs.renameSync(`${engine}.away`, engine)
-  }
-})
+    await app.run(show)
+    const engine = path.join(env.bin.binDir, 'lovely')
+    fs.renameSync(engine, `${engine}.away`)
+    if (says) {
+      fs.writeFileSync(engine, `#!/usr/bin/env bash\necho '${says}' >&2\nexit 127\n`, {
+        mode: 0o755,
+      })
+    }
+    try {
+      for (const { pid } of env.liveBackends()) process.kill(pid, 'SIGKILL')
+      await waitFor(env.liveBackends, (live) => live.length === 0)
+      await app.quit()
+      app = await bootApp(env)
+      await app.sql(
+        `INSERT OR REPLACE INTO screen_state (screen, wallpaper_id, options, paused, updated_at)
+       VALUES (?, ?, '{}', 0, 0)`,
+        [SCREEN, KEY],
+      )
+      const restored = await app.run(app.service(SupervisorService).dispatch({ kind: 'restart' }))
+      expect(restored).toMatchObject({
+        shown: [],
+        failed: [{ reason: 'engine-unavailable', message: `Lovely could not start: ${reason}` }],
+      })
+      expect(await app.sql('SELECT screen, wallpaper_id FROM screen_state')).toEqual([
+        { screen: SCREEN, wallpaper_id: KEY },
+      ])
+      expect(await app.run(app.service(RendererService).probe(FOLDER))).toBeUndefined()
+      expect((await app.run(app.service(CompatibilityService).getCompatibilityMap))[KEY]).not.toBe(
+        'broken',
+      )
+    } finally {
+      fs.renameSync(`${engine}.away`, engine)
+      await app.quit()
+      app = await bootApp(env)
+    }
+  },
+)

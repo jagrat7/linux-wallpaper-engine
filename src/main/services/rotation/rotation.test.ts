@@ -514,7 +514,7 @@ describe('a playlist', () => {
     try {
       expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toEqual({
         success: false,
-        error: 'Lovely could not start',
+        error: 'Lovely could not start: spawn lovely ENOENT',
       })
       expect(await rows()).toEqual([])
     } finally {

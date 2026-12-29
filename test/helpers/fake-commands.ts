@@ -56,7 +56,12 @@ export const writeFakeBackend = (bin: FakeBin, real?: string): string =>
     bin,
     'lovely',
     [
-      ...(real === undefined ? ['if [ "$1" = --check-model ]; then echo model; exit 0; fi'] : []),
+      ...(real === undefined
+        ? [
+            'if [ "$*" = --version ]; then echo 0.0.0; exit 0; fi',
+            'if [ "$1" = --check-model ]; then echo model; exit 0; fi',
+          ]
+        : []),
       `printf '%s\\0' "$@" $'\\x1e' > ${quote(bin.logDir)}/backend.$$.args`,
       ...(real === undefined
         ? [
