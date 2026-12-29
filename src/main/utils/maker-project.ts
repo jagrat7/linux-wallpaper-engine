@@ -79,6 +79,7 @@ import {
   pathLayer,
   pathProperty,
 } from '@wallpaperx/maker-path'
+import { ENGINE } from '@wallpaperx/contracts/engine'
 import { Schema } from 'effect'
 import type { ChildProcess } from 'node:child_process'
 import { Duplex } from 'node:stream'
@@ -1632,11 +1633,6 @@ export interface RenderOptions {
   /** How long the scene plays before the capture; particles need a few seconds to show. */
   settleMs?: number
   timeoutMs?: number
-  /**
-   * The renderer takes `--headless`: it draws off screen, with no window on any desktop, and
-   * exits once the capture is written. Without it the capture is drawn in a window.
-   */
-  headless?: boolean
 }
 
 // The renderer captures its fifth frame at the latest, whatever --screenshot-delay asks for
@@ -1653,37 +1649,6 @@ export function previewSize(width: number, height: number, longestSide = MAKER_P
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-const HYPRLAND_PREVIEW_RULE = {
-  on: 'hl.window_rule({ name = "lwe-maker-preview", enabled = true, match = { title = "^lovely$", class = "^(lovely)?$" }, workspace = "special:lwe-maker-preview silent", no_focus = true, no_initial_focus = true, render_unfocused = true, no_anim = true })',
-  off: 'hl.window_rule({ name = "lwe-maker-preview", enabled = false })',
-}
-let previewsRendering = 0
-let previewRuleChange: Promise<unknown> = Promise.resolve()
-
-const setHyprlandPreviewRule = (state: keyof typeof HYPRLAND_PREVIEW_RULE) => {
-  previewRuleChange = previewRuleChange
-    .then(() => hostExecFileAsync('hyprctl', ['eval', HYPRLAND_PREVIEW_RULE[state]]))
-    .catch(() => undefined)
-  return previewRuleChange
-}
-
-/**
- * A renderer without `--headless` can only draw in a real window, so on Hyprland its preview
- * windows are sent to a hidden special workspace without focus while any preview renders. The
- * window shares its title with window-mode wallpapers, which is why the rule is only on for that
- * time. Other desktops still show the window briefly.
- */
-async function keepPreviewsOffScreen(): Promise<() => Promise<void>> {
-  if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return async () => undefined
-  previewsRendering += 1
-  if (previewsRendering === 1) await setHyprlandPreviewRule('on')
-  else await previewRuleChange
-  return async () => {
-    previewsRendering -= 1
-    if (previewsRendering === 0) await setHyprlandPreviewRule('off')
-  }
-}
 
 /** The renderer arguments every preview shares: its size, frame rate, and nothing audible. */
 export const previewArgs = (options: {
@@ -1728,10 +1693,8 @@ export function watchRenderer(proc: ChildProcess) {
 }
 
 /**
- * Renders a project off the desktop and returns one frame as PNG bytes, never on a screen's
- * background. With `headless` the renderer draws it off screen and exits once the file is
- * written. Otherwise it draws in a window of its own and is stopped as soon as the capture is
- * on disk, as it keeps running after writing it.
+ * Renders a project off screen and returns one frame as PNG bytes. The renderer exits once the
+ * file is written.
  */
 export async function renderProject({
   projectDir,
@@ -1740,13 +1703,12 @@ export async function renderProject({
   height,
   settleMs = 250,
   timeoutMs = 20_000,
-  headless = false,
 }: RenderOptions): Promise<Buffer> {
   const fps = Math.min(60, Math.max(1, Math.round((CAPTURE_FRAME * 1000) / settleMs)))
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'lwe-maker-'))
   const screenshot = path.join(scratch, 'frame.png')
   const args = [
-    ...(headless ? ['--headless'] : []),
+    '--headless',
     ...previewArgs({ assetsDir, width, height, fps }),
     '--screenshot',
     screenshot,
@@ -1755,42 +1717,18 @@ export async function renderProject({
     projectDir,
   ]
 
-  const showPreviewsAgain = headless ? async () => undefined : await keepPreviewsOffScreen()
-  const proc = hostSpawn('lovely', args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  const proc = hostSpawn(ENGINE.command, args, { stdio: ['ignore', 'ignore', 'pipe'] })
   const { exited, detail } = watchRenderer(proc)
-  let done = false
-  void exited.then(() => (done = true))
   const timeout = wait(timeoutMs).then(() => 'timeout' as const)
 
   try {
-    if (headless) {
-      const result = await Promise.race([exited, timeout])
-      if (result === 'timeout') throw new Error('The renderer did not draw a frame in time')
-      const png = await fs.readFile(screenshot).catch(() => null)
-      if (result.code === 0 && png && png.length > 0) return png
-      throw new Error(`The renderer stopped before it drew a frame. ${detail(result.error)}`.trim())
-    }
-
-    const deadline = Date.now() + timeoutMs
-    let lastSize = -1
-    while (Date.now() < deadline) {
-      // The file appears before it is complete; two equal sizes in a row mean it is written
-      const size = await fs.stat(screenshot).then(
-        (stat) => stat.size,
-        () => 0,
-      )
-      if (size > 0 && size === lastSize) return await fs.readFile(screenshot)
-      lastSize = size
-      if (done) {
-        const { error } = await exited
-        throw new Error(`The renderer stopped before it drew a frame. ${detail(error)}`.trim())
-      }
-      await wait(100)
-    }
-    throw new Error('The renderer did not draw a frame in time')
+    const result = await Promise.race([exited, timeout])
+    if (result === 'timeout') throw new Error('The renderer did not draw a frame in time')
+    const png = await fs.readFile(screenshot).catch(() => null)
+    if (result.code === 0 && png && png.length > 0) return png
+    throw new Error(`The renderer stopped before it drew a frame. ${detail(result.error)}`.trim())
   } finally {
     await stopRenderer(proc, exited)
-    await showPreviewsAgain()
     await fs.rm(scratch, { recursive: true, force: true })
   }
 }
@@ -2218,8 +2156,7 @@ const Phrases = Schema.Record(Schema.String, Schema.String)
 /**
  * Plays a project off screen and streams the frames it draws, for a live preview. The bytes
  * are the renderer's `--frame-stream`: per frame a 16-byte header (`LWEF`, then width, height
- * and frame number as little-endian uint32) and the RGBA pixels, top row first. The renderer
- * must take `--headless`.
+ * and frame number as little-endian uint32) and the RGBA pixels, top row first.
  *
  * A frame equal to the last one sent is skipped, except three a second: a page that gets no
  * frames has nothing to paint, so it cannot tell that its window is hidden and stop reading.
@@ -2247,7 +2184,7 @@ export function streamProject({
     ...(live ? ['--properties-file', path.join(projectDir, LIVE_VALUES)] : []),
     projectDir,
   ]
-  const proc = hostSpawn('lovely', args, {
+  const proc = hostSpawn(ENGINE.command, args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     // QuickJS persists localStorage under HOME, separately from scene.json.
     ...(testSession && { env: { ...process.env, HOME: projectDir, LWE_SCRIPT_CONSOLE: '1' } }),
@@ -2412,13 +2349,10 @@ export async function makerPreviewResponse(
   const preset = url.searchParams.get('preset')
   const live: LivePreview = { id, steady: url.searchParams.has('steady'), inSpace: false }
   if (!test && !preset) livePreview = live
-  const { install, canStream, canEditLive, canDrawSpace, canUsePaths } = await snapshot()
+  const { install, canDrawSpace, canUsePaths } = await snapshot()
   live.inSpace = canDrawSpace
   const format = canUsePaths ? 'paths' : 'linux'
   live.format = format
-  if (!canStream) {
-    return new Response('This Lovely cannot stream frames', { status: 501, headers })
-  }
   const dir = path.join(install?.root ?? '', id)
   const project = install && (await readProject(id, dir).catch(() => null))
   if (!project) return new Response('No such project', { status: 404, headers })
@@ -2497,7 +2431,7 @@ export async function makerPreviewResponse(
   // Without a copy, as on a disk that is full or has no hard links, the project itself plays and
   // every edit restarts it
   if (project.document.media) live.shape = mediaShape(project.document)
-  else if (canEditLive) {
+  else {
     const document = live.steady ? withoutShake(project.document) : project.document
     const copy = writeLiveCopy(install.root, id, document, { inSpace: canDrawSpace, format })
     Object.assign(live, await copy.catch(() => undefined))

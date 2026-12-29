@@ -72,7 +72,7 @@ async function draw(
   }
   // Last, as it puts surface maps together from the pictures above
   await writeProject(projectDir, buildProject(document), assetsDir)
-  const options = { projectDir, assetsDir, width: WIDTH, height: HEIGHT, headless: true }
+  const options = { projectDir, assetsDir, width: WIDTH, height: HEIGHT }
   return decodePng(await renderProject(options))
 }
 
@@ -446,15 +446,8 @@ void main() {
     const url = `maker-preview://project/${id}?v=1&test=own`
     const snapshot = async () => ({
       install: { root: scratch, assetsDir },
-      canRender: true,
-      canStream: true,
-      canEditLive: true,
-      canAnimateModels: false,
-      canWrapLoop: false,
-      canAnimateLayers: false,
       canReportShaders: true,
       canBlendMaterials: true,
-      canRunEvents: false,
       canDrawParticles: false,
       videoFormats: null,
       canPlayWeb: false,

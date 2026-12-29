@@ -18,7 +18,7 @@ import { nextChange } from '@wallpaperx/playlist/day-night'
 import { WINDOW_SCREEN } from '@wallpaperx/contracts/wallpaper'
 import { bootApp } from '#test/helpers/app'
 import { params, timeout } from '#test/helpers/arbitraries'
-import { processAlive, waitFor, writeFakeSwaybg } from '#test/helpers/fake-commands'
+import { processAlive, waitFor } from '#test/helpers/fake-commands'
 import { addOmarchyTheme, setOmarchyTheme, writeImage } from '#test/helpers/omarchy'
 import { pacedClock } from '#test/helpers/paced-clock'
 import { createTestEnv } from '#test/helpers/test-env'
@@ -100,9 +100,7 @@ const quit = async () => {
 
 /** Leaves what a SIGKILL of the app would: the saved rows, and its backends still running. Answers their pids. */
 const crash = async () => {
-  const lines = backends().map(({ args }) =>
-    [args.includes('--image') ? 'swaybg' : 'lovely', ...args].join(' '),
-  )
+  const lines = backends().map(({ args }) => ['lovely', ...args].join(' '))
   await quit()
   return lines.map((line) => env.spawn(line))
 }
@@ -129,11 +127,8 @@ const backends = () =>
   env
     .liveBackends()
     .map(({ args, stopped, pid }) => {
-      const flag = args.includes('--image') ? '--image' : '--bg'
-      const screens = args.flatMap((arg, index) =>
-        ['--screen-root', '--output'].includes(args[index - 1]) ? arg : [],
-      )
-      return { screens, shows: args[args.indexOf(flag) + 1], paused: stopped, pid, args }
+      const screens = args.flatMap((arg, index) => (args[index - 1] === '--screen-root' ? arg : []))
+      return { screens, shows: args[args.indexOf('--bg') + 1], paused: stopped, pid, args }
     })
     .toSorted((a, b) => (a.screens[0] < b.screens[0] ? -1 : 1))
 
@@ -223,7 +218,6 @@ const itemShown = async () => {
 
 /** A playlist of two images the program that draws them dies on. */
 const createFailing = async () => {
-  writeFakeSwaybg(env.bin)
   const images = [await addImage('exit-early-1'), await addImage('exit-early-2')]
   return create(
     images.map((image): WallpaperKey => `local:${image}`),
@@ -538,14 +532,14 @@ describe('a playlist', () => {
     expect(await rows()).toEqual([])
   })
 
-  it('offers to install a missing backend, and does not start later by itself', async () => {
+  it('says the engine does not run, and does not start later by itself', async () => {
     const binary = path.join(env.bin.binDir, 'lovely')
     const id = await create([0, 1].map(keyOf))
     fs.renameSync(binary, `${binary}.away`)
     try {
-      expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toMatchObject({
+      expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toEqual({
         success: false,
-        missingBackend: true,
+        error: 'Lovely could not start: spawn lovely ENOENT',
       })
       expect(await rows()).toEqual([])
     } finally {
@@ -554,28 +548,27 @@ describe('a playlist', () => {
   })
 
   it('goes on with what each screen played when it cannot start there, paused or not', async () => {
-    const image = await addImage('Dunes')
+    const image = await addImage('exit-early')
     const id = await create([`local:${image}`], {}, 'Images')
     await playing([0, 1], { screens: SCREENS })
     await real.wallpaper('wallpaper.pause', { screen: B })
     await real.advance(4 * MINUTE)
 
-    // The program that draws the image dies at once here, and then is not there at all
+    // The engine dies on the image at once, and then is gone
     expect(await real.playlist('playlist.start', { playlistId: id })).toMatchObject({
       success: false,
     })
     await shows({ [A]: 0, [B]: 0 })
     await eventually(pausedOnes, [false, true])
-    for (const program of ['swaybg', 'awww', 'awww-daemon']) {
-      fs.rmSync(path.join(env.bin.binDir, program), { force: true })
-    }
+    const binary = path.join(env.bin.binDir, 'lovely')
+    fs.renameSync(binary, `${binary}.away`)
     await real.advance(MINUTE)
     expect(await real.playlist('playlist.start', { playlistId: id })).toMatchObject({
       success: false,
-      missingBackend: true,
     })
     await shows({ [A]: 0, [B]: 0 })
     await eventually(pausedOnes, [false, true])
+    fs.renameSync(`${binary}.away`, binary)
     await real.advance(5 * MINUTE)
     await shows({ [A]: 1, [B]: 0 })
     expect(await settledRows(([a]) => a.phase === 'waiting')).toMatchObject([
@@ -606,7 +599,6 @@ describe('a playlist', () => {
 
   // Regression: #272 review, the wallpaper was put back only after the start had answered
   it('has saved the wallpaper it put back by the time a start answers', async () => {
-    writeFakeSwaybg(env.bin)
     const image: WallpaperKey = `local:${await addImage('exit-early')}`
     const id = await create([image], {}, 'Image')
     await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3), screen: A })
@@ -636,46 +628,8 @@ describe('a playlist', () => {
     await shows({ [WINDOW_SCREEN]: 1 })
   })
 
-  it('leaves the window alone for a playlist of images, and skips the images of a mixed one', async () => {
-    writeFakeSwaybg(env.bin)
-    const dunes: WallpaperKey = `local:${await addImage('Dunes')}`
-    const mesa: WallpaperKey = `local:${await addImage('Mesa')}`
-    await real.settings('settings.update', { windowMode: true })
-    await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3) })
-    await shows({ [WINDOW_SCREEN]: 3 })
-    const [{ pid }] = backends()
-    const images = await create([dunes, mesa], {}, 'Images')
-    expect(await real.playlist('playlist.start', { playlistId: images })).toEqual({
-      success: false,
-      error: 'Still images cannot be shown in window mode',
-    })
-    expect(backends()[0].pid).toBe(pid)
-
-    const mixed = await create([dunes, keyOf(0), mesa, keyOf(1)], {}, 'Mixed')
-    expect(await real.playlist('playlist.start', { playlistId: mixed })).toMatchObject({
-      success: true,
-    })
-    await shows({ [WINDOW_SCREEN]: 0 })
-    await settledRows(waiting)
-    await real.advance(10 * MINUTE)
-    await shows({ [WINDOW_SCREEN]: 1 })
-  })
-
-  it('says which kind of wallpaper has no backend, so the right one is offered', async () => {
-    for (const program of ['swaybg', 'awww', 'awww-daemon']) {
-      fs.rmSync(path.join(env.bin.binDir, program), { force: true })
-    }
-    const image = await addImage('Dunes')
-    const id = await create([`local:${image}`])
-    expect(await real.playlist('playlist.start', { playlistId: id, screen: A })).toMatchObject({
-      success: false,
-      missingBackend: true,
-      wallpaperKind: 'image',
-    })
-  })
-
   // Regression: #178 review, a rotation that gave up kept its row through a manual apply
-  it('stays ended once a wallpaper is applied over it, after it gave up on a missing backend', async () => {
+  it('stays ended once a wallpaper is applied over it, after it gave up on an engine that does not run', async () => {
     const binary = path.join(env.bin.binDir, 'lovely')
     await playing([0])
     await quit()
@@ -683,12 +637,10 @@ describe('a playlist', () => {
     real = await launch(START)
     await real.restore()
     fs.renameSync(`${binary}.away`, binary)
-    // It runs no more, and its row waits for a launch that finds the backend
+    // It runs no more, and its row waits for a launch where the engine runs
     expect(real.app.service(RotationService).rotations().size).toBe(0)
     expect(await rows()).toMatchObject([{ screen: A }])
 
-    // The app looks for the program again after a few seconds
-    await real.advance(MINUTE)
     await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(4), screen: A })
     await shows({ [A]: 4 })
     await quit()
@@ -699,7 +651,6 @@ describe('a playlist', () => {
   })
 
   it('mixes Wallpaper Engine wallpapers and images, each drawn by its own renderer', async () => {
-    writeFakeSwaybg(env.bin)
     const image = await addImage('Dunes')
     const id = await create([keyOf(0), `local:${image}`], { overrides: { scaling: 'fit' } })
     await real.playlist('playlist.start', { playlistId: id, screen: A })
@@ -708,8 +659,8 @@ describe('a playlist', () => {
 
     await real.advance(10 * MINUTE)
     await shows({ [A]: image })
-    // The playlist's overrides reach the image renderer too
-    expect(backends()[0].args).toEqual(expect.arrayContaining(['--mode', 'fit']))
+    // The playlist's overrides reach an image too
+    expect(backends()[0].args).toEqual(expect.arrayContaining(['--scaling', 'fit']))
     expect(await real.playlist('playlist.active', undefined)).toEqual([
       expect.objectContaining({ title: 'Dunes', wallpaperId: `local:${image}` }),
     ])
@@ -912,7 +863,7 @@ describe('a playlist', () => {
 
 // ── Following the desktop's theme ──────────────────────────────────────────
 // Omarchy's themes in the test HOME, switched as `omarchy theme set` does, while
-// a playlist plays. The images are drawn by the fake swaybg.
+// a playlist plays.
 
 const startOn = async (screen: string, ...given: Parameters<typeof draft>) => {
   const playlistId = await create(...given)
@@ -958,7 +909,6 @@ describe('a playlist that follows the desktop’s theme', () => {
   const THEME: PlaylistItem = { kind: 'theme' }
 
   beforeEach(async () => {
-    writeFakeSwaybg(env.bin)
     fs.rmSync(path.join(env.home, '.config/omarchy'), { recursive: true, force: true })
     for (const [theme, files] of Object.entries({ everforest: EVERFOREST, gruvbox: GRUVBOX })) {
       for (const [index, file] of addOmarchyTheme(env, theme, files).entries()) {
@@ -1212,25 +1162,24 @@ describe('a playlist that follows the desktop’s theme', () => {
     await switchTheme('gruvbox')
     await shows({ [A]: 0, [B]: 3 })
 
-    // Nor when the program that shows it is missing
-    fs.rmSync(path.join(env.bin.binDir, 'swaybg'))
-    await triggered({}, [THEME], {}, 'Images')
+    // Nor when the engine is gone
+    const binary = path.join(env.bin.binDir, 'lovely')
+    fs.renameSync(binary, `${binary}.away`)
+    await triggered({}, [keyOf(2)], {}, 'Third')
     await switchTheme('everforest')
     await shows({ [A]: 0, [B]: 3 })
+    fs.renameSync(`${binary}.away`, binary)
     await settledRows(waiting)
     await real.advance(10 * MINUTE)
     await shows({ [A]: 1, [B]: 3 })
   })
 
-  it('passes over a playlist of images in window mode', async () => {
+  it('starts in the window in window mode, with the theme’s images', async () => {
     await real.settings('settings.update', { windowMode: true })
     await real.wallpaper('wallpaper.setWallpaper', { backgroundId: folderOf(3) })
-    await triggered({ themes: ['gruvbox', 'everforest'] }, [THEME], {}, 'Images')
+    await triggered({}, [THEME], {}, 'Images')
     await switchTheme('gruvbox')
-    await shows({ [WINDOW_SCREEN]: 3 })
-    await triggered({}, [keyOf(0)], {}, 'Any')
-    await switchTheme('everforest')
-    await shows({ [WINDOW_SCREEN]: 0 })
+    await shows({ [WINDOW_SCREEN]: at('gruvbox', 0) })
   })
 
   it('leaves a playlist that plays already on the screens it plays on, and paused', async () => {

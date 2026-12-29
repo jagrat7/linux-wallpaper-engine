@@ -4,11 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { Effect, Fiber } from 'effect'
 import { Atom } from 'effect/reactivity'
 import { Check, ImageIcon, ListVideo, Pause, Play, Shuffle, Square } from 'lucide-react'
-import {
-  WALLPAPER_APPLY_FAILED_MESSAGE,
-  type ApplyResult,
-  type WallpaperKind,
-} from '@wallpaperx/contracts/wallpaper'
+import { WALLPAPER_APPLY_FAILED_MESSAGE, type ApplyResult } from '@wallpaperx/contracts/wallpaper'
 import type { WallpaperKey } from '@wallpaperx/contracts/provider'
 import { wallpaperKey } from '@wallpaperx/wallpaper-key'
 import { ErrorMessage } from '@/components/error-message'
@@ -28,7 +24,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { BackendNotInstalledDialog } from '@/components/wallpaper/backend-not-installed-dialog'
 import { DebugLogDialog } from '@/components/wallpaper/debug-log-dialog'
 import { WallpaperSettings } from '@/components/wallpaper/details-card/wallpaper-settings'
 import { useGlass } from '@/hooks/use-glass'
@@ -39,7 +34,7 @@ import { screenTitle, type ScreenView } from './display-map'
 import { WallpaperPicker } from './wallpaper-picker'
 
 type ScreenAction =
-  | { kind: 'show'; backgroundId: string; id: WallpaperKey; wallpaperKind: WallpaperKind }
+  | { kind: 'show'; backgroundId: string; id: WallpaperKey }
   | { kind: 'random' }
   | { kind: 'playlist'; playlistId: string }
   | { kind: 'pause' | 'resume' | 'stop'; screens: string[] }
@@ -101,9 +96,7 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
   const wallpaperOn = ({ active }: ScreenView) =>
     wallpapers.find(({ provider, id }) => wallpaperKey(provider, id) === active?.wallpaperId)
   const active = screens.filter((view) => view.active)
-  // A still image has nothing to pause
-  const pausable = active.filter((view) => wallpaperOn(view)?.kind !== 'image')
-  const paused = pausable.length > 0 && pausable.every((view) => view.active?.paused)
+  const paused = active.length > 0 && active.every((view) => view.active?.paused)
 
   const single = all ? undefined : first
   // A deleted playlist keeps playing without its details in `playlist`, so its id decides
@@ -112,15 +105,13 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
   // While the next action runs, or once it could not be sent, the last one's result is out of date
   const callError = action.waiting ? undefined : errorOf(action)
   const { ran, result } = (action.waiting || callError ? undefined : dataOf(action)) ?? {}
-  const failed = result?.success === false && !result.missingBackend
+  const failed = result?.success === false
   const error =
     callError?.message ?? (failed ? (result.error ?? WALLPAPER_APPLY_FAILED_MESSAGE) : null)
-  // Only a random pick says what it was; a playlist always needs Wallpaper Engine's backend
-  const missingKind = ran?.kind === 'show' ? ran.wallpaperKind : result?.wallpaperKind
   // Screens started together share a process, which pauses as a whole. The bottom bar can pause,
   // resume or stop them after that, which makes it old news
   const alsoChanged =
-    result?.success && ran?.kind === (paused ? 'pause' : 'resume') && pausable.length > 0
+    result?.success && ran?.kind === (paused ? 'pause' : 'resume') && active.length > 0
       ? (result.screens ?? []).filter((name) => !ran.screens.includes(name))
       : []
   const started = ran?.kind === 'show' || ran?.kind === 'random' || ran?.kind === 'playlist'
@@ -200,8 +191,8 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
           <Button
             size="sm"
             variant="outline"
-            onClick={() => act({ kind: paused ? 'resume' : 'pause', screens: names(pausable) })}
-            disabled={action.waiting || pausable.length === 0}
+            onClick={() => act({ kind: paused ? 'resume' : 'pause', screens: names(active) })}
+            disabled={action.waiting || active.length === 0}
           >
             {paused ? <Play /> : <Pause />}
             {paused ? 'Resume' : 'Pause'}
@@ -241,29 +232,19 @@ export function ScreenPanel({ screens, all }: ScreenPanelProps) {
             <DialogTitle>Choose a wallpaper</DialogTitle>
             <DialogDescription>
               {settings?.windowMode
-                ? 'It will open in the window. Still images cannot, so they are not listed.'
+                ? 'It will open in the window.'
                 : `It will show on ${all ? 'all displays' : first.label}.`}
             </DialogDescription>
           </DialogHeader>
           <WallpaperPicker
             current={single?.active?.playlistId ? undefined : single?.active?.wallpaperId}
-            onPick={({ path, provider, id, kind }) => {
+            onPick={({ path, provider, id }) => {
               setPicking(false)
-              act({
-                kind: 'show',
-                backgroundId: path,
-                id: wallpaperKey(provider, id),
-                wallpaperKind: kind,
-              })
+              act({ kind: 'show', backgroundId: path, id: wallpaperKey(provider, id) })
             }}
           />
         </DialogContent>
       </Dialog>
-      <BackendNotInstalledDialog
-        open={result?.missingBackend === true}
-        onOpenChange={reset}
-        kind={missingKind ?? 'wallpaper-engine'}
-      />
       {settings?.debugMode && started && result?.success && (
         <DebugLogDialog open onClose={reset} screen={first.display.name} />
       )}

@@ -139,7 +139,7 @@ describe('keys in depth', () => {
   const keyedLight = () => {
     const document = addLightLayer(space)
     const [light] = document.layers
-    const [x] = channels(light, true, { space: true })
+    const [x] = channels(light, { space: true })
     return { document: editKeys(document, light.id, x, 30, { frame: 30, value: 4 }), id: light.id }
   }
   const layerOf = (document: MakerDocument, id: number): MakerLayer => {
@@ -226,7 +226,7 @@ describe('cameras', () => {
     const added = addCameraLayer(space)
     const document = addCameraPath(added, cameraOf(added))
     const { id, paths } = cameraOf(document)
-    const options = channels(cameraOf(document), true, { space: true, path: paths[0].id })
+    const options = channels(cameraOf(document), { space: true, path: paths[0].id })
     const center = options.find(({ field }) => field === 'center.0')
     if (!center) throw new Error('No channel')
     const longer = configureAnimation(document, id, center, {
@@ -241,7 +241,7 @@ describe('cameras', () => {
     const document = addCameraLayer(addSolidLayer(flat))
     const pose = cameraPose(cameraOf(document), undefined, 0, false)
     expect(pose).toMatchObject({ eye: [0, 0, 0], zoom: 1 })
-    const fields = channels(cameraOf(document), true).map(({ field }) => field)
+    const fields = channels(cameraOf(document)).map(({ field }) => field)
     expect(fields).toEqual(['origin.0', 'origin.1', 'zoom.0'])
   })
 })

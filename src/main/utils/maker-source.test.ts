@@ -651,7 +651,7 @@ describe('an opened wallpaper', () => {
     const { document, write } = await open({ ...SCENE, globalanimations: [day] })
     expect(write(document).scene.globalanimations).toEqual([day])
     const opacity = (from: MakerDocument) => {
-      const row = channels(from.layers[2], true).find(({ property }) => property === 'alpha')
+      const row = channels(from.layers[2]).find(({ property }) => property === 'alpha')
       if (!row) throw new Error('No opacity')
       return row
     }

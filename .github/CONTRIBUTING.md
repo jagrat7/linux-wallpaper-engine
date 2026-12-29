@@ -15,7 +15,7 @@ Thanks for your interest in contributing! For bug reports and feature requests, 
 ### Prerequisites
 
 - Node `^22.18.0 || ^24.11.0 || >=26` and [Bun](https://bun.sh/) - you'll need both for development
-- Lovely from [our fork](https://github.com/jagrat7/lovely): the app's Install downloads it, or unpack one of the fork's releases onto your `$PATH` (see the [README](../docs/README.md#2-install-lovely))
+- `bun run engine`, once and after `engine.json` changes: it downloads the [Lovely](https://github.com/jagrat7/lovely) release the app ships with into `engine/`, where `bun dev` runs it. To run a build of your own, set `WALLPAPERX_ENGINE` to its folder
 - [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) installed on Steam with wallpapers downloaded
 
 For Nix, refer to the [devshell](#nix-devshell) section.
@@ -135,7 +135,6 @@ src/
 
 packages/
 ├── contracts/             # @wallpaperx/contracts: types, constants and schemas shared across layers
-├── provider-setup/        # @wallpaperx/provider-setup: what a provider or renderer needs, and what its button offers
 ├── wallpaper-key/         # @wallpaperx/wallpaper-key: builds and reads wallpaper keys
 └── workshop-cursor/       # @wallpaperx/workshop-cursor: the page cursor used when browsing
 

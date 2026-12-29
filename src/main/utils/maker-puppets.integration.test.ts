@@ -147,7 +147,7 @@ async function draw(
     )
   }
   const { rgba } = decodePng(
-    await renderProject({ projectDir, assetsDir, width: WIDTH, height: HEIGHT, headless: true }),
+    await renderProject({ projectDir, assetsDir, width: WIDTH, height: HEIGHT }),
   )
   return (x: number, y: number) => {
     const color = rgba.subarray((y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3)

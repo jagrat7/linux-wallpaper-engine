@@ -65,12 +65,12 @@ Then check:
 
 ### Following the desktop's theme
 
-On the same throwaway machine, with a fake `swaybg` beside the fake `lovely`, and `XDG_CURRENT_DESKTOP=Hyprland OMARCHY_PATH=/usr/share/omarchy` in the launch's environment on a machine with Omarchy (its themes are only read), or themes of your own in `$HOME/.config/omarchy/themes/<theme>/backgrounds/`.
+On the same throwaway machine, with the fake `lovely`, and `XDG_CURRENT_DESKTOP=Hyprland OMARCHY_PATH=/usr/share/omarchy` in the launch's environment on a machine with Omarchy (its themes are only read), or themes of your own in `$HOME/.config/omarchy/themes/<theme>/backgrounds/`.
 
 - **Set a theme** as `omarchy theme set` does, without running it: `mkdir -p $HOME/.local/state/omarchy/current && echo everforest > $HOME/.local/state/omarchy/current/theme.name`. To see the app's colors follow too, copy the theme's `colors.toml` into `current/theme/` first. **Never run the real `omarchy theme set`**: it changes the user's desktop.
 - **Create.** In the editor pick a wallpaper, then `$LWE drive click --role button --name "Add desktop theme"`. The tile reads `everforest · <count>`. `$LWE drive click --css '[aria-label="When <title> plays"]'` opens a tile's menu, and `--role menuitemcheckbox --name everforest` keeps it for that theme.
 - **Side effect.** `$LWE db "SELECT position, kind, wallpaper_id, plays_when FROM playlist_items"` has a `theme` row with no wallpaper, and the pick's `{"themes":["everforest"]}`.
-- **Switch while it plays.** Apply it, step to one of the theme's wallpapers, then write `gruvbox` into `theme.name`. Within a second the `swaybg` line in the backend log shows a Gruvbox image, `sequence` in `playlist_rotations` holds Gruvbox's wallpapers and not the Everforest pick, and the row's carousel and the footer follow.
+- **Switch while it plays.** Apply it, step to one of the theme's wallpapers, then write `gruvbox` into `theme.name`. Within a second the backend log shows a Gruvbox image, `sequence` in `playlist_rotations` holds Gruvbox's wallpapers and not the Everforest pick, and the row's carousel and the footer follow.
 - **Auto-start.** In the editor `$LWE drive click --role button --name Auto-start`, then `--role menuitemradio --name "Every theme"`, and save. `start_when` in `playlists` is `{}` and nothing plays. Switch the theme: within a second the backend log shows the new theme's first wallpaper and the footer the playlist. Stop it, or apply another wallpaper: that stays until the next switch. `$LWE db "SELECT * FROM seen_theme"` holds the theme last seen to.
 - **Light or dark on Omarchy** comes from `current/theme/colors.toml`, not the portal: copy a light theme's there before writing `theme.name`, and a `Light themes` playlist starts although the portal says dark.
 - **Switch while closed.** SIGTERM Electron, change `theme.name`, and relaunch on a copy of the config: the new theme's first wallpaper shows.

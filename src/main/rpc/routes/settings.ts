@@ -1,10 +1,8 @@
 import { Effect } from 'effect'
 import { SettingsRpcs } from '../../../shared/rpc/settings'
 import type { AppSettings } from '@wallpaperx/contracts/app'
-import { InvalidationService } from '../../services/invalidation'
 import { SettingsService } from '../../services/settings'
 import { RotationService } from '../../services/rotation/rotation'
-import { SupervisorService } from '../../services/supervisor/supervisor'
 import { setAutostart } from '../../utils/autostart'
 import { SystemThemeService } from '../../services/system-theme/system-theme'
 
@@ -27,10 +25,8 @@ const BACKEND_KEYS = new Set([
 
 export const SettingsHandlers = SettingsRpcs.toLayer(
   Effect.gen(function* () {
-    const invalidation = yield* InvalidationService
     const settings = yield* SettingsService
     const rotation = yield* RotationService
-    const supervisor = yield* SupervisorService
     const systemTheme = yield* SystemThemeService
 
     // Every screen again, through the rotation service: window mode moves a playlist too
@@ -49,14 +45,9 @@ export const SettingsHandlers = SettingsRpcs.toLayer(
         const needsRestart = Object.keys(input).some((key) => BACKEND_KEYS.has(key))
         if (needsRestart) {
           yield* restart
-        } else if (input.imageRenderer !== undefined) {
-          // Only the screens showing images change renderer; Wallpaper Engine screens are left alone
-          yield* Effect.orDie(supervisor.dispatch({ kind: 'restart', kinds: ['image'] }))
         }
         // The sun rises at another time there, which can make it the other list's turn
         if (input.city !== undefined) yield* rotation.dispatch({ kind: 'reload' })
-        // The catalog's renderers say which one draws, so the UI reads them again
-        if (input.imageRenderer !== undefined) invalidation.emit('wallpaper.getWallpapers')
 
         return updated
       })

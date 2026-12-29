@@ -59,10 +59,7 @@ export function Timeline({
   seek,
   showPathAt,
   live,
-  canWrapLoop,
-  canAnimateLayers,
   canDrawParticles,
-  canRunEvents,
   canShare,
 }: {
   document: MakerDocument
@@ -74,10 +71,7 @@ export function Timeline({
   /** Shows the selected path as it is at a time of the scene, for its points to be edited there. */
   showPathAt: (seconds: number) => void
   live: boolean
-  canWrapLoop: boolean
-  canAnimateLayers: boolean
   canDrawParticles: boolean
-  canRunEvents: boolean
   /** Whether the renderer plays shared animations and ones that follow the time of day. */
   canShare: boolean
 }) {
@@ -91,7 +85,7 @@ export function Timeline({
   const parallax = document.scene?.values.cameraparallax === true
   const canDrawSpace = useCanDrawSpace()
   const moves = layer && (canDrawSpace || !needsSpace(layer)) ? layer : null
-  const options = channels(moves, canAnimateLayers, {
+  const options = channels(moves, {
     space: document.space !== undefined,
     path,
     own: document.effects,
@@ -108,9 +102,7 @@ export function Timeline({
     layer !== null &&
     layerLocked(document, layer)
   const locked = layer !== null && channel !== undefined && isFixed(channel)
-  const settings = channel
-    ? animationFor(document, channel, canWrapLoop)
-    : { timing: DEFAULT_TIMING }
+  const settings = channel ? animationFor(document, channel, true) : { timing: DEFAULT_TIMING }
   const { timing, relative } = settings
   // One linked to a property on a shared clock plays on it too
   const shared =
@@ -266,7 +258,7 @@ export function Timeline({
           onChange={(next) => configure({ mode: next })}
           triggerClassName="data-[size=default]:h-7 text-xs"
         />
-        {channel && mode === 'loop' && (canWrapLoop || wraploop) && (
+        {channel && mode === 'loop' && (
           <label className="flex items-center gap-1">
             <Switch
               checked={!!wraploop}
@@ -277,8 +269,7 @@ export function Timeline({
         )}
       </div>
       {locked && <p>Unlock this layer to change its movement.</p>}
-      {wraploop && !canWrapLoop && <p>Update the renderer for smooth loops on the desktop.</p>}
-      {!live && <p>Live playback needs the desktop app and a renderer with live editing.</p>}
+      {!live && <p>Live playback needs the desktop app.</p>}
       {layer?.kind === 'image' &&
         layer.effects.some((effect) => effect.effect === 'cursorripple' && effect.visible) && (
           <p>Scrubbing changes Cursor Ripple settings. Ripples keep moving with the pointer.</p>
@@ -287,7 +278,7 @@ export function Timeline({
         <p>Scrubbing changes the settings. It does not rewind the particles.</p>
       )}
       {mode === 'timeofday' && !canShare && (
-        <p>Update the renderer to follow the time of day on the desktop.</p>
+        <p>This version of the app can’t follow the time of day on the desktop yet.</p>
       )}
       {sheet && layer ? (
         <TimelineSheet
@@ -455,7 +446,6 @@ export function Timeline({
           key={channel.id}
           events={events}
           frame={frame}
-          canRun={canRunEvents}
           seek={jump}
           onChange={(next) => change((doc) => setEvents(doc, layer.id, channel, next))}
         />

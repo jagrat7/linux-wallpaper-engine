@@ -63,19 +63,15 @@ What a wallpaper file is, which decides the renderer that shows it: a Wallpaper 
 _Avoid_: Format, media type, type (type is the filter shown in the UI)
 
 **Renderer**:
-The part that knows how to show wallpapers of one or more kinds using one backend.
+The part that shows wallpapers of every kind, by driving the backend.
 _Avoid_: Player, engine
 
 **Backend**:
-The outside program that draws a wallpaper on a screen, such as `lovely`, swaybg or awww.
+The program that draws wallpapers on the screens: Lovely, which ships inside the app.
 _Avoid_: Engine, daemon (as a general word)
 
-**Renderer choice**:
-The renderer the user picks for a wallpaper kind that has more than one, such as swaybg or awww for images. When it cannot work on the machine, another one that can draws the kind instead.
-_Avoid_: Backend setting, image engine
-
 **Session**:
-One running backend and the screens it draws, together with the means to stop, pause and resume it.
+What one start put on its screens, together with the means to stop, pause and resume it.
 _Avoid_: Process, instance
 
 **Supervisor**:

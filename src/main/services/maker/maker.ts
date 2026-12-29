@@ -11,9 +11,9 @@ import {
   type MakerVideoInput,
   type MakerVideoProgress,
 } from '@wallpaperx/contracts/maker'
-import { WALLPAPER_ENGINE_BACKEND } from '@wallpaperx/contracts/provider'
 import { VideoFailed } from '../../../shared/rpc/maker'
 import { fromPromise } from '../../utils/effect'
+import { engineFeatures } from '../../utils/engine'
 import {
   installProjectsDir,
   captureProject,
@@ -22,7 +22,6 @@ import {
   showInPreview,
 } from '../../utils/maker-project'
 import { ffmpegEncoders, renderVideo as encodeVideo, videoFormats } from '../../utils/maker-video'
-import { BackendService } from '../backends/backend'
 import { InvalidationService } from '../invalidation'
 import { PlaylistService } from '../playlists/playlist'
 import { SettingsService } from '../settings'
@@ -40,14 +39,14 @@ import {
  * `projects/myprojects`, so without an install there are none, holding the editable
  * `maker.json` and the files the editor itself would write for it: project.json, scene.json,
  * models, materials and compiled `.tex` textures (docs/re/). The library finds them like any
- * other local scene. Previews are drawn by Lovely off screen (`--headless`) where
- * it can, as single frames one at a time and as a live stream (`makerPreviewResponse` in
- * utils/maker-project); an older renderer draws single frames in a window of its own.
+ * other local scene. Previews are drawn by Lovely off screen (`--headless`),
+ * as single frames one at a time and as a live stream (`makerPreviewResponse` in
+ * utils/maker-project).
  */
 export class MakerService extends Context.Service<
   MakerService,
   {
-    /** Where Wallpaper Engine is installed, whether previews can render, and every project the maker wrote. */
+    /** Where Wallpaper Engine is installed, and every project the maker wrote. */
     readonly snapshot: Effect.Effect<MakerSnapshot>
 
     /**
@@ -58,8 +57,7 @@ export class MakerService extends Context.Service<
     mutate(action: MakerAction): Effect.Effect<MakerResult>
 
     /**
-     * One frame of a project as Lovely plays it. Drawn off screen where the
-     * renderer takes `--headless`, else in a window of its own, never on a screen's background.
+     * One frame of a project as Lovely plays it. Drawn off screen.
      * Callers that ask for the same project while its render waits share it. The frame also
      * replaces the project's preview image unless the author picked a custom cover.
      */
@@ -76,7 +74,6 @@ export class MakerService extends Context.Service<
   static readonly layer = Layer.effect(
     MakerService,
     Effect.gen(function* () {
-      const backends = yield* BackendService
       const invalidation = yield* InvalidationService
       const playlists = yield* PlaylistService
       const settings = yield* SettingsService
@@ -113,26 +110,16 @@ export class MakerService extends Context.Service<
         () => new Error(NO_INSTALL_MESSAGE),
       )
 
-      // Lovely as installed: whether it is there, and the optional flags its help lists
-      const engine = Effect.map(backends.query([WALLPAPER_ENGINE_BACKEND]), (states) => {
-        const state = states.get(WALLPAPER_ENGINE_BACKEND.command)
-        const accepts = state?.accepts ?? []
-        return {
-          installed: state?.installed ?? false,
-          accepts,
-          canAnimateModels: accepts.includes('--check-model'),
-          canUsePaths: accepts.includes('paths'),
-          canRigPuppets: accepts.includes('puppet-rigs'),
-        }
-      })
+      // What decides how a project is written, by the features this Lovely has
+      const engine = Effect.map(engineFeatures, (features) => ({
+        features,
+        canUsePaths: features.has('paths'),
+        canRigPuppets: features.has('puppet-rigs'),
+      }))
 
       const snapshot = Effect.gen(function* () {
         const found = yield* install
-        const [
-          { installed, accepts, canAnimateModels, canUsePaths, canRigPuppets },
-          encoders,
-          projects,
-        ] = yield* Effect.all(
+        const [{ features, canUsePaths, canRigPuppets }, encoders, projects] = yield* Effect.all(
           [
             engine,
             Effect.promise(ffmpegEncoders),
@@ -142,24 +129,17 @@ export class MakerService extends Context.Service<
         )
         return {
           install: found,
-          canRender: installed,
-          canStream: accepts.includes('--headless') && accepts.includes('--frame-stream'),
-          canEditLive: accepts.includes('--properties-file'),
-          canAnimateModels,
-          canWrapLoop: accepts.includes('wraploop'),
-          canAnimateLayers: accepts.includes('layer-keyframes'),
-          canDrawParticles: accepts.includes('particle-elements'),
-          canReportShaders: accepts.includes('shader-errors'),
-          canBlendMaterials: accepts.includes('material-blending'),
-          canRunEvents: accepts.includes('animation-events'),
+          canDrawParticles: features.has('particle-elements'),
+          canReportShaders: features.has('shader-errors'),
+          canBlendMaterials: features.has('material-blending'),
           videoFormats: encoders && videoFormats(encoders),
-          canPlayWeb: accepts.includes('local-web'),
-          canPlayMedia: accepts.includes('scene-media'),
-          canDrawSpace: accepts.includes('camera-layers'),
-          canPlayMotion: accepts.includes('state-machines'),
+          canPlayWeb: features.has('local-web'),
+          canPlayMedia: features.has('scene-media'),
+          canDrawSpace: features.has('camera-layers'),
+          canPlayMotion: features.has('state-machines'),
           canUsePaths,
-          canUseSceneApi: accepts.includes('scene-script'),
-          canShareAnimations: accepts.includes('global-animations'),
+          canUseSceneApi: features.has('scene-script'),
+          canShareAnimations: features.has('global-animations'),
           canRigPuppets,
           projects,
         } satisfies MakerSnapshot
@@ -229,16 +209,11 @@ export class MakerService extends Context.Service<
         Effect.gen(function* () {
           const id = yield* Schema.decodeUnknownEffect(MakerProjectId)(input)
           const { root, assetsDir } = yield* folders
-          const { accepts } = yield* engine
           const png = yield* fromPromise(() =>
             captureProject(
               root,
               id,
-              {
-                assetsDir,
-                headless: accepts.includes('--headless'),
-                particleSettleMs: PARTICLE_SETTLE_MS,
-              },
+              { assetsDir, particleSettleMs: PARTICLE_SETTLE_MS },
               (run) => runInTurn(turn.withPermit(Effect.promise(run))),
               // The library and the project list show the wallpaper as it now looks
               (dir, frame, file) => writeThumbnail(dir, nativeImage.createFromBuffer(frame), file),
@@ -263,10 +238,6 @@ export class MakerService extends Context.Service<
         Stream.callback<MakerVideoProgress, VideoFailed>((progress) =>
           Effect.gen(function* () {
             const { root, assetsDir } = yield* folders
-            const { accepts } = yield* engine
-            if (!accepts.includes('--headless') || !accepts.includes('--frame-stream')) {
-              return yield* Effect.fail(new Error('Update Lovely in Settings to render videos.'))
-            }
             const encoders = yield* Effect.promise(ffmpegEncoders)
             if (!encoders) return yield* Effect.fail(new Error('FFmpeg is not installed.'))
             const dir = path.join(root, id)

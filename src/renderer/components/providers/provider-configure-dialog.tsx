@@ -1,8 +1,6 @@
-import { useAtomValue } from '@effect/atom-react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { AlertTriangle, Check } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import { providerDescriptor, type ProviderSnapshot } from '@wallpaperx/contracts/provider'
-import { backendOrigin } from '@wallpaperx/provider-setup/provider-state'
 import { SettingRow } from '@/components/settings/controls/setting-row-overlay'
 import { SettingRowArrow } from '@/components/settings/controls/setting-row-arrow'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -14,23 +12,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { dataOf, rpcQuery } from '@/lib/rpc'
-import { ImageRendererRow } from './image-renderer-row'
+import { providerProblem } from '@/lib/provider-state'
 import { LocalFolderList } from './local-folder-list'
 import { ProviderIcon } from './provider-icon'
 
 /**
- * Configure, for a provider whose backends are set up: what it needs, its
- * wallpaper count, why it is unavailable, the folders Local folders reads, and for image providers the renderer they share. Open while Settings' `?configure=` names the provider, so other pages can link to it.
+ * Configure, for one provider: its wallpaper count, why it is unavailable, and
+ * the folders Local folders reads. Open while Settings' `?configure=` names the provider, so other pages can link to it.
  */
 export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapshot }) {
   const { configure } = useSearch({ from: '/settings' })
   const navigate = useNavigate({ from: '/settings' })
-  const data = useAtomValue(rpcQuery('wallpaper.getWallpapers'), dataOf)
-  const image = data?.renderers.find((renderers) => renderers.kind === 'image')
   const descriptor = providerDescriptor(snapshot.id)
-  const status = snapshot.built?.status
-  const problem = status?.state === 'unavailable' ? status.message : undefined
+  const problem = providerProblem(snapshot)
   const hasList = snapshot.id === 'local'
 
   return (
@@ -65,19 +59,6 @@ export function ProviderConfigureDialog({ snapshot }: { snapshot: ProviderSnapsh
         {snapshot.id === 'local' && <LocalFolderList problem={problem} />}
 
         <div className="border-border divide-border divide-y rounded-lg border">
-          {snapshot.backends.map((entry) =>
-            entry.kind === 'image' && image ? (
-              <ImageRendererRow key={entry.kind} renderers={image} />
-            ) : entry.backend ? (
-              <SettingRow
-                key={entry.kind}
-                label={<code className="font-mono text-xs">{entry.backend.label}</code>}
-              >
-                <span className="text-muted-foreground text-xs">{backendOrigin(entry)}</span>
-                <Check className="text-success size-4" aria-label="Installed" />
-              </SettingRow>
-            ) : null,
-          )}
           <SettingRow label="Wallpapers">
             <span className="text-muted-foreground text-sm tabular-nums">
               {snapshot.built?.wallpaperCount ?? 0}

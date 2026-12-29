@@ -111,34 +111,21 @@ jobs:
             echo "release=$release"
           } >>"$GITHUB_OUTPUT"
 
-      # The app runs the renderer it downloads from our fork only from the release
-      # named in requires.since (ADR 0017), so each app release syncs it to the
-      # fork's latest: older downloads read as needing an update, and a newer pin
-      # would refuse every download
-      - name: Check the renderer release
+      # Every package ships the engine engine.json names (ADR 0020), and only an app
+      # release brings users a newer one, so each ships our fork's latest
+      - name: Check the engine release
         if: steps.pick.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          backend="$(awk '/^export const WALLPAPER_ENGINE_BACKEND/,/^}/' packages/contracts/src/provider.ts)"
-          repo="$(sed -n "s/.*packages: { release: '\([^']*\)' }.*/\1/p" <<<"$backend")"
-          since="$(sed -n "s/^ *since: '\([^']*\)',$/\1/p" <<<"$backend")"
-          if [[ -z "$repo" || -z "$since" ]]; then
-            echo "::error::Could not read the renderer's release repo and requires.since from packages/contracts/src/provider.ts"
-            exit 1
-          fi
+          repo="$(jq -r .repo engine.json)"
+          version="$(jq -r .version engine.json)"
           latest="$(gh release view --repo "$repo" --json tagName --jq .tagName)"
-          if [[ "${latest#v}" != "$since" ]]; then
-            echo "::error::The app pins $repo $since, but its latest release is ${latest#v}. Set requires.since of WALLPAPER_ENGINE_BACKEND in packages/contracts/src/provider.ts to ${latest#v}, then release."
+          if [[ "${latest#v}" != "$version" ]]; then
+            echo "::error::engine.json ships $repo $version, but its latest release is ${latest#v}. Set its version and sha256 to ${latest#v}'s, then release."
             exit 1
           fi
-          # The flake packages the same release for NixOS
-          nix="$(sed -n 's/^  version = "\([^"]*\)";$/\1/p' distro/nix/lovely.nix)"
-          if [[ "$nix" != "$since" ]]; then
-            echo "::error::distro/nix/lovely.nix packages $repo ${nix:-?}, not $since. Set its version and hash to $since's."
-            exit 1
-          fi
-          echo "Renderer: $repo $since, its latest release"
+          echo "Engine: $repo $version, its latest release"
 
   # Format, lint, Nix lockfile, typecheck and tests, alongside the package build
   checks:
@@ -156,7 +143,7 @@ jobs:
       ref: ${{ github.sha }}
       version: ${{ needs.version.outputs.version }}
 
-  # The Wallpaper Engine renderer against the real Lovely
+  # The renderer against the real Lovely
   backend:
     name: Real backend tests
     needs: version

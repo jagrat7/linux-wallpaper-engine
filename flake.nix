@@ -31,9 +31,9 @@
 
         package = pkgs.lib.importJSON ./package.json;
 
-        # Our fork's release, which the app needs (ADR 0017). It is built for x86_64
-        # only; elsewhere nixpkgs' upstream build stands in, so the flake still builds, and
-        # the app says Lovely is not installed
+        # The engine, on the app's PATH here rather than in its resources (ADR 0020). It is
+        # built for x86_64 only; elsewhere nixpkgs' upstream build stands in, so the flake
+        # still builds, and the app says Lovely could not start
         lovely =
           if system == "x86_64-linux" then
             pkgs.callPackage ./distro/nix/lovely.nix { }

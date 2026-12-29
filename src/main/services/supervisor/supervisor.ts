@@ -18,7 +18,7 @@ import { DatabaseService } from '../database/database'
 import { DisplayService } from '../display'
 import { InvalidationService } from '../invalidation'
 import type { RenderSession } from '@wallpaperx/contracts/renderer'
-import { RendererService } from '../renderers/renderer'
+import { RendererService } from '../renderer/renderer'
 import { SettingsService } from '../settings'
 import type {
   Placement,
@@ -31,22 +31,19 @@ import type {
 import type { SavedScreen, ScreenEntry, Start } from './supervisor.types'
 import {
   SupervisorQuitting,
-  chooseRenderer,
   distinctItems,
   distinctPlacements,
   keepsScreens,
   onScreens,
-  pickRenderer,
-  renderersFor,
   restartPlacements,
   startFailure,
 } from './supervisor.utils'
 import { saveScreens, savedScreens } from './supervisor.sql'
 
 /**
- * Tracks every session, remembers what each screen shows, and picks the
- * renderer for each item. Knows no backend: renderers start, stop and pause
- * them, and hand back sessions. It is what callers ask to change the screens:
+ * Tracks every session, remembers what each screen shows, and
+ * tells the renderer what to draw. Knows no process: the renderer starts, stops and pauses
+ * them, and hands back sessions. It is what callers ask to change the screens:
  * it works out which screens a command means, from the connected screens and
  * window mode, and announces each change on the invalidation service.
  * Commands run one at a time, each in a fiber of the supervisor's own that
@@ -99,14 +96,12 @@ export class SupervisorService extends Context.Service<
       // Each command runs in a fiber of its own here: a caller that stops waiting
       // does not cut it short, and quitting interrupts them all
       const commands = yield* FiberSet.make()
-      // Quitting, as the layer is released: refuses new work, tells every renderer
-      // to stop before the commands are cut short, so none of them starts a backend
-      // that outlives the app, interrupts the command running and those waiting,
-      // and keeps the saved screens for next launch
+      // Quitting, as the layer is released: refuses new work, interrupts the command
+      // running and those waiting, and keeps the saved screens for next launch. The
+      // renderer's layer is released after this one, and kills what still draws
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           closed = true
-          for (const each of Object.values(renderer.renderers)) each.shutdown()
           for (const fiber of commands) fiber.interruptUnsafe()
         }),
       )
@@ -197,7 +192,7 @@ export class SupervisorService extends Context.Service<
           concurrency: 'unbounded',
         })
         result.shown.push(...list.flatMap(({ screens }, index) => (started[index] ? screens : [])))
-        // What a placement moved away from stays while the backend is missing or unusable, as the placement could not start
+        // What a placement moved away from stays when the engine does not run, as the placement could not start
         const missing = result.failed.some((failed) => keepsScreens(failed.reason))
         if (!missing && !closed) for (const screen of cleared) entries.delete(screen)
         yield* retire(before, result)
@@ -207,7 +202,6 @@ export class SupervisorService extends Context.Service<
       })
 
       const restart = Effect.fnUntraced(function* ({
-        kinds,
         wallpaperId,
         instead,
       }: Extract<SupervisorCommand, { kind: 'restart' }>) {
@@ -218,12 +212,10 @@ export class SupervisorService extends Context.Service<
             // The later placement wins, so `instead` replaces what its screens showed
             (placed) =>
               [...restartPlacements(current, windowMode), ...placed].filter(
-                ({ item }) =>
-                  (!kinds || kinds.includes(item.kind)) &&
-                  (!wallpaperId || item.wallpaperId === wallpaperId),
+                ({ item }) => !wallpaperId || item.wallpaperId === wallpaperId,
               ),
           )
-        return yield* show(placements, !kinds && !wallpaperId)
+        return yield* show(placements, !wallpaperId)
       })
 
       const stop = Effect.fnUntraced(function* (
@@ -263,8 +255,7 @@ export class SupervisorService extends Context.Service<
         }
 
         for (const [session, requested] of bySession) {
-          const toggle = paused ? session.pause : session.resume
-          const reached = toggle ? yield* toggle : false
+          const reached = yield* paused ? session.pause : session.resume
           if (!reached) {
             failed.push(...requested)
             continue
@@ -292,7 +283,7 @@ export class SupervisorService extends Context.Service<
 
       /**
        * Kill what an earlier run left on those of `screens` that no session draws,
-       * through their renderer, by the item each saved and the one `fallback`
+       * by the item each saved and the one `fallback`
        * places there. Before anything starts there: a backend is found by its screen.
        */
       const clearIdle = Effect.fnUntraced(function* (
@@ -304,10 +295,7 @@ export class SupervisorService extends Context.Service<
           // What the screen saved, and what is being placed: a crash after a start but
           // before its save leaves the second running, which the window finds only by it
           for (const item of distinctItems([entries.get(screen)?.item, fallback.get(screen)])) {
-            // Whichever renderer drew it, as the choice may have changed since
-            for (const each of renderersFor(renderer.renderers, item.kind)) {
-              yield* each.clear({ screens: [screen], item })
-            }
+            yield* renderer.clear({ screens: [screen], item })
           }
         }
       })
@@ -316,7 +304,7 @@ export class SupervisorService extends Context.Service<
        * Stop those of `sessions` that lost a screen to a newer session or to a
        * stop. A session draws all its screens or none, so the ones it has left
        * start again first, together, with its own item. When that fails they are
-       * forgotten, or kept and not live while the backend is missing or unusable.
+       * forgotten, or kept and not live when the engine does not run.
        */
       const retire = Effect.fnUntraced(function* (
         sessions: ReadonlySet<RenderSession>,
@@ -343,8 +331,8 @@ export class SupervisorService extends Context.Service<
        * Start `item` on `screens` and record the sessions, pausing any whose
        * screens are marked paused. The sessions those screens had keep running, for
        * `retire` to stop. Records a failure in `result`: a screen that still
-       * plays something keeps it, and any other is forgotten unless the backend is
-       * missing or the app is quitting. Returns whether it started.
+       * plays something keeps it, and any other is forgotten unless the engine does
+       * not run or the app is quitting. Returns whether it started.
        */
       const startOn = Effect.fnUntraced(function* (
         { screens, item, paused }: Start,
@@ -353,27 +341,14 @@ export class SupervisorService extends Context.Service<
         const forget = () => {
           for (const screen of screens) if (!entries.get(screen)?.session) entries.delete(screen)
         }
-        const choice = yield* chooseRenderer(renderer, item.kind)
-        if (choice.fallback) yield* Effect.logWarning(`[supervisor] ${choice.fallback}`)
-        const picked = pickRenderer(renderer.renderers, item, choice.id)
-        if (!picked) {
-          result.failed.push({
-            screens,
-            reason: 'failed',
-            message: 'No renderer can show this item',
-          })
-          forget()
-          return false
-        }
-
         let sessions: readonly RenderSession[] = []
         const started = yield* Effect.result(
-          picked.start({ screens, item, onExit: (lost) => lose(sessions, lost) }),
+          renderer.start({ screens, item, onExit: (lost) => lose(sessions, lost) }),
         )
 
         if (Result.isFailure(started)) {
           result.failed.push(startFailure(screens, started.failure))
-          // A missing or unusable backend, or a quit, keeps what the screens showed, so the next start brings it back
+          // An engine that does not run, or a quit, keeps what the screens showed, so the next start brings it back
           if (!keepsScreens(started.failure.reason) && !closed) forget()
           return false
         }
@@ -393,7 +368,7 @@ export class SupervisorService extends Context.Service<
 
       // Pause a session that just started on screens marked paused
       const pauseNew = Effect.fnUntraced(function* (session: RenderSession, result: ShowResult) {
-        const ok = session.pause ? yield* session.pause : false
+        const ok = yield* session.pause
         if (!ok) result.pauseFailed.push(...session.screens)
         for (const screen of session.screens) {
           const entry = entries.get(screen)

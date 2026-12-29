@@ -1,5 +1,4 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { useAtomValue } from '@effect/atom-react'
 import { MAKER_BLEND_TIME, type MakerAnimation, type MakerRig } from '@wallpaperx/contracts/maker'
 import type { MakerMotion } from '@wallpaperx/contracts/maker-motion'
 import { SelectControl } from '@/components/settings/controls/select-control'
@@ -8,7 +7,6 @@ import { IconButton } from '@/components/ui/icon-button'
 import { Switch } from '@/components/ui/switch'
 import type { MakerChange } from '@/hooks/use-maker-editor'
 import { addAnimation, changeAnimations } from '@/lib/maker'
-import { dataOf, rpcQuery } from '@/lib/rpc'
 import { cn } from '@/lib/utils'
 import { InspectorRow } from './inspector-row'
 import { FrameHold } from './frame-hold'
@@ -26,8 +24,6 @@ interface PuppetAnimationsProps {
 
 /** The animations a layer plays, in the order they are applied, and how each one plays. */
 export function PuppetAnimations({ layerId, rig, motion, change }: PuppetAnimationsProps) {
-  // The fades and held frames came with the same version of the renderer
-  const canFade = useAtomValue(rpcQuery('maker.snapshot'), dataOf)?.canAnimateModels ?? false
   if (rig.clips.length === 0) {
     return <p className="text-muted-foreground px-1 py-1 text-xs">This puppet has no animations</p>
   }
@@ -151,7 +147,7 @@ export function PuppetAnimations({ layerId, rig, motion, change }: PuppetAnimati
               />
             )}
           </InspectorRow>
-          {canFade && !source && (
+          {!source && (
             <>
               {(['blendIn', 'blendOut'] as const).map((end) => (
                 <InspectorRow key={end} label={end === 'blendIn' ? 'Fade in' : 'Fade out'}>

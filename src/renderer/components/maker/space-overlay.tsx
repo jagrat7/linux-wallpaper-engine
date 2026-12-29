@@ -95,7 +95,7 @@ export function SpaceOverlay(props: SpaceOverlayProps) {
       <CameraBar space={space} />
       {props.canDraw === false && (
         <p className="bg-background/90 absolute top-2 left-1/2 -translate-x-1/2 rounded-md px-3 py-1.5 text-xs shadow-sm">
-          Update Lovely to see 3D scenes as they are
+          This version of the app can’t draw 3D scenes as they are
         </p>
       )}
     </>
